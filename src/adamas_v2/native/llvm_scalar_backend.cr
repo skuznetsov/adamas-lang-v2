@@ -323,7 +323,7 @@ module AdamasV2
 
     private def emit_tree_scratch_allocations : Nil
       @tree.nodes.each do |node|
-        if node.kind.if?
+        if node.kind.if? || node.kind.unless?
           type = @tree.value_type(node.ref)
           @lines << "  %ifout#{node.ref.index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
         elsif node.kind.and? || node.kind.or?
@@ -448,6 +448,11 @@ module AdamasV2
       when .negate_checked?
         operand = emit_value(node.children.first).not_nil!
         emit_checked_arithmetic("ssub", "0", operand)
+      when .boolean_not?
+        operand = emit_value(node.children.first).not_nil!
+        result = temp
+        @lines << "  #{result} = xor i1 #{operand}, true"
+        result
       when .compare?
         emit_comparison(node)
       when .compare_chain?
@@ -458,6 +463,8 @@ module AdamasV2
         emit_logical(node)
       when .if?
         emit_if(node)
+      when .unless?
+        emit_if(node, invert_condition: true)
       when .while?
         emit_while(node)
       when .function_call?
@@ -708,7 +715,7 @@ module AdamasV2
       result
     end
 
-    private def emit_if(node : ScalarNode) : String
+    private def emit_if(node : ScalarNode, invert_condition : Bool = false) : String
       condition_ref, then_ref, else_ref = node.children
       condition = emit_value(condition_ref).not_nil!
       truth = condition_value(condition_ref, condition)
@@ -717,7 +724,9 @@ module AdamasV2
       then_label = "if.then.#{label_id}"
       else_label = "if.else.#{label_id}"
       merge_label = "if.merge.#{label_id}"
-      @lines << "  br i1 #{truth}, label %#{then_label}, label %#{else_label}"
+      true_target = invert_condition ? else_label : then_label
+      false_target = invert_condition ? then_label : else_label
+      @lines << "  br i1 #{truth}, label %#{true_target}, label %#{false_target}"
 
       emit_label(then_label)
       then_value = emit_value(then_ref).not_nil!

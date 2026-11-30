@@ -448,8 +448,18 @@ module AdamasV2
           raise ArgumentError.new("scalar logical source requires exactly two operands")
         end
         children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
+      when .not?
+        unless origin.tree.language_profile.experimental_adamas? && children.size == 1
+          raise ArgumentError.new("source node is outside the admitted project scalar statement profile")
+        end
+        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory)
       when .if?
         raise ArgumentError.new("scalar If source requires condition and two value arms") unless children.size == 3
+        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
+      when .unless?
+        unless origin.tree.language_profile.experimental_adamas? && node.end_span && children.size == 3
+          raise ArgumentError.new("source node is outside the admitted project scalar statement profile")
+        end
         children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
       when .while?
         raise ArgumentError.new("scalar While source requires condition and body") unless children.size == 2

@@ -1300,7 +1300,8 @@ local-binding guard in the right operand. Its assignments can update
 established locals.
 
 ```sh
-python3 -B scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
+python3 -B scripts/test.py --crystal "$pin" --toolchain-manifest "$manifest" \
+  --temp-root "$scratch" -- \
   spec/native/adamas_boolean_short_circuit_spec.cr
 python3 -B scripts/run_hosted_scalar_export_control.py --adamas "$adamas" \
   --toolchain-manifest "$manifest" --temp-root "$scratch"
@@ -1336,6 +1337,35 @@ modes and emitted one call per authored call site.
 The unfiltered suite passed 5,031 examples with zero failures, errors,
 or pending examples. The 385 whole-AST differential outcomes matched
 `7a142e3`, including the two existing gaps.
+
+### Native Boolean negation
+
+Admit prefix `!` on `Bool` and prefix `unless` with a `Bool` condition and
+two matching scalar value arms in opted-in `.adm`. Share condition and
+arm lowering with `if` and reverse the LLVM branch targets for `unless`.
+Preserve the Crystal-profile refusal, the role of `not` as a name, and
+the native refusals for postfix and one-armed `unless`. The decoder's
+`return status unless status.ok?` needs a separate early-return slice.
+
+```sh
+python3 -B scripts/test.py --crystal "$pin" --toolchain-manifest "$manifest" \
+  --temp-root "$scratch" -- spec/native/adamas_boolean_negation_spec.cr \
+  spec/native/unary_not_guard_spec.cr
+```
+
+In both modes, check each result of `!Bool`, count writes in its operand
+and in the `unless` condition, and distinguish both branch choices by
+whether checked overflow runs. Reject a non-`Bool` operand or condition
+at its span with the output still absent. Keep the control rejecting a
+tree from a different source revision.
+
+Crystal 1.21.1 passed all nine examples. The scalar export C and C++
+callers passed in debug and release with a helper returning
+`!(right == 0)` and an `unless` selecting either the left input or the
+checked sum. Replacing `unless` with `if` caused the C success check to
+fail. Refresh these checks when source authentication, profile selection,
+scalar types, branch emission, or the target toolchain changes. Revert
+the slice to restore the prior native refusals.
 
 ### Typed failure in the hosted decoder
 

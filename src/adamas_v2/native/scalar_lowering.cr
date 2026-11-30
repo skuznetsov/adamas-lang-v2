@@ -233,8 +233,12 @@ module AdamasV2
           lower_membership(syntax_tree, syntax_node)
         when .and?, .or?
           lower_logical(syntax_tree, syntax_node)
+        when .not?
+          lower_boolean_not(syntax_tree, syntax_node)
         when .if?
           lower_if(syntax_tree, syntax_node)
+        when .unless?
+          lower_unless(syntax_tree, syntax_node)
         when .while?
           lower_while(syntax_tree, syntax_node)
         when .break?, .next?
@@ -304,6 +308,30 @@ module AdamasV2
 
       kind = node.kind.and? ? ScalarNodeKind::And : ScalarNodeKind::Or
       append(kind, node.span, nil, nil, nil, [left, right])
+    end
+
+    private def lower_boolean_not(syntax_tree : SyntaxTree, node : SyntaxNode) : NodeRef
+      unless syntax_tree.language_profile.experimental_adamas?
+        fail_lowering(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "syntax node is outside the scalar slice",
+          node.span,
+        )
+      end
+
+      operand_ref = node.children.first?
+      unless operand_ref && node.children.size == 1
+        fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "Not requires exactly one operand", node.span)
+      end
+      operand = lower_node(syntax_tree, operand_ref.not_nil!)
+      unless type_of(operand).bool?
+        fail_lowering(
+          NativeDiagnosticCode::InvalidType,
+          "Boolean negation requires a Bool operand",
+          syntax_tree.resolve(operand_ref.not_nil!).span,
+        )
+      end
+      append(ScalarNodeKind::BooleanNot, node.span, nil, nil, nil, [operand])
     end
 
     private def lower_assignment(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
@@ -833,28 +861,74 @@ module AdamasV2
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "if/elsif chains are outside the native scalar slice", syntax_node.span)
       end
 
+      lower_conditional(syntax_tree, syntax_node, ScalarNodeKind::If, bool_condition: false)
+    end
+
+    private def lower_unless(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      unless syntax_tree.language_profile.experimental_adamas?
+        fail_lowering(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "syntax node is outside the scalar slice",
+          syntax_node.span,
+        )
+      end
+      unless syntax_node.end_span && syntax_node.children.size == 3
+        fail_lowering(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "unless modifiers are outside the native scalar slice",
+          syntax_node.span,
+        )
+      end
+
+      lower_conditional(syntax_tree, syntax_node, ScalarNodeKind::Unless, bool_condition: true)
+    end
+
+    private def lower_conditional(
+      syntax_tree : SyntaxTree,
+      syntax_node : SyntaxNode,
+      kind : ScalarNodeKind,
+      bool_condition : Bool,
+    ) : NodeRef
       children = syntax_node.children
+      unless children.size == 3
+        fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "conditional requires a condition and two value arms", syntax_node.span)
+      end
+
       @control_depth += 1
       begin
         condition = lower_node(syntax_tree, children[0])
         condition_type = type_of(condition)
-        if condition_type.no_value?
-          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "NoValue conditions are outside this slice", syntax_node.span)
+        if bool_condition
+          unless condition_type.bool?
+            fail_lowering(
+              NativeDiagnosticCode::InvalidType,
+              "unless conditions must be Bool",
+              syntax_tree.resolve(children[0]).span,
+            )
+          end
+        else
+          if condition_type.no_value?
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "NoValue conditions are outside this slice", syntax_node.span)
+          end
+          unless condition_type.int32? || condition_type.bool?
+            fail_lowering(NativeDiagnosticCode::InvalidType, "if conditions must be Bool or Int32", syntax_node.span)
+          end
         end
-        unless condition_type.int32? || condition_type.bool?
-          fail_lowering(NativeDiagnosticCode::InvalidType, "if conditions must be Bool or Int32", syntax_node.span)
-        end
+        # Visit source arms in their original order to preserve local binding
+        # and refusal behavior; the backend owns Unless branch polarity.
         then_value = lower_node(syntax_tree, children[1])
         else_value = lower_node(syntax_tree, children[2])
       ensure
         @control_depth -= 1
       end
+
       then_type = type_of(then_value)
       else_type = type_of(else_value)
       unless then_type == else_type && (then_type.int32? || then_type.bool?)
-        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "if arms must produce the same supported value type", syntax_node.span)
+        form = bool_condition ? "unless" : "if"
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{form} arms must produce the same supported value type", syntax_node.span)
       end
-      append(ScalarNodeKind::If, syntax_node.span, nil, nil, nil, [condition, then_value, else_value])
+      append(kind, syntax_node.span, nil, nil, nil, [condition, then_value, else_value])
     end
 
     private def lower_while(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
@@ -909,7 +983,7 @@ module AdamasV2
                     type_of(children.first)
                   when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?
                     ScalarValueType::Int32
-                  when .bool?, .compare?, .compare_chain?, .membership?, .and?, .or?
+                  when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?
                     ScalarValueType::Bool
                   when .function_call?
                     call_result_type || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type", span)
@@ -919,7 +993,7 @@ module AdamasV2
                     type_of(children.first)
                   when .discard_assign?
                     type_of(children.first)
-                  when .if?
+                  when .if?, .unless?
                     type_of(children[1])
                   when .while?
                     ScalarValueType::NoValue

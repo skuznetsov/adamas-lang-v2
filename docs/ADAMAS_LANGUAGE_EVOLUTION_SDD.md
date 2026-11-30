@@ -12,8 +12,9 @@ facts and explains a failed subtype obligation with both authored spans.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.
-The native scalar path implements short-circuit Boolean operators for
-`Bool` and publishes the first hosted `Int32` C export.
+The native scalar path implements short-circuit Boolean operators and
+prefix `!` for `Bool`, prefix `unless` with two value arms, and the
+first hosted `Int32` C export.
 The remaining proposals come from the November 28,
 2026 discussion and design reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
@@ -244,6 +245,20 @@ gates. Word negation, logical compound assignments, and logical
 operators in types need their own grammar rules.
 See the
 [verification and refresh conditions](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#word-conjunction-and-disjunction).
+
+### Native Boolean negation
+
+In opted-in scalar code, prefix `!` evaluates one `Bool` operand and
+returns its inverse. Prefix `unless condition ... else ... end` evaluates
+its `Bool` condition once. It selects the first arm on false and the
+`else` arm on true. Both arms must produce the same supported scalar
+type, `Bool` or `Int32`. Only the selected arm runs. The same rules
+apply in hosted scalar C exports and their local helpers.
+
+The shared parser keeps the existing grammatical role of `not` as a
+name. Postfix `unless` and one-armed `unless` require separate native
+admission. The Crystal profile retains its previous native boundaries.
+[Native Boolean negation checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-negation).
 
 ### Definition result type boundary
 

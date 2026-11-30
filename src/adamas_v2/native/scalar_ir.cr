@@ -20,12 +20,14 @@ module AdamasV2
     MultiplyChecked
     Positive
     NegateChecked
+    BooleanNot
     Compare
     CompareChain
     And
     Or
     FunctionCall
     If
+    Unless
     While
     LocalOpAssignChecked
     DiscardAssign
@@ -441,6 +443,16 @@ module AdamasV2
         unless source[node.span.start_byte.to_i32] == operator
           raise ArgumentError.new("unary arithmetic operator does not match its source span")
         end
+      when .boolean_not?
+        operand = children.first?
+        layout = @logical_source_layout ||= SyntaxSourceLayout.new(@revision, language_profile: @language_profile)
+        unless @language_profile.experimental_adamas? && no_payload?(node) && children.size == 1 && operand &&
+               type_for(operand).bool? && node.span.start_byte < operand.span.start_byte &&
+               node.span.end_byte == operand.span.end_byte && layout.valid_prefix_not_token?(node.span.start_byte) &&
+               @revision.byte_at(node.span.start_byte) == '!'.ord.to_u8 &&
+               layout.skip_complete_syntax_trivia(node.span.start_byte + 1, operand.span.start_byte) == operand.span.start_byte
+          raise ArgumentError.new("BooleanNot requires one source-owned prefix ! token and one Bool operand")
+        end
       when .membership?
         validate_membership!(node, children)
       when .and?, .or?
@@ -553,6 +565,22 @@ module AdamasV2
                contains_keyword?(source, children[1].span.end_byte, children[2].span.start_byte, "else")
           raise ArgumentError.new("If source span must include its condition, else, and matching end")
         end
+      when .unless?
+        unless @language_profile.experimental_adamas? && no_payload?(node) && children.size == 3
+          raise ArgumentError.new("Unless requires a condition, two value arms, and no payload in the Adamas profile")
+        end
+        condition_type = type_for(children[0])
+        then_type = type_for(children[1])
+        else_type = type_for(children[2])
+        unless condition_type.bool? && then_type == else_type && !then_type.no_value?
+          raise ArgumentError.new("Unless requires a Bool condition and same-typed value arms")
+        end
+        layout = @logical_source_layout ||= SyntaxSourceLayout.new(@revision, language_profile: @language_profile)
+        unless layout.keyword_token_at?(node.span.start_byte, node.span.start_byte + "unless".bytesize, "unless") &&
+               layout.keyword_token_at?(node.span.end_byte - "end".bytesize, node.span.end_byte, "end") &&
+               contains_keyword?(source, children[1].span.end_byte, children[2].span.start_byte, "else")
+          raise ArgumentError.new("Unless source span must include its prefix, else, and matching end")
+        end
       when .while?
         unless no_payload?(node) && children.size == 2
           raise ArgumentError.new("While requires condition and body, with no payload")
@@ -625,7 +653,7 @@ module AdamasV2
         ScalarValueType::Int32
       when .local_op_assign_checked?
         ScalarValueType::Int32
-      when .bool?, .compare?, .compare_chain?, .membership?, .and?, .or?
+      when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?
         ScalarValueType::Bool
       when .local_read?
         @local_types[node.local_slot.not_nil!]
@@ -633,7 +661,7 @@ module AdamasV2
         type_for_ref(node.children.first)
       when .discard_assign?
         type_for_ref(node.children.first)
-      when .if?
+      when .if?, .unless?
         type_for_ref(node.children[1])
       when .while?
         ScalarValueType::NoValue

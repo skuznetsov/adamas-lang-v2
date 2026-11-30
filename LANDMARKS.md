@@ -153,11 +153,22 @@ header together. The declaration supplies the public symbol and maps
 It uses the existing conditional initialization guard for right operands.
 [Boolean checks and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting).
 
-The unfiltered suite passed 5,031 examples on Crystal 1.21.1. All 385
-whole-AST differential outcomes matched `7a142e3`, including the
-two existing gaps. The generated artifacts passed the C and C++
-checks in debug and release. The C caller observed a silent
-`SIGTRAP` through the nested call and the selected Boolean operands.
+The same native path accepts prefix `!` on `Bool` and prefix `unless`
+with a `Bool` condition and two arms of the same supported scalar type.
+Nine focused examples ran on Crystal 1.21.1, and the C and C++ export
+callers passed in debug and release. Reversing the condition failed
+that caller's success case.
+[Negation checks and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-negation).
+
+After native negation the unfiltered suite passed 5,047 examples on
+Crystal 1.21.1. A separate focused run passed the strengthened
+single-evaluation check. All 385 whole-AST differential outcomes matched
+the earlier baseline, including the two existing gaps. The generated
+artifacts passed the C and C++ checks in debug and release. The C caller
+observed a silent `SIGTRAP` through the nested call and the selected
+Boolean operands. The runs used `--toolchain-manifest` with the observed
+host linker-shim hash. The private manifest's SHA-256 was
+`98a5d6e871a3b5d7745e883d551f1914f90ae7dc270eb07af7696c9436669db2`.
 [C caller, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
 Hosted export validation checks installed standard headers and the
