@@ -214,6 +214,41 @@ module AdamasV2
       end
     end
 
+    private def reject_bare_indexer_result_name_ahead! : Nil
+      start_byte = @session.committed_cursor_position
+      return if start_byte + 1 >= @session.revision.byte_size
+      return unless @session.revision.byte_at(start_byte) == '['.ord.to_u8 &&
+                    @session.revision.byte_at(start_byte + 1) == ']'.ord.to_u8
+
+      cursor = start_byte + 2
+      while cursor < @session.revision.byte_size && @session.revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      return if cursor >= @session.revision.byte_size || @session.revision.byte_at(cursor) != ':'.ord.to_u8
+      return if cursor + 1 < @session.revision.byte_size && @session.revision.byte_at(cursor + 1) == ':'.ord.to_u8
+
+      @session.unsupported(
+        @session.source_span(start_byte, start_byte + 2),
+        "method name '[]' is outside the parser slice",
+      )
+    end
+
+    private def reject_unrepresented_spaceship_name! : Nil
+      item = @session.raw_item_at(0).as?(ParseUnsupported)
+      return unless item
+
+      start_byte = item.span.start_byte
+      return if start_byte + 3 > @session.revision.byte_size
+      return unless @session.revision.byte_at(start_byte) == '<'.ord.to_u8 &&
+                    @session.revision.byte_at(start_byte + 1) == '='.ord.to_u8 &&
+                    @session.revision.byte_at(start_byte + 2) == '>'.ord.to_u8
+
+      @session.unsupported(
+        @session.source_span(start_byte, start_byte + 3),
+        "method name '<=>' is outside the parser slice",
+      )
+    end
+
     private def parse_forall_type_parameter_list!(keyword : ParseToken) : NodeRef
       @session.consume_item
       @session.skip_horizontal_space
@@ -275,6 +310,8 @@ module AdamasV2
     def parse_prefix(keyword : ParseToken, name_description : String) : DefinitionPrefixParts
       @session.consume_item
       skip_header_trivia
+      reject_bare_indexer_result_name_ahead!
+      reject_unrepresented_spaceship_name!
       receiver : ParseToken? = nil
       name = @session.with_scan_decision(LexScanDecision::MethodDefinitionName) do
         @session.current_token
@@ -310,6 +347,8 @@ module AdamasV2
         end
         @session.consume_item
         skip_header_trivia
+        reject_bare_indexer_result_name_ahead!
+        reject_unrepresented_spaceship_name!
         name = @session.with_scan_decision(LexScanDecision::MethodDefinitionName) do
           @session.current_token
         end

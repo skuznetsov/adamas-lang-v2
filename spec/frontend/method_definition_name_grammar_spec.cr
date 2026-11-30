@@ -112,6 +112,27 @@ describe "method definition operator-name grammar" do
     end
   end
 
+  it "locates unsupported bare indexer and spaceship names at the root and in nominal methods" do
+    ["[]", "<=>"].each do |name|
+      [
+        {"root", "def #{name} : Int32\n  1\nend\n"},
+        {"nominal", bare_method_definition_name_source(name)},
+      ].each do |owner, source|
+        result = method_definition_name_parse(source, "unsupported-bare-name-#{owner}-#{name}")
+        result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+        result.tree.should be_nil
+        result.root.should be_nil
+        issue = result.issue.not_nil!
+        issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+        issue.message.should eq("method name '#{name}' is outside the parser slice")
+        span = issue.range.as(AdamasV2::SourceSpan)
+        span.validate_for!(result.revision)
+        span_text = String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+        span_text.should eq(name)
+      end
+    end
+  end
+
   it "applies the shared === method-name rule across represented header owners" do
     sources = [
       {"module-instance", "module OperatorMethodNameProbe\n  def ===(other : T) : Bool\n    true\n  end\nend\n"},
@@ -247,6 +268,15 @@ describe "method definition operator-name grammar" do
       result.status.complete?.should be_false, spelling
       result.tree.should be_nil, spelling
       result.root.should be_nil, spelling
+      result.issue.try(&.message).should_not eq("method name '[]' is outside the parser slice")
+    end
+
+    ["[] ?(index : Int32) : Bool", "[] =(index : Int32) : Int32"].each_with_index do |spelling, index|
+      source = "class OperatorMethodNameProbe\n  def #{spelling}\n    1\n  end\nend\n"
+      result = method_definition_name_parse(source, "split-indexer-suffix-#{index}")
+      result.status.complete?.should be_false, spelling
+      result.tree.should be_nil, spelling
+      result.issue.try(&.message).should_not eq("method name '[]' is outside the parser slice")
     end
   end
 
