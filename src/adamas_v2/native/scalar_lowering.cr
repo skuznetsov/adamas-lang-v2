@@ -188,7 +188,13 @@ module AdamasV2
       begin
         case syntax_node.kind
         when .nop?
-          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "Nop is only valid as the source root", syntax_node.span)
+          owner = syntax_tree.parent_of(ref)
+          message = if owner && owner.kind.while?
+                      "empty while bodies are outside the native scalar slice"
+                    else
+                      "an empty expression is outside the native scalar slice"
+                    end
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, message, owner.try(&.span) || syntax_node.span)
         when .expressions?
           children = syntax_node.children.map { |child| lower_node(syntax_tree, child) }
           append(ScalarNodeKind::Sequence, syntax_node.span, nil, nil, nil, children)

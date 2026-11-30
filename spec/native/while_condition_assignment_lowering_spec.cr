@@ -8,7 +8,58 @@ private def while_condition_assignment_native_revision(source : String, label : 
   )
 end
 
-describe "While-condition assignment scalar lowering boundary" do
+describe "While scalar lowering boundary" do
+  it "locates an empty body at its source loop, including when selected directly" do
+    loop_source = "while 2 < 3\n  end"
+    source = "# café\nwhile 1 < 2\n  #{loop_source}\nend\n"
+    revision = while_condition_assignment_native_revision(source, "empty-nested-loop")
+    parsed = AdamasV2::Parser.new(revision, language_profile: AdamasV2::SourceLanguageProfile::ExperimentalAdamas).parse
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    syntax_tree = parsed.tree.not_nil!
+    inner_loop = syntax_tree.nodes.find { |node| node.kind.while? && node.ref != syntax_tree.root }.not_nil!
+    empty_body = syntax_tree.resolve(inner_loop.children.last)
+    empty_body.kind.nop?.should be_true
+    lowerer = AdamasV2::ScalarLowerer.new(revision)
+
+    normal = lowerer.lower(syntax_tree)
+    selected = lowerer.lower_roots(syntax_tree, [empty_body.ref], empty_body.span)
+    {normal, selected}.each do |lowered|
+      lowered.tree.should be_nil
+      diagnostic = lowered.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should eq("empty while bodies are outside the native scalar slice")
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      span.validate_for!(revision)
+      span.start_byte.should eq(source.byte_index(loop_source).not_nil!)
+      span.end_byte.should eq(span.start_byte + loop_source.bytesize)
+    end
+  end
+
+  it "checks the condition type before rejecting an empty body" do
+    source = "while 1_u64\nend\n"
+    revision = while_condition_assignment_native_revision(source, "empty-loop-invalid-condition")
+    parsed = AdamasV2::Parser.new(revision, language_profile: AdamasV2::SourceLanguageProfile::ExperimentalAdamas).parse
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+
+    lowered = AdamasV2::ScalarLowerer.new(revision).lower(parsed.tree.not_nil!)
+    lowered.tree.should be_nil
+    diagnostic = lowered.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+    diagnostic.message.should eq("while conditions must be Bool or Int32")
+  end
+
+  it "still lowers an empty source as an empty sequence" do
+    revision = while_condition_assignment_native_revision("# only a comment\n", "empty-source")
+    parsed = AdamasV2::Parser.new(revision).parse
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    syntax_tree = parsed.tree.not_nil!
+    syntax_tree.resolve(syntax_tree.root).kind.nop?.should be_true
+
+    lowered = AdamasV2::ScalarLowerer.new(revision).lower(syntax_tree)
+    lowered.success?.should be_true, lowered.diagnostic.try(&.message)
+    lowered.tree.not_nil!.result_type.should eq(AdamasV2::ScalarValueType::NoValue)
+  end
+
   it "lowers a same-type assignment to a prebound Bool slot in the condition" do
     source = <<-CRYSTAL
       class WhileConditionAssignmentLoweringProbe

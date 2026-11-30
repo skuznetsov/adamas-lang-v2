@@ -42,6 +42,18 @@ module AdamasV2
       @nodes[ref.index.to_i32]
     end
 
+    # The arena is ordered child first. Look up the parent on demand so
+    # diagnostics do not require a reverse index on every syntax tree.
+    def parent_of(ref : NodeRef) : SyntaxNode?
+      child = resolve(ref)
+      ((ref.index.to_i32 + 1)...@nodes.size).each do |index|
+        candidate = @nodes[index]
+        next unless candidate.span.start_byte <= child.span.start_byte && candidate.span.end_byte >= child.span.end_byte
+        return candidate if candidate.children.includes?(ref)
+      end
+      nil
+    end
+
     def if_chain_member?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       @if_chain_members.includes?(ref)
