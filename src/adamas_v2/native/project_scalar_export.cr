@@ -54,9 +54,16 @@ module AdamasV2
         root_node.children.each do |ref|
           node = root.tree.resolve(ref)
           budget.consume!(node.span)
-          unless node.kind.function_def?
-            raise ProjectScalarExportRefusal.new("a scalar C library admits only the export and scalar def helpers at file scope", node.span)
+          next if node.kind.function_def?
+
+          if node.kind.method_def?
+            signature = root.tree.resolve(node.children.first)
+            unless signature.children.any? { |child| root.tree.resolve(child).kind.common_type_root? }
+              message = "scalar def helper '#{node.name}' requires an explicit result type"
+              raise ProjectScalarExportRefusal.new(message, node.name_span.not_nil!)
+            end
           end
+          raise ProjectScalarExportRefusal.new("a scalar C library admits only the export and scalar def helpers at file scope", node.span)
         end
       end
 

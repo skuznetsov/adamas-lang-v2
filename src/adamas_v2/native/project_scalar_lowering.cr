@@ -562,10 +562,15 @@ module AdamasV2
       )
       tree = body_result.tree || raise_lowering_failure(body_result.diagnostic.not_nil!, origin, resolver.failure)
       unless tree.result_type == result_type
+        message, span = if body_roots.empty?
+                          {"function '#{candidate.name}' requires a body that returns #{result_type}", candidate.name_span}
+                        else
+                          {"function body result differs from its declared scalar type", body_source.span}
+                        end
         unavailable = ProjectScalarProgramUnavailable.new(
           ProjectScalarProgramUnavailableReason::ProjectLoweringUnavailable,
           origin,
-          NativeDiagnostic.new(NativeDiagnosticCode::InvalidType, "function body result differs from its declared scalar type", body_source.span)
+          NativeDiagnostic.new(NativeDiagnosticCode::InvalidType, message, span)
         )
         raise ProjectScalarProgramLoweringAbort.new(unavailable)
       end

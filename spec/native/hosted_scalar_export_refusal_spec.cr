@@ -217,6 +217,32 @@ describe "hosted scalar export refusal" do
     end
   end
 
+  it "locates an empty export body at the function name" do
+    source = "# café\nfun answer() : Int32\n  # missing implementation\nend\n"
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scalar-export-empty-body") do |project|
+      result = compile_hosted_scalar_export(project, "main.adm", source)
+      diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+      diagnostic.message.should eq("function 'answer' requires a body that returns Int32")
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      span.start_byte.should eq(source.byte_index("answer").not_nil!)
+      span.end_byte.should eq(span.start_byte + "answer".bytesize)
+    end
+  end
+
+  it "locates a helper without an explicit result type at its name" do
+    source = "# café\nfun answer() : Int32; 42; end\ndef helper\nend\n"
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scalar-export-helper-result") do |project|
+      result = compile_hosted_scalar_export(project, "main.adm", source)
+      diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should eq("scalar def helper 'helper' requires an explicit result type")
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      span.start_byte.should eq(source.byte_index("helper").not_nil!)
+      span.end_byte.should eq(span.start_byte + "helper".bytesize)
+    end
+  end
+
   {
     "mixed arithmetic" => {"value + 1", "two UInt64 operands for + and -"},
     "UInt64 multiply"  => {"value * 1_u64", "two UInt64 operands for + and -"},
