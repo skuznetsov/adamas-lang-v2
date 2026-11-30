@@ -227,9 +227,32 @@ In both modes a checked underflow in a helper trapped after staging
 without modifying the shared C buffer. The caller detected a substitute
 that wrote before trapping. The pinned Crystal 1.21.1 suite passed 5,055
 examples. All 385 whole-AST outcomes match the preceding baseline,
-including two existing unsupported gaps. The next gate adds a typed
-failure channel and `try` to the same call chain.
+including two existing unsupported gaps. The same call chain will
+exercise typed failure and propagation.
 [Contract, gate, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-frame-export-with-fixed-result-layout).
+
+## Adamas propagation prefix syntax
+
+Opted-in `.adm` expressions recognize `try read()` and `try(read())` as
+propagation around the same operand. The operand starts on the same line.
+Selectors, indexes, and a call's own block bind inside the operand.
+Binary operators bind outside the prefix. Explicit receiver methods named
+`try` follow the ordinary call grammar.
+
+The previous compiler invoked a declared `def try` for `try(41)` and
+published C artifacts. The new CLI reports propagation at its source span
+and leaves the output directory absent for either spelling in standalone
+code and a hosted C export, in debug and release. Constant short-circuit
+controls with `false and try(41)` and `true or try(41)` also refuse at
+the prefix. The native frame C and C++ gate passed in both modes. The
+pinned Crystal 1.21.1 suite passed 5,075 examples. All 385 whole-AST
+outcomes match the previous baseline, including two existing unsupported
+gaps.
+
+Refresh these gates after changes to expression grammar, source ownership,
+profile selection, or native publication. The next gate admits a typed
+error channel and checks propagation on the native frame call chain.
+[Contract and checks](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#propagation-prefix-syntax).
 
 ## Typed-call continuation, 2026-10-25
 

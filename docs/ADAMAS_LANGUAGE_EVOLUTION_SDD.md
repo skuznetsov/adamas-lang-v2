@@ -576,11 +576,13 @@ with the same declared error type at each propagation site. Require a
 typed error channel on the operand and a compatible enclosing channel.
 Report a missing or incompatible channel at its source expression.
 
-In `.adm` expression position, a receiver-free `try` is always the
-propagation prefix. `try read_header(bytes)` and
-`try(read_header(bytes))` have the same meaning. A method call can use
-an explicit receiver, as in `self.try(value)` or `value.try { ... }`.
-Crystal retains its existing call syntax.
+The opted-in `.adm` parser admits receiver-free `try` in ordinary value
+expressions. It publishes one source-owned `TryPropagation` node with a
+single operand. `try read_header(bytes)` and `try(read_header(bytes))`
+select the same operand. The parenthesized spelling retains its grouping
+node and span. An explicit receiver invokes an ordinary method, as in
+`self.try(value)` or `value.try { ... }`. Crystal retains its existing
+call syntax.
 
 Calls, member access and indexing bind inside the prefix. Binary
 operators bind outside it. For example,
@@ -588,7 +590,8 @@ operators bind outside it. For example,
 `(try read_u16_be(bytes, at: 2)) + header_size`. Each prefix acts on one
 typed result. Adding two fallible reads requires a `try` at each
 propagation site. Parentheses can group the operand or the unwrapped
-result according to their position.
+result according to their position. An unparenthesized call still uses
+its ordinary argument grammar inside the operand.
 
 The operand's first token must be on the same line as `try`. An opening
 parenthesis on that line permits normal multiline grouping. Apply
@@ -597,6 +600,9 @@ and inside the prefix. In `try read_header(bytes) do ... end`,
 `read_header` owns the block. In
 `consume(try read_header(bytes)) do ... end`, `consume` owns it. A block
 attached to the operand's call is part of the evaluation under `try`.
+The native scalar paths refuse the propagation node before publication.
+The dedicated error channel, operand checks, and propagation lowering
+need their own admission.
 
 Failure construction spelling is open. The pinned Crystal 1.21.1 Spec
 DSL already defines `fail`.

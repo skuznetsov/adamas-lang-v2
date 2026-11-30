@@ -154,7 +154,12 @@ module AdamasV2
     # precedence. The byte index is created on first demand and reused for all
     # Not nodes validated against this layout instance.
     def valid_prefix_not_token?(bang_start : Int64) : Bool
-      index = @prefix_not_source_index ||= PrefixNotSourceIndex.new(@revision, @macro_nodes, logical_word_starts)
+      index = @prefix_not_source_index ||= PrefixNotSourceIndex.new(
+        @revision,
+        @macro_nodes,
+        logical_word_starts,
+        experimental_adamas: @language_profile.experimental_adamas?
+      )
       index.prefix_token_at?(bang_start)
     end
 
@@ -195,6 +200,17 @@ module AdamasV2
 
       facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
       facts.code_token_at(start_byte, end_byte).try { |token| token.identifier && token.text == expected_text } == true
+    end
+
+    # A receiver-free prefix keyword cannot reuse a method selector token.
+    # Check its predecessor in the same executable lexical scope.
+    def receiver_free_identifier_token_at?(start_byte : Int64, end_byte : Int64, expected_text : String) : Bool
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      token = facts.code_token_at(start_byte, end_byte)
+      return false unless token && token.identifier && token.text == expected_text
+
+      previous = facts.previous_code_token_at(start_byte, end_byte)
+      previous.nil? || !previous.text.in?(".", "&.", "::")
     end
 
     def logical_word_start(word : String, left_end : Int64, right_start : Int64) : Int64?

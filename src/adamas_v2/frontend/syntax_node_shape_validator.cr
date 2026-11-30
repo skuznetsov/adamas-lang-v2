@@ -31,6 +31,7 @@ module AdamasV2
       prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
       source_layout : SyntaxSourceLayout? = nil,
       authorized_ffi_type_refs : Set(NodeRef) = Set(NodeRef).new,
+      parent_index : Array(Int32)? = nil,
     )
       @nodes = nodes
       layout = source_layout || SyntaxSourceLayout.new(revision)
@@ -38,7 +39,8 @@ module AdamasV2
       source_shape_validator = call_block_source_shape_validator ||
                                CallBlockSourceShapeValidator.new(revision, layout, nodes)
       @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
-                                            PrefixLoopSourceShapeValidator.new(revision, layout, nodes, IfChainSourceIndex.new(revision, nodes))
+                                            PrefixLoopSourceShapeValidator.new(revision, layout, nodes,
+                                              IfChainSourceIndex.new(revision, nodes, experimental_adamas: layout.experimental_adamas?))
       @macro_expression_source_shape_validator = MacroExpressionSourceShapeValidator.new(revision, layout, nodes)
       typed_literal_source_index = TypedLiteralSourceIndex.new(revision, nodes)
       @character_literal_validator = CharacterLiteralShapeValidator.new(revision)
@@ -73,7 +75,8 @@ module AdamasV2
         layout,
         nodes,
         source_shape_validator,
-        @prefix_loop_source_shape_validator
+        @prefix_loop_source_shape_validator,
+        parent_index: parent_index
       )
       @declaration_validator = SyntaxNodeDeclarationValidator.new(revision, layout, nodes, authorized_ffi_type_refs)
       @callable_validator = SyntaxNodeCallableValidator.new(revision, layout, nodes)
@@ -185,7 +188,7 @@ module AdamasV2
         @case_validator.validate_shape!(input)
       when SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm
         raise ArgumentError.new("legacy exception syntax nodes do not carry common handler authority")
-      when SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Var, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block, SyntaxNodeKind::BlockArgument, SyntaxNodeKind::CallArgumentSplat, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::SpecialVariable, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Until, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString, SyntaxNodeKind::CommandLiteral, SyntaxNodeKind::RegexLiteral, SyntaxNodeKind::StringInterpolationText, SyntaxNodeKind::StringInterpolationExpression, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next, SyntaxNodeKind::And, SyntaxNodeKind::PointerOf, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver, SyntaxNodeKind::WhenImplicitReceiver, SyntaxNodeKind::Not
+      when SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Var, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block, SyntaxNodeKind::BlockArgument, SyntaxNodeKind::CallArgumentSplat, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::SpecialVariable, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Until, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString, SyntaxNodeKind::CommandLiteral, SyntaxNodeKind::RegexLiteral, SyntaxNodeKind::StringInterpolationText, SyntaxNodeKind::StringInterpolationExpression, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next, SyntaxNodeKind::And, SyntaxNodeKind::PointerOf, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver, SyntaxNodeKind::WhenImplicitReceiver, SyntaxNodeKind::Not, SyntaxNodeKind::TryPropagation
         @expression_validator.validate!(input, facts)
       when SyntaxNodeKind::TypeName, SyntaxNodeKind::Path, SyntaxNodeKind::PathSegment, SyntaxNodeKind::NilableType, SyntaxNodeKind::PointerType, SyntaxNodeKind::StaticArrayType, SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::TupleType, SyntaxNodeKind::TypeParameter, SyntaxNodeKind::TypeParameterList, SyntaxNodeKind::ForallTypeParameterList, SyntaxNodeKind::EnumMember, SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody, SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::TypedLocalDeclaration, SyntaxNodeKind::TypeAlias, SyntaxNodeKind::LibTypeDef, SyntaxNodeKind::Include, SyntaxNodeKind::Extend, SyntaxNodeKind::AnnotationDef
         @declaration_validator.validate!(input, facts)

@@ -128,6 +128,27 @@ describe "hosted scalar export refusal" do
     end
   end
 
+  {
+    "hosted C export" => "fun adamas_try_probe() : Int32; try(41); end",
+    "standalone code" => "try(41)",
+  }.each do |lane, body|
+    it "refuses parsed propagation in #{lane} before publication" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-try-refusal") do |project|
+        source = "def try(value : Int32) : Int32; value; end\n#{body}\n"
+        result = compile_hosted_scalar_export(project, "main.adm", source)
+        root = result.snapshot.sources.root
+        result.snapshot.parses[root].status.should eq(AdamasV2::ParseStatus::Complete)
+        result.snapshot.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+        diagnostic.message.should eq("typed failure propagation is not supported by native lowering yet")
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        span.start_byte.should eq(source.index("try(41)").not_nil!)
+        span.end_byte.should eq(span.start_byte + "try(41)".bytesize)
+      end
+    end
+  end
+
   it "authenticates the unsigned literal and arithmetic operator against their source" do
     source = "18_446_744_073_709_551_615_u64 - 1_u64"
     revision = AdamasV2::SourceRevision.capture(

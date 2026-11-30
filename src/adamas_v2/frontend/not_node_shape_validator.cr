@@ -26,7 +26,8 @@ module AdamasV2
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::InstanceVariable,
         SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast,
         SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Unless, SyntaxNodeKind::Not,
-        SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::RespondsToPredicate, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::RegexLiteral)
+        SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::RespondsToPredicate, SyntaxNodeKind::TryPropagation,
+        SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::RegexLiteral)
     end
   end
 end

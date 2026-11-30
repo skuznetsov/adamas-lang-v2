@@ -262,6 +262,8 @@ module AdamasV2
           lower_logical(syntax_tree, syntax_node)
         when .not?
           lower_boolean_not(syntax_tree, syntax_node)
+        when .try_propagation?
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "typed failure propagation is not supported by native lowering yet", syntax_node.span)
         when .if?
           lower_if(syntax_tree, syntax_node)
         when .unless?

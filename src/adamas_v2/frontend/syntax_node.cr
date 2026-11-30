@@ -168,6 +168,7 @@ module AdamasV2
     TypedHashLiteral
     Membership
     RespondsToPredicate
+    TryPropagation
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

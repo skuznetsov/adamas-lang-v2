@@ -30,7 +30,7 @@ module AdamasV2
         @revision,
         @layout,
         @nodes,
-        IfChainSourceIndex.new(@revision, @nodes, @layout.logical_word_starts),
+        IfChainSourceIndex.new(@revision, @nodes, @layout.logical_word_starts, experimental_adamas: @layout.experimental_adamas?),
       )
       @validated_common_route_mask = nil.as(Array(Bool)?)
       @validated_brace_route_mask = nil.as(Array(Bool)?)

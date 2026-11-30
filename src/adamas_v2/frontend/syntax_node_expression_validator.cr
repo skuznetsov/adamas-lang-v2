@@ -40,6 +40,7 @@ module AdamasV2
     @property_write_source_layout_validator : PropertyWriteSourceLayoutValidator
     @command_interpolation_text_refs : Set(NodeRef)
     @regex_interpolation_text_refs : Set(NodeRef)
+    @parent_index : Array(Int32)?
 
     def initialize(
       @revision : SourceRevision,
@@ -47,11 +48,14 @@ module AdamasV2
       @nodes : Array(SyntaxNode),
       call_block_source_shape_validator : CallBlockSourceShapeValidator? = nil,
       prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
+      *,
+      @parent_index : Array(Int32)? = nil,
     )
       @call_block_source_shape_validator = call_block_source_shape_validator ||
                                            CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
       @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
-                                            PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, IfChainSourceIndex.new(@revision, @nodes))
+                                            PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes,
+                                              IfChainSourceIndex.new(@revision, @nodes, experimental_adamas: @layout.experimental_adamas?))
       @not_validator = NotNodeShapeValidator.new(@revision, @layout)
       @property_write_source_layout_validator = PropertyWriteSourceLayoutValidator.new(@revision, @layout, @nodes)
       @command_interpolation_text_refs = Set(NodeRef).new
@@ -120,6 +124,8 @@ module AdamasV2
         end
       when .not?
         @not_validator.validate!(node, children)
+      when .try_propagation?
+        validate_try_propagation_shape!(node, children, facts)
       when .nop?
         unless children.empty? && no_payload && no_call_metadata && node.span.start_byte == node.span.end_byte
           raise ArgumentError.new("Nop nodes must be payload-free and have a zero-width anchor span")
@@ -253,6 +259,9 @@ module AdamasV2
         end
       when .var?
         name = node.name
+        if @layout.experimental_adamas? && name == "try" && !try_variable_target_or_binder?(node)
+          raise ArgumentError.new("receiver-free try is a propagation prefix in Experimental Adamas expression position")
+        end
         unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty? && name != "_" &&
                !name.in?("$~", "$?") &&
                @layout.span_matches?(node.span, name)
@@ -723,12 +732,78 @@ module AdamasV2
         !!@layout.transfer_consumed_end(node, children, @nodes)
     end
 
+    private def validate_try_propagation_shape!(node : SyntaxNode, children : Array(SyntaxNode), facts : SyntaxNodeShapeFacts) : Nil
+      operand = children.first?
+      keyword_end = node.span.start_byte + "try".bytesize.to_i64
+      consumed_end = operand.try { |candidate| @layout.expression_consumed_end(candidate, @nodes) }
+      unless @layout.experimental_adamas? && children.size == 1 && operand && valid_try_operand?(operand) &&
+             facts.no_payload && facts.no_call_metadata &&
+             node.header_span.nil? && node.multi_assignment_layout.nil? && node.external_parameter_name.nil? &&
+             node.block_parameters.empty? && node.regex_options.nil? &&
+             node.span.start_byte < operand.span.start_byte && node.span.end_byte == operand.span.end_byte &&
+             consumed_end == node.span.end_byte &&
+             @layout.receiver_free_identifier_token_at?(node.span.start_byte, keyword_end, "try") &&
+             @layout.skip_horizontal_only(keyword_end, operand.span.start_byte) == operand.span.start_byte
+        raise ArgumentError.new("TryPropagation requires one same-line source-owned operand, exact receiver-free try token, and no metadata")
+      end
+    end
+
+    private def valid_try_operand?(operand : SyntaxNode) : Bool
+      kind = operand.kind
+      return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind)
+      return false if kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::Or, SyntaxNodeKind::And,
+                        SyntaxNodeKind::Membership, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Ternary,
+                        SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign)
+      return false if kind.control_transfer?
+
+      if kind.if? || kind.unless?
+        operand_children = operand.children.compact_map { |ref| endpoint_node_for(ref) }
+        return false if operand_children.size != operand.children.size
+        return false if SyntaxNodeExpressionValidator.postfix_control_node?(operand, operand_children)
+      end
+
+      if kind.call?
+        form = operand.call_form
+        return false if form.try(&.in?(CallForm::IndexWrite, CallForm::PropertyWrite))
+        return false if form.try(&.operator?) && operand.children.size != 1
+      end
+      true
+    end
+
+    private def try_variable_target_or_binder?(node : SyntaxNode) : Bool
+      parent_index = @parent_index || return false
+      index = node.ref.index
+      return false unless index >= 0 && index < parent_index.size
+      parent_slot = parent_index[index.to_i32]?
+      return false unless parent_slot && parent_slot >= 0
+
+      parent = @nodes[parent_slot]?
+      return false unless parent
+      slot = parent.children.index(node.ref)
+      return false unless slot
+
+      case parent.kind
+      when .assign?, .op_assign?, .type_declaration?, .typed_local_declaration?
+        slot == 0
+      when .multi_assign?
+        target_count = parent.multi_assignment_layout.try(&.target_count)
+        target_count.try { |count| slot < count } == true
+      when .lib_aggregate_field?
+        slot < parent.children.size - 1
+      else
+        false
+      end
+    end
+
     private def validate_call_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
       name = node.name
       form = node.call_form
       name_span = node.name_span
       unless name && !name.empty? && node.value.nil? && form
         raise ArgumentError.new("Call nodes require a name, form, and exact name span")
+      end
+      if @layout.experimental_adamas? && name == "try" && node.receiver_argument_children.nil?
+        raise ArgumentError.new("receiver-free try calls are represented by TryPropagation in Experimental Adamas expression position")
       end
       if name == RespondsToPredicateSyntax::KEYWORD
         raise ArgumentError.new("responds_to? requires a dedicated predicate node")

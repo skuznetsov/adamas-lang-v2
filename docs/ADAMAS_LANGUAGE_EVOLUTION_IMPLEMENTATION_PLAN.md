@@ -1476,6 +1476,9 @@ the slice to restore the prior native refusals.
 
 Qualify the [typed propagation contract](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation)
 before migrating the two call sites in `decode -> read_header -> read_u16_be`.
+
+#### Propagation prefix syntax
+
 Compare the normalized trees and bindings of the spaced and parenthesized
 prefixes in `.adm`. Check addition and disjunction outside the prefix,
 two fallible operands with separate prefixes, and member access inside
@@ -1485,11 +1488,25 @@ CRLF after the prefix before the first operand token, including a line
 comment before the break.
 
 Check block ownership in `try read_header(bytes) do ... end` and
-`consume(try read_header(bytes)) do ... end`, with trace markers in the
-two calls and the block. Check an explicit receiver call to a method
-named `try`, a receiver call with a block, and the pinned Crystal call
-forms. Reject a plain operand, an incompatible error channel, and a
-propagation site outside a compatible fallible function.
+`consume(try read_header(bytes)) do ... end` by inspecting the call and
+block children of the parsed tree. Check an explicit receiver call to a
+method named `try`, a receiver call with a block, and the pinned Crystal
+call forms.
+
+The native refusal gate uses a source with a real `def try(value : Int32)`
+and an expression spelled `try(41)`. The `.adm` parse must succeed and
+the compiler must diagnose propagation at its source span before creating
+the output directory, both in standalone code and in a hosted C export.
+Run the frontend and native refusal specs with `scripts/test.py`, then
+the unfiltered suite and the pinned whole-AST comparison. Re-run the
+source and block ownership checks when expression or call grammar changes.
+
+#### Typed failure and lowering
+
+Select failure construction and signature spelling before admitting their
+grammar. Reject a plain operand, an incompatible error channel, and a
+propagation site outside a compatible fallible function. Check block
+execution with separate trace markers in the two calls and the block.
 
 Exercise failure originating at each depth. Check one evaluation per
 operand and exactly one cleanup per acquired resource. Check no cleanup

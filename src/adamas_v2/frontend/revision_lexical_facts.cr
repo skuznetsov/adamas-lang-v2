@@ -30,6 +30,20 @@ module AdamasV2
     end
 
     def token_at(start_byte : Int64, end_byte : Int64) : NamedCallArgumentsInterpolationToken?
+      index = token_index_at(start_byte)
+      token = @tokens[index]?
+      token if token && token.start_byte == start_byte && token.end_byte == end_byte
+    end
+
+    def previous_token_at(start_byte : Int64, end_byte : Int64) : NamedCallArgumentsInterpolationToken?
+      index = token_index_at(start_byte)
+      token = @tokens[index]?
+      return unless token && token.start_byte == start_byte && token.end_byte == end_byte
+
+      index > 0 ? @tokens[index - 1]? : nil
+    end
+
+    private def token_index_at(start_byte : Int64) : Int32
       low = 0
       high = @tokens.size
       while low < high
@@ -40,9 +54,7 @@ module AdamasV2
           high = middle
         end
       end
-
-      token = @tokens[low]?
-      token if token && token.start_byte == start_byte && token.end_byte == end_byte
+      low.to_i32
     end
   end
 
@@ -311,6 +323,19 @@ module AdamasV2
     def code_token_at(start_byte : Int64, end_byte : Int64) : NamedCallArgumentsInterpolationToken?
       return nil unless @complete && start_byte < end_byte
       @code_tokens_by_span[{start_byte, end_byte}]?
+    end
+
+    # Returns the immediately preceding executable token in the same lexical
+    # scope as an exact token span, using the scopes' sorted token indexes.
+    def previous_code_token_at(start_byte : Int64, end_byte : Int64) : NamedCallArgumentsInterpolationToken?
+      return nil unless @complete && start_byte < end_byte
+
+      @scopes.each do |scope|
+        next unless scope.token_at(start_byte, end_byte)
+
+        return scope.previous_token_at(start_byte, end_byte)
+      end
+      nil
     end
 
     # Root declarations must use tokens from the revision's actual root code

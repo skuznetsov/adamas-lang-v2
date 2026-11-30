@@ -1051,7 +1051,8 @@ module AdamasV2
       previous_token = @tokens[index - 1]
       previous = previous_token.text
       return true if @tokens[index].line_before || previous_token.logical_operator? ||
-                     previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "?")
+                     previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "?") ||
+                     propagation_prefix_token?(index - 1)
       # A same-line value-less return before `if` or `unless` is a postfix
       # modifier, not a new block opener. A line break or explicit separator
       # still takes the opener path above.
@@ -1778,8 +1779,13 @@ module AdamasV2
       # remain outside named-call ownership.
       return true if index > 0 && @tokens[index - 1].text.in?(".", "&.")
       return false unless token.identifier
+      return false if propagation_prefix_token?(index)
       return true if ContextualNameGrammar.ordinary_local_keyword?(LexTokenKind::Keyword, token.text)
       !CONTROL_WORDS.includes?(token.text)
+    end
+
+    private def propagation_prefix_token?(index : Int32) : Bool
+      @layout.experimental_adamas? && keyword_token?(@tokens, index, "try")
     end
 
     private def member_token?(index : Int32) : Bool
@@ -1805,7 +1811,8 @@ module AdamasV2
           opening = @matching_delimiter[cursor]?
           return remember_expression_start(path, nil) unless opening
           opening_index = opening.not_nil!
-          if token.text == ")" && opening_index > 0 && @tokens[opening_index - 1].identifier
+          if token.text == ")" && opening_index > 0 && @tokens[opening_index - 1].identifier &&
+             !propagation_prefix_token?(opening_index - 1)
             cursor = opening_index - 1
             next
           elsif token.text == "]" && opening_index > 0 && expression_atom_or_close?(@tokens[opening_index - 1])

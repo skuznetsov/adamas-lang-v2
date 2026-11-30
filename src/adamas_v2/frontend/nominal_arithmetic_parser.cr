@@ -144,12 +144,34 @@ module AdamasV2
         if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus, LexTokenKind::Tilde, LexTokenKind::WrappingMinus)
           return parse_unary(operator, context, expression_context)
         end
+        if @session.language_profile.experimental_adamas? && operator.kind.identifier? && operator.value == "try"
+          return parse_try(operator, context, expression_context)
+        end
       end
       atom = @parse_atom_with_postfix.call(context, expression_context)
       if finish_atom_for_not && not_operand_finisher
         ExpressionValue.node(not_operand_finisher.call(@materialize.call(atom, expression_context), expression_context))
       else
         atom
+      end
+    end
+
+    private def parse_try(prefix : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) : ExpressionValue
+      @session.with_nesting(prefix.span, "try operand") do
+        @session.consume_item
+        @session.skip_horizontal_space
+        item = @session.raw_item_at(0)
+        if item.nil? || item.is_a?(ParseTrivia)
+          @session.reject(item.try(&.span) || @session.eof_span, ParseIssueCode::ExpectedExpression, "expected a try operand on the same line")
+        end
+        ensure_operand_after!(prefix, context)
+        @transfer_entry_guard.reject_leading_transfer!(context, "try operand")
+        operand = @materialize.call(parse_unary_or_atom(context, expression_context), expression_context)
+        ExpressionValue.node(@session.append(
+          SyntaxNodeKind::TryPropagation,
+          @session.source_span(prefix.span.start_byte, @session.span_for(operand).end_byte),
+          children: [operand]
+        ))
       end
     end
 

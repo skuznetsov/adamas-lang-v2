@@ -125,7 +125,7 @@ module AdamasV2
       MultiAssignmentSourceValidator.new(@revision, @nodes).validate!
 
       raise ArgumentError.new("syntax tree arena belongs to another revision") unless @revision.valid_utf8?
-      @if_chain_source_index = IfChainSourceIndex.new(@revision, @nodes, @layout.logical_word_starts)
+      @if_chain_source_index = IfChainSourceIndex.new(@revision, @nodes, @layout.logical_word_starts, experimental_adamas: @layout.experimental_adamas?)
       @prefix_loop_source_shape_validator = PrefixLoopSourceShapeValidator.new(
         @revision,
         @layout,
@@ -152,6 +152,7 @@ module AdamasV2
         @prefix_loop_source_shape_validator.not_nil!,
         source_layout: @layout,
         authorized_ffi_type_refs: authorized_ffi_type_refs,
+        parent_index: parent_index,
       )
       @nodes.each do |node|
         node_refs = node.children
