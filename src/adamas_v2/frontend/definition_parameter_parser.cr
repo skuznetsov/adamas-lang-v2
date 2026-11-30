@@ -546,6 +546,18 @@ module AdamasV2
 
     private def next_signature_token : ParseToken?
       skip_signature_trivia
+      # The lexer leaves ** as an unsupported suffix outside type syntax.
+      # In an Adamas formal list the diagnostic can point to the marker itself.
+      if @policy.method? && @session.language_profile.experimental_adamas? &&
+         (suffix = @session.raw_item_at(0).as?(ParseUnsupported)) && suffix.kind.syntax?
+        start_byte = suffix.span.start_byte
+        if start_byte + 2 <= suffix.span.end_byte &&
+           @session.revision.byte_at(start_byte) == '*'.ord.to_u8 &&
+           @session.revision.byte_at(start_byte + 1) == '*'.ord.to_u8
+          marker = @session.source_span(start_byte, start_byte + 2)
+          @session.unsupported(marker, "double-splat definition parameters are outside the parser slice")
+        end
+      end
       @session.current_token
     end
   end

@@ -66,30 +66,33 @@ module AdamasV2
 
       if typed_profile
         build_typed_function(open, name, header, "def")
-      elsif refusal = @definitions.method_signature_layout_refusal(header)
+      elsif refusal = @definitions.method_signature_layout_refusal(header) || root_method_projection_refusal(header)
         @session.unsupported(refusal[0], refusal[1])
-      elsif root_method_projection_supported?(header)
-        build_root_method(open, name, header)
       else
-        evidence = header.result_colon.try(&.span) || header.parameters.find do |parameter|
-          parameter.external_name_token || parameter.special_node || parameter.instance_variable
-        end.try(&.name_token).try(&.span) || @session.current_item.try(&.span) || @session.eof_span
-        @session.unsupported(evidence, "root definition header has no supported AST projection")
+        build_root_method(open, name, header)
       end
     end
 
-    private def root_method_projection_supported?(header : DefinitionHeaderParts) : Bool
-      return false if header.prefix.receiver
-      return false if header.parameters.any? do |parameter|
-                        parameter.special_node || parameter.external_name_token || parameter.instance_variable
-                      end
+    private def root_method_projection_refusal(header : DefinitionHeaderParts) : Tuple(SourceSpan, String)?
+      header.parameters.each do |parameter|
+        if external = parameter.external_name_token
+          return {external.span, "external parameter names are outside the root def slice"}
+        end
+        if parameter.instance_variable
+          return {parameter.name_token.not_nil!.span, "instance variable parameters are outside the root def slice"}
+        end
+        if formal = parameter.special_node
+          construct = @session.node_for(formal).kind.method_keyword_separator? ? "keyword-only separators" : "block parameters"
+          return {@session.span_for(formal), "#{construct} are outside the root def slice"}
+        end
+      end
 
       layout = SyntaxSourceLayout.new(@session.revision)
       if !layout.line_terminator_free?(header.signature_span.start_byte, header.signature_span.end_byte) &&
          header.parameters.any? { |parameter| parameter.has_default }
-        return false
+        return {header.signature_span, "multiline root def signatures with defaults are outside the parser slice"}
       end
-      true
+      nil
     end
 
     private def build_typed_function(

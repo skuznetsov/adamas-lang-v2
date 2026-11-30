@@ -1,12 +1,16 @@
 require "../spec_helper"
 require "./syntax_tree_mutation_helpers"
 
-private def common_definition_header_parse(source : String, label : String) : AdamasV2::ParseResult
+private def common_definition_header_parse(
+  source : String,
+  label : String,
+  profile : AdamasV2::SourceLanguageProfile = AdamasV2::SourceLanguageProfile::Crystal,
+) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("common-definition-header", "mem://common-definition-header/#{label}", "root"),
     source.to_slice
   )
-  AdamasV2::Parser.new(revision).parse
+  AdamasV2::Parser.new(revision, language_profile: profile).parse
 end
 
 private def common_definition_header_text(result : AdamasV2::ParseResult, span : AdamasV2::SourceSpan) : String
@@ -965,6 +969,27 @@ describe "shared definition headers" do
     unsupported_span.end_byte.should eq(source.bytesize.to_i64)
     result.tree.should be_nil
     result.root.should be_nil
+  end
+
+  [
+    {"**options", "**", "double-splat definition parameters"},
+    {"left : UInt64, **options", "**", "double-splat definition parameters"},
+    {"external value : UInt64", "external", "external parameter names"},
+    {"@value : UInt64", "@value", "instance variable parameters"},
+    {"left : UInt64, *, right : UInt64", "*", "keyword-only separators"},
+    {"left, *, right : UInt64", "*", "keyword-only separator requires typed parameters"},
+  ].each do |formals, marker, message|
+    it "locates an unsupported root formal in #{formals}" do
+      source = "# café\ndef pick(#{formals}) : UInt64\n  1_u64\nend\n"
+      result = common_definition_header_parse(source, "unsupported-root-formal", AdamasV2::SourceLanguageProfile::ExperimentalAdamas)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should contain(message)
+      common_definition_header_assert_span(result, issue.range.as(AdamasV2::SourceSpan), source.byte_index(marker).not_nil!.to_i64, marker)
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
   end
 
   it "rejects receiver methods detached from their nominal owner or foreign revision" do
