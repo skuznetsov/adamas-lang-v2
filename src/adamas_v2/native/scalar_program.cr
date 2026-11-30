@@ -129,6 +129,11 @@ module AdamasV2
 
   abstract class ScalarCallResolver
     abstract def resolve(name : String, argument_count : Int32, span : SourceSpan) : ScalarResolvedCall
+
+    # Diagnostic queries must not register a call or consume lowering budget.
+    def zero_argument_function?(_name : String) : Bool
+      false
+    end
   end
 
   class ScalarFunction

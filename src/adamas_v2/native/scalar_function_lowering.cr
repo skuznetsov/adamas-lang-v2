@@ -147,6 +147,20 @@ module AdamasV2
       failure(NativeDiagnosticCode::InvalidScalarTree, "scalar program validation failed: #{error.message}")
     end
 
+    def zero_argument_function?(name : String) : Bool
+      matches = @definitions_by_name[name]?
+      return false unless matches && matches.size == 1
+
+      definition = @definition_nodes[matches.first]
+      signature = @syntax_tree.resolve(definition.children.first)
+      return false unless signature.child_count == 1
+
+      resolve_type(@syntax_tree.resolve(signature.children.first))
+      true
+    rescue ScalarCallResolutionError
+      false
+    end
+
     def resolve(name : String, argument_count : Int32, span : SourceSpan) : ScalarResolvedCall
       matches = @definitions_by_name[name]?
       unless matches

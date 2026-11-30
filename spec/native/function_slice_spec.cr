@@ -189,6 +189,27 @@ describe AdamasV2::NativeSliceCompiler do
     end
   end
 
+  it "offers parentheses only for a unique zero-argument scalar signature in the Adamas profile" do
+    adamas = AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    crystal = AdamasV2::SourceLanguageProfile::Crystal
+    scalar = "def helper() : Int32\n  1\nend\n"
+    cases = {
+      {adamas, scalar, ". Write 'helper()' for a scalar function call"},
+      {adamas, "def helper() : String\n  \"x\"\nend\n", ""},
+      {adamas, scalar + scalar, ""},
+      {crystal, scalar, ""},
+    }
+    cases.each do |profile, declarations, hint|
+      revision = function_slice_revision(declarations + "helper\n", "implicit-call-hint")
+      parsed = AdamasV2::Parser.new(revision, language_profile: profile).parse
+      parsed.status.complete?.should be_true, parsed.issue.try(&.message)
+      lowered = AdamasV2::ScalarProgramLowerer.new(revision, parsed.tree.not_nil!, parse_result: parsed).lower
+      diagnostic = lowered.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall)
+      diagnostic.message.should eq("unresolved implicit call helper#{hint}")
+    end
+  end
+
   it "preserves recursive frames, forward calls, and mutual recursion" do
     cases = {
       {

@@ -118,6 +118,10 @@ module AdamasV2
       @failure = nil
     end
 
+    def zero_argument_function?(name : String) : Bool
+      @resolver.zero_argument_function?(name)
+    end
+
     def resolve(name : String, argument_count : Int32, span : SourceSpan) : ScalarResolvedCall
       span.validate_for!(@caller_origin.revision)
       @budget.consume!(span) # one edge for every static call, including repeats

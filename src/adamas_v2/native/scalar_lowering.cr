@@ -789,7 +789,7 @@ module AdamasV2
 
       if form.implicit?
         message = "unresolved implicit call #{name}"
-        if syntax_tree.language_profile.experimental_adamas?
+        if syntax_tree.language_profile.experimental_adamas? && @call_resolver.try(&.zero_argument_function?(name))
           message += ". Write '#{name}()' for a scalar function call"
         end
         fail_lowering(NativeDiagnosticCode::UnresolvedImplicitCall, message, syntax_node.span)

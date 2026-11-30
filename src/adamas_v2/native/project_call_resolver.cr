@@ -43,6 +43,13 @@ module AdamasV2
       end
     end
 
+    def zero_argument_function?(name : String) : Bool
+      if lookup = @inventory.lookup_top_level_free_function(name).as?(ProjectFunctionUnique)
+        return lookup.candidate.supported? && lookup.candidate.parameter_count.zero?
+      end
+      false
+    end
+
     def resolve(name : String, argument_count : Int32, span : SourceSpan) : ScalarResolvedCall
       span.validate_for!(@caller_origin.revision)
       case lookup = @inventory.lookup_top_level_free_function(name)

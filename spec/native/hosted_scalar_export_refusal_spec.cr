@@ -302,6 +302,28 @@ describe "hosted scalar export refusal" do
   end
 
   {
+    "unknown identifier"    => {"typo", "typo", ""},
+    "unknown operand"       => {"value + missing", "missing", ""},
+    "helper with arguments" => {"helper", "helper", "def helper(x : UInt64) : UInt64; x; end\n"},
+  }.each do |label, (body, name, declaration)|
+    it "omits the scalar call hint for #{label}" do
+      prefix = "# café\nfun answer(value : UInt64) : UInt64\n  "
+      source = prefix + body + "\nend\n" + declaration
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scalar-export-bare-call") do |project|
+        result = compile_hosted_scalar_export(project, "main.adm", source)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall)
+        diagnostic.message.should eq("unresolved implicit call #{name}")
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        span.validate_for!(result.snapshot.sources.units[result.snapshot.sources.root].revision)
+        start_byte = prefix.bytesize + body.bytesize - name.bytesize
+        span.start_byte.should eq(start_byte)
+        span.end_byte.should eq(start_byte + name.bytesize)
+      end
+    end
+  end
+
+  {
     "mixed arithmetic" => {"value + 1", "two UInt64 operands for + and -"},
     "UInt64 multiply"  => {"value * 1_u64", "two UInt64 operands for + and -"},
     "mixed ordering"   => {"if value > 1; value; else; 0_u64; end", "same supported integer type"},
