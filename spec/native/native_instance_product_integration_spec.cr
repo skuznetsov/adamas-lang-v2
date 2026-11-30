@@ -2,6 +2,7 @@ require "spec"
 require "file_utils"
 require "json"
 require "../../src/adamas_v2"
+require "../support/native_crash_report"
 require "../support/native_instance_bridge"
 require "../support/toolchain_manifest"
 
@@ -497,7 +498,7 @@ describe "ProductCompiler native instance integration" do
       )
       result.compiled?.should be_true, result.native_result.try { |native| native.diagnostic.try(&.message) }
       executable = result.native_result.not_nil!.executable_path.not_nil!
-      status = Process.run(executable)
+      status = AdamasV2::SpecSupport::NativeCrashReport.run(executable)
       status.success?.should be_false
       status.exit_code?.should_not eq(0)
     end

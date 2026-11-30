@@ -3,6 +3,7 @@ require "digest/sha256"
 require "file_utils"
 require "json"
 require "../../src/adamas_v2"
+require "../support/native_crash_report"
 require "../support/native_instance_bridge"
 require "../support/toolchain_manifest"
 
@@ -867,7 +868,7 @@ describe AdamasV2::NativeSliceCompiler do
     result.success?.should be_true
     stdout = IO::Memory.new
     stderr = IO::Memory.new
-    status = Process.run(result.executable_path.not_nil!, output: stdout, error: stderr)
+    status = AdamasV2::SpecSupport::NativeCrashReport.run(result.executable_path.not_nil!, output: stdout, error: stderr)
     status.success?.should be_false
     stdout.to_s.should eq("")
   ensure
