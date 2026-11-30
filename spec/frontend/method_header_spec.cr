@@ -1,11 +1,26 @@
 require "../spec_helper"
 
-private def method_header_result(source : String, budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new) : AdamasV2::ParseResult
+module AdamasV2
+  describe "setter result colon framing" do
+    it "does not treat assignments and receiver calls as setter definitions" do
+      ["h= : Int32", "receiver.def h= : Int32", "def h = : Int32", "def h=\n: Int32"].each do |source|
+        revision = SourceRevision.capture(SourceUnitKey.new("setter", "mem://setter/colon", "root"), source.to_slice)
+        RevisionLexicalFacts.new(revision, include_code_tokens: true).complete.should be_false, source
+      end
+    end
+  end
+end
+
+private def method_header_result(
+  source : String,
+  budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new,
+  language_profile : AdamasV2::SourceLanguageProfile = AdamasV2::SourceLanguageProfile::Crystal,
+) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("method-header", "mem://method-header/spec", "root"),
     source.to_slice
   )
-  AdamasV2::Parser.new(revision, budget).parse
+  AdamasV2::Parser.new(revision, budget, language_profile: language_profile).parse
 end
 
 private def method_header_text(result : AdamasV2::ParseResult, span : AdamasV2::SourceSpan) : String
@@ -586,6 +601,29 @@ describe "parenthesized nominal method headers" do
     signature = tree.resolve(method.children.first)
     method_header_text(parsed, tree.resolve(signature.children.last).span).should eq("Int32")
     method_header_text(parsed, tree.resolve(method.children.last).span).should eq("value")
+  end
+
+  it "keeps a result colon after a bare setter name in both language profiles" do
+    [
+      {"def h= : Int32\n  1\nend\n", "h=", "Int32"},
+      {"def h=: UInt64\n  1_u64\nend\n", "h=", "UInt64"},
+      {"# café\nf.def\ndef\n  h= : Int32\n  read(value: 1)\nend\n", "h=", "Int32"},
+      {"class Probe\n  def self.\n    type= : Int32\n    1\n  end\nend\n", "type=", "Int32"},
+      {"class Probe\n  def []= : Int32\n    1\n  end\nend\n", "[]=", "Int32"},
+    ].each do |source, name, result_type|
+      AdamasV2::SourceLanguageProfile.each do |profile|
+        parsed = method_header_result(source, language_profile: profile)
+        parsed.status.should eq(AdamasV2::ParseStatus::Complete), "#{profile}: #{parsed.issue.try(&.message)}"
+        tree = parsed.tree.not_nil!
+        tree.nodes.none?(&.kind.function_def?).should be_true
+        method = tree.nodes.find(&.kind.method_def?).not_nil!
+        method.name.should eq(name)
+        method_header_text(parsed, method.name_span.not_nil!).should eq(name)
+        signature = tree.resolve(method.children[-2])
+        signature.children.size.should eq(1)
+        method_header_text(parsed, tree.resolve(signature.children.first).span).should eq(result_type)
+      end
+    end
   end
 
   it "rejects a forged root FunctionDef setter projection" do

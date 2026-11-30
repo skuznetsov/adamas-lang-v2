@@ -736,10 +736,16 @@ module AdamasV2
       return false unless token && token.identifier && token.text == spelling
       following = tokens[index + 1]?
       return false if following && following.text == ":" && token.end_byte == following.start_byte
-      return false if index > 0 && tokens[index - 1].text.in?(".", "&.", "::")
-      return false if index > 0 && tokens[index - 1].text == "def"
-      return false if index > 0 && tokens[index - 1].text == ":" && tokens[index - 1].end_byte == token.start_byte
-      true
+      return false if index > 0 && tokens[index - 1].text == "def" && !member_or_symbol_name?(tokens, index - 1)
+
+      !member_or_symbol_name?(tokens, index)
+    end
+
+    private def member_or_symbol_name?(tokens : Array(NamedCallArgumentsInterpolationToken), index : Int32) : Bool
+      return false if index == 0
+      previous = tokens[index - 1]
+      previous.text.in?(".", "&.", "::") ||
+        (previous.text == ":" && previous.end_byte == tokens[index].start_byte)
     end
 
     private def can_end_expression?(token : NamedCallArgumentsInterpolationToken?) : Bool
@@ -782,6 +788,7 @@ module AdamasV2
       return true if token.identifier && token.end_byte == colon_start_byte
       return true if aggregate_field_keyword_can_precede_separator_colon?(token, colon_start_byte)
       return true if ffi_parameter_keyword_can_precede_separator_colon?(token, colon_start_byte)
+      return true if setter_definition_name_before_colon?(tokens, colon_start_byte)
       return true if contextual_name_can_precede_separator_colon?(tokens)
       return true if transfer_keyword_can_precede_non_symbol_colon?(tokens, colon_start_byte)
       return true if token_can_precede_separator_colon?(token)
@@ -792,6 +799,38 @@ module AdamasV2
       closing_bracket.text == "]" &&
         closing_bracket.end_byte == closing_bracket.start_byte + 1_i64 &&
         closing_bracket.end_byte == token.start_byte
+    end
+
+    # A parameterless setter has no closing parenthesis before its result
+    # colon. Its contiguous final "=" belongs to the definition name.
+    private def setter_definition_name_before_colon?(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      colon_start_byte : Int64,
+    ) : Bool
+      return false if tokens.size < 3
+      suffix = tokens.last
+      return false unless suffix.text == "=" && @layout.line_terminator_free?(suffix.end_byte, colon_start_byte)
+
+      name_index = tokens.size - 2
+      name = tokens[name_index]
+      return false unless name.end_byte == suffix.start_byte
+
+      if name.text == "]"
+        return false if name_index < 2
+        name_index -= 1
+        opening = tokens[name_index]
+        return false unless opening.text == "[" && opening.end_byte == name.start_byte
+      else
+        return false unless name.identifier
+        kind = Lexer::KEYWORDS.includes?(name.text) ? LexTokenKind::Keyword : LexTokenKind::Identifier
+        return false unless MethodDefinitionNameGrammar.setter_base_name_token?(kind, name.text)
+      end
+
+      prefix = name_index - 1
+      if prefix >= 2 && tokens[prefix].text == "." && !tokens[prefix].line_before && tokens[prefix - 1].text == "self"
+        prefix -= 2
+      end
+      keyword_token?(tokens, prefix, "def")
     end
 
     # A Lib aggregate field may use a keyword as a name before its separator
