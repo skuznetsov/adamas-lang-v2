@@ -2,6 +2,27 @@ require "json"
 require "system/user"
 
 module AdamasV2::SpecSupport::NativeCrashReport
+  def self.matches_executable_path?(reported_path : String, executable : String) : Bool
+    return false unless reported_path.starts_with?("/") && executable.starts_with?("/")
+    return true if reported_path == executable
+
+    actual = Path.posix(executable)
+    name = actual.basename
+    return false if name.empty? || name.includes?('*') || actual.normalize.to_s != executable
+
+    suffix = "/*/#{name}"
+    return false unless reported_path.ends_with?(suffix)
+    prefix = reported_path.byte_slice(0, reported_path.bytesize - suffix.bytesize)
+    return false if prefix.empty? || prefix.includes?('*') || Path.posix(prefix).normalize.to_s != prefix
+
+    # ReportCrash can also redact the volume name itself.
+    return true if prefix == "/Volumes/VOLUME" && executable.starts_with?("/Volumes/")
+
+    directory = "#{prefix}/"
+    # The mask stands for all hidden directories between the prefix and the executable.
+    executable.starts_with?(directory) && executable.byte_slice(directory.bytesize).includes?('/')
+  end
+
   def self.run(executable : String,
                output : Process::Redirect | IO = Process::Redirect::Close,
                error : Process::Redirect | IO = Process::Redirect::Close) : Process::Status
@@ -56,9 +77,8 @@ module AdamasV2::SpecSupport::NativeCrashReport
         file.gets # The first line contains crash-report metadata.
         ReportIdentity.from_json(file)
       end
-      # macOS redacts volume paths. The child PID, parent PID, and time still bind the report.
-      path_matches = report.path == executable ||
-                     (executable.starts_with?("/Volumes/") && report.path == "/Volumes/VOLUME/*/#{name}")
+      # The child PID, parent PID, and time bind even reports with redacted paths.
+      path_matches = matches_executable_path?(report.path, executable)
       path_matches && report.name == name && report.pid == pid && report.parent_pid == Process.pid
     rescue File::Error | JSON::ParseException | JSON::SerializableError
       false # ReportCrash can still be writing the file.
