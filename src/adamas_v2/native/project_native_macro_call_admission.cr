@@ -90,16 +90,20 @@ module AdamasV2
     # Checks aggregate declaration effects before any lane can publish output.
     # Callable bodies remain demand-driven and are checked only when selected.
     def refusal_for_project_effects : String?
-      return REFUSAL_PROFILE_MISMATCH unless profile_supported?
-      return REFUSAL_INCOMPLETE_CONTEXT unless @project_mode
+      project_effects_refusal.try(&.message)
+    end
+
+    def project_effects_refusal : ProjectNativeMacroEffectRefusal?
+      return ProjectNativeMacroEffectRefusal.new(REFUSAL_PROFILE_MISMATCH) unless profile_supported?
+      return ProjectNativeMacroEffectRefusal.new(REFUSAL_INCOMPLETE_CONTEXT) unless @project_mode
 
       effects = @project_effects
-      return REFUSAL_INCOMPLETE_CONTEXT unless effects
-      return effects.not_nil!.refusal_reason if effects.not_nil!.refusal_reason
-      return REFUSAL_INCOMPLETE_CONTEXT unless effects.not_nil!.complete?
+      return ProjectNativeMacroEffectRefusal.new(REFUSAL_INCOMPLETE_CONTEXT) unless effects
+      return effects.not_nil!.refusal.not_nil! if effects.not_nil!.refusal
+      return ProjectNativeMacroEffectRefusal.new(REFUSAL_INCOMPLETE_CONTEXT) unless effects.not_nil!.complete?
       nil
     rescue ArgumentError | IndexError | OverflowError
-      REFUSAL_INCOMPLETE_CONTEXT
+      ProjectNativeMacroEffectRefusal.new(REFUSAL_INCOMPLETE_CONTEXT)
     end
 
     # A graph-local admission must cover the exact sealed source closure used
@@ -118,16 +122,22 @@ module AdamasV2
       revision : SourceRevision,
       syntax_tree : SyntaxTree,
     ) : String?
-      return REFUSAL_PROFILE_MISMATCH unless profile_supported?
-      return REFUSAL_INVALID_CONTEXT unless exact_revision_tree?(revision, syntax_tree)
+      revision_effects_refusal(revision, syntax_tree).try(&.message)
+    end
 
+    def revision_effects_refusal(
+      revision : SourceRevision,
+      syntax_tree : SyntaxTree,
+    ) : ProjectNativeMacroEffectRefusal?
+      return ProjectNativeMacroEffectRefusal.new(REFUSAL_PROFILE_MISMATCH) unless profile_supported?
+      return ProjectNativeMacroEffectRefusal.new(REFUSAL_INVALID_CONTEXT) unless exact_revision_tree?(revision, syntax_tree)
       effects = revision_effects_for(revision, syntax_tree)
-      return REFUSAL_INCOMPLETE_CONTEXT unless effects
-      return effects.not_nil!.refusal_reason if effects.not_nil!.refusal_reason
-      return REFUSAL_INCOMPLETE_CONTEXT unless effects.not_nil!.complete?
+      return ProjectNativeMacroEffectRefusal.new(REFUSAL_INCOMPLETE_CONTEXT) unless effects
+      return effects.not_nil!.refusal.not_nil! if effects.not_nil!.refusal
+      return ProjectNativeMacroEffectRefusal.new(REFUSAL_INCOMPLETE_CONTEXT) unless effects.not_nil!.complete?
       nil
     rescue ArgumentError | IndexError | OverflowError
-      REFUSAL_INCOMPLETE_CONTEXT
+      ProjectNativeMacroEffectRefusal.new(REFUSAL_INCOMPLETE_CONTEXT)
     end
 
     # Called by source-revision scalar lowerers immediately before their

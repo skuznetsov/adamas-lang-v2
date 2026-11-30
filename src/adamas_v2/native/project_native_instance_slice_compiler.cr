@@ -113,8 +113,12 @@ module AdamasV2
           environment,
         )
       end
-      if refusal = effective_macro_admission.not_nil!.refusal_for_project_effects
-        return refused(NativeDiagnosticCode::UnsupportedSyntax, refusal)
+      if refusal = effective_macro_admission.not_nil!.project_effects_refusal
+        return ProjectNativeInstanceSliceRefused.new(NativeDiagnostic.new(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          refusal.message,
+          refusal.span,
+        ))
       end
 
       bindings = case built = ProjectNativeCoreBindingSet.build(environment.not_nil!, inventory)

@@ -24,8 +24,10 @@ private def project_native_macro_parsed(
   FileUtils.mkdir_p(project_root)
   File.write(File.join(project_root, "main.cr"), source)
   extra_files.each do |relative_path, content|
-    raise "project fixture files must be direct children" unless File.basename(relative_path) == relative_path
-    File.write(File.join(project_root, relative_path), content)
+    target = File.expand_path(relative_path, project_root)
+    raise "project fixture file escaped its root" unless target.starts_with?(project_root + File::SEPARATOR)
+    FileUtils.mkdir_p(File.dirname(target))
+    File.write(target, content)
   end
 
   provider = AdamasV2::FileSourceProvider.new(
@@ -151,6 +153,10 @@ private def project_native_macro_expect_snapshot_refusal(
   extra_files : Hash(String, String) = {} of String => String,
   expected_project_call : String? = nil,
   expected_enum_macro_count : Int32 = 0,
+  expected_message : String? = nil,
+  expected_span_source : String? = nil,
+  expected_span_text : String? = nil,
+  expected_source_uri_suffix : String? = nil,
 ) : Nil
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-macro-project-#{label}") do |scratch|
     if name
@@ -228,7 +234,51 @@ private def project_native_macro_expect_snapshot_refusal(
     )
     result.success?.should be_false, "#{label}: captured call must be refused before native publication"
     result.executable_path.should be_nil
-    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic = result.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.message.should eq(expected_message.not_nil!) if expected_message
+    if span_text = expected_span_text
+      source_text = expected_span_source.not_nil!
+      unit = if uri_suffix = expected_source_uri_suffix
+               parsed.sources.units.values.find { |captured| captured.key.uri.ends_with?(uri_suffix) }.not_nil!
+             else
+               parsed.sources.units[parsed.sources.root]
+             end
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      span.validate_for!(unit.revision)
+      expected_start = source_text.index(span_text).not_nil!.to_i64
+      span.start_byte.should eq(expected_start), "#{label} diagnostic must point to its authored source token"
+      span.end_byte.should eq(expected_start + span_text.bytesize)
+    end
+    File.exists?(output).should be_false
+    File.symlink?(output).should be_false
+    Dir.glob(File.join(scratch, ".native-output.adamas-native-#{Process.pid}-*")).should be_empty
+  end
+end
+
+private def project_native_macro_expect_revision_effect_refusal(
+  source : String,
+  label : String,
+  expected_message : String,
+  expected_span_text : String,
+) : Nil
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-macro-effect-#{label}") do |scratch|
+    revision = project_native_macro_revision(source, label)
+    output = File.join(scratch, "native-output")
+    result = AdamasV2::NativeSliceCompiler.new(
+      PROJECT_NATIVE_MACRO_MANIFEST,
+      PROJECT_NATIVE_MACRO_CONFIG
+    ).compile(revision, output, PROJECT_NATIVE_MACRO_TARGET, "debug", true)
+    result.success?.should be_false, "#{label}: declaration effects must be refused before native publication"
+    result.executable_path.should be_nil
+    diagnostic = result.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.message.should eq(expected_message)
+    span = diagnostic.range.as(AdamasV2::SourceSpan)
+    span.validate_for!(revision)
+    expected_start = source.index(expected_span_text).not_nil!.to_i64
+    span.start_byte.should eq(expected_start)
+    span.end_byte.should eq(expected_start + expected_span_text.bytesize)
     File.exists?(output).should be_false
     File.symlink?(output).should be_false
     Dir.glob(File.join(scratch, ".native-output.adamas-native-#{Process.pid}-*")).should be_empty
@@ -289,6 +339,31 @@ private def project_native_macro_assert_snapshot_value(
 end
 
 describe "native macro admission boundary" do
+  it "reports a direct enum declaration and its name through revision admission" do
+    source = "enum RevisionStatus : Int32\n  Ready = 0\nend\n42\n"
+    project_native_macro_expect_revision_effect_refusal(
+      source,
+      "revision-enum-source-span",
+      "native macro admission cannot model enum 'RevisionStatus' declaration effects",
+      "RevisionStatus",
+    )
+  end
+
+  it "reports an enum in the authenticated require closure at its owning source name" do
+    root_source = "require \"./lib/remote_status\"\n42\n"
+    dependency_source = "enum RemoteStatus : Int32\n  Ready = 0\nend\n"
+    project_native_macro_expect_snapshot_refusal(
+      root_source,
+      "dependency-enum-source-span",
+      nil,
+      extra_files: {"lib/remote_status.cr" => dependency_source},
+      expected_message: "native macro admission cannot model enum 'RemoteStatus' declaration effects",
+      expected_span_source: dependency_source,
+      expected_span_text: "RemoteStatus",
+      expected_source_uri_suffix: "/lib/remote_status.cr",
+    )
+  end
+
   it "refuses private root and protected nominal macros before native publication" do
     private_source = <<-CRYSTAL
       private macro private_marker(*values)

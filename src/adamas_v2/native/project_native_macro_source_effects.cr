@@ -7,6 +7,15 @@ module AdamasV2
     Unsupported
   end
 
+  class ProjectNativeMacroEffectRefusal
+    getter message : String
+    getter span : SourceSpan?
+
+    def initialize(message : String, @span : SourceSpan? = nil)
+      @message = String.new(message.to_slice)
+    end
+  end
+
   abstract class ProjectNativeMacroLookupStep
   end
 
@@ -371,37 +380,37 @@ module AdamasV2
       @parents[ref]?
     end
 
-    def aggregate_revision_refusal : String?
+    def aggregate_revision_refusal : ProjectNativeMacroEffectRefusal?
       @tree.nodes.each do |node|
         if node.kind.type_of?
-          return "native macro admission cannot model compile-time TypeOf operands"
+          return refusal("native macro admission cannot model compile-time TypeOf operands", node.span)
         end
         next if callable_ancestor?(node.ref)
         if node.kind.call? || node.kind.call_with_block?
           if nominal_owner_for_call(node.ref)
-            return "native macro admission cannot model declaration-time calls in nominal bodies"
+            return refusal("native macro admission cannot model declaration-time calls in nominal bodies", node.span)
           end
           next
         end
 
         case node.kind
         when .require?
-          return "native revision macro admission cannot close a required source unit"
+          return refusal("native revision macro admission cannot close a required source unit", node.span)
         when .class_def?
           if explicit_superclass?(node)
-            return "native macro admission cannot model explicit superclass lookup effects"
+            return refusal("native macro admission cannot model explicit superclass lookup effects", node.span)
           end
         when .include?, .extend?
-          return "native macro admission cannot model #{node.kind} declaration effects"
+          return refusal("native macro admission cannot model #{node.kind} declaration effects", node.span)
         when .annotation?, .annotation_def?
-          return "native macro admission cannot model unexpanded annotation effects"
+          return refusal("native macro admission cannot model unexpanded annotation effects", node.span)
         when .macro_def?, .macro_template_begin?, .macro_template_if?, .macro_template_unless?, .macro_expression?, .macro_output_expression?
-          return "native macro admission cannot model unexpanded macro effects"
+          return refusal("native macro admission cannot model unexpanded macro effects", node.span)
         when .class_variable?, .type_alias?, .type_declaration?, .enum_member?, .abstract_method_def?
-          return "native macro admission cannot model this declaration effect"
+          return declaration_effect_refusal(node)
         when .if?, .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
           if conditional_contains_declaration?(node)
-            return "native revision macro admission cannot establish conditional declaration effects"
+            return refusal("native revision macro admission cannot establish conditional declaration effects", node.span)
           end
         else
           # Root assignments and ordinary executable expressions remain under
@@ -411,13 +420,13 @@ module AdamasV2
         if nominal_owner_for_call(node.ref) && direct_nominal_body_member?(node.ref)
           unless node.kind.function_def? || node.kind.method_def? || node.kind.class_def? ||
                  node.kind.module_def? || node.kind.enum_def? || node.kind.visibility_modifier?
-            return "native macro admission cannot model nominal declaration-body effects"
+            return refusal("native macro admission cannot model nominal declaration-body effects", node.span)
           end
         end
       end
       nil
     rescue ArgumentError | IndexError | OverflowError
-      "native revision macro-effect traversal is incomplete"
+      ProjectNativeMacroEffectRefusal.new("native revision macro-effect traversal is incomplete")
     end
 
     private def explicit_superclass?(node : SyntaxNode) : Bool
@@ -431,15 +440,15 @@ module AdamasV2
     # Project mode has an authenticated require closure, so unlike revision
     # mode this walk permits Require nodes while still closing declaration
     # effects that may not have emitted an inventory Unknown.
-    def aggregate_project_tree_refusal : String?
+    def aggregate_project_tree_refusal : ProjectNativeMacroEffectRefusal?
       @tree.nodes.each do |node|
         if node.kind.type_of?
-          return "native macro admission cannot model compile-time TypeOf operands"
+          return refusal("native macro admission cannot model compile-time TypeOf operands", node.span)
         end
         next if callable_ancestor?(node.ref)
         if node.kind.call? || node.kind.call_with_block?
           if nominal_owner_for_call(node.ref)
-            return "native macro admission cannot model declaration-time calls in nominal bodies"
+            return refusal("native macro admission cannot model declaration-time calls in nominal bodies", node.span)
           end
           next
         end
@@ -447,19 +456,19 @@ module AdamasV2
         case node.kind
         when .class_def?
           if explicit_superclass?(node)
-            return "native macro admission cannot model explicit superclass lookup effects"
+            return refusal("native macro admission cannot model explicit superclass lookup effects", node.span)
           end
         when .include?, .extend?
-          return "native macro admission cannot model #{node.kind} declaration effects"
+          return refusal("native macro admission cannot model #{node.kind} declaration effects", node.span)
         when .annotation?, .annotation_def?
-          return "native macro admission cannot model unexpanded annotation effects"
+          return refusal("native macro admission cannot model unexpanded annotation effects", node.span)
         when .macro_def?, .macro_template_begin?, .macro_template_if?, .macro_template_unless?, .macro_expression?, .macro_output_expression?
-          return "native macro admission cannot model unexpanded macro effects"
+          return refusal("native macro admission cannot model unexpanded macro effects", node.span)
         when .class_variable?, .type_alias?, .type_declaration?, .enum_member?, .abstract_method_def?
-          return "native macro admission cannot model this declaration effect"
+          return declaration_effect_refusal(node)
         when .if?, .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
           if conditional_contains_declaration?(node)
-            return "native macro admission cannot establish conditional declaration effects"
+            return refusal("native macro admission cannot establish conditional declaration effects", node.span)
           end
         else
         end
@@ -467,16 +476,16 @@ module AdamasV2
         if nominal_owner_for_call(node.ref) && direct_nominal_body_member?(node.ref)
           unless node.kind.function_def? || node.kind.method_def? || node.kind.class_def? ||
                  node.kind.module_def? || node.kind.enum_def? || node.kind.visibility_modifier?
-            return "native macro admission cannot model nominal declaration-body effects"
+            return refusal("native macro admission cannot model nominal declaration-body effects", node.span)
           end
         end
       end
       nil
     rescue ArgumentError | IndexError | OverflowError
-      "native project macro-effect traversal is incomplete"
+      ProjectNativeMacroEffectRefusal.new("native project macro-effect traversal is incomplete")
     end
 
-    def aggregate_project_refusal(unknowns : Array(ProjectDeclarationUnknown)) : String?
+    def aggregate_project_refusal(unknowns : Array(ProjectDeclarationUnknown)) : ProjectNativeMacroEffectRefusal?
       unknowns.each do |unknown|
         source_ref = unknown.node.source_ref
         next unless source_ref.unit_key == @tree.revision.unit
@@ -486,31 +495,31 @@ module AdamasV2
         node = @tree.resolve(ref)
         if node.kind.call? || node.kind.call_with_block?
           if unknown.lexical_owner
-            return "native macro admission cannot model declaration-time calls in nominal bodies"
+            return refusal("native macro admission cannot model declaration-time calls in nominal bodies", node.span)
           end
           next
         end
 
         case unknown.reason
         when .unexpanded_macro?
-          return "native macro admission cannot model unexpanded macro effects"
+          return refusal("native macro admission cannot model unexpanded macro effects", node.span)
         when .conditional_declaration_scope?
           # A root-level conditional expression is executable code. Nested
           # declarations, mixins, and other barriers are separate Unknowns.
           if unknown.lexical_owner || conditional_contains_declaration?(node)
-            return "native macro admission cannot establish conditional declaration effects"
+            return refusal("native macro admission cannot establish conditional declaration effects", node.span)
           end
         when .unexpanded_hook?
-          return "native macro admission cannot model this declaration hook"
+          return refusal("native macro admission cannot model this declaration hook", node.span)
         when .unsupported_declaration_syntax?, .unvisited_declaration_syntax?
           if unknown.lexical_owner || declaration_effect_node?(node)
-            return "native macro admission cannot model this declaration effect"
+            return declaration_effect_refusal(node)
           end
         end
       end
       nil
     rescue ArgumentError | IndexError | OverflowError
-      "native project macro-effect traversal is incomplete"
+      ProjectNativeMacroEffectRefusal.new("native project macro-effect traversal is incomplete")
     end
 
     private def direct_nominal_body_member?(ref : NodeRef) : Bool
@@ -629,12 +638,56 @@ module AdamasV2
     private def callable?(node : SyntaxNode) : Bool
       node.kind.function_def? || node.kind.method_def?
     end
+
+    private def declaration_effect_refusal(node : SyntaxNode) : ProjectNativeMacroEffectRefusal
+      case node.kind
+      when .type_alias?
+        declaration = node
+        kind = "type alias"
+      when .enum_member?
+        declaration = enum_owner_for(node.ref)
+        kind = "enum"
+      end
+
+      if declaration && (name = declaration_name_info(declaration))
+        return refusal("native macro admission cannot model #{kind} '#{name[:name]}' declaration effects", name[:span])
+      end
+      refusal("native macro admission cannot model this declaration effect", declaration.try(&.span) || node.span)
+    end
+
+    private def enum_owner_for(ref : NodeRef) : SyntaxNode?
+      ancestor = parent_ref(ref)
+      while ancestor
+        node = @tree.resolve(ancestor.not_nil!)
+        return node if node.kind.enum_def?
+        ancestor = parent_ref(ancestor.not_nil!)
+      end
+      nil
+    rescue ArgumentError | IndexError
+      nil
+    end
+
+    private def declaration_name_info(node : SyntaxNode) : NamedTuple(name: String, span: SourceSpan)?
+      path_ref = node.children.first?
+      return nil unless path_ref
+      path = @tree.resolve(path_ref.not_nil!)
+      return nil unless path.kind.path?
+      segments = path.children.map { |ref| @tree.resolve(ref) }
+      return nil if segments.empty? || segments.any? { |segment| !segment.kind.path_segment? || segment.name.nil? }
+      {name: segments.map { |segment| segment.name.not_nil! }.join("::"), span: segments.last.span}
+    rescue ArgumentError | IndexError
+      nil
+    end
+
+    private def refusal(message : String, span : SourceSpan?) : ProjectNativeMacroEffectRefusal
+      ProjectNativeMacroEffectRefusal.new(message, span)
+    end
   end
 
   # Source-owned macro and ordinary-def lookup facts. Declaration effects are
   # closed across every sealed unit, while callable-body call sites stay lazy.
   class ProjectNativeMacroSourceEffects
-    getter refusal_reason : String?
+    getter refusal : ProjectNativeMacroEffectRefusal?
     @origins : ProjectSourceOrigins
     @bridge : ProjectHirNativeSourceBridge
     @index : ProjectCallableIndex
@@ -644,10 +697,14 @@ module AdamasV2
       @origins : ProjectSourceOrigins,
       @bridge : ProjectHirNativeSourceBridge,
       @index : ProjectCallableIndex,
-      @refusal_reason : String?,
+      @refusal : ProjectNativeMacroEffectRefusal?,
       contexts : Hash(ProjectDeclarationCallSite, ProjectNativeMacroCallContext),
     )
       @contexts = contexts.dup
+    end
+
+    def refusal_reason : String?
+      @refusal.try(&.message)
     end
 
     def self.capture(
@@ -658,13 +715,25 @@ module AdamasV2
       unless origins.class == ProjectSourceOrigins && bridge.class == ProjectHirNativeSourceBridge &&
              index.class == ProjectCallableIndex && bridge.source_origins.same?(origins) &&
              index.sources.same?(bridge.hir_snapshot)
-        return new(origins, bridge, index, "macro effects are not bound to one sealed project source", {} of ProjectDeclarationCallSite => ProjectNativeMacroCallContext)
+        return new(
+          origins,
+          bridge,
+          index,
+          ProjectNativeMacroEffectRefusal.new("macro effects are not bound to one sealed project source"),
+          {} of ProjectDeclarationCallSite => ProjectNativeMacroCallContext,
+        )
       end
 
       collector = ProjectNativeMacroProjectCollector.new(origins, bridge, index)
       collector.capture
     rescue ArgumentError | IndexError | OverflowError
-      new(origins, bridge, index, "native project macro-effect capture is incomplete", {} of ProjectDeclarationCallSite => ProjectNativeMacroCallContext)
+      new(
+        origins,
+        bridge,
+        index,
+        ProjectNativeMacroEffectRefusal.new("native project macro-effect capture is incomplete"),
+        {} of ProjectDeclarationCallSite => ProjectNativeMacroCallContext,
+      )
     end
 
     def self.capture_revision(
@@ -673,11 +742,16 @@ module AdamasV2
     ) : ProjectNativeMacroRevisionEffects
       ProjectNativeMacroRevisionCollector.new(revision, syntax_tree).capture
     rescue ArgumentError | IndexError | OverflowError
-      ProjectNativeMacroRevisionEffects.new(revision, syntax_tree, "native revision macro-effect capture is incomplete", {} of NodeRef => ProjectNativeMacroCallContext)
+      ProjectNativeMacroRevisionEffects.new(
+        revision,
+        syntax_tree,
+        ProjectNativeMacroEffectRefusal.new("native revision macro-effect capture is incomplete"),
+        {} of NodeRef => ProjectNativeMacroCallContext,
+      )
     end
 
     def complete? : Bool
-      @refusal_reason.nil?
+      @refusal.nil?
     end
 
     def context_for(site : ProjectDeclarationCallSite) : ProjectNativeMacroCallContext?
@@ -689,7 +763,7 @@ module AdamasV2
   end
 
   class ProjectNativeMacroRevisionEffects
-    getter refusal_reason : String?
+    getter refusal : ProjectNativeMacroEffectRefusal?
     @revision : SourceRevision
     @tree : SyntaxTree
     @contexts : Hash(NodeRef, ProjectNativeMacroCallContext)
@@ -697,14 +771,18 @@ module AdamasV2
     def initialize(
       @revision : SourceRevision,
       @tree : SyntaxTree,
-      @refusal_reason : String?,
+      @refusal : ProjectNativeMacroEffectRefusal?,
       contexts : Hash(NodeRef, ProjectNativeMacroCallContext),
     )
       @contexts = contexts.dup
     end
 
+    def refusal_reason : String?
+      @refusal.try(&.message)
+    end
+
     def complete? : Bool
-      @refusal_reason.nil?
+      @refusal.nil?
     end
 
     def context_for(call : SyntaxNode) : ProjectNativeMacroCallContext?
@@ -758,12 +836,15 @@ module AdamasV2
             next unless site.call.source_ref.unit_key == origin.unit_key
             context = build_context(site, origin, walker)
             unless context
-              refusal = "native macro call context is not source-authenticated"
+              refusal = ProjectNativeMacroEffectRefusal.new("native macro call context is not source-authenticated")
               break
             end
             contexts[site] = context.not_nil!
             if site.lexical_owner && site.enclosing_callable.nil? && site.scope.declaration_scope?
-              refusal = "native macro admission cannot model declaration-time calls in nominal bodies"
+              refusal = ProjectNativeMacroEffectRefusal.new(
+                "native macro admission cannot model declaration-time calls in nominal bodies",
+                site.call_span,
+              )
               break
             end
           end
@@ -773,19 +854,19 @@ module AdamasV2
       ProjectNativeMacroSourceEffects.new(@origins, @bridge, @index, refusal, contexts)
     end
 
-    private def validate_project_bindings : String?
-      return "macro source effects require one exact project bridge and callable index" unless @bridge.source_origins.same?(@origins) && @index.sources.same?(@bridge.hir_snapshot)
-      return "macro source effects require complete source declaration coverage" if @index.inventory.coverage_state.partial? && @index.inventory.unknowns.empty?
+    private def validate_project_bindings : ProjectNativeMacroEffectRefusal?
+      return ProjectNativeMacroEffectRefusal.new("macro source effects require one exact project bridge and callable index") unless @bridge.source_origins.same?(@origins) && @index.sources.same?(@bridge.hir_snapshot)
+      return ProjectNativeMacroEffectRefusal.new("macro source effects require complete source declaration coverage") if @index.inventory.coverage_state.partial? && @index.inventory.unknowns.empty?
 
       origins = @origins.origins
-      return "macro source effects do not cover every HIR source unit" unless origins.size == @bridge.hir_snapshot.parse_keys.size
+      return ProjectNativeMacroEffectRefusal.new("macro source effects do not cover every HIR source unit") unless origins.size == @bridge.hir_snapshot.parse_keys.size
       origins.each do |origin|
-        return "macro source effects encountered a foreign source origin" unless @origins.owns?(origin)
-        return "macro source effects encountered a different HIR tree" unless @bridge.hir_snapshot.tree_for(origin.unit_key).same?(origin.tree)
+        return ProjectNativeMacroEffectRefusal.new("macro source effects encountered a foreign source origin") unless @origins.owns?(origin)
+        return ProjectNativeMacroEffectRefusal.new("macro source effects encountered a different HIR tree") unless @bridge.hir_snapshot.tree_for(origin.unit_key).same?(origin.tree)
       end
       nil
     rescue ArgumentError | IndexError
-      "macro source effects could not validate project ownership"
+      ProjectNativeMacroEffectRefusal.new("macro source effects could not validate project ownership")
     end
 
     private def build_source_def_index : Nil
@@ -1152,7 +1233,12 @@ module AdamasV2
     end
 
     def capture : ProjectNativeMacroRevisionEffects
-      return ProjectNativeMacroRevisionEffects.new(@revision, @tree, "revision/tree identity is invalid", {} of NodeRef => ProjectNativeMacroCallContext) unless @revision.class == SourceRevision && @tree.class == SyntaxTree && @tree.revision.same?(@revision)
+      return ProjectNativeMacroRevisionEffects.new(
+        @revision,
+        @tree,
+        ProjectNativeMacroEffectRefusal.new("revision/tree identity is invalid"),
+        {} of NodeRef => ProjectNativeMacroCallContext,
+      ) unless @revision.class == SourceRevision && @tree.class == SyntaxTree && @tree.revision.same?(@revision)
 
       walker = ProjectNativeMacroSourceTreeWalker.new(@tree)
       refusal = walker.aggregate_revision_refusal
@@ -1183,7 +1269,12 @@ module AdamasV2
       end
       ProjectNativeMacroRevisionEffects.new(@revision, @tree, refusal, contexts)
     rescue ArgumentError | IndexError | OverflowError
-      ProjectNativeMacroRevisionEffects.new(@revision, @tree, "native revision macro-effect traversal is incomplete", {} of NodeRef => ProjectNativeMacroCallContext)
+      ProjectNativeMacroRevisionEffects.new(
+        @revision,
+        @tree,
+        ProjectNativeMacroEffectRefusal.new("native revision macro-effect traversal is incomplete"),
+        {} of NodeRef => ProjectNativeMacroCallContext,
+      )
     end
 
     private def revision_lookup_steps(

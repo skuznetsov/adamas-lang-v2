@@ -77,7 +77,7 @@ describe "hosted scalar export refusal" do
     end
   end
 
-  it "diagnoses the hosted frame status enum at its authored name" do
+  it "diagnoses the hosted frame status enum through ordinary enum admission" do
     source = <<-ADAMAS
       enum FrameStatus : Int32
         Ok = 0
@@ -94,7 +94,7 @@ describe "hosted scalar export refusal" do
       result.snapshot.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
       diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
       diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
-      diagnostic.message.should eq("enum name 'FrameStatus' conflicts with the hosted frame C export ABI")
+      diagnostic.message.should eq("native macro admission cannot model enum 'FrameStatus' declaration effects")
       span = diagnostic.range.as(AdamasV2::SourceSpan)
       enum_name = source.index("FrameStatus").not_nil!.to_i64
       span.validate_for!(result.snapshot.sources.units[result.snapshot.sources.root].revision)
@@ -103,7 +103,7 @@ describe "hosted scalar export refusal" do
     end
   end
 
-  it "retains macro refusal for unrelated enums beside a hosted frame export" do
+  it "diagnoses other enum names at their authored declaration" do
     source = <<-ADAMAS
       enum OtherStatus : Int32
         Ok = 0
@@ -118,8 +118,39 @@ describe "hosted scalar export refusal" do
       result = compile_hosted_scalar_export(project, "main.adm", source)
       diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
       diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
-      diagnostic.message.should contain("native macro admission")
+      diagnostic.message.should eq("native macro admission cannot model enum 'OtherStatus' declaration effects")
       diagnostic.message.should_not contain("hosted frame C export ABI")
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      enum_name = source.index("OtherStatus").not_nil!.to_i64
+      span.validate_for!(result.snapshot.sources.units[result.snapshot.sources.root].revision)
+      span.start_byte.should eq(enum_name)
+      span.end_byte.should eq(enum_name + "OtherStatus".bytesize)
+    end
+  end
+
+  it "diagnoses type aliases at their authored names" do
+    source = <<-ADAMAS
+      alias FrameCode = Int32
+
+      enum FrameStatus : Int32
+        Ok = 0
+      end
+
+      fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
+        FrameStatus::Ok
+      end
+      ADAMAS
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-frame-alias-name") do |project|
+      result = compile_hosted_scalar_export(project, "main.adm", source)
+      diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should eq("native macro admission cannot model type alias 'FrameCode' declaration effects")
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      alias_name = source.index("FrameCode").not_nil!.to_i64
+      span.validate_for!(result.snapshot.sources.units[result.snapshot.sources.root].revision)
+      span.start_byte.should eq(alias_name)
+      span.end_byte.should eq(alias_name + "FrameCode".bytesize)
     end
   end
 

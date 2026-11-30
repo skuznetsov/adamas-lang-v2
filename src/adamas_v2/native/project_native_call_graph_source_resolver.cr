@@ -60,8 +60,8 @@ module AdamasV2
         unless admission.authenticates_project_origins?(@bridge.source_origins)
           refuse(NativeDiagnosticCode::UnsupportedSyntax, "generic graph selection requires admission for this exact project source closure", site.call_span)
         end
-        if refusal = admission.refusal_for_project_effects
-          refuse(NativeDiagnosticCode::UnsupportedSyntax, refusal.not_nil!, site.call_span)
+        if refusal = admission.project_effects_refusal
+          refuse(NativeDiagnosticCode::UnsupportedSyntax, refusal.message, refusal.span || site.call_span)
         end
         call = syntax_tree.resolve(call_ref)
         if refusal = admission.refusal_for_revision_call(@origin.revision, syntax_tree, call)
