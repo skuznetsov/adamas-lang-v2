@@ -231,15 +231,26 @@ module AdamasV2
 
       # Crystal parses `invoke **options` and `invoke **2` as double-splat
       # call arguments. Exponentiation is positively scoped by a left-adjacent
-      # operator or a horizontal gap after `**`; spaced-left, adjacent-right
-      # forms stay on the generic refusal path.
+      # operator, a horizontal gap after `**`, or a line continuation after
+      # `**`; spaced-left, adjacent-right forms stay on the generic refusal path.
       right_gap = @source_layout.skip_horizontal_only(operand_start, operand_start + 1) == operand_start + 1
-      return unless left_end_byte == operator_start || right_gap
+      right_line_continuation = left_end_byte != operator_start && !right_gap &&
+                                operand.in?(0x0a_u8, 0x0d_u8) &&
+                                exponentiation_right_operand_follows_newline?(operand_start)
+      return unless left_end_byte == operator_start || right_gap || right_line_continuation
 
       unsupported(
         source_span(operator_start, operator_start + 2),
         "exponentiation is outside the expression slice"
       )
+    end
+
+    private def exponentiation_right_operand_follows_newline?(operator_end : Int64) : Bool
+      operand_start = @source_layout.skip_syntax_trivia(operator_end, @revision.byte_size)
+      return false unless operand_start && operand_start < @revision.byte_size
+      return false if @revision.byte_at(operand_start).in?(0x2a_u8, 0x3d_u8)
+
+      true
     end
 
     # Resolve the left call form only when Pin's slash lookahead could be a

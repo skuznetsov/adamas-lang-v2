@@ -1,9 +1,14 @@
 require "../spec_helper"
 
-private def parser_slice_result(source : String, budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new)
+private def parser_slice_result(
+  source : String,
+  budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new,
+  *,
+  language_profile : AdamasV2::SourceLanguageProfile = AdamasV2::SourceLanguageProfile::Crystal,
+)
   unit = AdamasV2::SourceUnitKey.new("parser-spec", "mem://parser-slice", "root")
   revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
-  AdamasV2::Parser.new(revision, budget).parse
+  AdamasV2::Parser.new(revision, budget, language_profile: language_profile).parse
 end
 
 private def parser_span_text(span : AdamasV2::SourceSpan, revision : AdamasV2::SourceRevision) : String
@@ -1319,7 +1324,15 @@ describe AdamasV2::Parser do
   end
 
   it "locates unsupported exponentiation at its operator" do
-    {"a ** 2", "a**2", "a ** 2\nkeep", "a ** options"}.each do |source|
+    {
+      "a ** 2",
+      "a**2",
+      "a ** 2\nkeep",
+      "a ** options",
+      "a = 2\na ** options",
+      "a**# comment after operator\n  2",
+      "def f(a : Int32)\n  a **\n    2\nend",
+    }.each do |source|
       result = parser_slice_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
       result.tree.should be_nil
@@ -1335,7 +1348,13 @@ describe AdamasV2::Parser do
       parser_span_text(range, result.revision).should eq("**")
     end
 
-    {"invoke **options", "invoke **2", "a **2"}.each do |source|
+    {
+      "invoke **options",
+      "invoke **2",
+      "a **2",
+      "a = 2\na **2",
+      "def f(a : Int32)\n  a **2\nend",
+    }.each do |source|
       double_splat = parser_slice_result(source)
       double_splat.status.should eq(AdamasV2::ParseStatus::Unsupported)
       double_splat.issue.not_nil!.message.should_not contain("exponentiation")
@@ -1354,6 +1373,42 @@ describe AdamasV2::Parser do
     {"a * 2", "a * (2)", "a * -2"}.each do |source|
       result = parser_slice_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    end
+  end
+
+  it "locates exponentiation continued after a newline at the double-star operator" do
+    {
+      "a = 2\na **\n  2",
+      "a = 2\r\na **\r\n  2",
+      "a = 2\na ** # comment after operator\n  2",
+    }.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.tree.should be_nil
+      result.root.should be_nil
+
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should contain("exponentiation")
+      operator_start = source.index("**").not_nil!.to_i64
+      range = issue.range.as(AdamasV2::SourceSpan)
+      range.start_byte.should eq(operator_start)
+      range.end_byte.should eq(operator_start + 2)
+      parser_span_text(range, result.revision).should eq("**")
+    end
+
+    no_gap_before_comment = parser_slice_result("a = 2\na **# comment after operator\n  2")
+    no_gap_before_comment.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    no_gap_before_comment.issue.not_nil!.message.should_not contain("exponentiation")
+  end
+
+  it "keeps double-splat calls on the generic refusal path in both profiles" do
+    AdamasV2::SourceLanguageProfile.values.each do |profile|
+      {"invoke **options", "invoke **2"}.each do |source|
+        result = parser_slice_result(source, language_profile: profile)
+        result.status.should eq(AdamasV2::ParseStatus::Unsupported), profile.to_s
+        result.issue.not_nil!.message.should_not contain("exponentiation"), profile.to_s
+      end
     end
   end
 
