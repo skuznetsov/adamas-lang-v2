@@ -1160,9 +1160,9 @@ The run used a private copy of the manifest with the observed
 `/usr/bin/ld` shim hash. The resolved linker, other tools, and SDK pins
 matched their tracked values.
 
-The native decoder needs pointer parameters, nominal byte units, and a
-C result layout. Its negative native controls must leave no output
-directory. Use the published scalar object and generated prototype as
+The native decoder composes the borrowed input and nominal byte units
+with a fixed C result layout. Its negative native controls must leave
+no output directory. Use the published scalar object and generated prototype as
 the [C boundary control](#scalar-c-overflow-boundary). The
 [Boolean gate](#native-boolean-short-circuiting) covers short-circuiting
 in the scalar C export. Qualify the native stages in this order.
@@ -1171,13 +1171,9 @@ in the scalar C export. Qualify the native stages in this order.
    covers both arithmetic boundaries and the decoder's unsigned
    short-circuit guard.
 2. Qualify the [borrowed byte view and nominal arithmetic](#borrowed-byte-input-and-nominal-arithmetic).
-3. Publish the native frame object and generated C header with the
-   fixed result layout and status constants. Use explicit status and
-   output parameters through `decode -> read_header -> read_u16_be`
-   and write the C output only after validation succeeds. Require the
-   same ten C results as the reference. Keep independent assertions for
-   status values, field offsets, size, and alignment so a shared change
-   in the header and object can still fail the test. Then use the
+3. Qualify the [fixed frame C ABI](#native-frame-export-with-fixed-result-layout)
+   with explicit status and staged output through
+   `decode -> read_header -> read_u16_be`. Then use the
    [typed failure gate](#typed-failure-in-the-hosted-decoder) on the
    same chain.
 
@@ -1219,6 +1215,45 @@ IR for the unsigned bounds check before subtraction and both loads.
 Re-run the existing signed and unsigned scalar export controls and the
 pinned suite. Refresh this evidence when the borrowed ABI, bounds
 primitive, native manifest, or fixtures change.
+
+### Native frame export with fixed result layout
+
+Admit the exact two-handle signature from the [frame ABI contract](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#native-frame-c-abi).
+Reuse the borrowed input operations and keep the output handle private
+to the call. The wrapper checks both external pointers before running
+the body and publishes the two fields only after a successful status
+and a completed stage. Generate the C prototype, struct, and status
+constants from the checked ABI. Revert the slice commit if the wrapper,
+header, or profile boundary fails its gate.
+
+```sh
+python3 -B scripts/run_hosted_native_frame_control.py --adamas "$adamas" \
+  --toolchain-manifest "$manifest" --temp-root "$scratch"
+```
+
+Require the ten shared C cases from the Crystal reference in both
+Adamas build modes, with separate C and C++ consumers. Check the four
+numeric statuses, field offsets, size, and alignment independently of
+the generated declarations. The object defines only the export and
+has no unresolved references. Refused sources must leave no published
+artifacts.
+
+Check the failure path after a helper stages a result through an output
+alias. Relax the payload boundary by one byte and require the shared
+truncation case to fail. Check source ownership of the numeric status
+and staged operands in the [export specs](../spec/native/hosted_borrowed_bytes_spec.cr).
+
+The [overflow witness](../spec/native/fixtures/hosted_native_frame/overflow_after_stage.adm)
+stages output before a helper performs checked count subtraction. Its C
+client uses shared memory so the parent can observe the result and its
+canaries after the child traps. The same object publishes the staged
+pair when the count is zero. For sensitivity, link that caller against
+a same-prototype C substitute that writes before trapping. It must fail
+the shared byte comparison even though the trap is observed.
+
+Re-run the borrowed and scalar C controls and the pinned suite. Refresh
+the evidence when the status mapping, layout, publication wrapper,
+fixtures, or toolchain pins change.
 
 ### Scalar C overflow boundary
 

@@ -12,7 +12,9 @@ module AdamasV2
 
   # ABI facts come from the exact root declaration in the sealed inventory.
   class ProjectScalarExport
-    private def initialize(@candidate : ProjectFunctionCandidate)
+    getter kind : ScalarExportKind
+
+    private def initialize(@candidate : ProjectFunctionCandidate, @kind : ScalarExportKind)
     end
 
     def name : String
@@ -29,10 +31,6 @@ module AdamasV2
 
     def same_declaration?(other : ProjectScalarExport) : Bool
       @candidate.same?(other.@candidate)
-    end
-
-    def borrows_bytes? : Bool
-      ScalarCExportABI.borrowed_signature?(@candidate.parameter_types, @candidate.result_type.not_nil!)
     end
 
     def self.capture(
@@ -75,15 +73,18 @@ module AdamasV2
       budget.consume!(signature.span, candidate.parameter_count + 1)
       result_type = candidate.result_type
       parameters = candidate.parameter_types
-      unless candidate.supported? && result_type && ScalarCExportABI.supported?(parameters, result_type)
-        message = if result_type.try(&.borrowed_byte_type?) || parameters.any?(&.borrowed_byte_type?)
+      kind = ScalarCExportABI.kind(parameters, result_type) if result_type
+      unless candidate.supported? && kind
+        message = if result_type.try(&.frame_type?) || parameters.any?(&.frame_type?)
+                    "hosted frame C export requires BorrowedBytes and FrameOutput parameters, in that order, and a FrameStatus result"
+                  elsif result_type.try(&.borrowed_byte_type?) || parameters.any?(&.borrowed_byte_type?)
                     "borrowed C export requires a single first BorrowedBytes parameter, scalar integer remainder, and a UInt32 result"
                   else
                     "scalar C export requires Int32 or UInt64 parameters and result"
                   end
         raise ProjectScalarExportRefusal.new(message, signature.span)
       end
-      new(candidate)
+      new(candidate, kind)
     end
   end
 end

@@ -1,5 +1,5 @@
 require "./scalar_source_call_resolver"
-require "./scalar_borrowed_bytes_syntax"
+require "./scalar_export_syntax"
 
 module AdamasV2
   # Forward declaration for the one build-only resolver accepted below. The
@@ -50,7 +50,7 @@ module AdamasV2
       @revision : SourceRevision,
       @macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
       *,
-      @borrowed_bytes : Bool = false,
+      @export_kind : ScalarExportKind = ScalarExportKind::Scalar,
     )
       @nodes = [] of ScalarNode
       @node_types = [] of ScalarValueType
@@ -168,7 +168,7 @@ module AdamasV2
         @local_types,
         @local_names,
         language_profile: syntax_tree.language_profile,
-        borrowed_bytes: @borrowed_bytes,
+        export_kind: @export_kind,
       )
       ScalarLoweringResult.new(tree, nil)
     rescue abort : ScalarLoweringAbort
@@ -209,7 +209,7 @@ module AdamasV2
             end
             return append(ScalarNodeKind::UInt64Literal, syntax_node.span, unsigned, nil, nil, [] of NodeRef)
           end
-          if @borrowed_bytes && integer_literal.kind.in?(IntegerLiteralKind::DecimalUInt32, IntegerLiteralKind::HexUInt32)
+          if @export_kind.borrows_bytes? && integer_literal.kind.in?(IntegerLiteralKind::DecimalUInt32, IntegerLiteralKind::HexUInt32)
             unsigned = integer_literal.value
             unless unsigned.is_a?(UInt64) && unsigned <= UInt32::MAX
               fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "UInt32 literal has an invalid typed payload", syntax_node.span)
@@ -245,6 +245,11 @@ module AdamasV2
             fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "parser published an unbound variable as a local", syntax_node.span)
           end
           append(ScalarNodeKind::LocalRead, syntax_node.span, nil, slot, name, [] of NodeRef)
+        when .path?
+          unless @export_kind.hosted_frame? && (status = ScalarExportSyntax.frame_status(syntax_tree, syntax_node))
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", syntax_node.span)
+          end
+          append(ScalarNodeKind::FrameStatusLiteral, syntax_node.span, status.value, nil, nil, [] of NodeRef)
         when .assign?
           lower_assignment(syntax_tree, syntax_node)
         when .op_assign?
@@ -483,9 +488,9 @@ module AdamasV2
         )
       end
 
-      # The borrowed export scope reserves these exact source calls.
-      if @borrowed_bytes && (kind = ScalarBorrowedBytesSyntax.call_kind(syntax_tree, syntax_node))
-        return lower_borrowed_intrinsic(syntax_tree, syntax_node, kind)
+      # The export scope reserves these exact source calls.
+      if kind = ScalarExportSyntax.call_kind(syntax_tree, syntax_node, @export_kind)
+        return lower_export_call(syntax_tree, syntax_node, kind)
       end
 
       if admission = @macro_call_admission
@@ -894,13 +899,15 @@ module AdamasV2
       fail_lowering(NativeDiagnosticCode::InvalidType, message, span)
     end
 
-    private def lower_borrowed_intrinsic(tree : SyntaxTree, node : SyntaxNode, kind : ScalarNodeKind) : NodeRef
-      children = ScalarBorrowedBytesSyntax.operands(node, kind).map { |child| lower_node(tree, child) }
-      expected = kind.borrowed_intrinsic_operands
+    private def lower_export_call(tree : SyntaxTree, node : SyntaxNode, kind : ScalarNodeKind) : NodeRef
+      children = ScalarExportSyntax.operands(node, kind).map { |child| lower_node(tree, child) }
+      expected = kind.export_call_operands
       unless children.each_with_index.all? { |child, index| type_of(child) == expected[index] }
         message = case kind
                   when .byte_count_from_u_int64? then "ByteCount.new requires UInt64"
                   when .borrowed_read_u16_be?    then "read_u16_be requires a BorrowedBytes receiver, a ByteOffset, and a UInt32 fallback"
+                  when .u_int32_to_u_int64?      then "to_u64 requires a UInt32 receiver in a borrowed export"
+                  when .frame_stage_output?      then "stage requires a FrameOutput receiver and two UInt32 fields"
                   else                                "#{node.name} requires a BorrowedBytes receiver"
                   end
         fail_lowering(NativeDiagnosticCode::InvalidType, message, node.span)
@@ -983,7 +990,7 @@ module AdamasV2
 
       then_type = type_of(then_value)
       else_type = type_of(else_value)
-      supported_type = then_type.integer? || then_type.bool? || (@borrowed_bytes && then_type.borrowed_byte_type?)
+      supported_type = !then_type.no_value? && then_type.scoped_to?(@export_kind)
       unless then_type == else_type && supported_type
         form = bool_condition ? "unless" : "if"
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{form} arms must produce the same supported value type", syntax_node.span)
@@ -1036,39 +1043,39 @@ module AdamasV2
       @nodes << ScalarNode.new(ref, kind, span, value, local_slot, name, children, bool_value,
         comparison_operators, comparison_middle_policies, function_ref, call_result_type,
         function_name_span, function_syntax_ref, call_target, local_op_assignment_operator, operator_span)
-      node_type = case kind
-                  when .sequence?
-                    children.empty? ? ScalarValueType::NoValue : type_of(children.last)
-                  when .group?
-                    type_of(children.first)
-                  when .int32_literal?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?
-                    ScalarValueType::Int32
-                  when .u_int64_literal?
-                    ScalarValueType::UInt64
-                  when .u_int32_literal?
-                    ScalarValueType::UInt32
-                  when .add_checked?, .subtract_checked?
-                    left, right = children
-                    kind.checked_binary_result(type_of(left), type_of(right)).not_nil!
-                  when .byte_count_from_u_int64?, .borrowed_bytes_start?, .borrowed_bytes_size?, .borrowed_bytes_null?, .borrowed_read_u16_be?
-                    kind.borrowed_intrinsic_result.not_nil!
-                  when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?
-                    ScalarValueType::Bool
-                  when .function_call?
-                    call_result_type || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type", span)
-                  when .local_read?
-                    @local_types[local_slot.not_nil!]
-                  when .assign?
-                    type_of(children.first)
-                  when .discard_assign?
-                    type_of(children.first)
-                  when .if?, .unless?
-                    type_of(children[1])
-                  when .while?
-                    ScalarValueType::NoValue
-                  else
-                    fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "unknown scalar node kind", span)
-                  end
+      node_type = kind.export_call_result || case kind
+      when .sequence?
+        children.empty? ? ScalarValueType::NoValue : type_of(children.last)
+      when .group?
+        type_of(children.first)
+      when .int32_literal?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?
+        ScalarValueType::Int32
+      when .u_int64_literal?
+        ScalarValueType::UInt64
+      when .u_int32_literal?
+        ScalarValueType::UInt32
+      when .frame_status_literal?
+        ScalarValueType::FrameStatus
+      when .add_checked?, .subtract_checked?
+        left, right = children
+        kind.checked_binary_result(type_of(left), type_of(right)).not_nil!
+      when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?
+        ScalarValueType::Bool
+      when .function_call?
+        call_result_type || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type", span)
+      when .local_read?
+        @local_types[local_slot.not_nil!]
+      when .assign?
+        type_of(children.first)
+      when .discard_assign?
+        type_of(children.first)
+      when .if?, .unless?
+        type_of(children[1])
+      when .while?
+        ScalarValueType::NoValue
+      else
+        fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "unknown scalar node kind", span)
+      end
       @node_types << node_type
       ref
     end

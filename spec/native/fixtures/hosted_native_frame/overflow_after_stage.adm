@@ -1,0 +1,12 @@
+def read_count(bytes : BorrowedBytes) : ByteCount
+  ByteCount.new(0_u64) - bytes.size
+end
+
+fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
+  output.stage(28_u32, 29_u32)
+  if read_count(bytes) == ByteCount.new(0_u64)
+    FrameStatus::Ok
+  else
+    FrameStatus::TruncatedPayload
+  end
+end

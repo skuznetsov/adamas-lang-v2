@@ -16,7 +16,8 @@ The native scalar path implements short-circuit Boolean operators and
 prefix `!` for `Bool`, prefix `unless` with two value arms, and the
 hosted scalar C export with `Int32` and checked `UInt64`. A borrowed
 byte export adds a read-only bounded view, distinct offsets and counts,
-and a `UInt32` transport result.
+and a `UInt32` transport result. The native frame export uses the same
+input with a fixed C result layout and a closed status type.
 The remaining proposals come from the November 28,
 2026 discussion and design reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
@@ -694,11 +695,9 @@ before its continuation in both build modes.
 [Scalar C overflow boundary](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
 [Native Boolean short-circuiting](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting)
-covers the scalar C boundary. Bounded byte access and the fixed C
-output layout need separate native slices.
-Use explicit status and output parameters for the first native decoder.
-Exercise the same C cases before qualifying typed propagation and
-exactly-once resource cleanup.
+covers the scalar C boundary. The native decoder composes bounded
+byte access with explicit statuses and staged output. Its C cases
+establish the reference for typed propagation and exactly-once cleanup.
 
 In opted-in scalar code, `UInt64` accepts decimal literals with
 `_u64` and the existing hexadecimal literals typed as `UInt64`.
@@ -759,14 +758,50 @@ issuing a load. The two byte loads permit unaligned input.
 
 The C byte-read fixture uses values above 65,535 for `TruncatedHeader`
 and `InvalidArgument` so it can check the boundary with a scalar result.
-The native frame export will use a separate status and output parameter.
-A null input or output will produce `InvalidArgument`; the caller will
-supply a writable output slot for the call.
+`UInt32.to_u64` zero-extends a `UInt32` value for count arithmetic.
+
+### Native frame C ABI
+
+The fixed frame signature in an opted-in single-file project is
+`fun name(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus`.
+It publishes a function returning `int32_t` and taking
+`const uint8_t *`, `uint64_t`, and `struct decoded_frame *` in that order.
+The result has two `uint32_t` fields, `kind` at offset 0 and
+`payload_size` at offset 4. Its size is 8 bytes and its alignment is
+4 bytes on the hosted target.
+
+| Adamas status | C constant | Value |
+| --- | --- | --- |
+| `FrameStatus::Ok` | `FRAME_OK` | 0 |
+| `FrameStatus::TruncatedHeader` | `FRAME_TRUNCATED_HEADER` | 1 |
+| `FrameStatus::TruncatedPayload` | `FRAME_TRUNCATED_PAYLOAD` | 2 |
+| `FrameStatus::InvalidArgument` | `FRAME_INVALID_ARGUMENT` | 3 |
+
+Each non-null argument supplies an allocation with the readability or
+writability required by its role for the whole call. The C entry returns
+`InvalidArgument` if either pointer is null, before invoking Adamas code.
+Only `Ok` publishes result fields to the caller.
+
+`FrameOutput` is a call-scoped handle to private staging storage. It can
+flow through local aliases and same-file helper parameters. The operation
+`output.stage(kind, payload_size)` accepts two positional `UInt32`
+values. It stages both fields, and a subsequent stage replaces both. The
+C entry copies the staged fields to the caller only after the Adamas
+function returns `Ok`. An `Ok` without a staged result traps. A failure
+status or checked overflow leaves the C output unchanged, even if a helper
+already staged a result.
+
+Frame signatures use the exact two-parameter shape. The status is a
+closed nominal value with the four authored constants above. Raw
+integers cannot stand in for it, and the output handle cannot be
+constructed, returned, or accessed as a pointer from Adamas. General C
+aggregates, arbitrary output layouts, `fails` and `try` require separate
+admission.
 
 Generate the C header from the checked export facts used by the wrapper.
 Start with a scalar prototype under conditional C linkage for C++.
-Use `(void)` for a zero-parameter prototype. Add the decoder's result
-struct and stable status constants as their ABI contracts are admitted.
+Use `(void)` for a zero-parameter prototype. Include the result struct
+and stable status constants for the frame export.
 Apply the dialect check to the complete header, including structure
 tags, field names, and status constants. Check names in their C or C++
 declaration scopes. Apply the system symbol check to externally linked

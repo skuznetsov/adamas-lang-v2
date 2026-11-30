@@ -8,13 +8,13 @@ module AdamasV2
   end
 end
 
-private def with_borrowed_byte_program(source : String, &)
-  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-borrowed-bytes") do |project|
+private def with_hosted_export_program(source : String, &)
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-export") do |project|
     root = File.join(project, "main.adm")
     File.write(root, source)
     session = AdamasV2::CompileSession.new(
       source_provider: AdamasV2::FileSourceProvider.new(
-        project_root: project, workspace_id: "hosted-borrowed-bytes", resolution_root_id: "project",
+        project_root: project, workspace_id: "hosted-export", resolution_root_id: "project",
       ),
       unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
       budget: AdamasV2::CompileSessionBudget.new(
@@ -38,6 +38,25 @@ private def with_borrowed_byte_program(source : String, &)
   end
 end
 
+private def validate_export_with_replaced_node!(program : AdamasV2::ProjectScalarProgram, replacement : AdamasV2::ScalarNode)
+  export = program.export.not_nil!
+  body = program.resolve(export.reference)
+  tree = body.tree
+  nodes = tree.nodes
+  nodes[replacement.ref.index.to_i] = replacement
+  forged_tree = AdamasV2::ScalarTree.new(
+    tree.revision, tree.arena_id, tree.root, tree.local_count, nodes, tree.local_types, tree.local_names,
+    language_profile: tree.language_profile, export_kind: tree.export_kind,
+  )
+  forged_bodies = program.reachable_bodies
+  forged_bodies[export.reference] = AdamasV2::ProjectScalarFunctionBody.issue(
+    body.candidate, body.origin, body.source_body_ref, forged_tree, body.parameters,
+  )
+  AdamasV2::ProjectScalarProgramValidator.validate!(
+    program.source_origins, program.inventory, program.root_origin, program.main, program.root_statement_refs,
+    forged_bodies, AdamasV2::ScalarCompileBudget.new, export: export)
+end
+
 describe "hosted borrowed byte source authority" do
   it "lowers each allowed unit operation to checked unsigned arithmetic" do
     source = <<-ADAMAS
@@ -55,7 +74,7 @@ describe "hosted borrowed byte source authority" do
       end
       ADAMAS
 
-    with_borrowed_byte_program(source) do |program|
+    with_hosted_export_program(source) do |program|
       tree = program.resolve(program.export.not_nil!.reference).tree
       tree.local_types.should eq([
         AdamasV2::ScalarValueType::BorrowedBytes, AdamasV2::ScalarValueType::UInt64,
@@ -79,28 +98,50 @@ describe "hosted borrowed byte source authority" do
       end
       ADAMAS
 
-    with_borrowed_byte_program(source) do |program|
-      export = program.export.not_nil!
-      body = program.resolve(export.reference)
-      tree = body.tree
-      nodes = tree.nodes
-      size = nodes.find!(&.kind.borrowed_bytes_size?)
-      nodes[size.ref.index.to_i] = AdamasV2::ScalarNode.new(
+    with_hosted_export_program(source) do |program|
+      tree = program.resolve(program.export.not_nil!.reference).tree
+      size = tree.nodes.find!(&.kind.borrowed_bytes_size?)
+      replacement = AdamasV2::ScalarNode.new(
         size.ref, AdamasV2::ScalarNodeKind::BorrowedBytesStart, size.span, nil, nil, nil, size.children,
       )
-      forged_tree = AdamasV2::ScalarTree.new(
-        tree.revision, tree.arena_id, tree.root, tree.local_count, nodes, tree.local_types, tree.local_names,
-        language_profile: tree.language_profile, borrowed_bytes: true,
-      )
-      forged_bodies = program.reachable_bodies
-      forged_bodies[export.reference] = AdamasV2::ProjectScalarFunctionBody.issue(
-        body.candidate, body.origin, body.source_body_ref, forged_tree, body.parameters,
-      )
 
-      expect_raises(ArgumentError, "borrowed intrinsic kind differs from its source call") do
-        AdamasV2::ProjectScalarProgramValidator.validate!(
-          program.source_origins, program.inventory, program.root_origin, program.main, program.root_statement_refs,
-          forged_bodies, AdamasV2::ScalarCompileBudget.new, export: export)
+      expect_raises(ArgumentError, "export intrinsic kind differs from its source form") do
+        validate_export_with_replaced_node!(program, replacement)
+      end
+    end
+  end
+end
+
+describe "hosted frame source authority" do
+  it "binds the status constant and complete staged operands to their source" do
+    source = <<-ADAMAS
+      fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
+        frame_kind = 7_u32
+        kind = 8_u32
+        output.stage(frame_kind, 2_u32)
+        FrameStatus::TruncatedPayload
+      end
+      ADAMAS
+
+    with_hosted_export_program(source) do |program|
+      tree = program.resolve(program.export.not_nil!.reference).tree
+      status = tree.nodes.find!(&.kind.frame_status_literal?)
+      forged_status = AdamasV2::ScalarNode.new(
+        status.ref, status.kind, status.span, AdamasV2::HostedFrameStatus::Ok.value, nil, nil, status.children,
+      )
+      expect_raises(ArgumentError, "frame status differs from its exact source constant") do
+        validate_export_with_replaced_node!(program, forged_status)
+      end
+
+      stage = tree.nodes.find!(&.kind.frame_stage_output?)
+      frame_kind = tree.resolve(stage.children[1])
+      suffix = AdamasV2::SourceSpan.new(tree.revision, frame_kind.span.start_byte + "frame_".bytesize, frame_kind.span.end_byte)
+      kind_slot = tree.local_names.index("kind").not_nil!
+      forged_operand = AdamasV2::ScalarNode.new(
+        frame_kind.ref, frame_kind.kind, suffix, nil, kind_slot, "kind", [] of AdamasV2::NodeRef,
+      )
+      expect_raises(ArgumentError, "export intrinsic operands differ from its source call") do
+        validate_export_with_replaced_node!(program, forged_operand)
       end
     end
   end

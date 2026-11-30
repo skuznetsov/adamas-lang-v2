@@ -208,9 +208,28 @@ observed a silent `SIGTRAP` on checked count subtraction underflow.
 The pinned Crystal 1.21.1 suite passed 5,054 examples. All 385 whole-AST
 outcomes matched the previous baseline, including both existing gaps.
 
-The next stage is the native frame with a fixed C result layout,
-explicit status, and a success-only output write.
 [Contract, gate, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#borrowed-byte-input-and-nominal-arithmetic).
+
+## Native hosted frame C ABI
+
+An opted-in `.adm` project exports the fixed signature with `BorrowedBytes`
+and `FrameOutput` parameters and a `FrameStatus` result. The generated
+header exposes four stable numeric statuses and an eight-byte result.
+C output changes only when the call returns `Ok` after staging both fields.
+
+The product gate passed the ten C cases shared with the Crystal reference
+and a separate C++ caller in debug and release. The native objects exposed
+only the export and had no unresolved references. Invalid signatures and
+mistyped staged fields left no artifacts. The one-byte length relaxation
+was detected, and an authored `Ok` without staging trapped.
+
+In both modes a checked underflow in a helper trapped after staging
+without modifying the shared C buffer. The caller detected a substitute
+that wrote before trapping. The pinned Crystal 1.21.1 suite passed 5,055
+examples. All 385 whole-AST outcomes match the preceding baseline,
+including two existing unsupported gaps. The next gate adds a typed
+failure channel and `try` to the same call chain.
+[Contract, gate, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-frame-export-with-fixed-result-layout).
 
 ## Typed-call continuation, 2026-10-25
 

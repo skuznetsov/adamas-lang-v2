@@ -183,8 +183,8 @@ module AdamasV2
       charge_inputs!(budget, root_span)
       validate_project_sources!(budget)
       export = ProjectScalarExport.capture(@source_origins, @inventory, budget)
-      borrows_bytes = export.try(&.borrows_bytes?) == true
-      admit_inventory!(budget, borrows_bytes)
+      export_kind = export.try(&.kind) || ScalarExportKind::Scalar
+      admit_inventory!(budget, export_kind)
 
       root_refs = top_level_refs(@root_origin)
       root_statements = root_refs.reject do |ref|
@@ -226,7 +226,7 @@ module AdamasV2
         next if bodies.has_key?(reference)
 
         candidate = @inventory.resolve(reference)
-        body, resolver = lower_function_body(candidate, budget, borrows_bytes)
+        body, resolver = lower_function_body(candidate, budget, export_kind)
         budget.consume!(candidate.definition_span) # publish each reached body once
         bodies[reference] = body
         enqueue_reached!(resolver, reachable, pending, budget)
@@ -486,7 +486,7 @@ module AdamasV2
       end
     end
 
-    private def admit_inventory!(budget : ScalarCompileBudget, borrows_bytes : Bool) : Nil
+    private def admit_inventory!(budget : ScalarCompileBudget, export_kind : ScalarExportKind) : Nil
       names = Set(String).new
       charge_count!(
         budget,
@@ -504,7 +504,7 @@ module AdamasV2
                !candidate.result_type.nil? && parameter_types.size == candidate.parameter_count
           unsupported!(candidate.origin, candidate.definition_span, "every captured free function requires an explicit supported scalar signature")
         end
-        if message = candidate.borrowed_byte_scope_error(borrows_bytes)
+        if message = candidate.export_scope_error(export_kind)
           unsupported!(candidate.origin, candidate.definition_span, message)
         end
       end
@@ -513,7 +513,7 @@ module AdamasV2
     private def lower_function_body(
       candidate : ProjectFunctionCandidate,
       budget : ScalarCompileBudget,
-      borrows_bytes : Bool,
+      export_kind : ScalarExportKind,
     ) : Tuple(ProjectScalarFunctionBody, ProjectScalarCallResolverAdapter)
       origin = candidate.origin
       definition = @source_origins.resolve(candidate.definition_ref).node
@@ -551,7 +551,7 @@ module AdamasV2
       body_result = ScalarLowerer.new(
         origin.revision,
         macro_call_admission: @macro_call_admission,
-        borrowed_bytes: borrows_bytes,
+        export_kind: export_kind,
       ).lower_roots(
         origin.tree,
         body_roots,

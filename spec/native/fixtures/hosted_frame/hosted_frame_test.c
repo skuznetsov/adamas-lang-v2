@@ -54,21 +54,18 @@ int main(void)
     static const uint8_t bad_length[14] = {0x00, 0x07, 0x05, 0xdc};
     const uint8_t *unaligned = input + 1;
 
-    bool ok = check_decode("unaligned big-endian frame", unaligned, sizeof(input) - 1,
-                           FRAME_OK, (struct decoded_frame){0x8142, 3});
-    ok &= check_decode("empty payload", empty, sizeof(empty),
-                       FRAME_OK, (struct decoded_frame){7, 0});
-    for (uint64_t size = 0; size < 4; ++size) {
-        ok &= check_decode("truncated header", unaligned, size, FRAME_TRUNCATED_HEADER, sentinel);
-    }
-    ok &= check_decode("1 declared, 0 available", one_byte_short, sizeof(one_byte_short),
-                       FRAME_TRUNCATED_PAYLOAD, sentinel);
-    ok &= check_decode("1500 declared, 10 available", bad_length, sizeof(bad_length),
-                       FRAME_TRUNCATED_PAYLOAD, sentinel);
-    ok &= check_decode("null input", NULL, 0, FRAME_INVALID_ARGUMENT, sentinel);
-    if (adamas_decode_frame(empty, sizeof(empty), NULL) != FRAME_INVALID_ARGUMENT) {
-        fputs("null output: unexpected status\n", stderr);
-        ok = false;
-    }
+    bool ok = true;
+#define FRAME_CASE(name, bytes, size, status, kind, payload_size)                  \
+    ok &= check_decode(name, bytes, size, status, (struct decoded_frame){kind, payload_size});
+#define FRAME_NULL_OUTPUT_CASE(name, bytes, size)                                  \
+    do {                                                                            \
+        if (adamas_decode_frame(bytes, size, NULL) != FRAME_INVALID_ARGUMENT) {     \
+            fprintf(stderr, "%s: unexpected status\n", name);                    \
+            ok = false;                                                            \
+        }                                                                           \
+    } while (0);
+#include "hosted_frame_cases.inc"
+#undef FRAME_NULL_OUTPUT_CASE
+#undef FRAME_CASE
     return ok ? 0 : 1;
 }

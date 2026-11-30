@@ -1,7 +1,18 @@
 require "./scalar_call_target"
 require "./scalar_local_op_assignment_plan"
+require "./hosted_frame_abi"
 
 module AdamasV2
+  enum ScalarExportKind
+    Scalar
+    BorrowedBytes
+    HostedFrame
+
+    def borrows_bytes? : Bool
+      !scalar?
+    end
+  end
+
   enum ScalarValueType
     NoValue
     Int32
@@ -11,6 +22,8 @@ module AdamasV2
     ByteOffset
     ByteCount
     BorrowedBytes
+    FrameStatus
+    FrameOutput
 
     def integer? : ::Bool
       int32? || u_int64?
@@ -22,6 +35,20 @@ module AdamasV2
 
     def borrowed_byte_type? : ::Bool
       borrowed_bytes? || byte_unit? || u_int32?
+    end
+
+    def frame_type? : ::Bool
+      frame_status? || frame_output?
+    end
+
+    def scoped_to?(export_kind : ScalarExportKind) : ::Bool
+      return export_kind.hosted_frame? if frame_type?
+      return export_kind.borrows_bytes? if borrowed_byte_type?
+      true
+    end
+
+    def call_scoped_handle? : ::Bool
+      borrowed_bytes? || frame_output?
     end
   end
 
@@ -60,6 +87,9 @@ module AdamasV2
     BorrowedBytesSize
     BorrowedBytesNull
     BorrowedReadU16BE
+    UInt32ToUInt64
+    FrameStatusLiteral
+    FrameStageOutput
 
     def integer_literal? : ::Bool
       int32_literal? || u_int64_literal? || u_int32_literal?
@@ -72,20 +102,24 @@ module AdamasV2
       nil
     end
 
-    def borrowed_intrinsic_result : ScalarValueType?
+    def export_call_result : ScalarValueType?
       case self
       when .byte_count_from_u_int64?, .borrowed_bytes_size? then ScalarValueType::ByteCount
-      when .borrowed_bytes_start?                          then ScalarValueType::ByteOffset
-      when .borrowed_bytes_null?                           then ScalarValueType::Bool
-      when .borrowed_read_u16_be?                          then ScalarValueType::UInt32
+      when .borrowed_bytes_start?                           then ScalarValueType::ByteOffset
+      when .borrowed_bytes_null?                            then ScalarValueType::Bool
+      when .borrowed_read_u16_be?                           then ScalarValueType::UInt32
+      when .u_int32_to_u_int64?                             then ScalarValueType::UInt64
+      when .frame_stage_output?                             then ScalarValueType::NoValue
       end
     end
 
-    def borrowed_intrinsic_operands : Tuple(ScalarValueType) | Tuple(ScalarValueType, ScalarValueType, ScalarValueType)
+    def export_call_operands : Tuple(ScalarValueType) | Tuple(ScalarValueType, ScalarValueType, ScalarValueType)
       case self
       when .byte_count_from_u_int64? then {ScalarValueType::UInt64}
       when .borrowed_read_u16_be?    then {ScalarValueType::BorrowedBytes, ScalarValueType::ByteOffset, ScalarValueType::UInt32}
-      else                               {ScalarValueType::BorrowedBytes}
+      when .u_int32_to_u_int64?      then {ScalarValueType::UInt32}
+      when .frame_stage_output?      then {ScalarValueType::FrameOutput, ScalarValueType::UInt32, ScalarValueType::UInt32}
+      else                                {ScalarValueType::BorrowedBytes}
       end
     end
 
@@ -217,7 +251,7 @@ module AdamasV2
     getter root : NodeRef
     getter local_count : Int32
     getter language_profile : SourceLanguageProfile
-    getter? borrowed_bytes : Bool
+    getter export_kind : ScalarExportKind
 
     @nodes : Array(ScalarNode)
     @local_types : Array(ScalarValueType)
@@ -238,7 +272,7 @@ module AdamasV2
       local_names : Array(String)? = nil,
       *,
       @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
-      @borrowed_bytes : Bool = false,
+      @export_kind : ScalarExportKind = ScalarExportKind::Scalar,
     )
       @nodes = nodes.dup
       @local_types = local_types ? local_types.dup : Array(ScalarValueType).new(@local_count, ScalarValueType::Int32)
@@ -293,8 +327,11 @@ module AdamasV2
       if !@language_profile.experimental_adamas? && @local_types.any?(&.u_int64?)
         raise ArgumentError.new("UInt64 scalar locals require the ExperimentalAdamas source profile")
       end
-      unless @borrowed_bytes ? @language_profile.experimental_adamas? : @local_types.none?(&.borrowed_byte_type?)
-        raise ArgumentError.new("borrowed byte values require the borrowed .adm export scope")
+      if @export_kind.borrows_bytes? && !@language_profile.experimental_adamas?
+        raise ArgumentError.new("borrowed and frame export scopes require the ExperimentalAdamas source profile")
+      end
+      unless @local_types.all?(&.scoped_to?(@export_kind))
+        raise ArgumentError.new("scalar locals must be available in the root export scope")
       end
       raise ArgumentError.new("scalar tree node count exceeds supported indexing") if @nodes.size > Int32::MAX
       @arena_id.validate_for!(@revision)
@@ -401,15 +438,23 @@ module AdamasV2
         end
       when .u_int32_literal?
         value = node.value
-        unless @borrowed_bytes && value.is_a?(UInt64) && value <= UInt32::MAX && node.bool_value.nil? &&
+        unless @export_kind.borrows_bytes? && value.is_a?(UInt64) && value <= UInt32::MAX && node.bool_value.nil? &&
                node.local_slot.nil? && node.name.nil? && children.empty? && uint32_literal_matches?(source, node.span, value)
           raise ArgumentError.new("UInt32 literal requires an exact source spelling in a borrowed .adm export")
         end
-      when .byte_count_from_u_int64?, .borrowed_bytes_start?, .borrowed_bytes_size?, .borrowed_bytes_null?, .borrowed_read_u16_be?
-        expected = node.kind.borrowed_intrinsic_operands
-        unless @borrowed_bytes && no_payload?(node) && children.size == expected.size &&
+      when .frame_status_literal?
+        value = node.value
+        unless @export_kind.hosted_frame? && value.is_a?(Int32) && HostedFrameStatus.from_value?(value) &&
+               node.bool_value.nil? && node.local_slot.nil? && node.name.nil? && children.empty?
+          raise ArgumentError.new("FrameStatus requires a closed status literal in a hosted frame export")
+        end
+      when .byte_count_from_u_int64?, .borrowed_bytes_start?, .borrowed_bytes_size?, .borrowed_bytes_null?,
+           .borrowed_read_u16_be?, .u_int32_to_u_int64?, .frame_stage_output?
+        expected = node.kind.export_call_operands
+        unless @export_kind.borrows_bytes? && expected.all?(&.scoped_to?(@export_kind)) &&
+               no_payload?(node) && children.size == expected.size &&
                children.each_with_index.all? { |child, index| type_for(child) == expected[index] }
-          raise ArgumentError.new("borrowed byte intrinsic requires its exact operand types in a borrowed .adm export")
+          raise ArgumentError.new("export intrinsic requires its exact operand types in its .adm export scope")
         end
       when .bool?
         value = node.bool_value
@@ -612,7 +657,7 @@ module AdamasV2
         name_span = node.function_name_span
         syntax_ref = node.function_syntax_ref
         unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && target && result_type && name && !name.empty? &&
-               name_span && syntax_ref && call_value_type?(result_type) && !result_type.borrowed_bytes? &&
+               name_span && syntax_ref && call_value_type?(result_type) && !result_type.call_scoped_handle? &&
                children.all? { |child| call_value_type?(type_for(child)) } &&
                node.span.start_byte < node.span.end_byte
           raise ArgumentError.new("FunctionCall requires a name, owner reference, supported result hint, and value arguments")
@@ -731,7 +776,7 @@ module AdamasV2
     end
 
     private def inferred_type(node : ScalarNode) : ScalarValueType
-      if type = node.kind.borrowed_intrinsic_result
+      if type = node.kind.export_call_result
         return type
       end
 
@@ -746,6 +791,8 @@ module AdamasV2
         ScalarValueType::UInt64
       when .u_int32_literal?
         ScalarValueType::UInt32
+      when .frame_status_literal?
+        ScalarValueType::FrameStatus
       when .add_checked?, .subtract_checked?
         left, right = node.children
         node.kind.checked_binary_result(type_for_ref(left), type_for_ref(right)).not_nil!
@@ -779,8 +826,7 @@ module AdamasV2
     end
 
     private def call_value_type?(type : ScalarValueType) : Bool
-      type.int32? || type.bool? || (type.u_int64? && @language_profile.experimental_adamas?) ||
-        (@borrowed_bytes && type.borrowed_byte_type?)
+      !type.no_value? && (!type.u_int64? || @language_profile.experimental_adamas?) && type.scoped_to?(@export_kind)
     end
 
     private def no_payload?(node : ScalarNode) : Bool

@@ -56,8 +56,20 @@ module AdamasV2
         if status.exit_code == 1 && name_failure
           reason = if name_failure.ends_with?(ScalarCExportHeader::MACRO_CONFLICT)
                      "expands to a macro in #{label}"
+                   elsif name_failure.includes?(ScalarCExportHeader::IDENTIFIER_MACRO_CONFLICT)
+                     identifier = name_failure.split(ScalarCExportHeader::IDENTIFIER_MACRO_CONFLICT).last.strip
+                     "declares identifier '#{identifier}' that expands to a macro in #{label}"
                    else
-                     "conflicts with a keyword or standard declaration in #{label}"
+                     status_name = if header.kind.hosted_frame?
+                                     HostedFrameStatus.values.find do |status|
+                                       name_failure.includes?("'#{status.c_name}'")
+                                     end.try(&.c_name)
+                                   end
+                     if status_name
+                       "declares identifier '#{status_name}' that conflicts with a keyword or standard declaration in #{label}"
+                     else
+                       "conflicts with a keyword or standard declaration in #{label}"
+                     end
                    end
           refuse_name!(header.name, reason, span)
         end

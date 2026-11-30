@@ -148,11 +148,14 @@ module AdamasV2
       @result_type
     end
 
-    def borrowed_byte_scope_error(borrows_bytes : Bool) : String?
-      if borrows_bytes
-        "BorrowedBytes cannot be returned from a helper" if @result_type.try(&.borrowed_bytes?)
-      elsif @result_type.try(&.borrowed_byte_type?) || @parameter_types.any?(&.borrowed_byte_type?)
-        "borrowed byte types require a root BorrowedBytes C export"
+    def export_scope_error(export_kind : ScalarExportKind) : String?
+      if @result_type.try { |type| !type.scoped_to?(export_kind) } ||
+         @parameter_types.any? { |type| !type.scoped_to?(export_kind) }
+        return "frame types require a root hosted frame C export" if @result_type.try(&.frame_type?) || @parameter_types.any?(&.frame_type?)
+        return "borrowed byte types require a root BorrowedBytes C export"
+      end
+      if @result_type.try(&.call_scoped_handle?)
+        "#{@result_type} cannot be returned from a helper"
       end
     end
 
@@ -447,7 +450,7 @@ module AdamasV2
         ScalarValueType::Bool
       when "UInt64"
         ScalarValueType::UInt64 if tree.language_profile.experimental_adamas?
-      when "UInt32", "ByteOffset", "ByteCount", "BorrowedBytes"
+      when "UInt32", "ByteOffset", "ByteCount", "BorrowedBytes", "FrameStatus", "FrameOutput"
         ScalarValueType.parse(spelling.not_nil!) if tree.language_profile.experimental_adamas?
       else
         nil

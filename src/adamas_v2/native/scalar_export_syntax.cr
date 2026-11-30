@@ -1,10 +1,10 @@
 require "./scalar_ir"
 
 module AdamasV2
-  # These are source-resolved primitives in the borrowed export scope.
-  # The type receiver of ByteCount.new is authority syntax, not an operand.
-  private module ScalarBorrowedBytesSyntax
-    def self.call_kind(tree : SyntaxTree, node : SyntaxNode) : ScalarNodeKind?
+  # Source forms for the primitives of each hosted export scope.
+  private module ScalarExportSyntax
+    def self.call_kind(tree : SyntaxTree, node : SyntaxNode, export_kind : ScalarExportKind) : ScalarNodeKind?
+      return unless export_kind.borrows_bytes?
       form = node.call_form
       return unless form && form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
 
@@ -22,6 +22,10 @@ module AdamasV2
                end
              when "read_u16_be"
                ScalarNodeKind::BorrowedReadU16BE if form.receiver_parenthesized? && node.child_count == 3
+             when "to_u64"
+               ScalarNodeKind::UInt32ToUInt64 if node.child_count == 1
+             when "stage"
+               ScalarNodeKind::FrameStageOutput if export_kind.hosted_frame? && form.receiver_parenthesized? && node.child_count == 3
              end
       return unless kind
       return if node.children.any? do |child|
@@ -32,8 +36,17 @@ module AdamasV2
     end
 
     def self.operands(node : SyntaxNode, kind : ScalarNodeKind) : Array(NodeRef)
+      # ByteCount.new uses the type path as the constructor receiver.
       refs = node.children
       kind.byte_count_from_u_int64? ? [refs.last] : refs
+    end
+
+    def self.frame_status(tree : SyntaxTree, node : SyntaxNode) : HostedFrameStatus?
+      return unless node.kind.path? && !node.path_is_absolute && node.child_count == 2
+      owner, member = node.children
+      return unless tree.resolve(owner).name == "FrameStatus"
+      name = tree.resolve(member).name
+      HostedFrameStatus.values.find { |status| status.to_s == name }
     end
 
     private def self.byte_count_path?(tree : SyntaxTree, ref : NodeRef) : Bool

@@ -275,12 +275,21 @@ module AdamasV2
 
     def emit_export(entry : ScalarEmissionEntry, public_name : String) : String
       plan = @project_emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar export requires a validated project plan")
+      export_kind = ScalarCExportABI.kind(entry.parameter_types, entry.result_type) ||
+                    raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar C export signature is outside the validated ABI")
       @export_transport_symbols = true
       @lines << "source_filename = \"adamas-v2-scalar-export\""
       emit_checked_arithmetic_declarations
+      if export_kind.hosted_frame?
+        @lines << "%adamas.frame.stage = type { i32, i32, i1 }"
+      end
       @lines << ""
       plan.callable_entries.each { |callable| emit_callable(callable) }
-      emit_export_wrapper(entry, public_name)
+      if export_kind.hosted_frame?
+        emit_hosted_frame_export_wrapper(entry, public_name)
+      else
+        emit_export_wrapper(entry, public_name)
+      end
       @lines.join("\n") + "\n"
     end
 
@@ -305,7 +314,7 @@ module AdamasV2
       last_value = nil.as(String?)
       root.children.each { |child| last_value = emit_value(child) }
       case entry.result_type
-      when .int32?, .u_int32?, .u_int64?, .byte_offset?, .byte_count?, .bool?
+      when .int32?, .u_int32?, .u_int64?, .byte_offset?, .byte_count?, .bool?, .frame_status?
         value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function result has no LLVM value")
         emit_store(entry.result_type, value, "%result")
       else
@@ -473,6 +482,12 @@ module AdamasV2
         emit_borrowed_bytes_null(node)
       when ScalarNodeKind::BorrowedReadU16BE
         emit_borrowed_read_u16_be(node)
+      when ScalarNodeKind::UInt32ToUInt64
+        emit_uint32_to_uint64(node)
+      when ScalarNodeKind::FrameStatusLiteral
+        emit_frame_status_literal(node)
+      when ScalarNodeKind::FrameStageOutput
+        emit_frame_stage_output(node)
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "unknown scalar node in LLVM emitter")
       end
@@ -526,10 +541,12 @@ module AdamasV2
     private def llvm_type(type : ScalarValueType) : String
       case type
       when .int32?                     then "i32"
+      when .frame_status?              then "i32"
       when .u_int32?                   then "i32"
       when .u_int64?                   then "i64"
       when .byte_offset?, .byte_count? then "i64"
       when .borrowed_bytes?            then "{ ptr, i64 }"
+      when .frame_output?              then "ptr"
       when .bool?                      then "i1"
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "NoValue has no LLVM storage type")
@@ -538,10 +555,10 @@ module AdamasV2
 
     private def llvm_alignment(type : ScalarValueType) : Int32
       case type
-      when .int32?                                       then 4
-      when .u_int32?                                     then 4
+      when .int32?, .frame_status?, .u_int32?            then 4
       when .u_int64?                                     then 8
       when .byte_offset?, .byte_count?, .borrowed_bytes? then 8
+      when .frame_output?                                then 8
       else                                                    1
       end
     end
@@ -823,7 +840,9 @@ module AdamasV2
       unless ScalarCExportABI.supported?(parameters, result_type)
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar C export signature is outside the validated ABI")
       end
-      borrowed_signature = ScalarCExportABI.borrowed_signature?(parameters, result_type)
+      export_kind = ScalarCExportABI.kind(parameters, result_type) ||
+                    raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar C export signature is outside the validated ABI")
+      borrowed_signature = export_kind.borrowed_bytes?
       arguments = borrowed_signature ? borrowed_export_arguments(parameters) : incoming_arguments(parameters)
       call_arguments = borrowed_signature ? borrowed_export_call_arguments(parameters) : arguments.dup
       call_arguments << "ptr %result"
@@ -1017,14 +1036,15 @@ module AdamasV2
 
       export = program.export || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project has no validated scalar export")
       entry = plan.export_entry || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export has no validated emission entry")
+      export_kind = ScalarCExportABI.kind(entry.parameter_types, entry.result_type)
       unless export.class == ProjectScalarExport && export.reference.class == FunctionRef &&
              entry.class == ScalarEmissionEntry && entry.reference == export.reference &&
-             ScalarCExportABI.supported?(entry.parameter_types, entry.result_type)
+             export_kind && export.kind == export_kind && ScalarCExportABI.supported?(entry.parameter_types, entry.result_type)
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export differs from its validated C export callable entry")
       end
 
       header_path = File.join(staging, "scalar_export.h")
-      header = ScalarCExportHeader.new(export.name, entry.parameter_types, entry.result_type)
+      header = ScalarCExportHeader.new(export.name, entry.parameter_types, entry.result_type, export.kind)
       File.write(header_path, header.declaration)
       ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, staging, export.span)
 
@@ -1193,3 +1213,4 @@ module AdamasV2
 end
 
 require "./llvm_scalar_byte_emitter"
+require "./llvm_scalar_frame_emitter"
