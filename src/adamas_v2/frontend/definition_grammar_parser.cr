@@ -84,9 +84,9 @@ module AdamasV2
         @session.skip_horizontal_and_comments
       end
 
+      extension = require_adamas_input_binder!(parameters) if adamas_binders
       result_colon = consume_type_colon?
       reject_compact_crystal_result_type_symbol!(result_colon) if result_colon
-      extension = adamas_input_extension(parameters) if adamas_binders
       result_arrow = nil
       if adamas_binders && result_colon.nil? && (token = @session.current_token) && token.kind.proc_arrow?
         result_arrow = @session.consume_item.as(ParseToken)
@@ -169,7 +169,8 @@ module AdamasV2
       @session.reject(word.span, ParseIssueCode::UnexpectedToken, "use '|' for a type union or a statement separator before an 'or' call")
     end
 
-    private def adamas_input_extension(parameters : Array(DefinitionParameterParts)) : SourceSpan?
+    private def require_adamas_input_binder!(parameters : Array(DefinitionParameterParts)) : SourceSpan?
+      first_extension : SourceSpan? = nil
       parameters.each do |parameter|
         # Only ordinary input formals select the binder corridor. A typed
         # block formal may carry a ProcType without introducing a method
@@ -177,15 +178,23 @@ module AdamasV2
         next if parameter.special_node
 
         if binder = parameter.type_binder
-          return binder.span
+          return first_extension || binder.span
         end
         if restriction = parameter.restriction
           type = @session.node_for(restriction)
           nodes = AdamasGenericHeader.input_nodes(type) { |ref| @session.node_for(ref) }
           if extension = nodes.find { |node| AdamasGenericHeader.input_extension?(node) }
-            return extension.span
+            first_extension ||= extension.span
+            return first_extension if nodes.any? { |node| AdamasGenericHeader.type_binder?(node) }
           end
         end
+      end
+      if first_extension
+        @session.reject(
+          first_extension,
+          ParseIssueCode::UnexpectedToken,
+          "Adamas input notation requires an explicit type binder such as 'type T'",
+        )
       end
       nil
     end

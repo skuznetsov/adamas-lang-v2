@@ -205,6 +205,32 @@ describe "Adamas nested generic binder syntax" do
     AdamasV2::CallableTypeFormals.refs(tree, signature).map { |ref| tree.resolve(ref).name }.should eq(["Item", "Result"])
   end
 
+  it "requires a binder when callback or Array input notation selects the generic corridor" do
+    [
+      {"h(f : UInt64 -> UInt64) : UInt64", "UInt64 -> UInt64"},
+      {"h(f : UInt64 -> UInt64) -> UInt64", "UInt64 -> UInt64"},
+      {"h(values : Array of UInt64) : UInt64", "Array of UInt64"},
+      {"h(values : Array of UInt64) -> UInt64", "Array of UInt64"},
+    ].each do |header, notation|
+      source, parsed = parse_adamas_generic_header(header)
+      parsed.status.should eq(AdamasV2::ParseStatus::Rejected), header
+      parsed.tree.should be_nil
+      issue = parsed.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken), header
+      issue.message.should eq("Adamas input notation requires an explicit type binder such as 'type T'"), header
+      adamas_generic_source(source, issue.range).should eq(notation), header
+    end
+  end
+
+  it "keeps malformed explicit binders ahead of missing-binder diagnostics" do
+    source, parsed = parse_adamas_generic_header("pick(value: type T = 1) -> T")
+    parsed.status.should eq(AdamasV2::ParseStatus::Unsupported), parsed.issue.try(&.message)
+    issue = parsed.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("explicit type binders require simple typed positional parameters")
+    adamas_generic_source(source, issue.range).should eq("value")
+  end
+
   it "diagnoses forward and duplicate formal names across the input shapes" do
     {
       "transform(fn: Item -> type Result, value: Array of type Item) -> Result" => {"Item", "before its binder"},
