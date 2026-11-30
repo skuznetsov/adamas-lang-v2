@@ -247,7 +247,6 @@ describe "hosted scalar export refusal" do
     {"untyped parameter", "def helper(operand) : UInt64\n  1_u64\nend", "operand", "scalar def helper 'helper' parameter 'operand' requires an explicit type"},
     {"untyped parameter before missing result", "def helper(operand)\n  1_u64\nend", "operand", "scalar def helper 'helper' parameter 'operand' requires an explicit type"},
     {"typed parameter without result", "def helper(operand : UInt64)\n  operand\nend", "helper", "scalar def helper 'helper' requires an explicit result type"},
-    {"empty body", "def helper : UInt64\n  # missing implementation\nend", "helper", "function 'helper' requires a body that returns UInt64"},
     {"splat", "def helper(*operand) : UInt64\n  1_u64\nend", "*operand", "scalar def helper 'helper' does not support splat parameters"},
     {"default", "def helper(operand : UInt64 = 1_u64) : UInt64\n  operand\nend", "= 1_u64", "scalar def helper 'helper' parameter 'operand' does not support a default value"},
     {"visibility", "private def helper : UInt64\n  1_u64\nend", "private", "scalar def helper 'helper' does not support visibility modifiers"},
@@ -264,6 +263,23 @@ describe "hosted scalar export refusal" do
         span.validate_for!(result.snapshot.sources.units[result.snapshot.sources.root].revision)
         span.start_byte.should eq(prefix.bytesize + definition.byte_index(marker).not_nil!)
         span.end_byte.should eq(span.start_byte + marker.bytesize)
+      end
+    end
+  end
+
+  it "locates an empty reached helper body at the definition name for either header spelling" do
+    ["helper : UInt64", "helper() : UInt64"].each do |header|
+      prefix = "# café\nfun answer() : UInt64; helper(); end\ndef "
+      source = prefix + header + "\n  # missing implementation\nend\n"
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scalar-export-empty-helper") do |project|
+        result = compile_hosted_scalar_export(project, "main.adm", source)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+        diagnostic.message.should eq("scalar def helper 'helper' requires a body that returns UInt64")
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        span.validate_for!(result.snapshot.sources.units[result.snapshot.sources.root].revision)
+        span.start_byte.should eq(prefix.bytesize)
+        span.end_byte.should eq(span.start_byte + "helper".bytesize)
       end
     end
   end

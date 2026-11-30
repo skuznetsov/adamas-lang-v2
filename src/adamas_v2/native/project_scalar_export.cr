@@ -127,7 +127,7 @@ module AdamasV2
         raise ProjectScalarExportRefusal.new("#{helper} requires an explicit result type", name_span)
       end
       if tree.resolve(node.children.last).child_count == 0 && (type = ProjectFunctionInventory.scalar_type(tree, result.ref))
-        raise ProjectScalarExportRefusal.new("function '#{node.name}' requires a body that returns #{type}", name_span)
+        raise ProjectScalarExportRefusal.new("#{helper} requires a body that returns #{type}", name_span)
       end
 
       raise ProjectScalarExportRefusal.new("#{helper} has a signature outside the native scalar slice", signature.span)

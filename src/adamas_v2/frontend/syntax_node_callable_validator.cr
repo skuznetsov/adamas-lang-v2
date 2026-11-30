@@ -38,7 +38,6 @@ module AdamasV2
       when .function_signature?
         unless children.size >= 1 && no_payload && no_call_metadata && type_node?(children.last.kind) &&
                children[0...-1].all?(&.kind.parameter?) &&
-               @revision.byte_at(node.span.start_byte) == '('.ord.to_u8 &&
                node.span.end_byte == children.last.span.end_byte && valid_function_signature_layout?(node.span, children)
           raise ArgumentError.new("FunctionSignature requires ordered parameters followed by one result type")
         end
@@ -619,7 +618,15 @@ module AdamasV2
     end
 
     private def valid_function_signature_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
+      opening = @revision.byte_at(span.start_byte)
       cursor = span.start_byte + 1
+      if opening == ':'.ord.to_u8
+        type_start = children.last.span.start_byte
+        return @layout.experimental_adamas? && children.size == 1 &&
+          @layout.skip_horizontal_only(cursor, type_start) == type_start
+      end
+      return false unless opening == '('.ord.to_u8
+
       parameters = children[0...-1]
 
       parameters.each_with_index do |parameter, index|

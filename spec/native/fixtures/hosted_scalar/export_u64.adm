@@ -19,8 +19,12 @@ def adamas_inverted_guard_u64(size : UInt64, at : UInt64) : UInt64
   end
 end
 
+def adamas_chain_threshold : UInt64
+  4_u64
+end
+
 def adamas_chained_u64(size : UInt64, at : UInt64) : UInt64
-  if 4_u64 <= adamas_adjust_u64(size, at) <= 0xFFFF_FFFF_FFFF_FFFF
+  if adamas_chain_threshold() <= adamas_adjust_u64(size, at) <= 0xFFFF_FFFF_FFFF_FFFF
     0x8000_0000_0000_0004
   else
     4_u64

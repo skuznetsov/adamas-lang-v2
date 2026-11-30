@@ -687,8 +687,14 @@ The hosted ARM64 macOS export uses a root
 `fun name(parameters) : Type ... end` in the opted-in `.adm` profile.
 It admits one source file and one export. Each explicitly typed
 positional parameter and the result independently use `Int32` or
-`UInt64`. Same-file scalar helpers use the ordinary `def`
-syntax. A source export supplies the entry directly, so the file has no
+`UInt64`. Same-file scalar helpers use the ordinary `def` syntax.
+A typed root `def` with no parameters can use either `def helper() : UInt64`
+or `def helper : UInt64` in `.adm`. The bare header keeps the result colon
+on the same line as the name and requires a statement separator before the
+body. Both forms use the same typed function projection and check the body
+when it is reached. Root `fun` still requires parentheses, and Crystal
+projects a bare `def` through its existing `MethodDef` path.
+A source export supplies the entry directly, so the file has no
 top-level call or other executable statement. Imports, multiple exports,
 unsupported ABI types, and a public name unusable in C or C++ are rejected
 before publication. Exported names use ASCII C identifiers that start

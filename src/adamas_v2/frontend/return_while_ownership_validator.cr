@@ -110,7 +110,12 @@ module AdamasV2
       signature_end = signature.span.end_byte
       body_start = body.span.start_byte
       body_end = body.span.end_byte
-      valid_body_gap = if callable.kind.function_def?
+      bare_typed_def = callable.kind.function_def? && @layout.span_matches_at?(signature_start, ":")
+      if bare_typed_def
+        return false unless legacy_def_opener &&
+                            @layout.skip_horizontal_only(name_span.end_byte, signature_start) == signature_start
+      end
+      valid_body_gap = if callable.kind.function_def? && !bare_typed_def
                          # FunctionDefinitionParser consumes this gap with an optional
                          # separator; authenticate the consumed bytes without requiring
                          # a newline/semicolon that its scalar FunctionDef grammar lacks.

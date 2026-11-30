@@ -45,8 +45,11 @@ module AdamasV2
         @session.unsupported(name.span, "function name form is outside the parser slice")
       end
 
+      bare_adamas_def = !root_c_export && @session.language_profile.experimental_adamas? &&
+                        header.opening.nil? && !header.result_colon.nil?
       typed_profile = !MethodDefinitionNameGrammar.setter_spelling?(name.kind, name.value) &&
-                      header.forall_type_parameters.nil? && header.result_arrow.nil? && !header.opening.nil? && !header.result_type.nil? &&
+                      header.forall_type_parameters.nil? && header.result_arrow.nil? &&
+                      (header.opening || bare_adamas_def) && !header.result_type.nil? &&
                       header.parameters.all? do |parameter|
                         parameter.restriction && type_node?(parameter.restriction.not_nil!) &&
                           parameter.default_value.nil? && parameter.special_node.nil? &&
@@ -95,7 +98,6 @@ module AdamasV2
       header : DefinitionHeaderParts,
       opener_spelling : String,
     ) : NodeRef
-      opening = header.opening.not_nil!
       return_type = header.result_type.not_nil!
       parameter_nodes = header.parameters.map do |parameter|
         name_token = parameter.name_token.not_nil!
@@ -110,13 +112,14 @@ module AdamasV2
       end
       signature = @session.append(
         SyntaxNodeKind::FunctionSignature,
-        @session.source_span(opening.span.start_byte, @session.span_for(return_type).end_byte),
+        header.signature_span,
         children: parameter_nodes + [return_type]
       )
       finish_root_callable(
         open, name, signature, SyntaxNodeKind::FunctionBody,
         function_definition: true,
         opener_spelling: opener_spelling,
+        require_body_separator: header.opening.nil?,
       )
     end
 
@@ -163,6 +166,7 @@ module AdamasV2
         open, name, signature, SyntaxNodeKind::MethodBody,
         function_definition: false,
         opener_spelling: "def",
+        require_body_separator: true,
       )
     end
 
@@ -173,12 +177,13 @@ module AdamasV2
       body_kind : SyntaxNodeKind,
       function_definition : Bool,
       opener_spelling : String,
+      require_body_separator : Bool,
     ) : NodeRef
       construct = function_definition ? "function" : "method"
       @definitions.consume_body_separator!(
         construct,
         StatementContext::MethodBody,
-        required: !function_definition
+        required: require_body_separator
       )
       @session.with_empty_typed_hash_preflight do
         @session.with_loop_transfer_method_scope(

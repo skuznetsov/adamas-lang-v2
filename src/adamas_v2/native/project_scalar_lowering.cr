@@ -183,8 +183,7 @@ module AdamasV2
       charge_inputs!(budget, root_span)
       validate_project_sources!(budget)
       export = ProjectScalarExport.capture(@source_origins, @inventory, budget)
-      export_kind = export.try(&.kind) || ScalarExportKind::Scalar
-      admit_inventory!(budget, export_kind)
+      admit_inventory!(budget, export.try(&.kind) || ScalarExportKind::Scalar)
 
       root_refs = top_level_refs(@root_origin)
       root_statements = root_refs.reject do |ref|
@@ -226,7 +225,7 @@ module AdamasV2
         next if bodies.has_key?(reference)
 
         candidate = @inventory.resolve(reference)
-        body, resolver = lower_function_body(candidate, budget, export_kind)
+        body, resolver = lower_function_body(candidate, budget, export)
         budget.consume!(candidate.definition_span) # publish each reached body once
         bodies[reference] = body
         enqueue_reached!(resolver, reachable, pending, budget)
@@ -513,7 +512,7 @@ module AdamasV2
     private def lower_function_body(
       candidate : ProjectFunctionCandidate,
       budget : ScalarCompileBudget,
-      export_kind : ScalarExportKind,
+      export : ProjectScalarExport?,
     ) : Tuple(ProjectScalarFunctionBody, ProjectScalarCallResolverAdapter)
       origin = candidate.origin
       definition = @source_origins.resolve(candidate.definition_ref).node
@@ -551,7 +550,7 @@ module AdamasV2
       body_result = ScalarLowerer.new(
         origin.revision,
         macro_call_admission: @macro_call_admission,
-        export_kind: export_kind,
+        export_kind: export.try(&.kind) || ScalarExportKind::Scalar,
       ).lower_roots(
         origin.tree,
         body_roots,
@@ -563,7 +562,8 @@ module AdamasV2
       tree = body_result.tree || raise_lowering_failure(body_result.diagnostic.not_nil!, origin, resolver.failure)
       unless tree.result_type == result_type
         message, span = if body_roots.empty?
-                          {"function '#{candidate.name}' requires a body that returns #{result_type}", candidate.name_span}
+                          callable = export && export.reference != candidate.reference ? "scalar def helper" : "function"
+                          {"#{callable} '#{candidate.name}' requires a body that returns #{result_type}", candidate.name_span}
                         else
                           {"function body result differs from its declared scalar type", body_source.span}
                         end

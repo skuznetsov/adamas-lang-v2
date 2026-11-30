@@ -24,8 +24,9 @@ private def hosted_scalar_forge_wrapped_source(
   prefix : String,
   suffix : String,
   arena_name : String,
+  source_text : String = String.new(tree.revision.bytes),
 ) : AdamasV2::SyntaxTree
-  source = prefix + String.new(tree.revision.bytes) + suffix
+  source = prefix + source_text + suffix
   offset = prefix.bytesize.to_i64
   revision = AdamasV2::SourceRevision.capture(tree.revision.unit, source.to_slice)
   arena = AdamasV2::ArenaId.create(revision, arena_name)
@@ -188,6 +189,44 @@ describe "hosted scalar root fun frontend admission" do
       result.status.should_not eq(AdamasV2::ParseStatus::Complete)
       result.tree.should be_nil
     end
+  end
+
+  it "projects either spelling of an Adamas zero-parameter def as a typed function" do
+    [" : UInt64", "() : UInt64"].each do |suffix|
+      source = "# café\ndef helper#{suffix}\n  1_u64\nend\n"
+      signature = suffix.lstrip
+      result = hosted_scalar_root_fun_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      definition = tree.resolve(tree.root)
+      definition.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+      header = tree.resolve(definition.children.first)
+      header.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
+      header.children.size.should eq(1)
+      source.byte_slice(header.span.start_byte.to_i, signature.bytesize).should eq(signature)
+      header.span.end_byte.should eq(header.span.start_byte + signature.bytesize)
+      tree.root_c_exports.should be_empty
+    end
+
+    crystal = hosted_scalar_root_fun_parse(
+      "def helper : UInt64\n  1_u64\nend\n",
+      AdamasV2::SourceLanguageProfile::Crystal
+    )
+    crystal.status.should eq(AdamasV2::ParseStatus::Complete), crystal.issue.try(&.message)
+    tree = crystal.tree.not_nil!
+    tree.resolve(tree.root).kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+  end
+
+  it "rejects a forged root fun with a bare def signature" do
+    parsed = hosted_scalar_root_fun_parse("def helper : Int32; 1; end\n")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    error = expect_raises(ArgumentError) do
+      hosted_scalar_forge_wrapped_source(
+        parsed.tree.not_nil!, "", "", "hosted-scalar-bare-fun-forgery",
+        source_text: "fun helper : Int32; 1; end\n"
+      )
+    end
+    error.message.should eq("FunctionDef must be a source-authenticated root callable")
   end
 
   it "authenticates a return-bearing fun body through its lexical root opener" do
