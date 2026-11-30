@@ -195,6 +195,7 @@ module AdamasV2
 
       unsupported = @cursor.peek_after_ignored(0).as?(ParseUnsupported)
       return false unless unsupported
+      reject_exponentiation_after!(left_end_byte, unsupported)
 
       operator_start = unsupported.span.start_byte
       return false unless @source_layout.skip_horizontal_only(left_end_byte, operator_start) == operator_start
@@ -212,6 +213,33 @@ module AdamasV2
       else
         false
       end
+    end
+
+    private def reject_exponentiation_after!(left_end_byte : Int64, unsupported : ParseUnsupported) : Nil
+      return unless unsupported.kind.syntax?
+
+      operator_start = unsupported.span.start_byte
+      return unless @source_layout.skip_horizontal_only(left_end_byte, operator_start) == operator_start
+      return if operator_start < 0 || operator_start + 1 >= @revision.byte_size
+      return unless @revision.byte_at(operator_start) == 0x2a_u8 &&
+                    @revision.byte_at(operator_start + 1) == 0x2a_u8
+
+      operand_start = operator_start + 2
+      return if operand_start >= @revision.byte_size
+      operand = @revision.byte_at(operand_start)
+      return if operand.in?(0x2a_u8, 0x3d_u8) # Keep other unsupported operators distinct.
+
+      # Crystal parses `invoke **options` and `invoke **2` as double-splat
+      # call arguments. Exponentiation is positively scoped by a left-adjacent
+      # operator or a horizontal gap after `**`; spaced-left, adjacent-right
+      # forms stay on the generic refusal path.
+      right_gap = @source_layout.skip_horizontal_only(operand_start, operand_start + 1) == operand_start + 1
+      return unless left_end_byte == operator_start || right_gap
+
+      unsupported(
+        source_span(operator_start, operator_start + 2),
+        "exponentiation is outside the expression slice"
+      )
     end
 
     # Resolve the left call form only when Pin's slash lookahead could be a

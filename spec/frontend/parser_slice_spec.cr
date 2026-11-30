@@ -1318,6 +1318,45 @@ describe AdamasV2::Parser do
     parser_slice_result("9223372036854775808").status.should eq(AdamasV2::ParseStatus::Unsupported)
   end
 
+  it "locates unsupported exponentiation at its operator" do
+    {"a ** 2", "a**2", "a ** 2\nkeep", "a ** options"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.tree.should be_nil
+      result.root.should be_nil
+
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should contain("exponentiation")
+      operator_start = source.index("**").not_nil!.to_i64
+      range = issue.range.as(AdamasV2::SourceSpan)
+      range.start_byte.should eq(operator_start)
+      range.end_byte.should eq(operator_start + 2)
+      parser_span_text(range, result.revision).should eq("**")
+    end
+
+    {"invoke **options", "invoke **2", "a **2"}.each do |source|
+      double_splat = parser_slice_result(source)
+      double_splat.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      double_splat.issue.not_nil!.message.should_not contain("exponentiation")
+    end
+
+    {"a * * 2"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.issue.not_nil!.message.should_not contain("exponentiation")
+    end
+
+    compound_assignment = parser_slice_result("a **= 2")
+    compound_assignment.status.should eq(AdamasV2::ParseStatus::Rejected)
+    compound_assignment.issue.not_nil!.message.should contain("compound assignment")
+
+    {"a * 2", "a * (2)", "a * -2"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    end
+  end
+
   it "preserves not-equal and call-suffix spellings beside prefix not" do
     comparison = parser_slice_result("1 != 2")
     comparison.status.should eq(AdamasV2::ParseStatus::Complete)
