@@ -1165,7 +1165,8 @@ A plain `Int32` function compiles through the same CLI. The current LLVM
 backend emits an executable with a private internal convention. First
 qualify a source-owned scalar C entry and an object linked by a C main.
 Compile that caller with a prototype emitted from the same checked
-export facts as the object. Next qualify
+export facts as the object and run the
+[scalar overflow check](#scalar-c-overflow-boundary). Next qualify
 [native Boolean short-circuiting](#native-boolean-short-circuiting).
 Then add typed byte access and the nominal byte units and output layout
 needed by this fixture. Check valid offset/count arithmetic and rejection
@@ -1180,6 +1181,41 @@ Revert the control independently to remove its runner and fixtures.
 Refresh the evidence when the fixture, runner, Crystal pin, native manifest,
 or probed Adamas parse and signature admission change. When adding text
 fields, compare ASCII, multibyte UTF-8, and malformed input.
+
+### Scalar C overflow boundary
+
+Qualify `adamas_checked_add` with two `Int32` parameters and an `Int32`
+result. Put the checked addition in a called Adamas function so the test
+also exercises propagation to the wrapper. The independently compiled
+[C caller](../spec/native/fixtures/hosted_scalar/scalar_export_test.c)
+includes the export header and checks the signed C prototype, ordinary
+results, and a successful return of `INT32_MAX`. In a separate process
+it flushes a marker, calls the same symbol with `INT32_MAX, 1`, and
+would print the returned value if execution reached the next statement.
+Require `SIGTRAP` with exactly the flushed marker.
+
+Run the check for both debug and release with each object's corresponding
+header.
+
+```sh
+python3 -B scripts/check_hosted_scalar_export.py --object "$object" \
+  --header "$header" --toolchain-manifest "$manifest" --temp-root "$scratch"
+```
+
+The probe at `117fd61` used native Adamas to lower
+`bridge -> checked_add` from one opted-in `.adm` file. A temporary LLVM
+wrapper and a hand-written prototype supplied the C boundary. The
+independent C caller passed in debug and release. Replacing the trap
+with a return of `INT32_MIN` failed the overflow check in both modes.
+Exiting normally from the wrapper failed even with the expected marker.
+Changing the prototype result to `uint32_t` failed the C compilation.
+The probe used the host-local linker shim hash described above.
+
+Refresh this gate when overflow lowering, the C wrapper, its caller, or
+the hosted toolchain changes. For source export admission, demand the
+checked declaration even without a top-level Adamas call and publish
+the object and header from that same declaration. Keep a refusal case
+that leaves both artifacts absent.
 
 ### Native Boolean short-circuiting
 

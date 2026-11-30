@@ -627,7 +627,17 @@ short header, 2 for a short payload, and 3 for a null pointer argument.
 
 The control has a pinned Crystal object and an independent C caller.
 First qualify a source-owned scalar C entry and object publication in
-native Adamas. Then qualify [native Boolean short-circuiting](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting)
+native Adamas. A successful scalar C call returns the declared value.
+For the first hosted ARM64 macOS profile, the C wrapper handles
+checked `Int32` overflow with `llvm.trap` followed by `unreachable`.
+This includes overflow propagated from a called Adamas function.
+The wrapper reads the result slot only on success.
+The `OVERFLOW` marker belongs to the executable test harness.
+Require a separately linked C caller to observe the normal return and
+`SIGTRAP` before its continuation on overflow in both build modes.
+[Scalar C overflow boundary](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
+
+Then qualify [native Boolean short-circuiting](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting)
 before typed byte access and the decoder's output layout. Exercise the
 same C cases on the native path before qualifying typed propagation and
 exactly-once resource cleanup.
