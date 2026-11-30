@@ -691,9 +691,12 @@ positional parameter and the result independently use `Int32` or
 A typed root `def` with no parameters can use either `def helper() : UInt64`
 or `def helper : UInt64` in `.adm`. The bare header keeps the result colon
 on the same line as the name and requires a statement separator before the
-body. Both forms use the same typed function projection and check the body
-when it is reached. Root `fun` still requires parentheses, and Crystal
-projects a bare `def` through its existing `MethodDef` path.
+body. Horizontal whitespace on either side of the result colon is optional
+in both `.adm` forms. They use the same typed function projection and check the
+body when it is reached. Write `helper()` to call a scalar helper with no
+parameters. The native scalar slice requires explicit call parentheses.
+Root `fun` requires parentheses. The Crystal profile projects a bare `def`
+through its `MethodDef` path.
 A source export supplies the entry directly, so the file has no
 top-level call or other executable statement. Imports, multiple exports,
 unsupported ABI types, and a public name unusable in C or C++ are rejected

@@ -788,7 +788,11 @@ module AdamasV2
       end
 
       if form.implicit?
-        fail_lowering(NativeDiagnosticCode::UnresolvedImplicitCall, "unresolved implicit call #{name}", syntax_node.span)
+        message = "unresolved implicit call #{name}"
+        if syntax_tree.language_profile.experimental_adamas?
+          message += ". Write '#{name}()' for a scalar function call"
+        end
+        fail_lowering(NativeDiagnosticCode::UnresolvedImplicitCall, message, syntax_node.span)
       end
       fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "call form is outside the scalar slice", syntax_node.span)
     end

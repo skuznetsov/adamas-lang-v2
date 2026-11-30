@@ -284,6 +284,23 @@ describe "hosted scalar export refusal" do
     end
   end
 
+  it "shows the required call syntax for a bare scalar helper reference" do
+    ["helper : UInt64", "helper() : UInt64"].each do |header|
+      prefix = "# café\nfun answer() : UInt64\n  "
+      source = prefix + "helper\nend\ndef #{header}\n  42_u64\nend\n"
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scalar-export-bare-call") do |project|
+        result = compile_hosted_scalar_export(project, "main.adm", source)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall)
+        diagnostic.message.should eq("unresolved implicit call helper. Write 'helper()' for a scalar function call")
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        span.validate_for!(result.snapshot.sources.units[result.snapshot.sources.root].revision)
+        span.start_byte.should eq(prefix.bytesize)
+        span.end_byte.should eq(prefix.bytesize + "helper".bytesize)
+      end
+    end
+  end
+
   {
     "mixed arithmetic" => {"value + 1", "two UInt64 operands for + and -"},
     "UInt64 multiply"  => {"value * 1_u64", "two UInt64 operands for + and -"},

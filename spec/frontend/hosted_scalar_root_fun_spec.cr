@@ -192,7 +192,8 @@ describe "hosted scalar root fun frontend admission" do
   end
 
   it "projects either spelling of an Adamas zero-parameter def as a typed function" do
-    [" : UInt64", "() : UInt64"].each do |suffix|
+    [" : UInt64", ": UInt64", " :UInt64", ":UInt64",
+     "() : UInt64", "(): UInt64", "() :UInt64", "():UInt64"].each do |suffix|
       source = "# café\ndef helper#{suffix}\n  1_u64\nend\n"
       signature = suffix.lstrip
       result = hosted_scalar_root_fun_parse(source)
