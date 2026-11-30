@@ -137,8 +137,10 @@ same ten cases at `-O0` and `-O2`, including four short headers and
 the 1,500-byte payload claim with 10 bytes available. The one-byte
 shortfall case detects an off-by-one relaxation that passed all nine
 previous cases. The nominal byte-unit swap fails type checking. The
-native decoder still needs typed byte access, nominal byte units, and
-the C output layout before the C harness can run against its Adamas object.
+native sequence is checked unsigned arithmetic, a bounded borrowed byte
+view with nominal offset and count, and the fixed C output layout. The
+first native frame uses explicit status and output parameters. Typed
+propagation is qualified on the same call chain afterwards.
 [Contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#hosted-decoder-through-the-c-abi).
 
 ## Hosted scalar C export, 2026-11-29

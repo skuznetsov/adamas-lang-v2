@@ -1165,16 +1165,33 @@ C result layout. Its negative native controls must leave no output
 directory. Use the published scalar object and generated prototype as
 the [C boundary control](#scalar-c-overflow-boundary). The
 [Boolean gate](#native-boolean-short-circuiting) covers short-circuiting
-in the scalar C export. Next add typed byte access and the nominal
-byte units and output layout needed by this fixture. Check valid
-offset/count arithmetic and rejection
-of offset plus offset. Exercise a cursor at the end, a cursor past the
-end, and offset overflow. Require the same ten C results from the native
-object. Include the generated header with the result layout and status
-constants. Keep independent C assertions for numeric statuses, field
-offsets, size, and alignment so a shared change in the header and the
-object can still fail the test. When typed failure is added, reject a
-missing status mapping and an error mapped to the success code.
+in the scalar C export. Qualify the native stages in this order.
+
+1. Add a checked `UInt64` scalar export. Link a C caller with an
+   independent `uint64_t` prototype. Check `4 - 4` and
+   `UINT64_MAX - 4` as ordinary results. Require the silent C trap for
+   `3 - 4` and for addition above `UINT64_MAX` in debug and release.
+   Pair these checks with a short-circuit guard that skips invalid
+   subtraction and an inverted guard that exposes it.
+2. Qualify the [nominal byte arithmetic](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#integration-gates)
+   and bounded read-only view over the C input pointer and extent.
+   Check safe offset/count arithmetic and the `i64` carrier in emitted
+   IR. Refuse a unit swap, offset plus offset, and raw pointer indexing.
+   Decode two unaligned bytes into a big-endian 16-bit value carried as
+   `UInt32`. Test an exact fit, a cursor at the end, and a cursor past
+   the end. The two cursor cases must return
+   `TruncatedHeader` without a trap or a load. Put the unreadable
+   suffix after the declared extent in a guard-page control.
+3. Publish the native frame object and generated C header with the
+   fixed result layout and status constants. Use explicit status and
+   output parameters through `decode -> read_header -> read_u16_be`
+   and write the C output only after validation succeeds. Require the
+   same ten C results as the reference. Keep independent assertions for
+   status values, field offsets, size, and alignment so a shared change
+   in the header and object can still fail the test. Then use the
+   [typed failure gate](#typed-failure-in-the-hosted-decoder) on the
+   same chain.
+
 Revert the control independently to remove its runner and fixtures.
 Refresh the evidence when the fixture, runner, Crystal pin, native manifest,
 or probed Adamas parse and signature admission change. When adding text

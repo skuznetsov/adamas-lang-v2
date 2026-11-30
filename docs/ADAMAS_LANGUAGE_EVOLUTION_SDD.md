@@ -676,18 +676,37 @@ before its continuation in both build modes.
 [Scalar C overflow boundary](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
 [Native Boolean short-circuiting](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting)
-covers the scalar C boundary. The decoder's next gates are typed byte
-access and the output layout. Exercise the same C cases on the native
-path before qualifying typed propagation and exactly-once resource
-cleanup.
+covers the scalar C boundary. Add checked unsigned arithmetic, bounded
+byte access, and the fixed C output layout in separate native slices.
+Use explicit status and output parameters for the first native decoder.
+Exercise the same C cases before qualifying typed propagation and
+exactly-once resource cleanup.
 
-The native byte-access proposal gives the offset and count types their
-own checked arithmetic. An offset plus a byte count gives an offset.
-Subtracting two offsets relative to the same buffer gives a byte count.
-Adding two offsets is a type error. For a buffer starting at `start`,
-compute `end_offset = start + size` and, after checking the cursor's
-bounds, `remaining = end_offset - cursor`. The buffer establishes the
-origin and bounds independently of the nominal units.
+The native byte-access proposal forms a read-only borrowed view at the C
+boundary from the input pointer and its declared extent. A null input or
+output produces `InvalidArgument`. The caller supplies an allocation
+readable for the declared extent and a writable output slot for the call.
+The view owns the bounds proof for each read, and the decoder's native
+slice refuses direct indexing of a raw pointer.
+
+Byte offsets and byte counts have distinct nominal types over `UInt64`.
+Require checked arithmetic and the following operations for the decoder.
+
+| Operation | Result |
+| --- | --- |
+| Offset + count | Offset relative to the same view origin |
+| Offset − offset | Count, with a common view origin and ordered operands |
+| Count − count | Count, with ordered operands |
+| Offset + offset | Type error |
+
+Prove the origin when using offsets through a view. For a view starting
+at `start`, compute `end_offset = start + size`. Check the cursor's
+bounds before evaluating `remaining = end_offset - cursor`. An
+out-of-bounds cursor or insufficient extent returns `TruncatedHeader`
+before subtracting an invalid offset or issuing a load. An unsigned
+underflow or overflow in a directly evaluated checked operation traps
+at the scalar C boundary. The target carrier for each unit is LLVM
+`i64`; the checked source types supply the distinction before lowering.
 
 Generate the C header from the checked export facts used by the wrapper.
 Start with a scalar prototype under conditional C linkage for C++.
