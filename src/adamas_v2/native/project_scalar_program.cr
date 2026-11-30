@@ -159,6 +159,8 @@ module AdamasV2
   # Kept separate from the data container so cross-unit validation does not
   # turn ProjectScalarProgram into an inventory/lowering god class.
   class ProjectScalarProgramValidator
+    private alias BorrowedIntrinsicSources = Hash(Tuple(Int64, Int64), Tuple(ScalarNodeKind, SyntaxNode))
+
     def self.validate_source_graph!(
       origins : ProjectSourceOrigins,
       budget : ScalarCompileBudget,
@@ -249,6 +251,7 @@ module AdamasV2
       raise ArgumentError.new("project program root must be the exact sealed snapshot root") unless root_origin.same?(source_origins.root_origin)
       raise ArgumentError.new("project program root is not owned by its seal") unless source_origins.owns?(root_origin)
       raise ArgumentError.new("project main tree has the wrong revision") unless main.revision.same?(root_origin.revision)
+      raise ArgumentError.new("project main cannot own a borrowed byte scope") if main.borrowed_bytes?
       if methods = nominal_method_inventory
         unless methods.class == ProjectNominalStaticMethodInventory && methods.source_origins.same?(source_origins)
           raise ArgumentError.new("project nominal method inventory belongs to another source seal")
@@ -256,7 +259,6 @@ module AdamasV2
       end
 
       validate_source_graph!(source_origins, budget)
-      validate_inventory!(source_origins, inventory, budget)
       validate_unit_admission!(source_origins, root_origin, budget, nominal_method_inventory)
       expected_export = ProjectScalarExport.capture(source_origins, inventory, budget)
       same_export = if export
@@ -267,6 +269,8 @@ module AdamasV2
       unless same_export
         raise ArgumentError.new("project scalar export differs from the authenticated root declaration")
       end
+      borrows_bytes = expected_export.try(&.borrows_bytes?) == true
+      validate_inventory!(source_origins, inventory, budget, borrows_bytes)
 
       root_nodes = top_level_refs(root_origin)
       expected_roots = root_nodes.reject do |ref|
@@ -294,7 +298,7 @@ module AdamasV2
         next unless checked_bodies.add?(reference)
         candidate = inventory.resolve(reference)
         body = reachable_bodies[reference]? || raise ArgumentError.new("reachable function has no published body record")
-        validate_body!(source_origins, inventory, candidate, body, budget)
+        validate_body!(source_origins, inventory, candidate, body, budget, borrows_bytes)
         unless scalar_arenas.add?(body.tree.arena_id)
           raise ArgumentError.new("project scalar trees must use distinct arenas")
         end
@@ -318,6 +322,7 @@ module AdamasV2
       origins : ProjectSourceOrigins,
       inventory : ProjectFunctionInventory,
       budget : ScalarCompileBudget,
+      borrows_bytes : Bool,
     ) : Nil
       names = Set(String).new
       charge_count!(budget, origins.root_origin.tree.resolve(origins.root_origin.tree.root).span, inventory.candidate_count.to_i64)
@@ -327,6 +332,9 @@ module AdamasV2
           raise ArgumentError.new("project function names must be unique before program publication")
         end
         raise ArgumentError.new("project program cannot publish an unsupported signature") unless candidate.supported?
+        if message = candidate.borrowed_byte_scope_error(borrows_bytes)
+          raise ArgumentError.new(message)
+        end
         resolved = origins.resolve(candidate.definition_ref)
         unless resolved.origin.same?(candidate.origin) && resolved.node.kind.function_def? &&
                resolved.node.name == candidate.name && same_span?(resolved.node.span, candidate.definition_span, candidate.origin.revision)
@@ -374,16 +382,17 @@ module AdamasV2
       ref : NodeRef,
       budget : ScalarCompileBudget,
       nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
+      borrowed_sources : BorrowedIntrinsicSources? = nil,
     ) : Nil
       node = origin.tree.resolve(ref)
       budget.consume!(node.span)
       children = node.children
       case node.kind
       when .expressions?
-        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
+        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, borrowed_sources) }
       when .expressions_paren?
         raise ArgumentError.new("parenthesized scalar source requires exactly one expression") unless children.size == 1
-        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory)
+        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, borrowed_sources)
       when .number_literal?, .bool_literal?, .var?, .discard_target?
         raise ArgumentError.new("scalar source literal/local cannot have children") unless children.empty?
       when .assign?
@@ -394,8 +403,8 @@ module AdamasV2
         unless target.kind.var? || target.kind.discard_target?
           raise ArgumentError.new("scalar assignment requires a local or discard target and one value")
         end
-        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory)
-        validate_scalar_source_node!(origin, children.last, budget, nominal_method_inventory)
+        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, borrowed_sources)
+        validate_scalar_source_node!(origin, children.last, budget, nominal_method_inventory, borrowed_sources)
       when .call?
         name = node.name
         form = node.call_form
@@ -405,7 +414,13 @@ module AdamasV2
         if children.any? { |child| origin.tree.resolve(child).kind.block_argument? }
           raise ArgumentError.new("scalar calls do not admit explicit block arguments")
         end
-        if form.not_nil!.operator?
+        if borrowed_sources && (kind = ScalarBorrowedBytesSyntax.call_kind(origin.tree, node))
+          key = {node.span.start_byte, node.span.end_byte}
+          raise ArgumentError.new("borrowed intrinsic source span must be unique") if borrowed_sources.has_key?(key)
+          borrowed_sources[key] = {kind, node}
+          operands = ScalarBorrowedBytesSyntax.operands(node, kind)
+          operands.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, borrowed_sources) }
+        elsif form.not_nil!.operator?
           arithmetic = name.in?("+", "-", "*")
           comparison = name.in?("<", "<=", ">", ">=", "==", "!=")
           valid_arity = if arithmetic
@@ -416,16 +431,16 @@ module AdamasV2
           unless valid_arity
             raise ArgumentError.new("scalar operator source form is outside its admitted arity")
           end
-          children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
+          children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, borrowed_sources) }
         elsif form.not_nil!.parenthesized_direct?
-          children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
+          children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, borrowed_sources) }
         elsif form.not_nil!.receiver_parenthesized? && nominal_method_inventory &&
               origin.same?(nominal_method_inventory.source_origins.root_origin)
           # The owner Path is authority syntax, not a scalar value. Recurse
           # only through positional arguments; the dedicated nominal validator
           # binds the exact receiver and method source.
           children.each_with_index do |child, index|
-            validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) if index > 0
+            validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, borrowed_sources) if index > 0
           end
         else
           raise ArgumentError.new("scalar calls require an operator or direct parenthesized form")
@@ -438,8 +453,8 @@ module AdamasV2
 
         budget.consume!(rhs.span)
         budget.consume!(origin.tree.resolve(rhs.children.first).span) if rhs.kind.expressions_paren?
-        validate_scalar_source_node!(origin, lhs, budget, nominal_method_inventory)
-        constants.each { |constant| validate_scalar_source_node!(origin, constant, budget, nominal_method_inventory) }
+        validate_scalar_source_node!(origin, lhs, budget, nominal_method_inventory, borrowed_sources)
+        constants.each { |constant| validate_scalar_source_node!(origin, constant, budget, nominal_method_inventory, borrowed_sources) }
       when .and?, .or?
         unless origin.tree.language_profile.experimental_adamas?
           raise ArgumentError.new("source node is outside the admitted project scalar statement profile")
@@ -447,23 +462,23 @@ module AdamasV2
         unless children.size == 2
           raise ArgumentError.new("scalar logical source requires exactly two operands")
         end
-        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
+        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, borrowed_sources) }
       when .not?
         unless origin.tree.language_profile.experimental_adamas? && children.size == 1
           raise ArgumentError.new("source node is outside the admitted project scalar statement profile")
         end
-        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory)
+        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, borrowed_sources)
       when .if?
         raise ArgumentError.new("scalar If source requires condition and two value arms") unless children.size == 3
-        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
+        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, borrowed_sources) }
       when .unless?
         unless origin.tree.language_profile.experimental_adamas? && node.end_span && children.size == 3
           raise ArgumentError.new("source node is outside the admitted project scalar statement profile")
         end
-        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
+        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, borrowed_sources) }
       when .while?
         raise ArgumentError.new("scalar While source requires condition and body") unless children.size == 2
-        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
+        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, borrowed_sources) }
       else
         raise ArgumentError.new("source node is outside the admitted project scalar statement profile")
       end
@@ -475,11 +490,15 @@ module AdamasV2
       candidate : ProjectFunctionCandidate,
       body : ProjectScalarFunctionBody,
       budget : ScalarCompileBudget,
+      borrows_bytes : Bool,
     ) : Nil
       origin = candidate.origin
       raise ArgumentError.new("function body candidate is not the exact inventory record") unless body.candidate.same?(candidate)
       raise ArgumentError.new("function body origin differs from its candidate") unless body.origin.same?(origin) && origins.owns?(origin)
       raise ArgumentError.new("function body tree has another source revision") unless body.tree.revision.same?(origin.revision)
+      unless body.tree.borrowed_bytes? == borrows_bytes
+        raise ArgumentError.new("function body borrowed byte scope differs from its root export")
+      end
       raise ArgumentError.new("function candidate owner or slot is invalid") unless inventory.resolve(candidate.reference).same?(candidate)
 
       definition_result = origins.resolve(candidate.definition_ref)
@@ -562,7 +581,9 @@ module AdamasV2
       end
 
       body_roots = function_body_roots(origin, body_source)
-      body_roots.each { |ref| validate_scalar_source_node!(origin, ref, budget) }
+      borrowed_sources = BorrowedIntrinsicSources.new if borrows_bytes
+      body_roots.each { |ref| validate_scalar_source_node!(origin, ref, budget, borrowed_sources: borrowed_sources) }
+      validate_borrowed_intrinsics!(origin, body.tree, borrowed_sources, budget) if borrowed_sources
       validate_sequence_tree!(origins, body.tree, origin, body_roots, budget)
       charge_count!(budget, body.tree.resolve(body.tree.root).span, body.tree.local_count.to_i64 * 2)
       local_names = body.tree.local_names
@@ -580,6 +601,28 @@ module AdamasV2
       unless body.tree.result_type == candidate.result_type
         raise ArgumentError.new("function body result type differs from its declared result")
       end
+    end
+
+    private def self.validate_borrowed_intrinsics!(
+      origin : ProjectSourceOrigin, tree : ScalarTree, sources : BorrowedIntrinsicSources, budget : ScalarCompileBudget,
+    ) : Nil
+      charge_count!(budget, tree.resolve(tree.root).span, tree.root.index + 1_i64)
+      tree.nodes.each do |node|
+        next unless node.kind.borrowed_intrinsic_result
+        key = {node.span.start_byte, node.span.end_byte}
+        kind, source = sources.delete(key) || raise ArgumentError.new("borrowed intrinsic has no exact source call")
+        unless node.kind == kind
+          raise ArgumentError.new("borrowed intrinsic kind differs from its source call")
+        end
+        operands = ScalarBorrowedBytesSyntax.operands(source, kind)
+        children = node.children
+        unless children.size == operands.size && children.each_with_index.all? { |ref, index|
+                 same_span?(tree.resolve(ref).span, origin.tree.resolve(operands[index]).span, origin.revision)
+               }
+          raise ArgumentError.new("borrowed intrinsic operands differ from its source call")
+        end
+      end
+      raise ArgumentError.new("borrowed intrinsic source call was lost during lowering") unless sources.empty?
     end
 
     private def self.enqueue_calls(

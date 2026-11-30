@@ -1,0 +1,12 @@
+def read_u16_be(bytes : BorrowedBytes, at : ByteOffset) : UInt32
+  fallback = if bytes.null?
+    65537_u32
+  else
+    65536_u32
+  end
+  bytes.read_u16_be(at, fallback)
+end
+
+fun adamas_read_u16_be(bytes : BorrowedBytes, cursor : UInt64) : UInt32
+  read_u16_be(bytes, bytes.start + ByteCount.new(cursor))
+end

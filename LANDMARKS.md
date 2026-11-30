@@ -190,6 +190,28 @@ client accepted a neutral generated header in all six dialects.
 Clients own the namespaces of their other libraries.
 [Name checks and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
+## Borrowed byte input at the hosted C boundary
+
+An opted-in ARM64 macOS export accepts one zero-based `BorrowedBytes`
+view as its first parameter. Its generated C prototype expands the view
+to `const uint8_t *` and `uint64_t` and carries the read result as
+`uint32_t`. Helpers can pass the view within the call. Nominal
+`ByteOffset` and `ByteCount` arithmetic uses checked unsigned carriers.
+
+The product gate linked independent C and C++ clients in debug and
+release and refused seven invalid sources before publication. In the
+emitted IR, admitting one remaining byte faulted on a protected page,
+removing the extent comparison changed the result past the declared end,
+and removing the null check faulted on a null input. The unmodified
+object passed all three controls in both modes. A separate C call
+observed a silent `SIGTRAP` on checked count subtraction underflow.
+The pinned Crystal 1.21.1 suite passed 5,054 examples. All 385 whole-AST
+outcomes matched the previous baseline, including both existing gaps.
+
+The next stage is the native frame with a fixed C result layout,
+explicit status, and a success-only output write.
+[Contract, gate, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#borrowed-byte-input-and-nominal-arithmetic).
+
 ## Typed-call continuation, 2026-10-25
 
 The catalog, passive typed-call algebra, method-owned forall matcher, primitive authority (`cde5608`), and conditional body checker (`b6d46c3`) are committed. The exact `b6d46c3` unfiltered gate passed 4,054 examples with zero failures/errors/pending. Root checked all 2,693 safe Git/worktree/run inputs and raw results; the verdict is ROBUST within regression execution only. [Contract, receipts, refresh triggers, and retained counterexample](docs/COLD_TYPED_CALL_DEMAND_SDD.md#integrated-regression-gate-and-next-falsifier-2026-10-25).

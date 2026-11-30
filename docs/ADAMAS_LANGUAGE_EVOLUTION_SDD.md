@@ -14,7 +14,9 @@ The result annotation guard rejects a separated
 The formatter API canonicalizes Boolean operator spellings in this profile.
 The native scalar path implements short-circuit Boolean operators and
 prefix `!` for `Bool`, prefix `unless` with two value arms, and the
-hosted scalar C export with `Int32` and checked `UInt64`.
+hosted scalar C export with `Int32` and checked `UInt64`. A borrowed
+byte export adds a read-only bounded view, distinct offsets and counts,
+and a `UInt32` transport result.
 The remaining proposals come from the November 28,
 2026 discussion and design reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
@@ -716,12 +718,17 @@ arms. A top-level `UInt64` result requires the C export. The generated
 prototype maps `UInt64` to `uint64_t` and `Int32` to `int32_t`.
 [Checked UInt64 C boundary](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#checked-uint64-at-the-c-boundary).
 
-The native byte-access proposal forms a read-only borrowed view at the C
-boundary from the input pointer and its declared extent. A null input or
-output produces `InvalidArgument`. The caller supplies an allocation
-readable for the declared extent and a writable output slot for the call.
-The view owns the bounds proof for each read, and the decoder's native
-slice refuses direct indexing of a raw pointer.
+### Borrowed byte input at the C boundary
+
+In the experimental `.adm` native slice, the first parameter of a root
+`fun` can be `BorrowedBytes`. Its C ABI expands that parameter to
+`const uint8_t *` followed by `uint64_t`. The caller supplies a live
+allocation readable for the declared extent for the entire call.
+The view has one zero-based origin per C entry. It can flow through
+locals and same-file scalar helper parameters. Source code cannot
+construct, resize, rebase, return, or dereference a view as a raw pointer.
+The first borrowed export has a `UInt32` result and any remaining
+C parameters are `Int32` or `UInt64`.
 
 Byte offsets and byte counts have distinct nominal types over `UInt64`.
 Require checked arithmetic and the following operations for the decoder.
@@ -733,14 +740,28 @@ Require checked arithmetic and the following operations for the decoder.
 | Count − count | Count, with ordered operands |
 | Offset + offset | Type error |
 
-Prove the origin when using offsets through a view. For a view starting
-at `start`, compute `end_offset = start + size`. Check the cursor's
-bounds before evaluating `remaining = end_offset - cursor`. An
-out-of-bounds cursor or insufficient extent returns `TruncatedHeader`
-before subtracting an invalid offset or issuing a load. An unsigned
-underflow or overflow in a directly evaluated checked operation traps
-at the scalar C boundary. The target carrier for each unit is LLVM
-`i64`; the checked source types supply the distinction before lowering.
+`bytes.start` supplies the origin as a `ByteOffset`. `bytes.size`
+and `ByteCount.new(n)` supply a `ByteCount` from the C extent and
+from a `UInt64` respectively. Comparisons use unsigned order and
+require two values of the same unit. An unsigned underflow or overflow
+in directly evaluated arithmetic traps at the scalar C boundary.
+The target carrier for each unit is LLVM `i64`.
+
+`bytes.null?` allows the caller to classify invalid input. The bounded
+primitive `bytes.read_u16_be(at, fallback)` takes a `ByteOffset` and
+a `UInt32`. It returns the two bytes in big-endian order as `UInt32`
+on success. A null pointer or insufficient extent returns the supplied
+fallback. The arguments follow the normal eager evaluation order.
+For this zero-based view, the primitive checks `at <= size` before
+computing `remaining = size - at` and requires at least two bytes before
+issuing a load. The two byte loads permit unaligned input.
+`UInt32` in this slice is a transport type with suffixed literals.
+
+The C byte-read fixture uses values above 65,535 for `TruncatedHeader`
+and `InvalidArgument` so it can check the boundary with a scalar result.
+The native frame export will use a separate status and output parameter.
+A null input or output will produce `InvalidArgument`; the caller will
+supply a writable output slot for the call.
 
 Generate the C header from the checked export facts used by the wrapper.
 Start with a scalar prototype under conditional C linkage for C++.

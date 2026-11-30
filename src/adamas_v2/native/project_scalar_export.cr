@@ -1,3 +1,5 @@
+require "./scalar_c_export_abi"
+
 module AdamasV2
   private class ProjectScalarExportRefusal < ArgumentError
     getter diagnostic : NativeDiagnostic
@@ -27,6 +29,10 @@ module AdamasV2
 
     def same_declaration?(other : ProjectScalarExport) : Bool
       @candidate.same?(other.@candidate)
+    end
+
+    def borrows_bytes? : Bool
+      ScalarCExportABI.borrowed_signature?(@candidate.parameter_types, @candidate.result_type.not_nil!)
     end
 
     def self.capture(
@@ -67,9 +73,15 @@ module AdamasV2
       end
       signature = root.tree.resolve(definition.children.first)
       budget.consume!(signature.span, candidate.parameter_count + 1)
-      unless candidate.supported? && candidate.result_type.try(&.integer?) == true &&
-             candidate.parameter_types.all?(&.integer?)
-        raise ProjectScalarExportRefusal.new("scalar C export requires Int32 or UInt64 parameters and result", signature.span)
+      result_type = candidate.result_type
+      parameters = candidate.parameter_types
+      unless candidate.supported? && result_type && ScalarCExportABI.supported?(parameters, result_type)
+        message = if result_type.try(&.borrowed_byte_type?) || parameters.any?(&.borrowed_byte_type?)
+                    "borrowed C export requires a single first BorrowedBytes parameter, scalar integer remainder, and a UInt32 result"
+                  else
+                    "scalar C export requires Int32 or UInt64 parameters and result"
+                  end
+        raise ProjectScalarExportRefusal.new(message, signature.span)
       end
       new(candidate)
     end

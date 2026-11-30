@@ -3,6 +3,7 @@ require "file_utils"
 require "json"
 require "./project_scalar_emission_plan"
 require "./project_native_call_graph_emission_plan"
+require "./scalar_c_export_abi"
 require "./scalar_c_export_header"
 require "./scalar_c_export_validation"
 
@@ -304,7 +305,7 @@ module AdamasV2
       last_value = nil.as(String?)
       root.children.each { |child| last_value = emit_value(child) }
       case entry.result_type
-      when .int32?, .u_int64?, .bool?
+      when .int32?, .u_int32?, .u_int64?, .byte_offset?, .byte_count?, .bool?
         value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function result has no LLVM value")
         emit_store(entry.result_type, value, "%result")
       else
@@ -365,6 +366,8 @@ module AdamasV2
         @lines << "  store i32 #{value}, ptr %out_int, align 4"
         @lines << "  store i1 false, ptr %is_bool, align 1"
         @lines << "  store i1 true, ptr %has_value, align 1"
+      when .u_int32?, .byte_offset?, .byte_count?, .borrowed_bytes?
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "standalone scalar evaluation cannot return #{@tree.result_type}")
       when .bool?
         value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Bool result has no LLVM value")
         @lines << "  store i1 #{value}, ptr %out_bool, align 1"
@@ -388,7 +391,7 @@ module AdamasV2
         last
       when .group?
         emit_value(node.children.first)
-      when .int32_literal?, .u_int64_literal?
+      when .int32_literal?, .u_int32_literal?, .u_int64_literal?
         node.value.not_nil!.to_s
       when .bool?
         node.bool_value.not_nil! ? "true" : "false"
@@ -422,8 +425,8 @@ module AdamasV2
         right = emit_value(node.children.last).not_nil!
         value_type = @tree.value_type(node.ref)
         intrinsic = case node.kind
-                    when .add_checked?      then value_type.u_int64? ? "uadd" : "sadd"
-                    when .subtract_checked? then value_type.u_int64? ? "usub" : "ssub"
+                    when .add_checked?      then value_type.u_int64? || value_type.byte_unit? ? "uadd" : "sadd"
+                    when .subtract_checked? then value_type.u_int64? || value_type.byte_unit? ? "usub" : "ssub"
                     else
                       "smul"
                     end
@@ -460,6 +463,16 @@ module AdamasV2
         emit_while(node)
       when .function_call?
         emit_function_call(node)
+      when ScalarNodeKind::ByteCountFromUInt64
+        emit_byte_count_from_uint64(node)
+      when ScalarNodeKind::BorrowedBytesStart
+        emit_borrowed_bytes_start(node)
+      when ScalarNodeKind::BorrowedBytesSize
+        emit_borrowed_bytes_size(node)
+      when ScalarNodeKind::BorrowedBytesNull
+        emit_borrowed_bytes_null(node)
+      when ScalarNodeKind::BorrowedReadU16BE
+        emit_borrowed_read_u16_be(node)
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "unknown scalar node in LLVM emitter")
       end
@@ -512,9 +525,12 @@ module AdamasV2
 
     private def llvm_type(type : ScalarValueType) : String
       case type
-      when .int32?   then "i32"
-      when .u_int64? then "i64"
-      when .bool?    then "i1"
+      when .int32?                     then "i32"
+      when .u_int32?                   then "i32"
+      when .u_int64?                   then "i64"
+      when .byte_offset?, .byte_count? then "i64"
+      when .borrowed_bytes?            then "{ ptr, i64 }"
+      when .bool?                      then "i1"
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "NoValue has no LLVM storage type")
       end
@@ -522,9 +538,11 @@ module AdamasV2
 
     private def llvm_alignment(type : ScalarValueType) : Int32
       case type
-      when .int32?   then 4
-      when .u_int64? then 8
-      else                1
+      when .int32?                                       then 4
+      when .u_int32?                                     then 4
+      when .u_int64?                                     then 8
+      when .byte_offset?, .byte_count?, .borrowed_bytes? then 8
+      else                                                    1
       end
     end
 
@@ -570,10 +588,10 @@ module AdamasV2
 
     private def emit_comparison_values(operator : String, left_type : ScalarValueType, left : String, right : String) : String
       predicate = case operator
-                  when "<"  then left_type.u_int64? ? "ult" : "slt"
-                  when "<=" then left_type.u_int64? ? "ule" : "sle"
-                  when ">"  then left_type.u_int64? ? "ugt" : "sgt"
-                  when ">=" then left_type.u_int64? ? "uge" : "sge"
+                  when "<"  then left_type.u_int64? || left_type.byte_unit? ? "ult" : "slt"
+                  when "<=" then left_type.u_int64? || left_type.byte_unit? ? "ule" : "sle"
+                  when ">"  then left_type.u_int64? || left_type.byte_unit? ? "ugt" : "sgt"
+                  when ">=" then left_type.u_int64? || left_type.byte_unit? ? "uge" : "sge"
                   when "==" then "eq"
                   when "!=" then "ne"
                   else
@@ -690,7 +708,7 @@ module AdamasV2
       right : String,
       value_type : ScalarValueType = ScalarValueType::Int32,
     ) : String
-      unless value_type.integer?
+      unless value_type.integer? || value_type.byte_unit?
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "checked arithmetic requires an integer storage type")
       end
       storage_type = llvm_type(value_type)
@@ -802,14 +820,23 @@ module AdamasV2
     private def emit_export_wrapper(entry : ScalarEmissionEntry, public_name : String) : Nil
       parameters = entry.parameter_types
       result_type = entry.result_type
-      unless result_type.integer? && parameters.all?(&.integer?)
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar C export requires Int32 or UInt64 parameters and result")
+      unless ScalarCExportABI.supported?(parameters, result_type)
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar C export signature is outside the validated ABI")
       end
-      arguments = incoming_arguments(parameters)
-      call_arguments = arguments + ["ptr %result"]
+      borrowed_signature = ScalarCExportABI.borrowed_signature?(parameters, result_type)
+      arguments = borrowed_signature ? borrowed_export_arguments(parameters) : incoming_arguments(parameters)
+      call_arguments = borrowed_signature ? borrowed_export_call_arguments(parameters) : arguments.dup
+      call_arguments << "ptr %result"
       @lines << "define #{llvm_type(result_type)} @#{public_name}(#{arguments.join(", ")}) {"
       @lines << "entry:"
       @lines << "  %result = alloca #{llvm_type(result_type)}, align #{llvm_alignment(result_type)}"
+      if borrowed_signature
+        borrowed = temp
+        aggregate = temp
+        @lines << "  #{borrowed} = insertvalue { ptr, i64 } poison, ptr %arg0_data, 0"
+        @lines << "  #{aggregate} = insertvalue { ptr, i64 } #{borrowed}, i64 %arg0_extent, 1"
+        call_arguments.unshift("{ ptr, i64 } #{aggregate}")
+      end
       status = temp
       @lines << "  #{status} = call i1 @#{transport_symbol(entry)}(#{call_arguments.join(", ")})"
       @lines << "  br i1 #{status}, label %export.overflow, label %export.continue"
@@ -830,6 +857,26 @@ module AdamasV2
       parameter_types.map_with_index do |type, index|
         "#{llvm_type(type)} %arg#{index}"
       end
+    end
+
+    private def borrowed_export_arguments(parameter_types : Array(ScalarValueType)) : Array(String)
+      arguments = ["ptr %arg0_data", "i64 %arg0_extent"]
+      parameter_types.each_with_index do |type, index|
+        next if index == 0
+
+        arguments << "#{llvm_type(type)} %arg#{index}"
+      end
+      arguments
+    end
+
+    private def borrowed_export_call_arguments(parameter_types : Array(ScalarValueType)) : Array(String)
+      arguments = [] of String
+      parameter_types.each_with_index do |type, index|
+        next if index == 0
+
+        arguments << "#{llvm_type(type)} %arg#{index}"
+      end
+      arguments
     end
 
     private def emit_checked_arithmetic_declarations : Nil
@@ -972,8 +1019,8 @@ module AdamasV2
       entry = plan.export_entry || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export has no validated emission entry")
       unless export.class == ProjectScalarExport && export.reference.class == FunctionRef &&
              entry.class == ScalarEmissionEntry && entry.reference == export.reference &&
-             entry.result_type.integer? && entry.parameter_types.all?(&.integer?)
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export differs from its validated Int32 or UInt64 callable entry")
+             ScalarCExportABI.supported?(entry.parameter_types, entry.result_type)
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export differs from its validated C export callable entry")
       end
 
       header_path = File.join(staging, "scalar_export.h")
@@ -1144,3 +1191,5 @@ module AdamasV2
     end
   end
 end
+
+require "./llvm_scalar_byte_emitter"

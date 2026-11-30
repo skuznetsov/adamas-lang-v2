@@ -1,5 +1,7 @@
+require "./scalar_c_export_abi"
+
 module AdamasV2
-  # The admitted ABI maps scalar integer values to their fixed-width C types.
+  # The admitted ABI maps scalar values and borrowed views to fixed-width C parameters.
   private struct ScalarCExportHeader
     STANDARD_HEADERS = %w(
       assert complex ctype errno fenv float inttypes iso646 limits locale math
@@ -15,11 +17,18 @@ module AdamasV2
     @parameters : String
 
     def initialize(@name : String, parameter_types : Array(ScalarValueType), result_type : ScalarValueType)
-      unless result_type.integer? && parameter_types.all?(&.integer?)
-        raise ArgumentError.new("scalar C export header supports only Int32 and UInt64 parameters and result")
+      unless ScalarCExportABI.supported?(parameter_types, result_type)
+        raise ArgumentError.new("scalar C export header signature is outside the validated ABI")
       end
       @result_type = c_type(result_type)
-      @parameters = parameter_types.empty? ? "void" : parameter_types.map { |type| c_type(type) }.join(", ")
+      c_parameters = parameter_types.flat_map do |type|
+        if type.borrowed_bytes?
+          ["const uint8_t *", "uint64_t"]
+        else
+          [c_type(type)]
+        end
+      end
+      @parameters = c_parameters.empty? ? "void" : c_parameters.join(", ")
     end
 
     def declaration : String
@@ -76,6 +85,7 @@ module AdamasV2
       case type
       when .int32?   then "int32_t"
       when .u_int64? then "uint64_t"
+      when .u_int32? then "uint32_t"
       else
         raise ArgumentError.new("scalar C export headers do not support #{type}")
       end

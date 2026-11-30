@@ -148,6 +148,14 @@ module AdamasV2
       @result_type
     end
 
+    def borrowed_byte_scope_error(borrows_bytes : Bool) : String?
+      if borrows_bytes
+        "BorrowedBytes cannot be returned from a helper" if @result_type.try(&.borrowed_bytes?)
+      elsif @result_type.try(&.borrowed_byte_type?) || @parameter_types.any?(&.borrowed_byte_type?)
+        "borrowed byte types require a root BorrowedBytes C export"
+      end
+    end
+
     def parameter_count : Int32
       @parameter_count
     end
@@ -439,6 +447,8 @@ module AdamasV2
         ScalarValueType::Bool
       when "UInt64"
         ScalarValueType::UInt64 if tree.language_profile.experimental_adamas?
+      when "UInt32", "ByteOffset", "ByteCount", "BorrowedBytes"
+        ScalarValueType.parse(spelling.not_nil!) if tree.language_profile.experimental_adamas?
       else
         nil
       end

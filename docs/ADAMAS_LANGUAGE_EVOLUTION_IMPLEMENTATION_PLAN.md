@@ -1170,15 +1170,7 @@ in the scalar C export. Qualify the native stages in this order.
 1. The [checked `UInt64` scalar export](#checked-uint64-at-the-c-boundary)
    covers both arithmetic boundaries and the decoder's unsigned
    short-circuit guard.
-2. Qualify the [nominal byte arithmetic](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#integration-gates)
-   and bounded read-only view over the C input pointer and extent.
-   Check safe offset/count arithmetic and the `i64` carrier in emitted
-   IR. Refuse a unit swap, offset plus offset, and raw pointer indexing.
-   Decode two unaligned bytes into a big-endian 16-bit value carried as
-   `UInt32`. Test an exact fit, a cursor at the end, and a cursor past
-   the end. The two cursor cases must return
-   `TruncatedHeader` without a trap or a load. Put the unreadable
-   suffix after the declared extent in a guard-page control.
+2. Qualify the [borrowed byte view and nominal arithmetic](#borrowed-byte-input-and-nominal-arithmetic).
 3. Publish the native frame object and generated C header with the
    fixed result layout and status constants. Use explicit status and
    output parameters through `decode -> read_header -> read_u16_be`
@@ -1193,6 +1185,40 @@ Revert the control independently to remove its runner and fixtures.
 Refresh the evidence when the fixture, runner, Crystal pin, native manifest,
 or probed Adamas parse and signature admission change. When adding text
 fields, compare ASCII, multibyte UTF-8, and malformed input.
+
+### Borrowed byte input and nominal arithmetic
+
+The [source and C contract](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#borrowed-byte-input-at-the-c-boundary)
+uses one borrowed view for the whole input. Check the export signature
+before lowering its helpers. Keep the nominal arithmetic rules shared
+by lowering and IR validation, and derive both the wrapper and header
+from the same checked signature. This changes the native export frontier
+and rolls back with the slice commit.
+
+Compile the fixture through the product CLI in debug and release.
+
+```sh
+python3 -B scripts/run_hosted_borrowed_bytes_control.py --adamas "$adamas" \
+  --toolchain-manifest "$manifest" --temp-root "$scratch"
+```
+
+Check the generated prototype in independent C and C++ translation units
+and link the exported symbol from its object. Exercise nominal arithmetic,
+unaligned big-endian reads, exact fit, a null input, and cursors at and
+past the end. Put the last readable input byte immediately before a
+protected page. With one byte remaining, the read must return the
+truncation value before touching that page. A temporary variant that
+admits one remaining byte must fail this control.
+
+Refuse a swapped unit, offset plus offset, raw indexing, and attempts to
+construct or escape the view. A refusal leaves no object or header.
+The [Crystal specs](../spec/native/hosted_borrowed_bytes_spec.cr) check
+the nominal locals, checked `i64` arithmetic, unsigned comparisons, and
+the exact source call behind each lowered byte operation. Inspect emitted
+IR for the unsigned bounds check before subtraction and both loads.
+Re-run the existing signed and unsigned scalar export controls and the
+pinned suite. Refresh this evidence when the borrowed ABI, bounds
+primitive, native manifest, or fixtures change.
 
 ### Scalar C overflow boundary
 

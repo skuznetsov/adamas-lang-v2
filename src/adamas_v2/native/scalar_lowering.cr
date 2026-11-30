@@ -1,4 +1,5 @@
 require "./scalar_source_call_resolver"
+require "./scalar_borrowed_bytes_syntax"
 
 module AdamasV2
   # Forward declaration for the one build-only resolver accepted below. The
@@ -48,6 +49,8 @@ module AdamasV2
     def initialize(
       @revision : SourceRevision,
       @macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
+      *,
+      @borrowed_bytes : Bool = false,
     )
       @nodes = [] of ScalarNode
       @node_types = [] of ScalarValueType
@@ -165,6 +168,7 @@ module AdamasV2
         @local_types,
         @local_names,
         language_profile: syntax_tree.language_profile,
+        borrowed_bytes: @borrowed_bytes,
       )
       ScalarLoweringResult.new(tree, nil)
     rescue abort : ScalarLoweringAbort
@@ -204,6 +208,13 @@ module AdamasV2
               fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "UInt64 literal has an invalid typed payload", syntax_node.span)
             end
             return append(ScalarNodeKind::UInt64Literal, syntax_node.span, unsigned, nil, nil, [] of NodeRef)
+          end
+          if @borrowed_bytes && integer_literal.kind.in?(IntegerLiteralKind::DecimalUInt32, IntegerLiteralKind::HexUInt32)
+            unsigned = integer_literal.value
+            unless unsigned.is_a?(UInt64) && unsigned <= UInt32::MAX
+              fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "UInt32 literal has an invalid typed payload", syntax_node.span)
+            end
+            return append(ScalarNodeKind::UInt32Literal, syntax_node.span, unsigned, nil, nil, [] of NodeRef)
           end
           if integer_literal.kind.decimal? && integer_literal.raw_spelling.ends_with?("_i64")
             fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "explicit Int64 literals are outside the scalar slice", syntax_node.span)
@@ -472,6 +483,11 @@ module AdamasV2
         )
       end
 
+      # The borrowed export scope reserves these exact source calls.
+      if @borrowed_bytes && (kind = ScalarBorrowedBytesSyntax.call_kind(syntax_tree, syntax_node))
+        return lower_borrowed_intrinsic(syntax_tree, syntax_node, kind)
+      end
+
       if admission = @macro_call_admission
         if reason = admission.refusal_for_revision_call(@revision, syntax_tree, syntax_node)
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, reason, syntax_node.span)
@@ -535,16 +551,7 @@ module AdamasV2
         end
 
         children = syntax_children.map { |child| lower_node(syntax_tree, child) }
-        type = type_of(children.first)
-        unsigned = type.u_int64? && syntax_tree.language_profile.experimental_adamas? && children.size == 2 && name.in?("+", "-")
-        unless (type.int32? || unsigned) && children.all? { |child| type_of(child) == type }
-          message = if syntax_tree.language_profile.experimental_adamas?
-                      "checked arithmetic requires Int32 operands or two UInt64 operands for + and -"
-                    else
-                      "checked arithmetic requires Int32 operands"
-                    end
-          fail_lowering(NativeDiagnosticCode::InvalidType, message, syntax_node.span)
-        end
+        kind = checked_arithmetic_kind(name, children, syntax_node.span, syntax_tree.language_profile)
         if resolver = @source_call_resolver
           unless name.in?("+", "*") && syntax_children.size == 2
             fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "graph primitives admit only binary + and *", syntax_node.span)
@@ -559,15 +566,6 @@ module AdamasV2
             @budget,
           )
         end
-        kind = if children.size == 1
-                 name == "+" ? ScalarNodeKind::Positive : ScalarNodeKind::NegateChecked
-               else
-                 case name
-                 when "+" then ScalarNodeKind::AddChecked
-                 when "-" then ScalarNodeKind::SubtractChecked
-                 else          ScalarNodeKind::MultiplyChecked
-                 end
-               end
         return append(kind, syntax_node.span, nil, nil, nil, children)
       end
 
@@ -860,14 +858,54 @@ module AdamasV2
         left_type = type_of(children[index])
         right_type = type_of(children[index + 1])
         if operator.in?("<", "<=", ">", ">=")
-          unless left_type == right_type && left_type.integer?
+          unless left_type == right_type && (left_type.integer? || left_type.byte_unit?)
             message = profile.experimental_adamas? ? "ordered comparisons require operands of the same supported integer type" : "ordered comparisons require Int32 operands"
             fail_lowering(NativeDiagnosticCode::InvalidType, message, span)
           end
-        elsif left_type != right_type || !(left_type.integer? || left_type.bool?)
+        elsif left_type != right_type || !(left_type.integer? || left_type.byte_unit? || left_type.bool?)
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "equality operands must have the same supported type", span)
         end
       end
+    end
+
+    private def checked_arithmetic_kind(
+      operator : String, children : Array(NodeRef), span : SourceSpan, profile : SourceLanguageProfile,
+    ) : ScalarNodeKind
+      left = type_of(children.first)
+      if children.size == 1
+        return operator == "+" ? ScalarNodeKind::Positive : ScalarNodeKind::NegateChecked if left.int32?
+      else
+        right = type_of(children.last)
+        kind = case operator
+               when "+" then ScalarNodeKind::AddChecked
+               when "-" then ScalarNodeKind::SubtractChecked
+               else          ScalarNodeKind::MultiplyChecked
+               end
+        return kind if kind.checked_binary_result(left, right)
+      end
+
+      message = if children.any? { |child| type_of(child).byte_unit? }
+                  "unsupported byte arithmetic. Use offset + count, offset - offset, or count - count"
+                elsif profile.experimental_adamas?
+                  "checked arithmetic requires Int32 operands or two UInt64 operands for + and -"
+                else
+                  "checked arithmetic requires Int32 operands"
+                end
+      fail_lowering(NativeDiagnosticCode::InvalidType, message, span)
+    end
+
+    private def lower_borrowed_intrinsic(tree : SyntaxTree, node : SyntaxNode, kind : ScalarNodeKind) : NodeRef
+      children = ScalarBorrowedBytesSyntax.operands(node, kind).map { |child| lower_node(tree, child) }
+      expected = kind.borrowed_intrinsic_operands
+      unless children.each_with_index.all? { |child, index| type_of(child) == expected[index] }
+        message = case kind
+                  when .byte_count_from_u_int64? then "ByteCount.new requires UInt64"
+                  when .borrowed_read_u16_be?    then "read_u16_be requires a BorrowedBytes receiver, a ByteOffset, and a UInt32 fallback"
+                  else                                "#{node.name} requires a BorrowedBytes receiver"
+                  end
+        fail_lowering(NativeDiagnosticCode::InvalidType, message, node.span)
+      end
+      append(kind, node.span, nil, nil, nil, children)
     end
 
     private def lower_if(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
@@ -945,7 +983,8 @@ module AdamasV2
 
       then_type = type_of(then_value)
       else_type = type_of(else_value)
-      unless then_type == else_type && (then_type.integer? || then_type.bool?)
+      supported_type = then_type.integer? || then_type.bool? || (@borrowed_bytes && then_type.borrowed_byte_type?)
+      unless then_type == else_type && supported_type
         form = bool_condition ? "unless" : "if"
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{form} arms must produce the same supported value type", syntax_node.span)
       end
@@ -1006,8 +1045,13 @@ module AdamasV2
                     ScalarValueType::Int32
                   when .u_int64_literal?
                     ScalarValueType::UInt64
+                  when .u_int32_literal?
+                    ScalarValueType::UInt32
                   when .add_checked?, .subtract_checked?
-                    type_of(children.first)
+                    left, right = children
+                    kind.checked_binary_result(type_of(left), type_of(right)).not_nil!
+                  when .byte_count_from_u_int64?, .borrowed_bytes_start?, .borrowed_bytes_size?, .borrowed_bytes_null?, .borrowed_read_u16_be?
+                    kind.borrowed_intrinsic_result.not_nil!
                   when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?
                     ScalarValueType::Bool
                   when .function_call?

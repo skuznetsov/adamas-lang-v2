@@ -7,9 +7,21 @@ module AdamasV2
     Int32
     Bool
     UInt64
+    UInt32
+    ByteOffset
+    ByteCount
+    BorrowedBytes
 
     def integer? : ::Bool
       int32? || u_int64?
+    end
+
+    def byte_unit? : ::Bool
+      byte_offset? || byte_count?
+    end
+
+    def borrowed_byte_type? : ::Bool
+      borrowed_bytes? || byte_unit? || u_int32?
     end
   end
 
@@ -42,9 +54,39 @@ module AdamasV2
     NotInHalfOpenRange
     NotInInt32List
     UInt64Literal
+    UInt32Literal
+    ByteCountFromUInt64
+    BorrowedBytesStart
+    BorrowedBytesSize
+    BorrowedBytesNull
+    BorrowedReadU16BE
 
     def integer_literal? : ::Bool
-      int32_literal? || u_int64_literal?
+      int32_literal? || u_int64_literal? || u_int32_literal?
+    end
+
+    def checked_binary_result(left : ScalarValueType, right : ScalarValueType) : ScalarValueType?
+      return left if left == right && (left.int32? || (left.u_int64? && (add_checked? || subtract_checked?)))
+      return ScalarValueType::ByteOffset if add_checked? && left.byte_offset? && right.byte_count?
+      return ScalarValueType::ByteCount if subtract_checked? && left.byte_unit? && left == right
+      nil
+    end
+
+    def borrowed_intrinsic_result : ScalarValueType?
+      case self
+      when .byte_count_from_u_int64?, .borrowed_bytes_size? then ScalarValueType::ByteCount
+      when .borrowed_bytes_start?                          then ScalarValueType::ByteOffset
+      when .borrowed_bytes_null?                           then ScalarValueType::Bool
+      when .borrowed_read_u16_be?                          then ScalarValueType::UInt32
+      end
+    end
+
+    def borrowed_intrinsic_operands : Tuple(ScalarValueType) | Tuple(ScalarValueType, ScalarValueType, ScalarValueType)
+      case self
+      when .byte_count_from_u_int64? then {ScalarValueType::UInt64}
+      when .borrowed_read_u16_be?    then {ScalarValueType::BorrowedBytes, ScalarValueType::ByteOffset, ScalarValueType::UInt32}
+      else                               {ScalarValueType::BorrowedBytes}
+      end
     end
 
     def membership? : ::Bool
@@ -175,6 +217,7 @@ module AdamasV2
     getter root : NodeRef
     getter local_count : Int32
     getter language_profile : SourceLanguageProfile
+    getter? borrowed_bytes : Bool
 
     @nodes : Array(ScalarNode)
     @local_types : Array(ScalarValueType)
@@ -195,6 +238,7 @@ module AdamasV2
       local_names : Array(String)? = nil,
       *,
       @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
+      @borrowed_bytes : Bool = false,
     )
       @nodes = nodes.dup
       @local_types = local_types ? local_types.dup : Array(ScalarValueType).new(@local_count, ScalarValueType::Int32)
@@ -248,6 +292,9 @@ module AdamasV2
       end
       if !@language_profile.experimental_adamas? && @local_types.any?(&.u_int64?)
         raise ArgumentError.new("UInt64 scalar locals require the ExperimentalAdamas source profile")
+      end
+      unless @borrowed_bytes ? @language_profile.experimental_adamas? : @local_types.none?(&.borrowed_byte_type?)
+        raise ArgumentError.new("borrowed byte values require the borrowed .adm export scope")
       end
       raise ArgumentError.new("scalar tree node count exceeds supported indexing") if @nodes.size > Int32::MAX
       @arena_id.validate_for!(@revision)
@@ -352,6 +399,18 @@ module AdamasV2
         unless uint64_literal_matches?(source, node.span, value)
           raise ArgumentError.new("UInt64 literal spelling does not match its source span")
         end
+      when .u_int32_literal?
+        value = node.value
+        unless @borrowed_bytes && value.is_a?(UInt64) && value <= UInt32::MAX && node.bool_value.nil? &&
+               node.local_slot.nil? && node.name.nil? && children.empty? && uint32_literal_matches?(source, node.span, value)
+          raise ArgumentError.new("UInt32 literal requires an exact source spelling in a borrowed .adm export")
+        end
+      when .byte_count_from_u_int64?, .borrowed_bytes_start?, .borrowed_bytes_size?, .borrowed_bytes_null?, .borrowed_read_u16_be?
+        expected = node.kind.borrowed_intrinsic_operands
+        unless @borrowed_bytes && no_payload?(node) && children.size == expected.size &&
+               children.each_with_index.all? { |child, index| type_for(child) == expected[index] }
+          raise ArgumentError.new("borrowed byte intrinsic requires its exact operand types in a borrowed .adm export")
+        end
       when .bool?
         value = node.bool_value
         unless node.value.nil? && node.local_slot.nil? && node.name.nil? && !value.nil? && children.empty?
@@ -437,7 +496,7 @@ module AdamasV2
           raise ArgumentError.new("checked arithmetic node requires two ordered operands and no payload")
         end
         type = type_for(children.first)
-        unless type == type_for(children.last) && (type.int32? || (type.u_int64? && !node.kind.multiply_checked?))
+        unless node.kind.checked_binary_result(type, type_for(children.last))
           raise ArgumentError.new("checked arithmetic node has unsupported operand types")
         end
         operator = case node.kind
@@ -447,7 +506,7 @@ module AdamasV2
                    end
         left_end = children.first.span.end_byte
         right_start = children.last.span.start_byte
-        valid_operator = if type.u_int64?
+        valid_operator = if type.u_int64? || type.byte_unit?
                            exact_scalar_operator_gap?(left_end, right_start, operator)
                          else
                            contains_byte?(source, left_end, right_start, operator.byte_at(0))
@@ -500,9 +559,9 @@ module AdamasV2
         right_type = type_for(children.last)
         valid = case name
                 when "<", "<=", ">", ">="
-                  left_type == right_type && left_type.integer?
+                  left_type == right_type && (left_type.integer? || left_type.byte_unit?)
                 when "==", "!="
-                  left_type == right_type && (left_type.integer? || left_type.bool?)
+                  left_type == right_type && (left_type.integer? || left_type.byte_unit? || left_type.bool?)
                 else
                   false
                 end
@@ -525,7 +584,7 @@ module AdamasV2
           end
           left_type = type_for(children[index])
           right_type = type_for(children[index + 1])
-          valid = left_type == right_type && (left_type.integer? || (left_type.bool? && operator.in?("==", "!=")))
+          valid = left_type == right_type && (left_type.integer? || left_type.byte_unit? || (left_type.bool? && operator.in?("==", "!=")))
           raise ArgumentError.new("CompareChain edge operands are outside the scalar type rules") unless valid
           unless comparison_operator_gap?(source, children[index].span.end_byte, children[index + 1].span.start_byte, operator, left_type)
             raise ArgumentError.new("CompareChain operator is absent from its operand source gap")
@@ -553,8 +612,8 @@ module AdamasV2
         name_span = node.function_name_span
         syntax_ref = node.function_syntax_ref
         unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && target && result_type && name && !name.empty? &&
-               name_span && syntax_ref && (result_type.int32? || result_type.bool? || (result_type.u_int64? && @language_profile.experimental_adamas?)) &&
-               children.all? { |child| type_for(child).integer? || type_for(child).bool? } &&
+               name_span && syntax_ref && call_value_type?(result_type) && !result_type.borrowed_bytes? &&
+               children.all? { |child| call_value_type?(type_for(child)) } &&
                node.span.start_byte < node.span.end_byte
           raise ArgumentError.new("FunctionCall requires a name, owner reference, supported result hint, and value arguments")
         end
@@ -672,6 +731,10 @@ module AdamasV2
     end
 
     private def inferred_type(node : ScalarNode) : ScalarValueType
+      if type = node.kind.borrowed_intrinsic_result
+        return type
+      end
+
       case node.kind
       when .sequence?
         node.children.empty? ? ScalarValueType::NoValue : type_for_ref(node.children.last)
@@ -681,8 +744,11 @@ module AdamasV2
         ScalarValueType::Int32
       when .u_int64_literal?
         ScalarValueType::UInt64
+      when .u_int32_literal?
+        ScalarValueType::UInt32
       when .add_checked?, .subtract_checked?
-        type_for_ref(node.children.first)
+        left, right = node.children
+        node.kind.checked_binary_result(type_for_ref(left), type_for_ref(right)).not_nil!
       when .local_op_assign_checked?
         ScalarValueType::Int32
       when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?
@@ -710,6 +776,11 @@ module AdamasV2
 
     private def type_for_ref(ref : NodeRef) : ScalarValueType
       @node_types[ref.index.to_i32]
+    end
+
+    private def call_value_type?(type : ScalarValueType) : Bool
+      type.int32? || type.bool? || (type.u_int64? && @language_profile.experimental_adamas?) ||
+        (@borrowed_bytes && type.borrowed_byte_type?)
     end
 
     private def no_payload?(node : ScalarNode) : Bool
@@ -804,6 +875,15 @@ module AdamasV2
       decoded.status.valid? && decoded.kind == IntegerLiteralKind::HexUInt64 && decoded.value == expected
     end
 
+    private def uint32_literal_matches?(source : Bytes, span : SourceSpan, expected : UInt64) : Bool
+      return false unless span.end_byte > span.start_byte
+
+      spelling = String.new(source[span.start_byte.to_i32...span.end_byte.to_i32])
+      decoded = BaseAwareIntegerLiteral.inspect(spelling)
+      decoded.status.valid? && decoded.kind.in?(IntegerLiteralKind::DecimalUInt32, IntegerLiteralKind::HexUInt32) &&
+        decoded.value == expected && scalar_source_layout.span_matches?(span, spelling)
+    end
+
     private def scalar_source_layout : SyntaxSourceLayout
       @scalar_source_layout ||= SyntaxSourceLayout.new(@revision, language_profile: @language_profile)
     end
@@ -819,7 +899,7 @@ module AdamasV2
     end
 
     private def comparison_operator_gap?(source : Bytes, left_end : Int64, right_start : Int64, operator : String, type : ScalarValueType) : Bool
-      if type.u_int64?
+      if type.u_int64? || type.byte_unit?
         exact_scalar_operator_gap?(left_end, right_start, operator)
       else
         contains_spelling?(source, left_end, right_start, operator)
