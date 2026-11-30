@@ -243,6 +243,31 @@ describe "hosted scalar export refusal" do
     end
   end
 
+  [
+    {"untyped parameter", "def helper(operand) : UInt64\n  1_u64\nend", "operand", "scalar def helper 'helper' parameter 'operand' requires an explicit type"},
+    {"untyped parameter before missing result", "def helper(operand)\n  1_u64\nend", "operand", "scalar def helper 'helper' parameter 'operand' requires an explicit type"},
+    {"typed parameter without result", "def helper(operand : UInt64)\n  operand\nend", "helper", "scalar def helper 'helper' requires an explicit result type"},
+    {"empty body", "def helper : UInt64\n  # missing implementation\nend", "helper", "function 'helper' requires a body that returns UInt64"},
+    {"splat", "def helper(*operand) : UInt64\n  1_u64\nend", "*operand", "scalar def helper 'helper' does not support splat parameters"},
+    {"default", "def helper(operand : UInt64 = 1_u64) : UInt64\n  operand\nend", "= 1_u64", "scalar def helper 'helper' parameter 'operand' does not support a default value"},
+    {"visibility", "private def helper : UInt64\n  1_u64\nend", "private", "scalar def helper 'helper' does not support visibility modifiers"},
+  ].each do |label, definition, marker, message|
+    it "locates a scalar helper refusal for #{label}" do
+      prefix = "# café\nfun answer() : Int32; 42; end\n"
+      source = prefix + definition + "\n"
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scalar-export-helper") do |project|
+        result = compile_hosted_scalar_export(project, "main.adm", source)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+        diagnostic.message.should eq(message)
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        span.validate_for!(result.snapshot.sources.units[result.snapshot.sources.root].revision)
+        span.start_byte.should eq(prefix.bytesize + definition.byte_index(marker).not_nil!)
+        span.end_byte.should eq(span.start_byte + marker.bytesize)
+      end
+    end
+  end
+
   {
     "mixed arithmetic" => {"value + 1", "two UInt64 operands for + and -"},
     "UInt64 multiply"  => {"value * 1_u64", "two UInt64 operands for + and -"},

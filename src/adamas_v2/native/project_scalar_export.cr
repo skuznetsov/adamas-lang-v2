@@ -56,11 +56,14 @@ module AdamasV2
           budget.consume!(node.span)
           next if node.kind.function_def?
 
-          if node.kind.method_def?
-            signature = root.tree.resolve(node.children.first)
-            unless signature.children.any? { |child| root.tree.resolve(child).kind.common_type_root? }
-              message = "scalar def helper '#{node.name}' requires an explicit result type"
-              raise ProjectScalarExportRefusal.new(message, node.name_span.not_nil!)
+          refuse_helper!(root.tree, node) if node.kind.method_def?
+          if node.kind.visibility_modifier?
+            declaration = root.tree.resolve(node.children.first)
+            if declaration.kind.method_def?
+              keyword = node.visibility.not_nil!.private? ? "private" : "protected"
+              start = node.span.start_byte
+              span = SourceSpan.new(root.tree.revision, start, start + keyword.bytesize)
+              raise ProjectScalarExportRefusal.new("scalar def helper '#{declaration.name}' does not support visibility modifiers", span)
             end
           end
           raise ProjectScalarExportRefusal.new("a scalar C library admits only the export and scalar def helpers at file scope", node.span)
@@ -92,6 +95,42 @@ module AdamasV2
         raise ProjectScalarExportRefusal.new(message, signature.span)
       end
       new(candidate, kind)
+    end
+
+    private def self.refuse_helper!(tree : SyntaxTree, node : SyntaxNode) : NoReturn
+      signature = tree.resolve(node.children.first)
+      name_span = node.name_span.not_nil!
+      helper = "scalar def helper '#{node.name}'"
+      result : SyntaxNode? = nil
+
+      signature.children.each do |ref|
+        part = tree.resolve(ref)
+        case part.kind
+        when .method_parameter?
+          children = part.children
+          restriction = children.first?.try { |child| tree.resolve(child) }
+          param = "#{helper} parameter '#{part.name}'"
+          if restriction.nil? || restriction.kind.parameter_default?
+            raise ProjectScalarExportRefusal.new("#{param} requires an explicit type", part.name_span.not_nil!)
+          end
+          if default = children[1]?
+            raise ProjectScalarExportRefusal.new("#{param} does not support a default value", tree.resolve(default).span)
+          end
+        when .method_splat_parameter?
+          raise ProjectScalarExportRefusal.new("#{helper} does not support splat parameters", part.span)
+        else
+          result = part if part.kind.common_type_root?
+        end
+      end
+
+      unless result
+        raise ProjectScalarExportRefusal.new("#{helper} requires an explicit result type", name_span)
+      end
+      if tree.resolve(node.children.last).child_count == 0 && (type = ProjectFunctionInventory.scalar_type(tree, result.ref))
+        raise ProjectScalarExportRefusal.new("function '#{node.name}' requires a body that returns #{type}", name_span)
+      end
+
+      raise ProjectScalarExportRefusal.new("#{helper} has a signature outside the native scalar slice", signature.span)
     end
   end
 end
