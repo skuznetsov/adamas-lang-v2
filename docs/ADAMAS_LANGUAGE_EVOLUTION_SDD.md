@@ -14,7 +14,7 @@ The result annotation guard rejects a separated
 The formatter API canonicalizes Boolean operator spellings in this profile.
 The native scalar path implements short-circuit Boolean operators and
 prefix `!` for `Bool`, prefix `unless` with two value arms, and the
-first hosted `Int32` C export.
+hosted scalar C export with `Int32` and checked `UInt64`.
 The remaining proposals come from the November 28,
 2026 discussion and design reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
@@ -252,7 +252,7 @@ In opted-in scalar code, prefix `!` evaluates one `Bool` operand and
 returns its inverse. Prefix `unless condition ... else ... end` evaluates
 its `Bool` condition once. It selects the first arm on false and the
 `else` arm on true. Both arms must produce the same supported scalar
-type, `Bool` or `Int32`. Only the selected arm runs. The same rules
+type. Only the selected arm runs. The same rules
 apply in hosted scalar C exports and their local helpers.
 
 The shared parser keeps the existing grammatical role of `not` as a
@@ -654,10 +654,11 @@ payload contents unread. Its status values are 0 for success, 1 for a
 short header, 2 for a short payload, and 3 for a null pointer argument.
 
 The control has a pinned Crystal object and an independent C caller.
-The first hosted ARM64 macOS export uses a root
-`fun name(parameters) : Int32 ... end` in the opted-in `.adm` profile.
-It admits one source file and one export with explicitly typed positional
-`Int32` parameters. Same-file scalar helpers use the ordinary `def`
+The hosted ARM64 macOS export uses a root
+`fun name(parameters) : Type ... end` in the opted-in `.adm` profile.
+It admits one source file and one export. Each explicitly typed
+positional parameter and the result independently use `Int32` or
+`UInt64`. Same-file scalar helpers use the ordinary `def`
 syntax. A source export supplies the entry directly, so the file has no
 top-level call or other executable statement. Imports, multiple exports,
 unsupported ABI types, and a public name unusable in C or C++ are rejected
@@ -678,7 +679,7 @@ namespaces. Future-library name patterns are outside this check.
 [Clang language modes](https://clang.llvm.org/docs/UsersManual.html#differences-between-various-standard-modes).
 The compiler publishes the object and header together. A successful
 scalar C call returns the declared value. The C wrapper handles
-checked `Int32` overflow with `llvm.trap` followed by `unreachable`.
+checked arithmetic overflow with `llvm.trap` followed by `unreachable`.
 This is a silent trap, including when a called Adamas function
 propagates overflow.
 The wrapper reads the result slot only on success.
@@ -691,11 +692,29 @@ before its continuation in both build modes.
 [Scalar C overflow boundary](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
 [Native Boolean short-circuiting](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting)
-covers the scalar C boundary. Add checked unsigned arithmetic, bounded
-byte access, and the fixed C output layout in separate native slices.
+covers the scalar C boundary. Bounded byte access and the fixed C
+output layout need separate native slices.
 Use explicit status and output parameters for the first native decoder.
 Exercise the same C cases before qualifying typed propagation and
 exactly-once resource cleanup.
+
+In opted-in scalar code, `UInt64` accepts decimal literals with
+`_u64` and the existing hexadecimal literals typed as `UInt64`.
+Binary `+` and `-` on two `UInt64` operands produce a checked
+`UInt64`. A sum above `UInt64::MAX` or subtraction below zero
+propagates the overflow flag through scalar calls to the C wrapper.
+LLVM uses `i64` with unsigned addition and subtraction overflow flags.
+[LLVM addition](https://llvm.org/docs/LangRef.html#llvm-uadd-with-overflow-intrinsics)
+and [LLVM subtraction](https://llvm.org/docs/LangRef.html#llvm-usub-with-overflow-intrinsics).
+
+Arithmetic and comparison operands must have matching types.
+`UInt64` comparisons use unsigned ordering.
+Unsigned multiplication, wrapping and compound assignment operators,
+and using `UInt64` itself as a condition require separate admission.
+`UInt64` can flow through locals, helper calls and conditional value
+arms. A top-level `UInt64` result requires the C export. The generated
+prototype maps `UInt64` to `uint64_t` and `Int32` to `int32_t`.
+[Checked UInt64 C boundary](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#checked-uint64-at-the-c-boundary).
 
 The native byte-access proposal forms a read-only borrowed view at the C
 boundary from the input pointer and its declared extent. A null input or

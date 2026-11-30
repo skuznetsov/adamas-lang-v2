@@ -1,0 +1,48 @@
+def adamas_adjust_u64(size : UInt64, at : UInt64) : UInt64
+  adjusted = size - at
+  adjusted
+end
+
+def adamas_guarded_u64(size : UInt64, at : UInt64) : UInt64
+  if at > size || size - at < 2_u64
+    0x8000_0000_0000_0002
+  else
+    2_u64
+  end
+end
+
+def adamas_inverted_guard_u64(size : UInt64, at : UInt64) : UInt64
+  if at <= size || size - at < 2_u64
+    0x8000_0000_0000_0003
+  else
+    3_u64
+  end
+end
+
+def adamas_chained_u64(size : UInt64, at : UInt64) : UInt64
+  if 4_u64 <= adamas_adjust_u64(size, at) <= 0xFFFF_FFFF_FFFF_FFFF
+    0x8000_0000_0000_0004
+  else
+    4_u64
+  end
+end
+
+fun adamas_checked_u64(op : Int32, size : UInt64, at : UInt64) : UInt64
+  if op == 0
+    adamas_adjust_u64(size, at)
+  else
+    if op == 1
+      size + at
+    else
+      if op == 2
+        adamas_guarded_u64(size, at)
+      else
+        if op == 3
+          adamas_inverted_guard_u64(size, at)
+        else
+          adamas_chained_u64(size, at)
+        end
+      end
+    end
+  end
+end

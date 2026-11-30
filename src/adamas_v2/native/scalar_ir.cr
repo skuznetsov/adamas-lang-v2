@@ -6,6 +6,11 @@ module AdamasV2
     NoValue
     Int32
     Bool
+    UInt64
+
+    def integer? : ::Bool
+      int32? || u_int64?
+    end
   end
 
   enum ScalarNodeKind
@@ -36,6 +41,11 @@ module AdamasV2
     InInt32List
     NotInHalfOpenRange
     NotInInt32List
+    UInt64Literal
+
+    def integer_literal? : ::Bool
+      int32_literal? || u_int64_literal?
+    end
 
     def membership? : ::Bool
       in_half_open_range? || in_int32_list? || not_in_half_open_range? || not_in_int32_list?
@@ -83,7 +93,7 @@ module AdamasV2
     getter ref : NodeRef
     getter kind : ScalarNodeKind
     getter span : SourceSpan
-    getter value : Int32?
+    getter value : Int32 | UInt64 | Nil
     getter local_slot : Int32?
     getter name : String?
     getter bool_value : Bool?
@@ -103,7 +113,7 @@ module AdamasV2
       @ref : NodeRef,
       @kind : ScalarNodeKind,
       @span : SourceSpan,
-      @value : Int32?,
+      @value : Int32 | UInt64 | Nil,
       @local_slot : Int32?,
       @name : String?,
       children : Array(NodeRef),
@@ -173,7 +183,7 @@ module AdamasV2
     @discard_assignment_lexical_facts : RevisionLexicalFacts?
     @discard_assignment_source_layout : SyntaxSourceLayout?
     @membership_source_layout : SyntaxSourceLayout?
-    @logical_source_layout : SyntaxSourceLayout?
+    @scalar_source_layout : SyntaxSourceLayout?
 
     def initialize(
       @revision : SourceRevision,
@@ -192,7 +202,7 @@ module AdamasV2
       @node_types = [] of ScalarValueType
       @discard_assignment_lexical_facts = nil
       @discard_assignment_source_layout = nil
-      @logical_source_layout = nil
+      @scalar_source_layout = nil
       validate!
     end
 
@@ -236,6 +246,9 @@ module AdamasV2
       if @local_types.any? { |type| type.no_value? }
         raise ArgumentError.new("scalar locals must have a value type")
       end
+      if !@language_profile.experimental_adamas? && @local_types.any?(&.u_int64?)
+        raise ArgumentError.new("UInt64 scalar locals require the ExperimentalAdamas source profile")
+      end
       raise ArgumentError.new("scalar tree node count exceeds supported indexing") if @nodes.size > Int32::MAX
       @arena_id.validate_for!(@revision)
       @root.validate_for!(@arena_id, @nodes.size.to_i64)
@@ -255,7 +268,6 @@ module AdamasV2
         unless node.kind.local_op_assign_checked? || node.kind.subtract_wrapping? || (node.local_op_assignment_operator.nil? && node.operator_span.nil?)
           raise ArgumentError.new("operator metadata is only valid on LocalOpAssignChecked or SubtractWrapping nodes")
         end
-
         children = [] of ScalarNode
         node.children.each do |child|
           child.validate_for!(@arena_id, index.to_i64)
@@ -325,11 +337,20 @@ module AdamasV2
         end
       when .int32_literal?
         value = node.value
-        unless value && node.bool_value.nil? && node.local_slot.nil? && node.name.nil? && children.empty?
+        unless value.is_a?(Int32) && node.bool_value.nil? && node.local_slot.nil? && node.name.nil? && children.empty?
           raise ArgumentError.new("Int32 literal requires one value and no children or other payload")
         end
         unless int32_literal_matches?(source, node.span, value)
           raise ArgumentError.new("Int32 literal spelling does not match its source span")
+        end
+      when .u_int64_literal?
+        value = node.value
+        unless @language_profile.experimental_adamas? && value.is_a?(UInt64) && node.bool_value.nil? &&
+               node.local_slot.nil? && node.name.nil? && children.empty?
+          raise ArgumentError.new("UInt64 literal requires the Adamas profile, one UInt64 value, and no other payload")
+        end
+        unless uint64_literal_matches?(source, node.span, value)
+          raise ArgumentError.new("UInt64 literal spelling does not match its source span")
         end
       when .bool?
         value = node.bool_value
@@ -411,16 +432,27 @@ module AdamasV2
           raise ArgumentError.new("LocalOpAssignChecked operator span does not match its source token")
         end
       when .add_checked?, .subtract_checked?, .multiply_checked?
-        unless no_payload?(node) && children.size == 2 && children.all? { |child| type_for(child).int32? } &&
+        unless no_payload?(node) && children.size == 2 &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
-          raise ArgumentError.new("checked arithmetic node requires two ordered Int32 children and no payload")
+          raise ArgumentError.new("checked arithmetic node requires two ordered operands and no payload")
+        end
+        type = type_for(children.first)
+        unless type == type_for(children.last) && (type.int32? || (type.u_int64? && !node.kind.multiply_checked?))
+          raise ArgumentError.new("checked arithmetic node has unsupported operand types")
         end
         operator = case node.kind
-                   when .add_checked?      then '+'.ord.to_u8
-                   when .subtract_checked? then '-'.ord.to_u8
-                   else                         '*'.ord.to_u8
+                   when .add_checked?      then "+"
+                   when .subtract_checked? then "-"
+                   else                         "*"
                    end
-        unless contains_byte?(source, children.first.span.end_byte, children.last.span.start_byte, operator)
+        left_end = children.first.span.end_byte
+        right_start = children.last.span.start_byte
+        valid_operator = if type.u_int64?
+                           exact_scalar_operator_gap?(left_end, right_start, operator)
+                         else
+                           contains_byte?(source, left_end, right_start, operator.byte_at(0))
+                         end
+        unless valid_operator
           raise ArgumentError.new("checked arithmetic operator is absent from the operand source gap")
         end
       when .subtract_wrapping?
@@ -445,7 +477,7 @@ module AdamasV2
         end
       when .boolean_not?
         operand = children.first?
-        layout = @logical_source_layout ||= SyntaxSourceLayout.new(@revision, language_profile: @language_profile)
+        layout = scalar_source_layout
         unless @language_profile.experimental_adamas? && no_payload?(node) && children.size == 1 && operand &&
                type_for(operand).bool? && node.span.start_byte < operand.span.start_byte &&
                node.span.end_byte == operand.span.end_byte && layout.valid_prefix_not_token?(node.span.start_byte) &&
@@ -468,14 +500,14 @@ module AdamasV2
         right_type = type_for(children.last)
         valid = case name
                 when "<", "<=", ">", ">="
-                  left_type.int32? && right_type.int32?
+                  left_type == right_type && left_type.integer?
                 when "==", "!="
-                  left_type == right_type && (left_type.int32? || left_type.bool?)
+                  left_type == right_type && (left_type.integer? || left_type.bool?)
                 else
                   false
                 end
         raise ArgumentError.new("Compare operands or operator are outside the scalar type rules") unless valid
-        unless contains_spelling?(source, children.first.span.end_byte, children.last.span.start_byte, name)
+        unless comparison_operator_gap?(source, children.first.span.end_byte, children.last.span.start_byte, name, left_type)
           raise ArgumentError.new("comparison operator is absent from the operand source gap")
         end
       when .compare_chain?
@@ -493,13 +525,9 @@ module AdamasV2
           end
           left_type = type_for(children[index])
           right_type = type_for(children[index + 1])
-          valid = if operator.in?("<", "<=", ">", ">=")
-                    left_type.int32? && right_type.int32?
-                  else
-                    left_type == right_type && (left_type.int32? || left_type.bool?)
-                  end
+          valid = left_type == right_type && (left_type.integer? || (left_type.bool? && operator.in?("==", "!=")))
           raise ArgumentError.new("CompareChain edge operands are outside the scalar type rules") unless valid
-          unless contains_spelling?(source, children[index].span.end_byte, children[index + 1].span.start_byte, operator)
+          unless comparison_operator_gap?(source, children[index].span.end_byte, children[index + 1].span.start_byte, operator, left_type)
             raise ArgumentError.new("CompareChain operator is absent from its operand source gap")
           end
         end
@@ -508,11 +536,11 @@ module AdamasV2
           middle = children[index + 1]
           compatible = case policy
                        when .reuse_number?
-                         middle.kind.int32_literal?
+                         middle.kind.integer_literal?
                        when .read_local_again?
                          middle.kind.local_read?
                        when .materialize_once?
-                         !middle.kind.int32_literal? && !middle.kind.local_read? && !type_for(middle).no_value?
+                         !middle.kind.integer_literal? && !middle.kind.local_read? && !type_for(middle).no_value?
                        else
                          false
                        end
@@ -525,8 +553,8 @@ module AdamasV2
         name_span = node.function_name_span
         syntax_ref = node.function_syntax_ref
         unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && target && result_type && name && !name.empty? &&
-               name_span && syntax_ref && (result_type.int32? || result_type.bool?) &&
-               children.all? { |child| type_for(child).int32? || type_for(child).bool? } &&
+               name_span && syntax_ref && (result_type.int32? || result_type.bool? || (result_type.u_int64? && @language_profile.experimental_adamas?)) &&
+               children.all? { |child| type_for(child).integer? || type_for(child).bool? } &&
                node.span.start_byte < node.span.end_byte
           raise ArgumentError.new("FunctionCall requires a name, owner reference, supported result hint, and value arguments")
         end
@@ -575,7 +603,7 @@ module AdamasV2
         unless condition_type.bool? && then_type == else_type && !then_type.no_value?
           raise ArgumentError.new("Unless requires a Bool condition and same-typed value arms")
         end
-        layout = @logical_source_layout ||= SyntaxSourceLayout.new(@revision, language_profile: @language_profile)
+        layout = scalar_source_layout
         unless layout.keyword_token_at?(node.span.start_byte, node.span.start_byte + "unless".bytesize, "unless") &&
                layout.keyword_token_at?(node.span.end_byte - "end".bytesize, node.span.end_byte, "end") &&
                contains_keyword?(source, children[1].span.end_byte, children[2].span.start_byte, "else")
@@ -622,7 +650,7 @@ module AdamasV2
         raise ArgumentError.new("scalar logical operators require two ordered Bool operands and no payload")
       end
 
-      layout = @logical_source_layout ||= SyntaxSourceLayout.new(@revision, language_profile: @language_profile)
+      layout = scalar_source_layout
       left_end = children.first.span.end_byte
       right_start = children.last.span.start_byte
       operator = node.kind.and? ? "&&" : "||"
@@ -649,8 +677,12 @@ module AdamasV2
         node.children.empty? ? ScalarValueType::NoValue : type_for_ref(node.children.last)
       when .group?
         type_for_ref(node.children.first)
-      when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .positive?, .negate_checked?
+      when .int32_literal?, .multiply_checked?, .subtract_wrapping?, .positive?, .negate_checked?
         ScalarValueType::Int32
+      when .u_int64_literal?
+        ScalarValueType::UInt64
+      when .add_checked?, .subtract_checked?
+        type_for_ref(node.children.first)
       when .local_op_assign_checked?
         ScalarValueType::Int32
       when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?
@@ -759,6 +791,39 @@ module AdamasV2
 
       value = typed.value
       value.is_a?(Int64) && value.in?(Int32::MIN.to_i64..Int32::MAX.to_i64) && value == expected.to_i64
+    end
+
+    private def uint64_literal_matches?(source : Bytes, span : SourceSpan, expected : UInt64) : Bool
+      return false unless span.end_byte > span.start_byte
+
+      spelling = String.new(source[span.start_byte.to_i32...span.end_byte.to_i32])
+      return false unless scalar_source_layout.bare_decimal_span_matches?(span, spelling)
+      return true if DecimalUInt64Literal.decode(spelling) == expected
+
+      decoded = BaseAwareIntegerLiteral.inspect(spelling)
+      decoded.status.valid? && decoded.kind == IntegerLiteralKind::HexUInt64 && decoded.value == expected
+    end
+
+    private def scalar_source_layout : SyntaxSourceLayout
+      @scalar_source_layout ||= SyntaxSourceLayout.new(@revision, language_profile: @language_profile)
+    end
+
+    private def exact_scalar_operator_gap?(left_end : Int64, right_start : Int64, operator : String) : Bool
+      layout = scalar_source_layout
+      start = layout.skip_complete_syntax_trivia(left_end, right_start)
+      return false unless start
+
+      finish = start + operator.bytesize
+      finish <= right_start && layout.operator_token_at?(start, finish, operator) &&
+        layout.skip_complete_syntax_trivia(finish, right_start) == right_start
+    end
+
+    private def comparison_operator_gap?(source : Bytes, left_end : Int64, right_start : Int64, operator : String, type : ScalarValueType) : Bool
+      if type.u_int64?
+        exact_scalar_operator_gap?(left_end, right_start, operator)
+      else
+        contains_spelling?(source, left_end, right_start, operator)
+      end
     end
 
     private def contains_byte?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : UInt8) : Bool

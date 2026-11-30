@@ -304,9 +304,9 @@ module AdamasV2
       last_value = nil.as(String?)
       root.children.each { |child| last_value = emit_value(child) }
       case entry.result_type
-      when .int32?, .bool?
+      when .int32?, .u_int64?, .bool?
         value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function result has no LLVM value")
-        @lines << "  store #{llvm_type(entry.result_type)} #{value}, ptr %result, align #{llvm_alignment(entry.result_type)}"
+        emit_store(entry.result_type, value, "%result")
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function has no supported result storage")
       end
@@ -370,6 +370,8 @@ module AdamasV2
         @lines << "  store i1 #{value}, ptr %out_bool, align 1"
         @lines << "  store i1 true, ptr %is_bool, align 1"
         @lines << "  store i1 true, ptr %has_value, align 1"
+      when .u_int64?
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "standalone scalar evaluation cannot return UInt64")
       when .no_value?
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "NoValue result unexpectedly has an LLVM value") if last_value
       end
@@ -386,33 +388,20 @@ module AdamasV2
         last
       when .group?
         emit_value(node.children.first)
-      when .int32_literal?
+      when .int32_literal?, .u_int64_literal?
         node.value.not_nil!.to_s
       when .bool?
         node.bool_value.not_nil! ? "true" : "false"
       when .local_read?
         temporary = temp
         slot = node.local_slot.not_nil!
-        case @local_types[slot]
-        when .int32?
-          @lines << "  #{temporary} = load i32, ptr %local#{slot}, align 4"
-        when .bool?
-          @lines << "  #{temporary} = load i1, ptr %local#{slot}, align 1"
-        else
-          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "LocalRead has no supported storage type")
-        end
+        type = @local_types[slot]
+        @lines << "  #{temporary} = load #{llvm_type(type)}, ptr %local#{slot}, align #{llvm_alignment(type)}"
         temporary
       when .assign?
         value = emit_value(node.children.first).not_nil!
         slot = node.local_slot.not_nil!
-        case @local_types[slot]
-        when .int32?
-          @lines << "  store i32 #{value}, ptr %local#{slot}, align 4"
-        when .bool?
-          @lines << "  store i1 #{value}, ptr %local#{slot}, align 1"
-        else
-          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Assign has no supported storage type")
-        end
+        emit_store(@local_types[slot], value, "%local#{slot}")
         value
       when .discard_assign?
         emit_value(node.children.first).not_nil!
@@ -431,12 +420,14 @@ module AdamasV2
       when .add_checked?, .subtract_checked?, .multiply_checked?
         left = emit_value(node.children.first).not_nil!
         right = emit_value(node.children.last).not_nil!
+        value_type = @tree.value_type(node.ref)
         intrinsic = case node.kind
-                    when .add_checked?      then "sadd"
-                    when .subtract_checked? then "ssub"
-                    else                         "smul"
+                    when .add_checked?      then value_type.u_int64? ? "uadd" : "sadd"
+                    when .subtract_checked? then value_type.u_int64? ? "usub" : "ssub"
+                    else
+                      "smul"
                     end
-        emit_checked_arithmetic(intrinsic, left, right)
+        emit_checked_arithmetic(intrinsic, left, right, value_type)
       when .subtract_wrapping?
         left = emit_value(node.children.first).not_nil!
         right = emit_value(node.children.last).not_nil!
@@ -521,15 +512,24 @@ module AdamasV2
 
     private def llvm_type(type : ScalarValueType) : String
       case type
-      when .int32? then "i32"
-      when .bool?  then "i1"
+      when .int32?   then "i32"
+      when .u_int64? then "i64"
+      when .bool?    then "i1"
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "NoValue has no LLVM storage type")
       end
     end
 
     private def llvm_alignment(type : ScalarValueType) : Int32
-      type.int32? ? 4 : 1
+      case type
+      when .int32?   then 4
+      when .u_int64? then 8
+      else                1
+      end
+    end
+
+    private def emit_store(type : ScalarValueType, value : String, pointer : String) : Nil
+      @lines << "  store #{llvm_type(type)} #{value}, ptr #{pointer}, align #{llvm_alignment(type)}"
     end
 
     private def emit_comparison(node : ScalarNode) : String
@@ -570,18 +570,18 @@ module AdamasV2
 
     private def emit_comparison_values(operator : String, left_type : ScalarValueType, left : String, right : String) : String
       predicate = case operator
-                  when "<"  then "slt"
-                  when "<=" then "sle"
-                  when ">"  then "sgt"
-                  when ">=" then "sge"
+                  when "<"  then left_type.u_int64? ? "ult" : "slt"
+                  when "<=" then left_type.u_int64? ? "ule" : "sle"
+                  when ">"  then left_type.u_int64? ? "ugt" : "sgt"
+                  when ">=" then left_type.u_int64? ? "uge" : "sge"
                   when "==" then "eq"
                   when "!=" then "ne"
                   else
                     raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "unknown comparison operator")
                   end
-      llvm_type = left_type.int32? ? "i32" : "i1"
+      type = llvm_type(left_type)
       result = temp
-      @lines << "  #{result} = icmp #{predicate} #{llvm_type} #{left}, #{right}"
+      @lines << "  #{result} = icmp #{predicate} #{type} #{left}, #{right}"
       result
     end
 
@@ -672,14 +672,8 @@ module AdamasV2
         emit_value(ref).not_nil!
       when .materialize_once?
         temporary = temp
-        case @tree.value_type(ref)
-        when .int32?
-          @lines << "  #{temporary} = load i32, ptr %chainmid#{node.ref.index}_#{middle_index}, align 4"
-        when .bool?
-          @lines << "  #{temporary} = load i1, ptr %chainmid#{node.ref.index}_#{middle_index}, align 1"
-        else
-          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "comparison middle value has no supported storage type")
-        end
+        type = @tree.value_type(ref)
+        @lines << "  #{temporary} = load #{llvm_type(type)}, ptr %chainmid#{node.ref.index}_#{middle_index}, align #{llvm_alignment(type)}"
         temporary
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "unknown comparison middle policy")
@@ -687,17 +681,20 @@ module AdamasV2
     end
 
     private def emit_store_compare_middle(node : ScalarNode, middle_index : Int32, ref : NodeRef, value : String) : Nil
-      case @tree.value_type(ref)
-      when .int32?
-        @lines << "  store i32 #{value}, ptr %chainmid#{node.ref.index}_#{middle_index}, align 4"
-      when .bool?
-        @lines << "  store i1 #{value}, ptr %chainmid#{node.ref.index}_#{middle_index}, align 1"
-      else
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "comparison middle value has no supported storage type")
-      end
+      emit_store(@tree.value_type(ref), value, "%chainmid#{node.ref.index}_#{middle_index}")
     end
 
-    private def emit_checked_arithmetic(intrinsic : String, left : String, right : String) : String
+    private def emit_checked_arithmetic(
+      intrinsic : String,
+      left : String,
+      right : String,
+      value_type : ScalarValueType = ScalarValueType::Int32,
+    ) : String
+      unless value_type.integer?
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "checked arithmetic requires an integer storage type")
+      end
+      storage_type = llvm_type(value_type)
+      pair_type = "{ #{storage_type}, i1 }"
       pair = temp
       result = temp
       overflow = temp
@@ -705,9 +702,9 @@ module AdamasV2
       @next_label += 1
       overflow_label = "overflow.#{label_id}"
       continue_label = "continue.#{label_id}"
-      @lines << "  #{pair} = call { i32, i1 } @llvm.#{intrinsic}.with.overflow.i32(i32 #{left}, i32 #{right})"
-      @lines << "  #{result} = extractvalue { i32, i1 } #{pair}, 0"
-      @lines << "  #{overflow} = extractvalue { i32, i1 } #{pair}, 1"
+      @lines << "  #{pair} = call #{pair_type} @llvm.#{intrinsic}.with.overflow.#{storage_type}(#{storage_type} #{left}, #{storage_type} #{right})"
+      @lines << "  #{result} = extractvalue #{pair_type} #{pair}, 0"
+      @lines << "  #{overflow} = extractvalue #{pair_type} #{pair}, 1"
       @lines << "  br i1 #{overflow}, label %#{overflow_label}, label %#{continue_label}"
       @lines << "#{overflow_label}:"
       @lines << "  ret i1 true"
@@ -740,26 +737,13 @@ module AdamasV2
 
       emit_label(merge_label)
       result = temp
-      case @tree.value_type(node.ref)
-      when .int32?
-        @lines << "  #{result} = load i32, ptr %ifout#{node.ref.index}, align 4"
-      when .bool?
-        @lines << "  #{result} = load i1, ptr %ifout#{node.ref.index}, align 1"
-      else
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "If has no supported result type")
-      end
+      type = @tree.value_type(node.ref)
+      @lines << "  #{result} = load #{llvm_type(type)}, ptr %ifout#{node.ref.index}, align #{llvm_alignment(type)}"
       result
     end
 
     private def emit_store_if_value(node : ScalarNode, value : String) : Nil
-      case @tree.value_type(node.ref)
-      when .int32?
-        @lines << "  store i32 #{value}, ptr %ifout#{node.ref.index}, align 4"
-      when .bool?
-        @lines << "  store i1 #{value}, ptr %ifout#{node.ref.index}, align 1"
-      else
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "If arm has no supported result type")
-      end
+      emit_store(@tree.value_type(node.ref), value, "%ifout#{node.ref.index}")
     end
 
     private def emit_while(node : ScalarNode) : Nil
@@ -817,11 +801,15 @@ module AdamasV2
 
     private def emit_export_wrapper(entry : ScalarEmissionEntry, public_name : String) : Nil
       parameters = entry.parameter_types
+      result_type = entry.result_type
+      unless result_type.integer? && parameters.all?(&.integer?)
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar C export requires Int32 or UInt64 parameters and result")
+      end
       arguments = incoming_arguments(parameters)
       call_arguments = arguments + ["ptr %result"]
-      @lines << "define i32 @#{public_name}(#{arguments.join(", ")}) {"
+      @lines << "define #{llvm_type(result_type)} @#{public_name}(#{arguments.join(", ")}) {"
       @lines << "entry:"
-      @lines << "  %result = alloca i32, align 4"
+      @lines << "  %result = alloca #{llvm_type(result_type)}, align #{llvm_alignment(result_type)}"
       status = temp
       @lines << "  #{status} = call i1 @#{transport_symbol(entry)}(#{call_arguments.join(", ")})"
       @lines << "  br i1 #{status}, label %export.overflow, label %export.continue"
@@ -829,8 +817,8 @@ module AdamasV2
       @lines << "  call void @llvm.trap()"
       @lines << "  unreachable"
       @lines << "export.continue:"
-      @lines << "  %value = load i32, ptr %result, align 4"
-      @lines << "  ret i32 %value"
+      @lines << "  %value = load #{llvm_type(result_type)}, ptr %result, align #{llvm_alignment(result_type)}"
+      @lines << "  ret #{llvm_type(result_type)} %value"
       @lines << "}"
     end
 
@@ -848,6 +836,8 @@ module AdamasV2
       @lines << "declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)"
       @lines << "declare { i32, i1 } @llvm.ssub.with.overflow.i32(i32, i32)"
       @lines << "declare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)"
+      @lines << "declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64)"
+      @lines << "declare { i64, i1 } @llvm.usub.with.overflow.i64(i64, i64)"
       @lines << "declare void @llvm.trap()"
     end
 
@@ -982,12 +972,12 @@ module AdamasV2
       entry = plan.export_entry || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export has no validated emission entry")
       unless export.class == ProjectScalarExport && export.reference.class == FunctionRef &&
              entry.class == ScalarEmissionEntry && entry.reference == export.reference &&
-             entry.result_type.int32? && entry.parameter_types.all?(&.int32?)
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export differs from its validated Int32 callable entry")
+             entry.result_type.integer? && entry.parameter_types.all?(&.integer?)
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export differs from its validated Int32 or UInt64 callable entry")
       end
 
       header_path = File.join(staging, "scalar_export.h")
-      header = ScalarCExportHeader.new(export.name, entry.parameter_types.size)
+      header = ScalarCExportHeader.new(export.name, entry.parameter_types, entry.result_type)
       File.write(header_path, header.declaration)
       ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, staging, export.span)
 

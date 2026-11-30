@@ -197,10 +197,21 @@ module AdamasV2
           end
           integer_literal = syntax_node.integer_literal ||
                             fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no typed integer payload", syntax_node.span)
+          adamas = syntax_tree.language_profile.experimental_adamas?
+          if adamas && integer_literal.kind.in?(IntegerLiteralKind::DecimalUInt64, IntegerLiteralKind::HexUInt64)
+            unsigned = integer_literal.value
+            unless unsigned.is_a?(UInt64)
+              fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "UInt64 literal has an invalid typed payload", syntax_node.span)
+            end
+            return append(ScalarNodeKind::UInt64Literal, syntax_node.span, unsigned, nil, nil, [] of NodeRef)
+          end
           if integer_literal.kind.decimal? && integer_literal.raw_spelling.ends_with?("_i64")
             fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "explicit Int64 literals are outside the scalar slice", syntax_node.span)
           end
-          value = integer_literal.int32_value || fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
+          unless value = integer_literal.int32_value
+            message = adamas ? "only Int32 and UInt64 literals are admitted" : "only signed Int32 literals are admitted"
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, message, syntax_node.span)
+          end
           append(ScalarNodeKind::Int32Literal, syntax_node.span, value, nil, nil, [] of NodeRef)
         when .bool_literal?
           spelling = syntax_node.value || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "Bool literal has no spelling", syntax_node.span)
@@ -524,8 +535,15 @@ module AdamasV2
         end
 
         children = syntax_children.map { |child| lower_node(syntax_tree, child) }
-        unless children.all? { |child| type_of(child).int32? }
-          fail_lowering(NativeDiagnosticCode::InvalidType, "checked arithmetic requires Int32 operands", syntax_node.span)
+        type = type_of(children.first)
+        unsigned = type.u_int64? && syntax_tree.language_profile.experimental_adamas? && children.size == 2 && name.in?("+", "-")
+        unless (type.int32? || unsigned) && children.all? { |child| type_of(child) == type }
+          message = if syntax_tree.language_profile.experimental_adamas?
+                      "checked arithmetic requires Int32 operands or two UInt64 operands for + and -"
+                    else
+                      "checked arithmetic requires Int32 operands"
+                    end
+          fail_lowering(NativeDiagnosticCode::InvalidType, message, syntax_node.span)
         end
         if resolver = @source_call_resolver
           unless name.in?("+", "*") && syntax_children.size == 2
@@ -577,7 +595,7 @@ module AdamasV2
             children << lower_node(syntax_tree, child)
           end
         end
-        validate_comparison_edges!(operators, children, syntax_node.span)
+        validate_comparison_edges!(operators, children, syntax_node.span, syntax_tree.language_profile)
         if resolver = @source_call_resolver
           operand_types = children.map { |child| type_of(child) }
           resolver.record_primitive(
@@ -835,15 +853,18 @@ module AdamasV2
       operands << children.last
     end
 
-    private def validate_comparison_edges!(operators : Array(String), children : Array(NodeRef), span : SourceSpan) : Nil
+    private def validate_comparison_edges!(
+      operators : Array(String), children : Array(NodeRef), span : SourceSpan, profile : SourceLanguageProfile,
+    ) : Nil
       operators.each_with_index do |operator, index|
         left_type = type_of(children[index])
         right_type = type_of(children[index + 1])
         if operator.in?("<", "<=", ">", ">=")
-          unless left_type.int32? && right_type.int32?
-            fail_lowering(NativeDiagnosticCode::InvalidType, "ordered comparisons require Int32 operands", span)
+          unless left_type == right_type && left_type.integer?
+            message = profile.experimental_adamas? ? "ordered comparisons require operands of the same supported integer type" : "ordered comparisons require Int32 operands"
+            fail_lowering(NativeDiagnosticCode::InvalidType, message, span)
           end
-        elsif left_type != right_type || !(left_type.int32? || left_type.bool?)
+        elsif left_type != right_type || !(left_type.integer? || left_type.bool?)
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "equality operands must have the same supported type", span)
         end
       end
@@ -924,7 +945,7 @@ module AdamasV2
 
       then_type = type_of(then_value)
       else_type = type_of(else_value)
-      unless then_type == else_type && (then_type.int32? || then_type.bool?)
+      unless then_type == else_type && (then_type.integer? || then_type.bool?)
         form = bool_condition ? "unless" : "if"
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{form} arms must produce the same supported value type", syntax_node.span)
       end
@@ -953,7 +974,7 @@ module AdamasV2
     private def append(
       kind : ScalarNodeKind,
       span : SourceSpan,
-      value : Int32?,
+      value : Int32 | UInt64 | Nil,
       local_slot : Int32?,
       name : String?,
       children : Array(NodeRef),
@@ -981,8 +1002,12 @@ module AdamasV2
                     children.empty? ? ScalarValueType::NoValue : type_of(children.last)
                   when .group?
                     type_of(children.first)
-                  when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?
+                  when .int32_literal?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?
                     ScalarValueType::Int32
+                  when .u_int64_literal?
+                    ScalarValueType::UInt64
+                  when .add_checked?, .subtract_checked?
+                    type_of(children.first)
                   when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?
                     ScalarValueType::Bool
                   when .function_call?

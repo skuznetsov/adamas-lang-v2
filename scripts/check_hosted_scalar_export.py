@@ -28,7 +28,8 @@ from test import LauncherError, canonical_temp_root, cleanup_owned_environment, 
 
 CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_test.c"
 CPP_CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_test.cpp"
-EXPORT_SYMBOL = "_adamas_checked_add"
+U64_CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_u64_test.c"
+U64_CPP_CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_u64_test.cpp"
 CRASH_REPORT_WAIT_SECONDS = 3.0
 
 
@@ -52,6 +53,10 @@ def clean_crash_report(executable: Path, started_ns: int) -> None:
 
 
 def check(options: argparse.Namespace, work: Path, private_env: dict[str, str]) -> None:
+    is_u64 = options.abi == "uint64"
+    export_symbol = "_adamas_checked_u64" if is_u64 else "_adamas_checked_add"
+    c_caller_source = U64_CALLER if is_u64 else CALLER
+    cpp_caller_source = U64_CPP_CALLER if is_u64 else CPP_CALLER
     object_path = options.object.resolve(strict=True)
     header_path = options.header.resolve(strict=True)
     if not object_path.is_file() or not header_path.is_file():
@@ -76,12 +81,14 @@ def check(options: argparse.Namespace, work: Path, private_env: dict[str, str]) 
     # Use a short, run-specific name to identify the asynchronous macOS report.
     run_id = work.name.rsplit("-", 1)[-1]
     executable = work / f"scalar-{run_id}"
+    cpp_executable = work / f"scalar-cpp-{run_id}"
+    crash_executables = {str(executable), str(cpp_executable)}
 
     def run(command: list[str], label: str, expected_code: int = 0, expected_output: str | None = None) -> str:
         started_ns = time.time_ns()
         result = run_bounded(command, cwd=work, env=env, timeout=30, label=label)
-        if command[0] == str(executable) and result.returncode < 0:
-            clean_crash_report(executable, started_ns)
+        if command[0] in crash_executables and result.returncode < 0:
+            clean_crash_report(Path(command[0]), started_ns)
         if result.returncode != expected_code or (
             expected_output is not None and (result.stdout != expected_output or result.stderr)
         ):
@@ -117,14 +124,14 @@ def check(options: argparse.Namespace, work: Path, private_env: dict[str, str]) 
 
     def require_symbol(artifact: Path, only: str, kind: str, requirement: str) -> None:
         symbols = symbol_rows(artifact, only)
-        if (EXPORT_SYMBOL, kind) not in symbols:
-            raise ComparisonError(f"{artifact.name} must {requirement} {EXPORT_SYMBOL} ({kind})")
+        if (export_symbol, kind) not in symbols:
+            raise ComparisonError(f"{artifact.name} must {requirement} {export_symbol} ({kind})")
 
     export_definitions = symbol_rows(object_path, "--defined-only")
-    expected_definitions = [(EXPORT_SYMBOL, "T")]
+    expected_definitions = [(export_symbol, "T")]
     if export_definitions != expected_definitions:
         raise ComparisonError(
-            f"{object_path.name} must define only {EXPORT_SYMBOL} (T); "
+            f"{object_path.name} must define only {export_symbol} (T); "
             f"found {display_symbols(export_definitions)}"
         )
     export_undefined = symbol_rows(object_path, "--undefined-only")
@@ -140,34 +147,66 @@ def check(options: argparse.Namespace, work: Path, private_env: dict[str, str]) 
     compile_flags = [flag for flag in link_flags if not flag.startswith("-fuse-ld=")]
     caller = work / "caller.o"
     run([clang, *compile_flags, "-std=c11", "-Wall", "-Wextra", "-Werror",
-         "-I", str(work), "-c", str(CALLER), "-o", str(caller)], "independent C compilation")
+         "-I", str(work), "-c", str(c_caller_source), "-o", str(caller)], "independent C compilation")
     require_symbol(caller, "--undefined-only", "U", "reference")
     run([clang, *link_flags, str(caller), str(object_path), "-o", str(executable)], "C link")
     validate_macho(executable, manifest)
 
-    run([str(executable)], "scalar C return", expected_output="scalar results ok\n")
-    run([str(executable), "overflow"], "scalar C overflow", -signal.SIGTRAP, "before overflow call\n")
+    if is_u64:
+        run([str(executable)], "UInt64 scalar C return", expected_output="UInt64 C scalar results ok\n")
+        run(
+            [str(executable), "add-overflow"],
+            "UInt64 C addition overflow",
+            -signal.SIGTRAP,
+            "before UInt64 addition overflow\n",
+        )
+        run(
+            [str(executable), "sub-underflow"],
+            "UInt64 C subtraction underflow",
+            -signal.SIGTRAP,
+            "before UInt64 subtraction underflow\n",
+        )
+        run(
+            [str(executable), "inverted-guard-underflow"],
+            "UInt64 C inverted guard underflow",
+            -signal.SIGTRAP,
+            "before inverted UInt64 guard underflow\n",
+        )
+    else:
+        run([str(executable)], "scalar C return", expected_output="scalar results ok\n")
+        run([str(executable), "overflow"], "scalar C overflow", -signal.SIGTRAP, "before overflow call\n")
 
     cpp_caller = work / "caller-cpp.o"
-    cpp_executable = work / f"scalar-cpp-{run_id}"
     run([clang, *compile_flags, "-x", "c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
-         "-I", str(work), "-c", str(CPP_CALLER), "-o", str(cpp_caller)], "independent C++ compilation")
+         "-I", str(work), "-c", str(cpp_caller_source), "-o", str(cpp_caller)], "independent C++ compilation")
     cpp_symbols = symbol_rows(cpp_caller, "--undefined-only")
-    if cpp_symbols != [(EXPORT_SYMBOL, "U")]:
+    if cpp_symbols != [(export_symbol, "U")]:
         raise ComparisonError(
-            f"C++ caller must have the unmangled {EXPORT_SYMBOL} (U) reference only; "
+            f"C++ caller must have the unmangled {export_symbol} (U) reference only; "
             f"found {display_symbols(cpp_symbols)}"
         )
     run([clang, *link_flags, str(cpp_caller), str(object_path), "-o", str(cpp_executable)], "C++ link")
     validate_macho(cpp_executable, manifest)
-    run([str(cpp_executable)], "scalar C++ return")
-    print("C and C++ callers passed. C overflow raised SIGTRAP before returning to C.", flush=True)
+    if is_u64:
+        run([str(cpp_executable)], "UInt64 scalar C++ return")
+        print(
+            "Generated C/C++ headers and independent UInt64 signatures passed; "
+            "addition overflow, subtraction underflow, and forced inverted-guard underflow raised SIGTRAP in C.",
+            flush=True,
+        )
+    else:
+        run([str(cpp_executable)], "scalar C++ return")
+        print("C and C++ callers passed. C overflow raised SIGTRAP before returning to C.", flush=True)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--object", type=Path, required=True)
     parser.add_argument("--header", type=Path, required=True)
+    parser.add_argument(
+        "--abi", choices=("signed32", "uint64"), default="signed32",
+        help="export ABI to validate (default: signed32)",
+    )
     parser.add_argument("--toolchain-manifest", type=Path, default=ROOT / "tools/native/toolchain-manifest.json")
     parser.add_argument("--temp-root", help="parent for the private C build directory")
     options = parser.parse_args()

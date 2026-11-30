@@ -557,7 +557,7 @@ module AdamasV2
       result_span = signature_fact.result_type_span || raise ArgumentError.new("supported function has no result type span")
       unless result_result.origin.same?(origin) && result_result.node.ref == signature_children.last &&
              signature_fact.result_scalar_type == candidate.result_type && same_span?(result_result.node.span, result_span, origin.revision) &&
-             scalar_type(result_result.node, origin.tree) == candidate.result_type
+             ProjectFunctionInventory.scalar_type(origin.tree, result_result.node.ref) == candidate.result_type
         raise ArgumentError.new("function result type fact differs from its exact source syntax")
       end
 
@@ -738,23 +738,6 @@ module AdamasV2
       body.children.flat_map do |ref|
         node = origin.tree.resolve(ref)
         node.kind.expressions? ? node.children : [ref]
-      end
-    end
-
-    private def self.scalar_type(node : SyntaxNode, tree : SyntaxTree) : ScalarValueType?
-      spelling = case node.kind
-                 when .type_name?
-                   node.value
-                 when .path?
-                   return nil if node.path_is_absolute || node.children.size != 1
-                   tree.resolve(node.children.first).name
-                 else
-                   return nil
-                 end
-      case spelling
-      when "Int32" then ScalarValueType::Int32
-      when "Bool"  then ScalarValueType::Bool
-      else              nil
       end
     end
 

@@ -284,6 +284,15 @@ module AdamasV2
         return NativeCompileResult.new(nil, unavailable.diagnostic)
       end
 
+      if !program.export && program.main.result_type.u_int64?
+        result_ref = program.main.resolve(program.main.root).children.last
+        return NativeCompileResult.new(nil, NativeDiagnostic.new(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "a UInt64 program result requires a scalar C export",
+          program.main.resolve(result_ref).span
+        ))
+      end
+
       emission_plan = begin
         ProjectScalarEmissionPlan.build(program)
       rescue abort : ScalarBudgetExceeded

@@ -421,7 +421,7 @@ module AdamasV2
       kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType)
     end
 
-    private def self.scalar_type(tree : SyntaxTree, ref : NodeRef) : ScalarValueType?
+    def self.scalar_type(tree : SyntaxTree, ref : NodeRef) : ScalarValueType?
       type_node = tree.resolve(ref)
       spelling = case type_node.kind
                  when .type_name?
@@ -437,6 +437,8 @@ module AdamasV2
         ScalarValueType::Int32
       when "Bool"
         ScalarValueType::Bool
+      when "UInt64"
+        ScalarValueType::UInt64 if tree.language_profile.experimental_adamas?
       else
         nil
       end

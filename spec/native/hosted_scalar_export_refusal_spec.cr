@@ -78,9 +78,9 @@ describe "hosted scalar export refusal" do
   end
 
   {
-    "Bool parameter"       => {"fun flag(value : Bool) : Int32; 1; end", "requires Int32 parameters and result"},
-    "Bool result"          => {"fun flag() : Bool; true; end", "requires Int32 parameters and result"},
-    "pointer parameter"    => {"fun read(value : Pointer(UInt8)) : Int32; 1; end", "requires Int32 parameters and result"},
+    "Bool parameter"       => {"fun flag(value : Bool) : Int32; 1; end", "requires Int32 or UInt64 parameters and result"},
+    "Bool result"          => {"fun flag() : Bool; true; end", "requires Int32 or UInt64 parameters and result"},
+    "pointer parameter"    => {"fun read(value : Pointer(UInt8)) : Int32; 1; end", "requires Int32 or UInt64 parameters and result"},
     "second export"        => {"fun first() : Int32; 1; end\nfun second() : Int32; 2; end", "requires exactly one root fun"},
     "top-level expression" => {"fun value() : Int32; 1; end\nvalue()", "admits only the export and scalar def helpers"},
     "reserved main"        => {"fun main() : Int32; 1; end", "distinct from main"},
@@ -94,6 +94,69 @@ describe "hosted scalar export refusal" do
         diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
         diagnostic.message.should contain(message)
         diagnostic.range.should be_a(AdamasV2::SourceSpan)
+      end
+    end
+  end
+
+  {
+    "mixed arithmetic" => {"value + 1", "two UInt64 operands for + and -"},
+    "UInt64 multiply"  => {"value * 1_u64", "two UInt64 operands for + and -"},
+    "mixed ordering"   => {"if value > 1; value; else; 0_u64; end", "same supported integer type"},
+  }.each do |label, (body, message)|
+    it "refuses #{label} without publishing either artifact" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scalar-export-type-error") do |project|
+        source = "fun checked(value : UInt64) : UInt64; #{body}; end"
+        result = compile_hosted_scalar_export(project, "main.adm", source)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+        diagnostic.message.should contain(message)
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        source.byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32).should start_with("value")
+      end
+    end
+  end
+
+  it "refuses a standalone UInt64 result before publishing the executable" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("standalone-uint64-result") do |project|
+      source = "amount = 4_u64\namount + 1_u64\n"
+      result = compile_hosted_scalar_export(project, "main.adm", source)
+      diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should eq("a UInt64 program result requires a scalar C export")
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      span.start_byte.should eq(source.index("amount +").not_nil!)
+    end
+  end
+
+  it "authenticates the unsigned literal and arithmetic operator against their source" do
+    source = "18_446_744_073_709_551_615_u64 - 1_u64"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("hosted-scalar-unsigned", "mem://hosted-scalar-unsigned", "root"),
+      source.to_slice,
+    )
+    profile = AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    parsed = AdamasV2::Parser.new(revision, language_profile: profile).parse
+    lowered = AdamasV2::ScalarLowerer.new(revision).lower(parsed.tree.not_nil!)
+    tree = lowered.tree.not_nil!
+    tree.result_type.should eq(AdamasV2::ScalarValueType::UInt64)
+    literal = tree.nodes.first
+    literal.value.should eq(UInt64::MAX)
+    subtract = tree.nodes.find!(&.kind.subtract_checked?)
+
+    forged_literal = AdamasV2::ScalarNode.new(
+      literal.ref, literal.kind, literal.span, UInt64::MAX - 1, nil, nil, literal.children,
+    )
+    forged_operator = AdamasV2::ScalarNode.new(
+      subtract.ref, AdamasV2::ScalarNodeKind::AddChecked, subtract.span, nil, nil, nil, subtract.children,
+    )
+    {
+      {forged_literal, "UInt64 literal spelling does not match its source span"},
+      {forged_operator, "checked arithmetic operator is absent from the operand source gap"},
+    }.each do |node, message|
+      nodes = tree.nodes
+      nodes[node.ref.index.to_i32] = node
+      expect_raises(ArgumentError, message) do
+        AdamasV2::ScalarTree.new(revision, tree.arena_id, tree.root, 0, nodes, language_profile: profile)
       end
     end
   end

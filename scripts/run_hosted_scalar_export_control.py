@@ -24,6 +24,7 @@ from test import LauncherError, canonical_temp_root, cleanup_owned_environment, 
 
 
 FIXTURE = ROOT / "spec/native/fixtures/hosted_scalar/export.adm"
+U64_FIXTURE = ROOT / "spec/native/fixtures/hosted_scalar/export_u64.adm"
 CHECKER = ROOT / "scripts/check_hosted_scalar_export.py"
 EXPORT_SYMBOL = "_adamas_checked_add"
 
@@ -90,7 +91,7 @@ def without_c_linkage(header: str) -> str:
 
 def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, str]) -> None:
     adamas = options.adamas.resolve(strict=True)
-    fixture = FIXTURE.resolve(strict=True)
+    fixture = (U64_FIXTURE if options.profile == "uint64" else FIXTURE).resolve(strict=True)
     manifest_path = options.toolchain_manifest.resolve(strict=True)
     manifest = read_json(manifest_path, "native toolchain manifest")
     target = manifest["target"]
@@ -162,6 +163,45 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
         if set(work.iterdir()) != children:
             raise ComparisonError(f"{label} left an output or staging path")
 
+    checker = [
+        sys.executable,
+        "-B",
+        str(CHECKER),
+        "--toolchain-manifest",
+        str(manifest_path),
+        "--temp-root",
+        str(work),
+    ]
+
+    def check_export(
+        source: Path, project: Path, label: str, mode: str, abi: str = "signed32",
+    ) -> tuple[Path, Path]:
+        output = work / label
+        if output.exists():
+            raise ComparisonError(f"{label} output directory already exists before product compilation")
+        response = run(
+            compile_command(source, project, output, mode),
+            f"product CLI compile {label}",
+            timeout=120,
+        )
+        object_path, header_path = generated_artifacts(output, response, label)
+        checker_args = [*checker]
+        if abi != "signed32":
+            checker_args.extend(("--abi", abi))
+        result = run(
+            [*checker_args, "--object", str(object_path), "--header", str(header_path)],
+            f"check {label} scalar C boundary",
+            timeout=120,
+        )
+        print(f"{label}: {result}", flush=True)
+        return object_path, header_path
+
+    if options.profile == "uint64":
+        for mode in ("debug", "release"):
+            label = f"{mode}-uint64"
+            check_export(fixture, ROOT, label, mode, "uint64")
+        return
+
     standard_name = "conflicts with a keyword or standard declaration in C11"
     gnu_name = "conflicts with a keyword or standard declaration in GNU C17"
     c23_name = "conflicts with a keyword or standard declaration in C23"
@@ -191,33 +231,6 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
                 f"scalar C export name '{name}' {reason}", 4, 4 + len(name),
             )
     print("Reserved C, C++, and libSystem names were refused before publication in both modes.", flush=True)
-
-    checker = [
-        sys.executable,
-        "-B",
-        str(CHECKER),
-        "--toolchain-manifest",
-        str(manifest_path),
-        "--temp-root",
-        str(work),
-    ]
-    def check_export(source: Path, project: Path, label: str, mode: str) -> tuple[Path, Path]:
-        output = work / label
-        if output.exists():
-            raise ComparisonError(f"{label} output directory already exists before product compilation")
-        response = run(
-            compile_command(source, project, output, mode),
-            f"product CLI compile {label}",
-            timeout=120,
-        )
-        object_path, header_path = generated_artifacts(output, response, label)
-        result = run(
-            [*checker, "--object", str(object_path), "--header", str(header_path)],
-            f"check {label} scalar C boundary",
-            timeout=120,
-        )
-        print(f"{label}: {result}", flush=True)
-        return object_path, header_path
 
     exported_object, generated_header = check_export(fixture, ROOT, "debug", "debug")
     check_export(fixture, ROOT, "release", "release")
@@ -377,6 +390,10 @@ def main() -> int:
     parser.add_argument("--adamas", type=Path, required=True, help="built Adamas product CLI")
     parser.add_argument("--toolchain-manifest", type=Path, default=ROOT / "tools/native/toolchain-manifest.json")
     parser.add_argument("--temp-root", help="parent for the private control build directory")
+    parser.add_argument(
+        "--profile", choices=("signed32", "uint64"), default="signed32",
+        help="export ABI lane to run (default: signed32)",
+    )
     options = parser.parse_args()
     try:
         root = canonical_temp_root(options.temp_root)

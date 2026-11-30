@@ -136,19 +136,20 @@ The pinned Crystal object and independently compiled C main pass the
 same ten cases at `-O0` and `-O2`, including four short headers and
 the 1,500-byte payload claim with 10 bytes available. The one-byte
 shortfall case detects an off-by-one relaxation that passed all nine
-previous cases. The nominal byte-unit swap fails type checking. The
-native sequence is checked unsigned arithmetic, a bounded borrowed byte
-view with nominal offset and count, and the fixed C output layout. The
-first native frame uses explicit status and output parameters. Typed
-propagation is qualified on the same call chain afterwards.
+previous cases. The nominal byte-unit swap fails type checking. The next
+native stage is a bounded borrowed byte view with nominal offset and
+count. The first native frame then uses the fixed C layout with explicit
+status and output parameters. Typed propagation is qualified on the
+same call chain afterwards.
 [Contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#hosted-decoder-through-the-c-abi).
 
 ## Hosted scalar C export, 2026-11-29
 
-The opted-in Adamas profile accepts one root `fun` with `Int32`
-parameters and result. It publishes an ARM64 macOS object and a C/C++
-header together. The declaration supplies the public symbol and maps
-`Int32` to `int32_t`. The opted-in scalar path short-circuits
+The opted-in Adamas profile accepts one root `fun` whose parameters
+and result are individually `Int32` or `UInt64`. It publishes an
+ARM64 macOS object and a C/C++ header together. The declaration supplies
+the public symbol and maps these types to `int32_t` and `uint64_t`.
+The opted-in scalar path short-circuits
 `Bool` operands for both spellings inside ordinary programs and exports.
 It uses the existing conditional initialization guard for right operands.
 [Boolean checks and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting).
@@ -170,6 +171,15 @@ Boolean operands. The runs used `--toolchain-manifest` with the observed
 host linker-shim hash. The private manifest's SHA-256 was
 `98a5d6e871a3b5d7745e883d551f1914f90ae7dc270eb07af7696c9436669db2`.
 [C caller, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
+
+The unsigned scalar gate passes in debug and release through generated
+objects and headers. The C client observes exact results across bit 63
+and traps for addition overflow, subtraction underflow, and a forced
+extent-guard subtraction. Removing the extent guard trips the success
+case, and narrowing the C return type trips the signature assertion.
+The unfiltered Crystal 1.21.1 suite passed 5,052 examples, and all 385
+whole-AST outcomes matched the prior baseline.
+[UInt64 contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#checked-uint64-at-the-c-boundary).
 
 Hosted export validation checks installed standard headers and the
 generated declaration in C11, GNU C17, C23, C++17, C++20, and C++23.

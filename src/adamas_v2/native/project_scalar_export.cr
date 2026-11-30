@@ -67,9 +67,9 @@ module AdamasV2
       end
       signature = root.tree.resolve(definition.children.first)
       budget.consume!(signature.span, candidate.parameter_count + 1)
-      unless candidate.supported? && candidate.result_type == ScalarValueType::Int32 &&
-             candidate.parameter_types.all?(&.int32?)
-        raise ProjectScalarExportRefusal.new("scalar C export requires Int32 parameters and result", signature.span)
+      unless candidate.supported? && candidate.result_type.try(&.integer?) == true &&
+             candidate.parameter_types.all?(&.integer?)
+        raise ProjectScalarExportRefusal.new("scalar C export requires Int32 or UInt64 parameters and result", signature.span)
       end
       new(candidate)
     end

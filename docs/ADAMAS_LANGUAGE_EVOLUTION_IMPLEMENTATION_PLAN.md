@@ -1167,12 +1167,9 @@ the [C boundary control](#scalar-c-overflow-boundary). The
 [Boolean gate](#native-boolean-short-circuiting) covers short-circuiting
 in the scalar C export. Qualify the native stages in this order.
 
-1. Add a checked `UInt64` scalar export. Link a C caller with an
-   independent `uint64_t` prototype. Check `4 - 4` and
-   `UINT64_MAX - 4` as ordinary results. Require the silent C trap for
-   `3 - 4` and for addition above `UINT64_MAX` in debug and release.
-   Pair these checks with a short-circuit guard that skips invalid
-   subtraction and an inverted guard that exposes it.
+1. The [checked `UInt64` scalar export](#checked-uint64-at-the-c-boundary)
+   covers both arithmetic boundaries and the decoder's unsigned
+   short-circuit guard.
 2. Qualify the [nominal byte arithmetic](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#integration-gates)
    and bounded read-only view over the C input pointer and extent.
    Check safe offset/count arithmetic and the `i64` carrier in emitted
@@ -1288,6 +1285,53 @@ Revert the scalar admission as one slice to restore prior parsing and
 executable publication. Refresh the gate when source selection, symbol
 visibility, overflow lowering, the wrapper or header, either caller, or
 the hosted toolchain changes.
+
+### Checked UInt64 at the C boundary
+
+Compile the opted-in [UInt64 witness](../spec/native/fixtures/hosted_scalar/export_u64.adm)
+through the product CLI. Compile C and C++ callers with the generated
+header and independently assert the mixed `int32_t, uint64_t, uint64_t`
+parameters and `uint64_t` return type. In both debug and release, the
+object must define just the exported entry with no undefined symbols.
+Check valid subtraction at zero and near `UINT64_MAX`, valid addition
+across bit 63, unsigned ordering, and two cases of the decoder's extent
+guard. Trigger `3 - 4`, `UINT64_MAX + 1`, and the subtraction exposed
+by an inverted guard in separate processes. Each call must terminate
+with the silent `SIGTRAP` before returning to its C caller.
+
+```sh
+python3 -B scripts/run_hosted_scalar_export_control.py --adamas "$adamas" \
+  --toolchain-manifest "$manifest" --temp-root "$scratch" --profile uint64
+```
+
+The [refusal spec](../spec/native/hosted_scalar_export_refusal_spec.cr)
+requires a diagnostic and absent artifacts for mixed integer operands,
+unsigned multiplication, and a standalone `UInt64` result. It also
+rejects scalar IR with a forged unsigned literal value or arithmetic
+operator.
+
+The signed-only baseline refused the unsigned signature before
+publication. The product gate passed in debug and release on ARM64
+macOS. Both callers checked values above `INT64_MAX`, and the C
+caller observed all three required traps. Separate C probes verified a
+`UInt64` argument with an `Int32` result in both modes and a 13-argument
+mixed signature with stack arguments at caller optimization levels
+`-O0` and `-O2`. Dropping the past-end guard caused an unexpected trap
+in the C caller's success cases. Narrowing the prototype's return to
+`int32_t` failed the independent C signature assertion.
+
+The unfiltered suite on pinned Crystal 1.21.1 passed 5,052 examples
+with zero failures, errors, or pending examples. All 385 whole-AST
+differential outcomes matched the prior baseline, including the two
+existing gaps. The existing signed C gate passed in both modes. The
+native runs used a private manifest with only the observed
+`/usr/bin/ld` shim hash substituted. Its SHA-256 was
+`4f2c4229ff754ff2240c2751af045e91787494d555e4e1fc3903cea76a32799c`.
+
+Revert the slice as a unit to restore the signed-only export boundary.
+Refresh this gate on changes to scalar typing, overflow or comparison
+lowering, the C ABI, the object/header generator, witnesses, or toolchain
+pins.
 
 ### Native Boolean short-circuiting
 
