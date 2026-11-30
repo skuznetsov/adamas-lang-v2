@@ -114,7 +114,7 @@ describe "Experimental Adamas try propagation prefix syntax" do
   end
 
   it "binds addition and disjunction outside each prefix" do
-    source = "try left_read() + try right_read() or fallback"
+    source = "try(left_read()) + try right_read() or fallback"
     result = adamas_try_prefix_complete!(source)
     tree = result.tree.not_nil!
     root = tree.resolve(tree.root)
@@ -128,8 +128,10 @@ describe "Experimental Adamas try propagation prefix syntax" do
     addition.children.size.should eq(2)
 
     left = tree.resolve(addition.children.first)
-    adamas_try_prefix_assert_span(tree, left, "try left_read()")
-    left_call = tree.resolve(left.children.first)
+    adamas_try_prefix_assert_span(tree, left, "try(left_read())")
+    left_group = tree.resolve(left.children.first)
+    left_group.kind.expressions_paren?.should be_true
+    left_call = tree.resolve(left_group.children.first)
     left_call.name.should eq("left_read")
     right = tree.resolve(addition.children.last)
     adamas_try_prefix_assert_span(tree, right, "try right_read()")
@@ -256,16 +258,18 @@ describe "Experimental Adamas try propagation prefix syntax" do
   end
 
   it "keeps named arguments with their calls around a propagation prefix" do
-    source = "consume(try(read_header()).payload(at: 2), fallback: 0)"
+    source = "consume(try(read_header().payload(at: 2)), fallback: 0)"
     tree = adamas_try_prefix_complete!(source).tree.not_nil!
     outer = tree.resolve(tree.root)
     outer.name.should eq("consume")
     prefix = tree.resolve(outer.children.first)
-    adamas_try_prefix_assert_span(tree, prefix, "try(read_header()).payload(at: 2)")
-    member = tree.resolve(prefix.children.first)
+    adamas_try_prefix_assert_span(tree, prefix, "try(read_header().payload(at: 2))")
+    group = tree.resolve(prefix.children.first)
+    group.kind.expressions_paren?.should be_true
+    member = tree.resolve(group.children.first)
     member.name.should eq("payload")
     member.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
-    tree.resolve(member.children.first).kind.expressions_paren?.should be_true
+    tree.resolve(member.children.first).name.should eq("read_header")
     tree.resolve(member.children.last).name.should eq("at")
     tree.resolve(outer.children.last).name.should eq("fallback")
 
@@ -274,6 +278,43 @@ describe "Experimental Adamas try propagation prefix syntax" do
     outer = tree.resolve(tree.root)
     adamas_try_prefix_assert_span(tree, tree.resolve(outer.children.first), "try read_header()")
     tree.resolve(outer.children.last).name.should eq("fallback")
+  end
+
+  it "refuses suffixes after an immediately grouped operand" do
+    [
+      {"try(read_header()).value", "(read_header()).value"},
+      {"try (read_header()).value", "(read_header()).value"},
+      {"try(read_header())[0]", "(read_header())[0]"},
+      {"try(read_header())\n  .value", "(read_header())\n  .value"},
+      {"consume(try(read_header()).payload(at: 2), fallback: 0)", "(read_header()).payload(at: 2)"},
+    ].each do |source, ambiguous_operand|
+      result = adamas_try_prefix_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), source
+      result.tree.should be_nil, source
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken), source
+      issue.message.should contain("group the full try operand or the try result"), source
+      range = issue.range.as(AdamasV2::SourceSpan)
+      String.new(result.revision.bytes[range.start_byte.to_i...range.end_byte.to_i]).should eq(ambiguous_operand)
+    end
+  end
+
+  it "gives indexing inside the operand and indexing the result different trees" do
+    inner_tree = adamas_try_prefix_complete!("try(read_header()[0])").tree.not_nil!
+    inner_prefix = adamas_try_prefix_node(inner_tree)
+    inner_group = inner_tree.resolve(inner_prefix.children.first)
+    inner_group.kind.expressions_paren?.should be_true
+    inner_access = inner_tree.resolve(inner_group.children.first)
+    inner_access.call_form.should eq(AdamasV2::CallForm::IndexRead)
+    inner_tree.resolve(inner_access.children.first).name.should eq("read_header")
+
+    outer_tree = adamas_try_prefix_complete!("(try read_header())[0]").tree.not_nil!
+    outer_access = outer_tree.resolve(outer_tree.root)
+    outer_access.call_form.should eq(AdamasV2::CallForm::IndexRead)
+    outer_group = outer_tree.resolve(outer_access.children.first)
+    outer_group.kind.expressions_paren?.should be_true
+    outer_prefix = outer_tree.resolve(outer_group.children.first)
+    adamas_try_prefix_assert_span(outer_tree, outer_prefix, "try read_header()")
   end
 
   it "keeps control expression frames inside the prefix and receiver calls before postfix if" do
@@ -366,5 +407,15 @@ describe "Experimental Adamas try propagation prefix syntax" do
       call.children.size.should eq(1)
       adamas_try_prefix_nodes(tree).should be_empty
     end
+
+    result = adamas_try_prefix_parse("try(value).member", AdamasV2::SourceLanguageProfile::Crystal)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    member = tree.resolve(tree.root)
+    member.name.should eq("member")
+    receiver = tree.resolve(member.children.first)
+    receiver.name.should eq("try")
+    receiver.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    adamas_try_prefix_nodes(tree).should be_empty
   end
 end

@@ -239,15 +239,22 @@ Selectors, indexes, and a call's own block bind inside the operand.
 Binary operators bind outside the prefix. Explicit receiver methods named
 `try` follow the ordinary call grammar.
 
-The previous compiler invoked a declared `def try` for `try(41)` and
-published C artifacts. The new CLI reports propagation at its source span
-and leaves the output directory absent for either spelling in standalone
-code and a hosted C export, in debug and release. Constant short-circuit
-controls with `false and try(41)` and `true or try(41)` also refuse at
-the prefix. The native frame C and C++ gate passed in both modes. The
-pinned Crystal 1.21.1 suite passed 5,075 examples. All 385 whole-AST
-outcomes match the previous baseline, including two existing unsupported
-gaps.
+The opening group in `try(read())` encloses the full operand. An external
+selector or index after this group is rejected. Use `try(read().value)`
+to propagate after accessing a member and `(try read()).value` to access
+a member of the success value. The ambiguous parse and a constructed
+tree carrying the same operand failed their new checks on the previous
+parser. Both prefix specs now pass all 21 examples under Crystal 1.21.1,
+and the 385 whole-AST comparison outcomes match that parser's baseline.
+
+The initial prefix admission at `b3b28d1` switched `try(41)` from a
+call to a declared `def try` to a propagation expression. The CLI reports
+propagation at its source span and leaves the output directory absent for
+either spelling in standalone code and a hosted C export, in debug and
+release. Constant short-circuit controls with `false and try(41)` and
+`true or try(41)` also refuse at the prefix. At that revision the native
+frame C and C++ gate passed in both modes and the pinned Crystal 1.21.1
+suite passed 5,075 examples.
 
 Refresh these gates after changes to expression grammar, source ownership,
 profile selection, or native publication. The next gate admits a typed

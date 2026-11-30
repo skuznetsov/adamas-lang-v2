@@ -590,8 +590,14 @@ operators bind outside it. For example,
 `(try read_u16_be(bytes, at: 2)) + header_size`. Each prefix acts on one
 typed result. Adding two fallible reads requires a `try` at each
 propagation site. Parentheses can group the operand or the unwrapped
-result according to their position. An unparenthesized call still uses
-its ordinary argument grammar inside the operand.
+result according to their position. A group immediately after `try` must
+enclose the complete operand. The parser rejects `try(read()).value` and
+`try(read())[0]` so the propagation site is visible in the source. Write
+`try read().value` or `try(read().value)` to propagate after member access.
+Write `(try read()).value` to access a member of the success value.
+Use the same grouping for indexing. Whitespace before the group and a
+line break before a selector follow the same rule. An unparenthesized
+call still uses its ordinary argument grammar inside the operand.
 
 The operand's first token must be on the same line as `try`. An opening
 parenthesis on that line permits normal multiline grouping. Apply

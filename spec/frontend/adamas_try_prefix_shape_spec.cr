@@ -170,6 +170,28 @@ describe "Experimental Adamas try prefix source and shape validation" do
     error.message.not_nil!.should contain("TryPropagation requires")
   end
 
+  it "rejects a postfix outside the try operand's opening group" do
+    source = "try (value).member"
+    revision = adamas_try_shape_revision(source, "group-postfix-forgery")
+    arena = AdamasV2::ArenaId.create(revision, "try-group-postfix-forgery")
+    group_start = 4_i64
+    group_end = 11_i64
+    end_byte = source.bytesize.to_i64
+    value = adamas_try_shape_node(revision, arena, 0_i64, AdamasV2::SyntaxNodeKind::Var,
+      group_start + 1, group_end - 1, "value")
+    group = adamas_try_shape_node(revision, arena, 1_i64, AdamasV2::SyntaxNodeKind::ExpressionsParen,
+      group_start, group_end, children: [value.ref])
+    member = adamas_try_shape_node(revision, arena, 2_i64, AdamasV2::SyntaxNodeKind::Call,
+      group_start, end_byte, "member", [group.ref], AdamasV2::CallForm::Receiver, {group_end + 1, end_byte})
+    prefix = adamas_try_shape_node(revision, arena, 3_i64, AdamasV2::SyntaxNodeKind::TryPropagation,
+      0_i64, end_byte, children: [member.ref])
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2.validate_try_prefix_shape_for_spec!(revision, prefix, [value, group, member, prefix])
+    end
+    error.message.not_nil!.should contain("TryPropagation requires")
+  end
+
   it "rejects a receiver try selector rehomed as a propagation prefix" do
     source = "receiver.try value"
     revision = adamas_try_shape_revision(source, "receiver-selector-rehoming")

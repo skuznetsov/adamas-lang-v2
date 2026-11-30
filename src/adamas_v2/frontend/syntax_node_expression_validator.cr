@@ -751,6 +751,8 @@ module AdamasV2
     private def valid_try_operand?(operand : SyntaxNode) : Bool
       kind = operand.kind
       return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind)
+      return false if !kind.expressions_paren? && operand.span.start_byte < operand.span.end_byte &&
+                      @revision.byte_at(operand.span.start_byte) == '('.ord.to_u8
       return false if kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::Or, SyntaxNodeKind::And,
                         SyntaxNodeKind::Membership, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Ternary,
                         SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign)

@@ -1487,6 +1487,14 @@ parentheses on the same line with multiline contents. Refuse LF and
 CRLF after the prefix before the first operand token, including a line
 comment before the break.
 
+Run both `adamas_try_prefix` specs against a direct selector or index
+after the operand group's closing parenthesis. Expect a parse diagnostic
+and no tree for the ambiguous placement, including a selector on a
+continuation line. The explicit inside and outside spellings must keep
+different trees. A hand-built propagation node with this ambiguous
+operand must also fail source validation. Reverting this grammar guard
+restores the earlier interpretation.
+
 Check block ownership in `try read_header(bytes) do ... end` and
 `consume(try read_header(bytes)) do ... end` by inspecting the call and
 block children of the parsed tree. Check an explicit receiver call to a

@@ -167,9 +167,14 @@ module AdamasV2
         ensure_operand_after!(prefix, context)
         @transfer_entry_guard.reject_leading_transfer!(context, "try operand")
         operand = @materialize.call(parse_unary_or_atom(context, expression_context), expression_context)
+        operand_span = @session.span_for(operand)
+        if item.is_a?(ParseToken) && item.kind.left_paren? && !@session.parenthesized_expression?(operand)
+          @session.reject(operand_span, ParseIssueCode::UnexpectedToken,
+            "group the full try operand or the try result before member access or indexing")
+        end
         ExpressionValue.node(@session.append(
           SyntaxNodeKind::TryPropagation,
-          @session.source_span(prefix.span.start_byte, @session.span_for(operand).end_byte),
+          @session.source_span(prefix.span.start_byte, operand_span.end_byte),
           children: [operand]
         ))
       end
