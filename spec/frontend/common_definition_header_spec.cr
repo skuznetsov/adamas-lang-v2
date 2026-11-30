@@ -952,6 +952,61 @@ describe "shared definition headers" do
     end
   end
 
+  it "rejects Crystal definition result colons attached to a symbol name" do
+    [
+      {"root-ordinary", "def value :Int32\n  1\nend\n", "def value :Int32"},
+      {"root-typed", "def value(input : Int32) :Int32\n  input\nend\n", ") :Int32"},
+      {"root-setter", "def value= :Int32\n  1\nend\n", "def value= :Int32"},
+      {"instance-ordinary", "class Probe\n  def value :Int32\n    1\n  end\nend\n", "def value :Int32"},
+      {"unicode-type", "class Probe\n  def color :Цвет\n    1\n  end\nend\n", "def color :Цвет"},
+      {"setter-no-parens", "class Probe\n  def value= :Int32\n    1\n  end\nend\n", "def value= :Int32"},
+      {"setter-typed", "class Probe\n  def value=(input : Int32) :Int32\n    input\n  end\nend\n", ") :Int32"},
+    ].each do |label, source, marker|
+      result = common_definition_header_parse(source, "compact-result-colon-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+      result.tree.should be_nil
+      result.root.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+      issue.message.should eq("a space is mandatory between ':' and return type")
+      colon = source.index(marker).not_nil!.to_i64 + marker.rindex(':').not_nil!.to_i64
+      common_definition_header_assert_span(result, issue.range.as(AdamasV2::SourceSpan), colon, ":")
+    end
+
+    arrow_source = "def value :-> Int32\n  1\nend\n"
+    arrow_result = common_definition_header_parse(arrow_source, "compact-proc-arrow-result-colon")
+    arrow_result.status.should eq(AdamasV2::ParseStatus::Rejected), arrow_result.issue.try(&.message)
+    arrow_issue = arrow_result.issue.not_nil!
+    arrow_issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    arrow_issue.message.should eq("a space is mandatory between ':' and return type")
+    arrow_colon = arrow_source.index(":->").not_nil!.to_i64
+    common_definition_header_assert_span(
+      arrow_result,
+      arrow_issue.range.as(AdamasV2::SourceSpan),
+      arrow_colon,
+      ":"
+    )
+
+    [
+      {"root-tab", "def value :\tInt32\n  1\nend\n"},
+      {"setter-tab", "class Probe\n  def value= :\tInt32\n    1\n  end\nend\n"},
+      {"compact-group", "def value :(Int32)\n  1\nend\n"},
+      {"compact-tuple", "def value :{Int32, Int32}\n  {1, 2}\nend\n"},
+      {"unicode-type-space", "class Probe\n  def color : Цвет\n    1\n  end\nend\n"},
+    ].each do |label, source|
+      result = common_definition_header_parse(source, "horizontal-result-colon-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    end
+
+    adamas_source = "def value :Int32\n  1\nend\n"
+    adamas_result = common_definition_header_parse(
+      adamas_source,
+      "adamas-compact-result-colon",
+      AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    )
+    adamas_result.status.should eq(AdamasV2::ParseStatus::Complete), adamas_result.issue.try(&.message)
+  end
+
   it "reports a parsed Crystal Proc input at its arrow instead of as a malformed parameter list" do
     source = "class Probe\n  def h(f : Int32 -> Int32) : Int32\n    1\n  end\nend\n"
     result = common_definition_header_parse(source, "unsupported-crystal-proc-input")

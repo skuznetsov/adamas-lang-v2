@@ -85,6 +85,7 @@ module AdamasV2
       end
 
       result_colon = consume_type_colon?
+      reject_compact_crystal_result_type_symbol!(result_colon) if result_colon
       extension = adamas_input_extension(parameters) if adamas_binders
       result_arrow = nil
       if adamas_binders && result_colon.nil? && (token = @session.current_token) && token.kind.proc_arrow?
@@ -212,6 +213,18 @@ module AdamasV2
       if error = AdamasGenericHeader.binding_error(uses, result)
         @session.reject(error[0], ParseIssueCode::UnexpectedToken, error[1])
       end
+    end
+
+    private def reject_compact_crystal_result_type_symbol!(colon : ParseToken) : Nil
+      return unless @session.language_profile.crystal?
+
+      following = @session.current_item.as?(ParseToken)
+      return unless following && following.span.start_byte == colon.span.end_byte
+      return unless following.kind.identifier? || following.kind.constant? || following.kind.keyword? ||
+                    following.kind.instance_variable? || following.kind.class_variable? || following.kind.underscore? ||
+                    following.kind.proc_arrow? || MethodDefinitionNameGrammar.operator_token?(following.kind)
+
+      @session.reject(colon.span, ParseIssueCode::UnexpectedToken, "a space is mandatory between ':' and return type")
     end
 
     private def reject_bare_indexer_result_name_ahead! : Nil
