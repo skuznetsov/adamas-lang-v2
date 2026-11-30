@@ -138,6 +138,30 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
             mode,
         ]
 
+    def expect_source_refusal(
+        source: Path, label: str, mode: str, code: str, message: str, start: int, end: int,
+    ) -> None:
+        expected = {
+            "schema_version": 1,
+            "status": "refused",
+            "executable_path": None,
+            "diagnostics": [{
+                "phase": "native",
+                "code": code,
+                "message": message,
+                "location": {"path": str(source), "start_byte": start, "end_byte": end},
+            }],
+        }
+        children = set(work.iterdir())
+        result = run_bounded(
+            compile_command(source, work, work / label, mode),
+            cwd=work, env=env, timeout=120, label=label,
+        )
+        if result.returncode != 1 or result.stderr or json.loads(result.stdout) != expected:
+            raise ComparisonError(f"{label} did not produce the expected source refusal: {result.stdout!r}")
+        if set(work.iterdir()) != children:
+            raise ComparisonError(f"{label} left an output or staging path")
+
     standard_name = "conflicts with a keyword or standard declaration in C11"
     system_symbol = "is already exported by macOS libSystem"
     for name, parameters, body, reason in (
@@ -152,28 +176,11 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
     ):
         source = work / f"{name}.adm"
         source.write_text(f"fun {name}({parameters}) : Int32; {body}; end\n", encoding="utf-8")
-        expected = {
-            "schema_version": 1,
-            "status": "refused",
-            "executable_path": None,
-            "diagnostics": [{
-                "phase": "native",
-                "code": "UnsupportedSyntax",
-                "message": f"scalar C export name '{name}' {reason}",
-                "location": {"path": str(source), "start_byte": 4, "end_byte": 4 + len(name)},
-            }],
-        }
-        children = set(work.iterdir())
         for mode in ("debug", "release"):
-            label = f"{mode} reserved export name {name}"
-            result = run_bounded(
-                compile_command(source, work, work / f"{mode}-{name}", mode),
-                cwd=work, env=env, timeout=120, label=label,
+            expect_source_refusal(
+                source, f"{mode}-reserved-{name}", mode, "UnsupportedSyntax",
+                f"scalar C export name '{name}' {reason}", 4, 4 + len(name),
             )
-            if result.returncode != 1 or result.stderr or json.loads(result.stdout) != expected:
-                raise ComparisonError(f"{label} did not produce the expected source refusal: {result.stdout!r}")
-            if set(work.iterdir()) != children:
-                raise ComparisonError(f"{label} left an output or staging path")
     print("Reserved C, C++, and libSystem names were refused before publication in both modes.", flush=True)
 
     checker = [
@@ -185,24 +192,69 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
         "--temp-root",
         str(work),
     ]
-    artifacts: list[tuple[Path, Path]] = []
-    for mode in ("debug", "release"):
-        output = work / mode
+    def check_export(source: Path, project: Path, label: str, mode: str) -> tuple[Path, Path]:
+        output = work / label
         if output.exists():
-            raise ComparisonError(f"{mode} output directory already exists before product compilation")
+            raise ComparisonError(f"{label} output directory already exists before product compilation")
         response = run(
-            compile_command(fixture, ROOT, output, mode),
-            f"product CLI compile in {mode}",
+            compile_command(source, project, output, mode),
+            f"product CLI compile {label}",
             timeout=120,
         )
-        object_path, header_path = generated_artifacts(output, response, mode)
+        object_path, header_path = generated_artifacts(output, response, label)
         result = run(
             [*checker, "--object", str(object_path), "--header", str(header_path)],
-            f"check {mode} scalar C boundary",
+            f"check {label} scalar C boundary",
             timeout=120,
         )
-        print(f"{mode}: {result}", flush=True)
-        artifacts.append((object_path, header_path))
+        print(f"{label}: {result}", flush=True)
+        return object_path, header_path
+
+    exported_object, generated_header = check_export(fixture, ROOT, "debug", "debug")
+    check_export(fixture, ROOT, "release", "release")
+
+    # The C caller expects INT32_MAX + 0 to return INT32_MAX and INT32_MAX + 1
+    # to trap. For those inputs only the conditional helper can overflow.
+    for operator, condition, on_true, on_false, label in (
+        ("and", "right != 0", "0", "left", "conjunction"),
+        ("||", "right == 0", "left", "0", "disjunction"),
+    ):
+        source = work / f"{label}.adm"
+        source.write_text(
+            f"""def checked_increment(value : Int32) : Bool
+  value + 1 > 0
+end
+
+fun adamas_checked_add(left : Int32, right : Int32) : Int32
+  if left == 2147483647
+    if {condition} {operator} checked_increment(left)
+      {on_true}
+    else
+      {on_false}
+    end
+  else
+    left + right
+  end
+end
+""",
+            encoding="utf-8",
+        )
+        for mode in ("debug", "release"):
+            check_export(source, work, f"{mode}-{label}", mode)
+
+    invalid_boolean = work / "invalid-boolean.adm"
+    invalid_source = (
+        "fun adamas_checked_add(left : Int32, right : Int32) : Int32\n"
+        "  if true or 1\n    0\n  else\n    1\n  end\nend\n"
+    )
+    invalid_boolean.write_text(invalid_source, encoding="utf-8")
+    bad_operand = invalid_source.index("or 1") + len("or ")
+    for mode in ("debug", "release"):
+        expect_source_refusal(
+            invalid_boolean, f"{mode}-invalid-boolean", mode, "InvalidType",
+            "logical operators require Bool operands", bad_operand, bad_operand + 1,
+        )
+    print("A skipped non-Bool operand was refused before C artifact publication in both modes.", flush=True)
 
     clang = str(tools["clang"])
     link_flags = manifest["link_arguments"]
@@ -275,7 +327,6 @@ static inline int32_t adamas_checked_add(int32_t left, int32_t right) {
         "unresolved-export.o",
     )
 
-    exported_object, generated_header = artifacts[0]
     run(
         [*checker, "--object", str(inline_object), "--header", str(inline_header)],
         "inline-header bypass negative control",

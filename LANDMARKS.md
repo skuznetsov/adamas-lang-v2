@@ -137,9 +137,8 @@ same ten cases at `-O0` and `-O2`, including four short headers and
 the 1,500-byte payload claim with 10 bytes available. The one-byte
 shortfall case detects an off-by-one relaxation that passed all nine
 previous cases. The nominal byte-unit swap fails type checking. The
-native decoder still needs Boolean short-circuiting, typed byte access,
-nominal byte units, and the C output layout before the C harness can run
-against its Adamas object.
+native decoder still needs typed byte access, nominal byte units, and
+the C output layout before the C harness can run against its Adamas object.
 [Contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#hosted-decoder-through-the-c-abi).
 
 ## Hosted scalar C export, 2026-11-29
@@ -147,14 +146,16 @@ against its Adamas object.
 The opted-in Adamas profile accepts one root `fun` with `Int32`
 parameters and result. It publishes an ARM64 macOS object and a C/C++
 header together. The declaration supplies the public symbol and maps
-`Int32` to `int32_t`. Native Boolean short-circuiting is the next gate
-for the decoder.
+`Int32` to `int32_t`. The opted-in scalar path short-circuits
+`Bool` operands for both spellings inside ordinary programs and exports.
+It uses the existing conditional initialization guard for right operands.
+[Boolean checks and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting).
 
-The unfiltered suite passed 5,024 examples. All 385 differential
-outcomes against pinned Crystal 1.21.1 remained identical to
-`26ddf92`. The generated artifacts passed C and C++ checks in debug
-and release. The C caller observed a silent `SIGTRAP` on overflow
-through the nested call.
+The unfiltered suite passed 5,031 examples on Crystal 1.21.1. All 385
+whole-AST differential outcomes matched `7a142e3`, including the
+two existing gaps. The generated artifacts passed the C and C++
+checks in debug and release. The C caller observed a silent
+`SIGTRAP` through the nested call and the selected Boolean operands.
 [C caller, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
 Hosted export validation covers names from the installed C11 headers in

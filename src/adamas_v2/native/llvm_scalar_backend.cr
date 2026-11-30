@@ -326,6 +326,8 @@ module AdamasV2
         if node.kind.if?
           type = @tree.value_type(node.ref)
           @lines << "  %ifout#{node.ref.index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
+        elsif node.kind.and? || node.kind.or?
+          @lines << "  %logicout#{node.ref.index} = alloca i1, align 1"
         elsif node.kind.compare_chain?
           @lines << "  %chainout#{node.ref.index} = alloca i1, align 1"
           node.comparison_middle_policies.each_with_index do |policy, middle_index|
@@ -452,6 +454,8 @@ module AdamasV2
         emit_compare_chain(node)
       when .membership?
         emit_membership(node)
+      when .and?, .or?
+        emit_logical(node)
       when .if?
         emit_if(node)
       when .while?
@@ -614,6 +618,37 @@ module AdamasV2
       emit_label(merge_label)
       result = temp
       @lines << "  #{result} = load i1, ptr %chainout#{node.ref.index}, align 1"
+      result
+    end
+
+    private def emit_logical(node : ScalarNode) : String
+      left_ref, right_ref = node.children
+      left = emit_value(left_ref).not_nil!
+      label_id = @next_label
+      @next_label += 1
+      right_label = "logic.right.#{label_id}"
+      short_label = "logic.short.#{label_id}"
+      merge_label = "logic.merge.#{label_id}"
+
+      if node.kind.and?
+        @lines << "  br i1 #{left}, label %#{right_label}, label %#{short_label}"
+      else
+        @lines << "  br i1 #{left}, label %#{short_label}, label %#{right_label}"
+      end
+
+      emit_label(short_label)
+      short_value = node.kind.or? ? "true" : "false"
+      @lines << "  store i1 #{short_value}, ptr %logicout#{node.ref.index}, align 1"
+      @lines << "  br label %#{merge_label}"
+
+      emit_label(right_label)
+      right = emit_value(right_ref).not_nil!
+      @lines << "  store i1 #{right}, ptr %logicout#{node.ref.index}, align 1"
+      @lines << "  br label %#{merge_label}"
+
+      emit_label(merge_label)
+      result = temp
+      @lines << "  #{result} = load i1, ptr %logicout#{node.ref.index}, align 1"
       result
     end
 

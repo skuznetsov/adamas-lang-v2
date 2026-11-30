@@ -543,8 +543,10 @@ parses as complete. The closure remains `Rejected` and `NotReady`.
 The 24 composition probes produced the same AST kind sequences with the
 word and symbol spellings. CompileSession admitted the words for the opted-in
 `.adm` root and refused the same expression under both Crystal-profile
-controls. The scalar consumer refused both operators at the expression span
-without emitting IR. Frozen V4/V5 refused the experimental source profile.
+controls. At P3 the scalar consumer refused both operators at the
+expression span. [Native Boolean short-circuiting](#native-boolean-short-circuiting)
+records the later bounded admission. Frozen V4/V5 refused the
+experimental source profile.
 [Composition and consumer probes](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-word-logic.GyHULMwZ/consumer-and-composition.log>).
 
 Refresh on changes to the pin, source profile routing, logical precedence,
@@ -1161,10 +1163,11 @@ matched their tracked values.
 The native decoder needs pointer parameters, nominal byte units, and a
 C result layout. Its negative native controls must leave no output
 directory. Use the published scalar object and generated prototype as
-the [C boundary control](#scalar-c-overflow-boundary). Next qualify
-[native Boolean short-circuiting](#native-boolean-short-circuiting).
-Then add typed byte access and the nominal byte units and output layout
-needed by this fixture. Check valid offset/count arithmetic and rejection
+the [C boundary control](#scalar-c-overflow-boundary). The
+[Boolean gate](#native-boolean-short-circuiting) covers short-circuiting
+in the scalar C export. Next add typed byte access and the nominal
+byte units and output layout needed by this fixture. Check valid
+offset/count arithmetic and rejection
 of offset plus offset. Exercise a cursor at the end, a cursor past the
 end, and offset overflow. Require the same ten C results from the native
 object. Include the generated header with the result layout and status
@@ -1261,22 +1264,51 @@ the hosted toolchain changes.
 
 ### Native Boolean short-circuiting
 
-Qualify this slice after the scalar C export and before the native frame
-decoder. The decoder's `||` skips the extent subtraction when the offset
-is past the end. The same operator guards the two null checks at the C
-entry. Start with `Bool` operands and result, using the existing `And`
-and `Or` syntax nodes and conditional control flow. Evaluate the left
-operand once. Evaluate the right operand once when the left result
-requires it. Type-check both operands before emission.
+The decoder's `||` skips the extent subtraction when the offset is past
+the end. The same operator guards the two null checks at the C entry.
+The opted-in scalar path uses the existing `And` and `Or` syntax nodes
+with `Bool` operands and result. Lower to conditional control flow and
+type-check both operands before emission. Reuse the existing conditional
+local-binding guard in the right operand. Its assignments can update
+established locals.
+
+```sh
+python3 -B scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
+  spec/native/adamas_boolean_short_circuit_spec.cr
+python3 -B scripts/run_hosted_scalar_export_control.py --adamas "$adamas" \
+  --toolchain-manifest "$manifest" --temp-root "$scratch"
+```
 
 In an opted-in `.adm` project, use `(2147483647 + 1) > 0` as the right
 operand. With a false left operand, `and` and `&&` return false without
 overflow. With a true left operand, `or` and `||` return true without
 overflow. Reverse the left operand in each case and require the overflow.
-Run debug and release and include a valid called right operand to check
-single evaluation when taken. Pair a skipped right operand of the wrong
-type with a refusal before artifact publication. Exercise the native
-route used by the C export before running the full decoder.
+In debug and release, count writes in each operand and include a
+called right operand. Require a refusal before publication for a
+skipped non-`Bool` operand or a fresh local in the conditional operand.
+Cover the base-profile boundary and reject forged scalar IR polarity
+or profile.
+
+The C caller uses `INT32_MAX, 0` to skip an overflowing helper and
+`INT32_MAX, 1` to require `SIGTRAP` in both build modes. Check
+conjunction and disjunction through generated objects and headers.
+The invalid source control requires a refusal before publication of
+either artifact. Revert this slice to restore the scalar refusal.
+Refresh when operand typing, source authentication, profile selection,
+conditional lowering, overflow propagation, or the native toolchain changes.
+
+Crystal 1.21.1 passed seven focused examples. The product CLI passed
+the hosted checks in both modes with the private linker-shim hash.
+Moving the overflowing call to the first operand caused an unexpected
+trap in the C success case. A source variant that always skipped the
+call on the overflow input reached the C continuation and failed the
+overflow check. The two controls establish sensitivity in both
+directions. A comparison chain combined with `and` also ran in both
+modes and emitted one call per authored call site.
+
+The unfiltered suite passed 5,031 examples with zero failures, errors,
+or pending examples. The 385 whole-AST differential outcomes matched
+`7a142e3`, including the two existing gaps.
 
 ### Typed failure in the hosted decoder
 

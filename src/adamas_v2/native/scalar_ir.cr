@@ -22,6 +22,8 @@ module AdamasV2
     NegateChecked
     Compare
     CompareChain
+    And
+    Or
     FunctionCall
     If
     While
@@ -160,6 +162,7 @@ module AdamasV2
     getter arena_id : ArenaId
     getter root : NodeRef
     getter local_count : Int32
+    getter language_profile : SourceLanguageProfile
 
     @nodes : Array(ScalarNode)
     @local_types : Array(ScalarValueType)
@@ -168,6 +171,7 @@ module AdamasV2
     @discard_assignment_lexical_facts : RevisionLexicalFacts?
     @discard_assignment_source_layout : SyntaxSourceLayout?
     @membership_source_layout : SyntaxSourceLayout?
+    @logical_source_layout : SyntaxSourceLayout?
 
     def initialize(
       @revision : SourceRevision,
@@ -177,6 +181,8 @@ module AdamasV2
       nodes : Array(ScalarNode),
       local_types : Array(ScalarValueType)? = nil,
       local_names : Array(String)? = nil,
+      *,
+      @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
     )
       @nodes = nodes.dup
       @local_types = local_types ? local_types.dup : Array(ScalarValueType).new(@local_count, ScalarValueType::Int32)
@@ -184,6 +190,7 @@ module AdamasV2
       @node_types = [] of ScalarValueType
       @discard_assignment_lexical_facts = nil
       @discard_assignment_source_layout = nil
+      @logical_source_layout = nil
       validate!
     end
 
@@ -436,6 +443,8 @@ module AdamasV2
         end
       when .membership?
         validate_membership!(node, children)
+      when .and?, .or?
+        validate_logical!(node, children)
       when .compare?
         name = node.name
         unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && name && children.size == 2 &&
@@ -574,6 +583,38 @@ module AdamasV2
       end
     end
 
+    private def validate_logical!(node : ScalarNode, children : Array(ScalarNode)) : Nil
+      unless @language_profile.experimental_adamas?
+        raise ArgumentError.new("scalar logical operators require the ExperimentalAdamas source profile")
+      end
+      unless no_payload?(node) && children.size == 2 &&
+             children.all? { |child| type_for(child).bool? } &&
+             node.span.start_byte == children.first.span.start_byte &&
+             node.span.end_byte == children.last.span.end_byte
+        raise ArgumentError.new("scalar logical operators require two ordered Bool operands and no payload")
+      end
+
+      layout = @logical_source_layout ||= SyntaxSourceLayout.new(@revision, language_profile: @language_profile)
+      left_end = children.first.span.end_byte
+      right_start = children.last.span.start_byte
+      operator = node.kind.and? ? "&&" : "||"
+      word = node.kind.and? ? "and" : "or"
+      operator_start = layout.skip_horizontal_only(left_end, right_start)
+      unless operator_start
+        raise ArgumentError.new("scalar logical operator has no authenticated source corridor")
+      end
+
+      if layout.span_matches_at?(operator_start, operator)
+        operator_end = operator_start + operator.bytesize.to_i64
+        unless layout.operator_token_at?(operator_start, operator_end, operator) &&
+               layout.skip_complete_syntax_trivia(operator_end, right_start) == right_start
+          raise ArgumentError.new("scalar logical operator does not match its exact source token")
+        end
+      elsif layout.logical_word_start(word, left_end, right_start) != operator_start
+        raise ArgumentError.new("scalar logical operator does not match its exact source token")
+      end
+    end
+
     private def inferred_type(node : ScalarNode) : ScalarValueType
       case node.kind
       when .sequence?
@@ -584,7 +625,7 @@ module AdamasV2
         ScalarValueType::Int32
       when .local_op_assign_checked?
         ScalarValueType::Int32
-      when .bool?, .compare?, .compare_chain?, .membership?
+      when .bool?, .compare?, .compare_chain?, .membership?, .and?, .or?
         ScalarValueType::Bool
       when .local_read?
         @local_types[node.local_slot.not_nil!]

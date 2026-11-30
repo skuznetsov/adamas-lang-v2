@@ -12,6 +12,8 @@ facts and explains a failed subtype obligation with both authored spans.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.
+The native scalar path implements short-circuit Boolean operators for
+`Bool` and publishes the first hosted `Int32` C export.
 The remaining proposals come from the November 28,
 2026 discussion and design reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
@@ -225,10 +227,21 @@ The parser and public syntax tree use the existing `And` and `Or` nodes
 with both source operands. Publication checks the contextual token and
 its profile. The bounded selector-refinement checker enters the right
 operand of `and` with the true alternatives and of `or` with the false
-alternatives. The native scalar path currently refuses `and`, `&&`, `or`,
-and `||`, including when their operands are supported scalar comparisons.
-Frozen wire admission requires a separate gate. Word negation, compound
-assignments, and logical operators in types need their own grammar rules.
+alternatives.
+
+In the opted-in native scalar path, both operands and the result have
+type `Bool`. The compiler checks both operands before emission. Evaluate
+the left operand once. Evaluate the right operand once after a true
+left operand of `and` or a false left operand of `or`. A skipped
+operand has no runtime effects. A right operand may write an existing
+local of the same type. Introducing a local there requires a future
+definite-initialization rule because evaluation is conditional. These
+rules apply to the symbolic forms, including within hosted root `fun`
+bodies and their scalar helpers.
+
+Frozen wire admission and broader native operands require separate
+gates. Word negation, logical compound assignments, and logical
+operators in types need their own grammar rules.
 See the
 [verification and refresh conditions](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#word-conjunction-and-disjunction).
 
@@ -658,10 +671,11 @@ The C overflow caller observes `SIGTRAP` with empty standard error
 before its continuation in both build modes.
 [Scalar C overflow boundary](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
-Then qualify [native Boolean short-circuiting](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting)
-before typed byte access and the decoder's output layout. Exercise the
-same C cases on the native path before qualifying typed propagation and
-exactly-once resource cleanup.
+[Native Boolean short-circuiting](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting)
+covers the scalar C boundary. The decoder's next gates are typed byte
+access and the output layout. Exercise the same C cases on the native
+path before qualifying typed propagation and exactly-once resource
+cleanup.
 
 The native byte-access proposal gives the offset and count types their
 own checked arithmetic. An offset plus a byte count gives an offset.

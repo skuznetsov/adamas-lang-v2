@@ -156,7 +156,16 @@ module AdamasV2
 
       lowered_statements = roots.map { |ref| lower_node(syntax_tree, ref) }
       root = append(ScalarNodeKind::Sequence, sequence_span, nil, nil, nil, lowered_statements)
-      tree = ScalarTree.new(@revision, @arena_id, root, @local_slots.size.to_i32, @nodes, @local_types, @local_names)
+      tree = ScalarTree.new(
+        @revision,
+        @arena_id,
+        root,
+        @local_slots.size.to_i32,
+        @nodes,
+        @local_types,
+        @local_names,
+        language_profile: syntax_tree.language_profile,
+      )
       ScalarLoweringResult.new(tree, nil)
     rescue abort : ScalarLoweringAbort
       ScalarLoweringResult.new(nil, abort.diagnostic)
@@ -222,6 +231,8 @@ module AdamasV2
           lower_call(syntax_tree, syntax_node)
         when .membership?
           lower_membership(syntax_tree, syntax_node)
+        when .and?, .or?
+          lower_logical(syntax_tree, syntax_node)
         when .if?
           lower_if(syntax_tree, syntax_node)
         when .while?
@@ -265,6 +276,34 @@ module AdamasV2
                negated ? ScalarNodeKind::NotInInt32List : ScalarNodeKind::InInt32List
              end
       append(kind, node.span, nil, nil, nil, operands)
+    end
+
+    private def lower_logical(syntax_tree : SyntaxTree, node : SyntaxNode) : NodeRef
+      unless syntax_tree.language_profile.experimental_adamas?
+        fail_lowering(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "syntax node is outside the scalar slice",
+          node.span,
+        )
+      end
+
+      left_ref, right_ref = node.children
+      left = lower_node(syntax_tree, left_ref)
+      @control_depth += 1
+      begin
+        right = lower_node(syntax_tree, right_ref)
+      ensure
+        @control_depth -= 1
+      end
+      unless type_of(left).bool?
+        fail_lowering(NativeDiagnosticCode::InvalidType, "logical operators require Bool operands", syntax_tree.resolve(left_ref).span)
+      end
+      unless type_of(right).bool?
+        fail_lowering(NativeDiagnosticCode::InvalidType, "logical operators require Bool operands", syntax_tree.resolve(right_ref).span)
+      end
+
+      kind = node.kind.and? ? ScalarNodeKind::And : ScalarNodeKind::Or
+      append(kind, node.span, nil, nil, nil, [left, right])
     end
 
     private def lower_assignment(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
@@ -870,7 +909,7 @@ module AdamasV2
                     type_of(children.first)
                   when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?
                     ScalarValueType::Int32
-                  when .bool?, .compare?, .compare_chain?, .membership?
+                  when .bool?, .compare?, .compare_chain?, .membership?, .and?, .or?
                     ScalarValueType::Bool
                   when .function_call?
                     call_result_type || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type", span)

@@ -440,6 +440,14 @@ module AdamasV2
         budget.consume!(origin.tree.resolve(rhs.children.first).span) if rhs.kind.expressions_paren?
         validate_scalar_source_node!(origin, lhs, budget, nominal_method_inventory)
         constants.each { |constant| validate_scalar_source_node!(origin, constant, budget, nominal_method_inventory) }
+      when .and?, .or?
+        unless origin.tree.language_profile.experimental_adamas?
+          raise ArgumentError.new("source node is outside the admitted project scalar statement profile")
+        end
+        unless children.size == 2
+          raise ArgumentError.new("scalar logical source requires exactly two operands")
+        end
+        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
       when .if?
         raise ArgumentError.new("scalar If source requires condition and two value arms") unless children.size == 3
         children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
@@ -665,6 +673,9 @@ module AdamasV2
       budget : ScalarCompileBudget,
     ) : Nil
       raise ArgumentError.new("scalar sequence has another source revision") unless scalar_tree.revision.same?(origin.revision)
+      unless scalar_tree.language_profile == origin.tree.language_profile
+        raise ArgumentError.new("scalar sequence language profile differs from its exact source tree")
+      end
       charge_count!(budget, origin.tree.resolve(origin.tree.root).span, scalar_tree.root.index + 1_i64)
       root = scalar_tree.resolve(scalar_tree.root)
       raise ArgumentError.new("project scalar body root is not a Sequence") unless root.kind.sequence?
