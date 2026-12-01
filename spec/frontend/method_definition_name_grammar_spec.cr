@@ -193,6 +193,25 @@ describe "method definition operator-name grammar" do
     end
   end
 
+  it "locates an unsupported backtick name without consuming the definition suffix" do
+    [
+      "# café\ndef `(command)\n  command\nend\n42\n",
+      "# café\nclass Probe\n  def self.`(command)\n    command\n  end\nend\n42\n",
+    ].each_with_index do |source, index|
+      result = method_definition_name_parse(source, "unsupported-backtick-name-#{index}")
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.tree.should be_nil
+      result.root.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should eq("method name '`' is outside the parser slice")
+      span = issue.range.as(AdamasV2::SourceSpan)
+      span.validate_for!(result.revision)
+      span.start_byte.should eq(source.byte_index("`").not_nil!.to_i64)
+      span.end_byte.should eq(span.start_byte + 1)
+    end
+  end
+
   it "uses the exact method-name refusal for unsupported root indexer definitions" do
     cases = [
       {"bare-get-no-result", "def []\n  1\nend\n", "[]"},

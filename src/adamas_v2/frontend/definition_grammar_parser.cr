@@ -97,6 +97,7 @@ module AdamasV2
       result_type : NodeRef? = nil
       if result_colon || result_arrow
         @session.skip_horizontal_and_comments
+        reject_percent_literal_result! if result_colon
         if item = @session.current_item
           if trivia = item.as?(ParseTrivia)
             if trivia.kind.newline?
@@ -255,19 +256,49 @@ module AdamasV2
       )
     end
 
-    private def reject_unrepresented_spaceship_name! : Nil
+    private def reject_percent_literal_result! : Nil
+      suffix = @session.raw_item_at(0).as?(ParseUnsupported)
+      return unless suffix
+
+      start_byte = suffix.span.start_byte
+      revision = @session.revision
+      return unless start_byte + 2 <= suffix.span.end_byte &&
+                    revision.byte_at(start_byte) == '%'.ord.to_u8 &&
+                    revision.byte_at(start_byte + 1) == '('.ord.to_u8
+
+      opener = @session.source_span(start_byte, start_byte + 2)
+      @session.reject(opener, ParseIssueCode::UnexpectedToken, "expected a type restriction after ':'")
+    end
+
+    private def current_definition_name_token : ParseToken?
+      @session.with_scan_decision(LexScanDecision::MethodDefinitionName) do
+        reject_unrepresented_method_name!
+        @session.current_token
+      end
+    end
+
+    private def reject_unrepresented_method_name! : Nil
       item = @session.raw_item_at(0).as?(ParseUnsupported)
       return unless item
 
       start_byte = item.span.start_byte
-      return if start_byte + 3 > @session.revision.byte_size
-      return unless @session.revision.byte_at(start_byte) == '<'.ord.to_u8 &&
-                    @session.revision.byte_at(start_byte + 1) == '='.ord.to_u8 &&
-                    @session.revision.byte_at(start_byte + 2) == '>'.ord.to_u8
+      revision = @session.revision
+      return if start_byte >= item.span.end_byte
+
+      name = if revision.byte_at(start_byte) == '`'.ord.to_u8
+               "`"
+             elsif start_byte + 3 <= item.span.end_byte &&
+                   revision.byte_at(start_byte) == '<'.ord.to_u8 &&
+                   revision.byte_at(start_byte + 1) == '='.ord.to_u8 &&
+                   revision.byte_at(start_byte + 2) == '>'.ord.to_u8
+               "<=>"
+             else
+               return
+             end
 
       @session.unsupported(
-        @session.source_span(start_byte, start_byte + 3),
-        "method name '<=>' is outside the parser slice",
+        @session.source_span(start_byte, start_byte + name.bytesize),
+        "method name '#{name}' is outside the parser slice",
       )
     end
 
@@ -333,11 +364,8 @@ module AdamasV2
       @session.consume_item
       skip_header_trivia
       reject_bare_indexer_result_name_ahead!
-      reject_unrepresented_spaceship_name!
       receiver : ParseToken? = nil
-      name = @session.with_scan_decision(LexScanDecision::MethodDefinitionName) do
-        @session.current_token
-      end
+      name = current_definition_name_token
       unless name
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{name_description} after '#{keyword.value}'")
@@ -370,10 +398,7 @@ module AdamasV2
         @session.consume_item
         skip_header_trivia
         reject_bare_indexer_result_name_ahead!
-        reject_unrepresented_spaceship_name!
-        name = @session.with_scan_decision(LexScanDecision::MethodDefinitionName) do
-          @session.current_token
-        end
+        name = current_definition_name_token
         unless name
           item = @session.current_item
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{name_description} after 'self.'")
@@ -388,9 +413,7 @@ module AdamasV2
     end
 
     private def parse_definition_name!(name_description : String, allow_setter : Bool) : DefinitionNameParts
-      first = @session.with_scan_decision(LexScanDecision::MethodDefinitionName) do
-        @session.current_token
-      end
+      first = current_definition_name_token
       unless first
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{name_description} after 'def'")
