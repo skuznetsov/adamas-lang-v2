@@ -93,7 +93,7 @@ private def proc_literal_public_expect_unsupported(source : String) : AdamasV2::
 end
 
 describe "public Proc-literal parser slice" do
-  it "locates Crystal's missing space after a Proc result colon" do
+  it "distinguishes Proc result annotations from body forms" do
     [
       {"->(x : Int32) :Int32 { x }", ")"},
       {"-> :Int32 { 1 }", "->"},
@@ -109,10 +109,24 @@ describe "public Proc-literal parser slice" do
       result.issue.not_nil!.message.should eq("a space is mandatory between ':' and return type")
     end
 
-    ["-> : Int32 { 1 }", "->() :(Int32) { 1 }"].each do |source|
+    [
+      "-> : Int32 { 1 }",
+      "->() :(Int32) { 1 }",
+      "->(x : Int32) : Int32 { x }",
+    ].each do |source|
       result = proc_literal_public_expect_unsupported(source)
-      result.issue.not_nil!.message.should contain("Proc literal body form")
+      issue = result.issue.not_nil!
+      issue.message.should eq("Proc literal result annotations are outside the supported slice")
+      span = issue.range.as(AdamasV2::SourceSpan)
+      proc_literal_public_span_text(result, span).should eq(":")
+      span.start_byte.should eq(source.rindex(":").not_nil!.to_i64)
     end
+
+    bad_body = "->(x : Int32) 1"
+    result = proc_literal_public_expect_unsupported(bad_body)
+    issue = result.issue.not_nil!
+    issue.message.should eq("Proc literal body form is outside the braced and do/end slice")
+    proc_literal_public_span_text(result, issue.range.as(AdamasV2::SourceSpan)).should eq("1")
   end
 
   it "publishes a simple typed Path Proc as an expression with exact owned spans" do
