@@ -133,6 +133,29 @@ describe "method definition operator-name grammar" do
     end
   end
 
+  it "uses the exact method-name refusal for unsupported root indexer definitions" do
+    cases = [
+      {"bare-get-no-result", "def []\n  1\nend\n", "[]"},
+      {"bare-get", "def [] : Int32\n  1\nend\n", "[]"},
+      {"indexed-get", "def [](i)\n  i\nend\n", "[]"},
+      {"setter", "def []=(i, value)\n  value\nend\n", "[]="},
+      {"predicate", "def []?(i)\n  true\nend\n", "[]?"},
+    ]
+
+    cases.each do |label, source, name|
+      result = method_definition_name_parse(source, "unsupported-root-indexer-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.tree.should be_nil
+      result.root.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should eq("method name '#{name}' is outside the parser slice")
+      span = issue.range.as(AdamasV2::SourceSpan)
+      span.validate_for!(result.revision)
+      String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).should eq(name)
+    end
+  end
+
   it "applies the shared === method-name rule across represented header owners" do
     sources = [
       {"module-instance", "module OperatorMethodNameProbe\n  def ===(other : T) : Bool\n    true\n  end\nend\n"},

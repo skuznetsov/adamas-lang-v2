@@ -38,6 +38,9 @@ module AdamasV2
         @session.unsupported(receiver.span, "root receiver-qualified definitions are outside the parser slice")
       end
       name = prefix.name
+      if !root_c_export && MethodDefinitionNameGrammar.valid_composite_spelling?(name.value)
+        @session.unsupported(name.span, "method name '#{name.value}' is outside the parser slice")
+      end
       unless ContextualNameGrammar.function_name?(name.kind, name.value)
         @session.unsupported(name.span, "function name form is outside the parser slice")
       end
