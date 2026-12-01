@@ -518,10 +518,12 @@ repeated calls with the same checked types. The source profile also
 admits `Array of type Item`, `Array(Item)`, and `Item -> type Result`
 in explicit input restrictions. Those declarations retain their ordered
 formal handles. This is source syntax for root Adamas `def` signatures.
-The native executable witness specializes bare scalar binders called
-directly from the source root, such as `id(7_i32)`. The same call inside
-a typed scalar `def` wrapper currently receives a native refusal. The hosted
-C library path requires concrete signatures for its export and helpers.
+The native executable call graph specializes bare scalar binders. It covers
+a direct root call such as `id(7_i32)` and a call inside a reached wrapper
+such as `def answer() : ::Int32`. The equivalent wrapper written with
+`: Int32` selects concrete scalar lowering and gets a refusal at the
+generic call. The hosted C library path requires concrete signatures for
+its export and helpers.
 Root `fun` reports unsupported binder, callback arrow, and `of` type
 notation at the authored marker. It uses `:` to introduce the result type.
 [G3](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g3-bind-invariant-applications-and-check-subtyping)

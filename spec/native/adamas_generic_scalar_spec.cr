@@ -458,6 +458,58 @@ describe "Adamas generic scalar product graph" do
     end
   end
 
+  {
+    "reached generic call" => {
+      "id(7_i32)",
+      "id(7_i32)",
+      "generic call 'id' requires native call-graph lowering. This executable uses concrete scalar signatures",
+    },
+    "unused generic declaration" => {
+      "7_i32",
+      "id",
+      "generic definition 'id' requires native call-graph lowering",
+    },
+  }.each do |label, (body, fragment, message)|
+    it "locates the #{label} in the concrete executable path" do
+      source = <<-ADAMAS
+        # café
+        def id(value : type T) -> T
+          value
+        end
+
+        def answer() : Int32
+          #{body}
+        end
+
+        answer()
+        ADAMAS
+
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-concrete-wrapper") do |project|
+        root = File.join(project, "main.adm")
+        output = File.join(project, "native-output")
+        File.write(root, source)
+        result = AdamasV2::ProductCompiler.new(
+          session: adamas_generic_scalar_session(project, true),
+          native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+        ).compile(
+          root_path: root,
+          output_directory: output,
+          target: ADAMAS_GENERIC_SCALAR_TARGET,
+          mode: "debug",
+        )
+
+        adamas_generic_scalar_expect_no_publication(result, output)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+        diagnostic.message.should eq(message)
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        span.validate_for!(result.snapshot.sources.units[result.snapshot.sources.root].revision)
+        span.start_byte.should eq(source.byte_index(fragment).not_nil!.to_i64)
+        span.end_byte.should eq(span.start_byte + fragment.bytesize)
+      end
+    end
+  end
+
   it "keeps nested Array binders inventoried while refusing a reachable scalar call" do
     source = <<-ADAMAS
       def first(items: Array of type Item) -> Item

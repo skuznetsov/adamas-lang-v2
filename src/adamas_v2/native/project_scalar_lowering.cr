@@ -1,4 +1,5 @@
 require "set"
+require "../frontend/callable_type_formals"
 require "./project_scalar_program"
 require "./project_nominal_static_method_call_resolver"
 require "./project_nominal_static_method_program_validator"
@@ -112,6 +113,7 @@ module AdamasV2
       inventory : ProjectFunctionInventory,
       @caller_origin : ProjectSourceOrigin,
       @budget : ScalarCompileBudget,
+      @deferred_generic_definitions : Hash(String, SourceSpan),
     )
       @resolver = ProjectCallResolver.new(source_origins, inventory, @caller_origin)
       @call_sites = [] of ProjectScalarCallSite
@@ -136,8 +138,20 @@ module AdamasV2
       @call_sites << ProjectScalarCallSite.new(span, resolved.reference)
       resolved
     rescue error : ProjectCallResolutionError
-      @failure = error
-      raise error
+      failure = error
+      if error.failure_kind.missing_captured_function? &&
+         @caller_origin.same?(@resolver.inventory.source_origins.root_origin) &&
+         @deferred_generic_definitions.has_key?(name)
+        failure = ProjectCallResolutionError.new(
+          @caller_origin,
+          ProjectCallResolutionFailureKind::UnsupportedSignature,
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "generic call '#{name}' requires native call-graph lowering. This executable uses concrete scalar signatures",
+          span,
+        )
+      end
+      @failure = failure
+      raise failure
     end
 
     def call_sites : Array(ProjectScalarCallSite)
@@ -162,6 +176,7 @@ module AdamasV2
     @root_origin : ProjectSourceOrigin
     @nominal_method_inventory : ProjectNominalStaticMethodInventory?
     @macro_call_admission : ProjectNativeMacroCallAdmission?
+    @deferred_generic_definitions = {} of String => SourceSpan
 
     def initialize(
       @source_origins : ProjectSourceOrigins,
@@ -190,16 +205,18 @@ module AdamasV2
       admit_inventory!(budget, export.try(&.kind) || ScalarExportKind::Scalar)
 
       root_refs = top_level_refs(@root_origin)
+      tree = @root_origin.tree
       root_statements = root_refs.reject do |ref|
-        node = @root_origin.tree.resolve(ref)
-        node.kind.function_def? || node.kind.require?
+        node = tree.resolve(ref)
+        node.kind.function_def? || node.kind.require? || defer_generic_definition?(tree, node, budget)
       end
       root_span = sequence_span(@root_origin, root_statements)
       root_resolver = ProjectScalarCallResolverAdapter.new(
         @source_origins,
         @inventory,
         @root_origin,
-        budget
+        budget,
+        @deferred_generic_definitions,
       )
       root_result = ScalarLowerer.new(@root_origin.revision, macro_call_admission: @macro_call_admission).lower_roots(
         @root_origin.tree,
@@ -233,6 +250,10 @@ module AdamasV2
         budget.consume!(candidate.definition_span) # publish each reached body once
         bodies[reference] = body
         enqueue_reached!(resolver, reachable, pending, budget)
+      end
+
+      @deferred_generic_definitions.each do |name, span|
+        unsupported!(@root_origin, span, "generic definition '#{name}' requires native call-graph lowering")
       end
 
       charge_count!(budget, @root_origin.tree.resolve(@root_origin.tree.root).span, root_statements.size.to_i64)
@@ -426,6 +447,18 @@ module AdamasV2
       budget.consume!(span, count.to_i32)
     end
 
+    # Defer a root generic definition so lowering can locate a reached call.
+    # The publication guard also refuses definitions with no reached call.
+    private def defer_generic_definition?(tree : SyntaxTree, node : SyntaxNode, budget : ScalarCompileBudget) : Bool
+      return false unless tree.language_profile.experimental_adamas? && node.kind.method_def?
+      signature = tree.resolve(node.children.first)
+      return false if CallableTypeFormals.refs(tree, signature).empty?
+
+      budget.consume!(node.span)
+      @deferred_generic_definitions[node.name.not_nil!] ||= node.name_span || node.span
+      true
+    end
+
     private def validate_project_sources!(budget : ScalarCompileBudget) : Nil
       ProjectScalarProgramValidator.validate_source_graph!(@source_origins, budget)
       root_span = @root_origin.tree.resolve(@root_origin.tree.root).span
@@ -550,7 +583,9 @@ module AdamasV2
         child.kind.expressions? ? child.children : [ref]
       end
       body_span = sequence_span(origin, body_roots)
-      resolver = ProjectScalarCallResolverAdapter.new(@source_origins, @inventory, origin, budget)
+      resolver = ProjectScalarCallResolverAdapter.new(
+        @source_origins, @inventory, origin, budget, @deferred_generic_definitions
+      )
       body_result = ScalarLowerer.new(
         origin.revision,
         macro_call_admission: @macro_call_admission,
