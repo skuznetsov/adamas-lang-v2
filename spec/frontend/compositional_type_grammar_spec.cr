@@ -562,6 +562,33 @@ describe "context-independent recursive type grammar" do
     typeof_operand.name.should eq("value")
   end
 
+  it "holds out a Proc whose input list spans a comma inside a generic type" do
+    # Pinned Crystal reads one Proc argument with two inputs in both cases.
+    ["Array", "Hash"].each do |name|
+      source = "# café\nalias Probe = #{name}(String, Int32 -> Int32)\n"
+      revision, result = compositional_type_grammar_parse(source, "generic-proc-comma-#{name}")
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.tree.should be_nil
+      result.root.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should eq("Proc types are outside the parser slice in this type position")
+      span = issue.range.as(AdamasV2::SourceSpan)
+      span.validate_for!(revision)
+      span.start_byte.should eq(source.byte_index("->").not_nil!.to_i64)
+      compositional_type_grammar_text(revision, span).should eq("->")
+    end
+
+    revision, tree = compositional_type_grammar_expect_complete(
+      "alias Probe = Hash(String, Int32)\n",
+      "generic-type-comma"
+    )
+    generic = tree.resolve(tree.resolve(tree.root).children.last)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    generic.children.skip(1).map { |ref| compositional_type_grammar_text(revision, tree.resolve(ref).span) }
+      .should eq(["String", "Int32"])
+  end
+
   it "admits positional numeric generic arguments and keeps malformed or splat forms tree-free" do
     malformed = "def malformed(value : Envelope(path: String?, payload: Array((Int32 | Symbol)) : Int32\n  1\nend\n"
     _revision, malformed_result = compositional_type_grammar_parse(malformed, "malformed-recursive-type")

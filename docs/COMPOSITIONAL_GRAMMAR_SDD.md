@@ -694,6 +694,15 @@ logical-expression grammar includes `IsA`; its operand and source guards remain
 in force. `NilableCast` still accepts a Path optionally wrapped in
 `NilableType`.
 
+Arrow Proc notation inside generic arguments is held out at the arrow.
+The pinned Crystal parser treats `Array(String, Int32 -> Int32)` as one type
+argument. That Proc takes `String` and `Int32` and returns `Int32`.
+`Hash(String, Int32 -> Int32)` has the same single argument and fails
+Hash's two-argument arity check. When admitting this syntax, check comma
+ownership against these cases and the ordinary two-argument
+`Hash(String, Int32)`. The [recursive type grammar spec](../spec/frontend/compositional_type_grammar_spec.cr)
+guards the current refusal.
+
 **VERIFIED parser contract — numeric generic arguments.** Shared numeric-literal
 construction preserves the literal spelling and typed payload. In generic
 argument lists, `NumberLiteral` is admitted only as a positional child of
