@@ -130,13 +130,20 @@ module AdamasV2
       following = @cursor.raw_item_at(following_offset)
       return unless following && following.span.start_byte == colon.span.end_byte
 
+      # The bounded scanner can surface a percent-prefixed spelling as an
+      # unsupported event, so use only the adjacent source byte. Guard EOF in
+      # case the cursor exposes a zero-width event there.
+      percent_prefix = colon.span.end_byte < @revision.byte_size &&
+                       @revision.byte_at(colon.span.end_byte) == '%'.ord.to_u8
+
       if following.is_a?(ParseToken)
         kind = following.kind
         return unless kind.identifier? || kind.constant? || kind.keyword? || kind.string_literal? ||
                       kind.instance_variable? || kind.class_variable? || kind.underscore? ||
-                      kind.proc_arrow? || MethodDefinitionNameGrammar.operator_token?(kind)
+                      kind.proc_arrow? || MethodDefinitionNameGrammar.operator_token?(kind) || percent_prefix
       else
-        return unless following.is_a?(ParseStringOpen) && @revision.byte_at(following.span.start_byte) == '"'.ord.to_u8
+        return unless percent_prefix ||
+                      following.is_a?(ParseStringOpen) && @revision.byte_at(following.span.start_byte) == '"'.ord.to_u8
       end
 
       reject(colon.span, ParseIssueCode::UnexpectedToken, "a space is mandatory between ':' and return type")
