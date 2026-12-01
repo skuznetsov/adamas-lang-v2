@@ -295,6 +295,9 @@ module AdamasV2
     end
 
     private def refuse_proc_type(arrow : ParseToken) : NoReturn
+      if @type_notation_owner.c_binding?
+        @session.unsupported(arrow.span, "callback type notation is outside the C binding ABI slice in this type position")
+      end
       refuse_type_notation(arrow, "callback type notation", "Proc types are outside the parser slice in this type position")
     end
 
