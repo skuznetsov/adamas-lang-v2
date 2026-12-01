@@ -215,7 +215,7 @@ module AdamasV2
 
       unsupported = @cursor.peek_after_ignored(0).as?(ParseUnsupported)
       return false unless unsupported
-      reject_exponentiation_after!(left_end_byte, unsupported)
+      reject_double_star_after!(left_end_byte, unsupported)
 
       operator_start = unsupported.span.start_byte
       return false unless @source_layout.skip_horizontal_only(left_end_byte, operator_start) == operator_start
@@ -235,7 +235,7 @@ module AdamasV2
       end
     end
 
-    private def reject_exponentiation_after!(left_end_byte : Int64, unsupported : ParseUnsupported) : Nil
+    private def reject_double_star_after!(left_end_byte : Int64, unsupported : ParseUnsupported) : Nil
       return unless unsupported.kind.syntax?
 
       operator_start = unsupported.span.start_byte
@@ -249,19 +249,25 @@ module AdamasV2
       operand = @revision.byte_at(operand_start)
       return if operand.in?(0x2a_u8, 0x3d_u8) # Keep other unsupported operators distinct.
 
-      # Crystal parses `invoke **options` and `invoke **2` as double-splat
-      # call arguments. Exponentiation is positively scoped by a left-adjacent
-      # operator, a horizontal gap after `**`, or a line continuation after
-      # `**`; spaced-left, adjacent-right forms stay on the generic refusal path.
       right_gap = @source_layout.skip_horizontal_only(operand_start, operand_start + 1) == operand_start + 1
       right_line_continuation = left_end_byte != operator_start && !right_gap &&
                                 operand.in?(0x0a_u8, 0x0d_u8) &&
                                 exponentiation_right_operand_follows_newline?(operand_start)
-      return unless left_end_byte == operator_start || right_gap || right_line_continuation
+
+      if left_end_byte == operator_start || right_gap || right_line_continuation
+        unsupported(
+          source_span(operator_start, operator_start + 2),
+          "exponentiation is outside the expression slice"
+        )
+      end
+
+      # Pin parses spaced-left, attached-right `**arg` as a command-call
+      # double-splat. Bound that measured generic refusal at the operator.
+      return if operand.in?(0x20_u8, 0x09_u8, 0x0a_u8, 0x0d_u8, 0x23_u8)
 
       unsupported(
         source_span(operator_start, operator_start + 2),
-        "exponentiation is outside the expression slice"
+        "source suffix is outside the parser slice"
       )
     end
 

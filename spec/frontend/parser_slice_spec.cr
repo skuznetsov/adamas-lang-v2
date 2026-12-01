@@ -1366,6 +1366,18 @@ describe AdamasV2::Parser do
       result.issue.not_nil!.message.should_not contain("exponentiation")
     end
 
+    spaced_left_attached_right = parser_slice_result("a = 2; b = a **2\nputs b")
+    spaced_left_attached_right.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    spaced_left_attached_right.tree.should be_nil
+    spaced_left_attached_right.root.should be_nil
+    spaced_left_issue = spaced_left_attached_right.issue.not_nil!
+    spaced_left_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    spaced_left_issue.message.should_not contain("exponentiation")
+    spaced_left_range = spaced_left_issue.range.as(AdamasV2::SourceSpan)
+    spaced_left_range.start_byte.should eq("a = 2; b = a ".bytesize.to_i64)
+    spaced_left_range.end_byte.should eq(spaced_left_range.start_byte + 2_i64)
+    parser_span_text(spaced_left_range, spaced_left_attached_right.revision).should eq("**")
+
     compound_assignment = parser_slice_result("a **= 2")
     compound_assignment.status.should eq(AdamasV2::ParseStatus::Rejected)
     compound_assignment.issue.not_nil!.message.should contain("compound assignment")
