@@ -1033,6 +1033,90 @@ describe "shared definition headers" do
     adamas_result.status.should eq(AdamasV2::ParseStatus::Complete), adamas_result.issue.try(&.message)
   end
 
+  it "refuses supported ordinary Proc parameter shapes at their authored arrow in both profiles" do
+    [
+      {"crystal-grouped", "(Int32 -> Int32)", AdamasV2::SourceLanguageProfile::Crystal},
+      {"adamas-grouped", "(Int32 -> Int32)", AdamasV2::SourceLanguageProfile::ExperimentalAdamas},
+      {"crystal-nullable", "(Int32 -> Int32)?", AdamasV2::SourceLanguageProfile::Crystal},
+      {"adamas-nullable", "(Int32 -> Int32)?", AdamasV2::SourceLanguageProfile::ExperimentalAdamas},
+      {"crystal-pointer", "(Int32 -> Int32)*", AdamasV2::SourceLanguageProfile::Crystal},
+      {"adamas-pointer", "(Int32 -> Int32)*", AdamasV2::SourceLanguageProfile::ExperimentalAdamas},
+      {"crystal-union", "(Int32 -> Int32) | Nil", AdamasV2::SourceLanguageProfile::Crystal},
+      {"adamas-union", "(Int32 -> Int32) | Nil", AdamasV2::SourceLanguageProfile::ExperimentalAdamas},
+      {"crystal-omitted-input", "-> Int32", AdamasV2::SourceLanguageProfile::Crystal},
+      {"adamas-omitted-input", "-> Int32", AdamasV2::SourceLanguageProfile::ExperimentalAdamas},
+    ].each do |label, restriction, profile|
+      source = "class Probe\n  def h(f : #{restriction})\n    1\n  end\nend\n"
+      result = common_definition_header_parse(source, "unsupported-proc-parameter-#{label}", profile)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.tree.should be_nil
+      result.root.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should eq("Proc method parameter types are outside the parser slice")
+      common_definition_header_assert_span(
+        result,
+        issue.range.as(AdamasV2::SourceSpan),
+        source.index("->").not_nil!.to_i64,
+        "->"
+      )
+    end
+  end
+
+  it "points root Adamas grouped and omitted-input Proc parameter refusals at the arrow" do
+    [
+      {"grouped", "(Int32 -> Int32)"},
+      {"omitted-input", "-> Int32"},
+    ].each do |label, restriction|
+      source = "def h(f : #{restriction})\n  1\nend\n"
+      result = common_definition_header_parse(
+        source,
+        "root-adamas-proc-parameter-#{label}",
+        AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+      )
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.tree.should be_nil
+      result.root.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should eq("Proc method parameter types are outside the parser slice")
+      common_definition_header_assert_span(
+        result,
+        issue.range.as(AdamasV2::SourceSpan),
+        source.index("->").not_nil!.to_i64,
+        "->"
+      )
+    end
+  end
+
+  it "keeps Proc literals inside typeof under their expression owner" do
+    source = "class Probe\n  def h(value : typeof(-> { 1 }))\n    1\n  end\nend\n"
+    result = common_definition_header_parse(source, "typeof-proc-literal-method-parameter")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.issue.not_nil!.message.should eq("ProcLiteral is outside an admitted expression owner")
+  end
+
+  it "points nominal Adamas generic binders at type and reports the root-only scope" do
+    source = "class Probe\n  def h(value : type T) -> T\n    value\n  end\nend\n"
+    result = common_definition_header_parse(
+      source,
+      "nominal-adamas-generic-binder-root-only",
+      AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    )
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.tree.should be_nil
+    result.root.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("explicit type binders are root-only")
+    common_definition_header_assert_span(
+      result,
+      issue.range.as(AdamasV2::SourceSpan),
+      source.index("type T").not_nil!.to_i64,
+      "type"
+    )
+  end
+
   it "keeps double-splat formals tree-free and Unsupported" do
     source = "def options(**values)\n  values\nend\n"
     result = common_definition_header_parse(source, "unsupported-double-splat-formal")
