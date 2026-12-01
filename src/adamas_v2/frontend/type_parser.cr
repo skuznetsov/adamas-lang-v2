@@ -1,4 +1,10 @@
 module AdamasV2
+  private enum TypeNotationOwner
+    Default
+    RootCExport
+    CBinding
+  end
+
   # Shared recursive annotation syntax. Paths share the expression
   # recognizer; nullable suffixes are iterated so AST depth, rather than host
   # recursion, remains the limiting resource.
@@ -12,7 +18,7 @@ module AdamasV2
     @active_statement_context : StatementContext?
     @active_expression_parse_context : ExpressionParseContext?
     @parsing_static_array_size = false
-    @root_c_export_type = false
+    @type_notation_owner = TypeNotationOwner::Default
     @layout : SyntaxSourceLayout
     @bare_proc_types : BareProcTypeParser
 
@@ -38,7 +44,8 @@ module AdamasV2
       allow_trailing_proc_arrow : Bool = false,
       root_c_export : Bool = false,
     ) : NodeRef
-      with_type_context(context, expression_parse_context, root_c_export: root_c_export) do
+      notation_owner = root_c_export ? TypeNotationOwner::RootCExport : TypeNotationOwner::Default
+      with_type_context(context, expression_parse_context, notation_owner: notation_owner) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
           parse_scoped(description, allow_trailing_proc_arrow: allow_trailing_proc_arrow)
         end
@@ -109,7 +116,7 @@ module AdamasV2
       expression_parse_context : ExpressionParseContext? = nil,
       allow_parenthesized_proc_inputs : Bool = false,
     ) : NodeRef
-      with_type_context(context, expression_parse_context) do
+      with_type_context(context, expression_parse_context, notation_owner: TypeNotationOwner::CBinding) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
           policy = ProcTypePolicy.new(
             allow_bare_proc,
@@ -292,8 +299,11 @@ module AdamasV2
     end
 
     private def refuse_type_notation(marker : ParseToken, notation : String, message : String) : NoReturn
-      if @root_c_export_type
+      case @type_notation_owner
+      when TypeNotationOwner::RootCExport
         message = "#{notation} is outside the root C export slice. Use concrete ABI types"
+      when TypeNotationOwner::CBinding
+        message = "#{notation} is outside the C binding ABI slice. Use concrete ABI types"
       end
       @session.unsupported(marker.span, message)
     end
@@ -789,16 +799,16 @@ module AdamasV2
       context : StatementContext?,
       expression_parse_context : ExpressionParseContext?,
       *,
-      root_c_export : Bool = false,
+      notation_owner : TypeNotationOwner = TypeNotationOwner::Default,
       &block : -> T
     ) : T forall T
       previous_statement_context = @active_statement_context
       previous_expression_parse_context = @active_expression_parse_context
       previous_size_context = @parsing_static_array_size
-      previous_root_c_export_type = @root_c_export_type
+      previous_notation_owner = @type_notation_owner
       # A new type entry, including one inside typeof, has its own owner.
       @parsing_static_array_size = false
-      @root_c_export_type = root_c_export
+      @type_notation_owner = notation_owner
       @active_statement_context = context || previous_statement_context || @statement_context_provider.call
       @active_expression_parse_context = expression_parse_context || previous_expression_parse_context || @expression_context_provider.call
       begin
@@ -807,7 +817,7 @@ module AdamasV2
         @active_statement_context = previous_statement_context
         @active_expression_parse_context = previous_expression_parse_context
         @parsing_static_array_size = previous_size_context
-        @root_c_export_type = previous_root_c_export_type
+        @type_notation_owner = previous_notation_owner
       end
     end
 

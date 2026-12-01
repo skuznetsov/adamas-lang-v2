@@ -1121,7 +1121,7 @@ describe "shared definition headers" do
     [
       {"class Probe\n  def h(items : Array of UInt64); 1; end\nend\n", "of", "'of' type applications are only supported in input restrictions of a root Adamas def"},
       {"class Probe\n  def h(&block : type T); 1; end\nend\n", "type", "explicit type binders require an ungrouped root Adamas def input"},
-      {"lib L\n  fun h(value : type T)\nend\n", "type", "explicit type binders require an ungrouped root Adamas def input"},
+      {"lib L\n  fun h(value : type T)\nend\n", "type", "explicit type binder notation is outside the C binding ABI slice. Use concrete ABI types"},
       {"def h(f : (type T -> T)) -> T\n  f\nend\n", "type", "explicit type binders require an ungrouped root Adamas def input"},
     ].each_with_index do |(source, marker, message), index|
       result = common_definition_header_parse(

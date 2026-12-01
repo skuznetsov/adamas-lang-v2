@@ -8,12 +8,16 @@ require "../../tools/candidate/source_closure_candidate_tree/model"
 require "../../tools/candidate/source_closure_candidate_tree/member_serializer"
 require "../support/toolchain_manifest"
 
-private def common_lib_parse(source : String, label : String) : AdamasV2::ParseResult
+private def common_lib_parse(
+  source : String,
+  label : String,
+  profile : AdamasV2::SourceLanguageProfile = AdamasV2::SourceLanguageProfile::Crystal,
+) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("common-lib-grammar", "mem://common-lib-grammar/#{label}", "root"),
     source.to_slice,
   )
-  AdamasV2::Parser.new(revision).parse
+  AdamasV2::Parser.new(revision, language_profile: profile).parse
 end
 
 private def common_lib_text(result : AdamasV2::ParseResult, span : AdamasV2::SourceSpan) : String
@@ -578,6 +582,55 @@ describe "common lib and FFI grammar" do
     malformed.status.should eq(AdamasV2::ParseStatus::Rejected), malformed.issue.try(&.message)
     malformed.tree.should be_nil
     malformed.issue.should_not be_nil
+  end
+
+  it "diagnoses Adamas generic notation at the C binding ABI boundary" do
+    profile = AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    cases = [
+      {"Array of Int32", "of", "'of' type notation"},
+      {"type T", "type", "explicit type binder notation"},
+    ]
+
+    cases.each_with_index do |(type_text, marker, notation), index|
+      source = "lib L; fun f(x : #{type_text}); end\n"
+      result = common_lib_parse(source, "adamas-lib-abi-notation-#{index}", profile)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.tree.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should eq("#{notation} is outside the C binding ABI slice. Use concrete ABI types")
+      span = issue.range.as(AdamasV2::SourceSpan)
+      span.start_byte.should eq(source.byte_index(marker).not_nil!.to_i64)
+      source.byte_slice(span.start_byte.to_i, span.end_byte.to_i - span.start_byte.to_i).should eq(marker)
+    end
+  end
+
+  it "keeps FFI callback types and typeof-owned type diagnostics in their own contexts" do
+    profile = AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    callback = common_lib_parse(
+      "lib L\n  fun f(callback : (Int32) -> Int32)\nend\n",
+      "adamas-lib-abi-callback",
+      profile
+    )
+    callback.status.should eq(AdamasV2::ParseStatus::Complete), callback.issue.try(&.message)
+
+    source = "lib L\n  fun f(value : typeof(value.as(Array of Int32)))\nend\n"
+    nested = common_lib_parse(source, "adamas-lib-abi-typeof-reentry", profile)
+    nested.status.should eq(AdamasV2::ParseStatus::Unsupported), nested.issue.try(&.message)
+    issue = nested.issue.not_nil!
+    issue.message.should eq("'of' type applications are only supported in input restrictions of a root Adamas def")
+    span = issue.range.as(AdamasV2::SourceSpan)
+    span.start_byte.should eq(source.rindex("of").not_nil!.to_i64)
+    source.byte_slice(span.start_byte.to_i, span.end_byte.to_i - span.start_byte.to_i).should eq("of")
+  end
+
+  it "leaves Crystal-profile Lib type parsing unchanged" do
+    source = "lib L\n  fun f(value : Array of Int32)\nend\n"
+    result = common_lib_parse(source, "crystal-lib-array-of")
+    result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+    result.issue.not_nil!.message.should eq("expected ',' or ')' after FFI parameter")
+    span = result.issue.not_nil!.range.as(AdamasV2::SourceSpan)
+    span.start_byte.should eq(source.byte_index("of").not_nil!.to_i64)
   end
 
   it "represents direct Lib type declarations with shared recursive RHS types" do
