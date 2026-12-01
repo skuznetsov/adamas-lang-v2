@@ -1168,7 +1168,7 @@ describe "shared definition headers" do
   end
 
   it "keeps double-splat formals tree-free and Unsupported" do
-    source = "def options(**values)\n  values\nend\n"
+    source = "def g(**o)\n  o\nend\n"
     result = common_definition_header_parse(source, "unsupported-double-splat-formal")
     result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
     issue = result.issue.not_nil!
@@ -1179,11 +1179,35 @@ describe "shared definition headers" do
       result,
       unsupported_span,
       unsupported_start,
-      "**values)\n  values\nend\n"
+      "**"
     )
-    unsupported_span.end_byte.should eq(source.bytesize.to_i64)
     result.tree.should be_nil
     result.root.should be_nil
+  end
+
+  it "keeps exponentiation in a method body distinct from double-splat formals" do
+    source = "def g(value)\n  value ** other\nend\n"
+    result = common_definition_header_parse(source, "method-body-exponentiation")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("exponentiation is outside the expression slice")
+    common_definition_header_assert_span(
+      result,
+      issue.range.as(AdamasV2::SourceSpan),
+      source.index("**").not_nil!.to_i64,
+      "**"
+    )
+  end
+
+  it "does not classify separated stars as a double-splat formal" do
+    source = "def g(* *o)\n  o\nend\n"
+    result = common_definition_header_parse(source, "spaced-stars-are-not-double-splat")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.tree.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("bare method keyword-only separator must be followed by ','")
   end
 
   [
