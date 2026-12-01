@@ -522,8 +522,14 @@ The native executable call graph specializes bare scalar binders. It covers
 a direct root call such as `id(7_i32)` and a call inside a reached wrapper
 such as `def answer() : ::Int32`. The equivalent wrapper written with
 `: Int32` selects concrete scalar lowering and gets a refusal at the
-generic call. The hosted C library path requires concrete signatures for
-its export and helpers.
+generic call with an example of a graph entry signature. Concrete graph
+parameters require builtin `::Int32`. A concrete graph result may use
+builtin `::Int32` or `::Bool`. Generic calls can specialize for `Int32`
+and `Bool`, and the executable's final expression must produce `Int32`.
+The qualified entry signature keeps graph selection explicit while the two
+paths support different bodies, including recursive calls on the concrete
+path. The hosted C library path requires concrete signatures for its export
+and helpers.
 Root `fun` reports unsupported binder, callback arrow, and `of` type
 notation at the authored marker. It uses `:` to introduce the result type.
 [G3](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g3-bind-invariant-applications-and-check-subtyping)

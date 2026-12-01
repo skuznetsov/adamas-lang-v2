@@ -338,8 +338,9 @@ module AdamasV2
       if shape.result_ref.nil? && found.result_type
         abort!(NativeDiagnosticCode::InvalidType, "semantic result annotation is absent from the exact source declaration", site.call_span)
       end
-      unless shape.parameter_refs.size == found.argument_types.size && found.argument_types.all?(&.int32?)
-        abort!(NativeDiagnosticCode::InvalidType, "graph callable formals must be ordinary explicit ::Int32", site.call_span)
+      argument_types = found.argument_types
+      unless shape.parameter_refs.size == argument_types.size
+        abort!(NativeDiagnosticCode::InvalidType, "semantic and source graph formal counts differ", site.call_span)
       end
 
       parameters = [] of ScalarParameter
@@ -348,8 +349,12 @@ module AdamasV2
         parameter = tree.resolve(parameter_ref)
         is_method = shape.kind.method? || shape.root_method
         valid_parameter_kind = is_method ? parameter.kind.method_parameter? : parameter.kind.parameter?
-        unless valid_parameter_kind && parameter.children.size == 1 && explicit_int32?(tree, tree.resolve(parameter.children.first))
+        unless valid_parameter_kind && parameter.children.size == 1
           abort!(NativeDiagnosticCode::InvalidType, "graph callable formals must be ordinary explicit ::Int32", parameter.span)
+        end
+        parameter_type = tree.resolve(parameter.children.first)
+        unless explicit_int32?(tree, parameter_type)
+          abort!(NativeDiagnosticCode::InvalidType, "concrete graph callable parameters require ::Int32", parameter_type.span)
         end
         if is_method && parameter.external_parameter_name
           abort!(NativeDiagnosticCode::UnsupportedSyntax, "graph methods do not admit labelled formals", parameter.span)
@@ -358,7 +363,7 @@ module AdamasV2
         name_span = parameter.name_span || abort!(NativeDiagnosticCode::InvalidScalarTree, "graph formal has no source name span", parameter.span)
         parameters << ScalarParameter.new(name, ScalarValueType::Int32, name_span, parameter.ref)
         scalar_types << ScalarValueType::Int32
-        abort!(NativeDiagnosticCode::InvalidType, "semantic and source graph formal types differ", site.call_span) unless found.argument_types[index].int32?
+        abort!(NativeDiagnosticCode::InvalidType, "semantic and source graph formal types differ", site.call_span) unless argument_types[index].int32?
       end
       {parameters, scalar_types, declared_result_type}
     rescue ArgumentError | IndexError

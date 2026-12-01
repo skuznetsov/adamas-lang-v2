@@ -5,6 +5,8 @@ require "./project_nominal_static_method_call_resolver"
 require "./project_nominal_static_method_program_validator"
 
 module AdamasV2
+  private NATIVE_CALL_GRAPH_ENTRY_HINT = "Call a root function with a signature such as 'def answer() : ::Int32' to select the graph"
+
   enum ProjectScalarProgramUnavailableReason
     ProjectLoweringUnavailable
   end
@@ -146,7 +148,7 @@ module AdamasV2
           @caller_origin,
           ProjectCallResolutionFailureKind::UnsupportedSignature,
           NativeDiagnosticCode::UnsupportedSyntax,
-          "generic call '#{name}' requires native call-graph lowering. This executable uses concrete scalar signatures",
+          "generic call '#{name}' requires native call-graph lowering. #{NATIVE_CALL_GRAPH_ENTRY_HINT}",
           span,
         )
       end
@@ -202,7 +204,7 @@ module AdamasV2
       charge_inputs!(budget, root_span)
       validate_project_sources!(budget)
       export = ProjectScalarExport.capture(@source_origins, @inventory, budget)
-      admit_inventory!(budget, export.try(&.kind) || ScalarExportKind::Scalar)
+      admit_inventory!(budget, export)
 
       root_refs = top_level_refs(@root_origin)
       tree = @root_origin.tree
@@ -253,7 +255,7 @@ module AdamasV2
       end
 
       @deferred_generic_definitions.each do |name, span|
-        unsupported!(@root_origin, span, "generic definition '#{name}' requires native call-graph lowering")
+        unsupported!(@root_origin, span, "generic definition '#{name}' requires native call-graph lowering. #{NATIVE_CALL_GRAPH_ENTRY_HINT}")
       end
 
       charge_count!(budget, @root_origin.tree.resolve(@root_origin.tree.root).span, root_statements.size.to_i64)
@@ -522,7 +524,8 @@ module AdamasV2
       end
     end
 
-    private def admit_inventory!(budget : ScalarCompileBudget, export_kind : ScalarExportKind) : Nil
+    private def admit_inventory!(budget : ScalarCompileBudget, export : ProjectScalarExport?) : Nil
+      export_kind = export.try(&.kind) || ScalarExportKind::Scalar
       names = Set(String).new
       charge_count!(
         budget,
@@ -538,12 +541,36 @@ module AdamasV2
         end
         unless candidate.supported? && candidate.signature_fact.try(&.supported_shape) == true &&
                !candidate.result_type.nil? && parameter_types.size == candidate.parameter_count
+          if !export && candidate.origin.tree.language_profile.experimental_adamas?
+            refuse_qualified_concrete_type!(candidate)
+          end
           unsupported!(candidate.origin, candidate.definition_span, "every captured free function requires an explicit supported scalar signature")
         end
         if message = candidate.export_scope_error(export_kind)
           unsupported!(candidate.origin, candidate.definition_span, message)
         end
       end
+    end
+
+    private def refuse_qualified_concrete_type!(candidate : ProjectFunctionCandidate) : Nil
+      signature = candidate.signature_fact
+      return unless signature && signature.supported_shape
+
+      parameter = signature.parameters.find { |fact| fact.scalar_type.nil? }
+      type_ref = if parameter
+                   parameter.type_ref
+                 elsif signature.result_scalar_type.nil?
+                   signature.result_type_ref
+                 end
+      return unless type_ref
+
+      node = @source_origins.resolve(type_ref).node
+      return unless node.kind.path? && node.path_is_absolute && node.children.size == 1
+      name = candidate.origin.tree.resolve(node.children.first).name
+      return unless name.in?("Int32", "Bool")
+
+      unsupported!(candidate.origin, node.span,
+        "type '::#{name}' is outside concrete scalar lowering. Concrete signatures use unqualified types. Graph signatures use ::Int32 parameters and ::Int32 or ::Bool results")
     end
 
     private def lower_function_body(

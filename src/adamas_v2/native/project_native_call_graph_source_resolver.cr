@@ -54,7 +54,8 @@ module AdamasV2
       unless argument_types.size == argument_refs.size
         refuse(NativeDiagnosticCode::InvalidScalarTree, "source argument types differ in count from the checked call", site.call_span)
       end
-      if @session.has_generic_callable_candidate?(site)
+      generic_candidate = @session.has_generic_callable_candidate?(site)
+      if generic_candidate
         admission = @macro_call_admission || refuse(
           NativeDiagnosticCode::UnsupportedSyntax,
           "generic graph selection requires authenticated macro admission",
@@ -94,6 +95,13 @@ module AdamasV2
       when ProjectCallableLookupUnknown
         if selection.reason.missing_method_name_witness?
           refuse(NativeDiagnosticCode::UnresolvedImplicitCall, "no captured source callable matches this call", site.call_span)
+        elsif selection.reason.unsupported_type_identity?
+          message = if generic_candidate
+                      "native graph call '#{site.name}' requires unshadowed builtin Int32 and Bool types"
+                    else
+                      "native graph call '#{site.name}' requires unshadowed builtin scalar types. Write concrete parameters as ::Int32 and results as ::Int32 or ::Bool"
+                    end
+          refuse(NativeDiagnosticCode::UnsupportedSyntax, message, site.call_span)
         else
           refuse(NativeDiagnosticCode::UnsupportedSyntax, "source call selection is unknown: #{selection.reason}", site.call_span)
         end
