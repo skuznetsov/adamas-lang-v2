@@ -59,9 +59,9 @@ module AdamasV2
       end
 
       loop do
-        trivia = @session.current_item.as?(ParseTrivia)
+        trivia = @session.raw_item_at(0).as?(ParseTrivia)
         break unless trivia && (trivia.kind.horizontal_space? || trivia.kind.newline? || trivia.kind.comment?)
-        @session.consume_item
+        @session.advance_raw(1)
       end
     end
   end

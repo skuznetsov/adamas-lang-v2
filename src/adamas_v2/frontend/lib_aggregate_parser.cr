@@ -137,7 +137,7 @@ module AdamasV2
         end
       end
       skip_field_trivia
-      item = @session.current_item
+      item = @session.raw_item_at(0)
       if item.nil? || (token = item.as?(ParseToken)) && (token.kind.semicolon? || token.kind.keyword? && token.value == "end")
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedExpression, "expected a C field type after ':'")
       end
@@ -172,10 +172,10 @@ module AdamasV2
     end
 
     private def skip_field_trivia : Nil
-      while item = @session.current_item
+      while item = @session.raw_item_at(0)
         trivia = item.as?(ParseTrivia)
         break unless trivia && (trivia.kind.horizontal_space? || trivia.kind.newline? || trivia.kind.comment?)
-        @session.consume_item
+        @session.advance_raw(1)
       end
     end
 

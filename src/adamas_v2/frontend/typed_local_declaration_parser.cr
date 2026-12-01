@@ -86,7 +86,7 @@ module AdamasV2
     private def skip_declaration_trivia : Nil
       loop do
         @session.skip_horizontal_and_comments
-        item = @session.current_item.as?(ParseTrivia)
+        item = @session.raw_item_at(0).as?(ParseTrivia)
         break unless item && item.kind.newline?
         @session.consume_item
       end

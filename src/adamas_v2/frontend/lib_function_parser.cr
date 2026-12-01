@@ -90,13 +90,13 @@ module AdamasV2
         closing = nil.as(ParseToken?)
         skip_parameter_trivia
 
-        if token = @session.current_token
-          closing = @session.consume_item.as(ParseToken) if token.kind.right_paren?
+        if (token = @session.raw_item_at(0).as?(ParseToken)) && token.kind.right_paren?
+          closing = @session.consume_item.as(ParseToken)
         end
 
         unless closing
           loop do
-            item = @session.current_item
+            item = @session.with_scan_decision(LexScanDecision::TypeSyntax) { @session.current_item }
             token = item.as?(ParseToken)
             unless token
               span = item ? item.span : @session.eof_span
@@ -136,7 +136,7 @@ module AdamasV2
             if delimiter.kind.comma?
               @session.consume_item
               skip_parameter_trivia
-              next_item = @session.current_token
+              next_item = @session.raw_item_at(0).as?(ParseToken)
               if parameters.last?.try { |ref| @session.node_for(ref).kind.lib_function_varargs? }
                 span = next_item ? next_item.span : @session.eof_span
                 @session.reject(span, ParseIssueCode::UnexpectedToken, "FFI varargs must be the final parameter")
@@ -300,9 +300,9 @@ module AdamasV2
     end
 
     private def skip_parameter_trivia : Nil
-      while item = @session.current_item
+      while item = @session.raw_item_at(0)
         break unless item.is_a?(ParseTrivia)
-        @session.consume_item
+        @session.advance_raw(1)
       end
     end
   end

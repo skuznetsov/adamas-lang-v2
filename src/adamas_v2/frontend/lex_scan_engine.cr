@@ -235,7 +235,7 @@ module AdamasV2
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x5b_u8
-        if legacy_projection_interpolation_punctuation? ||
+        if legacy_projection_interpolation_punctuation? || @context.type_syntax? ||
            @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? ||
            @context.base_decision.empty_typed_array? || @context.base_decision.nonempty_array? ||
            @context.base_decision.delimited_list_index? || @context.base_decision.method_definition_name?

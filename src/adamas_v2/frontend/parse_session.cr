@@ -859,6 +859,9 @@ module AdamasV2
 
     private def demand(item : ParseEvent?) : ParseEvent?
       return nil unless item
+      if (item.is_a?(ParseUnsupported) || item.is_a?(ParseRegexOpen)) && @cursor.context.type_syntax?
+        reject_type_literal_opener!(item.span)
+      end
       if error = item.as?(ParseLexError)
         code = case error.diagnostic.code
                when .leading_zero_integer?       then ParseIssueCode::LeadingZeroInteger
@@ -887,6 +890,27 @@ module AdamasV2
         )
       end
       item
+    end
+
+    # A percent literal can be a regex event or an unsupported suffix. In
+    # type syntax its opener alone is enough to explain the refusal.
+    private def reject_type_literal_opener!(span : SourceSpan) : Nil
+      start_byte = span.start_byte
+      return if start_byte >= span.end_byte
+
+      width = case @revision.byte_at(start_byte)
+              when 0x25_u8 # %
+                PercentLiteralSourceShape.opener_width(start_byte, span.end_byte) do |offset|
+                  @revision.byte_at(offset)
+                end || 1
+              when 0x2f_u8 # /
+                # Keep the existing refusal for the floor-division spelling.
+                return if start_byte + 1 < span.end_byte && @revision.byte_at(start_byte + 1) == 0x2f_u8
+                1
+              else
+                return
+              end
+      reject(source_span(start_byte, start_byte + width), ParseIssueCode::UnexpectedToken, "expected a type at this literal opener")
     end
 
     private def parse_diagnostic_range(error : ParseLexError) : RawByteRange

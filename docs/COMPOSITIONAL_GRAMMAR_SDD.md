@@ -682,6 +682,13 @@ parameter/default and stored-field types, properties and getters, module-alias
 RHSs, typed locals, and typed array/hash literals; each owner's existing slot
 checks remain in force.
 
+When the grammar requires a type, a percent-literal or regex opener is
+diagnosed at the opener. The span uses the scanner's percent opener width,
+or one byte for a bare `%` or single `/` opener. Crystal's compact
+result-colon spacing check still runs first. The `//` operator refusal in
+types is preserved. Expression operands inside `typeof` retain expression
+scanning.
+
 `GenericType` is a type node. `GenericApplication` is an expression node.
 Generic expression composition is **VERIFIED within the tested syntax and
 source-role scope**. Applications use shared parent expression slots, with

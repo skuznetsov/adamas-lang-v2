@@ -660,7 +660,7 @@ describe AdamasV2::Parser do
       result.root.should be_nil
       issue = result.issue.not_nil!
       issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
-      issue.message.should eq("expected a type restriction after ':'")
+      issue.message.should eq("expected a type at this literal opener")
       span = issue.range.as(AdamasV2::SourceSpan)
       span.validate_for!(result.revision)
       parser_span_text(span, result.revision).should eq(opener)

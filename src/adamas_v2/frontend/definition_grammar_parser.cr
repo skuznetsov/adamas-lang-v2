@@ -97,8 +97,7 @@ module AdamasV2
       result_type : NodeRef? = nil
       if result_colon || result_arrow
         @session.skip_horizontal_and_comments
-        reject_percent_literal_result! if result_colon
-        if item = @session.current_item
+        if item = @session.raw_item_at(0)
           if trivia = item.as?(ParseTrivia)
             if trivia.kind.newline?
               @session.reject(
@@ -109,7 +108,7 @@ module AdamasV2
             end
           end
         end
-        if adamas_binders && (token = @session.current_token) && token.kind.keyword? && token.value == "type"
+        if adamas_binders && (token = @session.raw_item_at(0).as?(ParseToken)) && token.kind.keyword? && token.value == "type"
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "a type binder must be introduced in an input restriction")
         end
         if result_arrow && extension.nil?
@@ -254,20 +253,6 @@ module AdamasV2
         @session.source_span(start_byte, start_byte + 2),
         "method name '[]' is outside the parser slice",
       )
-    end
-
-    private def reject_percent_literal_result! : Nil
-      item = @session.raw_item_at(0)
-      return unless item.is_a?(ParseUnsupported) || item.is_a?(ParseRegexOpen)
-
-      start_byte = item.span.start_byte
-      width = PercentLiteralSourceShape.opener_width(start_byte, item.span.end_byte) do |offset|
-        @session.revision.byte_at(offset)
-      end
-      return unless width
-
-      opener = @session.source_span(start_byte, start_byte + width)
-      @session.reject(opener, ParseIssueCode::UnexpectedToken, "expected a type restriction after ':'")
     end
 
     private def current_definition_name_token : ParseToken?

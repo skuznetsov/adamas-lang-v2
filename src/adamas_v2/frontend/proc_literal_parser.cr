@@ -114,11 +114,13 @@ module AdamasV2
           @session.unsupported(item ? item.span : token.span, "Proc parameters require explicit type restrictions")
         end
 
-        same_line_token_after!(
-          colon.span.end_byte,
-          "Proc parameter type must follow its colon on the same line",
-          ParseIssueCode::UnexpectedToken
-        )
+        @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+          same_line_token_after!(
+            colon.span.end_byte,
+            "Proc parameter type must follow its colon on the same line",
+            ParseIssueCode::UnexpectedToken
+          )
+        end
         type = @types.parse("Proc parameter")
         type_span = @session.span_for(type)
         unless valid_parameter_colon_layout?(token.span, colon.span, type_span)

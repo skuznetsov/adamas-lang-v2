@@ -394,7 +394,7 @@ module AdamasV2
     private def parse_parameter_type(colon : ParseToken) : Tuple(NodeRef, ParseToken?)
       skip_signature_trivia
       binder = nil
-      if @adamas_binders && (token = @session.current_token) && token.kind.keyword? && token.value == "type"
+      if @adamas_binders && (token = @session.raw_item_at(0).as?(ParseToken)) && token.kind.keyword? && token.value == "type"
         binder = token
         unless horizontal_gap_only?(colon.span.end_byte, binder.span.start_byte)
           @session.reject(binder.span, ParseIssueCode::UnexpectedToken, "type binder must follow ':' on the same line")
