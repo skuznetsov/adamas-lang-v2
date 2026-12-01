@@ -11,6 +11,7 @@ module AdamasV2
     @expression_context_provider : Proc(ExpressionParseContext)
     @active_statement_context : StatementContext?
     @active_expression_parse_context : ExpressionParseContext?
+    @parsing_static_array_size = false
     @layout : SyntaxSourceLayout
     @bare_proc_types : BareProcTypeParser
 
@@ -259,7 +260,7 @@ module AdamasV2
 
       if suffix = @session.current_token
         # Only a callback owner can use a trailing arrow as its delimiter.
-        if suffix.kind.proc_arrow? && !allow_trailing_proc_arrow && proc_type_policy.nil?
+        if suffix.kind.proc_arrow? && !@parsing_static_array_size && !allow_trailing_proc_arrow && proc_type_policy.nil?
           refuse_proc_type(suffix)
         elsif suffix.kind.or? && !allow_expression_or
           @session.reject(suffix.span, ParseIssueCode::UnexpectedToken, "expected a single '|' in a type union")
@@ -516,7 +517,7 @@ module AdamasV2
                      @session.consume_item
                      @numeric_literals.parse_float(size_start)
                    else
-                     parse_scoped("static array size argument", is_a_parenthesized: true)
+                     parse_static_array_size_type
                    end
 
         if contains_proc_type_in_type_tree?(size_ref)
@@ -544,6 +545,18 @@ module AdamasV2
           @session.source_span(element_span.start_byte, closing.span.end_byte),
           children: [element_ref, size_ref]
         )
+      end
+    end
+
+    # The size owner rejects misplaced arrows as syntax instead of treating
+    # them as unsupported Proc types in ordinary type positions.
+    private def parse_static_array_size_type : NodeRef
+      previous_size_context = @parsing_static_array_size
+      begin
+        @parsing_static_array_size = true
+        parse_scoped("static array size argument", is_a_parenthesized: true)
+      ensure
+        @parsing_static_array_size = previous_size_context
       end
     end
 
@@ -586,7 +599,7 @@ module AdamasV2
       adamas_input : Bool = false,
     ) : NodeRef
       if atom = @session.current_token
-        refuse_proc_type(atom) if atom.kind.proc_arrow?
+        refuse_proc_type(atom) if atom.kind.proc_arrow? && !@parsing_static_array_size
         if atom.kind.keyword? && atom.value == "type" && @session.language_profile.experimental_adamas?
           return parse_nested_type_binder(atom) if adamas_input
           @session.unsupported(atom.span, "explicit type binders require an ungrouped root Adamas def input")
@@ -770,6 +783,9 @@ module AdamasV2
     ) : T forall T
       previous_statement_context = @active_statement_context
       previous_expression_parse_context = @active_expression_parse_context
+      previous_size_context = @parsing_static_array_size
+      # A new type entry, including one inside typeof, has its own owner.
+      @parsing_static_array_size = false
       @active_statement_context = context || previous_statement_context || @statement_context_provider.call
       @active_expression_parse_context = expression_parse_context || previous_expression_parse_context || @expression_context_provider.call
       begin
@@ -777,6 +793,7 @@ module AdamasV2
       ensure
         @active_statement_context = previous_statement_context
         @active_expression_parse_context = previous_expression_parse_context
+        @parsing_static_array_size = previous_size_context
       end
     end
 

@@ -1149,6 +1149,7 @@ describe "shared definition headers" do
       "def h(f : Array(Int32 -> Int32)); 1; end\n",
       "def h(x); x.is_a?(Int32 -> Int32); end\n",
       "def h(x); x.as(Int32 -> Int32); end\n",
+      "def h(x, bytes : UInt8[typeof(x.as(Int32 -> Int32))]); 1; end\n",
     ].each_with_index do |source, index|
       AdamasV2::SourceLanguageProfile.each do |profile|
         result = common_definition_header_parse(source, "unsupported-nested-proc-#{index}-#{profile}", profile)
