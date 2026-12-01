@@ -68,7 +68,7 @@ module AdamasV2
       uses.each { |segment, binder| reserved << segment.name.not_nil! if binder }
       return {result.span, "an explicit generic signature requires an input type binder"} if reserved.empty?
       bound = Set(String).new
-      type_reference_requirement = "must refer to a previously declared formal in this explicit generic signature"
+      type_reference_requirement = "must name a type variable bound earlier with 'type X'"
       uses.each do |segment, binder|
         name = segment.name.not_nil!
         if binder

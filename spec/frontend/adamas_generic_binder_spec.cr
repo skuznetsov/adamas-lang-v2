@@ -78,8 +78,8 @@ describe "Adamas scalar generic binder syntax" do
     {
       "pick(value: T, other: type T) -> T"      => {"T", "before its binder"},
       "pick(value: type T, other: type T) -> T" => {"T", "duplicate type binder"},
-      "pick(value: type T, other: U) -> T"      => {"U", "previously declared formal"},
-      "pick(value: type T) -> U"                => {"U", "previously declared formal"},
+      "pick(value: type T, other: U) -> T"      => {"U", "type variable bound earlier with 'type X'"},
+      "pick(value: type T) -> U"                => {"U", "type variable bound earlier with 'type X'"},
       "pick(value: type T) -> type U"           => {"type", "input restriction"},
       "pick(value: T) -> type U"                => {"type", "input restriction"},
       "pick(value: type T) -> T forall T"       => {"forall", "cannot mix"},
@@ -205,8 +205,8 @@ describe "Adamas nested generic binder syntax" do
     AdamasV2::CallableTypeFormals.refs(tree, signature).map { |ref| tree.resolve(ref).name }.should eq(["Item", "Result"])
   end
 
-  it "requires each unbound type position to name a formal in the explicit signature" do
-    expected_message = "type position UInt64 must refer to a previously declared formal in this explicit generic signature"
+  it "requires each unbound type position to name a type variable bound by an input parameter" do
+    expected_message = "type position UInt64 must name a type variable bound earlier with 'type X'"
     [
       {"h(f : UInt64 -> type R) -> R", "UInt64", expected_message},
       {"h(f : UInt64 -> UInt64, x : type T) -> T", "UInt64", expected_message},
@@ -223,7 +223,7 @@ describe "Adamas nested generic binder syntax" do
     parsed.status.rejected?.should be_true
     parsed.tree.should be_nil
     issue = parsed.issue.not_nil!
-    issue.message.should eq("result type UInt64 must refer to a previously declared formal in this explicit generic signature")
+    issue.message.should eq("result type UInt64 must name a type variable bound earlier with 'type X'")
     adamas_generic_source(source, issue.range).should eq("UInt64")
   end
 
@@ -238,19 +238,21 @@ describe "Adamas nested generic binder syntax" do
     AdamasV2::CallableTypeFormals.refs(tree, signature).map { |ref| tree.resolve(ref).name }.should eq(["T"])
   end
 
-  it "requires a binder when callback or Array input notation selects the generic corridor" do
+  it "requires an input type binder when callback or Array of notation selects the generic corridor" do
+    callback_message = "callback input notation requires an explicit generic signature. Use bound type variables in place of concrete types, as in 'f : type T -> T'"
+    array_message = "'Array of' input notation requires an explicit generic signature. Use bound type variables in place of concrete types, as in 'items : Array of type T'"
     [
-      {"h(f : UInt64 -> UInt64) : UInt64", "UInt64 -> UInt64"},
-      {"h(f : UInt64 -> UInt64) -> UInt64", "UInt64 -> UInt64"},
-      {"h(values : Array of UInt64) : UInt64", "Array of UInt64"},
-      {"h(values : Array of UInt64) -> UInt64", "Array of UInt64"},
-    ].each do |header, notation|
+      {"h(f : UInt64 -> UInt64) : UInt64", "UInt64 -> UInt64", callback_message},
+      {"h(f : UInt64 -> UInt64) -> UInt64", "UInt64 -> UInt64", callback_message},
+      {"h(values : Array of UInt64) : UInt64", "Array of UInt64", array_message},
+      {"h(values : Array of UInt64) -> UInt64", "Array of UInt64", array_message},
+    ].each do |header, notation, expected_message|
       source, parsed = parse_adamas_generic_header(header)
       parsed.status.should eq(AdamasV2::ParseStatus::Rejected), header
       parsed.tree.should be_nil
       issue = parsed.issue.not_nil!
       issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken), header
-      issue.message.should eq("Adamas callback and 'of' input notation in this slice requires an explicit generic signature with bound type variables"), header
+      issue.message.should eq(expected_message), header
       adamas_generic_source(source, issue.range).should eq(notation), header
     end
   end
@@ -264,13 +266,13 @@ describe "Adamas nested generic binder syntax" do
     adamas_generic_source(source, issue.range).should eq("value")
   end
 
-  it "diagnoses forward and duplicate formal names across the input shapes" do
+  it "diagnoses forward and duplicate type binders across the input parameters" do
     {
       "transform(fn: Item -> type Result, value: Array of type Item) -> Result" => {"Item", "before its binder"},
       "pick(value: Array(Item), other: Array of type Item) -> Item"             => {"Item", "before its binder"},
       "pick(value: Array of type Item, fn: Item -> type Item) -> Item"          => {"Item", "duplicate type binder"},
       "pick(value: Array of type Int32) -> Int32"                               => {"Int32", "shadows a concrete type"},
-      "pick(value: Array of type Item, other: Array of Typo) -> Item"           => {"Typo", "previously declared formal"},
+      "pick(value: Array of type Item, other: Array of Typo) -> Item"           => {"Typo", "type variable bound earlier with 'type X'"},
     }.each do |header, (token, message)|
       source, parsed = parse_adamas_generic_header(header)
       parsed.status.rejected?.should be_true, header

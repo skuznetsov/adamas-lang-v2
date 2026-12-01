@@ -170,7 +170,7 @@ module AdamasV2
     end
 
     private def require_adamas_input_binder!(parameters : Array(DefinitionParameterParts)) : SourceSpan?
-      first_extension : SourceSpan? = nil
+      first_extension : SyntaxNode? = nil
       parameters.each do |parameter|
         # Only ordinary input formals select the binder corridor. A typed
         # block formal may carry a ProcType without introducing a method
@@ -178,22 +178,27 @@ module AdamasV2
         next if parameter.special_node
 
         if binder = parameter.type_binder
-          return first_extension || binder.span
+          return first_extension.try(&.span) || binder.span
         end
         if restriction = parameter.restriction
           type = @session.node_for(restriction)
           nodes = AdamasGenericHeader.input_nodes(type) { |ref| @session.node_for(ref) }
           if extension = nodes.find { |node| AdamasGenericHeader.input_extension?(node) }
-            first_extension ||= extension.span
-            return first_extension if nodes.any? { |node| AdamasGenericHeader.type_binder?(node) }
+            first_extension ||= extension
+            return first_extension.not_nil!.span if nodes.any? { |node| AdamasGenericHeader.type_binder?(node) }
           end
         end
       end
       if first_extension
+        notation, example = if first_extension.kind.proc_type?
+                              {"callback input notation", "f : type T -> T"}
+                            else
+                              {"'Array of' input notation", "items : Array of type T"}
+                            end
         @session.reject(
-          first_extension,
+          first_extension.span,
           ParseIssueCode::UnexpectedToken,
-          "Adamas callback and 'of' input notation in this slice requires an explicit generic signature with bound type variables",
+          "#{notation} requires an explicit generic signature. Use bound type variables in place of concrete types, as in '#{example}'",
         )
       end
       nil
