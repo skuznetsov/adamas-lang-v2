@@ -93,6 +93,28 @@ private def proc_literal_public_expect_unsupported(source : String) : AdamasV2::
 end
 
 describe "public Proc-literal parser slice" do
+  it "locates Crystal's missing space after a Proc result colon" do
+    [
+      {"->(x : Int32) :Int32 { x }", ")"},
+      {"-> :Int32 { 1 }", "->"},
+      {"->()\n  :\"Re\\nsult\" { 1 }", ")"},
+    ].each do |source, formal_end|
+      result = proc_literal_public_expect_failure(
+        source,
+        AdamasV2::ParseStatus::Rejected,
+        AdamasV2::ParseIssueCode::UnexpectedToken,
+        ":",
+        source.index(formal_end).not_nil! + formal_end.size,
+      )
+      result.issue.not_nil!.message.should eq("a space is mandatory between ':' and return type")
+    end
+
+    ["-> : Int32 { 1 }", "->() :(Int32) { 1 }"].each do |source|
+      result = proc_literal_public_expect_unsupported(source)
+      result.issue.not_nil!.message.should contain("Proc literal body form")
+    end
+  end
+
   it "publishes a simple typed Path Proc as an expression with exact owned spans" do
     source = "->(value:Int32){ value }"
     result = proc_literal_public_parse(source)

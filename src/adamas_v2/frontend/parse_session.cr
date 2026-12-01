@@ -122,6 +122,26 @@ module AdamasV2
       @cursor.raw_item_at(offset)
     end
 
+    # Type-colon scanning separates a spelling that Crystal reads as a symbol.
+    # Keep the spacing error at the colon in both def and Proc result positions.
+    def reject_compact_crystal_result_type_symbol!(colon : ParseToken, following_offset : Int32 = 0) : Nil
+      return unless @language_profile.crystal?
+
+      following = @cursor.raw_item_at(following_offset)
+      return unless following && following.span.start_byte == colon.span.end_byte
+
+      if following.is_a?(ParseToken)
+        kind = following.kind
+        return unless kind.identifier? || kind.constant? || kind.keyword? || kind.string_literal? ||
+                      kind.instance_variable? || kind.class_variable? || kind.underscore? ||
+                      kind.proc_arrow? || MethodDefinitionNameGrammar.operator_token?(kind)
+      else
+        return unless following.is_a?(ParseStringOpen) && @revision.byte_at(following.span.start_byte) == '"'.ord.to_u8
+      end
+
+      reject(colon.span, ParseIssueCode::UnexpectedToken, "a space is mandatory between ':' and return type")
+    end
+
     def peek_after_ignored(offset : Int32) : ParseEvent?
       @cursor.peek_after_ignored(offset)
     end

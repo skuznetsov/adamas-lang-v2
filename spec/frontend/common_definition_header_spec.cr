@@ -957,6 +957,7 @@ describe "shared definition headers" do
       {"root-ordinary", "def value :Int32\n  1\nend\n", "def value :Int32"},
       {"root-typed", "def value(input : Int32) :Int32\n  input\nend\n", ") :Int32"},
       {"root-setter", "def value= :Int32\n  1\nend\n", "def value= :Int32"},
+      {"quoted-symbol", "def value :\"Any\"\n  1\nend\n", "def value :\"Any\""},
       {"instance-ordinary", "class Probe\n  def value :Int32\n    1\n  end\nend\n", "def value :Int32"},
       {"unicode-type", "class Probe\n  def color :Цвет\n    1\n  end\nend\n", "def color :Цвет"},
       {"setter-no-parens", "class Probe\n  def value= :Int32\n    1\n  end\nend\n", "def value= :Int32"},

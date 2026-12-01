@@ -217,6 +217,7 @@ module AdamasV2
             children: statements
           )
         else
+          @session.reject_compact_crystal_result_type_symbol!(opening, following_offset: 1) if opening.kind.colon?
           @session.unsupported(opening.span, "Proc literal body form is outside the braced and do/end slice")
         end
       end
