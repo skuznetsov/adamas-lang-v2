@@ -786,22 +786,21 @@ module AdamasV2
       context : StatementContext? = nil,
       expression_parse_context : ExpressionParseContext? = nil,
       *,
-      reject_proc_arrows : Bool = false,
+      allow_trailing_proc_arrow : Bool = false,
     ) : NodeRef
       @types.parse(
         description,
         context || @statement_context,
         expression_parse_context || @active_expression_parse_context || ExpressionParseContext.new,
-        reject_proc_arrows: reject_proc_arrows
+        allow_trailing_proc_arrow: allow_trailing_proc_arrow
       )
     end
 
-    def parse_adamas_definition_input(*, reject_proc_arrows : Bool = false) : NodeRef
+    def parse_adamas_definition_input : NodeRef
       @types.parse_adamas_input(
         "method parameter",
         StatementContext::MethodBody,
-        @active_expression_parse_context || ExpressionParseContext.new,
-        reject_proc_arrows
+        @active_expression_parse_context || ExpressionParseContext.new
       )
     end
 

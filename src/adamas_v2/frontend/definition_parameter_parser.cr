@@ -393,13 +393,6 @@ module AdamasV2
     private def parse_parameter_type(colon : ParseToken) : Tuple(NodeRef, ParseToken?)
       skip_signature_trivia
       binder = nil
-      if !@adamas_binders && @session.language_profile.experimental_adamas?
-        if token = @session.current_token
-          if token.kind.keyword? && token.value == "type"
-            @session.unsupported(token.span, "explicit type binders are root-only")
-          end
-        end
-      end
       if @adamas_binders && (token = @session.current_token) && token.kind.keyword? && token.value == "type"
         binder = token
         unless horizontal_gap_only?(colon.span.end_byte, binder.span.start_byte)
@@ -413,13 +406,9 @@ module AdamasV2
         end
       end
       restriction = if @adamas_binders
-                      @expressions.parse_adamas_definition_input(reject_proc_arrows: true)
+                      @expressions.parse_adamas_definition_input
                     else
-                      @expressions.parse_type(
-                        "method parameter",
-                        StatementContext::MethodBody,
-                        reject_proc_arrows: true
-                      )
+                      @expressions.parse_type("method parameter", StatementContext::MethodBody)
                     end
       {restriction, binder}
     end

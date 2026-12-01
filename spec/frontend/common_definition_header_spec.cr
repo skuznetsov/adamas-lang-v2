@@ -1016,7 +1016,7 @@ describe "shared definition headers" do
     result.root.should be_nil
     issue = result.issue.not_nil!
     issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("Proc method parameter types are outside the parser slice")
+    issue.message.should eq("Proc types are outside the parser slice in this type position")
     common_definition_header_assert_span(
       result,
       issue.range.as(AdamasV2::SourceSpan),
@@ -1053,7 +1053,7 @@ describe "shared definition headers" do
       result.root.should be_nil
       issue = result.issue.not_nil!
       issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      issue.message.should eq("Proc method parameter types are outside the parser slice")
+      issue.message.should eq("Proc types are outside the parser slice in this type position")
       common_definition_header_assert_span(
         result,
         issue.range.as(AdamasV2::SourceSpan),
@@ -1079,7 +1079,7 @@ describe "shared definition headers" do
       result.root.should be_nil
       issue = result.issue.not_nil!
       issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      issue.message.should eq("Proc method parameter types are outside the parser slice")
+      issue.message.should eq("Proc types are outside the parser slice in this type position")
       common_definition_header_assert_span(
         result,
         issue.range.as(AdamasV2::SourceSpan),
@@ -1096,7 +1096,7 @@ describe "shared definition headers" do
     result.issue.not_nil!.message.should eq("ProcLiteral is outside an admitted expression owner")
   end
 
-  it "points nominal Adamas generic binders at type and reports the root-only scope" do
+  it "points nominal Adamas generic binders at type and reports their scope" do
     source = "class Probe\n  def h(value : type T) -> T\n    value\n  end\nend\n"
     result = common_definition_header_parse(
       source,
@@ -1108,13 +1108,63 @@ describe "shared definition headers" do
     result.root.should be_nil
     issue = result.issue.not_nil!
     issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("explicit type binders are root-only")
+    issue.message.should eq("explicit type binders require an ungrouped root Adamas def input")
     common_definition_header_assert_span(
       result,
       issue.range.as(AdamasV2::SourceSpan),
       source.index("type T").not_nil!.to_i64,
       "type"
     )
+  end
+
+  it "points Adamas type notation outside root generic inputs at the authored marker" do
+    [
+      {"class Probe\n  def h(items : Array of UInt64); 1; end\nend\n", "of", "'of' type applications require a root Adamas def input"},
+      {"class Probe\n  def h(&block : type T); 1; end\nend\n", "type", "explicit type binders require an ungrouped root Adamas def input"},
+      {"lib L\n  fun h(value : type T)\nend\n", "type", "explicit type binders require an ungrouped root Adamas def input"},
+      {"def h(f : (type T -> T)) -> T\n  f\nend\n", "type", "explicit type binders require an ungrouped root Adamas def input"},
+    ].each_with_index do |(source, marker, message), index|
+      result = common_definition_header_parse(
+        source,
+        "unsupported-adamas-type-position-#{index}",
+        AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+      )
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.tree.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should eq(message)
+      common_definition_header_assert_span(
+        result,
+        issue.range.as(AdamasV2::SourceSpan),
+        source.index(marker).not_nil!.to_i64,
+        marker
+      )
+    end
+  end
+
+  it "points unsupported nested and expression-owned Proc types at their authored arrow" do
+    [
+      "def h(f : Int32 | -> Int32); 1; end\n",
+      "def h(f : Array(Int32 -> Int32)); 1; end\n",
+      "def h(x); x.is_a?(Int32 -> Int32); end\n",
+      "def h(x); x.as(Int32 -> Int32); end\n",
+    ].each_with_index do |source, index|
+      AdamasV2::SourceLanguageProfile.each do |profile|
+        result = common_definition_header_parse(source, "unsupported-nested-proc-#{index}-#{profile}", profile)
+        result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+        result.tree.should be_nil
+        issue = result.issue.not_nil!
+        issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+        issue.message.should eq("Proc types are outside the parser slice in this type position")
+        common_definition_header_assert_span(
+          result,
+          issue.range.as(AdamasV2::SourceSpan),
+          source.index("->").not_nil!.to_i64,
+          "->"
+        )
+      end
+    end
   end
 
   it "keeps double-splat formals tree-free and Unsupported" do

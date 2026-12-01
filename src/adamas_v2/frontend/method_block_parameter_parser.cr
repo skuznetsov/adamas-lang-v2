@@ -92,7 +92,7 @@ module AdamasV2
       first_input = if current.kind.proc_arrow?
                       nil
                     else
-                      @expressions.parse_type("method block Proc input", StatementContext::MethodBody)
+                      @expressions.parse_type("method block Proc input", StatementContext::MethodBody, allow_trailing_proc_arrow: true)
                     end
       proc_result = @bare_proc_types.parse(
         first_input,
@@ -177,7 +177,7 @@ module AdamasV2
       if following.kind.proc_arrow?
         @session.reject(following.span, ParseIssueCode::ExpectedExpression, "expected a Proc input after ','")
       end
-      @expressions.parse_type("method block Proc input", StatementContext::MethodBody)
+      @expressions.parse_type("method block Proc input", StatementContext::MethodBody, allow_trailing_proc_arrow: true)
     end
 
     private def parse_proc_output(arrow : ParseToken) : NodeRef?

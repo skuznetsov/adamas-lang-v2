@@ -33,11 +33,11 @@ module AdamasV2
       context : StatementContext? = nil,
       expression_parse_context : ExpressionParseContext? = nil,
       *,
-      reject_proc_arrows : Bool = false,
+      allow_trailing_proc_arrow : Bool = false,
     ) : NodeRef
       with_typeof_context(context, expression_parse_context) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-          parse_scoped(description, reject_proc_arrows: reject_proc_arrows)
+          parse_scoped(description, allow_trailing_proc_arrow: allow_trailing_proc_arrow)
         end
       end
     end
@@ -46,19 +46,14 @@ module AdamasV2
       description : String,
       context : StatementContext,
       expression_context : ExpressionParseContext,
-      reject_proc_arrows : Bool = false,
     ) : NodeRef
       with_typeof_context(context, expression_context) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-          input = parse_scoped(description, adamas_input: true, reject_proc_arrows: reject_proc_arrows)
+          input = parse_scoped(description, adamas_input: true, allow_trailing_proc_arrow: true)
           arrow = @session.current_token
           if arrow && arrow.kind.proc_arrow?
             @session.consume_item
-            output = parse_scoped(
-              "callback result",
-              adamas_input: true,
-              reject_proc_arrows: reject_proc_arrows
-            )
+            output = parse_scoped("callback result", adamas_input: true)
             unless horizontal_gap_fills?(@session.span_for(input).end_byte, arrow.span.start_byte) &&
                    horizontal_gap_fills?(arrow.span.end_byte, @session.span_for(output).start_byte)
               @session.reject(arrow.span, ParseIssueCode::UnexpectedToken, "callback types must keep both sides of '->' on the same line")
@@ -197,6 +192,7 @@ module AdamasV2
           skip_scoped_type_trivia(parenthesized)
           first = @session.current_item
           token = first.as?(ParseToken)
+          refuse_proc_type(token) if token && token.kind.proc_arrow?
           unless token && (token.kind.constant? || token.kind.double_colon? || token.kind.left_paren?)
             if first
               @session.unsupported(first.span, "IsA target must begin with a measured constant type")
@@ -220,16 +216,9 @@ module AdamasV2
       is_a_parenthesized : Bool? = nil,
       proc_type_policy : ProcTypePolicy? = nil,
       adamas_input : Bool = false,
-      reject_proc_arrows : Bool = false,
+      allow_trailing_proc_arrow : Bool = false,
     ) : NodeRef
       skip_scoped_type_trivia(is_a_parenthesized)
-      if reject_proc_arrows
-        if arrow = @session.current_token
-          if arrow.kind.proc_arrow?
-            @session.unsupported(arrow.span, "Proc method parameter types are outside the parser slice")
-          end
-        end
-      end
       if proc_type_policy && proc_type_policy.allow_bare_proc
         if arrow = @session.current_token
           if arrow.kind.proc_arrow?
@@ -248,8 +237,7 @@ module AdamasV2
                   description,
                   is_a_parenthesized,
                   proc_type_policy,
-                  adamas_input: adamas_input,
-                  reject_proc_arrows: reject_proc_arrows
+                  adamas_input: adamas_input
                 )
               end
       arms = [first]
@@ -265,14 +253,14 @@ module AdamasV2
           description,
           is_a_parenthesized,
           proc_type_policy,
-          adamas_input: adamas_input,
-          reject_proc_arrows: reject_proc_arrows
+          adamas_input: adamas_input
         )
       end
 
       if suffix = @session.current_token
-        if reject_proc_arrows && !adamas_input && suffix.kind.proc_arrow?
-          @session.unsupported(suffix.span, "Proc method parameter types are outside the parser slice")
+        # Only a callback owner can use a trailing arrow as its delimiter.
+        if suffix.kind.proc_arrow? && !allow_trailing_proc_arrow && proc_type_policy.nil?
+          refuse_proc_type(suffix)
         elsif suffix.kind.or? && !allow_expression_or
           @session.reject(suffix.span, ParseIssueCode::UnexpectedToken, "expected a single '|' in a type union")
         elsif suffix.kind.left_paren?
@@ -294,6 +282,10 @@ module AdamasV2
       return type_ref unless proc_type_policy && proc_type_policy.allow_bare_proc
 
       parse_bare_proc_type(type_ref, description, proc_type_policy).type_ref
+    end
+
+    private def refuse_proc_type(arrow : ParseToken) : NoReturn
+      @session.unsupported(arrow.span, "Proc types are outside the parser slice in this type position")
     end
 
     # At a caller-authorized direct RHS only, parse the contents of a leading
@@ -456,15 +448,13 @@ module AdamasV2
       proc_type_policy : ProcTypePolicy? = nil,
       *,
       adamas_input : Bool = false,
-      reject_proc_arrows : Bool = false,
     ) : NodeRef
       apply_type_suffixes(
         parse_atom(
           description,
           is_a_parenthesized,
           proc_type_policy,
-          adamas_input: adamas_input,
-          reject_proc_arrows: reject_proc_arrows
+          adamas_input: adamas_input
         )
       )
     end
@@ -594,11 +584,12 @@ module AdamasV2
       proc_type_policy : ProcTypePolicy? = nil,
       *,
       adamas_input : Bool = false,
-      reject_proc_arrows : Bool = false,
     ) : NodeRef
       if atom = @session.current_token
-        if adamas_input && atom.kind.keyword? && atom.value == "type"
-          return parse_nested_type_binder(atom)
+        refuse_proc_type(atom) if atom.kind.proc_arrow?
+        if atom.kind.keyword? && atom.value == "type" && @session.language_profile.experimental_adamas?
+          return parse_nested_type_binder(atom) if adamas_input
+          @session.unsupported(atom.span, "explicit type binders require an ungrouped root Adamas def input")
         end
         if typeof_keyword?(atom)
           return @type_of.parse(atom, typeof_statement_context, typeof_expression_context)
@@ -620,14 +611,15 @@ module AdamasV2
       atom = @session.current_token
       if atom && atom.kind.left_paren?
         return @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-          parse_group(atom, is_a_parenthesized, proc_type_policy, reject_proc_arrows)
+          parse_group(atom, is_a_parenthesized, proc_type_policy)
         end
       end
 
       base = @paths.parse(description)
-      if adamas_input && (marker = @session.peek_after_ignored(0).as?(ParseToken)) &&
+      if @session.language_profile.experimental_adamas? && (marker = @session.peek_after_ignored(0).as?(ParseToken)) &&
          marker.kind.keyword? && marker.value == "of"
-        return parse_adamas_array_type(base, marker)
+        return parse_adamas_array_type(base, marker) if adamas_input
+        @session.unsupported(marker.span, "'of' type applications require a root Adamas def input")
       end
       opener = @session.current_token
       return base unless opener && opener.kind.left_paren?
@@ -846,7 +838,6 @@ module AdamasV2
       opener : ParseToken,
       is_a_parenthesized : Bool? = nil,
       proc_type_policy : ProcTypePolicy? = nil,
-      reject_proc_arrows : Bool = false,
     ) : NodeRef
       @session.with_nesting(opener.span, "grouped type") do
         @session.consume_item
@@ -856,8 +847,7 @@ module AdamasV2
         child = parse_scoped(
           "grouped type",
           is_a_parenthesized: delimited_type_trivia_policy(is_a_parenthesized),
-          proc_type_policy: grouped_policy,
-          reject_proc_arrows: reject_proc_arrows
+          proc_type_policy: grouped_policy
         )
         closing = @session.current_token
         unless closing && closing.kind.right_paren?
