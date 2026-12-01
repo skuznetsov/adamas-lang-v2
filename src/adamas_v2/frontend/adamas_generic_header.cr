@@ -68,18 +68,23 @@ module AdamasV2
       uses.each { |segment, binder| reserved << segment.name.not_nil! if binder }
       return {result.span, "an explicit generic signature requires an input type binder"} if reserved.empty?
       bound = Set(String).new
+      type_reference_requirement = "must refer to a previously declared formal in this explicit generic signature"
       uses.each do |segment, binder|
         name = segment.name.not_nil!
         if binder
           return {segment.span, "duplicate type binder #{name}"} unless bound.add?(name)
         elsif !bound.includes?(name)
-          message = reserved.includes?(name) ? "type variable #{name} is used before its binder" : "unknown type binder #{name}"
+          message = if reserved.includes?(name)
+                      "type variable #{name} is used before its binder"
+                    else
+                      "type position #{name} #{type_reference_requirement}"
+                    end
           return {segment.span, message}
         end
       end
 
       name = result.name.not_nil!
-      {result.span, "unknown type binder #{name}"} unless bound.includes?(name)
+      {result.span, "result type #{name} #{type_reference_requirement}"} unless bound.includes?(name)
     end
 
     def self.binder_marker_start(layout : SyntaxSourceLayout, name_end : Int64, type_start : Int64) : Int64?

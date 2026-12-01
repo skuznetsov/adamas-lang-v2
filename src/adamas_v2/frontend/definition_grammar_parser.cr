@@ -193,7 +193,7 @@ module AdamasV2
         @session.reject(
           first_extension,
           ParseIssueCode::UnexpectedToken,
-          "Adamas input notation requires an explicit type binder such as 'type T'",
+          "Adamas callback and 'of' input notation in this slice requires an explicit generic signature with bound type variables",
         )
       end
       nil
