@@ -72,6 +72,7 @@ module AdamasV2
       @default_expression_context : ExpressionParseContext? = nil,
       *,
       @adamas_binders : Bool = false,
+      @root_c_export : Bool = false,
     )
       @names = Set(String).new
       @external_names = Set(String).new
@@ -408,7 +409,11 @@ module AdamasV2
       restriction = if @adamas_binders
                       @expressions.parse_adamas_definition_input
                     else
-                      @expressions.parse_type("method parameter", StatementContext::MethodBody)
+                      @expressions.parse_type(
+                        "method parameter",
+                        StatementContext::MethodBody,
+                        root_c_export: @root_c_export
+                      )
                     end
       {restriction, binder}
     end

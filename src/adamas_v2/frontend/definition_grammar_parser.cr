@@ -63,8 +63,9 @@ module AdamasV2
     def initialize(@session : ParseSession, @expressions : ExpressionParser)
     end
 
-    def parse_header(keyword : ParseToken, name_description : String, *, adamas_binders : Bool = false) : DefinitionHeaderParts
-      adamas_binders &&= @session.language_profile.experimental_adamas?
+    def parse_header(keyword : ParseToken, name_description : String, *, root : Bool = false) : DefinitionHeaderParts
+      root_c_export = root && keyword.value == "fun"
+      adamas_binders = root && !root_c_export && @session.language_profile.experimental_adamas?
       prefix = @session.with_floor_division_tokens do
         parse_prefix(keyword, name_description)
       end
@@ -78,7 +79,8 @@ module AdamasV2
         close, parameters = DefinitionParameterParser.new(
           @session,
           @expressions,
-          adamas_binders: adamas_binders
+          adamas_binders: adamas_binders,
+          root_c_export: root_c_export
         ).parse!(opening.not_nil!)
         closing = close
         @session.skip_horizontal_and_comments
@@ -88,7 +90,8 @@ module AdamasV2
       result_colon = consume_type_colon?
       @session.reject_compact_crystal_result_type_symbol!(result_colon) if result_colon
       result_arrow = nil
-      if adamas_binders && result_colon.nil? && (token = @session.current_token) && token.kind.proc_arrow?
+      if (adamas_binders || root_c_export) && result_colon.nil? && (token = @session.current_token) && token.kind.proc_arrow?
+        @session.unsupported(token.span, "root C exports use ':' to introduce the result type") if root_c_export
         result_arrow = @session.consume_item.as(ParseToken)
       end
       result_type : NodeRef? = nil
@@ -111,7 +114,11 @@ module AdamasV2
         if result_arrow && extension.nil?
           @session.unsupported(result_arrow.span, "a definition result arrow requires an input type binder")
         end
-        result_type = @expressions.parse_type("definition result", StatementContext::MethodBody)
+        result_type = @expressions.parse_type(
+          "definition result",
+          StatementContext::MethodBody,
+          root_c_export: root_c_export
+        )
         if result_arrow
           layout = SyntaxSourceLayout.new(@session.revision)
           unless AdamasGenericHeader.result_gap?(layout, closing.not_nil!.span.end_byte, @session.span_for(result_type).start_byte)

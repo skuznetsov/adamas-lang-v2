@@ -12,6 +12,7 @@ module AdamasV2
     @active_statement_context : StatementContext?
     @active_expression_parse_context : ExpressionParseContext?
     @parsing_static_array_size = false
+    @root_c_export_type = false
     @layout : SyntaxSourceLayout
     @bare_proc_types : BareProcTypeParser
 
@@ -35,8 +36,9 @@ module AdamasV2
       expression_parse_context : ExpressionParseContext? = nil,
       *,
       allow_trailing_proc_arrow : Bool = false,
+      root_c_export : Bool = false,
     ) : NodeRef
-      with_typeof_context(context, expression_parse_context) do
+      with_type_context(context, expression_parse_context, root_c_export: root_c_export) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
           parse_scoped(description, allow_trailing_proc_arrow: allow_trailing_proc_arrow)
         end
@@ -48,7 +50,7 @@ module AdamasV2
       context : StatementContext,
       expression_context : ExpressionParseContext,
     ) : NodeRef
-      with_typeof_context(context, expression_context) do
+      with_type_context(context, expression_context) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
           input = parse_scoped(description, adamas_input: true, allow_trailing_proc_arrow: true)
           arrow = @session.current_token
@@ -76,7 +78,7 @@ module AdamasV2
       context : StatementContext? = nil,
       expression_parse_context : ExpressionParseContext? = nil,
     ) : NodeRef
-      with_typeof_context(context, expression_parse_context) do
+      with_type_context(context, expression_parse_context) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
           policy = ProcTypePolicy.new(true, false, -> { false }, allow_parenthesized_proc_inputs: true)
           parse_scoped(description, proc_type_policy: policy)
@@ -88,7 +90,7 @@ module AdamasV2
     # the enclosing expression has a live ternary delimiter, at its colon.
     # Nested and annotation types continue to use the strict parse entry above.
     def parse_expression_owned_type(description : String) : NodeRef
-      with_typeof_context(nil, nil) do
+      with_type_context(nil, nil) do
         @session.with_scan_decision(LexScanDecision::ExpressionTypeSyntax) do
           parse_scoped(description, allow_expression_or: true)
         end
@@ -107,7 +109,7 @@ module AdamasV2
       expression_parse_context : ExpressionParseContext? = nil,
       allow_parenthesized_proc_inputs : Bool = false,
     ) : NodeRef
-      with_typeof_context(context, expression_parse_context) do
+      with_type_context(context, expression_parse_context) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
           policy = ProcTypePolicy.new(
             allow_bare_proc,
@@ -128,7 +130,7 @@ module AdamasV2
       context : StatementContext? = nil,
       expression_parse_context : ExpressionParseContext? = nil,
     ) : NodeRef
-      with_typeof_context(context, expression_parse_context) do
+      with_type_context(context, expression_parse_context) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
           item = @session.current_item
           token = item.as?(ParseToken)
@@ -153,7 +155,7 @@ module AdamasV2
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
     ) : NodeRef
-      with_typeof_context(context, expression_parse_context) do
+      with_type_context(context, expression_parse_context) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
           opener = @session.current_token
           unless opener && opener.kind.left_paren?
@@ -188,7 +190,7 @@ module AdamasV2
     # grouped or generic type opens its own delimiter, that delimiter owns
     # whitespace inside it in either call form.
     def parse_is_a_target(parenthesized : Bool = false) : NodeRef
-      with_typeof_context(nil, nil) do
+      with_type_context(nil, nil) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
           skip_scoped_type_trivia(parenthesized)
           first = @session.current_item
@@ -286,7 +288,14 @@ module AdamasV2
     end
 
     private def refuse_proc_type(arrow : ParseToken) : NoReturn
-      @session.unsupported(arrow.span, "Proc types are outside the parser slice in this type position")
+      refuse_type_notation(arrow, "callback type notation", "Proc types are outside the parser slice in this type position")
+    end
+
+    private def refuse_type_notation(marker : ParseToken, notation : String, message : String) : NoReturn
+      if @root_c_export_type
+        message = "#{notation} is outside the root C export slice. Use concrete ABI types"
+      end
+      @session.unsupported(marker.span, message)
     end
 
     # At a caller-authorized direct RHS only, parse the contents of a leading
@@ -602,7 +611,7 @@ module AdamasV2
         refuse_proc_type(atom) if atom.kind.proc_arrow? && !@parsing_static_array_size
         if atom.kind.keyword? && atom.value == "type" && @session.language_profile.experimental_adamas?
           return parse_nested_type_binder(atom) if adamas_input
-          @session.unsupported(atom.span, "explicit type binders require an ungrouped root Adamas def input")
+          refuse_type_notation(atom, "explicit type binder notation", "explicit type binders require an ungrouped root Adamas def input")
         end
         if typeof_keyword?(atom)
           return @type_of.parse(atom, typeof_statement_context, typeof_expression_context)
@@ -632,7 +641,7 @@ module AdamasV2
       if @session.language_profile.experimental_adamas? && (marker = @session.peek_after_ignored(0).as?(ParseToken)) &&
          marker.kind.keyword? && marker.value == "of"
         return parse_adamas_array_type(base, marker) if adamas_input
-        @session.unsupported(marker.span, "'of' type applications require a root Adamas def input")
+        refuse_type_notation(marker, "'of' type notation", "'of' type applications are only supported in input restrictions of a root Adamas def")
       end
       opener = @session.current_token
       return base unless opener && opener.kind.left_paren?
@@ -776,16 +785,20 @@ module AdamasV2
       @active_expression_parse_context || @expression_context_provider.call
     end
 
-    private def with_typeof_context(
+    private def with_type_context(
       context : StatementContext?,
       expression_parse_context : ExpressionParseContext?,
+      *,
+      root_c_export : Bool = false,
       &block : -> T
     ) : T forall T
       previous_statement_context = @active_statement_context
       previous_expression_parse_context = @active_expression_parse_context
       previous_size_context = @parsing_static_array_size
+      previous_root_c_export_type = @root_c_export_type
       # A new type entry, including one inside typeof, has its own owner.
       @parsing_static_array_size = false
+      @root_c_export_type = root_c_export
       @active_statement_context = context || previous_statement_context || @statement_context_provider.call
       @active_expression_parse_context = expression_parse_context || previous_expression_parse_context || @expression_context_provider.call
       begin
@@ -794,6 +807,7 @@ module AdamasV2
         @active_statement_context = previous_statement_context
         @active_expression_parse_context = previous_expression_parse_context
         @parsing_static_array_size = previous_size_context
+        @root_c_export_type = previous_root_c_export_type
       end
     end
 

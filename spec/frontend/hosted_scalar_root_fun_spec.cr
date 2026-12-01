@@ -191,6 +191,63 @@ describe "hosted scalar root fun frontend admission" do
     end
   end
 
+  it "refuses G2 type notation at its marker in a root C export" do
+    cases = [
+      {"(items : Array of UInt64) : UInt64", "of", "'of' type notation"},
+      {"(items : Array(Array of UInt64)) : UInt64", "of", "'of' type notation"},
+      {"(callback : UInt64 -> UInt64) : UInt64", "->", "callback type notation"},
+      {"(callback : -> UInt64) : UInt64", "->", "callback type notation"},
+      {"(callback : Array(UInt64 -> UInt64)) : UInt64", "->", "callback type notation"},
+      {"(value : type T) : UInt64", "type", "explicit type binder notation"},
+      {"(value : Array(type T)) : UInt64", "type", "explicit type binder notation"},
+      {"() : Array of UInt64", "of", "'of' type notation"},
+      {"() : (UInt64 -> UInt64)", "->", "callback type notation"},
+      {"() : type T", "type", "explicit type binder notation"},
+    ]
+
+    cases.each do |signature, marker, notation|
+      source = "# café\nfun answer#{signature}\n  1_u64\nend\n"
+      result = hosted_scalar_root_fun_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{signature}: #{result.issue.try(&.message)}"
+      result.tree.should be_nil
+      result.root.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should eq("#{notation} is outside the root C export slice. Use concrete ABI types")
+      span = issue.range.as(AdamasV2::SourceSpan)
+      span.validate_for!(result.revision)
+      span.start_byte.should eq(source.byte_index(marker).not_nil!.to_i64)
+      source.byte_slice(span.start_byte.to_i, span.end_byte.to_i - span.start_byte.to_i).should eq(marker)
+    end
+  end
+
+  it "uses the expression's type owner inside a root C export typeof restriction" do
+    source = "fun answer(value : UInt64) : typeof(value.as(UInt64 -> UInt64))\n  value\nend\n"
+    result = hosted_scalar_root_fun_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    issue = result.issue.not_nil!
+    issue.message.should eq("Proc types are outside the parser slice in this type position")
+    span = issue.range.as(AdamasV2::SourceSpan)
+    span.validate_for!(result.revision)
+    span.start_byte.should eq(source.byte_index("->").not_nil!.to_i64)
+    span.end_byte.should eq(span.start_byte + 2)
+  end
+
+  it "points a root C export with a definition result arrow to the result colon syntax" do
+    source = "fun answer() -> UInt64\n  1_u64\nend\n"
+    result = hosted_scalar_root_fun_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.tree.should be_nil
+    result.root.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("root C exports use ':' to introduce the result type")
+    span = issue.range.as(AdamasV2::SourceSpan)
+    span.validate_for!(result.revision)
+    span.start_byte.should eq(source.byte_index("->").not_nil!.to_i64)
+    span.end_byte.should eq(span.start_byte + 2)
+  end
+
   it "projects either spelling of an Adamas zero-parameter def as a typed function" do
     [" : UInt64", ": UInt64", " :UInt64", ":UInt64",
      "() : UInt64", "(): UInt64", "() :UInt64", "():UInt64"].each do |suffix|

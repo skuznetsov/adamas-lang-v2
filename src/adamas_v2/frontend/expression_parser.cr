@@ -787,12 +787,14 @@ module AdamasV2
       expression_parse_context : ExpressionParseContext? = nil,
       *,
       allow_trailing_proc_arrow : Bool = false,
+      root_c_export : Bool = false,
     ) : NodeRef
       @types.parse(
         description,
         context || @statement_context,
         expression_parse_context || @active_expression_parse_context || ExpressionParseContext.new,
-        allow_trailing_proc_arrow: allow_trailing_proc_arrow
+        allow_trailing_proc_arrow: allow_trailing_proc_arrow,
+        root_c_export: root_c_export
       )
     end
 

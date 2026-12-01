@@ -257,6 +257,16 @@ describe "Adamas nested generic binder syntax" do
     end
   end
 
+  it "reserves of notation for inputs even in an explicit generic def" do
+    source, parsed = parse_adamas_generic_header("h(x : type T) -> Array of T")
+    parsed.status.should eq(AdamasV2::ParseStatus::Unsupported), parsed.issue.try(&.message)
+    parsed.tree.should be_nil
+    issue = parsed.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("'of' type applications are only supported in input restrictions of a root Adamas def")
+    adamas_generic_source(source, issue.range).should eq("of")
+  end
+
   it "keeps malformed explicit binders ahead of missing-binder diagnostics" do
     source, parsed = parse_adamas_generic_header("pick(value: type T = 1) -> T")
     parsed.status.should eq(AdamasV2::ParseStatus::Unsupported), parsed.issue.try(&.message)

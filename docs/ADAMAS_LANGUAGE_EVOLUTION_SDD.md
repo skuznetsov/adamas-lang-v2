@@ -517,7 +517,12 @@ of the declared result formal. The graph reuses a specialization for
 repeated calls with the same checked types. The source profile also
 admits `Array of type Item`, `Array(Item)`, and `Item -> type Result`
 in explicit input restrictions. Those declarations retain their ordered
-formal handles. [G3](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g3-bind-invariant-applications-and-check-subtyping)
+formal handles. This is source syntax for root Adamas `def` signatures.
+The native executable path specializes bare scalar binders. The hosted C
+library path requires concrete signatures for its export and helpers.
+Root `fun` reports unsupported binder, callback arrow, and `of` type
+notation at the authored marker. It uses `:` to introduce the result type.
+[G3](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g3-bind-invariant-applications-and-check-subtyping)
 checks nested invariant Array applications and bounded root-class
 assignability on already-typed HIR facts. The result retains the fixed
 formal, the failed subtype obligation, and both authored argument spans.

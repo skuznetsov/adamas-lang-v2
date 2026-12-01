@@ -32,7 +32,7 @@ module AdamasV2
     end
 
     private def parse_definition(open : ParseToken, root_c_export : Bool) : NodeRef
-      header = @definitions.parse_header(open, "function name", adamas_binders: true)
+      header = @definitions.parse_header(open, "function name", root: true)
       prefix = header.prefix
       if receiver = prefix.receiver
         @session.unsupported(receiver.span, "root receiver-qualified definitions are outside the parser slice")
