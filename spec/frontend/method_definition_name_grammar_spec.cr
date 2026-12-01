@@ -24,6 +24,18 @@ private def bare_method_definition_name_source(name : String) : String
   "class OperatorMethodNameProbe\n  def #{name} : Int32\n    1\n  end\nend\n"
 end
 
+private def method_definition_name_assert_span(
+  result : AdamasV2::ParseResult,
+  span : AdamasV2::SourceSpan,
+  start_byte : Int64,
+  expected : String,
+) : Nil
+  span.validate_for!(result.revision)
+  span.start_byte.should eq(start_byte)
+  span.end_byte.should eq(start_byte + expected.bytesize.to_i64)
+  String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).should eq(expected)
+end
+
 private def method_definition_name_tree_with_forgery(
   result : AdamasV2::ParseResult,
   name_span : AdamasV2::SourceSpan,
@@ -87,6 +99,54 @@ describe "method definition operator-name grammar" do
       String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).should eq(name)
       span.end_byte.should eq(span.start_byte + name.bytesize.to_i64)
     end
+  end
+
+  it "reports recognized root operator names as Unsupported and keeps pseudo-method ! rejected" do
+    operators = AdamasV2::MethodDefinitionNameGrammar::OPERATOR_TOKENS.map { |entry| entry[0] }
+    operators.each_with_index do |name, index|
+      source = if name == "~"
+                 "def ~ : Int32\n  1\nend\n"
+               else
+                 "def #{name}(other : Int32) : Int32\n  other\nend\n"
+               end
+      result = method_definition_name_parse(source, "root-operator-#{index}-#{name}")
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{name}: #{result.issue.try(&.message)}"
+      result.tree.should be_nil, name
+      result.root.should be_nil, name
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), name
+      issue.message.should eq("method name '#{name}' is outside the parser slice"), name
+      method_definition_name_assert_span(
+        result,
+        issue.range.as(AdamasV2::SourceSpan),
+        source.index(name).not_nil!.to_i64,
+        name
+      )
+    end
+
+    bang_source = "def ! : Bool\n  true\nend\n"
+    bang_result = method_definition_name_parse(bang_source, "root-pseudo-method-bang")
+    bang_result.status.should eq(AdamasV2::ParseStatus::Rejected), bang_result.issue.try(&.message)
+    bang_issue = bang_result.issue.not_nil!
+    bang_issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    bang_issue.message.should eq("'!' is a pseudo-method and can't be redefined")
+    method_definition_name_assert_span(
+      bang_result,
+      bang_issue.range.as(AdamasV2::SourceSpan),
+      bang_source.index("!").not_nil!.to_i64,
+      "!"
+    )
+
+    suffixed_source = "def foo! : Int32\n  1\nend\n"
+    suffixed_result = method_definition_name_parse(suffixed_source, "root-suffixed-identifier")
+    suffixed_result.status.should eq(AdamasV2::ParseStatus::Unsupported), suffixed_result.issue.try(&.message)
+    suffixed_result.issue.not_nil!.message.should eq("function name form is outside the parser slice")
+    method_definition_name_assert_span(
+      suffixed_result,
+      suffixed_result.issue.not_nil!.range.as(AdamasV2::SourceSpan),
+      suffixed_source.index("foo!").not_nil!.to_i64,
+      "foo!"
+    )
   end
 
   it "admits contiguous indexer names through the shared method header" do

@@ -38,7 +38,16 @@ module AdamasV2
         @session.unsupported(receiver.span, "root receiver-qualified definitions are outside the parser slice")
       end
       name = prefix.name
-      if !root_c_export && MethodDefinitionNameGrammar.valid_composite_spelling?(name.value)
+      if !root_c_export && name.kind.bang? && name.value == "!"
+        @session.reject(
+          name.span,
+          ParseIssueCode::UnexpectedToken,
+          "'!' is a pseudo-method and can't be redefined",
+        )
+      end
+      if !root_c_export &&
+         (MethodDefinitionNameGrammar.matches_token?(name.kind, name.value) ||
+          MethodDefinitionNameGrammar.valid_composite_spelling?(name.value))
         @session.unsupported(name.span, "method name '#{name.value}' is outside the parser slice")
       end
       unless ContextualNameGrammar.function_name?(name.kind, name.value)
