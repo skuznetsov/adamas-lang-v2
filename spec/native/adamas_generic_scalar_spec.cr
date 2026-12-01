@@ -299,6 +299,35 @@ describe "Adamas generic scalar product graph" do
     end
   end
 
+  it "locates the unsupported UInt64 argument independently of the program result" do
+    ["", "1_i32\n"].each do |tail|
+      source = "# café\ndef id(value : type T) -> T; value; end\nid(7_u64)\n#{tail}"
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-scalar-uint64") do |project|
+        root = File.join(project, "main.adm")
+        output = File.join(project, "native-output")
+        File.write(root, source)
+        result = AdamasV2::ProductCompiler.new(
+          session: adamas_generic_scalar_session(project, true),
+          native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+        ).compile(
+          root_path: root,
+          output_directory: output,
+          target: ADAMAS_GENERIC_SCALAR_TARGET,
+          mode: "debug",
+        )
+
+        adamas_generic_scalar_expect_no_publication(result, output)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+        diagnostic.message.should eq("UInt64 is outside the native call graph. This position supports Int32 and Bool")
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        span.validate_for!(result.snapshot.sources.units[result.snapshot.sources.root].revision)
+        span.start_byte.should eq(source.byte_index("7_u64").not_nil!.to_i64)
+        span.end_byte.should eq(span.start_byte + "7_u64".bytesize)
+      end
+    end
+  end
+
   it "refuses a repeated type-variable mismatch without publishing native output" do
     source = <<-ADAMAS
       def same(left: type T, right: T) -> T

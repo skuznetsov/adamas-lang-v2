@@ -51,6 +51,9 @@ module AdamasV2
       unless supported_call_site?(site, syntax_tree, call_ref, argument_refs)
         refuse(NativeDiagnosticCode::UnsupportedSyntax, "source call shape is outside the graph profile", site.call_span)
       end
+      unless argument_types.size == argument_refs.size
+        refuse(NativeDiagnosticCode::InvalidScalarTree, "source argument types differ in count from the checked call", site.call_span)
+      end
       if @session.has_generic_callable_candidate?(site)
         admission = @macro_call_admission || refuse(
           NativeDiagnosticCode::UnsupportedSyntax,
@@ -71,7 +74,9 @@ module AdamasV2
         refuse_macro_selected!(syntax_tree, call_ref, site.call_span)
       end
 
-      demand = argument_types.map { |type| callable_type(type, site.call_span) }
+      demand = argument_refs.map_with_index do |ref, index|
+        callable_type(argument_types[index], syntax_tree.resolve(ref).span)
+      end
       case selection = @session.select(site, demand)
       when ProjectCallableLookupFound
         resolution = @target_registration.call(selection, site, argument_types)
@@ -206,6 +211,8 @@ module AdamasV2
         ProjectCallableScalarType::Int32
       when ScalarValueType::Bool
         ProjectCallableScalarType::Bool
+      when ScalarValueType::UInt64
+        refuse(NativeDiagnosticCode::InvalidType, "UInt64 is outside the native call graph. This position supports Int32 and Bool", span)
       else
         refuse(NativeDiagnosticCode::InvalidType, "source callable argument has no value type", span)
       end
