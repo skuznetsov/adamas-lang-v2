@@ -642,18 +642,30 @@ describe AdamasV2::Parser do
   end
 
   it "points a spaced percent literal result annotation at its opener" do
-    source = "# café\ndef h : %(x)\n  1\nend\n42\n"
-    result = parser_slice_result(source)
-    result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
-    result.tree.should be_nil
-    result.root.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
-    issue.message.should eq("expected a type restriction after ':'")
-    span = issue.range.as(AdamasV2::SourceSpan)
-    span.validate_for!(result.revision)
-    parser_span_text(span, result.revision).should eq("%(")
-    span.start_byte.should eq(source.byte_index("%(").not_nil!.to_i64)
+    {
+      "%("  => "x)",
+      "%["  => "x]",
+      "%{"  => "x}",
+      "%<"  => "x>",
+      "%|"  => "x|",
+      "%q(" => "x)",
+      "%w[" => "x]",
+      "%r(" => "x)",
+      "%x(" => "echo)",
+    }.each do |opener, tail|
+      source = "# café\ndef h : #{opener}#{tail}\n  1\nend\n42\n"
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), "#{opener}: #{result.issue.try(&.message)}"
+      result.tree.should be_nil
+      result.root.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+      issue.message.should eq("expected a type restriction after ':'")
+      span = issue.range.as(AdamasV2::SourceSpan)
+      span.validate_for!(result.revision)
+      parser_span_text(span, result.revision).should eq(opener)
+      span.start_byte.should eq(source.byte_index(opener).not_nil!.to_i64)
+    end
   end
 
   it "retains typed definition, parameter, call-form, and exact name-span ownership" do

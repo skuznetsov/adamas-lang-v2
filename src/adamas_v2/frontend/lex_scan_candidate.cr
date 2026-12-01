@@ -136,15 +136,17 @@ module AdamasV2
   # explicitly Unsupported until their literal grammar is admitted.
   private module PercentLiteralSourceShape
     def self.candidate?(bytes : Bytes, position : Int32) : Bool
-      return false if position < 0 || position >= bytes.size || bytes[position] != 0x25_u8
-      return false if position + 1 >= bytes.size
+      !opener_width(position.to_i64, bytes.size.to_i64) { |offset| bytes[offset.to_i32] }.nil?
+    end
 
-      next_byte = bytes[position + 1]
-      return true if opener?(next_byte)
-      return false unless next_byte.in?(0x69_u8, 0x72_u8, 0x77_u8, 0x57_u8, 0x78_u8, 0x71_u8, 0x51_u8)
-      return false if position + 2 >= bytes.size
+    def self.opener_width(position : Int64, byte_limit : Int64, &byte_at : Int64 -> UInt8) : Int32?
+      return nil if position < 0 || position >= byte_limit - 1 || yield(position) != 0x25_u8
 
-      opener?(bytes[position + 2])
+      next_byte = yield(position + 1)
+      return 2 if opener?(next_byte)
+      return nil unless next_byte.in?(0x69_u8, 0x72_u8, 0x77_u8, 0x57_u8, 0x78_u8, 0x71_u8, 0x51_u8)
+
+      3 if position + 2 < byte_limit && opener?(yield(position + 2))
     end
 
     private def self.opener?(byte : UInt8) : Bool

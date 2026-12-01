@@ -257,16 +257,16 @@ module AdamasV2
     end
 
     private def reject_percent_literal_result! : Nil
-      suffix = @session.raw_item_at(0).as?(ParseUnsupported)
-      return unless suffix
+      item = @session.raw_item_at(0)
+      return unless item.is_a?(ParseUnsupported) || item.is_a?(ParseRegexOpen)
 
-      start_byte = suffix.span.start_byte
-      revision = @session.revision
-      return unless start_byte + 2 <= suffix.span.end_byte &&
-                    revision.byte_at(start_byte) == '%'.ord.to_u8 &&
-                    revision.byte_at(start_byte + 1) == '('.ord.to_u8
+      start_byte = item.span.start_byte
+      width = PercentLiteralSourceShape.opener_width(start_byte, item.span.end_byte) do |offset|
+        @session.revision.byte_at(offset)
+      end
+      return unless width
 
-      opener = @session.source_span(start_byte, start_byte + 2)
+      opener = @session.source_span(start_byte, start_byte + width)
       @session.reject(opener, ParseIssueCode::UnexpectedToken, "expected a type restriction after ':'")
     end
 
