@@ -611,6 +611,41 @@ describe "Adamas generic scalar product graph" do
   end
 
   {
+    "answer + other"  => "answer",
+    "other + answer"  => "other",
+    "answer if ready" => "answer",
+    "typo + answer"   => "answer",
+    "answer\nother"   => "answer",
+  }.each do |expression, name|
+    it "suggests parentheses at the first eligible name in #{expression.inspect}" do
+      prefix = "# café\ndef answer : ::Int32; 1_i32; end\ndef other : ::Int32; 2_i32; end\ndef ready : ::Bool; true; end\n"
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-graph-implicit-call-order") do |project|
+        root = File.join(project, "main.adm")
+        output = File.join(project, "native-output")
+        File.write(root, prefix + expression + "\n")
+        result = AdamasV2::ProductCompiler.new(
+          session: adamas_generic_scalar_session(project, true),
+          native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+        ).compile(
+          root_path: root,
+          output_directory: output,
+          target: ADAMAS_GENERIC_SCALAR_TARGET,
+          mode: "debug",
+        )
+
+        adamas_generic_scalar_expect_no_publication(result, output)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall)
+        diagnostic.message.should eq("unresolved implicit call #{name}. Write '#{name}()' for a scalar function call")
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        start_byte = prefix.bytesize + expression.byte_index(name).not_nil!
+        span.start_byte.should eq(start_byte)
+        span.end_byte.should eq(start_byte + name.bytesize)
+      end
+    end
+  end
+
+  {
     "an unknown name in a graph body" => "def outer : ::Int32; missing; end\nouter()\n",
     "a function with a parameter"     => "def inner(x : ::Int32) : ::Int32; x; end\ndef outer : ::Int32; inner; end\nouter()\n",
     "an ambiguous function family"    => "def answer : ::Int32; 1_i32; end\ndef answer(x : ::Int32) : ::Int32; x; end\nanswer\n",

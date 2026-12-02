@@ -127,7 +127,10 @@ module AdamasV2
       return nil unless has_qualified_function
 
       root_runtime_refs(root).each do |ref|
-        if call = subtree_calls(root.tree, ref).find { |node| node.call_form.try(&.implicit?) && matches.call(node) }
+        calls = subtree_calls(root.tree, ref)
+        calls.select! { |node| node.call_form.try(&.implicit?) }
+        calls.sort_by!(&.span.start_byte)
+        if call = calls.find(&matches)
           return call
         end
       end

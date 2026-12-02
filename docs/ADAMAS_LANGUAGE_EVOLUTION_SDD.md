@@ -531,9 +531,12 @@ The qualified entry signature keeps graph selection explicit while the two
 paths support different bodies, including recursive calls on the concrete
 path. A bare name that resolves to a unique zero-parameter graph function
 with a qualified builtin result gets a diagnostic at the call suggesting
-`answer()`. The hint uses captured lexical and macro lookup facts. Graph
-entry still requires a parenthesized call. The hosted C library path requires
-concrete signatures for its export and helpers.
+`answer()`. The hint uses captured lexical and macro lookup facts. Before
+concrete fallback, the compiler checks bare root calls in source order.
+The suggestion identifies the required call form. The parenthesized call,
+its enclosing expression, and the executable result must pass the selected
+native graph checks. The hosted C library path requires concrete signatures
+for its export and helpers.
 Root `fun` reports unsupported binder, callback arrow, and `of` type
 notation at the authored marker. It uses `:` to introduce the result type.
 [G3](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g3-bind-invariant-applications-and-check-subtyping)
