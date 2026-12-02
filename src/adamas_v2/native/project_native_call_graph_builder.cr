@@ -90,7 +90,20 @@ module AdamasV2
       macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
     ) : ProjectNativeCallGraphBuildResult
       profile = ProjectNativeCallGraphShapeProbe.build(origins, compile_budget)
-      return ProjectNativeCallGraphNotSelected.new unless profile.selected_for_root?(origins.root_origin)
+      root = origins.root_origin
+      unless profile.selected_for_root?(root)
+        if root.tree.language_profile.experimental_adamas? && macro_call_admission
+          call = profile.first_implicit_root_call(root) do |node|
+            macro_call_admission.zero_argument_graph_function?(root.tree, node)
+          end
+          if call && (name = call.name)
+            return ProjectNativeCallGraphRefused.new(
+              NativeDiagnostic.unresolved_implicit_call(name, call.span, suggest_parentheses: true)
+            )
+          end
+        end
+        return ProjectNativeCallGraphNotSelected.new
+      end
       if unsupported_header = profile.first_unsupported_owner_header
         return ProjectNativeCallGraphRefused.new(NativeDiagnostic.new(
           NativeDiagnosticCode::UnsupportedSyntax,

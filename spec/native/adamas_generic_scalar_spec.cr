@@ -551,6 +551,93 @@ describe "Adamas generic scalar product graph" do
     end
   end
 
+  {
+    "the concrete root" => {
+      "def answer : ::Int32; 1_i32; end\n",
+      "answer", "\n",
+    },
+    "a root with a generic callee" => {
+      "def id(value : type T) -> T; value; end\ndef answer : ::Int32; id(1_i32); end\n",
+      "answer", "\n",
+    },
+    "a root condition with a Bool callee" => {
+      "def ready : ::Bool; true; end\nif ",
+      "ready", "; 1_i32; else; 0_i32; end\n",
+    },
+    "a reached graph body" => {
+      "def inner : ::Int32; 1_i32; end\ndef outer : ::Int32; ",
+      "inner", "; end\nouter()\n",
+    },
+  }.each do |label, (before, name, after)|
+    it "suggests parentheses at a bare scalar call in #{label}" do
+      prefix = "# café\n" + before
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-graph-implicit-call") do |project|
+        root = File.join(project, "main.adm")
+        output = File.join(project, "native-output")
+        File.write(root, prefix + name + after)
+        native_compiler = AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST)
+        result = AdamasV2::ProductCompiler.new(
+          session: adamas_generic_scalar_session(project, true),
+          native_compiler: native_compiler,
+        ).compile(
+          root_path: root,
+          output_directory: output,
+          target: ADAMAS_GENERIC_SCALAR_TARGET,
+          mode: "debug",
+        )
+
+        adamas_generic_scalar_expect_no_publication(result, output)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall)
+        diagnostic.message.should eq("unresolved implicit call #{name}. Write '#{name}()' for a scalar function call")
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        span.validate_for!(result.snapshot.sources.units[result.snapshot.sources.root].revision)
+        span.start_byte.should eq(prefix.bytesize)
+        span.end_byte.should eq(prefix.bytesize + name.bytesize)
+
+        File.write(root, prefix + name + "()" + after)
+        repaired = AdamasV2::ProductCompiler.new(
+          session: adamas_generic_scalar_session(project, true),
+          native_compiler: native_compiler,
+        ).compile(
+          root_path: root,
+          output_directory: output,
+          target: ADAMAS_GENERIC_SCALAR_TARGET,
+          mode: "debug",
+        )
+        repaired.compiled?.should be_true, repaired.native_result.try(&.diagnostic).try(&.message)
+      end
+    end
+  end
+
+  {
+    "an unknown name in a graph body" => "def outer : ::Int32; missing; end\nouter()\n",
+    "a function with a parameter"     => "def inner(x : ::Int32) : ::Int32; x; end\ndef outer : ::Int32; inner; end\nouter()\n",
+    "an ambiguous function family"    => "def answer : ::Int32; 1_i32; end\ndef answer(x : ::Int32) : ::Int32; x; end\nanswer\n",
+    "a shadowed scalar result type"   => "struct Int32; end\ndef answer : ::Int32; 1_i32; end\nanswer\n",
+  }.each do |label, source|
+    it "omits a parentheses hint for #{label}" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-graph-implicit-call") do |project|
+        root = File.join(project, "main.adm")
+        output = File.join(project, "native-output")
+        File.write(root, source)
+        result = AdamasV2::ProductCompiler.new(
+          session: adamas_generic_scalar_session(project, true),
+          native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+        ).compile(
+          root_path: root,
+          output_directory: output,
+          target: ADAMAS_GENERIC_SCALAR_TARGET,
+          mode: "debug",
+        )
+
+        adamas_generic_scalar_expect_no_publication(result, output)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.message.should_not contain("for a scalar function call")
+      end
+    end
+  end
+
   it "locates a concrete graph parameter that uses Bool" do
     source = <<-ADAMAS
       def check(value : ::Bool) : ::Int32

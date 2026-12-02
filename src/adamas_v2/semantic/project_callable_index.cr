@@ -95,6 +95,27 @@ module AdamasV2
       nil
     end
 
+    # A diagnostic query for a bare call. It uses the same lexical context and
+    # builtin type facts as explicit graph lookup without selecting a target.
+    def zero_argument_root_function?(site : ProjectDeclarationCallSite) : Bool
+      return false unless issued_call_site?(site) && site.invocation_kind.call? &&
+                          site.call_form.try(&.implicit?) && site.block.nil? && site.call_children.empty?
+      name = site.name
+      return false unless name && root_function_call_context?(site, name)
+
+      root_namespace = @sources.nominal_index.root_namespace_ref
+      events = named_root_events(name, root_namespace)
+      return false unless events && events.size == 1
+      event = events.first
+      return false unless root_callable_event?(event, root_namespace)
+      definition = resolve(event.declaration)
+      return false unless definition && !definition.is_abstract && !definition.path_is_absolute
+
+      candidate = candidate_for_root_callable(event)
+      return false unless candidate
+      candidate.argument_types.empty? && !candidate.result_type.nil?
+    end
+
     # `argument_types` are demand inputs supplied by the caller. This first
     # profile verifies that their count matches the source call shape, but does
     # not claim to infer those types from argument expressions.
@@ -279,12 +300,8 @@ module AdamasV2
       root_namespace = @sources.nominal_index.root_namespace_ref
       return unknown(ProjectCallableUnknownReason::UnsupportedOwnerProfile) unless root_function_call_context?(site, name)
 
-      named_events = @events_by_name[name]?
-      return unknown(ProjectCallableUnknownReason::MissingMethodNameWitness) unless named_events
-      root_named_events = named_events.not_nil!.select do |event|
-        event.lexical_owner.nil? && event.lexical_owner_namespace.id == root_namespace.id
-      end
-      return unknown(ProjectCallableUnknownReason::MissingMethodNameWitness) if root_named_events.empty?
+      root_named_events = named_root_events(name, root_namespace)
+      return unknown(ProjectCallableUnknownReason::MissingMethodNameWitness) unless root_named_events && !root_named_events.empty?
 
       candidates = [] of ProjectCallableCandidate
       root_named_events.each do |event|
@@ -295,6 +312,12 @@ module AdamasV2
       end
 
       resolve_candidate_set(root_namespace, name, candidates, argument_types)
+    end
+
+    private def named_root_events(name : String, root_namespace : ProjectNominalNamespaceRef) : Array(ProjectDeclarationEvent)?
+      @events_by_name[name]?.try &.select do |event|
+        event.lexical_owner.nil? && event.lexical_owner_namespace.id == root_namespace.id
+      end
     end
 
     # The selected declaration remains a root FunctionDef. A call made from a

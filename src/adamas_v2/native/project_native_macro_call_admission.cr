@@ -173,6 +173,17 @@ module AdamasV2
       REFUSAL_INCOMPLETE_CONTEXT
     end
 
+    # Reuse the captured project context to check a diagnostic suggestion.
+    # A macro-selected call must never get a suggestion for an ordinary def.
+    def zero_argument_graph_function?(syntax_tree : SyntaxTree, call : SyntaxNode) : Bool
+      revision = syntax_tree.revision
+      return false unless syntax_tree.language_profile.experimental_adamas? && @project_mode &&
+                          exact_revision_call?(revision, syntax_tree, call)
+      index = @project_index
+      return false unless index && (site = project_site_for_call(revision, syntax_tree, call))
+      index.zero_argument_root_function?(site) && refusal_for_project_call(index, site).nil?
+    end
+
     # The exact site is checked against the captured index and the effects
     # owner's context. A missing or foreign owner never grants ordinary lookup.
     def refusal_for_project_call(

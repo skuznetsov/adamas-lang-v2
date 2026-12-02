@@ -120,6 +120,20 @@ module AdamasV2
       end
     end
 
+    def first_implicit_root_call(root : ProjectSourceOrigin, &matches : SyntaxNode -> Bool) : SyntaxNode?
+      has_qualified_function = @shapes.any? do |shape|
+        shape.kind.function? && shape.parameter_refs.empty? && shape.result_ref && typed_graph_signature?(shape)
+      end
+      return nil unless has_qualified_function
+
+      root_runtime_refs(root).each do |ref|
+        if call = subtree_calls(root.tree, ref).find { |node| node.call_form.try(&.implicit?) && matches.call(node) }
+          return call
+        end
+      end
+      nil
+    end
+
     def first_unsupported_declaration_body_span(origins : ProjectSourceOrigins) : SourceSpan?
       origins.origins.each do |origin|
         root_declarations(origin).each do |ref|

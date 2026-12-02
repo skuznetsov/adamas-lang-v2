@@ -162,6 +162,12 @@ module AdamasV2
 
     def initialize(@code : NativeDiagnosticCode, @message : String, @range : SourceSpan | RawByteRange | Nil = nil)
     end
+
+    def self.unresolved_implicit_call(name : String, span : SourceSpan, *, suggest_parentheses : Bool) : NativeDiagnostic
+      message = "unresolved implicit call #{name}"
+      message += ". Write '#{name}()' for a scalar function call" if suggest_parentheses
+      new(NativeDiagnosticCode::UnresolvedImplicitCall, message, span)
+    end
   end
 
   # Immutable scalar IR payload. Children are copied on input and output.
