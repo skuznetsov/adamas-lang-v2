@@ -892,7 +892,7 @@ module AdamasV2
       item
     end
 
-    # A percent literal can be a regex event or an unsupported suffix. In
+    # A literal opener can be a regex event or an unsupported suffix. In
     # type syntax its opener alone is enough to explain the refusal.
     private def reject_type_literal_opener!(span : SourceSpan) : Nil
       start_byte = span.start_byte
@@ -904,8 +904,9 @@ module AdamasV2
                   @revision.byte_at(offset)
                 end || 1
               when 0x2f_u8 # /
-                # Keep the existing refusal for the floor-division spelling.
-                return if start_byte + 1 < span.end_byte && @revision.byte_at(start_byte + 1) == 0x2f_u8
+                if start_byte + 1 < span.end_byte && @revision.byte_at(start_byte + 1) == 0x2f_u8
+                  unsupported(source_span(start_byte, start_byte + 2), "'//' is outside the parser slice in this type position")
+                end
                 1
               else
                 return

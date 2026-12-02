@@ -59,6 +59,24 @@ describe "type-position literal opener diagnostics" do
     end
   end
 
+  [
+    {"double slash in a result", "def h : //\n  1\nend\n", crystal},
+    {"floor division in a parameter type", "def h(x : Int32 // Int32)\n  x\nend\n", adamas},
+  ].each do |label, body, profile|
+    it "limits the unsupported #{label} to the token" do
+      source = "# café\n#{body}"
+      result = type_position_literal_parse(source, label, profile)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      span = issue.range.as(AdamasV2::SourceSpan)
+      span.validate_for!(result.revision)
+      span.start_byte.should eq(source.byte_index("//").not_nil!.to_i64)
+      span.end_byte.should eq(span.start_byte + 2)
+    end
+  end
+
   it "preserves expression scanning inside typeof operands" do
     [
       "def h(value : typeof(7 % 3))\n  value\nend\n",
