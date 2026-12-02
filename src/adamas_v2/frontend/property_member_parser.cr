@@ -91,8 +91,12 @@ module AdamasV2
           if assign.kind.assign?
             @session.consume_item
             value = parse_initializer(assign)
+            initializer = @session.node_for(value)
+            unless SyntaxNodeDeclarationValidator.property_initializer_kind?(initializer.kind)
+              @session.unsupported(initializer.span, "expression is outside the typed Property initializer slice")
+            end
             children << value
-            finish = @session.span_for(value).end_byte
+            finish = initializer.span.end_byte
           end
         end
 

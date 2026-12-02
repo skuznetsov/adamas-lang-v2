@@ -244,7 +244,7 @@ module AdamasV2
                       type_node?(children.last.kind) && node.span.start_byte == children.first.span.start_byte &&
                       node.span.end_byte == children.last.span.end_byte && @layout.valid_colon_gap?(children.first.span, children.last.span)
         valid_property_default = children.size == 3 && children.first.kind.var? && type_node?(children[1].kind) &&
-                                 property_initializer_node?(children[2]) && node.span.start_byte == children.first.span.start_byte &&
+                                 self.class.property_initializer_kind?(children[2].kind) && node.span.start_byte == children.first.span.start_byte &&
                                  node.span.end_byte == children.last.span.end_byte &&
                                  @layout.valid_colon_gap?(children.first.span, children[1].span) &&
                                  valid_property_initializer_layout?(children[1].span, children[2].span)
@@ -331,10 +331,10 @@ module AdamasV2
       end
     end
 
-    private def property_initializer_node?(node : SyntaxNode) : Bool
-      node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
+    def self.property_initializer_kind?(kind : SyntaxNodeKind) : Bool
+      kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
         SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
-        SyntaxNodeKind::CharLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::ClassVariable,
+        SyntaxNodeKind::CharLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::RegexLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::ClassVariable,
         SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate,
         SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Not,
         SyntaxNodeKind::TryPropagation, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::TypedHashLiteral,

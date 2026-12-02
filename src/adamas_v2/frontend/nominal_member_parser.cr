@@ -422,7 +422,7 @@ module AdamasV2
                       if assignment.kind.assign?
                         @session.consume_item
                         skip_instance_variable_initializer_trivia
-                        item = @session.current_item
+                        item = @session.expression_start_item(StatementContext::NominalBody)
                         if item.nil? || (token = item.as?(ParseToken)) && token.kind.keyword? && token.value == "end"
                           @session.reject(assignment.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
                         end
@@ -443,9 +443,10 @@ module AdamasV2
 
     private def skip_instance_variable_initializer_trivia : Nil
       loop do
-        item = @session.current_item
-        break unless item.is_a?(ParseTrivia) && item.kind.newline?
-        @session.consume_item
+        @session.skip_horizontal_and_comments
+        trivia = @session.raw_item_at(0).as?(ParseTrivia)
+        break unless trivia && trivia.kind.newline?
+        @session.advance_raw(1)
       end
     end
 

@@ -689,6 +689,13 @@ result-colon spacing check still runs first. The `//` operator refusal in
 types is preserved. Expression operands inside `typeof` retain expression
 scanning.
 
+Method parameter defaults and typed Property, instance-variable, and local
+initializers can contain a source-owned regex literal. After the initializer
+`=`, a leading slash is scanned in expression operand position. The method
+default and typed Property slots check their permitted expression roots before
+constructing the owning node so an unsupported root has a source diagnostic.
+This contract covers parsing and source spans.
+
 `GenericType` is a type node. `GenericApplication` is an expression node.
 Generic expression composition is **VERIFIED within the tested syntax and
 source-role scope**. Applications use shared parent expression slots, with

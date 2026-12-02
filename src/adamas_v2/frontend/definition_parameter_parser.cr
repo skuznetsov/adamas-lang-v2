@@ -458,11 +458,12 @@ module AdamasV2
       unless SyntaxSourceLayout.new(@session.revision).valid_parameter_default_layout?(default_span, expression_span)
         @session.unsupported(default_span, "multiline or unsupported method parameter default layout")
       end
-      default = if @policy.macro?
-                  expression
-                else
-                  @session.append(SyntaxNodeKind::ParameterDefault, default_span, children: [expression])
-                end
+      return {expression, equals} if @policy.macro?
+
+      unless SyntaxNodeCallableValidator.parameter_default_expression_kind?(@session.node_for(expression).kind)
+        @session.unsupported(expression_span, "expression is outside the method parameter default slice")
+      end
+      default = @session.append(SyntaxNodeKind::ParameterDefault, default_span, children: [expression])
       {default, equals}
     end
 

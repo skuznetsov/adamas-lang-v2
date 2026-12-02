@@ -161,7 +161,7 @@ module AdamasV2
         end
       when .parameter_default?
         expression = children.first?
-        unless children.size == 1 && expression && expression_kind?(expression.kind) && no_payload && no_call_metadata &&
+        unless children.size == 1 && expression && self.class.parameter_default_expression_kind?(expression.kind) && no_payload && no_call_metadata &&
                @layout.valid_parameter_default_layout?(node.span, expression.span)
           raise ArgumentError.new("ParameterDefault requires one exact same-line source-owned expression and no payload")
         end
@@ -466,13 +466,13 @@ module AdamasV2
       true
     end
 
-    private def expression_kind?(kind : SyntaxNodeKind) : Bool
+    def self.parameter_default_expression_kind?(kind : SyntaxNodeKind) : Bool
       kind.control_transfer? || kind.in?(SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen,
         SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock,
         SyntaxNodeKind::Block, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable,
         SyntaxNodeKind::SpecialVariable,
         SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::If, SyntaxNodeKind::While,
-        SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable,
+        SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::RegexLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable,
         SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
         SyntaxNodeKind::Not, SyntaxNodeKind::TryPropagation, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::TypedHashLiteral,
         SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral,
