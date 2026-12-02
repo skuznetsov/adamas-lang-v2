@@ -1238,6 +1238,12 @@ the generated declarations. The object defines only the export and
 has no unresolved references. Refused sources must leave no published
 artifacts.
 
+On macOS arm64, the unfiltered `python3 scripts/test.py` run builds the
+CLI and runs this control after the Crystal specs. It reports the C/C++
+outcome separately, fails the suite when the control fails, and cleans the
+CLI and control artifacts with the suite's private scratch directory.
+Crystal arguments after `--` select a Crystal-only run.
+
 Check the failure path after a helper stages a result through an output
 alias. Relax the payload boundary by one byte and require the shared
 truncation case to fail. Check source ownership of the numeric status

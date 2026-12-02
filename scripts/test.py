@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Run the Crystal spec suite with the repository's pinned Crystal profile."""
+"""Run the pinned Crystal specs and the hosted native frame control."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -51,6 +52,7 @@ def parse_args(argv: Sequence[str] | None = None) -> tuple[argparse.Namespace, l
     parser = argparse.ArgumentParser(
         description=(
             "Run Crystal specs with the repository's pinned Crystal version. "
+            "Unfiltered runs on macOS arm64 also run the hosted C/C++ frame control. "
             "Arguments after -- are passed unchanged to `crystal spec`."
         )
     )
@@ -240,8 +242,9 @@ def kill_remaining_group(process: subprocess.Popen[bytes]) -> None:
             raise
 
 
-def run_specs(binary: Path, spec_args: list[str], env: dict[str, str]) -> int:
-    command = [str(binary), "spec", *spec_args]
+def run_test_step(
+    command: list[str], env: dict[str, str], label: str, *, interrupt_grace: int = 3
+) -> int:
     print(f"Command: {shlex.join(command)}", file=sys.stderr, flush=True)
     print(f"Working directory: {ROOT}", file=sys.stderr, flush=True)
 
@@ -266,7 +269,7 @@ def run_specs(binary: Path, spec_args: list[str], env: dict[str, str]) -> int:
         while True:
             if caught_signal:
                 try:
-                    returncode = process.wait(timeout=3)
+                    returncode = process.wait(timeout=interrupt_grace)
                 except subprocess.TimeoutExpired:
                     escalate_group_once()
                     return process.wait()
@@ -289,7 +292,7 @@ def run_specs(binary: Path, spec_args: list[str], env: dict[str, str]) -> int:
                 start_new_session=(os.name == "posix"),
             )
         except OSError as exc:
-            print(f"could not start Crystal specs: {exc}", file=sys.stderr)
+            print(f"could not start {label}: {exc}", file=sys.stderr)
             return 128 + caught_signal[0] if caught_signal else 2
         if caught_signal:
             signal_child(process, caught_signal[0])
@@ -307,7 +310,7 @@ def run_specs(binary: Path, spec_args: list[str], env: dict[str, str]) -> int:
             escalate_group_once()
         except OSError as exc:
             group_cleanup_failed = True
-            print(f"could not terminate Crystal process group: {exc}", file=sys.stderr)
+            print(f"could not terminate {label} process group: {exc}", file=sys.stderr)
 
     if group_cleanup_failed:
         return 2
@@ -316,6 +319,36 @@ def run_specs(binary: Path, spec_args: list[str], env: dict[str, str]) -> int:
     if returncode < 0:
         return 128 + -returncode
     return returncode
+
+
+def run_frame_control(
+    binary: Path, manifest: Path, run_root: Path, env: dict[str, str]
+) -> int:
+    label = "Hosted native frame C/C++ control"
+    adamas = run_root / "adamas-v2"
+    status = run_test_step(
+        [str(binary), "build", "bin/adamas-v2.cr", "-o", str(adamas)],
+        env,
+        "Adamas CLI build",
+    )
+    if status != 0:
+        print(f"{label}: CLI build failed (exit {status})", file=sys.stderr, flush=True)
+        return status
+
+    status = run_test_step(
+        [
+            sys.executable, "-B", str(ROOT / "scripts" / "run_hosted_native_frame_control.py"),
+            "--adamas", str(adamas),
+            "--toolchain-manifest", str(manifest),
+            "--temp-root", str(run_root),
+        ],
+        env,
+        label,
+        interrupt_grace=6,
+    )
+    result = "passed" if status == 0 else f"failed (exit {status})"
+    print(f"{label}: {result}", file=sys.stderr, flush=True)
+    return status
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -356,7 +389,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Toolchain manifest: {toolchain_manifest}", file=sys.stderr)
         print(f"Toolchain manifest SHA-256: {toolchain_manifest_hash}", file=sys.stderr)
         print(f"Owned scratch: {run_root}", file=sys.stderr)
-        returncode = run_specs(binary, spec_args, child_env)
+        returncode = run_test_step([str(binary), "spec", *spec_args], child_env, "Crystal specs")
+        if returncode == 0 and not spec_args:
+            if platform.system() == "Darwin" and platform.machine() in {"arm64", "aarch64"}:
+                returncode = run_frame_control(binary, toolchain_manifest, run_root, child_env)
+            else:
+                print(
+                    "Hosted native frame C/C++ control: skipped (requires macOS arm64)",
+                    file=sys.stderr,
+                    flush=True,
+                )
     finally:
         try:
             cleanup_owned_environment(run_root, temp_root)

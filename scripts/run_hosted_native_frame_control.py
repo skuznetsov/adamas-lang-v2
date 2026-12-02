@@ -9,6 +9,8 @@ import os
 import signal
 import sys
 import time
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -54,13 +56,19 @@ def decode_response(response: str, label: str) -> dict:
     return value
 
 
-def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, str]) -> None:
+def run_control(
+    options: argparse.Namespace,
+    work: Path,
+    private_env: dict[str, str],
+    cancelled: Callable[[], bool],
+) -> None:
     adamas = options.adamas.resolve(strict=True)
     manifest_path = options.toolchain_manifest.resolve(strict=True)
     manifest = read_json(manifest_path, "native toolchain manifest")
     target = manifest["target"]
     clang_path = Path(manifest["tools"]["clang"]["path"])
     env = fixed_environment(os.environ | private_env, manifest, Path(private_env["CRYSTAL_CACHE_DIR"]))
+    run_command = partial(run_bounded, cwd=work, env=env, cancelled=cancelled)
     _, _, tools = validate_native_manifest(
         manifest_path,
         manifest,
@@ -68,6 +76,7 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
         target=target,
         llvm_tool_dir=clang_path.parent,
         env=env,
+        cancelled=cancelled,
     )
     clang = str(tools["clang"])
     nm = str(Path(clang).parent / "llvm-nm")
@@ -101,7 +110,7 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
         timeout: int = 60,
     ) -> str:
         started_ns = time.time_ns()
-        result = run_bounded(command, cwd=work, env=env, timeout=timeout, label=label)
+        result = run_command(command, timeout=timeout, label=label)
         if result.returncode < 0:
             clean_crash_report(Path(command[0]), started_ns)
         if result.returncode != expected_code:
@@ -194,10 +203,8 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
         source.write_text(authored, encoding="utf-8")
         output = work / f"refusal-{name}-{mode}-output"
         children = set(work.iterdir())
-        result = run_bounded(
+        result = run_command(
             compile_command(source, output, mode),
-            cwd=work,
-            env=env,
             timeout=120,
             label=f"{mode} refusal {name}",
         )
@@ -318,10 +325,8 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
     relaxed_path.write_text(relaxed_threshold, encoding="utf-8")
     relaxed_output, relaxed_object = compile_product(relaxed_path, "relaxed-payload-threshold", "debug")
     relaxed_caller = compile_caller(relaxed_object, relaxed_output, "relaxed-threshold")
-    threshold_probe = run_bounded(
+    threshold_probe = run_command(
         [str(relaxed_caller), "--threshold-probe"],
-        cwd=work,
-        env=env,
         timeout=30,
         label="one-byte relaxed payload threshold sensitivity control",
     )
@@ -382,15 +387,18 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
     missing_output, missing_object = compile_product(
         missing_stage_path, "missing-output-stage", "debug",
     )
-    missing_caller = compile_caller(missing_object, missing_output, "missing-stage")
+    trap_label = f"frame-trap-{work.name.removeprefix('adamas-test-')}"
+    missing_caller = compile_caller(missing_object, missing_output, trap_label)
     started_ns = time.time_ns()
-    missing_result = run_bounded(
-        [str(missing_caller)],
-        cwd=work,
-        env=env,
-        timeout=30,
-        label="missing staged output trap control",
-    )
+    try:
+        missing_result = run_command(
+            [str(missing_caller)],
+            timeout=30,
+            label="missing staged output trap control",
+        )
+    except InterruptedError:
+        clean_crash_report(missing_caller, started_ns)
+        raise
     if missing_result.returncode < 0:
         clean_crash_report(missing_caller, started_ns)
     if (
@@ -416,18 +424,34 @@ def main() -> int:
     )
     parser.add_argument("--temp-root", help="parent for the private control build directory")
     options = parser.parse_args()
+
+    interrupted: int | None = None
+
+    def mark_interrupted(signum: int, _frame: object) -> None:
+        # Let the bounded runner reap its separate process group before exiting.
+        nonlocal interrupted
+        if interrupted is None:
+            interrupted = signum
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, mark_interrupted)
     try:
         root = canonical_temp_root(options.temp_root)
         work, env = make_owned_environment(root)
         print(f"Owned scratch: {work}", flush=True)
         try:
-            run_control(options, work, env)
+            run_control(options, work, env, lambda: interrupted is not None)
         finally:
             cleanup_owned_environment(work, root)
+    except InterruptedError:
+        if interrupted is not None:
+            return 128 + interrupted
+        print("hosted native frame control: interrupted", file=sys.stderr)
+        return 1
     except (ComparisonError, LauncherError, OSError, KeyError, json.JSONDecodeError) as error:
         print(f"hosted native frame control: {error}", file=sys.stderr)
         return 1
-    return 0
+    return 128 + interrupted if interrupted is not None else 0
 
 
 if __name__ == "__main__":

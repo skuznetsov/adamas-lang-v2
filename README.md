@@ -12,7 +12,21 @@ This is a compiler development project, not a general-purpose Crystal compiler. 
 
 ## Development
 
-Run the full Crystal spec suite with `python3 scripts/test.py`. To run selected specs, pass Crystal arguments after `--`, for example `python3 scripts/test.py -- spec/frontend/source_closure_candidate_tree_io_spec.cr`. The launcher prints the exact command, rejects Crystal versions other than 1.21.1 before running specs, and returns the spec process's exit code. It uses the repository's pinned oracle by default; `--crystal PATH` selects another executable with the same exact-version check. Per-run `HOME`, temporary files, and Crystal caches live in a private directory under `.cache/test-runs` by default; use `--temp-root DIR` or `ADAMAS_TEST_ROOT` to choose a different parent.
+Run the full suite with `python3 scripts/test.py`. On macOS arm64, after
+the Crystal specs pass, the launcher builds the Adamas CLI with the same
+Crystal executable and runs the hosted frame C/C++ control. The control
+exercises Adamas debug and release and reports its own result. A failed
+step makes the launcher exit with that step's status.
+
+Pass Crystal arguments after `--` to run only Crystal specs. For example,
+`python3 scripts/test.py -- spec/frontend/source_closure_candidate_tree_io_spec.cr`
+runs one spec file. The launcher prints its commands and requires Crystal
+1.21.1. It uses the repository's pinned oracle by default. Select another
+executable of the same version with `--crystal PATH`.
+
+Per-run `HOME`, temporary files, and Crystal caches live in a private
+directory under `.cache/test-runs` by default. Use `--temp-root DIR` or
+`ADAMAS_TEST_ROOT` to choose a different parent.
 
 Native specs select the tracked toolchain manifest by default. For a host-specific
 copy, pass `--toolchain-manifest PATH` or set `ADAMAS_TEST_TOOLCHAIN_MANIFEST`
@@ -23,7 +37,11 @@ path and SHA-256. Native compilation still verifies the chosen manifest's pins.
 
 For formatting, use the same pinned Crystal executable shown by the launcher, for example `<pinned-crystal> tool format --check path/to/file.cr`.
 
-Run the launcher's fake-Crystal tests with `python3 -B -m unittest discover -s scripts -p test_launcher_test.py`. These tests verify version rejection, argument and exit-code handling, external scratch placement, and signal cleanup without compiling Crystal code; their scratch defaults to `.cache/test-launcher-tests` or can be set with `ADAMAS_TEST_ROOT`.
+Run the launcher's tests with `python3 -B -m unittest discover -s scripts -p test_launcher_test.py`.
+They use a fake Crystal executable and cover version checks, argument forwarding,
+the hosted control's exit status, and scratch cleanup on success, failure, or
+interruption. Set `ADAMAS_TEST_ROOT` to choose their scratch parent. The default
+is `.cache/test-launcher-tests`.
 
 The current development goal remains full Crystal 1.21.1 compatibility and bootstrap. Follow the ordered source-closure and semantic frontiers in [BOOTSTRAP_SDD.md](docs/BOOTSTRAP_SDD.md); the bounded Case visibility work and its verification are recorded in the [Case visibility evidence packet](.landmark/evidence/case-when-visibility-method.json).
 

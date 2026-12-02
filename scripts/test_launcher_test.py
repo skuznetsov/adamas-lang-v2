@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import json
 import importlib.util
+import io
 import os
+import platform
 import signal
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stderr
 from unittest import mock
 from pathlib import Path
 
@@ -103,6 +106,11 @@ if arguments and arguments[0] == "spec":
         raise SystemExit(0)
     raise SystemExit(int(os.environ.get("FAKE_CRYSTAL_EXIT", "0")))
 
+if arguments and arguments[0] == "build":
+    with open(arguments[arguments.index("-o") + 1], "w", encoding="utf-8") as stream:
+        stream.write("built by fake Crystal")
+    raise SystemExit(0)
+
 raise SystemExit(91)
 """
         binary.write_text(source, encoding="utf-8")
@@ -156,6 +164,39 @@ raise SystemExit(91)
             timeout=15,
         )
 
+    def launch_full(self, args: list[str], env: dict[str, str]) -> tuple[int, str]:
+        repo = self.test_root / "repo"
+        control = repo / "scripts" / "run_hosted_native_frame_control.py"
+        control.parent.mkdir(parents=True)
+        control.write_text(
+            """import argparse
+import os
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--adamas", type=Path, required=True)
+parser.add_argument("--toolchain-manifest", type=Path, required=True)
+parser.add_argument("--temp-root", type=Path, required=True)
+args = parser.parse_args()
+assert args.adamas.read_text() == "built by fake Crystal"
+assert args.adamas.is_relative_to(args.temp_root)
+assert args.temp_root == Path(os.environ["TMPDIR"]).parent
+assert args.toolchain_manifest == Path(os.environ["ADAMAS_TEST_TOOLCHAIN_MANIFEST"])
+raise SystemExit(int(os.environ.get("FAKE_FRAME_CONTROL_EXIT", "0")))
+""",
+            encoding="utf-8",
+        )
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(LAUNCHER_MODULE, "ROOT", repo),
+            mock.patch.object(platform, "system", return_value="Darwin"),
+            mock.patch.object(platform, "machine", return_value="arm64"),
+            mock.patch.dict(os.environ, env),
+            redirect_stderr(stderr),
+        ):
+            status = LAUNCHER_MODULE.main(args[args.index(str(LAUNCHER)) + 1 :])
+        return status, stderr.getvalue()
+
     def kill_owned_process_group(self, pgid: int | None) -> None:
         if os.name != "posix" or pgid is None:
             return
@@ -196,23 +237,45 @@ raise SystemExit(91)
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual([entry["argv"] for entry in self.entries(log)], [["--version"]])
 
-    def test_default_spec_command_is_unfiltered_and_uses_same_binary(self) -> None:
+    def test_full_run_builds_and_passes_the_frame_control(self) -> None:
         binary, log = self.fake_crystal()
         parent_env = os.environ.get("LAUNCHER_TEST_SENTINEL")
-        args, env = self.command(binary, self.test_root / "runs")
+        temp_root = self.test_root / "runs"
+        args, env = self.command(
+            binary, temp_root, toolchain_manifest=LAUNCHER_MODULE.DEFAULT_TOOLCHAIN_MANIFEST
+        )
 
-        result = self.launch(args, env)
+        status, stderr = self.launch_full(args, env)
 
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(status, 0, stderr)
         entries = self.entries(log)
-        self.assertEqual([entry["argv"] for entry in entries], [["--version"], ["spec"]])
+        self.assertEqual(
+            [entry["argv"][:2] for entry in entries],
+            [["--version"], ["spec"], ["build", "bin/adamas-v2.cr"]],
+        )
         self.assertEqual(len({entry["executable"] for entry in entries}), 1)
         self.assertEqual(os.environ.get("LAUNCHER_TEST_SENTINEL"), parent_env)
-        self.assertIn("Command: ", result.stderr)
-        self.assertIn(" spec\n", result.stderr)
-        self.assertIn("Crystal binary SHA-256: ", result.stderr)
-        env_seen = entries[-1]["env"]
+        self.assertIn("Command: ", stderr)
+        self.assertIn(" spec\n", stderr)
+        self.assertIn("Crystal binary SHA-256: ", stderr)
+        self.assertIn("Hosted native frame C/C++ control: passed", stderr)
+        env_seen = entries[1]["env"]
         self.assertEqual(env_seen["LAUNCHER_TEST_SENTINEL"], "preserve-this-value")
+        self.assertEqual(list(temp_root.iterdir()), [])
+
+    def test_full_run_propagates_frame_control_failure_and_cleans_scratch(self) -> None:
+        binary, _ = self.fake_crystal()
+        temp_root = self.test_root / "runs"
+        args, env = self.command(
+            binary, temp_root, toolchain_manifest=LAUNCHER_MODULE.DEFAULT_TOOLCHAIN_MANIFEST
+        )
+        env["FAKE_FRAME_CONTROL_EXIT"] = "19"
+
+        status, stderr = self.launch_full(args, env)
+
+        self.assertEqual(status, 19, stderr)
+        self.assertIn("Hosted native frame C/C++ control: failed (exit 19)", stderr)
+        self.assertEqual(list(temp_root.iterdir()), [])
 
     def test_toolchain_manifest_cli_override_is_reported_and_forwarded(self) -> None:
         binary, log = self.fake_crystal()
@@ -244,7 +307,7 @@ raise SystemExit(91)
 
     def test_toolchain_manifest_environment_override_resolves_from_repository(self) -> None:
         binary, log = self.fake_crystal()
-        args, env = self.command(binary, self.test_root / "runs")
+        args, env = self.command(binary, self.test_root / "runs", "native/example_spec.cr")
         env["ADAMAS_TEST_TOOLCHAIN_MANIFEST"] = "tools/native/toolchain-manifest.json"
 
         result = self.launch(args, env)
@@ -261,7 +324,7 @@ raise SystemExit(91)
 
     def test_default_toolchain_manifest_stays_pinned(self) -> None:
         binary, log = self.fake_crystal()
-        args, env = self.command(binary, self.test_root / "runs")
+        args, env = self.command(binary, self.test_root / "runs", "native/example_spec.cr")
         env.pop("ADAMAS_TEST_TOOLCHAIN_MANIFEST", None)
 
         result = self.launch(args, env)
@@ -336,7 +399,7 @@ raise SystemExit(91)
         binary.chmod(0o700)
         alias_root = self.test_root / "source-alias"
         alias_root.symlink_to(source, target_is_directory=True)
-        args, env = self.command(binary, self.test_root / "runs")
+        args, env = self.command(binary, self.test_root / "runs", "native/example_spec.cr")
         args[args.index(str(binary))] = str(alias_root / ".build" / "crystal")
 
         result = self.launch(args, env)

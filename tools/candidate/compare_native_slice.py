@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 
 
 PIN = "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
@@ -86,8 +87,11 @@ def run_bounded(
     env: dict[str, str],
     timeout: int,
     label: str,
+    cancelled: Callable[[], bool] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run one owned process tree with wall-time and combined-output caps."""
+    if cancelled is not None and cancelled():
+        raise InterruptedError(f"{label}: interrupted")
     try:
         process = subprocess.Popen(
             command,
@@ -133,7 +137,7 @@ def run_bounded(
     deadline = time.monotonic() + timeout
     timed_out = False
     while process.poll() is None:
-        if output_limit.is_set():
+        if output_limit.is_set() or (cancelled is not None and cancelled()):
             stop_process_group(process)
             break
         if time.monotonic() >= deadline:
@@ -157,6 +161,8 @@ def run_bounded(
 
     stdout = buffers["stdout"].decode("utf-8", errors="replace")
     stderr = buffers["stderr"].decode("utf-8", errors="replace")
+    if cancelled is not None and cancelled():
+        raise InterruptedError(f"{label}: interrupted")
     if timed_out:
         raise ComparisonError(f"{label}: exceeded {timeout}s: {shlex.join(command)}")
     if output_limit.is_set():
@@ -490,6 +496,7 @@ def validate_native_manifest(
     target: str,
     llvm_tool_dir: Path,
     env: dict[str, str],
+    cancelled: Callable[[], bool] | None = None,
 ) -> tuple[Path, dict, dict[str, Path]]:
     if manifest.get("schema") != 1:
         raise ComparisonError("native toolchain manifest schema must be 1")
@@ -548,6 +555,7 @@ def validate_native_manifest(
         env=env,
         timeout=TOOL_TIMEOUT_SECONDS,
         label="resolved linker path probe",
+        cancelled=cancelled,
     )
     if resolution.returncode != 0:
         raise ComparisonError(f"xcrun could not resolve the declared linker: {resolution.stderr.strip()}")
@@ -569,6 +577,7 @@ def validate_native_manifest(
         env=env,
         timeout=TOOL_TIMEOUT_SECONDS,
         label="resolved linker version probe",
+        cancelled=cancelled,
     )
     resolved_version_text = resolved_version.stdout + resolved_version.stderr
     if resolved_version.returncode != 0 or version_marker not in resolved_version_text:
@@ -606,6 +615,7 @@ def validate_native_manifest(
             env=env,
             timeout=TOOL_TIMEOUT_SECONDS,
             label=f"{key} version probe",
+            cancelled=cancelled,
         )
         combined = version.stdout + version.stderr
         if version.returncode != 0 or tool.get("version_contains", "") not in combined:
