@@ -303,11 +303,13 @@ module AdamasV2
       parameter_facts : Array(MethodParameterFact),
     ) : Bool
       forall = children.last?.try { |child| child if child.kind.forall_type_parameter_list? }
-      content_count = children.size - (forall ? 1 : 0)
+      failure = children.last?.try { |child| child if child.kind.failure_restriction? }
+      content_count = children.size - (forall || failure ? 1 : 0)
       result_index = if content_count > 0 && method_result_type?(children[content_count - 1].kind)
                        content_count - 1
                      end
       result = result_index.try { |index| children[index] }
+      return false if failure && result.nil?
       parameter_count = content_count - (result ? 1 : 0)
       elements = children[0...parameter_count]
       return false unless elements.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter,
@@ -375,7 +377,7 @@ module AdamasV2
         closing = method_parameter_list_end(span, elements)
         return false unless closing
         if @layout.experimental_adamas? && elements.any? { |parameter| adamas_input_extension?(parameter) }
-          return forall.nil? && !result.nil? && result.span.end_byte == span.end_byte &&
+          return forall.nil? && failure.nil? && !result.nil? && result.span.end_byte == span.end_byte &&
             AdamasGenericHeader.result_gap?(@layout, closing.end_byte, result.span.start_byte) &&
             valid_adamas_binder_scope?(elements, result)
         end
@@ -383,7 +385,7 @@ module AdamasV2
           colon = skip_method_header_horizontal(closing.end_byte, result.span.start_byte)
           return false unless colon && colon < result.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
           return false unless horizontal_only?(colon + 1, result.span.start_byte)
-          return valid_method_forall_suffix?(span, result.span.end_byte, forall)
+          return valid_method_result_suffix?(span, result.span.end_byte, forall, failure)
         end
         return forall ? valid_method_forall_suffix?(span, closing.end_byte, forall) : closing.end_byte == span.end_byte
       end
@@ -392,7 +394,7 @@ module AdamasV2
       if result
         return false unless @revision.byte_at(span.start_byte) == ':'.ord.to_u8
         return false unless horizontal_only?(span.start_byte + 1, result.span.start_byte)
-        valid_method_forall_suffix?(span, result.span.end_byte, forall)
+        valid_method_result_suffix?(span, result.span.end_byte, forall, failure)
       elsif forall
         span.start_byte == forall.span.start_byte && forall.span.end_byte == span.end_byte
       else
@@ -423,6 +425,13 @@ module AdamasV2
       end
       result_name = CallableTypeFormals.bare_segment(result) { |ref| @nodes[ref.index.to_i32] }
       !result_name.nil? && AdamasGenericHeader.binding_error(uses, result_name).nil?
+    end
+
+    private def valid_method_result_suffix?(span : SourceSpan, previous_end : Int64, forall : SyntaxNode?, failure : SyntaxNode?) : Bool
+      return valid_method_forall_suffix?(span, previous_end, forall) unless failure
+
+      previous_end < failure.span.start_byte && horizontal_only?(previous_end, failure.span.start_byte) &&
+        failure.span.end_byte == span.end_byte
     end
 
     private def valid_method_forall_suffix?(span : SourceSpan, previous_end : Int64, forall : SyntaxNode?) : Bool

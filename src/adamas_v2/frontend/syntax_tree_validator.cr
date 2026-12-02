@@ -168,6 +168,7 @@ module AdamasV2
       validate_block_argument_ownership!(parent_index)
       validate_call_argument_splat_ownership!(parent_index)
       validate_forall_type_parameter_ownership!(parent_index)
+      AdamasFailureSyntax.validate_ownership!(@revision, @root, @nodes, parent_index) if @language_profile.experimental_adamas?
       adamas_callback_refs = if @language_profile.experimental_adamas?
                                AdamasTypeBinderOwnership.new(@root, @nodes).validate!(parent_index)
                              else
@@ -672,6 +673,8 @@ module AdamasV2
         !children.empty? && slot == children.size - 1 && valid_function_signature_owner?(owner_index, parent_index)
       when .method_signature?
         slot == method_signature_result_index(owner) && valid_method_signature_owner?(owner_index, parent_index)
+      when .failure_restriction?
+        slot == 0
       when .method_block_parameter?
         children.size == 1 && slot == 0 && common_type_root_child?(children, slot) &&
           valid_method_block_common_type_owner?(owner_index, parent_index)
@@ -922,7 +925,9 @@ module AdamasV2
     end
 
     private def method_signature_content_limit(signature : SyntaxNode) : Int32
-      signature.children.size - (method_signature_forall_list_index(signature) ? 1 : 0)
+      children = signature.children
+      last = children.last?.try { |ref| @nodes[ref.index.to_i32] }
+      children.size - (last.try(&.kind.in?(SyntaxNodeKind::ForallTypeParameterList, SyntaxNodeKind::FailureRestriction)) ? 1 : 0)
     end
 
     private def method_signature_forall_list_index(signature : SyntaxNode) : Int32?

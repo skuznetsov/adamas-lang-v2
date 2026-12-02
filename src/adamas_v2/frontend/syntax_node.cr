@@ -169,6 +169,8 @@ module AdamasV2
     Membership
     RespondsToPredicate
     TryPropagation
+    FailureRestriction
+    FailureReturn
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

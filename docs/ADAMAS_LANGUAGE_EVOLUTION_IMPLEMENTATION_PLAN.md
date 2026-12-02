@@ -1518,11 +1518,28 @@ Run the frontend and native refusal specs with `scripts/test.py`, then
 the unfiltered suite and the pinned whole-AST comparison. Re-run the
 source and block ownership checks when expression or call grammar changes.
 
+#### Failure declaration and exit syntax
+
+Parse `fails ErrorType` on a concrete root `def` with a colon result
+restriction and `fail => value` inside that function's body. Keep the
+success restriction, error restriction, and failure operand in distinct
+source-owned roles. Check the spans, the same-line rule, and lexical
+ownership with `spec/frontend/adamas_typed_failure_syntax_spec.cr`.
+Preserve ordinary calls to `fail` and `fails` and the hash rocket. The
+pinned Crystal profile keeps its grammar.
+
+In `spec/native/failure_restriction_native_refusal_spec.cr`, check that
+standalone and hosted compilation refuse at `fails` before publishing
+artifacts, including when the declared function is unused. Run the
+unfiltered `scripts/test.py` suite and the pinned whole-AST comparison.
+Reverting the grammar slice removes the syntax nodes and native guard
+together.
+
 #### Typed failure and lowering
 
-Select failure construction and signature spelling before admitting their
-grammar. Reject a plain operand, an incompatible error channel, and a
-propagation site outside a compatible fallible function. Diagnose each
+Represent success and typed failure as tagged outcomes. Reject a plain
+operand, an incompatible error channel, and a propagation site outside a
+compatible fallible function. Diagnose each
 unhandled call at its span, both when used as an ordinary value and when
 discarded as a statement. Require the admitted native path to publish
 neither object nor header on these refusals. Pair a success payload and

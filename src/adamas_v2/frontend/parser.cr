@@ -116,6 +116,8 @@ module AdamasV2
         @session.unsupported(error.span, error.message || "super Call is outside the admitted singleton nominal MethodBody")
       rescue error : AdamasTypeBinderNameError
         @session.reject(error.span, ParseIssueCode::UnexpectedToken, error.message.not_nil!)
+      rescue error : AdamasFailureReturnOwnerError
+        @session.reject(error.span, ParseIssueCode::UnexpectedToken, error.message.not_nil!)
       end
     end
 
@@ -243,6 +245,12 @@ module AdamasV2
         reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected token #{token.value}")
       end
 
+      if @session.language_profile.experimental_adamas? && token.kind.identifier? && token.value == "fail"
+        if failure = parse_failure_return(token, context)
+          return failure
+        end
+      end
+
       if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless")
         return parse_expression(
           context,
@@ -344,6 +352,39 @@ module AdamasV2
         )
       )
       expression
+    end
+
+    private def parse_failure_return(keyword : ParseToken, context : StatementContext) : NodeRef?
+      layout = SyntaxSourceLayout.new(@session.revision)
+      arrow = @session.with_common_brace_fat_arrow_tokens do
+        candidate = @session.peek_after_ignored(1).as?(ParseToken)
+        if candidate && candidate.kind.fat_arrow? &&
+           layout.skip_horizontal_only(keyword.span.end_byte, candidate.span.start_byte) == candidate.span.start_byte
+          @session.consume_item
+          @session.skip_horizontal_space
+          @session.consume_item.as(ParseToken)
+        end
+      end
+      return unless arrow
+
+      @session.skip_horizontal_space
+      start = @session.expression_start_item(context)
+      token = start.as?(ParseToken)
+      unless start && layout.skip_horizontal_only(arrow.span.end_byte, start.span.start_byte) == start.span.start_byte &&
+             !start.is_a?(ParseTrivia) && !(token && (token.kind.semicolon? || token.kind.keyword? && token.value.in?("end", "else", "elsif")))
+        reject(arrow.span, ParseIssueCode::ExpectedExpression, "expected a failure value after '=>' on the same line")
+      end
+
+      operand = @expressions.parse(context)
+      value = @session.node_for(operand)
+      unless ExpressionGrammar.ordinary_expression_kind?(value.kind)
+        unsupported(value.span, "a failure statement requires a value expression")
+      end
+      @session.append(
+        SyntaxNodeKind::FailureReturn,
+        source_span(keyword.span.start_byte, value.span.end_byte),
+        children: [operand],
+      )
     end
 
     private def parse_non_method_statement_expression(

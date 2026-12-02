@@ -36,6 +36,7 @@ module AdamasV2
     getter result_colon : ParseToken?
     getter result_arrow : ParseToken?
     getter result_type : NodeRef?
+    getter failure_restriction : NodeRef?
     getter forall_type_parameters : NodeRef?
     getter signature_span : SourceSpan
 
@@ -49,6 +50,7 @@ module AdamasV2
       @forall_type_parameters : NodeRef?,
       @signature_span : SourceSpan,
       @result_arrow : ParseToken? = nil,
+      @failure_restriction : NodeRef? = nil,
     )
     end
   end
@@ -132,17 +134,26 @@ module AdamasV2
         @session.reject(result_colon.try(&.span) || extension, ParseIssueCode::UnexpectedToken, "an explicit type binder requires a '->' result restriction")
       end
 
+      header_end = result_type.try { |ref| @session.span_for(ref).end_byte } ||
+                   closing.try(&.span.end_byte) || name.span.end_byte
+      failure_restriction = parse_failure_restriction(
+        header_end,
+        allowed: adamas_binders && prefix.receiver.nil? && !result_colon.nil? && extension.nil?,
+      )
       forall_type_parameters : NodeRef? = nil
       if forall_keyword = @session.current_token
         if forall_keyword.kind.identifier? && forall_keyword.value == "forall"
-          header_end = result_type.try { |ref| @session.span_for(ref).end_byte } ||
-                       closing.try(&.span.end_byte) || name.span.end_byte
+          header_end = @session.span_for(failure_restriction).end_byte if failure_restriction
           if SyntaxSourceLayout.new(@session.revision).line_terminator_free?(header_end, forall_keyword.span.start_byte)
             if extension
               @session.reject(forall_keyword.span, ParseIssueCode::UnexpectedToken, "cannot mix an explicit type binder with 'forall'")
             end
+            if failure_restriction
+              @session.unsupported(forall_keyword.span, "'fails' cannot be combined with 'forall'")
+            end
             forall_type_parameters = parse_forall_type_parameter_list!(forall_keyword)
             @session.skip_horizontal_and_comments
+            parse_failure_restriction(@session.span_for(forall_type_parameters).end_byte, allowed: false)
           end
         end
       end
@@ -151,6 +162,7 @@ module AdamasV2
       signature_start = opening.try(&.span.start_byte) || result_colon.try(&.span.start_byte) ||
                         forall_type_parameters.try { |ref| @session.span_for(ref).start_byte } || name.span.end_byte
       signature_end = forall_type_parameters.try { |ref| @session.span_for(ref).end_byte } ||
+                      failure_restriction.try { |ref| @session.span_for(ref).end_byte } ||
                       result_type.try { |ref| @session.span_for(ref).end_byte } || closing.try(&.span.end_byte) || signature_start
       DefinitionHeaderParts.new(
         prefix,
@@ -161,8 +173,46 @@ module AdamasV2
         result_type,
         forall_type_parameters,
         @session.source_span(signature_start, signature_end),
-        result_arrow: result_arrow
+        result_arrow: result_arrow,
+        failure_restriction: failure_restriction,
       )
+    end
+
+    private def parse_failure_restriction(previous_end : Int64, *, allowed : Bool) : NodeRef?
+      return unless @session.language_profile.experimental_adamas?
+      return unless keyword = failure_restriction_keyword(previous_end)
+      unless allowed
+        @session.unsupported(keyword.span, "'fails' requires a concrete root 'def' with a ':' result restriction")
+      end
+
+      @session.consume_item
+      @session.skip_horizontal_space
+      start = @session.raw_item_at(0)
+      layout = SyntaxSourceLayout.new(@session.revision)
+      unless start && start.span.start_byte > keyword.span.end_byte &&
+             layout.skip_horizontal_only(keyword.span.end_byte, start.span.start_byte) == start.span.start_byte &&
+             !start.is_a?(ParseTrivia) && !start.as?(ParseToken).try(&.kind.semicolon?)
+        @session.reject(keyword.span, ParseIssueCode::ExpectedExpression, "expected an error type after 'fails' on the same line")
+      end
+      error_type = @expressions.parse_type("declared failure", StatementContext::MethodBody)
+      error_end = @session.span_for(error_type).end_byte
+      @session.skip_horizontal_and_comments
+      if duplicate = failure_restriction_keyword(error_end)
+        @session.reject(duplicate.span, ParseIssueCode::UnexpectedToken, "a definition admits only one 'fails' clause")
+      end
+      @session.append(
+        SyntaxNodeKind::FailureRestriction,
+        @session.source_span(keyword.span.start_byte, error_end),
+        children: [error_type],
+      )
+    end
+
+    private def failure_restriction_keyword(previous_end : Int64) : ParseToken?
+      keyword = @session.current_token
+      if keyword && keyword.kind.identifier? && keyword.value == "fails" && keyword.span.start_byte > previous_end &&
+         SyntaxSourceLayout.new(@session.revision).skip_horizontal_only(previous_end, keyword.span.start_byte) == keyword.span.start_byte
+        keyword
+      end
     end
 
     private def reject_ambiguous_result_or!(result_type : NodeRef) : Nil

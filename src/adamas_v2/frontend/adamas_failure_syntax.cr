@@ -1,0 +1,94 @@
+module AdamasV2
+  private class AdamasFailureReturnOwnerError < ArgumentError
+    getter span : SourceSpan
+
+    def initialize(@span : SourceSpan)
+      super("'fail =>' requires a root 'def' with a 'fails' clause in the current callable body")
+    end
+  end
+
+  private module AdamasFailureSyntax
+    def self.validate_shape!(
+      layout : SyntaxSourceLayout,
+      node : SyntaxNode,
+      children : Array(SyntaxNode),
+      facts : SyntaxNodeShapeFacts,
+    ) : Nil
+      child = children.first?
+      unless layout.experimental_adamas? && children.size == 1 && child &&
+             node.span.end_byte == child.span.end_byte && facts.no_payload && facts.no_call_metadata &&
+             node.multi_assignment_layout.nil?
+        raise ArgumentError.new("typed failure syntax requires the Adamas profile and one source-owned child")
+      end
+
+      start = node.span.start_byte
+      child_start = child.span.start_byte
+      if node.kind.failure_restriction?
+        keyword_end = start + 5
+        unless child.kind.common_type_root? && child_start > keyword_end &&
+               layout.identifier_token_at?(start, keyword_end, "fails") &&
+               layout.skip_horizontal_only(keyword_end, child_start) == child_start
+          raise ArgumentError.new("FailureRestriction requires an exact 'fails' clause and a same-line type")
+        end
+      else
+        keyword_end = start + 4
+        arrow_start = layout.skip_horizontal_only(keyword_end, child_start)
+        unless ExpressionGrammar.ordinary_expression_kind?(child.kind) && arrow_start && arrow_start + 2 <= child_start &&
+               layout.receiver_free_identifier_token_at?(start, keyword_end, "fail") &&
+               layout.operator_token_at?(arrow_start, arrow_start + 2, "=>") &&
+               layout.skip_horizontal_only(arrow_start + 2, child_start) == child_start
+          raise ArgumentError.new("FailureReturn requires exact 'fail =>' syntax and a same-line value")
+        end
+      end
+    end
+
+    def self.validate_ownership!(revision : SourceRevision, root : NodeRef, nodes : Array(SyntaxNode), parents : Array(Int32)) : Nil
+      nodes.each do |node|
+        if node.kind.failure_restriction?
+          signature = parent(node, nodes, parents)
+          definition = signature.try { |owner| parent(owner, nodes, parents) }
+          unless signature && definition && signature.kind.method_signature? && signature.children.last? == node.ref &&
+                 root_method?(definition, root, nodes, parents)
+            raise ArgumentError.new("FailureRestriction requires the signature of a root MethodDef")
+          end
+        elsif node.kind.failure_return? && !fallible_body?(node, root, nodes, parents)
+          keyword = SourceSpan.new(revision, node.span.start_byte, node.span.start_byte + 4)
+          raise AdamasFailureReturnOwnerError.new(keyword)
+        end
+      end
+    end
+
+    private def self.fallible_body?(node : SyntaxNode, root : NodeRef, nodes : Array(SyntaxNode), parents : Array(Int32)) : Bool
+      while owner = parent(node, nodes, parents)
+        case owner.kind
+        when .method_body?
+          definition = parent(owner, nodes, parents)
+          return false unless definition && root_method?(definition, root, nodes, parents)
+          signature = nodes[definition.children.first.index.to_i32]
+          restriction = signature.children.last?
+          return restriction ? nodes[restriction.index.to_i32].kind.failure_restriction? : false
+        when .expressions?
+          # A sequence preserves the enclosing statement slot.
+        when .if?, .unless?
+          return false unless owner.end_span && node.ref != owner.children.first
+        when .while?, .until?
+          return false unless node.ref == owner.children[1]?
+        else
+          return false
+        end
+        node = owner
+      end
+      false
+    end
+
+    private def self.root_method?(node : SyntaxNode, root : NodeRef, nodes : Array(SyntaxNode), parents : Array(Int32)) : Bool
+      return false unless node.kind.method_def? && node.children.size == 2
+      node.ref == root || (nodes[root.index.to_i32].kind.expressions? && parents[node.ref.index.to_i32] == root.index)
+    end
+
+    private def self.parent(node : SyntaxNode, nodes : Array(SyntaxNode), parents : Array(Int32)) : SyntaxNode?
+      index = parents[node.ref.index.to_i32]
+      nodes[index] if index >= 0
+    end
+  end
+end

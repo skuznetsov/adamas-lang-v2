@@ -184,6 +184,8 @@ module AdamasV2
                @layout.valid_discard_target_token?(node.span)
           raise ArgumentError.new("DiscardTarget must be a payload-free exact underscore source leaf")
         end
+      when SyntaxNodeKind::FailureRestriction, SyntaxNodeKind::FailureReturn
+        AdamasFailureSyntax.validate_shape!(@layout, node, input.children, facts)
       when SyntaxNodeKind::WildcardPattern
         @case_validator.validate_shape!(input)
       when SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm

@@ -60,7 +60,7 @@ module AdamasV2
       bare_adamas_def = !root_c_export && @session.language_profile.experimental_adamas? &&
                         header.opening.nil? && !header.result_colon.nil?
       typed_profile = !MethodDefinitionNameGrammar.setter_spelling?(name.kind, name.value) &&
-                      header.forall_type_parameters.nil? && header.result_arrow.nil? &&
+                      header.forall_type_parameters.nil? && header.result_arrow.nil? && header.failure_restriction.nil? &&
                       (header.opening || bare_adamas_def) && !header.result_type.nil? &&
                       header.parameters.all? do |parameter|
                         parameter.restriction && type_node?(parameter.restriction.not_nil!) &&
@@ -176,6 +176,7 @@ module AdamasV2
       signature_children = parameters
       signature_children << header.result_type.not_nil! if header.result_type
       signature_children << header.forall_type_parameters.not_nil! if header.forall_type_parameters
+      signature_children << header.failure_restriction.not_nil! if header.failure_restriction
       signature = @session.append(SyntaxNodeKind::MethodSignature, header.signature_span, children: signature_children)
       finish_root_callable(
         open, name, signature, SyntaxNodeKind::MethodBody,

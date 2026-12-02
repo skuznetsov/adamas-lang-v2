@@ -1,5 +1,6 @@
 require "file_utils"
 require "./project_native_instance_slice_compiler"
+require "./failure_restriction_preflight"
 require "./scalar_ir"
 require "./scalar_program"
 require "./scalar_lowering"
@@ -78,6 +79,10 @@ module AdamasV2
         return NativeCompileResult.new(nil, NativeDiagnostic.new(code, diagnostic.message, diagnostic.span))
       else
         return failure(NativeDiagnosticCode::InvalidScalarTree, "project source validation returned an unsupported result")
+      end
+
+      if diagnostic = FailureRestrictionNativePreflight.project_diagnostic(origins)
+        return NativeCompileResult.new(nil, diagnostic)
       end
 
       macro_call_admission = ProjectNativeMacroCallAdmission.capture_project(

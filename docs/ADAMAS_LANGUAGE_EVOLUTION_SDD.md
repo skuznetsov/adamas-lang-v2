@@ -590,8 +590,43 @@ found element of that type or report an absent element. Keep the same
 distinction between an item with value `nil`, exhaustion, and error in
 the [pull protocol](#pull-iteration-and-resource-lifetime).
 
-`fails FrameError` is a candidate signature clause. Success uses an
-ordinary result expression. Propagation evaluates its operand once,
+`.adm` declares the error type with `fails FrameError` and exits with an
+error using `fail => error_value`. Success uses an ordinary result
+expression.
+
+```adm
+def first_or_missing(present : Bool) : NotFound fails NotFound
+  if present
+    NotFound::Item
+  else
+    fail => NotFound::Item
+  end
+end
+```
+
+The initial parser admits one `fails` clause after a colon result
+restriction on a concrete root `def`. The keyword follows the end of the
+success restriction, and the error type starts on that same line. Both
+restrictions use the ordinary type grammar. A statement separator can
+introduce a call to a function named `fails` in the body. Generic headers,
+nominal methods, and C exports cannot declare the clause in this parser slice.
+
+The standalone `fail =>` statement belongs to that function's body,
+including branches of prefix conditionals and bodies of prefix loops.
+Its operand starts on the same line as the arrow and uses ordinary value
+syntax, with normal grouping available for line breaks. A nested callable
+body needs its own failure channel. `fail(value)`, `self.fail(value)`,
+named arguments and hash entries keep their existing grammar. On pinned
+Crystal 1.21.1, `return error: value` discards the named argument and
+returns `nil`. Crystal rejects the fat arrow in a `fail => value`
+statement, so this spelling gives an explicit refusal on transfer.
+
+The syntax tree records the error type in `FailureRestriction` and the
+failure statement in `FailureReturn`. Native compilation refuses the
+clause at its source before publication. Tagged outcomes and their type
+checks require a separate admission.
+
+Propagation evaluates its operand once,
 yields the success payload or returns the compatible error from the
 enclosing function. Require a fallible call to be handled explicitly,
 including in statement position where its result would be discarded.
@@ -645,9 +680,6 @@ to which the block can attach.
 The native scalar paths refuse the propagation node before publication.
 The dedicated error channel, operand checks, and propagation lowering
 need their own admission.
-
-Failure construction spelling is open. The pinned Crystal 1.21.1 Spec
-DSL already defines `fail`.
 
 Exceptions from Crystal calls remain exception effects through the
 propagation expression. The prefix handles the typed result only. A
