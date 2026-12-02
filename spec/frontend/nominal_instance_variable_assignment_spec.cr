@@ -4,10 +4,13 @@ private def nominal_instance_variable_assignment_source_text(span : AdamasV2::So
   String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
-private def nominal_instance_variable_assignment_result(source : String)
+private def nominal_instance_variable_assignment_result(
+  source : String,
+  profile : AdamasV2::SourceLanguageProfile = AdamasV2::SourceLanguageProfile::Crystal,
+)
   unit = AdamasV2::SourceUnitKey.new("nominal-instance-variable-assignment-spec", "mem://nominal-instance-variable-assignment", "root")
   revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
-  AdamasV2::Parser.new(revision).parse
+  AdamasV2::Parser.new(revision, language_profile: profile).parse
 end
 
 describe "direct nominal-body instance-variable assignment" do
@@ -75,6 +78,32 @@ describe "direct nominal-body instance-variable assignment" do
     nominal_instance_variable_assignment_source_text(value.span, tree.revision).should eq("1")
     nominal_body = tree.nodes.find(&.kind.nominal_body?).not_nil!
     nominal_body.children.should contain(declaration.ref)
+  end
+
+  it "owns a symbol literal after a typed instance variable's initializer separator" do
+    AdamasV2::SourceLanguageProfile.each do |profile|
+      [" ", " # valeur\n    "].each do |separator|
+        declaration_text = "@value : Symbol =#{separator}:a"
+        source = "# café\nclass Counter\n  #{declaration_text}\nend\n"
+        result = nominal_instance_variable_assignment_result(source, profile)
+        result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+        tree = result.tree.not_nil!
+        body = tree.nodes.find(&.kind.nominal_body?).not_nil!
+        body.children.size.should eq(1)
+        declaration = tree.resolve(body.children.first)
+        declaration.kind.type_declaration?.should be_true
+        nominal_instance_variable_assignment_source_text(declaration.span, tree.revision).should eq(declaration_text)
+        children = declaration.children.map { |ref| tree.resolve(ref) }
+        children.map(&.kind).should eq([
+          AdamasV2::SyntaxNodeKind::InstanceVariable,
+          AdamasV2::SyntaxNodeKind::Path,
+          AdamasV2::SyntaxNodeKind::SymbolLiteral,
+        ])
+        children.map { |child| nominal_instance_variable_assignment_source_text(child.span, tree.revision) }
+          .should eq(["@value", "Symbol", ":a"])
+      end
+    end
   end
 
   it "keeps malformed and adjacent nominal-body instance-variable forms outside plain Assign" do

@@ -691,10 +691,14 @@ unsupported-syntax diagnostic on both bytes. Expression operands inside
 
 Method parameter defaults and typed Property, instance-variable, and local
 initializers can contain a source-owned regex literal. After the initializer
-`=`, a leading slash is scanned in expression operand position. The method
-default and typed Property slots check their permitted expression roots before
-constructing the owning node so an unsupported root has a source diagnostic.
-This contract covers parsing and source spans.
+`=`, a leading slash is scanned in expression operand position. Direct
+nominal-body instance-variable declarations also accept a symbol initializer
+such as `@value : Symbol = :a` in both source profiles. A newline after `=`
+can continue the initializer. The declaration retains distinct target, type,
+and literal children with their authored spans. The method default and typed
+Property slots check their permitted expression roots before constructing the
+owning node so an unsupported root has a source diagnostic. This contract
+covers parsing and source spans.
 
 `GenericType` is a type node. `GenericApplication` is an expression node.
 Generic expression composition is **VERIFIED within the tested syntax and
