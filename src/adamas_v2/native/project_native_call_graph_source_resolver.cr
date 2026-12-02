@@ -99,7 +99,7 @@ module AdamasV2
           message = if generic_candidate
                       "native graph call '#{site.name}' requires unshadowed builtin Int32 and Bool types"
                     else
-                      "native graph call '#{site.name}' requires unshadowed builtin scalar types. Write concrete parameters as ::Int32 and results as ::Int32 or ::Bool"
+                      "native graph call '#{site.name}' has a signature outside the concrete graph profile. Parameters require builtin ::Int32 and results require builtin ::Int32 or ::Bool"
                     end
           refuse(NativeDiagnosticCode::UnsupportedSyntax, message, site.call_span)
         else

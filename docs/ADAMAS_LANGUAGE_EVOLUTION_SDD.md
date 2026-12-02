@@ -520,9 +520,10 @@ in explicit input restrictions. Those declarations retain their ordered
 formal handles. This is source syntax for root Adamas `def` signatures.
 The native executable call graph specializes bare scalar binders. It covers
 a direct root call such as `id(7_i32)` and a call inside a reached wrapper
-such as `def answer() : ::Int32`. The equivalent wrapper written with
-`: Int32` selects concrete scalar lowering and gets a refusal at the
-generic call with an example of a graph entry signature. Concrete graph
+such as `def answer(x : ::Int32) : ::Int32`. The wrapper with unqualified
+scalar types selects concrete lowering and gets a refusal at the generic
+call. Refusals for this call and for mixed signatures show a qualified graph
+entry with both a parameter and a result. Concrete graph
 parameters require builtin `::Int32`. A concrete graph result may use
 builtin `::Int32` or `::Bool`. Generic calls can specialize for `Int32`
 and `Bool`, and the executable's final expression must produce `Int32`.

@@ -5,7 +5,7 @@ require "./project_nominal_static_method_call_resolver"
 require "./project_nominal_static_method_program_validator"
 
 module AdamasV2
-  private NATIVE_CALL_GRAPH_ENTRY_HINT = "Call a root function with a signature such as 'def answer() : ::Int32' to select the graph"
+  private NATIVE_CALL_GRAPH_ENTRY_HINT = "To select the graph through a concrete root function, write ::Int32 for each parameter and ::Int32 or ::Bool for the result, as in 'def answer(x : ::Int32) : ::Int32'"
 
   enum ProjectScalarProgramUnavailableReason
     ProjectLoweringUnavailable
@@ -570,7 +570,7 @@ module AdamasV2
       return unless name.in?("Int32", "Bool")
 
       unsupported!(candidate.origin, node.span,
-        "type '::#{name}' is outside concrete scalar lowering. Concrete signatures use unqualified types. Graph signatures use ::Int32 parameters and ::Int32 or ::Bool results")
+        "type '::#{name}' is outside concrete scalar lowering. #{NATIVE_CALL_GRAPH_ENTRY_HINT}. For calls without generics, concrete lowering uses unqualified types")
     end
 
     private def lower_function_body(

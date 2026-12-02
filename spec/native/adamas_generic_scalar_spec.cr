@@ -458,8 +458,8 @@ describe "Adamas generic scalar product graph" do
     end
   end
 
-  entry_hint = "Call a root function with a signature such as 'def answer() : ::Int32' to select the graph"
-  mixed_hint = "type '::Int32' is outside concrete scalar lowering. Concrete signatures use unqualified types. Graph signatures use ::Int32 parameters and ::Int32 or ::Bool results"
+  entry_hint = "To select the graph through a concrete root function, write ::Int32 for each parameter and ::Int32 or ::Bool for the result, as in 'def answer(x : ::Int32) : ::Int32'"
+  mixed_hint = "type '::Int32' is outside concrete scalar lowering. #{entry_hint}. For calls without generics, concrete lowering uses unqualified types"
   {
     "reached generic call in a concrete executable" => {
       "def answer() : Int32; id(7_i32); end\nanswer()",
@@ -484,7 +484,7 @@ describe "Adamas generic scalar product graph" do
     "reached concrete helper without qualified types" => {
       "def inner(value : Int32) : Int32; id(value); end\ndef outer() : ::Int32; inner(7_i32); end\nouter()",
       "inner(7_i32)",
-      "native graph call 'inner' requires unshadowed builtin scalar types. Write concrete parameters as ::Int32 and results as ::Int32 or ::Bool",
+      "native graph call 'inner' has a signature outside the concrete graph profile. Parameters require builtin ::Int32 and results require builtin ::Int32 or ::Bool",
     },
     "generic helper with a shadowed builtin" => {
       "struct Int32; end\nid(7_i32)",
@@ -517,6 +517,37 @@ describe "Adamas generic scalar product graph" do
         span.start_byte.should eq(source.byte_index(fragment).not_nil!.to_i64)
         span.end_byte.should eq(span.start_byte + fragment.bytesize)
       end
+    end
+  end
+
+  it "compiles the parameterized graph entrypoint suggested by mixed-signature diagnostics" do
+    source = <<-ADAMAS
+      def id(value : type T) -> T
+        value
+      end
+
+      def answer(x : ::Int32) : ::Int32
+        id(x)
+      end
+
+      answer(7_i32)
+      ADAMAS
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-signature-guidance") do |project|
+      root = File.join(project, "main.adm")
+      output = File.join(project, "native-output")
+      File.write(root, source)
+      result = AdamasV2::ProductCompiler.new(
+        session: adamas_generic_scalar_session(project, true),
+        native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+      ).compile(
+        root_path: root,
+        output_directory: output,
+        target: ADAMAS_GENERIC_SCALAR_TARGET,
+        mode: "debug",
+      )
+
+      result.snapshot.readiness.ready_for_semantic_phase?.should be_true
+      result.compiled?.should be_true, result.native_result.try(&.diagnostic).try(&.message)
     end
   end
 
