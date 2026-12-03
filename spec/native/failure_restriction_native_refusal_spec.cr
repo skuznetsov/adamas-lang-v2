@@ -31,7 +31,7 @@ private def failure_restriction_native_text(revision : AdamasV2::SourceRevision,
   String.new(revision.bytes).byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32)
 end
 
-private def failure_restriction_native_expect_refusal(source : String, label : String) : Nil
+private def failure_restriction_native_expect_refusal(source : String, label : String, message : String, spelling : String) : Nil
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("failure-restriction-#{label}") do |project|
     filename = "main.adm"
     root = File.join(project, filename)
@@ -60,16 +60,16 @@ private def failure_restriction_native_expect_refusal(source : String, label : S
 
     diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
     diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
-    diagnostic.message.should eq("typed failure restrictions are not supported by native lowering yet")
+    diagnostic.message.should eq(message)
     span = diagnostic.range.as(AdamasV2::SourceSpan)
     span.validate_for!(revision)
-    failure_restriction_native_text(revision, span).should eq("fails")
+    failure_restriction_native_text(revision, span).should eq(spelling)
   end
 end
 
-describe "native typed failure restriction preflight" do
-  it "refuses an unused restricted def in standalone compilation before artifacts" do
-    failure_restriction_native_expect_refusal(<<-ADM, "standalone")
+describe "native typed failure restriction refusal" do
+  it "refuses a nominal error type on an unused standalone function before artifacts" do
+    failure_restriction_native_expect_refusal(<<-ADM, "standalone", "typed failure error type must be unqualified Int32 or Bool", "FrameError")
       def read(kind : Int32) : Int32 fails FrameError
         case kind
         when 1
@@ -84,7 +84,7 @@ describe "native typed failure restriction preflight" do
   end
 
   it "refuses an unused restricted def in a hosted C export before artifacts" do
-    failure_restriction_native_expect_refusal(<<-ADM, "hosted")
+    failure_restriction_native_expect_refusal(<<-ADM, "hosted", "typed failure restrictions are not supported by native lowering yet", "fails")
       fun adamas_failure_probe() : Int32
         1
       end

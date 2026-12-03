@@ -45,7 +45,7 @@ module AdamasV2
 
     def zero_argument_function?(name : String) : Bool
       if lookup = @inventory.lookup_top_level_free_function(name).as?(ProjectFunctionUnique)
-        return lookup.candidate.supported? && lookup.candidate.parameter_count.zero?
+        return lookup.candidate.supported? && !lookup.candidate.fallible? && lookup.candidate.parameter_count.zero?
       end
       false
     end
@@ -109,7 +109,7 @@ module AdamasV2
           )
         end
         result_type = candidate.result_type || raise ArgumentError.new("supported project function has no result type")
-        ScalarResolvedCall.new(candidate.reference, candidate.parameter_types, result_type)
+        ScalarResolvedCall.new(candidate.reference, candidate.parameter_types, result_type, candidate.failure_type)
       else
         raise ProjectCallResolutionError.new(
           @caller_origin,

@@ -128,10 +128,11 @@ module AdamasV2
 
         parameter_types = resolved_candidate.parameter_types
         result_type = resolved_candidate.result_type || raise ArgumentError.new("project emission candidate has no result type")
+        result_matches = body.tree.result_type == result_type || (resolved_candidate.fallible? && body.tree.terminates?(body.tree.root))
         unless resolved_candidate.supported? && resolved_candidate.signature_fact.try(&.supported_shape) == true &&
                parameter_types.size == resolved_candidate.parameter_count && !result_type.no_value? &&
                body.candidate.same?(resolved_candidate) && body.origin.same?(resolved_candidate.origin) &&
-               origins.owns?(body.origin) && body.tree.result_type == result_type
+               origins.owns?(body.origin) && body.tree.failure_type == resolved_candidate.failure_type && result_matches
           raise ArgumentError.new("project emission candidate, body, and signature differ")
         end
 

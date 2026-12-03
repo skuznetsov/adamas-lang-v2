@@ -210,7 +210,8 @@ module AdamasV2
       tree = @root_origin.tree
       root_statements = root_refs.reject do |ref|
         node = tree.resolve(ref)
-        node.kind.function_def? || node.kind.require? || defer_generic_definition?(tree, node, budget)
+        ProjectFunctionInventory.candidate_definition?(@source_origins, @root_origin, node) ||
+          node.kind.require? || defer_generic_definition?(tree, node, budget)
       end
       root_span = sequence_span(@root_origin, root_statements)
       root_resolver = ProjectScalarCallResolverAdapter.new(
@@ -220,7 +221,11 @@ module AdamasV2
         budget,
         @deferred_generic_definitions,
       )
-      root_result = ScalarLowerer.new(@root_origin.revision, macro_call_admission: @macro_call_admission).lower_roots(
+      root_result = ScalarLowerer.new(
+        @root_origin.revision,
+        macro_call_admission: @macro_call_admission,
+        allow_typed_failure: @inventory.typed_failure_mode?,
+      ).lower_roots(
         @root_origin.tree,
         root_statements,
         root_span,
@@ -237,6 +242,14 @@ module AdamasV2
         budget.consume!(export.span)
         reachable << export.reference
         pending << @inventory.resolve(export.reference)
+      end
+      if @inventory.typed_failure_mode?
+        @inventory.candidates.each do |candidate|
+          next unless candidate.fallible?
+          next unless reachable.add?(candidate.reference)
+          budget.consume!(candidate.definition_span)
+          pending << candidate
+        end
       end
       enqueue_reached!(root_resolver, reachable, pending, budget)
 
@@ -539,6 +552,10 @@ module AdamasV2
         unless names.add?(candidate.name)
           unsupported!(candidate.origin, candidate.definition_span, "duplicate top-level free-function names are outside the B2 profile")
         end
+        if candidate.fallible? && !candidate.failure_type
+          failure_span = candidate.failure_type_span || candidate.failure_restriction_span || candidate.definition_span
+          unsupported!(candidate.origin, failure_span, "typed failure error type must be unqualified Int32 or Bool")
+        end
         unless candidate.supported? && candidate.signature_fact.try(&.supported_shape) == true &&
                !candidate.result_type.nil? && parameter_types.size == candidate.parameter_count
           if !export && candidate.origin.tree.language_profile.experimental_adamas?
@@ -580,7 +597,8 @@ module AdamasV2
     ) : Tuple(ProjectScalarFunctionBody, ProjectScalarCallResolverAdapter)
       origin = candidate.origin
       definition = @source_origins.resolve(candidate.definition_ref).node
-      unless definition.kind.function_def? && definition.children.size == 2 && definition.name == candidate.name
+      unless ProjectFunctionInventory.candidate_definition?(@source_origins, origin, definition) &&
+             definition.children.size == 2 && definition.name == candidate.name
         unsupported!(origin, candidate.definition_span, "function candidate no longer matches its source definition")
       end
       signature = origin.tree.resolve(definition.children.first)
@@ -596,7 +614,8 @@ module AdamasV2
         scalar_type = fact.scalar_type || unsupported!(origin, fact.span, "supported parameter has no scalar type")
         type_ref = fact.type_ref || unsupported!(origin, fact.span, "supported parameter has no exact type child")
         type_node = @source_origins.resolve(type_ref).node
-        unless parameter_node.kind.parameter? && parameter_node.children.size == 1 &&
+        expected_parameter_kind = signature.kind.function_signature? ? parameter_node.kind.parameter? : parameter_node.kind.method_parameter?
+        unless expected_parameter_kind && parameter_node.children.size == 1 &&
                parameter_node.name == name && parameter_node.name_span.try { |span| same_span?(span, name_span, origin.revision) } == true &&
                type_node.ref == parameter_node.children.first && fact.supported_shape
           unsupported!(origin, fact.span, "parameter facts do not match the exact supported source shape")
@@ -617,6 +636,8 @@ module AdamasV2
         origin.revision,
         macro_call_admission: @macro_call_admission,
         export_kind: export.try(&.kind) || ScalarExportKind::Scalar,
+        allow_typed_failure: @inventory.typed_failure_mode?,
+        failure_type: candidate.fallible? ? candidate.failure_type : nil,
       ).lower_roots(
         origin.tree,
         body_roots,
@@ -626,7 +647,7 @@ module AdamasV2
         budget,
       )
       tree = body_result.tree || raise_lowering_failure(body_result.diagnostic.not_nil!, origin, resolver.failure)
-      unless tree.result_type == result_type
+      unless tree.result_type == result_type || (candidate.fallible? && tree.terminates?(tree.root))
         message, span = if body_roots.empty?
                           callable = export && export.reference != candidate.reference ? "scalar def helper" : "function"
                           {"#{callable} '#{candidate.name}' requires a body that returns #{result_type}", candidate.name_span}

@@ -50,6 +50,10 @@ module AdamasV2
     def call_scoped_handle? : ::Bool
       borrowed_bytes? || frame_output?
     end
+
+    def typed_failure_payload? : ::Bool
+      int32? || bool?
+    end
   end
 
   enum ScalarNodeKind
@@ -90,6 +94,12 @@ module AdamasV2
     UInt32ToUInt64
     FrameStatusLiteral
     FrameStageOutput
+    TryCall
+    FailureReturn
+
+    def call? : ::Bool
+      function_call? || try_call?
+    end
 
     def integer_literal? : ::Bool
       int32_literal? || u_int64_literal? || u_int32_literal?
@@ -133,6 +143,31 @@ module AdamasV2
 
     def negated_membership? : ::Bool
       not_in_half_open_range? || not_in_int32_list?
+    end
+  end
+
+  # A branch that exits with a typed failure does not contribute a value
+  # to its continuation. A loop and a short-circuit RHS can both be skipped.
+  private module ScalarFailureFlow
+    def self.terminates?(kind : ScalarNodeKind, children : Array(NodeRef), &terminates : NodeRef -> Bool) : Bool
+      case kind
+      when .failure_return? then true
+      when .sequence?       then children.any? { |child| yield child }
+      when .group?          then yield children.first
+      when .if?, .unless?   then children.size == 3 && yield(children[1]) && yield(children[2])
+      else                       false
+      end
+    end
+
+    def self.arm_type(
+      then_type : ScalarValueType,
+      else_type : ScalarValueType,
+      then_exits : Bool,
+      else_exits : Bool,
+    ) : ScalarValueType?
+      return else_type if then_exits
+      return then_type if else_exits
+      then_type if then_type == else_type && !then_type.no_value?
     end
   end
 
@@ -258,11 +293,13 @@ module AdamasV2
     getter local_count : Int32
     getter language_profile : SourceLanguageProfile
     getter export_kind : ScalarExportKind
+    getter failure_type : ScalarValueType?
 
     @nodes : Array(ScalarNode)
     @local_types : Array(ScalarValueType)
     @local_names : Array(String)
     @node_types : Array(ScalarValueType)
+    @terminating_nodes : Array(Bool)
     @discard_assignment_lexical_facts : RevisionLexicalFacts?
     @discard_assignment_source_layout : SyntaxSourceLayout?
     @membership_source_layout : SyntaxSourceLayout?
@@ -279,11 +316,13 @@ module AdamasV2
       *,
       @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
       @export_kind : ScalarExportKind = ScalarExportKind::Scalar,
+      @failure_type : ScalarValueType? = nil,
     )
       @nodes = nodes.dup
       @local_types = local_types ? local_types.dup : Array(ScalarValueType).new(@local_count, ScalarValueType::Int32)
       @local_names = local_names ? local_names.map(&.dup) : [] of String
       @node_types = [] of ScalarValueType
+      @terminating_nodes = [] of Bool
       @discard_assignment_lexical_facts = nil
       @discard_assignment_source_layout = nil
       @scalar_source_layout = nil
@@ -311,6 +350,11 @@ module AdamasV2
       @node_types[ref.index.to_i32]
     end
 
+    def terminates?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @failure_type ? @terminating_nodes[ref.index.to_i32] : false
+    end
+
     def resolve(ref : NodeRef) : ScalarNode
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       @nodes[ref.index.to_i32]
@@ -318,6 +362,11 @@ module AdamasV2
 
     def validate! : Nil
       @node_types.clear
+      @terminating_nodes.clear
+      if (failure_type = @failure_type) &&
+         (!@language_profile.experimental_adamas? || !@export_kind.scalar? || !failure_type.typed_failure_payload?)
+        raise ArgumentError.new("typed failure requires a supported Adamas scalar error type")
+      end
       raise ArgumentError.new("scalar tree requires valid UTF-8 source") unless @revision.valid_utf8?
       raise ArgumentError.new("scalar local count cannot be negative") if @local_count < 0
       raise ArgumentError.new("scalar local type count must match local count") unless @local_types.size == @local_count
@@ -352,8 +401,8 @@ module AdamasV2
         unless node.kind.compare_chain? || node.comparison_metadata_empty?
           raise ArgumentError.new("comparison metadata is only valid on CompareChain nodes")
         end
-        unless node.kind.function_call? || (node.call_target.nil? && node.call_result_type.nil? && node.function_name_span.nil? && node.function_syntax_ref.nil?)
-          raise ArgumentError.new("function-call metadata is only valid on FunctionCall nodes")
+        unless node.kind.call? || (node.call_target.nil? && node.call_result_type.nil? && node.function_name_span.nil? && node.function_syntax_ref.nil?)
+          raise ArgumentError.new("function-call metadata requires a scalar call node")
         end
         unless node.kind.local_op_assign_checked? || node.kind.subtract_wrapping? || (node.local_op_assignment_operator.nil? && node.operator_span.nil?)
           raise ArgumentError.new("operator metadata is only valid on LocalOpAssignChecked or SubtractWrapping nodes")
@@ -373,6 +422,9 @@ module AdamasV2
           children << child_node
         end
         validate_shape!(source, node, children)
+        if @failure_type
+          @terminating_nodes << ScalarFailureFlow.terminates?(node.kind, node.children) { |child| terminates?(child) }
+        end
         @node_types << inferred_type(node)
       end
 
@@ -656,7 +708,7 @@ module AdamasV2
                        end
           raise ArgumentError.new("CompareChain middle policy does not match its lowered operand kind") unless compatible
         end
-      when .function_call?
+      when .call?
         target = node.call_target
         result_type = node.call_result_type
         name = node.name
@@ -670,11 +722,17 @@ module AdamasV2
         end
         name_span.validate_for!(@revision)
         target_ref = target.reference
-        source_name_position_valid = case target_ref
-                                     when FunctionRef
-                                       name_span.start_byte == node.span.start_byte
-                                     when NominalStaticMethodRef
-                                       name_span.start_byte > node.span.start_byte
+        source_name_position_valid = if node.kind.try_call?
+                                       @failure_type && target_ref.is_a?(FunctionRef) &&
+                                         name_span.start_byte >= node.span.start_byte + 3 &&
+                                         scalar_source_layout.receiver_free_identifier_token_at?(node.span.start_byte, node.span.start_byte + 3, "try")
+                                     else
+                                       case target_ref
+                                       when FunctionRef
+                                         name_span.start_byte == node.span.start_byte
+                                       when NominalStaticMethodRef
+                                         name_span.start_byte > node.span.start_byte
+                                       end
                                      end
         unless source_name_position_valid && name_span.end_byte <= node.span.end_byte - 2 &&
                bytes_equal?(source, name_span.start_byte, name_span.end_byte, name)
@@ -688,37 +746,10 @@ module AdamasV2
         if children.empty? && node.span.end_byte <= name_span.end_byte + 1
           raise ArgumentError.new("zero-argument FunctionCall span must include parentheses")
         end
-      when .if?
-        unless no_payload?(node) && children.size == 3
-          raise ArgumentError.new("If requires condition, then value, else value, and no payload")
-        end
-        condition_type = type_for(children[0])
-        then_type = type_for(children[1])
-        else_type = type_for(children[2])
-        unless (condition_type.int32? || condition_type.bool?) && then_type == else_type && !then_type.no_value?
-          raise ArgumentError.new("If requires a Bool/Int32 condition and same-typed value arms")
-        end
-        unless bytes_equal?(source, node.span.start_byte, node.span.start_byte + 2, "if") &&
-               bytes_equal?(source, node.span.end_byte - 3, node.span.end_byte, "end") &&
-               contains_keyword?(source, children[1].span.end_byte, children[2].span.start_byte, "else")
-          raise ArgumentError.new("If source span must include its condition, else, and matching end")
-        end
-      when .unless?
-        unless @language_profile.experimental_adamas? && no_payload?(node) && children.size == 3
-          raise ArgumentError.new("Unless requires a condition, two value arms, and no payload in the Adamas profile")
-        end
-        condition_type = type_for(children[0])
-        then_type = type_for(children[1])
-        else_type = type_for(children[2])
-        unless condition_type.bool? && then_type == else_type && !then_type.no_value?
-          raise ArgumentError.new("Unless requires a Bool condition and same-typed value arms")
-        end
-        layout = scalar_source_layout
-        unless layout.keyword_token_at?(node.span.start_byte, node.span.start_byte + "unless".bytesize, "unless") &&
-               layout.keyword_token_at?(node.span.end_byte - "end".bytesize, node.span.end_byte, "end") &&
-               contains_keyword?(source, children[1].span.end_byte, children[2].span.start_byte, "else")
-          raise ArgumentError.new("Unless source span must include its prefix, else, and matching end")
-        end
+      when .failure_return?
+        validate_failure_return!(node, children)
+      when .if?, .unless?
+        validate_conditional!(source, node, children)
       when .while?
         unless no_payload?(node) && children.size == 2
           raise ArgumentError.new("While requires condition and body, with no payload")
@@ -731,6 +762,58 @@ module AdamasV2
                bytes_equal?(source, node.span.end_byte - 3, node.span.end_byte, "end")
           raise ArgumentError.new("While source span must include its condition and matching end")
         end
+      end
+    end
+
+    private def validate_failure_return!(node : ScalarNode, children : Array(ScalarNode)) : Nil
+      operand = children.first?
+      unless @failure_type && no_payload?(node) && children.size == 1 && operand &&
+             type_for(operand) == @failure_type && node.span.end_byte == operand.span.end_byte
+        raise ArgumentError.new("FailureReturn requires one value matching the declared error type")
+      end
+      start = node.span.start_byte
+      value_start = operand.span.start_byte
+      layout = scalar_source_layout
+      arrow = layout.skip_horizontal_only(start + 4, value_start)
+      unless arrow && arrow + 2 <= value_start &&
+             layout.receiver_free_identifier_token_at?(start, start + 4, "fail") &&
+             layout.operator_token_at?(arrow, arrow + 2, "=>") &&
+             layout.skip_horizontal_only(arrow + 2, value_start) == value_start
+        raise ArgumentError.new("FailureReturn requires the exact 'fail =>' source tokens")
+      end
+    end
+
+    private def validate_conditional!(source : Bytes, node : ScalarNode, children : Array(ScalarNode)) : Nil
+      unless no_payload?(node) && children.size.in?(2, 3)
+        raise ArgumentError.new("scalar conditional requires a condition and its source arms")
+      end
+      condition, then_arm = children
+      condition_type = type_for(condition)
+      unless condition_type.bool? || (node.kind.if? && condition_type.int32?)
+        raise ArgumentError.new("scalar conditional has an unsupported condition type")
+      end
+      keyword = node.kind.if? ? "if" : "unless"
+      ending = node.span.end_byte - 3
+      prefix_valid = if node.kind.if?
+                       bytes_equal?(source, node.span.start_byte, node.span.start_byte + 2, keyword) &&
+                         bytes_equal?(source, ending, node.span.end_byte, "end")
+                     else
+                       layout = scalar_source_layout
+                       @language_profile.experimental_adamas? &&
+                         layout.keyword_token_at?(node.span.start_byte, node.span.start_byte + keyword.bytesize, keyword) &&
+                         layout.keyword_token_at?(ending, node.span.end_byte, "end")
+                     end
+      unless prefix_valid
+        raise ArgumentError.new("scalar conditional span must include its prefix and matching end")
+      end
+      if else_arm = children[2]?
+        unless ScalarFailureFlow.arm_type(type_for(then_arm), type_for(else_arm), terminates?(then_arm.ref), terminates?(else_arm.ref)) &&
+               contains_keyword?(source, then_arm.span.end_byte, else_arm.span.start_byte, "else")
+          raise ArgumentError.new("scalar conditional requires compatible arms and an exact else")
+        end
+      elsif !terminates?(then_arm.ref) ||
+            scalar_source_layout.skip_complete_control_separators(then_arm.span.end_byte, ending) != ending
+        raise ArgumentError.new("a scalar conditional without else requires a terminating arm")
       end
     end
 
@@ -782,6 +865,8 @@ module AdamasV2
     end
 
     private def inferred_type(node : ScalarNode) : ScalarValueType
+      return ScalarValueType::NoValue if @failure_type && terminates?(node.ref)
+
       if type = node.kind.export_call_result
         return type
       end
@@ -813,10 +898,13 @@ module AdamasV2
       when .discard_assign?
         type_for_ref(node.children.first)
       when .if?, .unless?
-        type_for_ref(node.children[1])
-      when .while?
+        children = node.children
+        return ScalarValueType::NoValue unless else_arm = children[2]?
+        then_arm = children[1]
+        ScalarFailureFlow.arm_type(type_for_ref(then_arm), type_for_ref(else_arm), terminates?(then_arm), terminates?(else_arm)).not_nil!
+      when .while?, .failure_return?
         ScalarValueType::NoValue
-      when .function_call?
+      when .call?
         node.call_result_type || raise ArgumentError.new("FunctionCall has no result type hint")
       else
         raise ArgumentError.new("unknown scalar node kind")

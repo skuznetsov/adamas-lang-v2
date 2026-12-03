@@ -1533,13 +1533,23 @@ Preserve ordinary calls to `fail` and `fails` and the hash rocket. The
 pinned Crystal profile keeps its grammar.
 
 In `spec/native/failure_restriction_native_refusal_spec.cr`, check that
-standalone and hosted compilation refuse at `fails` before publishing
-artifacts, including when the declared function is unused. Run the
-unfiltered `scripts/test.py` suite and the pinned whole-AST comparison.
-Reverting the grammar slice removes the syntax nodes and native guard
-together.
+standalone compilation refuses an error type outside its scalar slice and
+hosted compilation refuses at `fails` before publishing artifacts, including
+when the declared function is unused. Run the unfiltered `scripts/test.py`
+suite and the pinned whole-AST comparison. Revert native admission before
+reverting the grammar slice.
 
 #### Typed failure and lowering
+
+Start with standalone concrete root `.adm` functions and `Int32` or
+`Bool` errors. Run `scripts/test.py -- spec/native/adamas_native_typed_failure_spec.cr`
+with the pinned toolchain. Drive the compiled private callables from a
+test-only LLVM entry in debug and release. Check the outcome tag and the
+selected payload even when success and failure have the same type and
+value. Checked overflow must use its own outcome. For
+`fail => try read(1)` and a conditional operand, require the underlying
+error to exit immediately or the success value to become the explicit
+failure. Reverting this native slice restores the parser-only refusal.
 
 Represent success and typed failure as tagged outcomes. Reject a plain
 operand, an incompatible error channel, and a propagation site outside a

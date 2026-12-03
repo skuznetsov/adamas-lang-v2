@@ -81,7 +81,8 @@ module AdamasV2
         return failure(NativeDiagnosticCode::InvalidScalarTree, "project source validation returned an unsupported result")
       end
 
-      if diagnostic = FailureRestrictionNativePreflight.project_diagnostic(origins)
+      failure_preflight = FailureRestrictionNativePreflight.project_status(origins)
+      if diagnostic = failure_preflight.diagnostic
         return NativeCompileResult.new(nil, diagnostic)
       end
 
@@ -97,6 +98,10 @@ module AdamasV2
           refusal.message,
           refusal.span,
         ))
+      end
+
+      if failure_preflight.typed_failure_mode
+        return compile_scalar_project(origins, destination, toolchain, mode, harness, macro_call_admission)
       end
 
       unless origins.root_origin.tree.root_c_exports.empty?
@@ -216,6 +221,9 @@ module AdamasV2
       end
 
       syntax_tree = parse_result.tree.not_nil!
+      if diagnostic = FailureRestrictionNativePreflight.revision_diagnostic(syntax_tree)
+        return NativeCompileResult.new(nil, diagnostic)
+      end
       macro_call_admission = ProjectNativeMacroCallAdmission.for_revision(target, @pinned_environment)
       if refusal = macro_call_admission.revision_effects_refusal(revision, syntax_tree)
         return NativeCompileResult.new(nil, NativeDiagnostic.new(

@@ -583,7 +583,7 @@ once they agree on correctness.
 
 ## Typed failure and propagation
 
-The proposed fallible function has a success type and a distinct typed error
+The fallible function has a success type and a distinct typed error
 channel. Both outcomes remain distinguishable when the payload types
 coincide. For example, `first` specialized with `T = NotFound` can return a
 found element of that type or report an absent element. Keep the same
@@ -627,9 +627,12 @@ argument and returns `nil`. Crystal rejects the fat arrow in a
 transfer.
 
 The syntax tree records the error type in `FailureRestriction` and the
-failure statement in `FailureReturn`. Native compilation refuses the
-clause at its source before publication. Tagged outcomes and their type
-checks require a separate admission.
+failure statement in `FailureReturn`. The initial native path covers
+standalone `.adm` programs with concrete root functions and an unqualified
+`Int32` or `Bool` error type. It checks every fallible body, including
+unused definitions. Private callables carry distinct tags for success,
+typed failure and checked overflow. Hosted libraries and other error
+types remain outside this native slice.
 
 Propagation evaluates its operand once,
 yields the success payload or returns the compatible error from the
@@ -638,7 +641,15 @@ including in statement position where its result would be discarded.
 Start with the same declared error type at each propagation site.
 Require a typed error channel on the operand and a compatible enclosing
 channel. Report an unhandled failure or a missing or incompatible
-channel at its source expression.
+channel at its source expression. In this native slice the error types
+must match exactly, including for calls in a short-circuited operand.
+
+In `fail => try read(1)`, an error from `read` exits the enclosing
+function with that same error. On success its value becomes the payload
+of the explicit failure exit and must have the declared error type.
+The same evaluation order applies inside a conditional failure operand.
+A prefix `if` or `unless` whose only arm always exits with a failure
+can guard the rest of the body without an `else`.
 
 A normal scope exit and a typed failure each run the established cleanup
 once for a successfully acquired resource. A failed acquisition leaves
@@ -682,9 +693,10 @@ as in `try(read() do ... end)` or `try(read() { ... })`. The parser
 rejects the standalone forms `try(read()) do ... end` and
 `try(read()) { ... }` because the propagation expression has no callee
 to which the block can attach.
-The native scalar paths refuse the propagation node before publication.
-The dedicated error channel, operand checks, and propagation lowering
-need their own admission.
+The standalone native slice supports propagation of one direct
+parenthesized call, with optional grouping around that call. Blocks,
+native `case` lowering, fallible generic signatures, and typed failure
+at the C boundary require their own admission.
 
 Exceptions from Crystal calls remain exception effects through the
 propagation expression. The prefix handles the typed result only. A

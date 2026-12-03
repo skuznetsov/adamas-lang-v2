@@ -76,13 +76,22 @@ module AdamasV2
   class ScalarResolvedCall
     getter reference : FunctionRef
     getter result_type : ScalarValueType
+    getter failure_type : ScalarValueType?
 
     @parameter_types : Array(ScalarValueType)
 
-    def initialize(@reference : FunctionRef, parameter_types : Array(ScalarValueType), @result_type : ScalarValueType)
+    def initialize(
+      @reference : FunctionRef,
+      parameter_types : Array(ScalarValueType),
+      @result_type : ScalarValueType,
+      @failure_type : ScalarValueType? = nil,
+    )
       @parameter_types = parameter_types.dup
       raise ArgumentError.new("function call result type must carry a value") if @result_type.no_value?
       raise ArgumentError.new("function parameter types must carry values") if @parameter_types.any?(&.no_value?)
+      if (failure_type = @failure_type) && !failure_type.typed_failure_payload?
+        raise ArgumentError.new("function error type is outside the typed scalar failure slice")
+      end
     end
 
     def parameter_types : Array(ScalarValueType)

@@ -302,7 +302,13 @@ module AdamasV2
       parameter_types = entry.parameter_types
       arguments = incoming_arguments(parameter_types)
       arguments << "ptr %result"
-      @lines << "define internal i1 @#{transport_symbol(entry)}(#{arguments.join(", ")}) {"
+      failure_type = @tree.failure_type
+      if failure_type && (!@project_program || @project_program.try(&.export))
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "typed failure requires a standalone scalar project function")
+      end
+      arguments << "ptr %error" if failure_type
+      status_type = failure_type ? "i2" : "i1"
+      @lines << "define internal #{status_type} @#{transport_symbol(entry)}(#{arguments.join(", ")}) {"
       @lines << "entry:"
       emit_local_allocations
       parameter_types.each_with_index do |type, index|
@@ -310,17 +316,17 @@ module AdamasV2
       end
       emit_tree_scratch_allocations
 
-      root = @tree.resolve(@tree.root)
-      last_value = nil.as(String?)
-      root.children.each { |child| last_value = emit_value(child) }
-      case entry.result_type
-      when .int32?, .u_int32?, .u_int64?, .byte_offset?, .byte_count?, .bool?, .frame_status?
-        value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function result has no LLVM value")
-        emit_store(entry.result_type, value, "%result")
-      else
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function has no supported result storage")
+      last_value = emit_value(@tree.root)
+      unless @tree.terminates?(@tree.root)
+        case entry.result_type
+        when .int32?, .u_int32?, .u_int64?, .byte_offset?, .byte_count?, .bool?, .frame_status?
+          value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function result has no LLVM value")
+          emit_store(entry.result_type, value, "%result")
+        else
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function has no supported result storage")
+        end
+        @lines << (failure_type ? "  ret i2 0" : "  ret i1 false")
       end
-      @lines << "  ret i1 false"
       @lines << "}"
       @lines << ""
     end
@@ -335,7 +341,9 @@ module AdamasV2
       @tree.nodes.each do |node|
         if node.kind.if? || node.kind.unless?
           type = @tree.value_type(node.ref)
-          @lines << "  %ifout#{node.ref.index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
+          unless type.no_value?
+            @lines << "  %ifout#{node.ref.index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
+          end
         elsif node.kind.and? || node.kind.or?
           @lines << "  %logicout#{node.ref.index} = alloca i1, align 1"
         elsif node.kind.compare_chain?
@@ -346,15 +354,23 @@ module AdamasV2
             type = @tree.value_type(node.children[middle_index + 1])
             @lines << "  %chainmid#{node.ref.index}_#{middle_index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
           end
-        elsif node.kind.function_call?
+        elsif node.kind.call?
           type = node.call_result_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type")
           @lines << "  %callout#{node.ref.index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
+          if node.kind.try_call?
+            target = resolve_call_entry(node)
+            error_type = target.body.failure_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "TryCall target has no typed failure")
+            @lines << "  %callerr#{node.ref.index} = alloca #{llvm_type(error_type)}, align #{llvm_alignment(error_type)}"
+          end
         end
       end
     end
 
     private def emit_evaluator : Nil
       @tree = @program.try(&.main) || @project_program.try(&.main) || @graph_program.try(&.main) || @tree
+      if @tree.failure_type
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "standalone scalar evaluation cannot return typed failure")
+      end
       @local_types = @tree.local_types
       @next_temporary = 0
       @next_label = 0
@@ -396,7 +412,10 @@ module AdamasV2
       case node.kind
       when .sequence?
         last = nil.as(String?)
-        node.children.each { |child| last = emit_value(child) }
+        node.children.each do |child|
+          last = emit_value(child)
+          break if @tree.terminates?(child)
+        end
         last
       when .group?
         emit_value(node.children.first)
@@ -470,8 +489,10 @@ module AdamasV2
         emit_if(node, invert_condition: true)
       when .while?
         emit_while(node)
-      when .function_call?
-        emit_function_call(node)
+      when .call?
+        emit_call(node)
+      when ScalarNodeKind::FailureReturn
+        emit_failure_return(node)
       when ScalarNodeKind::ByteCountFromUInt64
         emit_byte_count_from_uint64(node)
       when ScalarNodeKind::BorrowedBytesStart
@@ -493,44 +514,80 @@ module AdamasV2
       end
     end
 
-    private def emit_function_call(node : ScalarNode) : String
-      call_target = node.call_target || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no tagged target")
-      target = if graph_plan = @graph_emission_plan
-                 graph_plan.resolve(call_target)
-               elsif project_plan = @project_emission_plan
-                 project_plan.resolve(call_target)
-               else
-                 plan = @emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall requires a validated emission plan")
-                 plan.resolve(call_target)
-               end
+    private def resolve_call_entry(node : ScalarNode) : ScalarEmissionEntry
+      call_target = node.call_target || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar call has no tagged target")
+      if graph_plan = @graph_emission_plan
+        graph_plan.resolve(call_target)
+      elsif project_plan = @project_emission_plan
+        project_plan.resolve(call_target)
+      else
+        plan = @emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar call requires a validated emission plan")
+        plan.resolve(call_target)
+      end
+    end
+
+    private def emit_call(node : ScalarNode) : String
+      target = resolve_call_entry(node)
       parameter_types = target.parameter_types
       arguments = node.children
+      failure_type = target.body.failure_type
+      if node.kind.try_call?
+        unless failure_type && failure_type == @tree.failure_type
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "TryCall requires matching typed failure channels")
+        end
+      elsif failure_type
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall target unexpectedly has typed failure")
+      end
       unless arguments.size == parameter_types.size
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall argument count differs from validated target")
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar call argument count differs from validated target")
       end
       unless node.call_result_type == target.result_type
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall result type differs from validated target")
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar call result type differs from validated target")
       end
 
       values = [] of String
       arguments.each_with_index do |argument, index|
         value = emit_value(argument).not_nil!
         unless @tree.value_type(argument) == parameter_types[index]
-          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall argument type differs from validated target")
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar call argument type differs from validated target")
         end
         values << "#{llvm_type(parameter_types[index])} #{value}"
       end
       values << "ptr %callout#{node.ref.index}"
       status = temp
-      @lines << "  #{status} = call i1 @#{transport_symbol(target)}(#{values.join(", ")})"
       label_id = @next_label
       @next_label += 1
-      overflow_label = "call.overflow.#{label_id}"
-      continue_label = "call.continue.#{label_id}"
-      @lines << "  br i1 #{status}, label %#{overflow_label}, label %#{continue_label}"
-      @lines << "#{overflow_label}:"
-      @lines << "  ret i1 true"
-      emit_label(continue_label)
+      if failure_type
+        values << "ptr %callerr#{node.ref.index}"
+        @lines << "  #{status} = call i2 @#{transport_symbol(target)}(#{values.join(", ")})"
+        success_label = "call.success.#{label_id}"
+        failure_label = "call.failure.#{label_id}"
+        overflow_label = "call.overflow.#{label_id}"
+        invalid_label = "call.invalid.#{label_id}"
+        @lines << "  switch i2 #{status}, label %#{invalid_label} ["
+        @lines << "    i2 0, label %#{success_label}"
+        @lines << "    i2 1, label %#{failure_label}"
+        @lines << "    i2 2, label %#{overflow_label}"
+        @lines << "  ]"
+        emit_label(failure_label)
+        error = temp
+        @lines << "  #{error} = load #{llvm_type(failure_type)}, ptr %callerr#{node.ref.index}, align #{llvm_alignment(failure_type)}"
+        emit_store(failure_type, error, "%error")
+        @lines << "  ret i2 1"
+        emit_label(overflow_label)
+        @lines << "  ret i2 2"
+        emit_label(invalid_label)
+        @lines << "  unreachable"
+        emit_label(success_label)
+      else
+        @lines << "  #{status} = call i1 @#{transport_symbol(target)}(#{values.join(", ")})"
+        overflow_label = "call.overflow.#{label_id}"
+        continue_label = "call.continue.#{label_id}"
+        @lines << "  br i1 #{status}, label %#{overflow_label}, label %#{continue_label}"
+        emit_label(overflow_label)
+        emit_overflow_return
+        emit_label(continue_label)
+      end
 
       result_type = target.result_type
       result = temp
@@ -565,6 +622,26 @@ module AdamasV2
 
     private def emit_store(type : ScalarValueType, value : String, pointer : String) : Nil
       @lines << "  store #{llvm_type(type)} #{value}, ptr #{pointer}, align #{llvm_alignment(type)}"
+    end
+
+    private def emit_failure_return(node : ScalarNode) : Nil
+      failure_type = @tree.failure_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FailureReturn requires a typed failure channel")
+      operand = node.children.first? || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FailureReturn has no payload")
+      value = emit_value(operand) || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FailureReturn payload has no LLVM value")
+      unless @tree.value_type(operand) == failure_type
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FailureReturn payload differs from the enclosing error type")
+      end
+      emit_store(failure_type, value, "%error")
+      @lines << "  ret i2 1"
+      nil
+    end
+
+    private def emit_overflow_return : Nil
+      if @tree.failure_type
+        @lines << "  ret i2 2"
+      else
+        @lines << "  ret i1 true"
+      end
     end
 
     private def emit_comparison(node : ScalarNode) : String
@@ -742,13 +819,15 @@ module AdamasV2
       @lines << "  #{overflow} = extractvalue #{pair_type} #{pair}, 1"
       @lines << "  br i1 #{overflow}, label %#{overflow_label}, label %#{continue_label}"
       @lines << "#{overflow_label}:"
-      @lines << "  ret i1 true"
+      emit_overflow_return
       emit_label(continue_label)
       result
     end
 
-    private def emit_if(node : ScalarNode, invert_condition : Bool = false) : String
-      condition_ref, then_ref, else_ref = node.children
+    private def emit_if(node : ScalarNode, invert_condition : Bool = false) : String?
+      condition_ref = node.children[0]
+      then_ref = node.children[1]
+      else_ref = node.children[2]?
       condition = emit_value(condition_ref).not_nil!
       truth = condition_value(condition_ref, condition)
       label_id = @next_label
@@ -756,29 +835,35 @@ module AdamasV2
       then_label = "if.then.#{label_id}"
       else_label = "if.else.#{label_id}"
       merge_label = "if.merge.#{label_id}"
-      true_target = invert_condition ? else_label : then_label
-      false_target = invert_condition ? then_label : else_label
+      else_target = else_ref ? else_label : merge_label
+      true_target = invert_condition ? else_target : then_label
+      false_target = invert_condition ? then_label : else_target
       @lines << "  br i1 #{truth}, label %#{true_target}, label %#{false_target}"
 
-      emit_label(then_label)
-      then_value = emit_value(then_ref).not_nil!
-      emit_store_if_value(node, then_value)
-      @lines << "  br label %#{merge_label}"
+      emit_if_arm(node, then_ref, then_label, merge_label)
+      emit_if_arm(node, else_ref, else_label, merge_label) if else_ref
 
-      emit_label(else_label)
-      else_value = emit_value(else_ref).not_nil!
-      emit_store_if_value(node, else_value)
-      @lines << "  br label %#{merge_label}"
-
+      return nil if @tree.terminates?(node.ref)
       emit_label(merge_label)
-      result = temp
       type = @tree.value_type(node.ref)
+      return nil if type.no_value?
+
+      result = temp
       @lines << "  #{result} = load #{llvm_type(type)}, ptr %ifout#{node.ref.index}, align #{llvm_alignment(type)}"
       result
     end
 
-    private def emit_store_if_value(node : ScalarNode, value : String) : Nil
-      emit_store(@tree.value_type(node.ref), value, "%ifout#{node.ref.index}")
+    private def emit_if_arm(node : ScalarNode, arm : NodeRef, label : String, merge_label : String) : Nil
+      emit_label(label)
+      value = emit_value(arm)
+      return if @tree.terminates?(arm)
+
+      type = @tree.value_type(node.ref)
+      unless type.no_value?
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "conditional arm has no LLVM value") unless value
+        emit_store(type, value, "%ifout#{node.ref.index}")
+      end
+      @lines << "  br label %#{merge_label}"
     end
 
     private def emit_while(node : ScalarNode) : Nil
@@ -795,7 +880,7 @@ module AdamasV2
       @lines << "  br i1 #{truth}, label %#{body_label}, label %#{exit_label}"
       emit_label(body_label)
       emit_value(body_ref)
-      @lines << "  br label %#{condition_label}"
+      @lines << "  br label %#{condition_label}" unless @tree.terminates?(body_ref)
       emit_label(exit_label)
       nil
     end

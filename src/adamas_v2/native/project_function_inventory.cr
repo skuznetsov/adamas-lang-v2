@@ -64,6 +64,11 @@ module AdamasV2
     getter result_type_ref : ProjectSourceRef?
     getter result_type_span : SourceSpan?
     getter result_scalar_type : ScalarValueType?
+    getter failure_restriction_ref : ProjectSourceRef?
+    getter failure_restriction_span : SourceSpan?
+    getter failure_type_ref : ProjectSourceRef?
+    getter failure_type_span : SourceSpan?
+    getter failure_scalar_type : ScalarValueType?
     getter supported_shape : Bool
 
     @ordered_child_refs : Array(ProjectSourceRef)
@@ -79,6 +84,11 @@ module AdamasV2
       @result_type_ref : ProjectSourceRef?,
       @result_type_span : SourceSpan?,
       @result_scalar_type : ScalarValueType?,
+      @failure_restriction_ref : ProjectSourceRef?,
+      @failure_restriction_span : SourceSpan?,
+      @failure_type_ref : ProjectSourceRef?,
+      @failure_type_span : SourceSpan?,
+      @failure_scalar_type : ScalarValueType?,
       @supported_shape : Bool,
     )
       @ordered_child_refs = ordered_child_refs.dup
@@ -166,6 +176,22 @@ module AdamasV2
     def supported? : Bool
       @status.supported_scalar_signature?
     end
+
+    def fallible? : Bool
+      @signature_fact.try(&.failure_restriction_ref) != nil
+    end
+
+    def failure_type : ScalarValueType?
+      @signature_fact.try(&.failure_scalar_type)
+    end
+
+    def failure_restriction_span : SourceSpan?
+      @signature_fact.try(&.failure_restriction_span)
+    end
+
+    def failure_type_span : SourceSpan?
+      @signature_fact.try(&.failure_type_span)
+    end
   end
 
   abstract class ProjectFunctionLookupResult
@@ -212,9 +238,9 @@ module AdamasV2
   class ProjectFunctionInventory
     getter owner : FunctionProgramOwner
     getter source_origins : ProjectSourceOrigins
-
     @candidates : Array(ProjectFunctionCandidate)
     @candidates_by_name : Hash(String, Array(ProjectFunctionCandidate))
+    @typed_failure_mode : Bool
 
     private def initialize(
       @owner : FunctionProgramOwner,
@@ -222,26 +248,60 @@ module AdamasV2
       candidates : Array(ProjectFunctionCandidate),
     )
       @candidates = candidates.dup
+      @typed_failure_mode = self.class.typed_failure_project?(@source_origins) && @candidates.any?(&.fallible?)
       @candidates_by_name = Hash(String, Array(ProjectFunctionCandidate)).new do |hash, name|
         hash[name] = [] of ProjectFunctionCandidate
       end
       @candidates.each { |candidate| @candidates_by_name[candidate.name] << candidate }
     end
 
+    def typed_failure_mode? : Bool
+      @typed_failure_mode
+    end
+
     def self.build(origins : ProjectSourceOrigins) : ProjectFunctionInventory
       owner = FunctionProgramOwner.issue
       candidates = [] of ProjectFunctionCandidate
+      shadowed_failure_types = typed_failure_project?(origins) ? shadowed_failure_builtin_names(origins.root_origin.tree) : [] of String
       origins.origins.each do |origin|
         top_level_refs(origin.tree).each do |node_ref|
           definition = origin.tree.resolve(node_ref)
-          next unless definition.kind.function_def?
+          next unless candidate_definition?(origins, origin, definition)
 
           qualified_ref = origin.ref(node_ref)
           slot = candidates.size.to_i64
-          candidates << build_candidate(owner, slot, origin, qualified_ref, definition)
+          candidates << build_candidate(owner, slot, origin, qualified_ref, definition, shadowed_failure_types)
         end
       end
       new(owner, origins, candidates)
+    end
+
+    # This O(1) predicate checks project eligibility only. The preflight owns
+    # the one source-tree scan that confirms a restriction is present, while
+    # the inventory records whether any authored root restriction was admitted.
+    def self.typed_failure_project?(origins : ProjectSourceOrigins) : Bool
+      origins.origin_count == 1 && origins.root_origin.captured.language_profile.experimental_adamas? &&
+        origins.root_origin.captured.canonical_absolute_path.ends_with?(".adm") &&
+        origins.root_origin.tree.root_c_exports.empty?
+    end
+
+    def self.failure_method_definition?(origins : ProjectSourceOrigins, origin : ProjectSourceOrigin, node : SyntaxNode) : Bool
+      return false unless typed_failure_project?(origins) && origin.same?(origins.root_origin) &&
+                          node.kind.method_def? && node.children.size == 2
+
+      signature = origin.tree.resolve(node.children.first)
+      signature.kind.method_signature? && signature.children.last?.try do |ref|
+        origin.tree.resolve(ref).kind.failure_restriction?
+      end == true
+    end
+
+    # The legacy scalar project indexes FunctionDef declarations across its
+    # captured closure. Experimental Adamas typed failure is intentionally
+    # narrower: only the parser's authored root MethodDef form in a standalone
+    # .adm source can enter this same inventory. This predicate also governs
+    # declaration filtering in the project validator and lowerer.
+    def self.candidate_definition?(origins : ProjectSourceOrigins, origin : ProjectSourceOrigin, node : SyntaxNode) : Bool
+      node.kind.function_def? || failure_method_definition?(origins, origin, node)
     end
 
     def candidates : Array(ProjectFunctionCandidate)
@@ -300,6 +360,7 @@ module AdamasV2
       origin : ProjectSourceOrigin,
       definition_ref : ProjectSourceRef,
       definition : SyntaxNode,
+      shadowed_failure_types : Array(String),
     ) : ProjectFunctionCandidate
       name = definition.name || raise ArgumentError.new("validated FunctionDef has no name")
       name_span = definition.name_span || raise ArgumentError.new("validated FunctionDef has no name span")
@@ -307,12 +368,13 @@ module AdamasV2
       return unsupported_candidate(owner, slot, origin, definition_ref, definition, name, name_span, "function definition has an unsupported signature shape") unless children.size == 2
 
       signature = origin.tree.resolve(children.first)
-      unless signature.kind.function_signature?
+      unless signature.kind.function_signature? || signature.kind.method_signature?
         return unsupported_candidate(owner, slot, origin, definition_ref, definition, name, name_span, "function definition has no supported signature node")
       end
-      signature_fact, unsupported_reason = build_signature_fact(origin, children.first, signature)
+      signature_fact, unsupported_reason = build_signature_fact(origin, children.first, signature, shadowed_failure_types)
       parameter_types = signature_fact.parameters.compact_map(&.scalar_type)
       result_type = signature_fact.result_scalar_type
+      failure_type = signature_fact.failure_scalar_type
       status = unsupported_reason ? ProjectFunctionCandidateStatus::UnsupportedSignature : ProjectFunctionCandidateStatus::SupportedScalarSignature
       ProjectFunctionCandidate.new(
         FunctionRef.new(owner, slot),
@@ -360,26 +422,42 @@ module AdamasV2
       origin : ProjectSourceOrigin,
       signature_ref : NodeRef,
       signature : SyntaxNode,
+      shadowed_failure_types : Array(String),
     ) : Tuple(ProjectFunctionSignatureFact, String?)
       child_refs = signature.children
       child_nodes = child_refs.map { |ref| origin.tree.resolve(ref) }
+      failure_index = child_nodes.last?.try(&.kind.failure_restriction?) == true ? child_nodes.size - 1 : nil
+      signature_content_count = child_nodes.size - (failure_index ? 1 : 0)
+      failure_node = failure_index.try { |index| child_nodes[index] }
+      failure_ref = failure_index.try { |index| child_refs[index] }
+      failure_type_ref = failure_node.try { |node| node.children.first? }
+      failure_type_node = failure_type_ref.try { |ref| origin.tree.resolve(ref) }
+      result_index = signature_content_count - 1
+      result_node = result_index >= 0 ? child_nodes[result_index]? : nil
+      result_ref = result_index >= 0 ? child_refs[result_index]? : nil
+      parameter_refs = result_index > 0 ? child_refs[0...result_index] : [] of NodeRef
       qualified_child_refs = child_refs.map { |ref| origin.ref(ref) }
       child_spans = child_nodes.map(&.span)
-      result_node = child_nodes.last?
-      result_ref = child_refs.last?.try { |ref| origin.ref(ref) }
+      result_qualified_ref = result_ref.try { |ref| origin.ref(ref) }
       result_span = result_node.try(&.span)
-      result_type = child_refs.last?.try { |ref| scalar_type(origin.tree, ref) }
+      result_type = result_ref.try { |ref| scalar_type(origin.tree, ref) }
+      failure_restriction_ref = failure_ref.try { |ref| origin.ref(ref) }
+      failure_restriction_span = failure_node.try(&.span)
+      failure_qualified_type_ref = failure_type_ref.try { |ref| origin.ref(ref) }
+      failure_type_span = failure_type_node.try(&.span)
+      failure_type = failure_type_ref.try { |ref| typed_failure_type(origin.tree, ref, shadowed_failure_types) }
       parameters = [] of ProjectFunctionParameterFact
       unsupported_reason : String? = nil
 
-      if child_refs.empty?
+      if result_node.nil?
         unsupported_reason = "function signature has no explicit result type"
       else
-        child_refs[0...-1].each do |parameter_ref|
+        parameter_refs.each do |parameter_ref|
           parameter = origin.tree.resolve(parameter_ref)
           parameter_child_refs = parameter.children
           parameter_child_nodes = parameter_child_refs.map { |ref| origin.tree.resolve(ref) }
-          supported_shape = parameter.kind.parameter? && parameter_child_refs.size == 1 &&
+          parameter_kind_supported = signature.kind.function_signature? ? parameter.kind.parameter? : parameter.kind.method_parameter?
+          supported_shape = parameter_kind_supported && parameter_child_refs.size == 1 &&
                             type_syntax?(parameter_child_nodes.first?.try(&.kind) || SyntaxNodeKind::Nop)
           parameter_type = if supported_shape
                              scalar_type(origin.tree, parameter_child_refs.first)
@@ -410,19 +488,37 @@ module AdamasV2
         unless result_type
           unsupported_reason ||= "function result signature is outside the supported scalar types"
         end
+
+        if failure_node
+          unless failure_node.kind.failure_restriction? && failure_node.children.size == 1 && failure_type_ref &&
+                 failure_type_node && type_syntax?(failure_type_node.kind)
+            unsupported_reason ||= "failure restriction has an unsupported source shape"
+          end
+          unless failure_type
+            unsupported_reason ||= "typed failure error type must be unqualified Int32 or Bool"
+          end
+        end
       end
 
-      shape_ok = !child_refs.empty? && child_nodes[0...-1].all?(&.kind.parameter?) &&
-                 result_node.try { |node| type_syntax?(node.kind) } == true && parameters.all?(&.supported_shape)
+      expected_parameter_kind = signature.kind.function_signature? ? SyntaxNodeKind::Parameter : SyntaxNodeKind::MethodParameter
+      shape_ok = !result_node.nil? && parameter_refs.all? { |ref| origin.tree.resolve(ref).kind == expected_parameter_kind } &&
+                 result_node.try { |node| type_syntax?(node.kind) } == true && parameters.all?(&.supported_shape) &&
+                 (failure_node.nil? || (failure_node.kind.failure_restriction? && failure_node.children.size == 1 &&
+                                        failure_type_node.try { |node| type_syntax?(node.kind) } == true))
       fact = ProjectFunctionSignatureFact.new(
         origin.ref(signature_ref),
         signature.span,
         qualified_child_refs,
         child_spans,
         parameters,
-        result_ref,
+        result_qualified_ref,
         result_span,
         result_type,
+        failure_restriction_ref,
+        failure_restriction_span,
+        failure_qualified_type_ref,
+        failure_type_span,
+        failure_type,
         shape_ok
       )
       {fact, unsupported_reason}
@@ -455,6 +551,44 @@ module AdamasV2
       else
         nil
       end
+    end
+
+    private def self.typed_failure_type(tree : SyntaxTree, ref : NodeRef, shadowed_names : Array(String)) : ScalarValueType?
+      node = tree.resolve(ref)
+      spelling = case node.kind
+                 when .type_name?
+                   node.value
+                 when .path?
+                   return nil if node.path_is_absolute || node.children.size != 1
+                   segment = tree.resolve(node.children.first)
+                   return nil unless segment.kind.path_segment?
+                   segment.name
+                 else
+                   nil
+                 end
+      return nil unless spelling.in?("Int32", "Bool")
+      return nil if shadowed_names.includes?(spelling.not_nil!)
+      scalar_type(tree, ref).try { |type| type if type.typed_failure_payload? }
+    end
+
+    private def self.shadowed_failure_builtin_names(tree : SyntaxTree) : Array(String)
+      shadowed = [] of String
+      top_level_refs(tree).each do |ref|
+        declaration = tree.resolve(ref)
+        if declaration.kind.in?(SyntaxNodeKind::ClassDef, SyntaxNodeKind::ModuleDef)
+          if name = declaration.name
+            shadowed << name if name.in?("Int32", "Bool") && !shadowed.includes?(name)
+          end
+        elsif declaration.kind.type_alias? && declaration.children.size == 2
+          alias_name = tree.resolve(declaration.children.first)
+          if alias_name.kind.path? && !alias_name.path_is_absolute && alias_name.children.size == 1
+            if name = tree.resolve(alias_name.children.first).name
+              shadowed << name if name.in?("Int32", "Bool") && !shadowed.includes?(name)
+            end
+          end
+        end
+      end
+      shadowed
     end
   end
 end
