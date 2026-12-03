@@ -1,0 +1,20 @@
+def widened_match(value : Int32) : Bool
+  value.as(Int32 | Bool).is_a?(Int32)
+end
+
+def widened_miss(value : Int32) : Bool
+  value.as(Int32 | Bool).is_a?(Bool)
+end
+
+match_bit = if widened_match(42)
+  1
+else
+  0
+end
+miss_bit = if widened_miss(42)
+  0
+else
+  10
+end
+result = match_bit + miss_bit
+result

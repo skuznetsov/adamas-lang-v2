@@ -4,6 +4,15 @@
 
 Build an Adamas compiler that reaches a correct `S0 → S1 → S2 → S3` self-bootstrap while preserving the full pinned Crystal 1.21.1 language and standard library, with additive gated extensions. The current pin is upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). This is the umbrella goal; no stage bootstrap or full-language capability is currently admitted. The active operation authority is local-only; no push, remote history change, or publication is authorized.
 
+## Tagged-union optimization baseline, 2026-12-03
+
+Pinned Crystal executes both explicit-widening and merged `Int32 | Bool`
+probes. Adamas refuses the cast-receiver predicate in Parse and the merged
+value at native signature admission before publication. Lower the tagged
+value with target layout facts before testing an optional exact-producer
+fold under a fixed LLVM pipeline.
+[Baseline, gates, and refresh conditions](docs/OPTIMIZATION_SDD.md#native-baseline-and-entry-gate).
+
 ## Source profile boundary, 2026-11-28
 
 An opted-in isolated `.adm` root carries its source profile from capture to parse and semantic sealing. Crystal retains its own profile even when opt-in is set. Treat the profile as part of parse identity for future caches. V4 and V5 reject experimental parses. [P1 contract and checked cases](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#p1-select-the-profile-per-source-unit).

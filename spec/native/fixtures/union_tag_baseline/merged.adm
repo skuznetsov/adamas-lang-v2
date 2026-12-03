@@ -1,0 +1,24 @@
+def choose_variant(value : Int32, integer : Bool) : Int32 | Bool
+  if integer
+    value
+  else
+    false
+  end
+end
+
+def integer_variant(value : Int32 | Bool) : Bool
+  value.is_a?(Int32)
+end
+
+match_bit = if integer_variant(choose_variant(42, true))
+  1
+else
+  0
+end
+miss_bit = if integer_variant(choose_variant(42, false))
+  0
+else
+  10
+end
+result = match_bit + miss_bit
+result

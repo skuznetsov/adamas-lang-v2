@@ -1,6 +1,7 @@
 # Crystal-Specific Optimization and Pass Pipeline SDD
 
 **Status:** PROPOSED. No optimization capability or performance improvement is admitted by this document.
+**Current frontier:** Establishing the tagged-union lowering baseline for the first optional pass.
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.
 
@@ -95,6 +96,52 @@ The union-test row is a narrow candidate drawn from legacy source shape: the leg
 After mandatory semantic lowering and ABI facts exist, test one optional exact-producer `UnionIs` simplification with a hard no-op fallback. Do not alter allocation policy, ownership, layout, public ABI, or macro scheduling in this slice. First establish that the IR pattern is semantically exact and the selected representation emits a check/branch it can remove; if no such case exists, reject or reshape the candidate rather than force a transformation.
 
 Compare pass enabled versus disabled on the same pinned source snapshot, fixed LLVM pass pipeline/options, target CPU/features, compiler/runtime/linker/debug artifacts and settings, and cache state. Any reduced LLVM pipeline is a separate experiment arm, not part of the initial Crystal-pass attribution. Require equal diagnostics and program-observable results across valid cases, and explicit no-change/skip behavior on dynamic or unknown cases. Record optimized IR only as explanatory evidence. Do not treat fewer nodes or branches as success without stage timings and downstream measurements.
+
+### Native baseline and entry gate
+
+The v1 HIR and MIR analyses and passes are migration candidates, including
+escape and taint analysis, local CSE, copy propagation, peepholes, and DCE.
+Escape-guided placement follows the [memory and effects contract](MEMORY_SDD.md).
+On the v2 baseline `a31cbe0`, the
+[scalar backend](../src/adamas_v2/native/llvm_scalar_backend.cr) runs LLVM
+`verify` in debug and `default<O2>,verify` in release. The
+[scalar IR](../src/adamas_v2/native/scalar_ir.cr) lacks a tagged-union value.
+Use a private `Int32 | Bool` value for the first lowering exercise. Its
+representation facts belong to the [Layout and ABI Facts SDD](LAYOUT_ABI_SDD.md).
+
+The [baseline spec](../spec/native/union_tag_baseline_spec.cr) checks two
+sources on Apple arm64. Pinned Crystal 1.21.1 runs each and prints `11`,
+which accounts for a matching and a nonmatching variant. With the `.adm`
+profile enabled, both debug and release refuse without publishing artifacts.
+The [explicit cast](../spec/native/fixtures/union_tag_baseline/exact.adm)
+stops at the parser's predicate receiver check. The
+[merged value](../spec/native/fixtures/union_tag_baseline/merged.adm) passes
+the frontend and stops at native signature admission.
+
+Crystal's single-module pre-optimization LLVM IR for the explicit cast
+contains a tag equality check in each predicate. The merged fixture emits a
+tag check on a union passed from a function that can return either variant.
+Both fixtures' predicate definitions disappear when that Crystal IR is
+replayed through LLVM 22.1.8 `default<O2>,verify`. Use this observation to
+choose the measurement points when the equivalent path runs in Adamas.
+
+1. Admit the two measured source shapes and lower the tagged value and
+   its exact type test using complete internal layout facts for the pinned
+   target. Exercise both outcomes through the native entrypoint. Keep this
+   lowering usable with no optional passes.
+2. Inspect the lowered v2 IR. Require a removable test of an exact wrap and
+   a merged control whose result still depends on its tag. Check that
+   successful, effectful, and trapping operands retain their evaluation
+   behavior. A merge, reload, or missing representation fact makes the fold
+   inapplicable.
+3. Compare pass on and off with the same release LLVM pipeline. Record
+   correctness, transformation and skip outcomes, and the costs defined
+   below. Use those results to decide whether to retain the pass.
+
+Run `python3 -B scripts/test.py -- spec/native/union_tag_baseline_spec.cr`
+with the pinned oracle and the host's declared native toolchain manifest.
+Refresh the refusal expectations when the relevant parser or lowerer admits
+the fixture. Refresh the IR observations when the compiler or LLVM pin changes.
 
 ## Correctness and differential matrix
 
