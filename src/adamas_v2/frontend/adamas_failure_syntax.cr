@@ -2,12 +2,15 @@ module AdamasV2
   private class AdamasFailureReturnOwnerError < ArgumentError
     getter span : SourceSpan
 
-    def initialize(@span : SourceSpan)
-      super("'fail =>' requires a root 'def' with a 'fails' clause in the current callable body")
+    def initialize(@span : SourceSpan, message : String)
+      super(message)
     end
   end
 
   private module AdamasFailureSyntax
+    private CHANNEL_REQUIRED   = "'fail =>' requires a root 'def' with a 'fails' clause in the current callable body"
+    private STATEMENT_REQUIRED = "'fail =>' requires a statement position in a fallible function body"
+
     def self.validate_shape!(
       layout : SyntaxSourceLayout,
       node : SyntaxNode,
@@ -51,34 +54,45 @@ module AdamasV2
                  root_method?(definition, root, nodes, parents)
             raise ArgumentError.new("FailureRestriction requires the signature of a root MethodDef")
           end
-        elsif node.kind.failure_return? && !fallible_body?(node, root, nodes, parents)
-          keyword = SourceSpan.new(revision, node.span.start_byte, node.span.start_byte + 4)
-          raise AdamasFailureReturnOwnerError.new(keyword)
+        elsif node.kind.failure_return?
+          if message = failure_return_refusal(node, root, nodes, parents)
+            keyword = SourceSpan.new(revision, node.span.start_byte, node.span.start_byte + 4)
+            raise AdamasFailureReturnOwnerError.new(keyword, message)
+          end
         end
       end
     end
 
-    private def self.fallible_body?(node : SyntaxNode, root : NodeRef, nodes : Array(SyntaxNode), parents : Array(Int32)) : Bool
+    private def self.failure_return_refusal(node : SyntaxNode, root : NodeRef, nodes : Array(SyntaxNode), parents : Array(Int32)) : String?
       while owner = parent(node, nodes, parents)
         case owner.kind
         when .method_body?
           definition = parent(owner, nodes, parents)
-          return false unless definition && root_method?(definition, root, nodes, parents)
+          return CHANNEL_REQUIRED unless definition && root_method?(definition, root, nodes, parents)
           signature = nodes[definition.children.first.index.to_i32]
           restriction = signature.children.last?
-          return restriction ? nodes[restriction.index.to_i32].kind.failure_restriction? : false
-        when .expressions?
-          # A sequence preserves the enclosing statement slot.
+          return nil if restriction && nodes[restriction.index.to_i32].kind.failure_restriction?
+          return CHANNEL_REQUIRED
+        when .function_body?, .block?, .proc_literal_body?
+          return CHANNEL_REQUIRED
+        when .expressions?, .when_body?, .else_arm?
+          # Sequences and case bodies preserve the enclosing statement slot.
+        when .when_arm?
+          return STATEMENT_REQUIRED unless node.kind.when_body?
+        when .case?
+          return STATEMENT_REQUIRED unless node.kind.when_arm? || node.kind.else_arm?
         when .if?, .unless?
-          return false unless owner.end_span && node.ref != owner.children.first
+          return STATEMENT_REQUIRED unless owner.end_span && node.ref != owner.children.first
         when .while?, .until?
-          return false unless node.ref == owner.children[1]?
+          return STATEMENT_REQUIRED unless node.ref == owner.children[1]?
+        when .begin_expression?, .exception_handler?, .rescue_arm?, .exception_else_arm?, .exception_ensure_arm?
+          return "'fail =>' is unavailable in 'begin' and exception-handler bodies"
         else
-          return false
+          return STATEMENT_REQUIRED
         end
         node = owner
       end
-      false
+      CHANNEL_REQUIRED
     end
 
     private def self.root_method?(node : SyntaxNode, root : NodeRef, nodes : Array(SyntaxNode), parents : Array(Int32)) : Bool

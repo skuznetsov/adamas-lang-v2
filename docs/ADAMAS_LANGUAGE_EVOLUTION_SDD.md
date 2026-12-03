@@ -611,15 +611,20 @@ restrictions use the ordinary type grammar. A statement separator can
 introduce a call to a function named `fails` in the body. Generic headers,
 nominal methods, and C exports cannot declare the clause in this parser slice.
 
-The standalone `fail =>` statement belongs to that function's body,
-including branches of prefix conditionals and bodies of prefix loops.
-Its operand starts on the same line as the arrow and uses ordinary value
-syntax, with normal grouping available for line breaks. A nested callable
-body needs its own failure channel. `fail(value)`, `self.fail(value)`,
-named arguments and hash entries keep their existing grammar. On pinned
-Crystal 1.21.1, `return error: value` discards the named argument and
-returns `nil`. Crystal rejects the fat arrow in a `fail => value`
-statement, so this spelling gives an explicit refusal on transfer.
+The standalone `fail =>` statement belongs to that function's body.
+Statement positions include branches of prefix conditionals, bodies of
+prefix loops, and the `when` and `else` bodies of a statement-form `case`.
+Value positions, `begin` and exception-handler bodies, and postfix
+`if` and `unless` on the failure statement are outside this parser slice.
+A nested callable body needs its own failure channel.
+
+The failure operand starts on the same line as the arrow and uses ordinary
+value syntax, with normal grouping available for line breaks. `fail(value)`,
+`self.fail(value)`, named arguments and hash entries keep their existing
+grammar. On pinned Crystal 1.21.1, `return error: value` discards the named
+argument and returns `nil`. Crystal rejects the fat arrow in a
+`fail => value` statement, so this spelling gives an explicit refusal on
+transfer.
 
 The syntax tree records the error type in `FailureRestriction` and the
 failure statement in `FailureReturn`. Native compilation refuses the

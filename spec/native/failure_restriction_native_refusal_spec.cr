@@ -70,8 +70,13 @@ end
 describe "native typed failure restriction preflight" do
   it "refuses an unused restricted def in standalone compilation before artifacts" do
     failure_restriction_native_expect_refusal(<<-ADM, "standalone")
-      def read() : Int32 fails FrameError
-        1
+      def read(kind : Int32) : Int32 fails FrameError
+        case kind
+        when 1
+          1
+        else
+          fail => FrameError::Invalid
+        end
       end
 
       1

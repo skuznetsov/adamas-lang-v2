@@ -59,7 +59,7 @@ describe "Experimental Adamas typed failure syntax" do
     adamas_failure_text(tree.revision, operand.span).should eq(adamas_failure_text(tree.revision, success.span))
   end
 
-  it "admits elsif branches and refuses postfix control of a failure statement" do
+  it "admits failure in elsif branches" do
     tree = adamas_failure_tree(<<-ADM)
       def read(first : Bool, second : Bool) : Int32 fails FrameError
         if first
@@ -72,11 +72,18 @@ describe "Experimental Adamas typed failure syntax" do
       end
       ADM
     tree.nodes.count(&.kind.failure_return?).should eq(1)
+  end
 
-    source = "def read(ready : Bool) : Int32 fails FrameError\n  fail => FrameError::Truncated if ready\nend"
-    result = adamas_failure_parse(source)
-    result.status.should_not eq(AdamasV2::ParseStatus::Complete)
-    result.tree.should be_nil
+  it "locates unsupported postfix control on the modifier" do
+    ["if", "unless"].each do |modifier|
+      source = "def read(ready : Bool) : Int32 fails FrameError\n  fail => FrameError::Truncated #{modifier} ready\nend"
+      result = adamas_failure_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), source
+      result.tree.should be_nil
+      issue = result.issue.not_nil!
+      issue.message.should contain("postfix '#{modifier}'")
+      adamas_failure_text(result.revision, issue.range.as(AdamasV2::SourceSpan)).should eq(modifier)
+    end
   end
 
   it "uses the common type and grouped value grammars" do
@@ -111,6 +118,100 @@ describe "Experimental Adamas typed failure syntax" do
     loop_node = tree.nodes.find(&.kind.while?).not_nil!
     tree.resolve(loop_node.children[1]).kind.failure_return?.should be_true
     tree.nodes.count(&.kind.return?).should eq(1)
+  end
+
+  it "keeps direct failures in the when and else bodies of a statement-form case" do
+    tree = adamas_failure_tree(<<-ADM)
+      def read(kind : Int32) : Int32 fails FrameError
+        if kind > 0
+          case kind
+          when 1
+            fail => FrameError::Truncated
+          when 2 then fail => FrameError::Invalid
+          else fail => FrameError::Unknown
+          end
+        else
+          0
+        end
+      end
+      ADM
+    dispatch = tree.nodes.find(&.kind.case?).not_nil!
+    first_when = tree.resolve(dispatch.children[1])
+    second_when = tree.resolve(dispatch.children[2])
+    arms = [
+      tree.resolve(first_when.children[1]),
+      tree.resolve(second_when.children[1]),
+      tree.resolve(dispatch.children[3]),
+    ]
+    arms.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::WhenBody,
+      AdamasV2::SyntaxNodeKind::WhenBody,
+      AdamasV2::SyntaxNodeKind::ElseArm,
+    ])
+    exits = arms.map { |arm| tree.resolve(arm.children.first) }
+    exits.all?(&.kind.failure_return?).should be_true
+    exits.map { |exit| adamas_failure_text(tree.revision, exit.span) }.should eq([
+      "fail => FrameError::Truncated",
+      "fail => FrameError::Invalid",
+      "fail => FrameError::Unknown",
+    ])
+  end
+
+  it "cannot acquire a failure channel from a case arm" do
+    [
+      "case 1\nwhen 1\n  fail => 2\nend",
+      "case 1\nwhen 1 then 1\nelse fail => 2\nend",
+    ].each do |statement|
+      [
+        statement,
+        "def read() : Int32\n#{statement}\nend",
+        "class Reader\n  def read() : Int32\n#{statement}\n  end\nend",
+      ].each do |source|
+        result = adamas_failure_parse(source)
+        result.status.should eq(AdamasV2::ParseStatus::Rejected), source
+        result.tree.should be_nil
+        issue = result.issue.not_nil!
+        issue.message.should contain("requires a root 'def' with a 'fails' clause")
+        adamas_failure_text(result.revision, issue.range.as(AdamasV2::SourceSpan)).should eq("fail")
+      end
+    end
+  end
+
+  it "refuses failure in a value position even within a fallible function" do
+    source = <<-ADM
+      def read(ready : Bool) : Int32 fails Int32
+        value = if ready
+          fail => 2
+        else
+          1
+        end
+        value
+      end
+      ADM
+    result = adamas_failure_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.tree.should be_nil
+    issue = result.issue.not_nil!
+    issue.message.should contain("requires a statement position")
+    adamas_failure_text(result.revision, issue.range.as(AdamasV2::SourceSpan)).should eq("fail")
+  end
+
+  it "locates unsupported exception-handler positions on fail" do
+    [
+      "begin\n  fail => 2\nend",
+      "begin\n  fail => 2\nensure\n  0\nend",
+      "begin\n  0\nrescue\n  fail => 2\nend",
+      "begin\n  0\nensure\n  fail => 2\nend",
+      "1\nensure\n  fail => 2",
+    ].each do |body|
+      source = "def read() : Int32 fails Int32\n#{body}\nend"
+      result = adamas_failure_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), source
+      result.tree.should be_nil
+      issue = result.issue.not_nil!
+      issue.message.should contain("exception-handler bodies")
+      adamas_failure_text(result.revision, issue.range.as(AdamasV2::SourceSpan)).should eq("fail")
+    end
   end
 
   it "keeps fail, fails, and the hash rocket contextual in both profiles" do

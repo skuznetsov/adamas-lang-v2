@@ -469,7 +469,7 @@ module AdamasV2
     private def case_statement_node?(kind : SyntaxNodeKind) : Bool
       SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) ||
         kind.in?(SyntaxNodeKind::Assign, SyntaxNodeKind::MultiAssign, SyntaxNodeKind::Unless, SyntaxNodeKind::Return,
-          SyntaxNodeKind::Break, SyntaxNodeKind::Next)
+          SyntaxNodeKind::Break, SyntaxNodeKind::Next, SyntaxNodeKind::FailureReturn)
     end
 
     private def gap_has_line_break?(start : Int64, finish : Int64) : Bool

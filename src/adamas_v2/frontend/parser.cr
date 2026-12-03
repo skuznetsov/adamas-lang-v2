@@ -380,6 +380,10 @@ module AdamasV2
       unless ExpressionGrammar.ordinary_expression_kind?(value.kind)
         unsupported(value.span, "a failure statement requires a value expression")
       end
+      modifier = @session.current_token
+      if modifier && modifier.kind.keyword? && modifier.value.in?("if", "unless")
+        unsupported(modifier.span, "'fail =>' cannot use postfix '#{modifier.value}'. Put the failure in a prefix '#{modifier.value}' body.")
+      end
       @session.append(
         SyntaxNodeKind::FailureReturn,
         source_span(keyword.span.start_byte, value.span.end_byte),

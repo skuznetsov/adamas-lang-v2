@@ -1525,6 +1525,10 @@ restriction and `fail => value` inside that function's body. Keep the
 success restriction, error restriction, and failure operand in distinct
 source-owned roles. Check the spans, the same-line rule, and lexical
 ownership with `spec/frontend/adamas_typed_failure_syntax_spec.cr`.
+Exercise direct `fail =>` in both `when` and `else` of a statement-form
+`case`. Without a fallible owner, either arm must yield a parse diagnostic
+on `fail` and no tree. Check precise refusals in exception-handler bodies
+and at postfix control keywords.
 Preserve ordinary calls to `fail` and `fails` and the hash rocket. The
 pinned Crystal profile keeps its grammar.
 
