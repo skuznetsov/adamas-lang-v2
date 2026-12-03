@@ -717,11 +717,16 @@ at the C boundary require their own admission.
 Exceptions from Crystal calls remain exception effects through the
 propagation expression. The prefix handles the typed result only. A
 C export returns expected typed failures through its declared status
-contract. Start with a finite declared error set and an explicit mapping
-to stable numeric statuses. Require coverage of the error set and reject
-an error mapped to a success code. The compiler-generated wrapper
-returns the declared status and writes success outputs only on success.
-Declaration order leaves status values intact. An exception reaching
+contract. Adamas code uses a finite set of named variants, and the
+export contract explicitly maps each variant to a stable numeric C
+status. The same error type can serve contracts with different status
+codes. Resolve mapping keys by their declared error type and variant.
+Require exactly one mapping per variant and reject reserved boundary
+statuses, including success. The generated header and wrapper consume
+the same checked ABI facts. The wrapper dispatches on the outcome tag,
+returns the declared status, and writes success outputs only on success.
+Declaration order leaves status values intact. The source spelling for
+declaring the hosted contract remains open. An exception reaching
 the C export boundary aborts before any unwind can cross into C. Admit
 an export only when the target proves the required non-unwinding path.
 Qualify this boundary with an authored `.adm` export and C and C++
@@ -944,8 +949,11 @@ Retire the compiler-owned `HostedFrameStatus`, `FrameOutput`, and
 recognition of frame-specific names after the decoder can export a
 source-declared success layout and finite error channel. The source
 declarations must supply the existing C tag, fields, and stable status
-mapping. Keep success separate from the source error set. The wrapper
-still returns status 3 on invalid C pointers before invoking Adamas.
+mapping. The frame contract maps `FrameError::TruncatedHeader` to
+`FRAME_TRUNCATED_HEADER` (1) and `FrameError::TruncatedPayload` to
+`FRAME_TRUNCATED_PAYLOAD` (2). It reserves `FRAME_OK` (0) for success and
+`FRAME_INVALID_ARGUMENT` (3) for invalid C pointers. The wrapper checks
+the pointers before invoking Adamas.
 The generated header and wrapper must preserve the four numeric statuses,
 the existing field layout, and success-only output publication. The
 independent C and C++ callers qualify the replacement before the fixed

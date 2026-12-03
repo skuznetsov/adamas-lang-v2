@@ -1570,16 +1570,47 @@ path and a single evaluation with the exact typed failure on the taken
 path. Check that changing the skipped operand to an incompatible
 failure type still prevents artifact publication.
 
+#### Declared error identity
+
+Admit a closed set of named error variants in the standalone native path
+before adding a C wrapper. Resolve the type and the member from the captured
+declaration. Qualify the direct `fail => ErrorType::Variant` form and
+propagation through a helper using `spec/native/adamas_native_typed_failure_spec.cr`.
+Use two declared error types with the same member name and carrier value.
+Require a valid propagation to preserve its variant and a cross-type
+propagation to refuse at `try` before publication. Check a missing variant
+and a raw integer operand at `fail =>`. Limit native declaration admission
+to the enum shapes whose effects and variant membership are modeled.
+Reverting the slice restores the existing scalar-only error carriers.
+
 #### Hosted status mapping
 
-Verify automatic status mapping through the export wrapper. Execute
+Qualify the export's mapping syntax and its ownership by one root export
+before admitting it. Start with a scalar success output and two declared
+error variants so the wrapper can be exercised before introducing a
+source-declared frame layout. Use an authored `.adm` in the ordinary
+compile path in debug and release. Link independent C and C++ clients
+with its published object and header. Make a success payload equal to one
+mapped error code and require the two calls to produce distinct statuses
+and output effects.
+
+Check that the header and wrapper read the same validated callee ABI
+mapping. Reject a missing or repeated variant, a variant from another
+declared error type, and any mapping to a reserved status before either
+artifact is published. Reorder error declarations and preserve the C
+statuses. Change one mapped code and observe the corresponding change in
+both the header and calls through the emitted wrapper. Reverting the
+wrapper slice restores the hosted refusal for typed failures.
+
+Then verify automatic status mapping for the frame ABI. Execute
 `decode → read_header → read_u16_be` from C and C++ in debug and release.
 Link the clients against the compiler-published object and include its
 generated header. The control must run without editing or supplying LLVM
-IR. Add it to the hosted frame control in the unfiltered `scripts/test.py`
-run. Reject incomplete mappings and a code reserved for success. Reorder
-the error declarations and require the same statuses. Keep a sentinel in
-the C output on failure, including after the decoder stages a result.
+IR. Add it to `scripts/run_hosted_native_frame_control.py`, which the
+unfiltered `scripts/test.py` run invokes. Retain the independent C layout
+and status assertions. Check that an error cannot map to the frame's
+invalid-pointer status. Keep a sentinel in the C output on failure,
+including after the decoder stages a result.
 Run a legacy throwing call through the same prefix in an isolated
 subprocess. When its exception reaches the C boundary, observe process
 abort before control or an exception reaches the C caller. Refuse an
