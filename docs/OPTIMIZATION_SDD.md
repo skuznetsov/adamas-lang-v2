@@ -57,8 +57,9 @@ Semantic and layout/ABI facts already published for a snapshot remain immutable.
 
 Optional rewrites preserve the
 [checked memory obligations](MEMORY_SDD.md#analysis-and-publication-boundary)
-of the input checkpoint. The first scheduler runs an explicit list of
-built-in passes on one specialization at a time. Exercise the extension
+of the input checkpoint. The shared IR editor enforces that publication
+boundary for every optional pass. The first scheduler runs an explicit list
+of built-in passes on one specialization at a time. Exercise the extension
 point with a second pass that uses existing MIR operations and facts. Its
 introduction should add one pass file, one line in the schedule, and one
 focused spec. A required change to lowering, the IR editor, validation, or
@@ -142,7 +143,16 @@ both predicate definitions disappear and both programs write the two
 constant bytes of `11`. The merged fixture exercises a tag that varies
 within a specialization before LLVM sees the constant callers. The third
 fixture retains an input-dependent result in its exported function after
-O2. LLVM reduces its tag test to a sign test on the input.
+O2. LLVM reduces its tag test to a sign test on the input. The tag
+comparison disappears in all three fixtures.
+
+A separate LLVM IR probe with that pipeline folds the test of the exact SSA
+wrap even when an opaque call receives the address of a stored copy. The
+test survives after reloading the tag from storage the call can write.
+With a read-only argument-memory contract on the callee
+(`memory(argmem: read)`), the reload case also folds. A rewrite across a
+reload would require its own legality proof and a workload where that
+proof removes work LLVM retains.
 
 1. Admit the explicit-cast and merged fixtures. Lower the tagged value and
    its exact type test using complete internal layout facts for the pinned
@@ -157,12 +167,12 @@ O2. LLVM reduces its tag test to a sign test on the input.
    with the single fold under the same LLVM pipeline. Record results,
    rewrites, and skips. Use the first pair to measure scheduling overhead
    and the second to measure the pass and downstream compile-time costs.
-   The constant-output fixtures provide correctness and compilation-cost
-   evidence. Add runtime measurements
-   when a representative input-dependent workload retains a difference in
-   executable work after O2. Require a positive control in the same timing
-   harness that detects a known retained work difference at the scale of
-   the claimed effect with equivalent observable results.
+   The three baseline fixtures supply correctness and compilation-cost
+   cases. For runtime attribution, first find a representative workload
+   where the admitted fold changes executable work after O2. Include a
+   positive control in the same timing harness that detects a known
+   retained work difference at the scale of the claimed effect with
+   equivalent observable results.
 
 Run `python3 -B scripts/test.py -- spec/native/union_tag_baseline_spec.cr`
 with the pinned oracle and the host's declared native toolchain manifest.

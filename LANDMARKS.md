@@ -9,10 +9,11 @@ Build an Adamas compiler that reaches a correct `S0 → S1 → S2 → S3` self-b
 Pinned Crystal executes the explicit-widening and merged `Int32 | Bool`
 probes, both of which reduce to the literal output `11` under LLVM 22.1.8
 O2. The scalar export probe still depends on its runtime argument after
-O2. Adamas refuses all three before publication. Lower the tagged value with
-target layout facts before testing an optional exact-producer fold under a
-fixed LLVM pipeline. Runtime benefit requires a surviving work difference
-and a timing positive control.
+O2, with a sign test in place of the union tag comparison. Adamas refuses
+all three before publication. Lower the tagged value with target layout
+facts before testing an optional exact-producer fold under a fixed LLVM
+pipeline. Runtime benefit requires a surviving work difference attributable
+to the fold and a timing positive control.
 [Baseline, gates, and refresh conditions](docs/OPTIMIZATION_SDD.md#native-baseline-and-entry-gate).
 
 ## Source profile boundary, 2026-11-28
