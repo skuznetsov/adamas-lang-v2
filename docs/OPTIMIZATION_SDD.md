@@ -149,10 +149,9 @@ comparison disappears in all three fixtures.
 A separate LLVM IR probe with that pipeline folds the test of the exact SSA
 wrap even when an opaque call receives the address of a stored copy. The
 test survives after reloading the tag from storage the call can write.
-With a read-only argument-memory contract on the callee
-(`memory(argmem: read)`), the reload case also folds. A rewrite across a
-reload would require its own legality proof and a workload where that
-proof removes work LLVM retains.
+A read-only argument-memory contract lets LLVM remove the reload.
+The [argument-memory probe](#llvm-argument-memory-attributes) exercises
+this boundary through a separately linked caller and callee.
 
 1. Admit the explicit-cast and merged fixtures. Lower the tagged value and
    its exact type test using complete internal layout facts for the pinned
@@ -178,6 +177,41 @@ Run `python3 -B scripts/test.py -- spec/native/union_tag_baseline_spec.cr`
 with the pinned oracle and the host's declared native toolchain manifest.
 Refresh the refusal expectations when the relevant parser or lowerer admits
 the fixture. Refresh the IR observations when the compiler or LLVM pin changes.
+
+### LLVM argument-memory attributes
+
+For a tag reloaded across a call, test emitting a proven LLVM memory
+attribute before designing a MIR rewrite across the reload. The exact SSA
+producer fold above remains the first exercise of the optional scheduler.
+
+`memory(argmem: read)` allows observable reads of argument-based memory
+and excludes writes and effects on other memory locations. Emitting it
+requires a sealed proof for the implementation selected by linking or
+dispatch. Cover the lowered body, transitive calls and callbacks, and
+foreign or replaceable targets under their applicable linkage and ABI
+contracts. Generated lowering operations count toward the proof. Refresh
+it when any dependency changes. Emit the ordinary declaration whenever
+coverage is incomplete. Prove retention, aliasing, and other effects
+independently. LLVM treats writes that violate the contract as undefined
+behavior. ([LLVM LangRef](https://releases.llvm.org/22.1.0/docs/LangRef.html#function-attributes))
+
+The probe runs the same caller through LLVM 22.1.8 `default<O2>,verify`,
+toggling only the callee declaration attribute. Both callers link to the
+same separately compiled C reader with LTO disabled and return `1` and
+`10` for the two input tags. The annotated IR eliminates the tag reload.
+The unannotated caller also links to a writer, which changes the tag
+and reverses the results. The spec runs the three defined cases. For the
+negative control, substitute the annotated caller object in the writer
+link case. On the pinned toolchain, LLVM verification passed and the C
+runtime check failed with a stale tag.
+([Probe spec](../spec/native/llvm_argument_memory_spec.cr))
+
+Before enabling emission in Adamas, change a proven reader into a writer
+with the same ABI. Require the compiler to withhold the attribute after
+invalidation and preserve the writer's observable result at the same O2
+setting. Compare attribute enabled and disabled with the reader unchanged.
+Refresh this probe when the toolchain pin changes. Executable work and
+runtime benefit need separate measurements on a representative workload.
 
 ## Correctness and differential matrix
 

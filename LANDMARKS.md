@@ -16,6 +16,14 @@ pipeline. Runtime benefit requires a surviving work difference attributable
 to the fold and a timing positive control.
 [Baseline, gates, and refresh conditions](docs/OPTIMIZATION_SDD.md#native-baseline-and-entry-gate).
 
+For a reload across a call, first try passing complete memory-effect
+facts to LLVM. The pinned O2 probe removes the reload for a separately
+linked reader. A writer mislabeled as read-only fails the runtime
+control. Revalidate a changed call against its resulting targets before
+publishing an edit.
+[Attribute proof and replay](docs/OPTIMIZATION_SDD.md#llvm-argument-memory-attributes)
+and [editor contract](docs/MEMORY_SDD.md#analysis-and-publication-boundary).
+
 ## Source profile boundary, 2026-11-28
 
 An opted-in isolated `.adm` root carries its source profile from capture to parse and semantic sealing. Crystal retains its own profile even when opt-in is set. Treat the profile as part of parse identity for future caches. V4 and V5 reject experimental parses. [P1 contract and checked cases](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#p1-select-the-profile-per-source-unit).

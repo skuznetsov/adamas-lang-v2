@@ -133,6 +133,17 @@ both revisions and the captured facts establish that both have no memory
 obligations. This eligibility check covers control-flow edits. A refusal
 retains the valid checkpoint.
 
+Before publishing an edit, check new calls and recheck calls affected by
+changes to targets, operands, or lifetime and effect dependencies. This
+includes calls exposed by inlining. Use sealed summaries for all resulting
+targets and apply them to the candidate operands' provenance, lifetimes,
+and transfer permissions.
+Reuse an input summary only while its callable body, ABI profile, and
+effect dependencies still match. A required summary that is missing,
+stale, or `Unknown` makes the editor keep the input checkpoint. A known
+effect that introduces an obligation must pass the same publication checks
+as an explicit memory operation.
+
 ## First bounded memory slice
 
 **Proposed first experiment: shadow-only facts, no allocator switch.**
@@ -178,6 +189,7 @@ Reuse the checked contract in caller dependencies and ABI validation.
 | Finalizer observes `GC.disable/enable`, explicit collection, weak link, resurrection, object identity, `unsafe_construct`, or exposed address | Optimized plan preserves pinned observable behavior, or the case remains on compatible baseline; cleanup/drop never impersonates finalization. |
 | Exception/early return and C callback retaining a value | Every owned/rooted resource is released or retained according to ABI contract on all exits; user finalizer behavior remains distinct. |
 | Before the MIR verifier exists, an optional pass deletes a drop, introduces a root, or redirects a live exit around cleanup | The shared editor rejects each candidate and retains the input checkpoint. A legal edit in a specialization proven free of memory obligations still passes. |
+| An optional pass redirects a call that takes a short-lived borrow to a same-ABI callee that retains it, or to a target with missing or stale facts | The editor checks the resulting target and operands and retains the checkpoint. A control with a behaviorally equivalent sealed non-retaining target and compatible obligations passes. |
 | With the MIR verifier, an optional pass deletes a drop on one live typed-failure exit or removes a required root across a collecting call | The verifier rejects the edited revision before LLVM codegen and retains the valid checkpoint. |
 | Change one dependency/FFI summary while consumers remain open in LSP | Only affected shadow facts invalidate; partial LSP facts do not become codegen plans. |
 
