@@ -221,9 +221,6 @@ module AdamasV2
       end
 
       syntax_tree = parse_result.tree.not_nil!
-      if diagnostic = FailureRestrictionNativePreflight.revision_diagnostic(syntax_tree)
-        return NativeCompileResult.new(nil, diagnostic)
-      end
       macro_call_admission = ProjectNativeMacroCallAdmission.for_revision(target, @pinned_environment)
       if refusal = macro_call_admission.revision_effects_refusal(revision, syntax_tree)
         return NativeCompileResult.new(nil, NativeDiagnostic.new(

@@ -487,8 +487,11 @@ module AdamasV2
     end
 
     private def lower_try(syntax_tree : SyntaxTree, node : SyntaxNode) : NodeRef
-      unless @allow_typed_failure && syntax_tree.language_profile.experimental_adamas?
-        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "typed failure propagation is not supported by native lowering yet", node.span)
+      unless syntax_tree.language_profile.experimental_adamas?
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "'try' propagation requires the experimental Adamas profile", node.span)
+      end
+      unless syntax_tree.root_c_exports.empty?
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "typed failures are outside the native C export slice", node.span)
       end
       operand = syntax_tree.resolve(node.children.first)
       while operand.kind.expressions_paren?
@@ -497,6 +500,11 @@ module AdamasV2
       end
       unless operand.kind.call? && operand.call_form.try(&.parenthesized_direct?)
         fail_lowering(NativeDiagnosticCode::InvalidType, "'try' requires a direct parenthesized call with a typed error channel", node.span)
+      end
+
+      # Only the concrete scalar resolver can supply a typed error channel.
+      unless @call_resolver
+        fail_lowering(NativeDiagnosticCode::InvalidType, "'try' requires an enclosing function with a typed error channel", node.span)
       end
       lower_call(syntax_tree, operand, propagation_span: node.span)
     end
@@ -855,7 +863,8 @@ module AdamasV2
         unless callee_failure
           fail_lowering(NativeDiagnosticCode::InvalidType, "'try' requires a typed error channel on '#{name}'", propagation_span)
         end
-        unless enclosing_failure = @failure_type
+        enclosing_failure = @failure_type
+        unless @allow_typed_failure && enclosing_failure
           fail_lowering(NativeDiagnosticCode::InvalidType, "'try' requires an enclosing function with a typed error channel", propagation_span)
         end
         unless enclosing_failure == callee_failure

@@ -354,9 +354,9 @@ describe "hosted scalar export refusal" do
   end
 
   {
-    "hosted C export" => "fun adamas_try_probe() : Int32; try(41); end",
-    "standalone code" => "try(41)",
-  }.each do |lane, body|
+    {"hosted C export", "fun adamas_try_probe() : Int32; try(41); end", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "typed failures are outside the native C export slice"},
+    {"standalone code", "try(41)", AdamasV2::NativeDiagnosticCode::InvalidType, "'try' requires a direct parenthesized call with a typed error channel"},
+  }.each do |lane, body, code, message|
     it "refuses parsed propagation in #{lane} before publication" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-try-refusal") do |project|
         source = "def try(value : Int32) : Int32; value; end\n#{body}\n"
@@ -365,8 +365,8 @@ describe "hosted scalar export refusal" do
         result.snapshot.parses[root].status.should eq(AdamasV2::ParseStatus::Complete)
         result.snapshot.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
         diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
-        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
-        diagnostic.message.should eq("typed failure propagation is not supported by native lowering yet")
+        diagnostic.code.should eq(code)
+        diagnostic.message.should eq(message)
         span = diagnostic.range.as(AdamasV2::SourceSpan)
         span.start_byte.should eq(source.index("try(41)").not_nil!)
         span.end_byte.should eq(span.start_byte + "try(41)".bytesize)

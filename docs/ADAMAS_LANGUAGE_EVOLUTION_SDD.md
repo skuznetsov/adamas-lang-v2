@@ -631,7 +631,10 @@ transfer.
 The syntax tree records the error type in `FailureRestriction` and the
 failure statement in `FailureReturn`. The initial native path lowers
 concrete root functions in a standalone single-file `.adm` project with
-an unqualified `Int32` or `Bool` error type. It checks every fallible body,
+an unqualified `Int32` or `Bool` error type. Project source admission
+requires an isolated `.adm` root before native preflight. The native API
+for a bare source revision parses with the Crystal profile.
+The standalone path checks every fallible body,
 including unused definitions. It checks ordinary bodies when reached
 through the call graph. Private callables carry distinct tags for
 success, typed failure and checked overflow.
@@ -649,7 +652,9 @@ enclosing function. Require a fallible call to be handled explicitly,
 including in statement position where its result would be discarded.
 Start with the same declared error type at each propagation site.
 Require a typed error channel on the operand and a compatible enclosing
-channel. Report an unhandled failure or a missing or incompatible
+channel. For a resolved concrete call, check the operand's channel
+first, regardless of unrelated `fails` declarations in the file.
+Report an unhandled failure or a missing or incompatible
 channel at its source expression. In this native slice the error types
 must match exactly, including for calls in a short-circuited operand.
 

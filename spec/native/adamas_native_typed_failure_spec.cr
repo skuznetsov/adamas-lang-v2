@@ -491,4 +491,41 @@ describe "native Adamas typed failure outcomes" do
       end
     end
   end
+
+  {
+    {"program root", "try h(1)", "try h(1)"},
+    {"ordinary function", "def caller(x : Int32) : Int32; try h(x); end\ncaller(1)", "try h(x)"},
+  }.each do |position, body, span|
+    it "diagnoses an infallible try operand in the #{position} independently of unrelated failures" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-try-infallible") do |project|
+        native = AdamasV2::NativeSliceCompiler.new(ADAMAS_NATIVE_TYPED_FAILURE_MANIFEST)
+        {
+          {"unrelated-fails", "def unused() : Int32 fails Int32; 7; end\n"},
+          {"no-fails", ""},
+        }.each do |label, unrelated|
+          source = "def h(x : Int32) : Int32; x; end\n#{unrelated}#{body}\n"
+          adamas_native_typed_failure_expect_refusal(project, label, source, native, span, "'try' requires a typed error channel on 'h'")
+        end
+      end
+    end
+  end
+
+  it "refuses propagation in the qualified scalar call graph before publication" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-try-qualified-graph") do |project|
+      native = AdamasV2::NativeSliceCompiler.new(ADAMAS_NATIVE_TYPED_FAILURE_MANIFEST)
+      source = <<-ADM
+        def h(x : ::Int32) : ::Int32
+          x
+        end
+        def caller(x : ::Int32) : ::Int32
+          try h(x)
+        end
+        caller(1)
+        ADM
+      adamas_native_typed_failure_expect_refusal(
+        project, "qualified-graph", source, native, "try h(x)",
+        "'try' requires an enclosing function with a typed error channel",
+      )
+    end
+  end
 end
