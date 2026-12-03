@@ -79,7 +79,9 @@ describe "LLVM argument memory effects" do
         )
         stderr = IO::Memory.new
         status = Process.run(File.join(scratch, executable), chdir: scratch, env: environment, error: stderr)
-        status.exit_code.should eq(expected_exit), "#{executable} exited with #{status.exit_code}: #{stderr}"
+        exit_code = status.exit_code?
+        outcome = exit_code ? "exited with #{exit_code}" : "terminated with status #{status}"
+        exit_code.should eq(expected_exit), "#{executable} #{outcome}: #{stderr}"
         stderr.to_s.should eq(expected_stderr)
       end
     end
