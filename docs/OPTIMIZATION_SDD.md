@@ -200,18 +200,20 @@ toggling only the callee declaration attribute. Both callers link to the
 same separately compiled C reader with LTO disabled and return `1` and
 `10` for the two input tags. The annotated IR eliminates the tag reload.
 The unannotated caller also links to a writer, which changes the tag
-and reverses the results. The spec runs the three defined cases. For the
-negative control, substitute the annotated caller object in the writer
-link case. On the pinned toolchain, LLVM verification passed and the C
-runtime check failed with a stale tag.
+and reverses the results. A fourth link case deliberately pairs the
+annotated caller with the writer. LLVM verifies the caller IR, and the
+spec expects exit status `1` and the exact stale-tag diagnostic from the
+C runtime check. This case violates the attribute contract and calibrates
+the test on the pinned toolchain. Recheck the observed failure when the
+toolchain pin changes.
 ([Probe spec](../spec/native/llvm_argument_memory_spec.cr))
 
 Before enabling emission in Adamas, change a proven reader into a writer
 with the same ABI. Require the compiler to withhold the attribute after
 invalidation and preserve the writer's observable result at the same O2
 setting. Compare attribute enabled and disabled with the reader unchanged.
-Refresh this probe when the toolchain pin changes. Executable work and
-runtime benefit need separate measurements on a representative workload.
+Executable work and runtime benefit need separate measurements on a
+representative workload.
 
 ## Correctness and differential matrix
 

@@ -18,7 +18,7 @@ private def run_llvm_argument_memory_command(
 end
 
 describe "LLVM argument memory effects" do
-  it "elides a tag reload for a reader and observes a writer without an attribute" do
+  it "checks tag reloads and catches a false read-only declaration" do
     manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
     sdk = manifest["sdk"]
     environment = {
@@ -55,6 +55,9 @@ describe "LLVM argument memory effects" do
         )
       end
 
+      File.read(File.join(scratch, "plain.opt.ll")).should contain("load i32")
+      File.read(File.join(scratch, "read-only.opt.ll")).should_not contain("load i32")
+
       host = File.join(LLVM_ARGUMENT_MEMORY_FIXTURES, "host.c")
       {"reader" => 0, "writer" => 1}.each do |name, writes|
         arguments = ["-O2", "-fno-lto", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DWRITE_VARIANT_TAG=#{writes}"]
@@ -63,19 +66,22 @@ describe "LLVM argument memory effects" do
         )
       end
 
+      # The mismatched declaration calibrates the C check on the pinned toolchain.
+      stale_tag = "tag 1: expected result 10, got 1, observer read 1\n"
       {
-        {"reader-plain", "reader.o", "plain.o"},
-        {"reader-read-only", "reader.o", "read-only.o"},
-        {"writer-plain", "writer.o", "plain.o"},
-      }.each do |executable, host_object, caller_object|
+        {"reader-plain", "reader.o", "plain.o", 0, ""},
+        {"reader-read-only", "reader.o", "read-only.o", 0, ""},
+        {"writer-plain", "writer.o", "plain.o", 0, ""},
+        {"writer-mislabeled", "writer.o", "read-only.o", 1, stale_tag},
+      }.each do |executable, host_object, caller_object, expected_exit, expected_stderr|
         run_llvm_argument_memory_command(
           clang, ["-fno-lto", host_object, caller_object] + link_arguments + ["-o", executable], scratch, environment,
         )
-        run_llvm_argument_memory_command(File.join(scratch, executable), [] of String, scratch, environment)
+        stderr = IO::Memory.new
+        status = Process.run(File.join(scratch, executable), chdir: scratch, env: environment, error: stderr)
+        status.exit_code.should eq(expected_exit), "#{executable} exited with #{status.exit_code}: #{stderr}"
+        stderr.to_s.should eq(expected_stderr)
       end
-
-      File.read(File.join(scratch, "plain.opt.ll")).should contain("load i32")
-      File.read(File.join(scratch, "read-only.opt.ll")).should_not contain("load i32")
     end
   end
 end
