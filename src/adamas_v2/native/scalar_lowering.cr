@@ -487,9 +487,6 @@ module AdamasV2
     end
 
     private def lower_try(syntax_tree : SyntaxTree, node : SyntaxNode) : NodeRef
-      unless syntax_tree.language_profile.experimental_adamas?
-        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "'try' propagation requires the experimental Adamas profile", node.span)
-      end
       unless syntax_tree.root_c_exports.empty?
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "typed failures are outside the native C export slice", node.span)
       end

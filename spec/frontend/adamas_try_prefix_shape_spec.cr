@@ -60,6 +60,20 @@ private def adamas_try_shape_node(
 end
 
 describe "Experimental Adamas try prefix source and shape validation" do
+  it "rejects an Adamas propagation node in a Crystal syntax tree" do
+    result = adamas_try_shape_parse("try(read())", "crystal-profile")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    tree.resolve(tree.root).kind.try_propagation?.should be_true
+
+    expect_raises(ArgumentError, /TryPropagation requires/) do
+      AdamasV2::SyntaxTree.new(
+        tree.revision, tree.arena_id, tree.root, tree.nodes,
+        language_profile: AdamasV2::SourceLanguageProfile::Crystal,
+      )
+    end
+  end
+
   it "accepts same-line prefixes in a parameter default and after prefix not" do
     source = "def f(x = try read_data())\n  try !predicate()\nend\n"
     result = adamas_try_shape_parse(source, "default-and-not")

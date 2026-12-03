@@ -652,11 +652,13 @@ enclosing function. Require a fallible call to be handled explicitly,
 including in statement position where its result would be discarded.
 Start with the same declared error type at each propagation site.
 Require a typed error channel on the operand and a compatible enclosing
-channel. For a resolved concrete call, check the operand's channel
-first, regardless of unrelated `fails` declarations in the file.
-Report an unhandled failure or a missing or incompatible
-channel at its source expression. In this native slice the error types
-must match exactly, including for calls in a short-circuited operand.
+channel. The concrete scalar path checks the resolved operand's channel
+first, regardless of unrelated `fails` declarations in the file. The
+qualified scalar graph reports the missing enclosing channel before
+resolving the operand. Report an unhandled failure or a missing or
+incompatible channel at its source expression. In this native slice the
+error types must match exactly, including for calls in a short-circuited
+operand.
 
 In `fail => try read(1)`, an error from `read` exits the enclosing
 function with that same error. On success its value becomes the payload
