@@ -193,6 +193,13 @@ private ADAMAS_NATIVE_TYPED_FAILURE_UNHANDLED_ROOT_CALL = <<-ADM
   leaf()
   ADM
 
+private ADAMAS_NATIVE_TYPED_FAILURE_ROOT_TRY = <<-ADM
+  def leaf() : Int32 fails Int32
+    7
+  end
+  try leaf()
+  ADM
+
 private ADAMAS_NATIVE_TYPED_FAILURE_UNHANDLED_DISCARDED_CALL = <<-ADM
   def leaf() : Int32 fails Int32
     7
@@ -216,6 +223,7 @@ private ADAMAS_NATIVE_TYPED_FAILURE_UNTAKEN_MISMATCHED_TRY = <<-ADM
 
 private ADAMAS_NATIVE_TYPED_FAILURE_REFUSALS = [
   {"top-level-call", ADAMAS_NATIVE_TYPED_FAILURE_UNHANDLED_ROOT_CALL, "leaf()", "fallible call 'leaf' requires 'try'"},
+  {"top-level-try", ADAMAS_NATIVE_TYPED_FAILURE_ROOT_TRY, "try leaf()", "'try' requires an enclosing function with a typed error channel"},
   {"discarded-call", ADAMAS_NATIVE_TYPED_FAILURE_UNHANDLED_DISCARDED_CALL, "leaf()", "fallible call 'leaf' requires 'try'"},
   {"mismatched-channel", ADAMAS_NATIVE_TYPED_FAILURE_CHANNEL_MISMATCH, "try leaf()", "'try' cannot propagate Int32 into the enclosing Bool error channel"},
   {"plain-call-try", ADAMAS_NATIVE_TYPED_FAILURE_PLAIN_CALL_TRY, "try plain()", "'try' requires a typed error channel on 'plain'"},

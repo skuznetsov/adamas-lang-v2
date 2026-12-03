@@ -1544,9 +1544,11 @@ reverting the grammar slice.
 Start with standalone concrete root `.adm` functions and `Int32` or
 `Bool` errors. Run `scripts/test.py -- spec/native/adamas_native_typed_failure_spec.cr`
 with the pinned toolchain. Drive the compiled private callables from a
-test-only LLVM entry in debug and release. Check the outcome tag and the
-selected payload even when success and failure have the same type and
-value. Checked overflow must use its own outcome. For
+test-only LLVM entry in debug and release. The authored program root
+refuses a call without `try` or a `try` without an enclosing channel.
+Check both refusals before artifact publication. Check the outcome tag
+and the selected payload even when success and failure have the same type
+and value. Checked overflow must use its own outcome. For
 `fail => try read(1)` and a conditional operand, require the underlying
 error to exit immediately or the success value to become the explicit
 failure. Reverting this native slice restores the parser-only refusal.
@@ -1568,6 +1570,23 @@ path and a single evaluation with the exact typed failure on the taken
 path. Check that changing the skipped operand to an incompatible
 failure type still prevents artifact publication.
 
+#### Hosted status mapping
+
+Verify automatic status mapping through the export wrapper. Execute
+`decode → read_header → read_u16_be` from C and C++ in debug and release.
+Link the clients against the compiler-published object and include its
+generated header. The control must run without editing or supplying LLVM
+IR. Add it to the hosted frame control in the unfiltered `scripts/test.py`
+run. Reject incomplete mappings and a code reserved for success. Reorder
+the error declarations and require the same statuses. Keep a sentinel in
+the C output on failure, including after the decoder stages a result.
+Run a legacy throwing call through the same prefix in an isolated
+subprocess. When its exception reaches the C boundary, observe process
+abort before control or an exception reaches the C caller. Refuse an
+export whose non-unwinding boundary contract is unproven.
+
+#### Scope cleanup
+
 For cleanup, use a single caller-owned slot that a C test fixture lends
 to Adamas. A preallocated event trace separate from the decoded output
 records acquisition attempts, operand calls, and release. Require exactly
@@ -1581,15 +1600,6 @@ the export returns, and no release. Make the trace fail if a release is
 skipped, repeated, or issued after failed acquisition. Qualify the
 fixture's bounded host calls and the scope cleanup path before claiming
 that the runtime check observes resource lifetime.
-
-Verify automatic status mapping through the export wrapper. Reject
-incomplete mappings and a code reserved for success. Reorder the error
-declarations and require the same statuses. Keep a sentinel in the C
-output on failure. Run a legacy throwing call through the same prefix
-in an isolated subprocess. When its exception reaches the C boundary,
-observe process abort before control or an exception reaches the C
-caller. Refuse an export whose non-unwinding boundary contract is
-unproven.
 
 #### Retire the fixed frame ABI and fallback read
 

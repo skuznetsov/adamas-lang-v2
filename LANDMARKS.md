@@ -257,13 +257,19 @@ frame C and C++ gate passed in both modes and the pinned Crystal 1.21.1
 suite passed 5,075 examples.
 
 Refresh these gates after changes to expression grammar, source ownership,
-profile selection, or native publication. The next gate admits a typed
-error channel and checks propagation on the native frame call chain.
-The first semantic discriminator is an unhandled fallible call at its
-source span alongside distinct success and failure with equal payloads.
-The cleanup witness needs an observable caller-owned slot before the
-frame export can claim verified cleanup.
+profile selection, or native publication.
 [Contract and checks](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#propagation-prefix-syntax).
+
+At `9f71bf4`, native lowering emits private callables with separate
+success, failure and overflow outcomes for concrete `Int32` and `Bool`
+error channels. The machine test supplies its own LLVM entry and
+distinguishes equal-valued success and error payloads. An authored root
+refuses both a call without `try` and a `try` without an enclosing channel.
+Refresh the witness if call admission or the private outcome convention
+changes. The hosted gate requires running the frame call chain from C
+and C++ against the published object and header. Resource cleanup still
+needs the caller-owned slot and a separate event trace.
+[Native failure gate](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#typed-failure-and-lowering).
 
 ## Typed-call continuation, 2026-10-25
 

@@ -84,14 +84,29 @@ describe "native typed failure restriction refusal" do
   end
 
   it "refuses an unused restricted def in a hosted C export before artifacts" do
-    failure_restriction_native_expect_refusal(<<-ADM, "hosted", "typed failure restrictions are not supported by native lowering yet", "fails")
+    failure_restriction_native_expect_refusal(<<-ADM, "hosted", "typed failures are outside the native C export slice", "fails")
       fun adamas_failure_probe() : Int32
         1
       end
 
-      def read() : Int32 fails FrameError
+      def read() : Int32 fails Int32
         1
       end
+      ADM
+  end
+
+  it "reports case lowering separately from the typed failure channel" do
+    failure_restriction_native_expect_refusal(<<-ADM, "case", "case expressions are outside the native scalar slice", "case")
+      def read(kind : Int32) : Int32 fails Int32
+        case kind
+        when 1
+          1
+        else
+          fail => 2
+        end
+      end
+
+      1
       ADM
   end
 end

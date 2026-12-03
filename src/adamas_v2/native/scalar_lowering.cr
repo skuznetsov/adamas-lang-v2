@@ -290,6 +290,11 @@ module AdamasV2
           keyword = syntax_node.kind.break? ? "Break" : "Next"
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{keyword} control transfer is outside the scalar lowering slice", syntax_node.span)
         else
+          if @failure_type && syntax_node.kind.case?
+            start_byte = syntax_node.span.start_byte
+            keyword_span = SourceSpan.new(syntax_tree.revision, start_byte, start_byte + "case".bytesize)
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "case expressions are outside the native scalar slice", keyword_span)
+          end
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", syntax_node.span)
         end
       ensure

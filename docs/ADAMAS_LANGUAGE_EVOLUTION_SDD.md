@@ -18,6 +18,8 @@ hosted scalar C export with `Int32` and checked `UInt64`. A borrowed
 byte export adds a read-only bounded view, distinct offsets and counts,
 and a `UInt32` transport result. The native frame export uses the same
 input with a fixed C result layout and a closed status type.
+Native typed failure lowering emits private scalar callables tested
+through an LLVM driver. A source-level entry point remains open.
 The remaining proposals come from the November 28,
 2026 discussion and design reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
@@ -627,12 +629,19 @@ argument and returns `nil`. Crystal rejects the fat arrow in a
 transfer.
 
 The syntax tree records the error type in `FailureRestriction` and the
-failure statement in `FailureReturn`. The initial native path covers
-standalone `.adm` programs with concrete root functions and an unqualified
-`Int32` or `Bool` error type. It checks every fallible body, including
-unused definitions. Private callables carry distinct tags for success,
-typed failure and checked overflow. Hosted libraries and other error
-types remain outside this native slice.
+failure statement in `FailureReturn`. The initial native path lowers
+concrete root functions in a standalone single-file `.adm` project with
+an unqualified `Int32` or `Bool` error type. It checks every fallible body,
+including unused definitions. It checks ordinary bodies when reached
+through the call graph. Private callables carry distinct tags for
+success, typed failure and checked overflow.
+
+This slice has no source-level entry point for fallible code. The program
+root and ordinary functions have no channel for `try`. A direct call to
+a fallible function without `try` is refused in checked bodies and root
+expressions. The machine-code test supplies an LLVM entry that invokes the
+private callables. Hosted libraries and other error types remain outside
+this native slice.
 
 Propagation evaluates its operand once,
 yields the success payload or returns the compatible error from the
@@ -708,6 +717,9 @@ returns the declared status and writes success outputs only on success.
 Declaration order leaves status values intact. An exception reaching
 the C export boundary aborts before any unwind can cross into C. Admit
 an export only when the target proves the required non-unwinding path.
+Qualify this boundary with an authored `.adm` export and C and C++
+clients linked against the unmodified compiler-published object and
+generated header.
 [Hosted failure tests](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#systems-witnesses).
 
 ## Additional design candidates

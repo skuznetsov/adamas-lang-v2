@@ -11,7 +11,8 @@ module AdamasV2
   end
 
   private class FailureRestrictionNativePreflight
-    REFUSAL_MESSAGE = "typed failure restrictions are not supported by native lowering yet"
+    private HOSTED_REFUSAL  = "typed failures are outside the native C export slice"
+    private PROJECT_REFUSAL = "typed failure lowering requires a captured single-file .adm executable project"
 
     def self.project_status(origins : ProjectSourceOrigins) : FailureRestrictionProjectPreflight
       first_restriction = nil.as(Tuple(SyntaxTree, SyntaxNode)?)
@@ -24,22 +25,20 @@ module AdamasV2
       restriction = first_restriction
       return FailureRestrictionProjectPreflight.new(false, nil) unless restriction
 
-      typed_mode = origins.origin_count == 1 && origins.root_origin.tree.same?(restriction.not_nil![0]) &&
+      tree, node = restriction
+      hosted = !origins.root_origin.tree.root_c_exports.empty?
+      typed_mode = !hosted && origins.origin_count == 1 && origins.root_origin.tree.same?(tree) &&
                    origins.root_origin.captured.language_profile.experimental_adamas? &&
-                   origins.root_origin.captured.canonical_absolute_path.ends_with?(".adm") &&
-                   origins.root_origin.tree.root_c_exports.empty?
+                   origins.root_origin.captured.canonical_absolute_path.ends_with?(".adm")
       return FailureRestrictionProjectPreflight.new(true, nil) if typed_mode
 
-      FailureRestrictionProjectPreflight.new(false, refusal_diagnostic(restriction.not_nil![0], restriction.not_nil![1]))
+      diagnostic = refusal_diagnostic(tree, node, hosted ? HOSTED_REFUSAL : PROJECT_REFUSAL)
+      FailureRestrictionProjectPreflight.new(false, diagnostic)
     end
 
     def self.revision_diagnostic(tree : SyntaxTree) : NativeDiagnostic?
-      tree_diagnostic(tree)
-    end
-
-    private def self.tree_diagnostic(tree : SyntaxTree) : NativeDiagnostic?
       return nil unless restriction = first_restriction(tree)
-      refusal_diagnostic(tree, restriction)
+      refusal_diagnostic(tree, restriction, tree.root_c_exports.empty? ? PROJECT_REFUSAL : HOSTED_REFUSAL)
     end
 
     private def self.first_restriction(tree : SyntaxTree) : SyntaxNode?
@@ -55,7 +54,7 @@ module AdamasV2
       first
     end
 
-    private def self.refusal_diagnostic(tree : SyntaxTree, restriction : SyntaxNode) : NativeDiagnostic
+    private def self.refusal_diagnostic(tree : SyntaxTree, restriction : SyntaxNode, message : String) : NativeDiagnostic
       keyword_span = SourceSpan.new(
         tree.revision,
         restriction.span.start_byte,
@@ -63,7 +62,7 @@ module AdamasV2
       )
       NativeDiagnostic.new(
         NativeDiagnosticCode::UnsupportedSyntax,
-        REFUSAL_MESSAGE,
+        message,
         keyword_span,
       )
     end
