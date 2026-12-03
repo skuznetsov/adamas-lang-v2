@@ -100,11 +100,47 @@ Effect, escape, and ownership summaries are derived from the semantic snapshot a
 
 Analysis is demand-scoped. A CLI memory plan is requested only for code being emitted and must close the transitive lifetime/effect/root/cycle/observability dependencies required for that plan. LSP queries may use partial facts for diagnostics/hover and must not force unrelated whole-program memory analysis. Partial editor facts never become backend allocation or reclamation authority. Requests/results remain bound to the captured snapshot and dependency signatures defined in the [Frontend SDD](FRONTEND_SDD.md); stale work cannot publish into a newer project generation.
 
+For the first shadow analysis, a dependency that re-enters an in-flight
+query for the same specialization, fact, and context yields `Unknown` for
+that edge. Record the recursive dependency for invalidation and retain
+independently proven positive observations. Cache only sealed results with
+their coverage, including any unresolved dependencies. An unresolved
+recursive edge blocks affected absence and `NoEscape` proofs. Cache
+warmth and query order must preserve that placement decision. Solving a
+recursive component to a fixed point remains a possible precision improvement.
+
 Plan publication is after all facts required by that plan are complete for its closure. An unknown may be an explicit supported result for an LSP view; it is not a complete `MemoryPlan`. Do not mutate a plan after code generation consumes it. If new dependency information arrives, invalidate and recompute affected facts before any new publication. Deterministic comparison applies to identical captured/replayable inputs; macros or external effects not captured remain non-reproducible and cannot be shared across requests/snapshots.
+
+When MIR makes retain, transfer, drop, root, and unroot explicit, verify
+each edited specialization against its sealed memory plan before publishing
+the new revision. Track each resource across live control-flow paths. Every
+exit covered by the plan must discharge each obligation exactly once or
+transfer it as permitted by the contract. The verifier also checks that
+required roots cover calls and other operations that can collect, even if
+a rewrite would preserve the count of root operations. Before these checks
+exist, optional passes leave the relevant operations and control-flow
+dependencies intact. Reject an unverifiable edit and retain the valid
+checkpoint.
 
 ## First bounded memory slice
 
-**Proposed first experiment: shadow-only facts, no allocator switch.** On a small pinned-target program after semantic identities and layout facts exist, analyze two otherwise equivalent objects: one proven local and non-escaping; one returned or captured by a closure; then add an unknown FFI-retention call and a thread-published reference. Emit a test-only structured report of `Known/Unknown` effect, escape, ownership, scan/root obligations, evidence, and dependency keys. Keep generated allocation/reclamation behavior identical to the pinned baseline. Compare cold recomputation with a warm snapshot and reverse analysis scheduling. The slice is complete only if unknown/unsupported cases remain explicitly unknown and the fact dependency changes on edits; it makes no stack/slab/ARC/GC performance claim.
+**Proposed first experiment: shadow-only facts, no allocator switch.**
+On a small pinned-target program after semantic identities and layout facts
+exist, analyze two otherwise equivalent objects: one proven local and
+non-escaping, and one returned or captured by a closure. Add an unknown
+FFI-retention call and a thread-published reference. Emit a test-only
+structured report of `Known/Unknown` effect, escape, ownership, scan/root
+obligations, evidence, and dependency keys. Keep generated allocation and
+reclamation behavior identical to the pinned baseline.
+
+Compare cold recomputation with a warm snapshot and reverse analysis
+scheduling. Add a mutually recursive pair with one body retaining the
+argument. Affected summaries must block `NoEscape` in both query orders.
+Remove the retention while keeping the recursion to exercise the
+`Unknown` result on its own. Break the cycle to close the now-local
+case. Each edit must invalidate the affected summaries, and the final
+case must prove `NoEscape`. Leave other unknown or unsupported cases
+explicitly incomplete.
 
 Use those facts to qualify a later explicit ownership contract at public
 and foreign calls, with inference inside the checked body. Compare a
@@ -125,6 +161,7 @@ Reuse the checked contract in caller dependencies and ABI validation.
 | Cleared/scanned allocation versus uninitialized pointer-free allocation; realloc may move | Preserve each API's initialization and tracing semantics. Reallocation refreshes address-dependent facts and callers cannot retain an invalidated old address. |
 | Finalizer observes `GC.disable/enable`, explicit collection, weak link, resurrection, object identity, `unsafe_construct`, or exposed address | Optimized plan preserves pinned observable behavior, or the case remains on compatible baseline; cleanup/drop never impersonates finalization. |
 | Exception/early return and C callback retaining a value | Every owned/rooted resource is released or retained according to ABI contract on all exits; user finalizer behavior remains distinct. |
+| Optional pass deletes a drop on one live typed-failure exit or removes a required root across a collecting call | The MIR verifier rejects the edited revision before LLVM codegen and retains the valid checkpoint. |
 | Change one dependency/FFI summary while consumers remain open in LSP | Only affected shadow facts invalidate; partial LSP facts do not become codegen plans. |
 
 After this shadow slice, promotion to any allocator or ownership rewrite requires separate differential runtime tests and a target-specific compatibility argument. Benchmark each dimension separately: analysis/compile time, LLVM optimization time, executable runtime, allocation/retention/peak memory, LSP latency, and diagnostic precision. Use cold/warm baselines, realistic workloads, and per-analysis/per-optimization ablations; set no numeric target until the pinned target and baseline are recorded. A compile-time reduction is not a runtime speedup; less LLVM work is not by itself a product or novelty claim.

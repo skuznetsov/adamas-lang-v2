@@ -5,15 +5,23 @@ require "../support/toolchain_manifest"
 
 private UNION_TAG_BASELINE_FIXTURES = File.join(__DIR__, "fixtures", "union_tag_baseline")
 
-private def check_union_tag_baseline(label : String, &check : AdamasV2::ProductCompileResult ->) : Nil
+private def check_union_tag_baseline(
+  label : String,
+  *,
+  oracle_driver : String = "puts result",
+  expected_stdout : String = "11\n",
+  selectors : String? = nil,
+  &check : AdamasV2::ProductCompileResult ->
+) : Nil
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("union-tag-#{label}") do |project|
     source = File.read(File.join(UNION_TAG_BASELINE_FIXTURES, "#{label}.adm"))
     main = File.join(project, "main.adm")
     File.write(main, source)
-    File.write(File.join(project, "oracle.cr"), "#{source}\nputs result\n")
+    File.write(File.join(project, "selectors.txt"), selectors) if selectors
+    File.write(File.join(project, "oracle.cr"), "#{source}\n#{oracle_driver}\n")
     oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project, "oracle.cr")
     oracle[:success].should be_true, oracle[:stderr]
-    oracle[:stdout].should eq("11\n")
+    oracle[:stdout].should eq(expected_stdout)
 
     compiler = AdamasV2::ProductCompiler.new(
       session: AdamasV2::CompileSession.new(
@@ -78,6 +86,25 @@ describe "tagged union test baseline" do
       issue.message.should contain("supported scalar signature")
       union_tag_baseline_text(result, issue.range.as(AdamasV2::SourceSpan)).should start_with(
         "def choose_variant(value : Int32, integer : Bool) : Int32 | Bool\n"
+      )
+    end
+  end
+
+  it "pins outcomes for both runtime-selected variants at a scalar C export" do
+    oracle_driver = <<-CRYSTAL
+      File.each_line("selectors.txt") do |line|
+        puts adamas_union_variant(line.to_i32)
+      end
+      CRYSTAL
+    check_union_tag_baseline(
+      "runtime", oracle_driver: oracle_driver, expected_stdout: "1\n10\n", selectors: "42\n-7\n",
+    ) do |result|
+      result.snapshot.readiness.ready_for_semantic_phase?.should be_true
+      issue = result.native_result.not_nil!.diagnostic.not_nil!
+      issue.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      issue.message.should eq("if arms must produce the same supported value type")
+      union_tag_baseline_text(result, issue.range.as(AdamasV2::SourceSpan)).should eq(
+        "if value >= 0\n    value\n  else\n    false\n  end"
       )
     end
   end

@@ -55,6 +55,15 @@ This is a proposed interface, not a prescribed public API. Hashes may index look
 
 Semantic and layout/ABI facts already published for a snapshot remain immutable. Optimization transforms private compiler IR and publishes a distinct revision only after its change set, invalidations, and required verifications are complete. A pass stages its edits privately or retains a valid pre-pass checkpoint; cancellation, budget exhaustion, or failure cannot leave a half-rewritten CFG, ownership transfer, root operation, or ABI transition. Analyses keyed to the parent revision cannot be read as if valid for a mutated revision before invalidation or explicit revalidation. A pass may preserve an analysis only when its declared dependency set remains valid. Deleting an IR unit clears cached analyses keyed by that unit. Target/profile changes produce a different layout/ABI dependency key and require fresh dependent facts; no pass edits an already-published ABI plan.
 
+Optional rewrites preserve the
+[checked memory obligations](MEMORY_SDD.md#analysis-and-publication-boundary)
+of the input checkpoint. The first scheduler runs an explicit list of
+built-in passes on one specialization at a time. Exercise the extension
+point with a second pass that uses existing MIR operations and facts. Its
+introduction should add one pass file, one line in the schedule, and one
+focused spec. A required change to lowering, the IR editor, validation, or
+the backend for that pass exposes coupling in the interface.
+
 LLVM's New Pass Manager uses `PreservedAnalyses` to invalidate cached analyses and requires clearing entries for deleted IR units; narrow preservation is useful only when its correctness and measured compile-time benefit justify its complexity. This is a design reference, not a requirement to use LLVM's API in earlier IR. ([LLVM New Pass Manager: invalidation and deleted units](https://llvm.org/docs/NewPassManager.html#implementing-analysis-invalidation))
 
 ## Phase placement and bounded scheduling
@@ -109,23 +118,33 @@ On the v2 baseline `a31cbe0`, the
 Use a private `Int32 | Bool` value for the first lowering exercise. Its
 representation facts belong to the [Layout and ABI Facts SDD](LAYOUT_ABI_SDD.md).
 
-The [baseline spec](../spec/native/union_tag_baseline_spec.cr) checks two
-sources on Apple arm64. Pinned Crystal 1.21.1 runs each and prints `11`,
-which accounts for a matching and a nonmatching variant. With the `.adm`
-profile enabled, both debug and release refuse without publishing artifacts.
-The [explicit cast](../spec/native/fixtures/union_tag_baseline/exact.adm)
-stops at the parser's predicate receiver check. The
-[merged value](../spec/native/fixtures/union_tag_baseline/merged.adm) passes
-the frontend and stops at native signature admission.
+The [baseline spec](../spec/native/union_tag_baseline_spec.cr) checks three
+sources on Apple arm64. Pinned Crystal 1.21.1 runs the
+[explicit cast](../spec/native/fixtures/union_tag_baseline/exact.adm) and the
+[merged value](../spec/native/fixtures/union_tag_baseline/merged.adm), each
+printing `11` to account for matching and nonmatching variants. The
+[runtime input](../spec/native/fixtures/union_tag_baseline/runtime.adm)
+returns `1` and `10` from the same scalar export for two selectors read
+by the oracle driver. The output changes to `1` and `1` if both inputs
+select the integer variant.
 
-Crystal's single-module pre-optimization LLVM IR for the explicit cast
-contains a tag equality check in each predicate. The merged fixture emits a
-tag check on a union passed from a function that can return either variant.
-Both fixtures' predicate definitions disappear when that Crystal IR is
-replayed through LLVM 22.1.8 `default<O2>,verify`. Use this observation to
-choose the measurement points when the equivalent path runs in Adamas.
+With the `.adm` profile enabled, debug and release refuse all three
+sources without publishing artifacts. The explicit cast stops at the
+parser's predicate receiver check. Native signature admission refuses
+the merged value, and scalar lowering refuses the differently typed arms
+in the runtime-input fixture.
 
-1. Admit the two measured source shapes and lower the tagged value and
+Build the oracle sources with Crystal `--emit llvm-ir --single-module`
+and replay that IR with LLVM 22.1.8 `opt -S -passes='default<O2>,verify'`.
+Before optimization, Crystal emits exact tag equality checks for the
+explicit cast and a tag check within the merged-value predicate. After O2,
+both predicate definitions disappear and both programs write the two
+constant bytes of `11`. The merged fixture exercises a tag that varies
+within a specialization before LLVM sees the constant callers. The third
+fixture retains an input-dependent result in its exported function after
+O2. LLVM reduces its tag test to a sign test on the input.
+
+1. Admit the explicit-cast and merged fixtures. Lower the tagged value and
    its exact type test using complete internal layout facts for the pinned
    target. Exercise both outcomes through the native entrypoint. Keep this
    lowering usable with no optional passes.
@@ -134,9 +153,16 @@ choose the measurement points when the equivalent path runs in Adamas.
    successful, effectful, and trapping operands retain their evaluation
    behavior. A merge, reload, or missing representation fact makes the fold
    inapplicable.
-3. Compare pass on and off with the same release LLVM pipeline. Record
-   correctness, transformation and skip outcomes, and the costs defined
-   below. Use those results to decide whether to retain the pass.
+3. Compare direct backend handoff, the empty scheduler, and the scheduler
+   with the single fold under the same LLVM pipeline. Record results,
+   rewrites, and skips. Use the first pair to measure scheduling overhead
+   and the second to measure the pass and downstream compile-time costs.
+   The constant-output fixtures provide correctness and compilation-cost
+   evidence. Add runtime measurements
+   when a representative input-dependent workload retains a difference in
+   executable work after O2. Require a positive control in the same timing
+   harness that detects a known retained work difference at the scale of
+   the claimed effect with equivalent observable results.
 
 Run `python3 -B scripts/test.py -- spec/native/union_tag_baseline_spec.cr`
 with the pinned oracle and the host's declared native toolchain manifest.
