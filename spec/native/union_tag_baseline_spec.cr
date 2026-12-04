@@ -148,11 +148,51 @@ private def validate_union_tag_program!(
     bodies, AdamasV2::ScalarCompileBudget.new, export: program.export)
 end
 
-private def union_tag_baseline_text(result : AdamasV2::ProductCompileResult, span : AdamasV2::SourceSpan) : String
-  sources = result.snapshot.sources
+private def union_tag_baseline_text(snapshot : AdamasV2::ParsedSourceSnapshot, span : AdamasV2::SourceSpan) : String
+  sources = snapshot.sources
   revision = sources.units[sources.root].revision
   span.validate_for!(revision)
   String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def check_union_cast_refusal(
+  predicate : String,
+  code : AdamasV2::NativeDiagnosticCode,
+  *,
+  message : String,
+  highlighted : String,
+  setup : String = "",
+) : Nil
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("union-cast-refusal") do |project|
+    root = File.join(project, "main.adm")
+    output = File.join(project, "out")
+    source = <<-ADAMAS
+      fun adamas_union_variant(value : Int32) : Int32
+        #{setup}
+        if #{predicate}
+          1
+        else
+          10
+        end
+      end
+      ADAMAS
+    File.write(root, source)
+
+    result = AdamasV2::ProductCompiler.new(
+      session: union_tag_session(project),
+      native_compiler: AdamasV2::NativeSliceCompiler.new(AdamasV2::SpecSupport.toolchain_manifest_path),
+    ).compile(root_path: root, output_directory: output, target: AdamasV2::PinnedCrystalProfileLock::TARGET, mode: "debug")
+
+    result.snapshot.readiness.ready_for_semantic_phase?.should be_true, result.snapshot.diagnostics.first?.try(&.message)
+    check_union_tag_refusal(result, output)
+    issue = result.native_result.not_nil!.diagnostic.not_nil!
+    issue.code.should eq(code)
+    issue.message.should eq(message)
+    span = issue.range.as(AdamasV2::SourceSpan)
+    highlighted_start = source.byte_index(predicate).not_nil! + predicate.byte_index(highlighted).not_nil!
+    span.start_byte.should eq(highlighted_start)
+    union_tag_baseline_text(result.snapshot, span).should eq(highlighted)
+  end
 end
 
 describe "tagged union test baseline" do
@@ -162,7 +202,53 @@ describe "tagged union test baseline" do
       result.snapshot.readiness.ready_for_semantic_phase?.should be_true
       issue = result.native_result.not_nil!.diagnostic.not_nil!
       issue.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
-      union_tag_baseline_text(result, issue.range.as(AdamasV2::SourceSpan)).should eq("value.as(Int32 | Bool).is_a?(Int32)")
+      union_tag_baseline_text(result.snapshot, issue.range.as(AdamasV2::SourceSpan)).should eq("value.as(Int32 | Bool).is_a?(Int32)")
+    end
+  end
+
+  it "keeps cast receivers outside the Crystal parser profile" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("union-cast-crystal") do |project|
+      root = File.join(project, "main.cr")
+      source = File.read(File.join(UNION_TAG_BASELINE_FIXTURES, "exact.adm"))
+      File.write(root, source)
+      snapshot = union_tag_session(project).run(root_path: root)
+      unit = snapshot.sources.units[snapshot.sources.root]
+      unit.language_profile.experimental_adamas?.should be_false
+      snapshot.parses[snapshot.sources.root].status.should eq(AdamasV2::ParseStatus::Unsupported)
+      issue = snapshot.diagnostics.first
+      issue.code.should eq(AdamasV2::CompileDiagnosticCode::ParseFailure)
+      issue.message.should contain("IsAPredicate receiver or type is outside the measured syntax shape")
+      union_tag_baseline_text(snapshot, issue.range.as(AdamasV2::SourceSpan)).should eq("value.as(Int32 | Bool).is_a?(Int32)")
+    end
+  end
+
+  {
+    {"Int32 | UInt8", "value", "Int32"},
+    {"Bool | Bool", "false", "Bool"},
+    {"::Int32 | Bool", "value", "Int32"},
+  }.each do |target, operand, tested_type|
+    it "rejects #{target} as the target of a private union cast" do
+      check_union_cast_refusal(
+        "#{operand}.as(#{target}).is_a?(#{tested_type})",
+        AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+        message: "native union cast target must be Int32 | Bool",
+        highlighted: target,
+      )
+    end
+  end
+
+  {
+    {"tagged", "tagged = value.as(Int32 | Bool)"},
+    {"value.as(Int32 | Bool)", ""},
+  }.each do |operand, setup|
+    it "rejects #{operand} as an already widened union cast operand" do
+      check_union_cast_refusal(
+        "#{operand}.as(Int32 | Bool).is_a?(Int32)",
+        AdamasV2::NativeDiagnosticCode::InvalidType,
+        message: "native union cast operand must be Int32 or Bool",
+        highlighted: operand,
+        setup: setup,
+      )
     end
   end
 
@@ -175,7 +261,7 @@ describe "tagged union test baseline" do
       issue = native.diagnostic.not_nil!
       issue.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
       issue.message.should contain("supported scalar signature")
-      union_tag_baseline_text(result, issue.range.as(AdamasV2::SourceSpan)).should start_with(
+      union_tag_baseline_text(result.snapshot, issue.range.as(AdamasV2::SourceSpan)).should start_with(
         "def choose_variant(value : Int32, integer : Bool) : Int32 | Bool\n"
       )
     end
