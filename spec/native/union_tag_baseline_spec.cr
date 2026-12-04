@@ -22,23 +22,18 @@ private UNION_TAG_ORACLE_DRIVER     = <<-CRYSTAL
 private UNION_TAG_ORACLE_STDOUT = "1\n10\n1\n10\n"
 private UNION_TAG_EXTRACT       = / = extractvalue \{ i1, i32 \} (%\w+), 0/
 
-private def union_tag_release_ir(ir : String) : String
+private def union_tag_export_opcodes(result : AdamasV2::ProductCompileResult) : Array(String)
   manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
-  layout = manifest["native_target_layout"]
-  source = <<-LLVM
-    target datalayout = "#{layout["llvm_data_layout"].as_s}"
-    target triple = "#{layout["normalized_llvm_triple"].as_s}"
-
-    #{ir}
-    LLVM
-  optimized = IO::Memory.new
+  objdump = File.join(File.dirname(manifest["tools"]["llc"]["path"].as_s), "llvm-objdump")
+  object_path = result.native_result.not_nil!.export_paths.not_nil![:object_path]
+  disassembly = IO::Memory.new
   error = IO::Memory.new
   status = Process.run(
-    manifest["tools"]["opt"]["path"].as_s, ["-S", "-passes=default<O2>,verify", "-o", "-", "-"],
-    input: IO::Memory.new(source), output: optimized, error: error,
-  )
+    objdump, ["--disassemble", "--no-show-raw-insn", object_path], output: disassembly, error: error)
   status.success?.should be_true, "#{status}: #{error}"
-  optimized.to_s
+  opcodes = disassembly.to_s.scan(/^[ \t]*[0-9a-f]+:[ \t]+([a-z.]+)/m).map(&.[1])
+  opcodes.should contain("ret")
+  opcodes
 end
 
 private def union_tag_session(project : String) : AdamasV2::CompileSession
@@ -61,7 +56,7 @@ private def check_union_tag_baseline(
   *,
   oracle_driver : String = "puts result",
   expected_stdout : String = "11\n",
-  &check : AdamasV2::ProductCompileResult, String ->
+  &check : AdamasV2::ProductCompileResult, String, String ->
 ) : Nil
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("union-tag-#{label}") do |project|
     source = File.read(File.join(UNION_TAG_BASELINE_FIXTURES, "#{label}.adm"))
@@ -88,7 +83,7 @@ private def check_union_tag_baseline(
       sources = result.snapshot.sources
       sources.units[sources.root].language_profile.experimental_adamas?.should be_true
       Dir.glob(File.join(project, ".out-#{mode}.adamas-native-*")).should be_empty
-      yield result, output
+      yield result, output, mode
     end
   end
 end
@@ -297,8 +292,12 @@ describe "tagged union test baseline" do
 
   {"runtime", "unless", "nested", "helper"}.each do |label|
     it "matches Crystal for both variants in the #{label} union fixture" do
-      check_union_tag_baseline(label, oracle_driver: UNION_TAG_ORACLE_DRIVER, expected_stdout: UNION_TAG_ORACLE_STDOUT) do |result, output|
+      check_union_tag_baseline(label, oracle_driver: UNION_TAG_ORACLE_DRIVER, expected_stdout: UNION_TAG_ORACLE_STDOUT) do |result, output, mode|
         check_union_tag_host(build_union_tag_host(result, output))
+        if label == "runtime"
+          opcodes = union_tag_export_opcodes(result)
+          opcodes.includes?("strb").should eq(mode == "debug"), "#{mode} runtime export instructions: #{opcodes.join(" ")}"
+        end
       end
     end
   end
@@ -315,8 +314,13 @@ describe "tagged union test baseline" do
       check_union_tag_baseline(
         label, oracle_driver: "#{UNION_TAG_ORACLE_DRIVER}\n#{overflow_driver}",
         expected_stdout: "#{UNION_TAG_ORACLE_STDOUT}OverflowError\n",
-      ) do |result, output|
+      ) do |result, output, mode|
         check_union_tag_host(build_union_tag_host(result, output))
+        if label == "widened"
+          opcodes = union_tag_export_opcodes(result)
+          opcodes.includes?("bl").should eq(mode == "debug"), "#{mode} widened export instructions: #{opcodes.join(" ")}"
+          opcodes.should contain("brk")
+        end
         executable = build_union_tag_host(result, output, overflow: true)
         stderr = IO::Memory.new
         status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, error: stderr)
@@ -387,10 +391,6 @@ describe "tagged union test baseline" do
       receivers.size.should eq(2)
       receivers.each { |receiver| ir.should contain("#{receiver} = insertvalue { i1, i32 }") }
       ir.lines.count(&.includes?(" = call i1 @.#{helper.symbol}(")).should eq(1)
-
-      release = union_tag_release_ir(ir)
-      release.should_not match(UNION_TAG_EXTRACT)
-      release.should contain("call void @llvm.trap()")
     end
 
     with_union_tag_program("runtime") do |program|
@@ -399,7 +399,6 @@ describe "tagged union test baseline" do
       receivers = ir.scan(UNION_TAG_EXTRACT).map(&.[1])
       receivers.size.should eq(1)
       ir.should contain("#{receivers.first} = load { i1, i32 }")
-      union_tag_release_ir(ir).should_not match(UNION_TAG_EXTRACT)
     end
   end
 

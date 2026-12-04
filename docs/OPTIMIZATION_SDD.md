@@ -180,14 +180,15 @@ and trap. Recheck both with the shipped `default<O2>,verify` pipeline
 after changing the representation. These cases establish correctness
 and allow a compile-time comparison.
 
-The native baseline spec also inspects the emission from the validated
-export plan. The widened fixture tests two directly constructed aggregates
-and calls the checked helper once. The runtime fixture tests a tag loaded
-from the local assigned by two branches. Replaying both modules with the
-manifest's data layout, target, and `default<O2>,verify` removes the tag
-extractions and keeps the widened fixture's trap. Use these cases as
-controls for the optional pass. Runtime attribution still requires a work
-difference after O2.
+The native baseline spec inspects the emission from the validated export
+plan. The widened fixture tests two directly constructed aggregates and
+calls the checked helper once. The runtime fixture tests a tag loaded
+from the local assigned by two branches. The spec also disassembles the
+objects published by `ProductCompiler` in debug and release. On the
+pinned arm64 toolchain, release eliminates the runtime fixture's byte
+store for the tag and inlines the widened fixture's checked call while
+retaining its trap. Use these cases as controls for the optional pass.
+Runtime attribution still requires a work difference after O2.
 
 A separate LLVM IR probe with that pipeline folds the test of the exact SSA
 wrap even when an opaque call receives the address of a stored copy. The
