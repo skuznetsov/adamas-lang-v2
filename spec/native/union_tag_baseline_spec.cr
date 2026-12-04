@@ -6,40 +6,46 @@ require "../support/native_instance_bridge"
 require "../support/toolchain_manifest"
 
 private UNION_TAG_BASELINE_FIXTURES = File.join(__DIR__, "fixtures", "union_tag_baseline")
+private UNION_TAG_ORACLE_DRIVER     = <<-CRYSTAL
+  [42, -7, 0, Int32::MIN].each do |value|
+    puts adamas_union_variant(value)
+  end
+  CRYSTAL
+private UNION_TAG_ORACLE_STDOUT = "1\n10\n1\n10\n"
+
+private def union_tag_session(project : String) : AdamasV2::CompileSession
+  AdamasV2::CompileSession.new(
+    source_provider: AdamasV2::FileSourceProvider.new(
+      project_root: project, workspace_id: "union-tag-baseline", resolution_root_id: "project",
+    ),
+    unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
+    budget: AdamasV2::CompileSessionBudget.new(
+      max_units: 2, max_require_edges: 2, max_dependency_depth: 1,
+      max_file_bytes: 4_096_i64, max_aggregate_bytes: 8_192_i64,
+      parse_budget: AdamasV2::ParseBudget.new,
+    ),
+    experimental_adamas: true,
+  )
+end
 
 private def check_union_tag_baseline(
   label : String,
   *,
-  oracle_driver : String? = "puts result",
+  oracle_driver : String = "puts result",
   expected_stdout : String = "11\n",
-  selectors : String? = nil,
   &check : AdamasV2::ProductCompileResult, String ->
 ) : Nil
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("union-tag-#{label}") do |project|
     source = File.read(File.join(UNION_TAG_BASELINE_FIXTURES, "#{label}.adm"))
     main = File.join(project, "main.adm")
     File.write(main, source)
-    File.write(File.join(project, "selectors.txt"), selectors) if selectors
-    if oracle_driver
-      File.write(File.join(project, "oracle.cr"), "#{source}\n#{oracle_driver}\n")
-      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project, "oracle.cr")
-      oracle[:success].should be_true, oracle[:stderr]
-      oracle[:stdout].should eq(expected_stdout)
-    end
+    File.write(File.join(project, "oracle.cr"), "#{source}\n#{oracle_driver}\n")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project, "oracle.cr")
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq(expected_stdout)
 
     compiler = AdamasV2::ProductCompiler.new(
-      session: AdamasV2::CompileSession.new(
-        source_provider: AdamasV2::FileSourceProvider.new(
-          project_root: project, workspace_id: "union-tag-baseline", resolution_root_id: "project",
-        ),
-        unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
-        budget: AdamasV2::CompileSessionBudget.new(
-          max_units: 2, max_require_edges: 2, max_dependency_depth: 1,
-          max_file_bytes: 4_096_i64, max_aggregate_bytes: 8_192_i64,
-          parse_budget: AdamasV2::ParseBudget.new,
-        ),
-        experimental_adamas: true,
-      ),
+      session: union_tag_session(project),
       native_compiler: AdamasV2::NativeSliceCompiler.new(AdamasV2::SpecSupport.toolchain_manifest_path),
     )
 
@@ -97,6 +103,50 @@ private def check_union_tag_host(executable : String) : Nil
   status.success?.should be_true, "#{status}: #{stderr}"
 end
 
+private def with_union_tag_program(&)
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("union-tag-ir") do |project|
+    root = File.join(project, "main.adm")
+    File.write(root, File.read(File.join(UNION_TAG_BASELINE_FIXTURES, "runtime.adm")))
+    snapshot = union_tag_session(project).run(root_path: root)
+    snapshot.readiness.ready_for_semantic_phase?.should be_true, snapshot.diagnostics.first?.try(&.message)
+    budget = AdamasV2::ProjectNominalIndexBudget.new(
+      max_units: 1, max_nodes: 512_i64, max_require_edges: 1_i64, max_events: 128_i64,
+      max_unit_depth: 1, max_ast_depth: 64, max_total_source_bytes: 4096_i64,
+    )
+    origins = AdamasV2::ProjectSourceOrigins.seal(snapshot, budget).as(AdamasV2::ProjectSourceOriginsSealed).origins
+    inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+    lowered = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+    lowered.success?.should be_true, lowered.unavailable.try(&.diagnostic.message)
+    yield lowered.program.not_nil!
+  end
+end
+
+private def copy_union_tag_tree(
+  tree : AdamasV2::ScalarTree,
+  *,
+  replacement : AdamasV2::ScalarNode? = nil,
+  allows_local_union : Bool = tree.allows_local_union?,
+) : AdamasV2::ScalarTree
+  nodes = tree.nodes
+  nodes[replacement.ref.index.to_i] = replacement if replacement
+  AdamasV2::ScalarTree.new(
+    tree.revision, tree.arena_id, tree.root, tree.local_count, nodes, tree.local_types, tree.local_names,
+    language_profile: tree.language_profile, export_kind: tree.export_kind, failure_type: tree.failure_type,
+    allows_local_union: allows_local_union,
+  )
+end
+
+private def validate_union_tag_program!(
+  program : AdamasV2::ProjectScalarProgram,
+  *,
+  main = program.main,
+  bodies = program.reachable_bodies,
+) : Nil
+  AdamasV2::ProjectScalarProgramValidator.validate!(
+    program.source_origins, program.inventory, program.root_origin, main, program.root_statement_refs,
+    bodies, AdamasV2::ScalarCompileBudget.new, export: program.export)
+end
+
 private def union_tag_baseline_text(result : AdamasV2::ProductCompileResult, span : AdamasV2::SourceSpan) : String
   sources = result.snapshot.sources
   revision = sources.units[sources.root].revision
@@ -132,21 +182,26 @@ describe "tagged union test baseline" do
     end
   end
 
-  it "pins outcomes for both runtime-selected variants at a scalar C export" do
-    oracle_driver = <<-CRYSTAL
-      File.each_line("selectors.txt") do |line|
-        puts adamas_union_variant(line.to_i32)
+  {"runtime", "unless", "nested", "helper"}.each do |label|
+    it "matches Crystal for both variants in the #{label} union fixture" do
+      check_union_tag_baseline(label, oracle_driver: UNION_TAG_ORACLE_DRIVER, expected_stdout: UNION_TAG_ORACLE_STDOUT) do |result, output|
+        check_union_tag_host(build_union_tag_host(result, output))
       end
-      CRYSTAL
-    check_union_tag_baseline(
-      "runtime", oracle_driver: oracle_driver, expected_stdout: "1\n10\n", selectors: "42\n-7\n",
-    ) do |result, output|
-      check_union_tag_host(build_union_tag_host(result, output))
     end
   end
 
   it "evaluates the selected checked payload before testing its tag" do
-    check_union_tag_baseline("checked", oracle_driver: nil) do |result, output|
+    overflow_driver = <<-CRYSTAL
+      begin
+        puts adamas_union_variant(Int32::MAX)
+      rescue OverflowError
+        puts "OverflowError"
+      end
+      CRYSTAL
+    check_union_tag_baseline(
+      "checked", oracle_driver: "#{UNION_TAG_ORACLE_DRIVER}\n#{overflow_driver}",
+      expected_stdout: "#{UNION_TAG_ORACLE_STDOUT}OverflowError\n",
+    ) do |result, output|
       check_union_tag_host(build_union_tag_host(result, output))
       executable = build_union_tag_host(result, output, overflow: true)
       stderr = IO::Memory.new
@@ -154,6 +209,55 @@ describe "tagged union test baseline" do
       status.signal_exit?.should be_true, "#{status}: #{stderr}"
       status.exit_signal?.should eq(Signal::TRAP)
       stderr.to_s.should be_empty
+    end
+  end
+
+  it "rejects forged payloads and spans on union wrap and tag test nodes" do
+    with_union_tag_program do |program|
+      tree = program.resolve(program.export.not_nil!.reference).tree
+      wrap = tree.nodes.find!(&.kind.union_wrap?)
+      predicate = tree.nodes.find!(&.kind.union_test?)
+      expanded_wrap = AdamasV2::SourceSpan.new(tree.revision, wrap.span.start_byte - 1, wrap.span.end_byte)
+      receiver_span = tree.resolve(predicate.children.first).span
+
+      {
+        {wrap, expanded_wrap, "private union wrap requires one Int32 or Bool operand at the same span"},
+        {predicate, receiver_span, "private union test requires one union receiver followed by its type test"},
+      }.each do |node, span, message|
+        misplaced = AdamasV2::ScalarNode.new(node.ref, node.kind, span, nil, nil, nil, node.children)
+        with_payload = AdamasV2::ScalarNode.new(node.ref, node.kind, node.span, 1, nil, nil, node.children)
+        {misplaced, with_payload}.each do |replacement|
+          expect_raises(ArgumentError, message) { copy_union_tag_tree(tree, replacement: replacement) }
+        end
+      end
+    end
+  end
+
+  it "rejects a private union scope attached to the project main tree" do
+    with_union_tag_program do |program|
+      main = copy_union_tag_tree(program.main, allows_local_union: true)
+      expect_raises(ArgumentError, "project main cannot own a private scalar union scope") do
+        validate_union_tag_program!(program, main: main)
+      end
+    end
+  end
+
+  it "rejects a structurally valid tag test that differs from its source is_a?" do
+    with_union_tag_program do |program|
+      export = program.export.not_nil!
+      body = program.resolve(export.reference)
+      predicate = body.tree.nodes.find! { |node| node.kind == AdamasV2::ScalarNodeKind::UnionIsInt32 }
+      replacement = AdamasV2::ScalarNode.new(
+        predicate.ref, AdamasV2::ScalarNodeKind::UnionIsBool, predicate.span, nil, nil, nil, predicate.children,
+      )
+      tree = copy_union_tag_tree(body.tree, replacement: replacement)
+      bodies = program.reachable_bodies
+      bodies[export.reference] = AdamasV2::ProjectScalarFunctionBody.issue(
+        body.candidate, body.origin, body.source_body_ref, tree, body.parameters,
+      )
+      expect_raises(ArgumentError, "export intrinsic kind differs from its source form") do
+        validate_union_tag_program!(program, bodies: bodies)
+      end
     end
   end
 end

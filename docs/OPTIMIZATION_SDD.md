@@ -119,15 +119,17 @@ On the v2 baseline `a31cbe0`, the
 Use a private `Int32 | Bool` value for the first lowering exercise. Its
 representation facts belong to the [Layout and ABI Facts SDD](LAYOUT_ABI_SDD.md).
 
-The [baseline spec](../spec/native/union_tag_baseline_spec.cr) checks three
-sources against pinned Crystal 1.21.1 on Apple arm64. Crystal runs the
+The [baseline spec](../spec/native/union_tag_baseline_spec.cr) uses pinned
+Crystal 1.21.1 on Apple arm64. Crystal runs the
 [explicit cast](../spec/native/fixtures/union_tag_baseline/exact.adm) and the
 [merged value](../spec/native/fixtures/union_tag_baseline/merged.adm), each
-printing `11` to account for matching and nonmatching variants. The
-[runtime input](../spec/native/fixtures/union_tag_baseline/runtime.adm)
-returns `1` and `10` from the same scalar export for two selectors read
-by the oracle driver. The output changes to `1` and `1` if both inputs
-select the integer variant.
+printing `11` to account for matching and nonmatching variants. The scalar
+C export fixtures compare the Crystal oracle with native C clients on `42`,
+`-7`, `0`, and `Int32::MIN` in debug and release. They cover runtime-selected
+variants, mixed `unless` arms, nested conditionals with a union on both
+sides of the outer merge, and a union local to a scalar helper. The
+checked payload fixture also expects `OverflowError` from Crystal and
+`SIGTRAP` at the C boundary for `Int32::MAX`.
 
 The first native lowering slice admits a private `Int32 | Bool` value
 in an opted-in `.adm` scalar C library. A conditional with one
@@ -141,7 +143,10 @@ The explicit cast still stops at the parser's predicate receiver check.
 Union signatures, other variant pairs and tag queries, public layout,
 and payload extraction remain outside this slice. Their admission
 requires separate semantic and layout evidence. The C export and its
-helpers keep their existing scalar signatures.
+helpers keep their existing scalar signatures. The spec checks that the
+validators reject forged union node payloads and spans, a private union
+scope on the project main tree, and a tag test whose kind differs from its
+source `is_a?`.
 
 Build the oracle sources with Crystal `--emit llvm-ir --single-module`
 and replay that IR with LLVM 22.1.8 `opt -S -passes='default<O2>,verify'`.
@@ -149,10 +154,11 @@ Before optimization, Crystal emits exact tag equality checks for the
 explicit cast and a tag check within the merged-value predicate. After O2,
 both predicate definitions disappear and both programs write the two
 constant bytes of `11`. The merged fixture exercises a tag that varies
-within a specialization before LLVM sees the constant callers. The third
-fixture retains an input-dependent result in its exported function after
-O2. LLVM reduces its tag test to a sign test on the input. The tag
-comparison disappears in all three fixtures.
+within a specialization before LLVM sees the constant callers. The
+[runtime-input fixture](../spec/native/fixtures/union_tag_baseline/runtime.adm)
+retains an input-dependent result in its exported function after O2. LLVM
+reduces its tag test to a sign test on the input. The tag comparison
+disappears in all three fixtures in this IR comparison.
 
 A separate LLVM IR probe with that pipeline folds the test of the exact SSA
 wrap even when an opaque call receives the address of a stored copy. The
@@ -177,12 +183,12 @@ this boundary through a separately linked caller and callee.
    with the single fold under the same LLVM pipeline. Record results,
    rewrites, and skips. Use the first pair to measure scheduling overhead
    and the second to measure the pass and downstream compile-time costs.
-   The three baseline fixtures supply correctness and compilation-cost
-   cases. For runtime attribution, first find a representative workload
-   where the admitted fold changes executable work after O2. Include a
-   positive control in the same timing harness that detects a known
-   retained work difference at the scale of the claimed effect with
-   equivalent observable results.
+   The cast, merge, and runtime-input fixtures supply correctness and
+   compilation-cost cases. For runtime attribution, first find a
+   representative workload where the admitted fold changes executable
+   work after O2. Include a positive control in the same timing harness
+   that detects a known retained work difference at the scale of the
+   claimed effect with equivalent observable results.
 
 Run `python3 -B scripts/test.py -- spec/native/union_tag_baseline_spec.cr`
 with the pinned oracle and the host's declared native toolchain manifest.

@@ -1,0 +1,21 @@
+fun adamas_union_variant(value : Int32) : Int32
+  selected = if value == 0 || value == -7
+    if value == 0
+      value
+    else
+      false
+    end
+  else
+    if value >= -7
+      value
+    else
+      false
+    end
+  end
+
+  if selected.is_a?(Int32)
+    1
+  else
+    10
+  end
+end
