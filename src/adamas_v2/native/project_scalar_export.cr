@@ -17,6 +17,10 @@ module AdamasV2
     private def initialize(@candidate : ProjectFunctionCandidate, @kind : ScalarExportKind)
     end
 
+    def allows_local_union? : Bool
+      @kind.scalar? && @candidate.origin.tree.language_profile.experimental_adamas?
+    end
+
     def name : String
       @candidate.name
     end

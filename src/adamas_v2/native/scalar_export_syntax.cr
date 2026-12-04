@@ -35,9 +35,19 @@ module AdamasV2
       kind
     end
 
+    def self.union_test_kind(tree : SyntaxTree, node : SyntaxNode) : ScalarNodeKind?
+      return unless node.kind.is_a_predicate? && node.child_count == 2
+
+      case ProjectFunctionInventory.scalar_type(tree, node.children.last)
+      when ScalarValueType::Int32 then ScalarNodeKind::UnionIsInt32
+      when ScalarValueType::Bool  then ScalarNodeKind::UnionIsBool
+      end
+    end
+
     def self.operands(node : SyntaxNode, kind : ScalarNodeKind) : Array(NodeRef)
-      # ByteCount.new uses the type path as the constructor receiver.
       refs = node.children
+      return [refs.first] if kind.union_test?
+      # ByteCount.new uses the type path as the constructor receiver.
       kind.byte_count_from_u_int64? ? [refs.last] : refs
     end
 

@@ -54,6 +54,7 @@ module AdamasV2
       @export_kind : ScalarExportKind = ScalarExportKind::Scalar,
       @allow_typed_failure : Bool = false,
       @failure_type : ScalarValueType? = nil,
+      @allows_local_union : Bool = false,
     )
       @nodes = [] of ScalarNode
       @node_types = [] of ScalarValueType
@@ -175,6 +176,7 @@ module AdamasV2
         language_profile: syntax_tree.language_profile,
         export_kind: @export_kind,
         failure_type: @failure_type,
+        allows_local_union: @allows_local_union,
       )
       ScalarLoweringResult.new(tree, nil)
     rescue abort : ScalarLoweringAbort
@@ -270,6 +272,8 @@ module AdamasV2
           lower_call(syntax_tree, syntax_node)
         when .membership?
           lower_membership(syntax_tree, syntax_node)
+        when .is_a_predicate?
+          lower_union_test(syntax_tree, syntax_node)
         when .and?, .or?
           lower_logical(syntax_tree, syntax_node)
         when .not?
@@ -1038,6 +1042,23 @@ module AdamasV2
       lower_conditional(syntax_tree, syntax_node, ScalarNodeKind::Unless, bool_condition: true)
     end
 
+    private def lower_union_test(syntax_tree : SyntaxTree, node : SyntaxNode) : NodeRef
+      unless @allows_local_union
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", node.span)
+      end
+      kind = ScalarExportSyntax.union_test_kind(syntax_tree, node) ||
+             fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "native union tests admit Int32 or Bool", syntax_tree.resolve(node.children.last).span)
+      receiver = lower_node(syntax_tree, node.children.first)
+      unless type_of(receiver).int32_or_bool?
+        fail_lowering(NativeDiagnosticCode::InvalidType, "native union test receiver must have type Int32 | Bool", @nodes[receiver.index.to_i32].span)
+      end
+      append(kind, node.span, nil, nil, nil, [receiver])
+    end
+
+    private def wrap_union_arm(arm : NodeRef) : NodeRef
+      append(ScalarNodeKind::UnionWrap, @nodes[arm.index.to_i32].span, nil, nil, nil, [arm])
+    end
+
     private def lower_conditional(
       syntax_tree : SyntaxTree,
       syntax_node : SyntaxNode,
@@ -1102,6 +1123,12 @@ module AdamasV2
         @control_depth -= 1
       end
 
+      then_type = type_of(then_value)
+      else_type = type_of(else_value)
+      if @allows_local_union && ((then_type.int32? && else_type.bool?) || (then_type.bool? && else_type.int32?))
+        then_value = wrap_union_arm(then_value)
+        else_value = wrap_union_arm(else_value)
+      end
       result_type = ScalarFailureFlow.arm_type(type_of(then_value), type_of(else_value), terminates?(then_value), terminates?(else_value))
       unless result_type && result_type.scoped_to?(@export_kind)
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{form} arms must produce the same supported value type", syntax_node.span)
@@ -1177,7 +1204,9 @@ module AdamasV2
       when .add_checked?, .subtract_checked?
         left, right = children
         kind.checked_binary_result(type_of(left), type_of(right)).not_nil!
-      when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?
+      when .union_wrap?
+        ScalarValueType::Int32OrBool
+      when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?, .union_test?
         ScalarValueType::Bool
       when .call?
         call_result_type || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type", span)

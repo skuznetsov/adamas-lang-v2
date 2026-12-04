@@ -265,6 +265,7 @@ module AdamasV2
       raise ArgumentError.new("project main tree has the wrong revision") unless main.revision.same?(root_origin.revision)
       raise ArgumentError.new("project main cannot own an export scope") unless main.export_kind.scalar?
       raise ArgumentError.new("project main cannot carry a typed failure channel") if main.failure_type
+      raise ArgumentError.new("project main cannot own a private scalar union scope") if main.allows_local_union?
       if methods = nominal_method_inventory
         unless methods.class == ProjectNominalStaticMethodInventory && methods.source_origins.same?(source_origins)
           raise ArgumentError.new("project nominal method inventory belongs to another source seal")
@@ -317,7 +318,7 @@ module AdamasV2
         next unless checked_bodies.add?(reference)
         candidate = inventory.resolve(reference)
         body = reachable_bodies[reference]? || raise ArgumentError.new("reachable function has no published body record")
-        validate_body!(source_origins, inventory, candidate, body, budget, export_kind)
+        validate_body!(source_origins, inventory, candidate, body, budget, expected_export)
         unless scalar_arenas.add?(body.tree.arena_id)
           raise ArgumentError.new("project scalar trees must use distinct arenas")
         end
@@ -420,6 +421,13 @@ module AdamasV2
           raise ArgumentError.new("source path is outside the admitted project scalar statement profile")
         end
         export_sources.add!(ScalarNodeKind::FrameStatusLiteral, node)
+      when .is_a_predicate?
+        unless export_sources && export_sources.kind.scalar? && (kind = ScalarExportSyntax.union_test_kind(origin.tree, node))
+          raise ArgumentError.new("type test source is outside the private scalar union scope")
+        end
+        export_sources.add!(kind, node)
+        budget.consume!(origin.tree.resolve(children.last).span)
+        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
       when .assign?
         unless children.size == 2
           raise ArgumentError.new("scalar assignment requires a target and one value")
@@ -587,13 +595,14 @@ module AdamasV2
       candidate : ProjectFunctionCandidate,
       body : ProjectScalarFunctionBody,
       budget : ScalarCompileBudget,
-      export_kind : ScalarExportKind,
+      export : ProjectScalarExport?,
     ) : Nil
       origin = candidate.origin
+      export_kind = export.try(&.kind) || ScalarExportKind::Scalar
       raise ArgumentError.new("function body candidate is not the exact inventory record") unless body.candidate.same?(candidate)
       raise ArgumentError.new("function body origin differs from its candidate") unless body.origin.same?(origin) && origins.owns?(origin)
       raise ArgumentError.new("function body tree has another source revision") unless body.tree.revision.same?(origin.revision)
-      unless body.tree.export_kind == export_kind
+      unless body.tree.export_kind == export_kind && body.tree.allows_local_union? == (export.try(&.allows_local_union?) == true)
         raise ArgumentError.new("function body export scope differs from its root export")
       end
       raise ArgumentError.new("function candidate owner or slot is invalid") unless inventory.resolve(candidate.reference).same?(candidate)
@@ -716,7 +725,7 @@ module AdamasV2
       end
 
       body_roots = function_body_roots(origin, body_source)
-      export_sources = ExportIntrinsicSources.new(export_kind) if export_kind.borrows_bytes?
+      export_sources = ExportIntrinsicSources.new(export_kind) if export_kind.borrows_bytes? || body.tree.uses_local_union?
       body_roots.each { |ref| validate_scalar_source_node!(origin, ref, budget, export_sources: export_sources, failure_context: candidate.fallible?) }
       validate_export_intrinsics!(origin, body.tree, export_sources, budget) if export_sources
       validate_sequence_tree!(origins, body.tree, origin, body_roots, budget)
@@ -744,7 +753,7 @@ module AdamasV2
     ) : Nil
       charge_count!(budget, tree.resolve(tree.root).span, tree.root.index + 1_i64)
       tree.nodes.each do |node|
-        next unless node.kind.export_call_result || node.kind.frame_status_literal?
+        next unless node.kind.export_call_result || node.kind.frame_status_literal? || node.kind.union_test?
         key = {node.span.start_byte, node.span.end_byte}
         kind, source = sources.nodes.delete(key) || raise ArgumentError.new("export intrinsic has no exact source form")
         unless node.kind == kind

@@ -24,6 +24,7 @@ module AdamasV2
     BorrowedBytes
     FrameStatus
     FrameOutput
+    Int32OrBool
 
     def integer? : ::Bool
       int32? || u_int64?
@@ -96,6 +97,13 @@ module AdamasV2
     FrameStageOutput
     TryCall
     FailureReturn
+    UnionWrap
+    UnionIsInt32
+    UnionIsBool
+
+    def union_test? : ::Bool
+      union_is_int32? || union_is_bool?
+    end
 
     def call? : ::Bool
       function_call? || try_call?
@@ -293,6 +301,7 @@ module AdamasV2
     getter local_count : Int32
     getter language_profile : SourceLanguageProfile
     getter export_kind : ScalarExportKind
+    getter? allows_local_union : Bool
     getter failure_type : ScalarValueType?
 
     @nodes : Array(ScalarNode)
@@ -317,6 +326,7 @@ module AdamasV2
       @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
       @export_kind : ScalarExportKind = ScalarExportKind::Scalar,
       @failure_type : ScalarValueType? = nil,
+      @allows_local_union : Bool = false,
     )
       @nodes = nodes.dup
       @local_types = local_types ? local_types.dup : Array(ScalarValueType).new(@local_count, ScalarValueType::Int32)
@@ -331,6 +341,10 @@ module AdamasV2
 
     def nodes : Array(ScalarNode)
       @nodes.dup
+    end
+
+    def uses_local_union? : Bool
+      @allows_local_union && @node_types.includes?(ScalarValueType::Int32OrBool)
     end
 
     def local_types : Array(ScalarValueType)
@@ -363,6 +377,12 @@ module AdamasV2
     def validate! : Nil
       @node_types.clear
       @terminating_nodes.clear
+      if @allows_local_union && (!@language_profile.experimental_adamas? || !@export_kind.scalar? || @failure_type)
+        raise ArgumentError.new("private scalar unions require the Adamas scalar C library scope")
+      end
+      if !@allows_local_union && @local_types.any?(&.int32_or_bool?)
+        raise ArgumentError.new("union locals require the private scalar union scope")
+      end
       if (failure_type = @failure_type) &&
          (!@language_profile.experimental_adamas? || !@export_kind.scalar? || !failure_type.typed_failure_payload?)
         raise ArgumentError.new("typed failure requires a supported Adamas scalar error type")
@@ -476,6 +496,17 @@ module AdamasV2
         unless node.span.start_byte < children.first.span.start_byte && node.span.end_byte > children.first.span.end_byte &&
                source[node.span.start_byte.to_i32] == '('.ord.to_u8 && source[(node.span.end_byte - 1).to_i32] == ')'.ord.to_u8
           raise ArgumentError.new("scalar Group span must match parenthesis delimiters")
+        end
+      when .union_wrap?
+        unless @allows_local_union && no_payload?(node) && children.size == 1 &&
+               (type_for(children.first).int32? || type_for(children.first).bool?) &&
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.first.span.end_byte
+          raise ArgumentError.new("private union wrap requires one Int32 or Bool operand at the same span")
+        end
+      when .union_test?
+        unless @allows_local_union && no_payload?(node) && children.size == 1 && type_for(children.first).int32_or_bool? &&
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte > children.first.span.end_byte
+          raise ArgumentError.new("private union test requires one union receiver followed by its type test")
         end
       when .int32_literal?
         value = node.value
@@ -889,7 +920,9 @@ module AdamasV2
         node.kind.checked_binary_result(type_for_ref(left), type_for_ref(right)).not_nil!
       when .local_op_assign_checked?
         ScalarValueType::Int32
-      when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?
+      when .union_wrap?
+        ScalarValueType::Int32OrBool
+      when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?, .union_test?
         ScalarValueType::Bool
       when .local_read?
         @local_types[node.local_slot.not_nil!]
@@ -920,7 +953,7 @@ module AdamasV2
     end
 
     private def call_value_type?(type : ScalarValueType) : Bool
-      !type.no_value? && (!type.u_int64? || @language_profile.experimental_adamas?) && type.scoped_to?(@export_kind)
+      !type.no_value? && !type.int32_or_bool? && (!type.u_int64? || @language_profile.experimental_adamas?) && type.scoped_to?(@export_kind)
     end
 
     private def no_payload?(node : ScalarNode) : Bool

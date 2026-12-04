@@ -1,7 +1,7 @@
 # Crystal-Specific Optimization and Pass Pipeline SDD
 
 **Status:** PROPOSED. No optimization capability or performance improvement is admitted by this document.
-**Current frontier:** Establishing the tagged-union lowering baseline for the first optional pass.
+**Current frontier:** The native local union baseline is admitted. Exact-widening and union transport are open, as is evidence of work retained after LLVM O2.
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.
 
@@ -99,7 +99,7 @@ These are candidate seams for falsification, not selected algorithms or admitted
 | Dead instruction/block removal | Remove only operations proven unobservable under complete effect, exception, identity, ownership, and ABI facts. | Unknown effects, finalizers, weak references, address exposure, FFI retention, GC/root operations, or aliasing block removal. Compare side effects, exceptions, object identity, weak/finalizer behavior, and FFI callbacks. |
 | Exact constant folding | Fold only when the operation's Crystal numeric, overflow, trap, and floating-point rules are established for the target/profile. | Differentially test boundaries, division/shift traps, NaN, infinities, signed zero, and conversions. LLVM `nnan`, `nsw`, and related flags change defined behavior and can produce poison; they require an explicit proof, never a convenient optimization label. ([LLVM LangRef: fast-math flags](https://llvm.org/docs/LangRef.html#fast-math-flags), [LLVM LangRef: `nsw` overflow](https://llvm.org/docs/LangRef.html#add-instruction)) |
 
-The union-test row is a narrow candidate drawn from legacy source shape: the legacy peephole pass folds direct constant-boolean branches but does not handle union MIR operations. Legacy backend lowering chooses different tagged, raw-reference, and nullable-specialized paths for union queries; a raw variant type ID is not by itself proof of runtime encoding. No backend encoding or benefit has been verified here. ([legacy peephole](../../adamas/src/compiler/mir/optimizations.cr#L1816), [union type-id lowering](../../adamas/src/compiler/mir/llvm_backend.cr#L26345), [union test lowering](../../adamas/src/compiler/mir/llvm_backend.cr#L26487))
+The union-test row is a narrow candidate drawn from legacy source shape: the legacy peephole pass folds direct constant-boolean branches but does not handle union MIR operations. Legacy backend lowering chooses different tagged, raw-reference, and nullable-specialized paths for union queries; a raw variant type ID is not by itself proof of runtime encoding. The legacy encoding is not a contract for v2. ([legacy peephole](../../adamas/src/compiler/mir/optimizations.cr#L1816), [union type-id lowering](../../adamas/src/compiler/mir/llvm_backend.cr#L26345), [union test lowering](../../adamas/src/compiler/mir/llvm_backend.cr#L26487))
 
 ## First future optimization slice
 
@@ -120,7 +120,7 @@ Use a private `Int32 | Bool` value for the first lowering exercise. Its
 representation facts belong to the [Layout and ABI Facts SDD](LAYOUT_ABI_SDD.md).
 
 The [baseline spec](../spec/native/union_tag_baseline_spec.cr) checks three
-sources on Apple arm64. Pinned Crystal 1.21.1 runs the
+sources against pinned Crystal 1.21.1 on Apple arm64. Crystal runs the
 [explicit cast](../spec/native/fixtures/union_tag_baseline/exact.adm) and the
 [merged value](../spec/native/fixtures/union_tag_baseline/merged.adm), each
 printing `11` to account for matching and nonmatching variants. The
@@ -129,11 +129,19 @@ returns `1` and `10` from the same scalar export for two selectors read
 by the oracle driver. The output changes to `1` and `1` if both inputs
 select the integer variant.
 
-With the `.adm` profile enabled, debug and release refuse all three
-sources without publishing artifacts. The explicit cast stops at the
-parser's predicate receiver check. Native signature admission refuses
-the merged value, and scalar lowering refuses the differently typed arms
-in the runtime-input fixture.
+The first native lowering slice admits a private `Int32 | Bool` value
+in an opted-in `.adm` scalar C library. A conditional with one
+`Int32` arm and one `Bool` arm wraps the chosen result. The value may be
+kept in an ordinary local and queried with `is_a?(Int32)` or
+`is_a?(Bool)`. The chosen arm still evaluates its payload, including
+any checked arithmetic or calls, before the tag test. The unchosen arm
+is skipped.
+
+The explicit cast still stops at the parser's predicate receiver check.
+Union signatures, other variant pairs and tag queries, public layout,
+and payload extraction remain outside this slice. Their admission
+requires separate semantic and layout evidence. The C export and its
+helpers keep their existing scalar signatures.
 
 Build the oracle sources with Crystal `--emit llvm-ir --single-module`
 and replay that IR with LLVM 22.1.8 `opt -S -passes='default<O2>,verify'`.
@@ -153,10 +161,13 @@ A read-only argument-memory contract lets LLVM remove the reload.
 The [argument-memory probe](#llvm-argument-memory-attributes) exercises
 this boundary through a separately linked caller and callee.
 
-1. Admit the explicit-cast and merged fixtures. Lower the tagged value and
-   its exact type test using complete internal layout facts for the pinned
-   target. Exercise both outcomes through the native entrypoint. Keep this
-   lowering usable with no optional passes.
+1. Admit the private local case first. Check both variants and the zero
+   boundary from a C client in debug and release. Run a checked payload
+   control that traps only when the selected arm overflows. Keep the
+   exact-cast and union-signature refusal cases without artifacts.
+   Extend admission to those fixtures only after their source and
+   transport contracts are established. Keep mandatory lowering usable
+   with no optional passes.
 2. Inspect the lowered v2 IR. Require a removable test of an exact wrap and
    a merged control whose result still depends on its tag. Check that
    successful, effectful, and trapping operands retain their evaluation
@@ -175,8 +186,8 @@ this boundary through a separately linked caller and callee.
 
 Run `python3 -B scripts/test.py -- spec/native/union_tag_baseline_spec.cr`
 with the pinned oracle and the host's declared native toolchain manifest.
-Refresh the refusal expectations when the relevant parser or lowerer admits
-the fixture. Refresh the IR observations when the compiler or LLVM pin changes.
+Refresh these checks when the native union representation, parser admission,
+C export rules, or toolchain pin changes.
 
 ### LLVM argument-memory attributes
 
@@ -246,7 +257,7 @@ Establish a cold baseline after the relevant full mandatory pipeline exists. Run
 
 ## Admitted, rejected, guard-only, and open
 
-**Admitted:** No optimizer or compiler capability beyond the scaffold. The contracts here are proposed.
+**Admitted:** Mandatory lowering of a private `Int32 | Bool` local and its exact tag tests within the scalar C library scope above.
 
 **Rejected shortcuts:** Treating IR size as the objective; running Crystal-specific specialization without comparison to existing upstream specialization; using unknown facts as legality proof; adding LLVM poison/fast-math promises without proof; deleting work before compile-time macro, diagnostic, identity, and effect obligations complete; or reporting a moved timing bucket as a reduction.
 

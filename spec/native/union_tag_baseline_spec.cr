@@ -1,5 +1,7 @@
+require "json"
 require "spec"
 require "../../src/adamas_v2"
+require "../support/native_crash_report"
 require "../support/native_instance_bridge"
 require "../support/toolchain_manifest"
 
@@ -8,20 +10,22 @@ private UNION_TAG_BASELINE_FIXTURES = File.join(__DIR__, "fixtures", "union_tag_
 private def check_union_tag_baseline(
   label : String,
   *,
-  oracle_driver : String = "puts result",
+  oracle_driver : String? = "puts result",
   expected_stdout : String = "11\n",
   selectors : String? = nil,
-  &check : AdamasV2::ProductCompileResult ->
+  &check : AdamasV2::ProductCompileResult, String ->
 ) : Nil
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("union-tag-#{label}") do |project|
     source = File.read(File.join(UNION_TAG_BASELINE_FIXTURES, "#{label}.adm"))
     main = File.join(project, "main.adm")
     File.write(main, source)
     File.write(File.join(project, "selectors.txt"), selectors) if selectors
-    File.write(File.join(project, "oracle.cr"), "#{source}\n#{oracle_driver}\n")
-    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project, "oracle.cr")
-    oracle[:success].should be_true, oracle[:stderr]
-    oracle[:stdout].should eq(expected_stdout)
+    if oracle_driver
+      File.write(File.join(project, "oracle.cr"), "#{source}\n#{oracle_driver}\n")
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project, "oracle.cr")
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq(expected_stdout)
+    end
 
     compiler = AdamasV2::ProductCompiler.new(
       session: AdamasV2::CompileSession.new(
@@ -49,12 +53,48 @@ private def check_union_tag_baseline(
       )
       sources = result.snapshot.sources
       sources.units[sources.root].language_profile.experimental_adamas?.should be_true
-      result.compiled?.should be_false
-      File.exists?(output).should be_false
       Dir.glob(File.join(project, ".out-#{mode}.adamas-native-*")).should be_empty
-      yield result
+      yield result, output
     end
   end
+end
+
+private def check_union_tag_refusal(result : AdamasV2::ProductCompileResult, output : String) : Nil
+  result.compiled?.should be_false
+  File.exists?(output).should be_false
+end
+
+private def build_union_tag_host(
+  result : AdamasV2::ProductCompileResult, output : String, *, overflow : Bool = false,
+) : String
+  result.compiled?.should be_true, result.native_result.try(&.diagnostic).try(&.message)
+  exports = result.native_result.not_nil!.export_paths.not_nil!
+  manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
+  sdk = manifest["sdk"]
+  environment = {
+    "DEVELOPER_DIR" => sdk["developer_dir"].as_s,
+    "SDKROOT"       => sdk["path"].as_s,
+    "LDFLAGS"       => nil,
+    "CPPFLAGS"      => nil,
+  }
+  executable = File.join(output, overflow ? "union-tag-overflow" : "union-tag-host")
+  flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-fno-lto"]
+  flags << "-DTEST_OVERFLOW" if overflow
+  link_arguments = manifest["link_arguments"].as_a.map(&.as_s.sub(/\A-fuse-ld=/, "--ld-path="))
+  arguments = flags + link_arguments + [
+    "-I", File.dirname(exports[:header_path]), File.join(UNION_TAG_BASELINE_FIXTURES, "host.c"),
+    exports[:object_path], "-o", executable,
+  ]
+  log = IO::Memory.new
+  status = Process.run(manifest["tools"]["clang"]["path"].as_s, arguments, env: environment, output: log, error: log)
+  status.success?.should be_true, log.to_s
+  executable
+end
+
+private def check_union_tag_host(executable : String) : Nil
+  stderr = IO::Memory.new
+  status = Process.run(executable, error: stderr)
+  status.success?.should be_true, "#{status}: #{stderr}"
 end
 
 private def union_tag_baseline_text(result : AdamasV2::ProductCompileResult, span : AdamasV2::SourceSpan) : String
@@ -66,7 +106,8 @@ end
 
 describe "tagged union test baseline" do
   it "pins exact cast outcomes and the predicate receiver parse boundary" do
-    check_union_tag_baseline("exact") do |result|
+    check_union_tag_baseline("exact") do |result, output|
+      check_union_tag_refusal(result, output)
       result.native_result.should be_nil
       parsed = result.snapshot.parses[result.snapshot.sources.root]
       parsed.status.should eq(AdamasV2::ParseStatus::Unsupported)
@@ -77,7 +118,8 @@ describe "tagged union test baseline" do
   end
 
   it "pins both merged tag outcomes and the native union signature boundary" do
-    check_union_tag_baseline("merged") do |result|
+    check_union_tag_baseline("merged") do |result, output|
+      check_union_tag_refusal(result, output)
       result.snapshot.readiness.ready_for_semantic_phase?.should be_true
       native = result.native_result.not_nil!
       native.executable_path.should be_nil
@@ -98,14 +140,20 @@ describe "tagged union test baseline" do
       CRYSTAL
     check_union_tag_baseline(
       "runtime", oracle_driver: oracle_driver, expected_stdout: "1\n10\n", selectors: "42\n-7\n",
-    ) do |result|
-      result.snapshot.readiness.ready_for_semantic_phase?.should be_true
-      issue = result.native_result.not_nil!.diagnostic.not_nil!
-      issue.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
-      issue.message.should eq("if arms must produce the same supported value type")
-      union_tag_baseline_text(result, issue.range.as(AdamasV2::SourceSpan)).should eq(
-        "if value >= 0\n    value\n  else\n    false\n  end"
-      )
+    ) do |result, output|
+      check_union_tag_host(build_union_tag_host(result, output))
+    end
+  end
+
+  it "evaluates the selected checked payload before testing its tag" do
+    check_union_tag_baseline("checked", oracle_driver: nil) do |result, output|
+      check_union_tag_host(build_union_tag_host(result, output))
+      executable = build_union_tag_host(result, output, overflow: true)
+      stderr = IO::Memory.new
+      status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, error: stderr)
+      status.signal_exit?.should be_true, "#{status}: #{stderr}"
+      status.exit_signal?.should eq(Signal::TRAP)
+      stderr.to_s.should be_empty
     end
   end
 end

@@ -256,9 +256,10 @@ See the
 In opted-in scalar code, prefix `!` evaluates one `Bool` operand and
 returns its inverse. Prefix `unless condition ... else ... end` evaluates
 its `Bool` condition once. It selects the first arm on false and the
-`else` arm on true. Both arms must produce the same supported scalar
-type. Only the selected arm runs. The same rules
-apply in hosted scalar C exports and their local helpers.
+`else` arm on true. Only the selected arm runs. Both arms ordinarily
+produce the same supported scalar type. Hosted scalar C libraries also
+support mixed `Int32` and `Bool` arms under the
+[private local union contract](OPTIMIZATION_SDD.md#native-baseline-and-entry-gate).
 
 The shared parser keeps the existing grammatical role of `not` as a
 name. Postfix `unless` and one-armed `unless` require separate native

@@ -78,6 +78,15 @@ Copy/move/borrow/drop and load/store are explicit operations attached to the con
 
 Union facts contain the complete selected representation: variant-to-tag mapping when tagged, tag width/alignment, payload offset/alignment/maximum extent when present, total size/alignment, and conversion operations. A `Nil | Proc` or other reference-like union is not assumed to be either a raw pointer or a tagged payload merely from spelling; the pinned target rule decides. For Crystal 1.21.1, preserve its nullable-proc pair representation where selected and its mixed-union geometry. Separate value, field, container, and call contexts may require different carriers while preserving the same semantic union identity.
 
+The initial `.adm` scalar C library slice keeps `Int32 | Bool` private
+to one function. Its single lowering rule uses a typed LLVM aggregate
+with a boolean tag and an integer payload. The tag is false for
+`Int32` and true for `Bool`. LLVM computes aggregate geometry from the
+validated target data layout. The backend emits typed operations on
+private slots and never exposes the aggregate in a signature, derives
+byte offsets, or moves references into it. Any layout consumer outside
+this private lowering requires the full union facts above.
+
 ## Call ABI and ownership handoff
 
 Separate the callee's physical function signature from each caller-to-callee transition. `CalleeAbiKey` describes one specialized Crystal method or declared external signature under a boundary and target. It does not encode ownership context at every call site. `CallTransitionKey` adds the actual call binding: actual argument types, required promotions, caller ownership/effect context, selected callee, and block/capture context. Therefore the same callee ABI may have distinct valid call transitions. A C variadic call is keyed by its external declaration plus the types/promotions of its actual variadic arguments; do not fabricate a `MethodInstanceKey` for it. Internal calls and exposed C/FFI boundaries have distinct `BoundaryContext`s. The internal convention may be optimized independently when source-visible behavior is preserved; supported platform C/FFI conventions and Crystal's documented boundary behavior are compatibility obligations. Cross-compiler Crystal private binary interoperation remains open.

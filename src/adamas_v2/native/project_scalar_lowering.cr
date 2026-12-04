@@ -636,6 +636,7 @@ module AdamasV2
         origin.revision,
         macro_call_admission: @macro_call_admission,
         export_kind: export.try(&.kind) || ScalarExportKind::Scalar,
+        allows_local_union: export.try(&.allows_local_union?) == true,
         allow_typed_failure: @inventory.typed_failure_mode?,
         failure_type: candidate.fallible? ? candidate.failure_type : nil,
       ).lower_roots(

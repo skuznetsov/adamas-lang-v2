@@ -1,0 +1,17 @@
+def checked_payload(value : Int32) : Int32
+  (value - 1) + value
+end
+
+fun adamas_union_variant(value : Int32) : Int32
+  selected = if value < 0
+    false
+  else
+    checked_payload(value)
+  end
+
+  if selected.is_a?(Bool)
+    10
+  else
+    1
+  end
+end

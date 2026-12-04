@@ -6,6 +6,7 @@ require "./project_native_call_graph_emission_plan"
 require "./scalar_c_export_abi"
 require "./scalar_c_export_header"
 require "./scalar_c_export_validation"
+require "./native_target_facts"
 
 module AdamasV2
   private class NativeBackendAbort < Exception
@@ -186,6 +187,8 @@ module AdamasV2
   end
 
   private class ScalarLLVMEmitter
+    getter? uses_local_union : Bool = false
+
     @tree : ScalarTree
     @program : ScalarProgram?
     @emission_plan : ScalarEmissionPlan?
@@ -333,7 +336,7 @@ module AdamasV2
 
     private def emit_local_allocations : Nil
       @local_types.each_with_index do |type, slot|
-        @lines << "  %local#{slot} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
+        @lines << "  %local#{slot} = alloca #{llvm_type(type)}#{local_alignment(type)}"
       end
     end
 
@@ -342,7 +345,7 @@ module AdamasV2
         if node.kind.if? || node.kind.unless?
           type = @tree.value_type(node.ref)
           unless type.no_value?
-            @lines << "  %ifout#{node.ref.index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
+            @lines << "  %ifout#{node.ref.index} = alloca #{llvm_type(type)}#{local_alignment(type)}"
           end
         elsif node.kind.and? || node.kind.or?
           @lines << "  %logicout#{node.ref.index} = alloca i1, align 1"
@@ -423,11 +426,15 @@ module AdamasV2
         node.value.not_nil!.to_s
       when .bool?
         node.bool_value.not_nil! ? "true" : "false"
+      when .union_wrap?
+        emit_union_wrap(node)
+      when .union_test?
+        emit_union_test(node)
       when .local_read?
         temporary = temp
         slot = node.local_slot.not_nil!
         type = @local_types[slot]
-        @lines << "  #{temporary} = load #{llvm_type(type)}, ptr %local#{slot}, align #{llvm_alignment(type)}"
+        @lines << "  #{temporary} = load #{llvm_type(type)}, ptr %local#{slot}#{local_alignment(type)}"
         temporary
       when .assign?
         value = emit_value(node.children.first).not_nil!
@@ -605,6 +612,9 @@ module AdamasV2
       when .borrowed_bytes?            then "{ ptr, i64 }"
       when .frame_output?              then "ptr"
       when .bool?                      then "i1"
+      when .int32_or_bool?
+        @uses_local_union = true
+        LOCAL_UNION_TYPE
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "NoValue has no LLVM storage type")
       end
@@ -620,8 +630,12 @@ module AdamasV2
       end
     end
 
+    private def local_alignment(type : ScalarValueType) : String
+      type.int32_or_bool? ? "" : ", align #{llvm_alignment(type)}"
+    end
+
     private def emit_store(type : ScalarValueType, value : String, pointer : String) : Nil
-      @lines << "  store #{llvm_type(type)} #{value}, ptr #{pointer}, align #{llvm_alignment(type)}"
+      @lines << "  store #{llvm_type(type)} #{value}, ptr #{pointer}#{local_alignment(type)}"
     end
 
     private def emit_failure_return(node : ScalarNode) : Nil
@@ -849,7 +863,7 @@ module AdamasV2
       return nil if type.no_value?
 
       result = temp
-      @lines << "  #{result} = load #{llvm_type(type)}, ptr %ifout#{node.ref.index}, align #{llvm_alignment(type)}"
+      @lines << "  #{result} = load #{llvm_type(type)}, ptr %ifout#{node.ref.index}#{local_alignment(type)}"
       result
     end
 
@@ -1079,8 +1093,8 @@ module AdamasV2
   private class LLVMScalarBackend
     @manifest : JSON::Any
 
-    def initialize(@toolchain : NativeToolchain, manifest_path : String)
-      @manifest = JSON.parse(File.read(manifest_path))
+    def initialize(@toolchain : NativeToolchain, @manifest_path : String)
+      @manifest = JSON.parse(File.read(@manifest_path))
     end
 
     def compile(tree : ScalarTree, staging : String, harness : Bool, mode : String) : String
@@ -1134,14 +1148,21 @@ module AdamasV2
       ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, staging, export.span)
 
       emitter = ScalarLLVMEmitter.new(program.main, false, nil, nil, program, plan)
-      object_path = compile_object(
-        File.join(staging, "scalar_export"), emitter.emit_export(entry, export.name), mode,
-        keep_intermediates: false,
-      )
+      ir = emitter.emit_export(entry, export.name)
+      if emitter.uses_local_union?
+        target = NativeTargetFacts.load(@manifest_path)
+        unless target.declared_target == @toolchain.target
+          raise NativeBackendAbort.new(NativeDiagnosticCode::ToolchainMismatch, "private scalar union target differs from the export toolchain target")
+        end
+        ir = %(target datalayout = "#{target.llvm_data_layout}"\ntarget triple = "#{target.normalized_llvm_triple}"\n\n) + ir
+      end
+      object_path = compile_object(File.join(staging, "scalar_export"), ir, mode, keep_intermediates: false)
       validate_relocatable_mach_o!(object_path)
       {object_path: object_path, header_path: header_path}
     rescue abort : NativeBackendAbort
       raise abort
+    rescue error : NativeTargetFactsError
+      raise NativeBackendAbort.new(NativeDiagnosticCode::ToolchainMismatch, "private scalar union requires validated target layout: #{error.message}")
     rescue error : ArgumentError | IndexError | OverflowError
       raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export validation failed: #{error.message}")
     rescue error : Exception
@@ -1299,3 +1320,4 @@ end
 
 require "./llvm_scalar_byte_emitter"
 require "./llvm_scalar_frame_emitter"
+require "./llvm_scalar_union_emitter"
