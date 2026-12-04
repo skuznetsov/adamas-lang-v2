@@ -185,10 +185,14 @@ plan. The widened fixture tests two directly constructed aggregates and
 calls the checked helper once. The runtime fixture tests a tag loaded
 from the local assigned by two branches. The spec also disassembles the
 objects published by `ProductCompiler` in debug and release. On the
-pinned arm64 toolchain, release eliminates the runtime fixture's byte
-store for the tag and inlines the widened fixture's checked call while
-retaining its trap. Use these cases as controls for the optional pass.
-Runtime attribution still requires a work difference after O2.
+pinned arm64 toolchain, the spec checks the release opcode sequences.
+The runtime fixture reduces to a sign test and a select. The widened
+fixture retains the sign branch and the overflow check and trap.
+The spec checks the SHA-256 of the disassembler beside the manifested
+`llc` before inspecting either object. Refresh these expectations when
+the representation, lowering, or LLVM pin changes. Use these cases as
+controls for the optional pass. Runtime attribution still requires a
+work difference after O2.
 
 A separate LLVM IR probe with that pipeline folds the test of the exact SSA
 wrap even when an opaque call receives the address of a stored copy. The

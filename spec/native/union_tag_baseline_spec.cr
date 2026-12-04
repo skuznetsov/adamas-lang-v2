@@ -1,3 +1,4 @@
+require "digest/sha256"
 require "json"
 require "spec"
 require "../../src/adamas_v2"
@@ -22,18 +23,36 @@ private UNION_TAG_ORACLE_DRIVER     = <<-CRYSTAL
 private UNION_TAG_ORACLE_STDOUT = "1\n10\n1\n10\n"
 private UNION_TAG_EXTRACT       = / = extractvalue \{ i1, i32 \} (%\w+), 0/
 
-private def union_tag_export_opcodes(result : AdamasV2::ProductCompileResult) : Array(String)
+private UNION_TAG_OBJDUMP_SHA256          = "0f76cf7c856435f4d1394ded85fb711cbc058f3a6d013fa93d293bdc041e1c95"
+private UNION_TAG_RUNTIME_RELEASE_OPCODES = %w(mov cmn csinc ret)
+private UNION_TAG_WIDENED_RELEASE_OPCODES = %w(tbnz mov cmp b.eq mov ret mov ret brk)
+
+private def check_union_tag_export_opcodes(
+  result : AdamasV2::ProductCompileResult,
+  mode : String,
+  *,
+  debug_opcodes : Array(String),
+  release_opcodes : Array(String),
+) : Nil
   manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
   objdump = File.join(File.dirname(manifest["tools"]["llc"]["path"].as_s), "llvm-objdump")
+  sha256 = Digest::SHA256.hexdigest(File.read(objdump))
+  sha256.should eq(UNION_TAG_OBJDUMP_SHA256),
+    "llvm-objdump SHA-256 mismatch at #{objdump}: expected #{UNION_TAG_OBJDUMP_SHA256}, got #{sha256}"
+
   object_path = result.native_result.not_nil!.export_paths.not_nil![:object_path]
   disassembly = IO::Memory.new
   error = IO::Memory.new
   status = Process.run(
     objdump, ["--disassemble", "--no-show-raw-insn", object_path], output: disassembly, error: error)
   status.success?.should be_true, "#{status}: #{error}"
-  opcodes = disassembly.to_s.scan(/^[ \t]*[0-9a-f]+:[ \t]+([a-z.]+)/m).map(&.[1])
-  opcodes.should contain("ret")
-  opcodes
+  opcodes = disassembly.to_s.scan(/^[ \t]*[0-9a-f]+:[ \t]+(\S+)/m).map(&.[1])
+  if mode == "debug"
+    opcodes.should contain("ret")
+    debug_opcodes.each { |opcode| opcodes.should contain(opcode) }
+  else
+    opcodes.should eq(release_opcodes)
+  end
 end
 
 private def union_tag_session(project : String) : AdamasV2::CompileSession
@@ -295,8 +314,7 @@ describe "tagged union test baseline" do
       check_union_tag_baseline(label, oracle_driver: UNION_TAG_ORACLE_DRIVER, expected_stdout: UNION_TAG_ORACLE_STDOUT) do |result, output, mode|
         check_union_tag_host(build_union_tag_host(result, output))
         if label == "runtime"
-          opcodes = union_tag_export_opcodes(result)
-          opcodes.includes?("strb").should eq(mode == "debug"), "#{mode} runtime export instructions: #{opcodes.join(" ")}"
+          check_union_tag_export_opcodes(result, mode, debug_opcodes: %w(strb), release_opcodes: UNION_TAG_RUNTIME_RELEASE_OPCODES)
         end
       end
     end
@@ -317,9 +335,7 @@ describe "tagged union test baseline" do
       ) do |result, output, mode|
         check_union_tag_host(build_union_tag_host(result, output))
         if label == "widened"
-          opcodes = union_tag_export_opcodes(result)
-          opcodes.includes?("bl").should eq(mode == "debug"), "#{mode} widened export instructions: #{opcodes.join(" ")}"
-          opcodes.should contain("brk")
+          check_union_tag_export_opcodes(result, mode, debug_opcodes: %w(bl brk), release_opcodes: UNION_TAG_WIDENED_RELEASE_OPCODES)
         end
         executable = build_union_tag_host(result, output, overflow: true)
         stderr = IO::Memory.new
