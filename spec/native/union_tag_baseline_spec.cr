@@ -5,6 +5,14 @@ require "../support/native_crash_report"
 require "../support/native_instance_bridge"
 require "../support/toolchain_manifest"
 
+module AdamasV2
+  def self.union_tag_export_ir_for_spec(plan : ProjectScalarEmissionPlan) : String
+    program = plan.program
+    emitter = ScalarLLVMEmitter.new(program.main, false, project_program: program, project_emission_plan: plan)
+    emitter.emit_export(plan.export_entry.not_nil!, program.export.not_nil!.name)
+  end
+end
+
 private UNION_TAG_BASELINE_FIXTURES = File.join(__DIR__, "fixtures", "union_tag_baseline")
 private UNION_TAG_ORACLE_DRIVER     = <<-CRYSTAL
   [42, -7, 0, Int32::MIN].each do |value|
@@ -12,6 +20,26 @@ private UNION_TAG_ORACLE_DRIVER     = <<-CRYSTAL
   end
   CRYSTAL
 private UNION_TAG_ORACLE_STDOUT = "1\n10\n1\n10\n"
+private UNION_TAG_EXTRACT       = / = extractvalue \{ i1, i32 \} (%\w+), 0/
+
+private def union_tag_release_ir(ir : String) : String
+  manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
+  layout = manifest["native_target_layout"]
+  source = <<-LLVM
+    target datalayout = "#{layout["llvm_data_layout"].as_s}"
+    target triple = "#{layout["normalized_llvm_triple"].as_s}"
+
+    #{ir}
+    LLVM
+  optimized = IO::Memory.new
+  error = IO::Memory.new
+  status = Process.run(
+    manifest["tools"]["opt"]["path"].as_s, ["-S", "-passes=default<O2>,verify", "-o", "-", "-"],
+    input: IO::Memory.new(source), output: optimized, error: error,
+  )
+  status.success?.should be_true, "#{status}: #{error}"
+  optimized.to_s
+end
 
 private def union_tag_session(project : String) : AdamasV2::CompileSession
   AdamasV2::CompileSession.new(
@@ -347,6 +375,31 @@ describe "tagged union test baseline" do
       expect_raises(ArgumentError, "export intrinsic has no exact source form") do
         validate_union_tag_program!(program, bodies: bodies)
       end
+    end
+  end
+
+  it "distinguishes direct and merged tag producers before LLVM O2" do
+    with_union_tag_program("widened") do |program|
+      plan = AdamasV2::ProjectScalarEmissionPlan.build(program)
+      helper = plan.callable_entries.find! { |entry| entry.reference != program.export.not_nil!.reference }
+      ir = AdamasV2.union_tag_export_ir_for_spec(plan)
+      receivers = ir.scan(UNION_TAG_EXTRACT).map(&.[1])
+      receivers.size.should eq(2)
+      receivers.each { |receiver| ir.should contain("#{receiver} = insertvalue { i1, i32 }") }
+      ir.lines.count(&.includes?(" = call i1 @.#{helper.symbol}(")).should eq(1)
+
+      release = union_tag_release_ir(ir)
+      release.should_not match(UNION_TAG_EXTRACT)
+      release.should contain("call void @llvm.trap()")
+    end
+
+    with_union_tag_program("runtime") do |program|
+      plan = AdamasV2::ProjectScalarEmissionPlan.build(program)
+      ir = AdamasV2.union_tag_export_ir_for_spec(plan)
+      receivers = ir.scan(UNION_TAG_EXTRACT).map(&.[1])
+      receivers.size.should eq(1)
+      ir.should contain("#{receivers.first} = load { i1, i32 }")
+      union_tag_release_ir(ir).should_not match(UNION_TAG_EXTRACT)
     end
   end
 
