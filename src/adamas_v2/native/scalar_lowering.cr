@@ -272,6 +272,8 @@ module AdamasV2
           lower_call(syntax_tree, syntax_node)
         when .membership?
           lower_membership(syntax_tree, syntax_node)
+        when .cast?
+          lower_union_cast(syntax_tree, syntax_node)
         when .is_a_predicate?
           lower_union_test(syntax_tree, syntax_node)
         when .and?, .or?
@@ -1042,11 +1044,24 @@ module AdamasV2
       lower_conditional(syntax_tree, syntax_node, ScalarNodeKind::Unless, bool_condition: true)
     end
 
+    private def lower_union_cast(syntax_tree : SyntaxTree, node : SyntaxNode) : NodeRef
+      unless @allows_local_union
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", node.span)
+      end
+      kind = ScalarExportSyntax.union_kind(syntax_tree, node) ||
+             fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "native union cast target must be Int32 | Bool", syntax_tree.resolve(node.children.last).span)
+      operand = lower_node(syntax_tree, node.children.first)
+      unless type_of(operand).in?(ScalarValueType::Int32, ScalarValueType::Bool)
+        fail_lowering(NativeDiagnosticCode::InvalidType, "native union cast operand must be Int32 or Bool", @nodes[operand.index.to_i32].span)
+      end
+      append(kind, node.span, nil, nil, nil, [operand])
+    end
+
     private def lower_union_test(syntax_tree : SyntaxTree, node : SyntaxNode) : NodeRef
       unless @allows_local_union
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", node.span)
       end
-      kind = ScalarExportSyntax.union_test_kind(syntax_tree, node) ||
+      kind = ScalarExportSyntax.union_kind(syntax_tree, node) ||
              fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "native union tests admit Int32 or Bool", syntax_tree.resolve(node.children.last).span)
       receiver = lower_node(syntax_tree, node.children.first)
       unless type_of(receiver).int32_or_bool?

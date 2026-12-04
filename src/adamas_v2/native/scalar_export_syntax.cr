@@ -35,18 +35,35 @@ module AdamasV2
       kind
     end
 
-    def self.union_test_kind(tree : SyntaxTree, node : SyntaxNode) : ScalarNodeKind?
-      return unless node.kind.is_a_predicate? && node.child_count == 2
+    def self.union_kind(tree : SyntaxTree, node : SyntaxNode) : ScalarNodeKind?
+      return unless node.child_count == 2
 
-      case ProjectFunctionInventory.scalar_type(tree, node.children.last)
-      when ScalarValueType::Int32 then ScalarNodeKind::UnionIsInt32
-      when ScalarValueType::Bool  then ScalarNodeKind::UnionIsBool
+      target = node.children.last
+      case node.kind
+      when .cast?
+        ScalarNodeKind::UnionWrap if local_union_type?(tree, target)
+      when .is_a_predicate?
+        case ProjectFunctionInventory.scalar_type(tree, target)
+        when ScalarValueType::Int32 then ScalarNodeKind::UnionIsInt32
+        when ScalarValueType::Bool  then ScalarNodeKind::UnionIsBool
+        end
       end
+    end
+
+    private def self.local_union_type?(tree : SyntaxTree, ref : NodeRef) : Bool
+      node = tree.resolve(ref)
+      return false unless node.kind.union_type? && node.child_count == 2
+
+      left, right = node.children
+      first = ProjectFunctionInventory.scalar_type(tree, left)
+      second = ProjectFunctionInventory.scalar_type(tree, right)
+      (first == ScalarValueType::Int32 && second == ScalarValueType::Bool) ||
+        (first == ScalarValueType::Bool && second == ScalarValueType::Int32)
     end
 
     def self.operands(node : SyntaxNode, kind : ScalarNodeKind) : Array(NodeRef)
       refs = node.children
-      return [refs.first] if kind.union_test?
+      return [refs.first] if kind.union_test? || kind.union_wrap?
       # ByteCount.new uses the type path as the constructor receiver.
       kind.byte_count_from_u_int64? ? [refs.last] : refs
     end

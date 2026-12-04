@@ -583,7 +583,7 @@ module AdamasV2
       else
         validator = IsAPredicateShapeValidator.new(
           @revision,
-          SyntaxSourceLayout.new(@revision)
+          SyntaxSourceLayout.new(@revision, language_profile: @language_profile)
         )
         @is_a_predicate_shape_validator = validator
         validator

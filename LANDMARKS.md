@@ -11,11 +11,13 @@ probes, both of which reduce to the literal output `11` under LLVM 22.1.8
 O2. The scalar export probe still depends on its runtime argument after
 O2, with a sign test in place of the union tag comparison. Adamas lowers
 the runtime probe as a private `Int32 | Bool` local in an opted-in scalar
-C library. The C client checks both tags and a selected checked payload
-in debug and release. The explicit cast and union-signature probes still
-refuse before publication. A runtime benefit from the optional fold
-requires a surviving work difference under the fixed LLVM pipeline and a
-timing positive control.
+C library. At `22cfced`, the native runtime and checked-payload probes
+also lose their tag tests after O2. The checked-payload probe retains its
+trap. Explicit widening in the same library scope supplies an exact
+`UnionWrap` producer. The C client checks the exact match and miss in
+debug and release. A runtime benefit from the optional fold requires a
+surviving work difference under the fixed LLVM pipeline and a timing
+positive control.
 [Baseline, gates, and refresh conditions](docs/OPTIMIZATION_SDD.md#native-baseline-and-entry-gate).
 
 For a reload across a call, first try passing complete memory-effect
@@ -25,6 +27,13 @@ control. Revalidate a changed call against its resulting targets before
 publishing an edit.
 [Attribute proof and replay](docs/OPTIMIZATION_SDD.md#llvm-argument-memory-attributes)
 and [editor contract](docs/MEMORY_SDD.md#analysis-and-publication-boundary).
+
+Next compare direct handoff, an empty pass schedule, and one exact-tag
+fold per specialization. Follow with demand-scoped shadow taint and
+escape analysis under the [hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
+Resume the language frontier with declared `FrameError`, numeric
+statuses in the C export contract, and the hosted frame cleanup control.
+[Language frontier](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation).
 
 ## Source profile boundary, 2026-11-28
 

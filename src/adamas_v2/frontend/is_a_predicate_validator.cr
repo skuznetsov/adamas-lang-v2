@@ -178,7 +178,7 @@ module AdamasV2
       @layout : SyntaxSourceLayout,
       nodes : Array(SyntaxNode)? = nil,
     )
-      @source_index = IsAPredicateSourceIndex.new(@revision)
+      @source_index = IsAPredicateSourceIndex.new(@revision, @layout.experimental_adamas?)
       @nodes = nodes
       @type_tree_validator = nodes.try { |tree_nodes| IsAPredicateTypeTreeValidator.new(@revision, tree_nodes) }
     end
@@ -285,6 +285,10 @@ module AdamasV2
         node.children.empty? && node.span.start_byte == node.span.end_byte
       when .var?, .instance_variable?
         node.children.empty?
+      when .cast?
+        return false unless @layout.experimental_adamas? && node.child_count == 2
+        target = nodes.try { |tree_nodes| resolve(tree_nodes, node.children.last) }
+        target.try(&.kind.union_type?) == true
       when .expressions_paren?
         return false unless node.children.size == 1
         child = nodes.try { |tree_nodes| resolve(tree_nodes, node.children.first) }
@@ -346,7 +350,7 @@ module AdamasV2
     @last_candidate : LexScanCandidate?
     @stopped : Bool
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, @experimental_adamas : Bool = false)
       @tokens = Set(Int64).new
       @receiver_starts = Set(Int64).new
       @shorthand_receiver_starts = Set(Int64).new
@@ -420,8 +424,11 @@ module AdamasV2
       case token_kind
       when .identifier?, .instance_variable?, .left_paren?
         @receiver_starts << start
+      when .integer_literal?
+        @receiver_starts << start if @experimental_adamas
       when .keyword?
         @tokens << start if candidate.token_value == "is_a?"
+        @receiver_starts << start if @experimental_adamas && candidate.token_value.in?("true", "false")
       when .dot?
         previous = @last_candidate
         if previous && previous.event_kind.token? &&

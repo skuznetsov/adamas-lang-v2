@@ -73,7 +73,8 @@ end
 private def build_union_tag_host(
   result : AdamasV2::ProductCompileResult, output : String, *, overflow : Bool = false,
 ) : String
-  result.compiled?.should be_true, result.native_result.try(&.diagnostic).try(&.message)
+  diagnostic = result.native_result.try(&.diagnostic).try(&.message) || result.snapshot.diagnostics.first?.try(&.message)
+  result.compiled?.should be_true, diagnostic
   exports = result.native_result.not_nil!.export_paths.not_nil!
   manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
   sdk = manifest["sdk"]
@@ -103,10 +104,10 @@ private def check_union_tag_host(executable : String) : Nil
   status.success?.should be_true, "#{status}: #{stderr}"
 end
 
-private def with_union_tag_program(&)
+private def with_union_tag_program(label : String = "runtime", &)
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("union-tag-ir") do |project|
     root = File.join(project, "main.adm")
-    File.write(root, File.read(File.join(UNION_TAG_BASELINE_FIXTURES, "runtime.adm")))
+    File.write(root, File.read(File.join(UNION_TAG_BASELINE_FIXTURES, "#{label}.adm")))
     snapshot = union_tag_session(project).run(root_path: root)
     snapshot.readiness.ready_for_semantic_phase?.should be_true, snapshot.diagnostics.first?.try(&.message)
     budget = AdamasV2::ProjectNominalIndexBudget.new(
@@ -155,14 +156,12 @@ private def union_tag_baseline_text(result : AdamasV2::ProductCompileResult, spa
 end
 
 describe "tagged union test baseline" do
-  it "pins exact cast outcomes and the predicate receiver parse boundary" do
+  it "pins exact cast outcomes and refuses exact tests outside a native scalar C library" do
     check_union_tag_baseline("exact") do |result, output|
       check_union_tag_refusal(result, output)
-      result.native_result.should be_nil
-      parsed = result.snapshot.parses[result.snapshot.sources.root]
-      parsed.status.should eq(AdamasV2::ParseStatus::Unsupported)
-      issue = parsed.issue.not_nil!
-      issue.message.should eq("IsAPredicate receiver or type is outside the measured syntax shape")
+      result.snapshot.readiness.ready_for_semantic_phase?.should be_true
+      issue = result.native_result.not_nil!.diagnostic.not_nil!
+      issue.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
       union_tag_baseline_text(result, issue.range.as(AdamasV2::SourceSpan)).should eq("value.as(Int32 | Bool).is_a?(Int32)")
     end
   end
@@ -190,25 +189,27 @@ describe "tagged union test baseline" do
     end
   end
 
-  it "evaluates the selected checked payload before testing its tag" do
-    overflow_driver = <<-CRYSTAL
-      begin
-        puts adamas_union_variant(Int32::MAX)
-      rescue OverflowError
-        puts "OverflowError"
+  {"checked", "widened"}.each do |label|
+    it "evaluates the selected checked payload before testing its tag in #{label}" do
+      overflow_driver = <<-CRYSTAL
+        begin
+          puts adamas_union_variant(Int32::MAX)
+        rescue OverflowError
+          puts "OverflowError"
+        end
+        CRYSTAL
+      check_union_tag_baseline(
+        label, oracle_driver: "#{UNION_TAG_ORACLE_DRIVER}\n#{overflow_driver}",
+        expected_stdout: "#{UNION_TAG_ORACLE_STDOUT}OverflowError\n",
+      ) do |result, output|
+        check_union_tag_host(build_union_tag_host(result, output))
+        executable = build_union_tag_host(result, output, overflow: true)
+        stderr = IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, error: stderr)
+        status.signal_exit?.should be_true, "#{status}: #{stderr}"
+        status.exit_signal?.should eq(Signal::TRAP)
+        stderr.to_s.should be_empty
       end
-      CRYSTAL
-    check_union_tag_baseline(
-      "checked", oracle_driver: "#{UNION_TAG_ORACLE_DRIVER}\n#{overflow_driver}",
-      expected_stdout: "#{UNION_TAG_ORACLE_STDOUT}OverflowError\n",
-    ) do |result, output|
-      check_union_tag_host(build_union_tag_host(result, output))
-      executable = build_union_tag_host(result, output, overflow: true)
-      stderr = IO::Memory.new
-      status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, error: stderr)
-      status.signal_exit?.should be_true, "#{status}: #{stderr}"
-      status.exit_signal?.should eq(Signal::TRAP)
-      stderr.to_s.should be_empty
     end
   end
 
@@ -221,7 +222,7 @@ describe "tagged union test baseline" do
       receiver_span = tree.resolve(predicate.children.first).span
 
       {
-        {wrap, expanded_wrap, "private union wrap requires one Int32 or Bool operand at the same span"},
+        {wrap, expanded_wrap, "private union wrap requires one Int32 or Bool operand at the start of its span"},
         {predicate, receiver_span, "private union test requires one union receiver followed by its type test"},
       }.each do |node, span, message|
         misplaced = AdamasV2::ScalarNode.new(node.ref, node.kind, span, nil, nil, nil, node.children)
@@ -229,6 +230,36 @@ describe "tagged union test baseline" do
         {misplaced, with_payload}.each do |replacement|
           expect_raises(ArgumentError, message) { copy_union_tag_tree(tree, replacement: replacement) }
         end
+      end
+    end
+  end
+
+  it "seals the exact union producer to the authored cast span" do
+    with_union_tag_program("widened") do |program|
+      export = program.export.not_nil!
+      body = program.resolve(export.reference)
+      tree = body.tree
+      tests = tree.nodes.select(&.kind.union_is_int32?)
+      tests.size.should eq(2)
+
+      first_wrap, second_wrap = tests.map { |test| tree.resolve(test.children.first) }
+      first_wrap.kind.union_wrap?.should be_true
+      second_wrap.kind.union_wrap?.should be_true
+      operand = tree.resolve(first_wrap.children.first)
+      operand.kind.function_call?.should be_true
+      tree.resolve(second_wrap.children.first).kind.bool?.should be_true
+
+      shortened = AdamasV2::SourceSpan.new(tree.revision, first_wrap.span.start_byte, first_wrap.span.end_byte - 1)
+      replacement = AdamasV2::ScalarNode.new(
+        first_wrap.ref, first_wrap.kind, shortened, nil, nil, nil, first_wrap.children,
+      )
+      forged = copy_union_tag_tree(tree, replacement: replacement)
+      bodies = program.reachable_bodies
+      bodies[export.reference] = AdamasV2::ProjectScalarFunctionBody.issue(
+        body.candidate, body.origin, body.source_body_ref, forged, body.parameters,
+      )
+      expect_raises(ArgumentError, "export intrinsic has no exact source form") do
+        validate_union_tag_program!(program, bodies: bodies)
       end
     end
   end

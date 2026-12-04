@@ -1,7 +1,7 @@
 # Crystal-Specific Optimization and Pass Pipeline SDD
 
 **Status:** PROPOSED. No optimization capability or performance improvement is admitted by this document.
-**Current frontier:** The native local union baseline is admitted. Exact-widening and union transport are open, as is evidence of work retained after LLVM O2.
+**Current frontier:** The private native union baseline includes explicit widening. The optional pass pilot, union transport, and evidence of work retained after LLVM O2 are open.
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.
 
@@ -139,7 +139,19 @@ kept in an ordinary local and queried with `is_a?(Int32)` or
 any checked arithmetic or calls, before the tag test. The unchosen arm
 is skipped.
 
-The explicit cast still stops at the parser's predicate receiver check.
+An explicit `.as(Int32 | Bool)` or `.as(Bool | Int32)` widens a
+supported scalar operand of type `Int32` or `Bool` in the same private
+scope. It produces one `UnionWrap`, with the original operand evaluated
+once, and permits a direct `is_a?` on that cast. The parse tree seals the
+cast and predicate separately. Publication authenticates the widening
+against the cast's full span, target, and operand. A direct tag query
+therefore has an exact producer even before LLVM is invoked. The
+[widened export](../spec/native/fixtures/union_tag_baseline/widened.adm)
+checks an exact match and miss and preserves the checked call and its
+overflow behavior. In the native release IR, LLVM 22.1.8 removes both
+tag tests. The exported function still branches on the argument's sign
+and traps on `Int32::MAX` when the checked arm is selected.
+
 Union signatures, other variant pairs and tag queries, public layout,
 and payload extraction remain outside this slice. Their admission
 requires separate semantic and layout evidence. The C export and its
@@ -160,6 +172,14 @@ retains an input-dependent result in its exported function after O2. LLVM
 reduces its tag test to a sign test on the input. The tag comparison
 disappears in all three fixtures in this IR comparison.
 
+At `22cfced`, the Adamas release pipeline also removes the tag test for
+both the runtime-input and checked-payload exports. The LLVM emitted
+before O2 still constructs and tests the union. After O2, the runtime
+case uses a sign test and the checked case retains its overflow check
+and trap. Recheck both with the shipped `default<O2>,verify` pipeline
+after changing the representation. These cases establish correctness
+and allow a compile-time comparison.
+
 A separate LLVM IR probe with that pipeline folds the test of the exact SSA
 wrap even when an opaque call receives the address of a stored copy. The
 test survives after reloading the tag from storage the call can write.
@@ -169,11 +189,10 @@ this boundary through a separately linked caller and callee.
 
 1. Admit the private local case first. Check both variants and the zero
    boundary from a C client in debug and release. Run a checked payload
-   control that traps only when the selected arm overflows. Keep the
-   exact-cast and union-signature refusal cases without artifacts.
-   Extend admission to those fixtures only after their source and
-   transport contracts are established. Keep mandatory lowering usable
-   with no optional passes.
+   control that traps only when the selected arm overflows. Verify the
+   direct widening in the same C library and keep the explicit cast
+   outside this scope and the union-signature refusal without artifacts.
+   Keep mandatory lowering usable with no optional passes.
 2. Inspect the lowered v2 IR. Require a removable test of an exact wrap and
    a merged control whose result still depends on its tag. Check that
    successful, effectful, and trapping operands retain their evaluation

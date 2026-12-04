@@ -421,9 +421,9 @@ module AdamasV2
           raise ArgumentError.new("source path is outside the admitted project scalar statement profile")
         end
         export_sources.add!(ScalarNodeKind::FrameStatusLiteral, node)
-      when .is_a_predicate?
-        unless export_sources && export_sources.kind.scalar? && (kind = ScalarExportSyntax.union_test_kind(origin.tree, node))
-          raise ArgumentError.new("type test source is outside the private scalar union scope")
+      when .is_a_predicate?, .cast?
+        unless export_sources && export_sources.kind.scalar? && (kind = ScalarExportSyntax.union_kind(origin.tree, node))
+          raise ArgumentError.new("cast or type test source is outside the private scalar union scope")
         end
         export_sources.add!(kind, node)
         budget.consume!(origin.tree.resolve(children.last).span)
@@ -753,7 +753,10 @@ module AdamasV2
     ) : Nil
       charge_count!(budget, tree.resolve(tree.root).span, tree.root.index + 1_i64)
       tree.nodes.each do |node|
-        next unless node.kind.export_call_result || node.kind.frame_status_literal? || node.kind.union_test?
+        # Conditional arms wrap at the operand span. An explicit cast
+        # covers its operand and the cast's authored target.
+        explicit_wrap = node.kind.union_wrap? && node.span.end_byte > tree.resolve(node.children.first).span.end_byte
+        next unless node.kind.export_call_result || node.kind.frame_status_literal? || node.kind.union_test? || explicit_wrap
         key = {node.span.start_byte, node.span.end_byte}
         kind, source = sources.nodes.delete(key) || raise ArgumentError.new("export intrinsic has no exact source form")
         unless node.kind == kind

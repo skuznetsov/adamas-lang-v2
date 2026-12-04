@@ -500,8 +500,8 @@ module AdamasV2
       when .union_wrap?
         unless @allows_local_union && no_payload?(node) && children.size == 1 &&
                (type_for(children.first).int32? || type_for(children.first).bool?) &&
-               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.first.span.end_byte
-          raise ArgumentError.new("private union wrap requires one Int32 or Bool operand at the same span")
+               node.span.start_byte == children.first.span.start_byte
+          raise ArgumentError.new("private union wrap requires one Int32 or Bool operand at the start of its span")
         end
       when .union_test?
         unless @allows_local_union && no_payload?(node) && children.size == 1 && type_for(children.first).int32_or_bool? &&
