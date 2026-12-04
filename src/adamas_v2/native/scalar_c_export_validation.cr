@@ -9,6 +9,8 @@ module AdamasV2
       {"c++", "c++23", "C++23"},
     }
 
+    private alias HeaderProbeResult = Tuple(Process::Status, String) | Exception
+
     @environment : Hash(String, String?)
 
     def initialize(@toolchain : NativeToolchain, @manifest : JSON::Any, environment : Hash(String, String?))
@@ -36,8 +38,12 @@ module AdamasV2
     end
 
     private def validate_headers!(header : ScalarCExportHeader, syntax_probe_path : String, span : SourceSpan) : Nil
-      source = header.name_probe
-      HEADER_DIALECTS.each do |language, standard, label|
+      probe_directory = File.join(File.dirname(syntax_probe_path), "scalar_export_header_checks")
+      Dir.mkdir(probe_directory)
+      name_probe_path = File.join(probe_directory, "name.c")
+      File.write(name_probe_path, header.name_probe)
+      clang = @toolchain.tool_path("clang")
+      pending = HEADER_DIALECTS.map do |language, standard, _|
         args = [
           "-target", @toolchain.target,
           "-isysroot", @manifest["sdk"]["path"].as_s,
@@ -45,14 +51,22 @@ module AdamasV2
           "-std=#{standard}", "-x", language,
           "-Werror", "-fno-color-diagnostics", "-fsyntax-only", "-", syntax_probe_path,
         ]
-        stderr = IO::Memory.new
-        status = Process.run(
-          @toolchain.tool_path("clang"), args,
-          input: IO::Memory.new(source), error: stderr, env: @environment,
-        )
+        completed = Channel(HeaderProbeResult).new(1)
+        stderr_path = File.join(probe_directory, "#{standard}.stderr")
+        spawn run_header_probe(clang, args, name_probe_path, stderr_path, completed)
+        completed
+      end
+
+      # Drain every child before a refusal can cause its staging files to be removed.
+      results = pending.map(&.receive)
+      HEADER_DIALECTS.each_with_index do |dialect, index|
+        label = dialect[2]
+        result = results[index]
+        raise result if result.is_a?(Exception)
+        status, stderr = result
         next if status.success?
 
-        name_failure = stderr.to_s.each_line.find { |line| line.matches?(/\Ascalar_export_name:\d+:\d+: error:/) }
+        name_failure = stderr.each_line.find { |line| line.matches?(/\Ascalar_export_name:\d+:\d+: error:/) }
         if status.exit_code == 1 && name_failure
           reason = if name_failure.ends_with?(ScalarCExportHeader::MACRO_CONFLICT)
                      "expands to a macro in #{label}"
@@ -77,6 +91,24 @@ module AdamasV2
           NativeDiagnosticCode::BackendFailure, "cannot validate the generated #{label} header for scalar C export '#{header.name}'", span,
         )
       end
+      FileUtils.rm_r(probe_directory)
+    end
+
+    private def run_header_probe(clang : String, args : Array(String), name_probe_path : String,
+                                 stderr_path : String, completed : Channel(HeaderProbeResult)) : Nil
+      result = begin
+        # File descriptors avoid pipe-copy fibers during a failed process launch.
+        File.open(name_probe_path) do |input|
+          File.open(stderr_path, "w+") do |stderr|
+            status = Process.run(clang, args, input: input, error: stderr, env: @environment)
+            stderr.rewind
+            {status, stderr.gets_to_end}
+          end
+        end
+      rescue error : Exception
+        error
+      end
+      completed.send(result)
     end
 
     private def validate_system_symbol!(name : String, staging : String, span : SourceSpan) : Nil
