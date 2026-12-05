@@ -27,6 +27,21 @@ private def compile_scalar_export_name(project : String, source : String,
   )
 end
 
+private def hosted_scalar_test_manifest(scratch : String, clang : String) : String
+  manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
+  clang_tool = manifest["tools"]["clang"].as_h
+  clang_tool["path"] = JSON::Any.new(clang)
+  clang_tool["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(clang)))
+  manifest_dir = File.join(scratch, "tools", "native")
+  oracle_dir = File.join(scratch, "tools", "oracle")
+  FileUtils.mkdir_p(manifest_dir)
+  FileUtils.mkdir_p(oracle_dir)
+  File.copy(File.expand_path("../../tools/oracle/oracle-manifest.json", __DIR__), File.join(oracle_dir, "oracle-manifest.json"))
+  manifest_path = File.join(manifest_dir, "toolchain-manifest.json")
+  File.write(manifest_path, manifest.to_json)
+  manifest_path
+end
+
 describe "hosted scalar C export names" do
   {
     {"abs", "value : Int32", "value", "conflicts with a keyword or standard declaration in C11"},
@@ -99,17 +114,7 @@ describe "hosted scalar C export names" do
         esac
         SH
       File.chmod(clang, 0o755)
-      manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
-      clang_tool = manifest["tools"]["clang"].as_h
-      clang_tool["path"] = JSON::Any.new(clang)
-      clang_tool["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(clang)))
-      manifest_dir = File.join(scratch, "tools", "native")
-      oracle_dir = File.join(scratch, "tools", "oracle")
-      FileUtils.mkdir_p(manifest_dir)
-      FileUtils.mkdir_p(oracle_dir)
-      File.copy(File.expand_path("../../tools/oracle/oracle-manifest.json", __DIR__), File.join(oracle_dir, "oracle-manifest.json"))
-      manifest_path = File.join(manifest_dir, "toolchain-manifest.json")
-      File.write(manifest_path, manifest.to_json)
+      manifest_path = hosted_scalar_test_manifest(scratch, clang)
 
       project = File.join(scratch, "project")
       Dir.mkdir(project)
@@ -120,6 +125,38 @@ describe "hosted scalar C export names" do
       diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax), diagnostic.message
       diagnostic.message.should eq("scalar C export name 'adamas_hosted_name_control' conflicts with a keyword or standard declaration in C11")
       File.file?("#{clang}.cxx20").should be_true
+      Dir.children(project).should eq(["main.adm"])
+    end
+  end
+
+  it "reports a backend failure when manifested Clang cannot execute a header probe" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scalar-header-exec-failure") do |scratch|
+      clang = File.join(scratch, "clang")
+      File.write(clang, <<-'SH')
+        #!/bin/sh
+        if [ "$1" = "--version" ]; then
+          echo 'clang version 22.1.8'
+          /bin/chmod a-x "$0"
+          exit 0
+        fi
+        exit 78
+        SH
+      File.chmod(clang, 0o755)
+      manifest_path = hosted_scalar_test_manifest(scratch, clang)
+
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      name = "adamas_hosted_name_exec_failure"
+      result = compile_scalar_export_name(project, "fun #{name}() : Int32; 4; end\n", manifest_path)
+      File.info(clang).permissions.to_i.should eq(0o644)
+      result.success?.should be_false
+      result.export_paths.should be_nil
+      diagnostic = result.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::BackendFailure)
+      diagnostic.message.should eq("cannot check scalar C export name '#{name}' with the manifested toolchain")
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      span.start_byte.should eq(4)
+      span.end_byte.should eq(4 + name.bytesize)
       Dir.children(project).should eq(["main.adm"])
     end
   end
