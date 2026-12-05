@@ -115,13 +115,18 @@ end
 
 private def instrument_native_static_roots(ir : String, variant : Symbol) : String
   ir = replace_native_static_roots_ir_line(ir, "define i32 @main() {", "define i32 @adamas_spec_program() {")
+  ir = ir.gsub("@GC_malloc(", "@adamas_spec_allocate(")
   first_ready = "allocation_ready_0:"
   ir = replace_native_static_roots_ir_line(ir, first_ready, "#{first_ready}\n  call void @adamas_spec_watch_first(ptr %allocated_0)")
+  first_store = "  store volatile ptr %allocated_0, ptr %root_slot_0"
   case variant
   when :unregistered
     ir = replace_native_static_roots_ir_line(ir, "  call void @GC_add_roots(ptr @instance_roots, ptr %root_table_end)", "")
   when :drop_store
-    ir = replace_native_static_roots_ir_line(ir, "  store volatile ptr %allocated_0, ptr %root_slot_0", "")
+    ir = replace_native_static_roots_ir_line(ir, first_store, "")
+  when :late_store
+    ir = replace_native_static_roots_ir_line(ir, first_store, "")
+    ir = replace_native_static_roots_ir_line(ir, "  ret i32 0", "#{first_store}\n  ret i32 0")
   when :reuse_slot
     ir = replace_native_static_roots_ir_line(ir,
       "  store volatile ptr %allocated_1, ptr %root_slot_1",
@@ -141,7 +146,7 @@ private def instrument_native_static_roots(ir : String, variant : Symbol) : Stri
 end
 
 describe "ProductCompiler native instance integration" do
-  it "keeps emitted static root stores live across collection after the program thread exits" do
+  it "checks emitted static root stores before a collecting call and after the program thread exits" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-static-roots") do |scratch|
       source_root = File.join(__DIR__, "fixtures", "instance-bridge-gc")
       oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
@@ -150,7 +155,7 @@ describe "ProductCompiler native instance integration" do
       host = compile_native_static_roots_host(scratch)
 
       {"debug", "release"}.each do |mode|
-        {intact: 0, unregistered: 0, drop_store: 7, reuse_slot: 7}.each do |variant, expected_exit|
+        {intact: 0, unregistered: 0, drop_store: 7, reuse_slot: 7, late_store: 9}.each do |variant, expected_exit|
           output = File.join(scratch, "#{mode}-#{variant}")
           transform = ->(ir : String) { instrument_native_static_roots(ir, variant) }
           observe_native_instance_emission(source_root, output, mode: mode, transform_ir: transform, link_object: host)
@@ -159,14 +164,18 @@ describe "ProductCompiler native instance integration" do
           stderr = IO::Memory.new
           executable = File.join(output, "bundle", "bin", "program")
           status = Process.run(executable, clear_env: true, output: stdout, error: stderr)
-          status.exit_code?.should eq(expected_exit), "#{mode} #{variant} #{status}: #{stderr}"
-          if expected_exit == 0
-            stdout.to_s.should eq(oracle[:stdout] + "collection preserved 11 37\n")
-            stderr.to_s.should be_empty
-          else
+          if expected_exit == 7
             stdout.to_s.should eq(oracle[:stdout])
-            stderr.to_s.should eq("first object lost after collection\n")
+          else
+            stdout.to_s.should eq(oracle[:stdout] + "collection preserved 11 37\n")
           end
+          status.exit_code?.should eq(expected_exit), "#{mode} #{variant} #{status}: #{stderr}"
+          expected_stderr = case expected_exit
+                            when 7 then "first object lost after collection\n"
+                            when 9 then "first root missing before second allocation\n"
+                            else        ""
+                            end
+          stderr.to_s.should eq(expected_stderr)
         end
       end
     end

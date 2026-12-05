@@ -228,11 +228,11 @@ its own protected live references. A returned object must remain
 protected through transfer to the caller and through any later collecting
 call while it is live. A static slot per allocation site cannot protect
 distinct instances of that site. Call the same site twice with different
-initial values, keep the first result live across a collection in the
-second call, and use both results afterwards. Exercise simultaneous active
-invocations when reentry is admitted. The `owner` constructed in `main`
-stays on its existing process-rooted baseline. Its scope-escape fact
-remains `Unknown` in this discriminator.
+initial values and use both results afterwards. Keep the first result
+protected across collecting operations in the second call. Exercise
+simultaneous active invocations when reentry is admitted. The `owner`
+constructed in `main` stays on its existing process-rooted baseline.
+Its scope-escape fact remains `Unknown` in this discriminator.
 
 The [collector control](../spec/native/native_instance_gc_roots_spec.cr)
 qualifies root protection on the pinned arm64 macOS collector at `-O0`
@@ -256,20 +256,26 @@ release. The host joins that thread and forces collection before loading
 either watched slot. Both objects survive with or without explicit
 registration. Removing the first store or redirecting the second to the
 first slot clears the first weak link. The spec also compares the source
-program's output with pinned Crystal. This control covers the emitted
-process-rooted table. The invocation roots below require their own
-control at the return boundary.
+program's output with pinned Crystal. An allocator-entry probe checks that
+the first slot holds the watched reference when the second allocation
+begins. Moving that store to the end of the program preserves both objects
+after collection and fails the allocator-entry check. This exercises
+`store_before_may_collect` at one allocation boundary in the emitted
+process-rooted table.
 
 For the first straight-line native method slice, the emission plan must
 identify the live slots by invocation and record which references must
 be rooted across each collecting operation. A returned reference must
 remain protected through transfer to a live caller root or its last use.
-Verify the actual emitted path with a test-only collection trigger in
-the second invocation. To detect slot reuse, collect after the second
-store and observe the first object's weak link before loading either
-result into the caller. An omitted or overwritten store is a
-discriminating mutation for this static table once incidental stack and
-register roots are gone.
+Probe the emitted invocation slots at collecting calls and the receiving
+slot at handoff. Include a delayed store to check the ordering requirement.
+Boehm can keep the returned object live through a running thread's stack
+and registers. For a survival check, arrange for the caller-owned slots
+to outlive the producer thread, then collect after joining it and before
+the observing thread loads either reference. Omit or overwrite the first
+caller store in that control to check that it distinguishes loss of the
+root. Slot observations during invocation cover roots that are cleared
+on return.
 The source profile still refuses explicit collection calls.
 
 Foreign retention, thread publication, and recursive retention each need

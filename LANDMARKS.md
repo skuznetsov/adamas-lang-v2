@@ -145,11 +145,16 @@ of the compiler's static table is defensive on this target.
 The product control checks the emitted table in debug and release. After
 the program thread exits, a forced collection preserves both watched
 objects without explicit registration. Removing the first store or
-redirecting the second clears the first weak link.
+redirecting the second clears the first weak link. At entry to the
+second allocation, the product control separately verifies that the
+first slot already holds the watched reference. A store moved to program
+exit passes the post-join survival check and fails the entry check.
 Next, exercise protection on the emitted method allocation and return
-path. Use paired local and returned allocations to check escape,
-then add taint facts for lowered effects. Keep allocation and reclamation
-decisions behind the memory publication contract.
+path. Check active invocation slots at collecting calls and verify
+returned-object survival through the caller's slots after the producer
+thread has exited. Use paired local and returned allocations to check
+escape, then add taint facts for lowered effects. Keep allocation and
+reclamation decisions behind the memory publication contract.
 [Collector spec](spec/native/native_instance_gc_roots_spec.cr),
 [product control](spec/native/native_instance_product_integration_spec.cr),
 and [escape discriminator](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs).

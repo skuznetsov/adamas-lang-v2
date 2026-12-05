@@ -4,6 +4,7 @@
 
 /* Probe-only declarations for the manifest-pinned arm64 collector. */
 void GC_init(void);
+void *GC_malloc(size_t);
 void *GC_malloc_atomic_uncollectable(size_t);
 void GC_gcollect(void);
 uintptr_t GC_get_gc_no(void);
@@ -21,6 +22,16 @@ struct counter **adamas_spec_root_slots(void);
 
 static void **first_weak;
 static int first_link_registered;
+static unsigned program_allocations;
+static int first_root_at_second_allocation;
+
+void *adamas_spec_allocate(size_t bytes) {
+  if (++program_allocations == 2) {
+    struct counter *root = adamas_spec_root_slots()[0];
+    first_root_at_second_allocation = root && root == *first_weak;
+  }
+  return GC_malloc(bytes);
+}
 
 void adamas_spec_watch_first(void *object) {
   *first_weak = object;
@@ -48,6 +59,10 @@ int main(void) {
     fputs("program or weak-link registration failed\n", stderr);
     return 4;
   }
+  if (program_allocations != 3) {
+    fputs("expected three program allocations\n", stderr);
+    return 5;
+  }
 
   /* Collect after the worker exits and before bringing slot values onto this stack. */
   uintptr_t before = GC_get_gc_no();
@@ -68,5 +83,9 @@ int main(void) {
     return 8;
   }
   printf("collection preserved %d %d\n", slots[0]->value, slots[1]->value);
+  if (!first_root_at_second_allocation) {
+    fputs("first root missing before second allocation\n", stderr);
+    return 9;
+  }
   return 0;
 }
