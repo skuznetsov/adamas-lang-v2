@@ -123,27 +123,25 @@ overflow trap. LLVM already folds the exact SSA tag query. Keep this as a
 scheduler pilot with direct handoff as the default.
 [Pilot scope and replay](docs/OPTIMIZATION_SDD.md#exact-union-tag-pilot).
 
-The ProductCompiler instance spec reports the sealed receiver IDs `[0, 1, 0]`
-and `[1, 1, 0]`, with source evidence, input identities, and `Unknown`
-escape for every allocation. The report preserves the actual input to
-`llvm-as` for both fixtures. A metadata control changes the bytes and still
-assembles. Debug and release supply the same assembler input with the
-report disabled. Start reference-flow analysis on a lowered transfer whose
-result the analysis must derive. Escape classification requires a lowered
-pair that distinguishes an allocation kept local from a reference that
-outlives its scope.
+The native instance compiler lowers exact owner reference returns from
+`self` or one argument. The caller uses the returned pointer as an SSA
+operand. The same call sites print 12 twice or 38 twice depending on which
+formal the body returns, in agreement with pinned Crystal. A shadow query
+derives receiver origins from the call operands and sealed return operation.
+It counts each transfer even when its edge is cached. The spec runs the
+query at the backend handoff and compares the actual input to `llvm-as`
+with and without the query. A metadata control demonstrates sensitivity
+to changes at that boundary. Refresh the checks if the source binding,
+typed call/return IR, or native emitter changes.
 [Handoff spec](spec/native/native_instance_product_integration_spec.cr) and
 [hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
 
-On the optimization branch, lower the reference result of an exact
-instance method before running shadow provenance queries. Pinned Crystal
-distinguishes the receiver-return and argument-return probes (12 and 38).
-The native inventory at `f90ae96` still requires scalar signature
-carriers, and the method lowerer refuses the allocation-in-method control.
-Use the paired local and returned allocations to check escape, then add
-taint facts for lowered effects. Keep allocation and reclamation
-decisions behind the memory publication contract.
-[Reference input probes and expected facts](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs).
+Escape stays `Unknown` in the current report. Next, establish collector
+protection for a method-local scanned allocation through an invocation
+and across return. Use the paired local and returned allocations to check
+escape, then add taint facts for lowered effects. Keep allocation and
+reclamation decisions behind the memory publication contract.
+[Escape discriminator and protection contract](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs).
 
 The language frontier queues declared `FrameError`, numeric statuses in
 the C export contract, and the hosted frame cleanup control.

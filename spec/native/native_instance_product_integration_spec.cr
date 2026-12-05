@@ -68,6 +68,25 @@ private def observe_native_instance_emission(
   observation
 end
 
+private def write_native_reference_project(directory : String, return_expression : String, main : String) : Nil
+  File.write(File.join(directory, "main.cr"), <<-CRYSTAL)
+    class Counter
+      def initialize(@value : ::Int32)
+      end
+
+      def forward(other : ::Counter) : ::Counter
+        #{return_expression}
+      end
+
+      def bump(delta : ::Int32) : ::Int32
+        @value + delta
+      end
+    end
+
+    #{main}
+    CRYSTAL
+end
+
 describe "ProductCompiler native instance integration" do
   it "compiles the pinned multi-unit instance source and matches its executable oracle" do
     oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(NATIVE_INSTANCE_PRODUCT_FIXTURE)
@@ -208,6 +227,110 @@ describe "ProductCompiler native instance integration" do
           report.source_snapshot.resolve(receiver.method_declaration).name.should eq("bump")
           report.source_snapshot.tree_for(receiver.call_source.source_ref.unit_key).resolve(call.children.first).name
         end.should eq(["shared_unit", "right_unit", "left_unit"])
+      end
+    end
+  end
+
+  {"self" => {0, "12\n"}, "other" => {1, "38\n"}}.each do |returned, expectation|
+    it "passes a source reference returned from #{returned} to the next receiver call" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-reference-#{returned}") do |scratch|
+        expected_id, expected_line = expectation
+        write_native_reference_project(scratch, returned, <<-CRYSTAL)
+          first = Counter.new(11)
+          second = Counter.new(37)
+          chosen = first.forward(second)
+          shared = chosen
+          puts(shared.bump(1))
+          twice = shared.forward(shared)
+          puts(twice.bump(1))
+          CRYSTAL
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(scratch)
+        oracle[:success].should be_true
+        oracle[:stdout].should eq(expected_line * 2)
+
+        baseline = observe_native_instance_emission(scratch, File.join(scratch, "baseline"))
+        baseline.report.should be_nil
+        {"debug", "release"}.each do |mode|
+          output = File.join(scratch, mode)
+          observation = observe_native_instance_emission(scratch, output, mode: mode, report_enabled: true)
+          ir = observation.assembler_input.not_nil!
+          ir.should eq(baseline.assembler_input)
+          ir.should contain("@instance_roots = internal global [2 x ptr]")
+          ir.should contain("%value_0 = call ptr @instance_method_0(ptr %receiver_0, ptr %argument_0)")
+          ir.should contain("%value_1 = call i32 @instance_method_1(ptr %value_0, i32 1)")
+          ir.should contain("%value_2 = call ptr @instance_method_0(ptr %value_0, ptr %value_0)")
+          ir.should contain("%value_3 = call i32 @instance_method_1(ptr %value_2, i32 1)")
+          ir.should contain(returned == "self" ? "ret ptr %receiver" : "ret ptr %argument")
+
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(File.join(output, "bundle", "bin", "program"), output: stdout, error: stderr)
+          status.success?.should be_true
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should be_empty
+
+          report = observation.report.not_nil!
+          report.receivers.map(&.receiver_object_id).should eq([0, expected_id, expected_id, expected_id])
+          report.escape_by_allocation.should eq({0 => :unknown, 1 => :unknown})
+          report.source_snapshot.resolve(report.receivers.last.origin.allocation.not_nil!.call_source).name.should eq("new")
+
+          root_call, short_call, _, long_call = report.program.invocations
+          short_first = AdamasV2::ProjectNativeInstanceReferenceFlow.new(report.program)
+          limited = short_first.origin_of_receiver(long_call, max_transfers: 1)
+          limited.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
+          limited.transfers.map(&.result_id).should eq([2])
+          limited.allocation.should be_nil
+          short_origin = short_first.origin_of_receiver(short_call, max_transfers: 1)
+          long_origin = short_first.origin_of_receiver(long_call, max_transfers: 2)
+
+          long_first = AdamasV2::ProjectNativeInstanceReferenceFlow.new(report.program)
+          long_first.origin_of_receiver(long_call, max_transfers: 2).should eq(long_origin)
+          long_first.origin_of_receiver(short_call, max_transfers: 1).should eq(short_origin)
+          long_first.origin_of_receiver(long_call, max_transfers: 1).should eq(limited)
+          long_first.origin_of_receiver(root_call, max_transfers: 0).allocation.not_nil!.logical_object_id.should eq(0)
+          long_origin.transfers.map(&.result_id).should eq([2, 0])
+          long_origin.transfers.map do |transfer|
+            report.source_snapshot.resolve(transfer.call_source).name.should eq("forward")
+            report.source_snapshot.resolve(transfer.return_source).name
+          end.should eq([returned, returned])
+        end
+      end
+    end
+  end
+
+  {
+    {"result used as Int32", "self", "first = Counter.new(11)\nputs(first.forward(first))", "instance call must produce Int32 here"},
+    {"Int32 argument", "self", "first = Counter.new(11)\nchosen = first.forward(1)\nputs(chosen.bump(1))", "reference argument must name an object of ::Counter"},
+    {
+      "different nominal argument",
+      "self",
+      <<-CRYSTAL,
+        class OtherCounter
+          def initialize(@value : ::Int32)
+          end
+        end
+        first = Counter.new(11)
+        second = OtherCounter.new(37)
+        chosen = first.forward(second)
+        puts(chosen.bump(1))
+        CRYSTAL
+      "reference argument must name an object of ::Counter",
+    },
+    {"allocation in method body", "Counter.new(11)", "first = Counter.new(11)\nchosen = first.forward(first)\nputs(chosen.bump(1))", "reference-forwarding methods must return self or the exact reference parameter"},
+  }.each do |label, returned, main, message|
+    it "refuses a native reference call with #{label}" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-reference-refusal") do |scratch|
+        write_native_reference_project(scratch, returned, main)
+        output = File.join(scratch, "output")
+        result = native_instance_product_compiler(scratch).compile(
+          root_path: File.join(scratch, "main.cr"),
+          output_directory: output,
+          target: NATIVE_INSTANCE_PRODUCT_TARGET,
+          mode: "debug",
+        )
+        result.compiled?.should be_false
+        result.native_result.not_nil!.diagnostic.not_nil!.message.should contain(message)
+        File.exists?(output).should be_false
       end
     end
   end

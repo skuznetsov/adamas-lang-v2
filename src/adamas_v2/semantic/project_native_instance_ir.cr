@@ -104,17 +104,31 @@ module AdamasV2
       @operations.dup
     end
 
+    protected def self.reference_forwarding_signature?(method : ProjectNativeInstanceMethod) : Bool
+      owner_type = ProjectNativeInstanceValueType.reference(method.owner)
+      parameters = method.parameters
+      method.result_type.same_type?(owner_type) && parameters.size == 1 &&
+        !parameters.first.instance_variable && parameters.first.value_type.same_type?(owner_type)
+    end
+
+    protected def self.reference_formal_id(expression : SyntaxNode, parameter : ProjectNativeInstanceParameter) : Int32?
+      return unless expression.kind.var? && expression.children.empty?
+      return 0 if expression.name == "self"
+      1 if expression.name == parameter.name
+    end
+
     private def validate! : Nil
       @inventory.authenticate_type!(@method.owner)
       selected = @inventory.resolve_method(@method.owner, @method.name, @method.parameters.size)
-      unless selected && selected.not_nil!.declaration.source_ref == @method.declaration.source_ref &&
-             selected.not_nil!.signature.source_ref == @method.signature.source_ref &&
-             selected.not_nil!.body.source_ref == @method.body.source_ref
+      unless selected && selected.same?(@method)
         raise ArgumentError.new("instance IR method is not the exact inventory binding")
       end
       snapshot = @inventory.bridge.hir_snapshot
-      raise ArgumentError.new("instance IR profile requires one Int32 parameter and result") unless @method.result_type.kind.int32? && @method.parameters.size == 1 &&
-                                                                                                    @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable
+      reference_forwarding = self.class.reference_forwarding_signature?(@method)
+      unless reference_forwarding || (@method.result_type.kind.int32? && @method.parameters.size == 1 &&
+             @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable)
+        raise ArgumentError.new("instance IR requires one Int32 argument and result or exact owner reference forwarding")
+      end
       raise ArgumentError.new("instance IR requires receiver and one explicit parameter") unless @formals.size == 2
 
       receiver = @formals[0]
@@ -134,7 +148,22 @@ module AdamasV2
       end
       snapshot.resolve(bound_parameter.syntax)
 
-      field_source, addition_source = source_operation_handles!(snapshot, parameter)
+      origin = @inventory.bridge.source_origins.origin_for(@method.body.source_ref.unit_key) ||
+               raise ArgumentError.new("method body is outside the sealed source closure")
+      body = snapshot.resolve(@method.body)
+      unless body.kind.method_body? && body.children.size == 1
+        raise ArgumentError.new("method body no longer has the exact supported shape")
+      end
+      expression = origin.tree.resolve(body.children.first)
+      if expression.kind.expressions? && expression.children.size == 1
+        expression = origin.tree.resolve(expression.children.first)
+      end
+      if reference_forwarding
+        validate_reference_return!(origin, expression, parameter)
+        return
+      end
+
+      field_source, addition_source = source_operation_handles!(origin, expression, parameter)
       raise ArgumentError.new("instance IR requires exact field, addition, and return operations") unless @operations.size == 3
       field_read, addition, return_value = @operations
       field_node = snapshot.resolve(field_read.source)
@@ -194,20 +223,28 @@ module AdamasV2
       raise ArgumentError.new("return type differs from method result") unless returned.same_type?(@method.result_type)
     end
 
+    private def validate_reference_return!(
+      origin : ProjectSourceOrigin,
+      expression : SyntaxNode,
+      parameter : ProjectNativeInstanceParameter,
+    ) : Nil
+      returned_id = self.class.reference_formal_id(expression, parameter)
+      operation = @operations.first?
+      expected_source = @inventory.bridge.to_hir(origin.ref(expression.ref))
+      unless @operations.size == 1 && operation && returned_id && operation.kind.return_value? &&
+             operation.left_id == returned_id && operation.result_id.nil? && operation.receiver_id.nil? &&
+             operation.right_id.nil? && operation.field.nil? && operation.core_binding.nil? &&
+             operation.source.source_ref == expected_source.source_ref
+        raise ArgumentError.new("reference return must preserve the exact source formal")
+      end
+      @inventory.bridge.hir_snapshot.resolve(operation.source)
+    end
+
     private def source_operation_handles!(
-      snapshot : ProjectHirSourceSnapshot,
+      origin : ProjectSourceOrigin,
+      expression : SyntaxNode,
       parameter : ProjectNativeInstanceParameter,
     ) : Tuple(ProjectHirNodeHandle, ProjectHirNodeHandle)
-      body = snapshot.resolve(@method.body)
-      unless body.kind.method_body? && body.children.size == 1
-        raise ArgumentError.new("method body no longer has the exact supported shape")
-      end
-      origin = @inventory.bridge.source_origins.origin_for(@method.body.source_ref.unit_key) ||
-               raise ArgumentError.new("method body is outside the sealed source closure")
-      expression = snapshot.resolve(@inventory.bridge.to_hir(origin.ref(body.children.first)))
-      if expression.kind.expressions? && expression.children.size == 1
-        expression = snapshot.resolve(@inventory.bridge.to_hir(origin.ref(expression.children.first)))
-      end
       unless expression.kind.call? && {"+", "&+", "&-"}.includes?(expression.name) &&
              expression.call_form.try(&.operator?) == true && expression.children.size == 2
         raise ArgumentError.new("method body is not one exact supported binary Int32 operator")
@@ -275,10 +312,8 @@ module AdamasV2
     end
   end
 
-  # First lowering accepts only the exact body `@field + one_explicit_Int32`
-  # with an Int32 result. It reads the original whole-method AST and records
-  # the physical receiver as an SSA formal; no helper fragment or host object
-  # stands in for the source-defined type.
+  # Lower one exact scalar expression or return an existing reference formal.
+  # The physical receiver is SSA formal zero in both cases.
   class ProjectNativeInstanceMethodLowerer
     def self.lower(
       inventory : ProjectNativeInstanceInventory,
@@ -312,9 +347,11 @@ module AdamasV2
     end
 
     def build : ProjectNativeInstanceMethodIR
-      unless @method.name != "initialize" && @method.result_type.kind.int32? && @method.parameters.size == 1 &&
-             @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable
-        raise refusal("UnsupportedInstanceMethodSignature", "method profile requires one explicit Int32 parameter and Int32 result", @method.declaration)
+      reference_forwarding = ProjectNativeInstanceMethodIR.reference_forwarding_signature?(@method)
+      scalar = @method.result_type.kind.int32? && @method.parameters.size == 1 &&
+               @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable
+      unless @method.name != "initialize" && (reference_forwarding || scalar)
+        raise refusal("UnsupportedInstanceMethodSignature", "instance methods require one Int32 argument and result or exact owner reference forwarding", @method.declaration)
       end
       snapshot = @inventory.bridge.hir_snapshot
       origin = @inventory.bridge.source_origins.origin_for(@method.body.source_ref.unit_key) ||
@@ -327,8 +364,20 @@ module AdamasV2
       if expression.kind.expressions? && expression.children.size == 1
         expression = snapshot.resolve(@inventory.bridge.to_hir(origin.ref(expression.children.first)))
       end
+      parameter = @method.parameters.first
+      formals = [
+        ProjectNativeInstanceIRFormal.issue(0, ProjectNativeInstanceValueType.reference(@method.owner), nil),
+        ProjectNativeInstanceIRFormal.issue(1, parameter.value_type, parameter),
+      ]
+      expression_handle = @inventory.bridge.to_hir(origin.ref(expression.ref))
+      if reference_forwarding
+        returned_id = ProjectNativeInstanceMethodIR.reference_formal_id(expression, parameter) ||
+                      raise refusal("UnsupportedReferenceReturn", "reference-forwarding methods must return self or the exact reference parameter", expression_handle)
+        operations = [ProjectNativeInstanceIROperation.return_value(returned_id, expression_handle)]
+        return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
+      end
       unless expression.kind.call? && {"+", "&+", "&-"}.includes?(expression.name) && expression.call_form.try(&.operator?) == true && expression.children.size == 2
-        raise refusal("UnsupportedInstanceMethodExpression", "method expression must be an exact supported binary Int32 operator", @inventory.bridge.to_hir(origin.ref(expression.ref)))
+        raise refusal("UnsupportedInstanceMethodExpression", "method expression must be an exact supported binary Int32 operator", expression_handle)
       end
 
       left = origin.tree.resolve(expression.children.first)
@@ -342,7 +391,6 @@ module AdamasV2
       unless field.value_type.kind.int32?
         raise refusal("InvalidInstanceFieldReadType", "first arithmetic profile requires an Int32 field", @inventory.bridge.to_hir(origin.ref(left.ref)))
       end
-      parameter = @method.parameters.first
       unless right.kind.var? && right.name == parameter.name
         raise refusal("UnresolvedInstanceMethodParameter", "operator right operand must name the sole explicit parameter", @inventory.bridge.to_hir(origin.ref(right.ref)))
       end
@@ -365,12 +413,7 @@ module AdamasV2
         )
       end
 
-      formals = [
-        ProjectNativeInstanceIRFormal.issue(0, ProjectNativeInstanceValueType.reference(@method.owner), nil),
-        ProjectNativeInstanceIRFormal.issue(1, parameter.value_type, parameter),
-      ]
       left_handle = @inventory.bridge.to_hir(origin.ref(left.ref))
-      expression_handle = @inventory.bridge.to_hir(origin.ref(expression.ref))
       body_handle = @method.body
       operations = [
         ProjectNativeInstanceIROperation.field_read(2, field, left_handle),

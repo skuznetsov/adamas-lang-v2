@@ -148,72 +148,88 @@ as an explicit memory operation.
 
 ## First bounded memory slice
 
-The [test-only receiver report](../spec/support/native_instance_emission_observation.cr)
-reads a sealed
-[`ProjectNativeInstanceEmissionPlan`](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
-at the native backend handoff. The
-[instance program builder](../src/adamas_v2/semantic/project_native_instance_program.cr)
-resolves local aliases to allocation IDs and records the receiver and
-method IR on each invocation. The program validator checks those bindings
-against the captured source. The
+The [instance program builder](../src/adamas_v2/semantic/project_native_instance_program.cr)
+represents a reference as a main-program root slot or a previously defined
+SSA call result. Local aliases preserve that operand. The program
+validator checks the bindings, result types, and operands against captured
+source. The
 [`ProjectNativeInstanceSliceCompiler`](../src/adamas_v2/native/project_native_instance_slice_compiler.cr)
-binds the validated program to the target and runtime facts in the plan.
+binds the validated program to the target and runtime facts. The emitter
+uses the reference call result directly in subsequent calls.
 
-The report pairs each known receiver ID with the invocation's source call
-and method declaration. It records the source snapshot, ordered unit keys,
-and toolchain manifest digest. Escape is `Unknown` for every allocation.
-Storage selection and root edits require the publication checks above.
+[`ProjectNativeInstanceReferenceFlow`](../src/adamas_v2/semantic/project_native_instance_reference_flow.cr)
+answers receiver-origin queries on one sealed program. A known result
+contains the allocation and the source handles of the call and return at
+each transfer. A query follows the returned formal through the actual
+receiver or argument of its defining call. The session caches transfer
+edges, and every query counts its traversed edges against its own budget,
+including cached edges. Incomplete queries return `Unknown` with their
+reason and the evidence already traversed.
+
+The [test-only receiver report](../spec/support/native_instance_emission_observation.cr)
+requests those facts at the native backend handoff. It records the source
+snapshot, ordered unit keys, toolchain manifest digest, and invocation and
+method sources. The default compiler emits the program without starting
+an analysis session. Escape stays `Unknown` for every allocation in the
+report. Storage selection and root edits require the publication checks
+above.
 
 The [handoff spec](../spec/native/native_instance_product_integration_spec.cr)
-checks `[0, 1, 0]` and `[1, 1, 0]` for the two alias fixtures. It resolves
-the reported source calls and method declarations in the captured snapshot.
-Both plans emit two scanned allocations and one static table with two slots,
-registered by one `GC_add_roots` call. The emitter keeps the references rooted
-until process exit. The oracle checks executable results against pinned
-Crystal. The two objects stay reachable throughout those runs, so runtime
-behavior supplies no escape or reclamation discriminator for them.
-
-For each fixture the spec compares the actual file supplied to `llvm-as` in
-debug with the report enabled and disabled. The inputs must be byte-identical.
-Appending valid LLVM metadata to the staged input must change the bytes and
-still let the build finish. A separate check compares debug and release with
-the report disabled, before the optimization pipelines diverge.
+checks `[0, 1, 0]` and `[1, 1, 0]` for two aliases already bound to root
+slots. It resolves the reported source calls and method declarations in
+the captured snapshot. The same spec compares the actual file supplied to
+`llvm-as` with the report enabled and disabled. A metadata control changes
+that file and still assembles. Debug and release use the same assembler
+input before their optimization pipelines diverge.
 
 ### First reference-flow and escape inputs
 
-Start with a reference returned from a statically selected instance
-method and consumed as a receiver. Accept exact source class identities in
-the method signature and lower the returned reference, the call result,
-and its later use. The first pair creates `Counter.new(11)` and
-`Counter.new(37)` as `first` and `second`. In
-`chosen = first.forward(second)`, the method
-`forward(other : ::Counter) : ::Counter` returns `self` in one program
-and `other` in the other. With `bump` reading the initialized field
-and adding an `Int32` argument, `puts(chosen.bump(1))` prints 12 or 38.
-The shadow query derives the allocation by applying the method's return
-flow to the call operands. A mutation that ignores the transfer or always
-chooses `first` must fail. Require `Unknown` when budget exhaustion leaves
-a transfer uncovered. Compare cold recomputation and warm queries across
-query orders on the fact states, values, coverage, and normalized
-dependencies. Use the derived provenance for subsequent taint queries.
+The implemented reference transfer takes one argument annotated with the
+exact absolute method owner type and returns that type. The method body
+is a single expression, either `self` or the parameter name. The spec creates
+`Counter.new(11)` and `Counter.new(37)` as `first` and `second`. In
+`chosen = first.forward(second)`, only the body of
+`forward(other : ::Counter) : ::Counter` changes between the two programs.
+The caller aliases the result and uses it as a receiver and as an argument
+to another call. The assembler input contains the `ptr` results and their
+uses. The native executables and pinned Crystal print 12 twice for
+`self` and 38 twice for `other`.
 
-For escape, use `fresh = Counter.new(value)` inside the same method scope
-in both programs. The local case returns `fresh.bump(1)` as `::Int32`.
-The escaping case returns `fresh` as `::Counter` and the caller invokes
-`bump(1)` on it. With `value = 11` both print 12. Their shadow facts
-must distinguish `NoEscape(scope)` from `Escapes(caller)`. Preserve the GC
-baseline while checking that distinction. An always-`NoEscape` mutation
-must fail even though the two programs produce the same output.
+The report identifies the different allocation and return source in
+each case. A mutation that always follows the receiver must fail the
+argument case. The chained query resolves with a budget of two transfers
+and stays `Unknown` with a budget of one, including after a complete warm
+query. Reversing the order of the short and chained queries preserves the
+facts and traversed evidence. This origin query supplies provenance for
+future taint facts.
 
-The four probes produced those stdout values on pinned Crystal 1.21.1.
-The debug CLI at `f90ae96` on `aarch64-apple-darwin25.6.0` ran the direct alias control
-(`chosen = first`, output 12). It refused all four probes without
-publishing an artifact. The
-[instance inventory](../src/adamas_v2/semantic/project_native_instance_inventory.cr)
-refused each signature with a class reference as outside the scalar
-carrier profile. The local allocation probe reached the
-[method lowerer](../src/adamas_v2/semantic/project_native_instance_ir.cr),
-which requires a single supported binary `Int32` expression.
+These fixtures keep both scanned allocations in one static two-slot table,
+registered by one `GC_add_roots` call. A forwarded reference aliases an
+already rooted object. The roots remain live until process exit, so the
+runtime outputs exercise reference flow and supply no escape or
+reclamation discriminator.
+
+The next escape discriminator uses `fresh = Counter.new(value)` inside
+the same method scope in both programs. The local case returns
+`fresh.bump(1)` as `::Int32`. The escaping case returns `fresh` as
+`::Counter` and the caller invokes `bump(1)`. Pinned Crystal 1.21.1
+prints 12 in both cases with `value = 11`. The
+[native method lowerer](../src/adamas_v2/semantic/project_native_instance_ir.cr)
+still refuses method-local allocations. Both cases are needed to
+distinguish `NoEscape(method scope)` from `Escapes(caller)`. Mutations that
+answer always `NoEscape` or always `Escapes` must each fail.
+
+Before admitting method-local allocations, establish the protection
+contract for the pinned scanned collector. Each active invocation needs
+its own protected live references. A returned object must remain
+protected through transfer to the caller and through any later collecting
+call while it is live. A static slot per allocation site cannot protect
+distinct instances of that site. Call the same site twice with different
+initial values, keep the first result live across a collection in the
+second call, and use both results afterwards. Exercise simultaneous active
+invocations when reentry is admitted. The `owner` constructed in `main`
+stays on its existing process-rooted baseline. Its scope-escape fact
+remains `Unknown` in this discriminator.
 
 Foreign retention, thread publication, and recursive retention each need
 lowered inputs that express those edges. Hand-built summary graphs can

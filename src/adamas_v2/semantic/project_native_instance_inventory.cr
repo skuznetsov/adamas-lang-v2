@@ -397,6 +397,12 @@ module AdamasV2
           physical = method.physical_parameter_types
           raise ArgumentError.new("instance method receiver must be physical parameter zero") unless physical.first?.try { |type| type.kind.reference? && type.nominal_key.try(&.same_type?(key)) } == true
           raise ArgumentError.new("instance method physical ABI lost explicit parameters") unless physical.size == method.parameters.size + 1
+          (physical[1..] + [method.result_type]).each do |type|
+            next unless type.kind.reference?
+            unless method.name != "initialize" && type.nominal_key.try(&.same_type?(key))
+              raise ArgumentError.new("reference annotations must name the exact non-initializer method owner")
+            end
+          end
         end
       end
     end
@@ -521,7 +527,7 @@ module AdamasV2
         if method_event.callable_forall_list_ref
           raise refusal("GenericMethodUnsupported", "method-level forall signatures are outside the instance profile", method_handle)
         end
-        parameters, result_type = parse_signature(origin, signature, member.name.not_nil!)
+        parameters, result_type = parse_signature(origin, signature, member.name == "initialize" ? nil : key)
         resolution_key = {member.name.not_nil!, parameters.size}
         unless method_resolution_keys.add?(resolution_key)
           raise refusal(
@@ -580,7 +586,7 @@ module AdamasV2
     private def parse_signature(
       origin : ProjectSourceOrigin,
       signature : SyntaxNode,
-      method_name : String,
+      reference_owner : ProjectNativeInstanceTypeKey?,
     ) : Tuple(Array(ProjectNativeInstanceParameter), ProjectNativeInstanceValueType)
       children = signature.children
       parameters = [] of ProjectNativeInstanceParameter
@@ -596,8 +602,7 @@ module AdamasV2
           end
           name = node.name.not_nil!
           raise refusal("DuplicateParameter", "instance parameter name is duplicated", @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref)) unless parameter_names.add?(name)
-          carrier = parse_scalar_type(origin.tree, node.children.first, node.ref)
-          value_type = carrier.int32? ? ProjectNativeInstanceValueType.int32 : ProjectNativeInstanceValueType.bool
+          value_type = parse_method_type(origin, node.children.first, reference_owner)
           parameters << ProjectNativeInstanceParameter.issue(
             @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref),
             name,
@@ -611,32 +616,34 @@ module AdamasV2
         end
       end
 
-      if method_name == "initialize" && result_ref.nil?
+      if reference_owner.nil? && result_ref.nil?
         return {parameters, ProjectNativeInstanceValueType.no_value}
       end
       result_ref || raise refusal("MissingMethodResult", "non-initializer instance methods require a result annotation")
-      result_carrier = parse_scalar_type(origin.tree, result_ref.not_nil!, signature.ref)
-      result_type = result_carrier.int32? ? ProjectNativeInstanceValueType.int32 : ProjectNativeInstanceValueType.bool
-      {parameters, result_type}
+      {parameters, parse_method_type(origin, result_ref.not_nil!, reference_owner)}
     end
 
-    private def parse_scalar_type(tree : SyntaxTree, ref : NodeRef, owner_ref : NodeRef) : ProjectNativeInstanceScalarKind
+    private def parse_method_type(
+      origin : ProjectSourceOrigin,
+      ref : NodeRef,
+      reference_owner : ProjectNativeInstanceTypeKey?,
+    ) : ProjectNativeInstanceValueType
+      tree = origin.tree
       node = tree.resolve(ref)
-      unless node.kind.path? && node.path_is_absolute && node.children.size == 1
-        raise refusal("UnsupportedInstanceType", "instance types must use exact absolute ::Int32 or ::Bool syntax")
+      if node.kind.path? && node.path_is_absolute
+        path = node.children.map do |segment_ref|
+          segment = tree.resolve(segment_ref)
+          segment.name if segment.kind.path_segment?
+        end
+        return ProjectNativeInstanceValueType.int32 if path == ["Int32"]
+        return ProjectNativeInstanceValueType.bool if path == ["Bool"]
+        if reference_owner && path == reference_owner.qualified_path
+          return ProjectNativeInstanceValueType.reference(reference_owner)
+        end
       end
-      name_node = tree.resolve(node.children.first)
-      unless name_node.kind.path_segment? && name_node.name
-        raise refusal("UnsupportedInstanceType", "instance type path must contain one exact name")
-      end
-      case name_node.name
-      when "Int32"
-        ProjectNativeInstanceScalarKind::Int32
-      when "Bool"
-        ProjectNativeInstanceScalarKind::Bool
-      else
-        raise refusal("UnsupportedInstanceType", "instance type is outside the first scalar carrier profile")
-      end
+
+      types = reference_owner ? "::Int32, ::Bool, or ::#{reference_owner.qualified_name}" : "::Int32 or ::Bool"
+      raise refusal("UnsupportedInstanceType", "instance annotations must use exact absolute #{types} syntax", @bridge.hir_snapshot.handle(origin.unit_key, tree, ref))
     end
 
     private def validate_class_slot!(

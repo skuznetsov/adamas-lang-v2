@@ -277,10 +277,11 @@ survives both pipelines. Keep the exact fold as an exercise of the scheduler
 and defer runtime measurement to a pass that uses facts LLVM lacks.
 
 A general MIR editor and analysis invalidation remain separate work. The
-[first shadow memory slice](MEMORY_SDD.md#first-bounded-memory-slice) checks
-the handoff of receiver facts already resolved in the native instance
-plan. A reference-flow analysis needs a lowered reference transfer whose
-result it can derive.
+[first shadow memory slice](MEMORY_SDD.md#first-bounded-memory-slice)
+derives receiver origins across lowered instance calls. Tests query those
+facts at the assembler handoff and verify that the input bytes are
+unchanged. Escape and memory effects still require lowered inputs that
+distinguish their fact states.
 
 ### LLVM argument-memory attributes
 

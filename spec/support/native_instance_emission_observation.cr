@@ -4,25 +4,33 @@ module AdamasV2
   module SpecSupport
     class NativeInstanceReceiverReport
       record Receiver,
-        receiver_object_id : Int32,
+        origin : ProjectNativeInstanceReferenceOrigin,
         call_source : ProjectHirNodeHandle,
-        method_declaration : ProjectHirNodeHandle
+        method_declaration : ProjectHirNodeHandle do
+        def receiver_object_id : Int32?
+          origin.allocation.try(&.logical_object_id)
+        end
+      end
 
       getter receivers : Array(Receiver)
       getter escape_by_allocation : Hash(Int32, Symbol)
+      getter program : ProjectNativeInstanceProgram
       getter source_snapshot : ProjectHirSourceSnapshot
       getter source_units : Array(SourceUnitKey)
       getter manifest_sha256 : String
 
       def initialize(plan : ProjectNativeInstanceEmissionPlan)
-        program = plan.program
-        @source_snapshot = program.inventory.bridge.hir_snapshot
-        @source_units = program.require_order
+        @program = plan.program
+        @source_snapshot = @program.inventory.bridge.hir_snapshot
+        @source_units = @program.require_order
         @manifest_sha256 = plan.runtime_facts.manifest_sha256
-        @receivers = program.invocations.map do |invocation|
-          Receiver.new(invocation.receiver_object_id, invocation.source, invocation.method_ir.method.declaration)
+        flow = ProjectNativeInstanceReferenceFlow.new(@program)
+        invocations = @program.invocations
+        @receivers = invocations.map do |invocation|
+          origin = flow.origin_of_receiver(invocation, max_transfers: invocations.size)
+          Receiver.new(origin, invocation.source, invocation.method_ir.method.declaration)
         end
-        @escape_by_allocation = program.constructions.to_h do |allocation|
+        @escape_by_allocation = @program.constructions.to_h do |allocation|
           {allocation.logical_object_id, :unknown}
         end
       end

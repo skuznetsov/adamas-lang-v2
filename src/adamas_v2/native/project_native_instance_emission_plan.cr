@@ -167,10 +167,13 @@ module AdamasV2
       end
 
       @methods.each do |ir|
-        unless ir.formals.size == 2 && ir.formals[0].value_id == 0 && ir.formals[1].value_id == 1 &&
-               ir.method.physical_parameter_types.size == 2 && ir.operations.size == 3 &&
-               ir.operations.last.kind.return_value?
-          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedMethodABI", "emission requires a receiver-first one-Int32-argument method body")
+        formals = ir.formals
+        operations = ir.operations
+        expected_operations = ir.method.result_type.kind.reference? ? 1 : 3
+        unless formals.size == 2 && formals[0].value_id == 0 && formals[1].value_id == 1 &&
+               ir.method.physical_parameter_types.size == 2 && operations.size == expected_operations &&
+               operations.last.kind.return_value?
+          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedMethodABI", "emission requires a receiver-first instance method with one argument")
         end
       end
     rescue error : NativeInstanceRuntimeFactsError

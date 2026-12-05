@@ -74,10 +74,13 @@ module AdamasV2
     private def emit_methods : Nil
       @plan.method_irs.each_with_index do |ir, method_index|
         planned = @plan.class_for(ir.method.owner)
-        unless ir.method.physical_parameter_types.size == 2 && ir.formals.map(&.value_id) == [0, 1]
+        formals = ir.formals
+        unless ir.method.physical_parameter_types.size == 2 && formals.map(&.value_id) == [0, 1]
           raise NativeInstanceEmissionError.new("UnsupportedMethodABI", "instance method ABI is receiver-first followed by one source parameter")
         end
-        @lines << "define internal i32 @#{@plan.method_symbol(ir)}(ptr %receiver, i32 %argument) {"
+        result_type = llvm_type(ir.method.result_type)
+        argument_type = llvm_type(formals[1].value_type)
+        @lines << "define internal #{result_type} @#{@plan.method_symbol(ir)}(ptr %receiver, #{argument_type} %argument) {"
         @lines << "entry:"
         values = {0 => "%receiver", 1 => "%argument"} of Int32 => String
         ir.operations.each do |operation|
@@ -125,7 +128,7 @@ module AdamasV2
             values[result_id] = result
           when .return_value?
             returned = value(values, operation.left_id)
-            @lines << "  ret i32 #{returned}"
+            @lines << "  ret #{result_type} #{returned}"
           else
             raise NativeInstanceEmissionError.new("UnsupportedMethodOperation", "instance method IR operation is outside the emitter profile")
           end
@@ -151,15 +154,20 @@ module AdamasV2
         when ProjectNativeInstanceConstructInstruction
           emit_construction(instruction)
         when ProjectNativeInstanceAliasInstruction
-          # Aliases share the source-bound logical object ID and root slot.
+          # Local bindings reuse a root slot or a previously defined SSA value.
         when ProjectNativeInstanceInt32LiteralInstruction
           @main_values[instruction.result_id] = instruction.value.to_s
         when ProjectNativeInstanceInvocation
-          receiver_slot = instruction.receiver_object_id
-          receiver = "%receiver_#{instruction.result_id}"
-          @lines << "  #{receiver} = load volatile ptr, ptr %root_slot_#{receiver_slot}"
+          receiver = reference_operand(instruction.receiver, "%receiver_#{instruction.result_id}")
+          argument = instruction.argument
+          emitted_argument = if argument.is_a?(Int32)
+                               "i32 #{argument}"
+                             else
+                               "ptr #{reference_operand(argument, "%argument_#{instruction.result_id}")}"
+                             end
           result = value_name(instruction.result_id)
-          @lines << "  #{result} = call i32 @#{@plan.method_symbol(instruction.method_ir)}(ptr #{receiver}, i32 #{instruction.argument})"
+          result_type = llvm_type(instruction.method_ir.method.result_type)
+          @lines << "  #{result} = call #{result_type} @#{@plan.method_symbol(instruction.method_ir)}(ptr #{receiver}, #{emitted_argument})"
           @main_values[instruction.result_id] = result
         when ProjectNativeInstanceCheckedAddInstruction
           left = value(@main_values, instruction.left_value_id)
@@ -183,6 +191,29 @@ module AdamasV2
       end
       @lines << "  ret i32 0"
       @lines << "}"
+    end
+
+    private def reference_operand(reference : ProjectNativeInstanceReference, name : String) : String
+      case reference
+      when ProjectNativeInstanceRootRef
+        @lines << "  #{name} = load volatile ptr, ptr %root_slot_#{reference.slot}"
+        name
+      when ProjectNativeInstanceResultRef
+        value(@main_values, reference.value_id)
+      else
+        raise NativeInstanceEmissionError.new("UnsupportedReferenceOperand", "instance reference operand has no LLVM carrier")
+      end
+    end
+
+    private def llvm_type(type : ProjectNativeInstanceValueType) : String
+      case type.kind
+      when .int32?
+        "i32"
+      when .reference?
+        "ptr"
+      else
+        raise NativeInstanceEmissionError.new("UnsupportedMethodABI", "method parameter or result type has no LLVM carrier")
+      end
     end
 
     private def emit_construction(instruction : ProjectNativeInstanceConstructInstruction) : Nil
