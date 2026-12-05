@@ -50,8 +50,10 @@ private def observe_native_instance_emission(
   *,
   report_enabled : Bool = false,
   add_metadata : Bool = false,
+  transform_ir : Proc(String, String)? = nil,
+  link_object : String? = nil,
 ) : AdamasV2::SpecSupport::NativeInstanceEmissionObservation
-  observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(report_enabled, add_metadata)
+  observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(report_enabled, add_metadata, transform_ir, link_object)
   result = observation.capture do
     native_instance_product_compiler(source_root).compile(
       root_path: File.join(source_root, "main.cr"),
@@ -87,7 +89,89 @@ private def write_native_reference_project(directory : String, return_expression
     CRYSTAL
 end
 
+private def compile_native_static_roots_host(scratch : String) : String
+  manifest = JSON.parse(File.read(NATIVE_INSTANCE_PRODUCT_ROOT))
+  sdk = manifest["sdk"]
+  environment = {
+    "DEVELOPER_DIR" => sdk["developer_dir"].as_s,
+    "SDKROOT"       => sdk["path"].as_s,
+    "LDFLAGS"       => nil,
+    "CPPFLAGS"      => nil,
+  }
+  target = manifest["link_arguments"].as_a.map(&.as_s).reject(&.starts_with?("-fuse-ld="))
+  fixture = File.join(__DIR__, "fixtures", "instance-bridge-gc", "compiled_roots.c")
+  object = File.join(scratch, "compiled_roots.o")
+  arguments = %w(-O2 -std=c11 -fno-lto -Wall -Wextra -Werror) + target + ["-c", fixture, "-o", object]
+  diagnostic = IO::Memory.new
+  status = Process.run(manifest["tools"]["clang"]["path"].as_s, arguments, env: environment, output: diagnostic, error: diagnostic)
+  status.success?.should be_true, "compile static-roots host #{status}: #{diagnostic}"
+  object
+end
+
+private def replace_native_static_roots_ir_line(ir : String, line : String, replacement : String) : String
+  ir.lines.count { |candidate| candidate == line }.should eq(1), "expected one emitted IR line: #{line}"
+  ir.sub("#{line}\n", "#{replacement}\n")
+end
+
+private def instrument_native_static_roots(ir : String, variant : Symbol) : String
+  ir = replace_native_static_roots_ir_line(ir, "define i32 @main() {", "define i32 @adamas_spec_program() {")
+  first_ready = "allocation_ready_0:"
+  ir = replace_native_static_roots_ir_line(ir, first_ready, "#{first_ready}\n  call void @adamas_spec_watch_first(ptr %allocated_0)")
+  case variant
+  when :unregistered
+    ir = replace_native_static_roots_ir_line(ir, "  call void @GC_add_roots(ptr @instance_roots, ptr %root_table_end)", "")
+  when :drop_store
+    ir = replace_native_static_roots_ir_line(ir, "  store volatile ptr %allocated_0, ptr %root_slot_0", "")
+  when :reuse_slot
+    ir = replace_native_static_roots_ir_line(ir,
+      "  store volatile ptr %allocated_1, ptr %root_slot_1",
+      "  store volatile ptr %allocated_1, ptr %root_slot_0",
+    )
+  end
+  ir + <<-LLVM
+
+    declare void @adamas_spec_watch_first(ptr)
+
+    define ptr @adamas_spec_root_slots() {
+    entry:
+      ret ptr @instance_roots
+    }
+
+    LLVM
+end
+
 describe "ProductCompiler native instance integration" do
+  it "keeps emitted static root stores live across collection after the program thread exits" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-static-roots") do |scratch|
+      source_root = File.join(__DIR__, "fixtures", "instance-bridge-gc")
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+      oracle[:success].should be_true
+      oracle[:stdout].should eq("1\n")
+      host = compile_native_static_roots_host(scratch)
+
+      {"debug", "release"}.each do |mode|
+        {intact: 0, unregistered: 0, drop_store: 7, reuse_slot: 7}.each do |variant, expected_exit|
+          output = File.join(scratch, "#{mode}-#{variant}")
+          transform = ->(ir : String) { instrument_native_static_roots(ir, variant) }
+          observe_native_instance_emission(source_root, output, mode: mode, transform_ir: transform, link_object: host)
+
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          executable = File.join(output, "bundle", "bin", "program")
+          status = Process.run(executable, clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(expected_exit), "#{mode} #{variant} #{status}: #{stderr}"
+          if expected_exit == 0
+            stdout.to_s.should eq(oracle[:stdout] + "collection preserved 11 37\n")
+            stderr.to_s.should be_empty
+          else
+            stdout.to_s.should eq(oracle[:stdout])
+            stderr.to_s.should eq("first object lost after collection\n")
+          end
+        end
+      end
+    end
+  end
+
   it "compiles the pinned multi-unit instance source and matches its executable oracle" do
     oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(NATIVE_INSTANCE_PRODUCT_FIXTURE)
     oracle[:success].should be_true

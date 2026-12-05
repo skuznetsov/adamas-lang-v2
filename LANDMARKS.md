@@ -142,12 +142,17 @@ roots and scans static caller slots automatically. The control checks
 both at `-O0` and `-O2`. Collection after the second store clears the first
 weak link if its static slot was skipped or reused. Explicit registration
 of the compiler's static table is defensive on this target.
-Next, exercise protection on the actual emitted method allocation and
-return path. Use paired local and returned allocations to check escape,
+The product control checks the emitted table in debug and release. After
+the program thread exits, a forced collection preserves both watched
+objects without explicit registration. Removing the first store or
+redirecting the second clears the first weak link.
+Next, exercise protection on the emitted method allocation and return
+path. Use paired local and returned allocations to check escape,
 then add taint facts for lowered effects. Keep allocation and reclamation
 decisions behind the memory publication contract.
-[Collector spec](spec/native/native_instance_gc_roots_spec.cr) and
-[escape discriminator](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs).
+[Collector spec](spec/native/native_instance_gc_roots_spec.cr),
+[product control](spec/native/native_instance_product_integration_spec.cr),
+and [escape discriminator](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs).
 
 The language frontier queues declared `FrameError`, numeric statuses in
 the C export contract, and the hosted frame cleanup control.

@@ -44,7 +44,14 @@ module AdamasV2
       getter report : NativeInstanceReceiverReport? = nil
       getter assembler_input : String? = nil
 
-      def initialize(@report_enabled : Bool, @add_metadata : Bool)
+      getter link_object : String?
+
+      def initialize(
+        @report_enabled : Bool,
+        @add_metadata : Bool,
+        @transform_ir : Proc(String, String)? = nil,
+        @link_object : String? = nil,
+      )
       end
 
       def self.active : self?
@@ -64,10 +71,12 @@ module AdamasV2
       end
 
       def before_assembly(path : String) : Nil
-        if @add_metadata
-          File.open(path, "a") { |file| file << METADATA }
-        end
-        @assembler_input = File.read(path)
+        ir = File.read(path)
+        transform = @transform_ir
+        ir = transform.call(ir) if transform
+        ir += METADATA if @add_metadata
+        File.write(path, ir) if transform || @add_metadata
+        @assembler_input = ir
       end
     end
   end
@@ -93,10 +102,14 @@ module AdamasV2
     end
 
     private def run_tool!(name : String, arguments : Array(String)) : Nil
-      if name == "llvm_as"
-        SpecSupport::NativeInstanceEmissionObservation.active.try &.before_assembly(arguments.first)
+      if observation = SpecSupport::NativeInstanceEmissionObservation.active
+        if name == "llvm_as"
+          observation.before_assembly(arguments.first)
+        elsif name == "clang" && (object = observation.link_object)
+          arguments = arguments + [object]
+        end
       end
-      previous_def
+      previous_def(name, arguments)
     end
   end
 end

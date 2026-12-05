@@ -250,6 +250,16 @@ registration as a defensive measure on this target. The control exercises
 the collector directly. Replay it when the target, collector, or root
 representation changes.
 
+The [product control](../spec/native/native_instance_product_integration_spec.cr)
+runs the emitted entry point on a collector-managed thread in debug and
+release. The host joins that thread and forces collection before loading
+either watched slot. Both objects survive with or without explicit
+registration. Removing the first store or redirecting the second to the
+first slot clears the first weak link. The spec also compares the source
+program's output with pinned Crystal. This control covers the emitted
+process-rooted table. The invocation roots below require their own
+control at the return boundary.
+
 For the first straight-line native method slice, the emission plan must
 identify the live slots by invocation and record which references must
 be rooted across each collecting operation. A returned reference must
