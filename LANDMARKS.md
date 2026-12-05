@@ -136,12 +136,17 @@ typed call/return IR, or native emitter changes.
 [Handoff spec](spec/native/native_instance_product_integration_spec.cr) and
 [hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
 
-Escape stays `Unknown` in the current report. Next, establish collector
-protection for a method-local scanned allocation through an invocation
-and across return. Use the paired local and returned allocations to check
-escape, then add taint facts for lowered effects. Keep allocation and
-reclamation decisions behind the memory publication contract.
-[Escape discriminator and protection contract](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs).
+Escape stays `Unknown` in the current report. On the pinned arm64 macOS
+collector, two calls to one allocation site preserve both values with
+distinct registered caller slots. The second call verifies that collection
+ran. Without registration, the first weak link clears after its allocating
+worker exits. The control qualifies registration at `-O0` and `-O2`.
+Next, exercise protection on the actual emitted method allocation and
+return path. Use paired local and returned allocations to check escape,
+then add taint facts for lowered effects. Keep allocation and reclamation
+decisions behind the memory publication contract.
+[Collector spec](spec/native/native_instance_gc_roots_spec.cr) and
+[escape discriminator](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs).
 
 The language frontier queues declared `FrameError`, numeric statuses in
 the C export contract, and the hosted frame cleanup control.

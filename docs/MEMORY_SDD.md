@@ -234,6 +234,27 @@ invocations when reentry is admitted. The `owner` constructed in `main`
 stays on its existing process-rooted baseline. Its scope-escape fact
 remains `Unknown` in this discriminator.
 
+The [collector control](../spec/native/native_instance_gc_roots_spec.cr)
+qualifies explicit root registration on the pinned arm64 macOS collector.
+It calls one allocation site twice with distinct caller slots at `-O0`
+and `-O2`. The second invocation forces collection and checks that the
+collection counter advanced. The joined first worker no longer contributes
+stack or register roots, and the mapped slots lie outside static roots.
+Both values survive with registration. Without it, the first object's
+weak link clears before the second allocation. The control exercises the
+collector directly. Replay it when the target, collector, or root
+representation changes.
+
+For the first straight-line native method slice, the emission plan must
+identify the live slots by invocation and record which references must
+be rooted across each collecting operation. A returned reference must
+remain protected through transfer to a live caller root or its last use.
+Verify the actual emitted path with a test-only collection trigger in
+the second invocation.
+The negative control must expose lost protection even when incidental
+stack, register, or static roots would otherwise keep the object alive.
+The source profile still refuses explicit collection calls.
+
 Foreign retention, thread publication, and recursive retention each need
 lowered inputs that express those edges. Hand-built summary graphs can
 check the analysis algorithms. Once recursive reference flow is admitted,
