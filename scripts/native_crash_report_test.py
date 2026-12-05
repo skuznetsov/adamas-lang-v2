@@ -5,11 +5,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import native_crash_report
-
-
+@unittest.skipUnless(os.name == "posix", "requires POSIX file ownership")
 class NativeCrashReportTest(unittest.TestCase):
     def test_removes_a_delayed_owned_report_and_preserves_other_files(self):
+        import native_crash_report
+
         with tempfile.TemporaryDirectory() as scratch:
             home = Path(scratch)
             reports = home / "Library/Logs/DiagnosticReports"

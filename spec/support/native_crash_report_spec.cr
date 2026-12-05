@@ -1,7 +1,57 @@
 require "spec"
+require "file_utils"
 require "./native_crash_report"
 
+{% if flag?(:darwin) %}
+  module AdamasV2::SpecSupport::NativeCrashReport
+    def self.clean_in_test_home(executable : String, pid : Int64, started : Time, home : String,
+                                monotonic : -> Time::Instant, &pause : Time::Span -> Nil) : Nil
+      clean(executable, pid, started, home, LibC.getuid.to_s, monotonic, &pause)
+    end
+  end
+{% end %}
+
 describe AdamasV2::SpecSupport::NativeCrashReport do
+  {% if flag?(:darwin) %}
+    it "removes a delayed owned report and preserves unrelated reports" do
+      home = File.tempname("adamas-crash-report-test-", nil)
+      Dir.mkdir(home, 0o700)
+      begin
+        reports = File.join(home, "Library/Logs/DiagnosticReports")
+        Dir.mkdir_p(reports)
+        executable = File.join(File.realpath(home), "program")
+        File.touch(executable)
+        pid = 123_i64
+        started = Time.utc(2025, 1, 1)
+        identity = {pid: pid, parentPid: Process.pid, procName: "program", procPath: executable}
+        stale = File.join(reports, "program-stale.ips")
+        wrong_pid = File.join(reports, "program-wrong-pid.ips")
+        delayed = File.join(reports, "program-delayed.ips")
+        File.write(stale, "{}\n#{identity.to_json}")
+        File.touch(stale, started - 1.second)
+        File.write(wrong_pid, "{}\n#{identity.merge(pid: pid + 1).to_json}")
+        File.touch(wrong_pid, started + 1.second)
+
+        clock_start = Time.instant
+        elapsed = 0.milliseconds
+        clock = -> { clock_start + elapsed }
+        AdamasV2::SpecSupport::NativeCrashReport.clean_in_test_home(executable, pid, started, home, clock) do |interval|
+          elapsed += interval
+          raise "cleanup exceeded the bounded wait" if elapsed >= 5500.milliseconds
+          if elapsed == 4050.milliseconds
+            File.write(delayed, "{}\n#{identity.to_json}")
+            File.touch(delayed, started + 1.second)
+          end
+        end
+
+        elapsed.total_milliseconds.should eq(4050)
+        Dir.children(reports).sort.should eq(["program-stale.ips", "program-wrong-pid.ips"])
+      ensure
+        FileUtils.rm_rf(home)
+      end
+    end
+  {% end %}
+
   describe ".matches_executable_path?" do
     it "accepts the exact canonical executable path" do
       AdamasV2::SpecSupport::NativeCrashReport.matches_executable_path?(

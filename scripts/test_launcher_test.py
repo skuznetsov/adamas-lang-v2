@@ -168,6 +168,10 @@ raise SystemExit(91)
         repo = self.test_root / "repo"
         control = repo / "scripts" / "run_hosted_native_frame_control.py"
         control.parent.mkdir(parents=True)
+        (control.parent / "native_crash_report_test.py").write_text(
+            'import os\nraise SystemExit(int(os.environ.get("FAKE_CRASH_REPORT_TEST_EXIT", "0")))\n',
+            encoding="utf-8",
+        )
         control.write_text(
             """import argparse
 import os
@@ -261,6 +265,22 @@ raise SystemExit(int(os.environ.get("FAKE_FRAME_CONTROL_EXIT", "0")))
         self.assertIn("Hosted native frame C/C++ control: passed", stderr)
         env_seen = entries[1]["env"]
         self.assertEqual(env_seen["LAUNCHER_TEST_SENTINEL"], "preserve-this-value")
+        self.assertEqual(list(temp_root.iterdir()), [])
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX file ownership")
+    def test_full_run_propagates_crash_report_test_failure_and_cleans_scratch(self) -> None:
+        binary, log = self.fake_crystal()
+        temp_root = self.test_root / "runs"
+        args, env = self.command(
+            binary, temp_root, toolchain_manifest=LAUNCHER_MODULE.DEFAULT_TOOLCHAIN_MANIFEST
+        )
+        env["FAKE_CRASH_REPORT_TEST_EXIT"] = "23"
+
+        status, stderr = self.launch_full(args, env)
+
+        self.assertEqual(status, 23, stderr)
+        self.assertIn("native_crash_report_test.py", stderr)
+        self.assertEqual([entry["argv"] for entry in self.entries(log)], [["--version"]])
         self.assertEqual(list(temp_root.iterdir()), [])
 
     def test_full_run_propagates_frame_control_failure_and_cleans_scratch(self) -> None:
@@ -426,6 +446,7 @@ raise SystemExit(int(os.environ.get("FAKE_FRAME_CONTROL_EXIT", "0")))
             [["--version"], ["spec", "--error-trace", "spec/frontend/source_closure_candidate_tree_io_spec.cr"]],
         )
         self.assertIn("spec --error-trace spec/frontend/source_closure_candidate_tree_io_spec.cr", result.stderr)
+        self.assertNotIn("native_crash_report_test.py", result.stderr)
 
     def test_spec_exit_code_is_preserved_and_scratch_is_removed(self) -> None:
         binary, log = self.fake_crystal()

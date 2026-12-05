@@ -84,24 +84,31 @@ module AdamasV2::SpecSupport::NativeCrashReport
       owner = System::User.find_by?(id: LibC.getuid.to_s)
       return unless owner
       # ReportCrash uses the account's home, even under the private test HOME.
-      owner_home = owner.home_directory
+      clean(executable, pid, started, owner.home_directory, owner.id, ->{ Time.instant }) do |interval|
+        sleep interval
+      end
+    end
+
+    private def self.clean(executable : String, pid : Int64, started : Time,
+                           owner_home : String, owner_id : String, monotonic : -> Time::Instant,
+                           &pause : Time::Span -> Nil) : Nil
       directory = File.join(owner_home, "Library/Logs/DiagnosticReports")
       return unless Dir.exists?(directory)
 
       canonical_owner_home = File.realpath(owner_home)
       executable = File.realpath(executable)
       name = File.basename(executable)
-      deadline = Time.instant + WAIT_SECONDS.seconds
+      deadline = monotonic.call + WAIT_SECONDS.seconds
       loop do
         Dir.glob(File.join(directory, "#{name}-*.ips")) do |path|
           info = File.info?(path, follow_symlinks: false)
-          next unless info && info.file? && info.owner_id == owner.id && info.modification_time >= started
+          next unless info && info.file? && info.owner_id == owner_id && info.modification_time >= started
           if matches?(path, executable, name, pid, canonical_owner_home) && File.delete?(path)
             return
           end
         end
-        break if Time.instant >= deadline
-        sleep 50.milliseconds
+        break if monotonic.call >= deadline
+        yield 50.milliseconds
       end
     end
 

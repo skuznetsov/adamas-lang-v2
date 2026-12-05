@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the pinned Crystal specs and the hosted native frame control."""
+"""Run the pinned Crystal specs and the native test controls."""
 
 from __future__ import annotations
 
@@ -52,6 +52,7 @@ def parse_args(argv: Sequence[str] | None = None) -> tuple[argparse.Namespace, l
     parser = argparse.ArgumentParser(
         description=(
             "Run Crystal specs with the repository's pinned Crystal version. "
+            "Unfiltered POSIX runs first check native crash-report cleanup. "
             "Unfiltered runs on macOS arm64 also run the hosted C/C++ frame control. "
             "Arguments after -- are passed unchanged to `crystal spec`."
         )
@@ -373,7 +374,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"test launcher: {exc}", file=sys.stderr)
         return 2
 
-    returncode: int | None = None
+    returncode = 0
     cleanup_failed = False
     try:
         child_env = os.environ.copy()
@@ -389,7 +390,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Toolchain manifest: {toolchain_manifest}", file=sys.stderr)
         print(f"Toolchain manifest SHA-256: {toolchain_manifest_hash}", file=sys.stderr)
         print(f"Owned scratch: {run_root}", file=sys.stderr)
-        returncode = run_test_step([str(binary), "spec", *spec_args], child_env, "Crystal specs")
+        if not spec_args and os.name == "posix":
+            returncode = run_test_step(
+                [sys.executable, "-B", str(ROOT / "scripts" / "native_crash_report_test.py")],
+                child_env,
+                "native crash report cleanup test",
+            )
+        if returncode == 0:
+            returncode = run_test_step([str(binary), "spec", *spec_args], child_env, "Crystal specs")
         if returncode == 0 and not spec_args:
             if platform.system() == "Darwin" and platform.machine() in {"arm64", "aarch64"}:
                 returncode = run_frame_control(binary, toolchain_manifest, run_root, child_env)
@@ -407,7 +415,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"test launcher: cleanup failed for {run_root}: {exc}", file=sys.stderr)
     if cleanup_failed and returncode == 0:
         return 2
-    assert returncode is not None
     return returncode
 
 
