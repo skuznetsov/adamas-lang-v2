@@ -117,11 +117,11 @@ escape and taint analysis, local CSE, copy propagation, peepholes, and DCE.
 Escape-guided placement follows the [memory and effects contract](MEMORY_SDD.md).
 The [scalar backend](../src/adamas_v2/native/llvm_scalar_backend.cr) runs
 `opt` with `verify` in debug and `default<O2>,verify` in release. Both
-modes use the pinned `llc` default code-generation level. On a verify-only
-probe with LLVM 22.1.8, the default object matches `llc -O=2` byte for byte
-and differs from `llc -O=0`. A code-generation policy for unoptimized debug
-builds is a separate decision. At the original baseline `a31cbe0`, the
-[scalar IR](../src/adamas_v2/native/scalar_ir.cr) lacked a tagged-union value.
+modes use the pinned `llc` code-generation default. The LLVM 22.1.8 binary
+reports a default of `-O2` in `llc --help-hidden`. A code-generation policy
+for unoptimized debug builds is a separate decision. At the original
+baseline `a31cbe0`, the [scalar IR](../src/adamas_v2/native/scalar_ir.cr)
+lacked a tagged-union value.
 Use a private `Int32 | Bool` value for the first lowering exercise. Its
 representation facts belong to the [Layout and ABI Facts SDD](LAYOUT_ABI_SDD.md).
 
@@ -278,8 +278,7 @@ and defer runtime measurement to a pass that uses facts LLVM lacks.
 
 A general MIR editor and analysis invalidation remain separate work. The
 [first shadow memory slice](MEMORY_SDD.md#first-bounded-memory-slice) uses
-compiler-produced instance IR to establish facts for future memory-sensitive
-edits.
+compiler-produced instance IR to track source reference flow and provenance.
 
 ### LLVM argument-memory attributes
 

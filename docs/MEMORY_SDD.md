@@ -148,7 +148,8 @@ as an explicit memory operation.
 
 ## First bounded memory slice
 
-**Proposed first experiment.** Run a read-only analysis on the sealed
+**Proposed first experiment.** Track source reference flow and provenance
+in a read-only report on the sealed
 [`ProjectNativeInstanceEmissionPlan`](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
 before LLVM emission. The existing
 [`ProjectNativeInstanceSliceCompiler`](../src/adamas_v2/native/project_native_instance_slice_compiler.cr)
@@ -159,37 +160,50 @@ method and initializer IR from that plan. Use the pinned Crystal-profile
 instance path. A general HIR/MIR memory representation can consume the same
 fact contract when it carries equivalent identities and operations.
 
-Derive object identity and source-level reference flow within the admitted
-operations. Distinguish an `Int32` computed from a receiver field from a
-transfer of the receiver itself. Report `Known` or `Unknown` per fact family
-for reference flow, effects, and provenance used by taint analysis. Each
-fact records the covered source operations, evidence, and dependencies. Record
-scanned allocation and the process-lifetime static root table separately
-from source-level reference flow, using the sealed runtime profile and the
-[current emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr).
-Source-local references still occupy registered root slots in this profile.
-Unmodeled boundaries yield `Unknown` in the affected fact family. The
-report is test-only and cannot select storage or authorize a root edit.
+Trace each receiver to its allocation through the admitted reference
+operations. Record which receiver supplies an `Int32` field value. Each
+fact records the covered source operations, evidence, and dependencies.
+Unmodeled operations yield `Unknown` in the affected fact family.
+The first report supplies provenance for later taint analysis. Escape
+remains `Unknown` even after complete discovery. The report is test-only
+and cannot select storage or authorize a root edit.
 
 Use the [alias-first and alias-second source fixtures](../spec/native/fixtures/instance-bridge-discriminators)
-as a positive control. In the current lowered plans the alias redirects the
-first receiver from allocation 0 to allocation 1. Both plans emit two
-scanned allocations and register two root slots. Demand facts from both
-compiler-built plans. The shadow report must follow the alias. Use the existing
-[product control](../spec/native/native_instance_product_integration_spec.cr)
-to check the program outcomes against pinned Crystal in debug and release.
-Compare shadow enabled and disabled on the same sealed input for identical
-LLVM emission. Exhaust the analysis budget before a demanded call is covered
-and check that dependent facts become `Unknown`. For identical inputs with
-completed discovery, compare cold recomputation and warm queries within the
-request in both orders. Match fact states, known values, evidence coverage,
-and normalized dependencies.
+as a reference-flow control. In the lowered plans the receiver allocation
+IDs are `[0, 1, 0]` and `[1, 1, 0]`, respectively. Require these facts
+and `Unknown` escape in both complete reports. A report that supplies
+`NoEscape` for every allocation must fail. Exhaust the analysis budget
+before a demanded call is covered and check that dependent facts become
+`Unknown`. For identical inputs with completed discovery, compare cold
+recomputation and warm queries within the request in both orders. Match
+fact states, known values, evidence coverage, and normalized dependencies.
 
-Returned references, captures, foreign retention, publication to another
-thread, and mutually recursive retention need lowered inputs that express
-those edges. Until then, hand-built summary graphs can check analysis
-algorithms only. Once recursive reference flow is admitted, add a mutually
-recursive pair that changes a scalar counter on each call.
+Both plans emit two scanned allocations and one static table with two
+slots, registered by one `GC_add_roots` call. The
+[current emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
+stores the references in those slots and keeps them rooted until process
+exit. The [product control](../spec/native/native_instance_product_integration_spec.cr)
+checks outcomes against pinned Crystal in debug and release. The two objects
+stay reachable throughout those runs, so runtime behavior supplies no
+escape or reclamation discriminator for them.
+
+When the report runs at the compiler's emission handoff, check that the
+enabled run produces the expected receiver facts and that both modes
+supply byte-identical input to `llvm-as` for the same sealed inputs.
+Test the comparison with an emitter mutation that adds valid LLVM metadata
+in the enabled mode. Assembly must still succeed and the comparison must
+fail. Replaying the emitter with a separate analysis invocation checks
+emission determinism only.
+
+The current source operations keep all fixture allocations within `main`.
+Before admitting escape classification, lower a pair with the same
+allocation scope. Keep one reference local and let the other survive that
+scope through a return, capture, or retaining store. Require
+`NoEscape(scope)` and `Escapes(destination)`, respectively. Foreign
+retention, thread publication, and recursive retention each need lowered
+inputs that express those edges. Hand-built summary graphs can check the
+analysis algorithms. Once recursive reference flow is admitted, add a
+mutually recursive pair that changes a scalar counter on each call.
 One body retains the argument directly. Its retention is known and its
 caller's retention through the recursive edge is `Unknown`. Both block
 `NoEscape`, and the changing counter creates no new summary keys. Remove

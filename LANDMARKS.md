@@ -123,10 +123,19 @@ overflow trap. LLVM already folds the exact SSA tag query. Keep this as a
 scheduler pilot with direct handoff as the default.
 [Pilot scope and replay](docs/OPTIMIZATION_SDD.md#exact-union-tag-pilot).
 
-Follow with demand-scoped shadow taint and escape analysis on the sealed
-native instance emission plan produced from Crystal-profile source. Track
-source-level object flow and the backend's GC roots independently.
+Follow with demand-scoped shadow reference flow and provenance on the
+sealed native instance emission plan from Crystal-profile source. Track
+receiver identities and the backend's GC roots independently. Escape stays
+`Unknown` in this slice. Classifying escape requires a lowered pair that
+distinguishes a local allocation from a reference that outlives its scope.
 [Hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
+
+A temporary product probe at `8004f9a` observed both alias receiver paths
+at the emission handoff in debug and release. The observer preserved the
+bytes given to `llvm-as`. Test-only metadata emitted in the observed path
+assembled successfully and failed the comparison in all four cases.
+Repeat the check when the shadow report is integrated.
+
 Resume the language frontier with declared `FrameError`, numeric
 statuses in the C export contract, and the hosted frame cleanup control.
 [Language frontier](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation).
