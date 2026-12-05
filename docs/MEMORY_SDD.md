@@ -148,35 +148,29 @@ as an explicit memory operation.
 
 ## First bounded memory slice
 
-**Proposed first experiment.** Track source reference flow and provenance
-in a read-only report on the sealed
+**Proposed first experiment.** Report the receiver facts already resolved
+in a sealed
 [`ProjectNativeInstanceEmissionPlan`](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
-before LLVM emission. The existing
+at the handoff to LLVM emission. The
+[instance program builder](../src/adamas_v2/semantic/project_native_instance_program.cr)
+resolves local aliases to allocation IDs and records the receiver and
+method IR on each invocation. The program validator checks those bindings
+against the captured source. The
 [`ProjectNativeInstanceSliceCompiler`](../src/adamas_v2/native/project_native_instance_slice_compiler.cr)
-gets `ProjectNativeInstanceProgram` from the captured source through the
-instance program builder, then binds the measured layout and runtime facts
-in the plan. Read constructions, aliases, exact receiver calls, and their
-method and initializer IR from that plan. Use the pinned Crystal-profile
-instance path. A general HIR/MIR memory representation can consume the same
-fact contract when it carries equivalent identities and operations.
+binds the validated program to the target and runtime facts in the plan.
 
-Trace each receiver to its allocation through the admitted reference
-operations. Record which receiver supplies an `Int32` field value. Each
-fact records the covered source operations, evidence, and dependencies.
-Unmodeled operations yield `Unknown` in the affected fact family.
-The first report supplies provenance for later taint analysis. Escape
-remains `Unknown` even after complete discovery. The report is test-only
-and cannot select storage or authorize a root edit.
+Record each `Known` receiver ID with the validated invocation's source
+call, method identity, and input dependencies. Escape is `Unknown` for
+every allocation, including in a complete report. Run the report only in
+tests with read-only access to the plan. Storage selection and root edits
+require the publication checks above.
 
 Use the [alias-first and alias-second source fixtures](../spec/native/fixtures/instance-bridge-discriminators)
-as a reference-flow control. In the lowered plans the receiver allocation
-IDs are `[0, 1, 0]` and `[1, 1, 0]`, respectively. Require these facts
-and `Unknown` escape in both complete reports. A report that supplies
-`NoEscape` for every allocation must fail. Exhaust the analysis budget
-before a demanded call is covered and check that dependent facts become
-`Unknown`. For identical inputs with completed discovery, compare cold
-recomputation and warm queries within the request in both orders. Match
-fact states, known values, evidence coverage, and normalized dependencies.
+to check the handoff. Require receiver allocation IDs `[0, 1, 0]` and
+`[1, 1, 0]`, respectively, with `Unknown` escape in both. Reading
+`receiver_object_id` directly is sufficient for the receiver assertion.
+Reusing the first fixture's receiver facts for the second must fail,
+as must supplying `NoEscape` for every allocation.
 
 Both plans emit two scanned allocations and one static table with two
 slots, registered by one `GC_add_roots` call. The
@@ -187,13 +181,28 @@ checks outcomes against pinned Crystal in debug and release. The two objects
 stay reachable throughout those runs, so runtime behavior supplies no
 escape or reclamation discriminator for them.
 
-When the report runs at the compiler's emission handoff, check that the
-enabled run produces the expected receiver facts and that both modes
-supply byte-identical input to `llvm-as` for the same sealed inputs.
-Test the comparison with an emitter mutation that adds valid LLVM metadata
-in the enabled mode. Assembly must still succeed and the comparison must
-fail. Replaying the emitter with a separate analysis invocation checks
-emission determinism only.
+For each of the two source fixtures, use one fixed build mode. Require
+the enabled report to contain the expected receiver facts and compare
+the actual inputs to `llvm-as` with reporting enabled and disabled.
+They must be byte-identical. Add valid LLVM metadata in the enabled
+emission as a sensitivity control. Assembly must succeed and the byte
+comparison must fail. Separately compare the assembler input in debug and
+release for the same source with reporting disabled. This comparison
+checks mode independence before the optimization pipeline.
+
+### First reference-flow and escape inputs
+
+Start reference-flow analysis when a compiler-produced representation
+exposes a reference transfer whose result the analysis has to derive.
+For example, a call can return a reference that is subsequently used
+as a receiver. Use paired source inputs that route the result to different
+allocations and require the analysis to identify each. A mutation that
+ignores the transfer or always chooses the first allocation must fail.
+Require `Unknown` when budget exhaustion leaves a fact's transfer
+uncovered. For complete traversal, compare cold recomputation and warm
+queries across query orders. Match fact states, known values, evidence
+coverage, and normalized dependencies.
+Use the derived provenance as an input to later taint analysis.
 
 The current source operations keep all fixture allocations within `main`.
 Before admitting escape classification, lower a pair with the same

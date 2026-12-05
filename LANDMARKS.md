@@ -123,18 +123,22 @@ overflow trap. LLVM already folds the exact SSA tag query. Keep this as a
 scheduler pilot with direct handoff as the default.
 [Pilot scope and replay](docs/OPTIMIZATION_SDD.md#exact-union-tag-pilot).
 
-Follow with demand-scoped shadow reference flow and provenance on the
-sealed native instance emission plan from Crystal-profile source. Track
-receiver identities and the backend's GC roots independently. Escape stays
-`Unknown` in this slice. Classifying escape requires a lowered pair that
-distinguishes a local allocation from a reference that outlives its scope.
+Follow with a test-only report of receiver facts already resolved in the
+sealed native instance plan from Crystal-profile source. Escape stays
+`Unknown`. Start reference-flow analysis on a compiler-lowered transfer
+whose resolved result the analysis must derive. Classifying escape
+requires a lowered pair that distinguishes a local allocation from a
+reference that outlives its scope.
 [Hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
 
-A temporary product probe at `8004f9a` observed both alias receiver paths
-at the emission handoff in debug and release. The observer preserved the
-bytes given to `llvm-as`. Test-only metadata emitted in the observed path
-assembled successfully and failed the comparison in all four cases.
-Repeat the check when the shadow report is integrated.
+A temporary `ProductCompiler` probe on `05ca8b3` read
+`receiver_object_id` directly and reproduced `[0, 1, 0]` and
+`[1, 1, 0]` for the two alias fixtures. Those assertions cover the
+compiler handoff. The builder has already resolved the aliases. In
+debug, the observer preserved the exact input to `llvm-as`
+for both fixtures. A metadata mutation assembled and changed that input
+in each case. Separately, a release replay matched the debug assembler
+input for each fixture with the observer disabled.
 
 Resume the language frontier with declared `FrameError`, numeric
 statuses in the C export contract, and the hosted frame cleanup control.
