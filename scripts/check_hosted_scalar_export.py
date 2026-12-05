@@ -30,7 +30,8 @@ CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_test.c"
 CPP_CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_test.cpp"
 U64_CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_u64_test.c"
 U64_CPP_CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_u64_test.cpp"
-CRASH_REPORT_WAIT_SECONDS = 3.0
+# ReportCrash can publish the report more than four seconds after the trap.
+CRASH_REPORT_WAIT_SECONDS = 5.0
 
 
 def clean_crash_report(executable: Path, started_ns: int) -> None:
