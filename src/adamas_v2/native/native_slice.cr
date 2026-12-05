@@ -39,6 +39,8 @@ module AdamasV2
     def initialize(
       @toolchain_manifest : String,
       @pinned_environment : PinnedCrystalSourceEnvironment? = nil,
+      *,
+      @scalar_optimization : ScalarOptimizationMode = ScalarOptimizationMode::Direct,
     )
     end
 
@@ -333,7 +335,7 @@ module AdamasV2
       staging = create_staging_directory(parent, File.basename(destination))
       backend = LLVMScalarBackend.new(toolchain, @toolchain_manifest)
       result = if program.export
-                 paths = backend.compile_export(emission_plan, staging, mode)
+                 paths = backend.compile_export(emission_plan, staging, mode, @scalar_optimization)
                  NativeCompileResult.new(nil, nil, export_paths: {
                    object_path: File.join(destination, File.basename(paths[:object_path])),
                    header_path: File.join(destination, File.basename(paths[:header_path])),

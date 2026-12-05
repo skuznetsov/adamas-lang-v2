@@ -102,7 +102,14 @@ module AdamasV2
     UnionIsBool
 
     def union_test? : ::Bool
-      union_is_int32? || union_is_bool?
+      !union_test_type.nil?
+    end
+
+    def union_test_type : ScalarValueType?
+      case self
+      when .union_is_int32? then ScalarValueType::Int32
+      when .union_is_bool?  then ScalarValueType::Bool
+      end
     end
 
     def call? : ::Bool

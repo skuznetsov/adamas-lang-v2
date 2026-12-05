@@ -188,6 +188,10 @@ module AdamasV2
       program.class == ProjectScalarProgram && @program.same?(program)
     end
 
+    def uses_local_union? : Bool
+      @entries.any?(&.body.uses_local_union?)
+    end
+
     def callable_entries : Array(ScalarEmissionEntry)
       @entries.dup
     end

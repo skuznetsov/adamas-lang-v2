@@ -4,6 +4,7 @@ require "json"
 require "./project_scalar_emission_plan"
 require "./project_native_call_graph_emission_plan"
 require "./scalar_c_export_abi"
+require "./scalar_optimization"
 require "./scalar_c_export_header"
 require "./scalar_c_export_validation"
 require "./native_target_facts"
@@ -187,8 +188,6 @@ module AdamasV2
   end
 
   private class ScalarLLVMEmitter
-    getter? uses_local_union : Bool = false
-
     @tree : ScalarTree
     @program : ScalarProgram?
     @emission_plan : ScalarEmissionPlan?
@@ -203,6 +202,8 @@ module AdamasV2
     @next_label : Int32
     @export_transport_symbols : Bool
     @direct_export : Tuple(FunctionRef | NominalStaticMethodRef, String)? = nil
+    @export_optimization : ScalarOptimizationMode? = nil
+    @known_union_tests : Hash(NodeRef, Bool)? = nil
 
     def initialize(
       @tree : ScalarTree,
@@ -277,13 +278,16 @@ module AdamasV2
       @lines.join("\n") + "\n"
     end
 
-    def emit_export(entry : ScalarEmissionEntry, public_name : String) : String
+    def emit_export(
+      entry : ScalarEmissionEntry, public_name : String, optimization : ScalarOptimizationMode,
+    ) : String
       plan = @project_emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar export requires a validated project plan")
       export_kind = ScalarCExportABI.kind(entry.parameter_types, entry.result_type) ||
                     raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar C export signature is outside the validated ABI")
       @export_transport_symbols = true
       # The sealed integer export graph needs no overflow status or ABI adapter.
       @direct_export = {entry.reference, public_name} if export_kind.scalar?
+      @export_optimization = optimization unless optimization.direct?
       @lines << "source_filename = \"adamas-v2-scalar-export\""
       emit_checked_arithmetic_declarations
       if export_kind.hosted_frame?
@@ -302,6 +306,7 @@ module AdamasV2
 
     private def emit_callable(entry : ScalarEmissionEntry) : Nil
       @tree = entry.body
+      @known_union_tests = @export_optimization.try { |mode| ScalarOptimizationSchedule.run(@tree, mode) }
       @local_types = @tree.local_types
       @next_temporary = 0
       @next_label = 0
@@ -633,9 +638,7 @@ module AdamasV2
       when .borrowed_bytes?            then "{ ptr, i64 }"
       when .frame_output?              then "ptr"
       when .bool?                      then "i1"
-      when .int32_or_bool?
-        @uses_local_union = true
-        LOCAL_UNION_TYPE
+      when .int32_or_bool?             then LOCAL_UNION_TYPE
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "NoValue has no LLVM storage type")
       end
@@ -1146,7 +1149,9 @@ module AdamasV2
       raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project emission validation failed: #{error.message}")
     end
 
-    def compile_export(plan : ProjectScalarEmissionPlan, staging : String, mode : String) : NamedTuple(object_path: String, header_path: String)
+    def compile_export(
+      plan : ProjectScalarEmissionPlan, staging : String, mode : String, optimization : ScalarOptimizationMode,
+    ) : NamedTuple(object_path: String, header_path: String)
       unless plan.class == ProjectScalarEmissionPlan
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar export requires an exact validated project emission plan")
       end
@@ -1169,15 +1174,7 @@ module AdamasV2
       File.write(header_path, header.declaration)
       ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, staging, export.span)
 
-      emitter = ScalarLLVMEmitter.new(program.main, false, nil, nil, program, plan)
-      ir = emitter.emit_export(entry, export.name)
-      if emitter.uses_local_union?
-        target = NativeTargetFacts.load(@manifest_path)
-        unless target.declared_target == @toolchain.target
-          raise NativeBackendAbort.new(NativeDiagnosticCode::ToolchainMismatch, "private scalar union target differs from the export toolchain target")
-        end
-        ir = %(target datalayout = "#{target.llvm_data_layout}"\ntarget triple = "#{target.normalized_llvm_triple}"\n\n) + ir
-      end
+      ir = emit_export_ir(plan, entry, export.name, optimization)
       object_path = compile_object(File.join(staging, "scalar_export"), ir, mode, keep_intermediates: false)
       validate_relocatable_mach_o!(object_path)
       {object_path: object_path, header_path: header_path}
@@ -1189,6 +1186,21 @@ module AdamasV2
       raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export validation failed: #{error.message}")
     rescue error : Exception
       raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure, "scalar export compilation failed: #{error.message}")
+    end
+
+    def emit_export_ir(
+      plan : ProjectScalarEmissionPlan, entry : ScalarEmissionEntry, public_name : String, optimization : ScalarOptimizationMode,
+    ) : String
+      program = plan.program
+      emitter = ScalarLLVMEmitter.new(program.main, false, nil, nil, program, plan)
+      return emitter.emit_export(entry, public_name, ScalarOptimizationMode::Direct) unless plan.uses_local_union?
+
+      target = NativeTargetFacts.load(@manifest_path)
+      unless target.declared_target == @toolchain.target
+        raise NativeBackendAbort.new(NativeDiagnosticCode::ToolchainMismatch, "private scalar union target differs from the export toolchain target")
+      end
+      layout = %(target datalayout = "#{target.llvm_data_layout}"\ntarget triple = "#{target.normalized_llvm_triple}"\n\n)
+      layout + emitter.emit_export(entry, public_name, optimization)
     end
 
     def compile(plan : ProjectNativeCallGraphEmissionPlan, staging : String, harness : Bool, mode : String) : String

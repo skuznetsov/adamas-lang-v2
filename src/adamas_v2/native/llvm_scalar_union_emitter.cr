@@ -22,10 +22,13 @@ module AdamasV2
 
     private def emit_union_test(node : ScalarNode) : String
       value = emit_value(node.children.first).not_nil!
+      known = @known_union_tests.try(&.[node.ref]?)
+      return known.to_s unless known.nil?
+
       tag = temp
       result = temp
       @lines << "  #{tag} = extractvalue #{LOCAL_UNION_TYPE} #{value}, 0"
-      @lines << "  #{result} = icmp eq i1 #{tag}, #{node.kind.union_is_bool?}"
+      @lines << "  #{result} = icmp eq i1 #{tag}, #{node.kind.union_test_type.not_nil!.bool?}"
       result
     end
   end

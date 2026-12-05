@@ -117,9 +117,14 @@ publishing an edit.
 [Attribute proof and replay](docs/OPTIMIZATION_SDD.md#llvm-argument-memory-attributes)
 and [editor contract](docs/MEMORY_SDD.md#analysis-and-publication-boundary).
 
-Next compare direct handoff, an empty pass schedule, and one exact-tag
-fold per specialization. Follow with demand-scoped shadow taint and
-escape analysis under the [hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
+The internal exact-tag pilot folds two tests before LLVM on the widened
+fixture. Direct handoff, the empty schedule, and the pilot publish identical
+release objects. The folded export preserves the checked call and the C
+overflow trap. Keep the direct path as the default.
+[Pilot scope and replay](docs/OPTIMIZATION_SDD.md#exact-union-tag-pilot).
+
+Follow with demand-scoped shadow taint and escape analysis under the
+[hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
 Resume the language frontier with declared `FrameError`, numeric
 statuses in the C export contract, and the hosted frame cleanup control.
 [Language frontier](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation).

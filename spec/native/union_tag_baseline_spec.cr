@@ -1,4 +1,5 @@
 require "digest/sha256"
+require "file_utils"
 require "json"
 require "spec"
 require "../../src/adamas_v2"
@@ -7,10 +8,12 @@ require "../support/native_instance_bridge"
 require "../support/toolchain_manifest"
 
 module AdamasV2
-  def self.union_tag_export_ir_for_spec(plan : ProjectScalarEmissionPlan) : String
-    program = plan.program
-    emitter = ScalarLLVMEmitter.new(program.main, false, project_program: program, project_emission_plan: plan)
-    emitter.emit_export(plan.export_entry.not_nil!, program.export.not_nil!.name)
+  def self.union_tag_export_ir_for_spec(
+    plan : ProjectScalarEmissionPlan, optimization : ScalarOptimizationMode = ScalarOptimizationMode::Direct,
+  ) : String
+    manifest = SpecSupport.toolchain_manifest_path
+    backend = LLVMScalarBackend.new(NativeToolchain.new(manifest), manifest)
+    backend.emit_export_ir(plan, plan.export_entry.not_nil!, plan.program.export.not_nil!.name, optimization)
   end
 end
 
@@ -70,11 +73,39 @@ private def union_tag_session(project : String) : AdamasV2::CompileSession
   )
 end
 
+private def union_tag_recording_manifest(project : String) : String
+  manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
+  assembler = manifest["tools"]["llvm_as"].as_h
+  recorder = File.join(project, "record-llvm-as")
+  File.symlink(assembler["path"].as_s, File.join(project, "pinned-llvm-as"))
+  File.write(recorder, <<-'SH')
+    #!/bin/sh
+    case "$1" in
+      *.ll) /bin/cp "$1" "${0%/*}/llvm-input.ll" || exit 1 ;;
+    esac
+    exec "${0%/*}/pinned-llvm-as" "$@"
+    SH
+  File.chmod(recorder, 0o755)
+  assembler["path"] = JSON::Any.new(recorder)
+  assembler["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(recorder)))
+
+  manifest_dir = File.join(project, "tools", "native")
+  oracle_dir = File.join(project, "tools", "oracle")
+  FileUtils.mkdir_p(manifest_dir)
+  FileUtils.mkdir_p(oracle_dir)
+  File.copy(File.expand_path("../../tools/oracle/oracle-manifest.json", __DIR__), File.join(oracle_dir, "oracle-manifest.json"))
+  manifest_path = File.join(manifest_dir, "toolchain-manifest.json")
+  File.write(manifest_path, manifest.to_json)
+  manifest_path
+end
+
 private def check_union_tag_baseline(
   label : String,
   *,
   oracle_driver : String = "puts result",
   expected_stdout : String = "11\n",
+  optimization : AdamasV2::ScalarOptimizationMode = AdamasV2::ScalarOptimizationMode::Direct,
+  record_llvm_input : Bool = false,
   &check : AdamasV2::ProductCompileResult, String, String ->
 ) : Nil
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("union-tag-#{label}") do |project|
@@ -86,9 +117,10 @@ private def check_union_tag_baseline(
     oracle[:success].should be_true, oracle[:stderr]
     oracle[:stdout].should eq(expected_stdout)
 
+    manifest = record_llvm_input ? union_tag_recording_manifest(project) : AdamasV2::SpecSupport.toolchain_manifest_path
     compiler = AdamasV2::ProductCompiler.new(
       session: union_tag_session(project),
-      native_compiler: AdamasV2::NativeSliceCompiler.new(AdamasV2::SpecSupport.toolchain_manifest_path),
+      native_compiler: AdamasV2::NativeSliceCompiler.new(manifest, scalar_optimization: optimization),
     )
 
     {"debug", "release"}.each do |mode|
@@ -144,6 +176,15 @@ private def check_union_tag_host(executable : String) : Nil
   stderr = IO::Memory.new
   status = Process.run(executable, error: stderr)
   status.success?.should be_true, "#{status}: #{stderr}"
+end
+
+private def check_union_tag_overflow(result : AdamasV2::ProductCompileResult, output : String) : Nil
+  executable = build_union_tag_host(result, output, overflow: true)
+  stderr = IO::Memory.new
+  status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, error: stderr)
+  status.signal_exit?.should be_true, "#{status}: #{stderr}"
+  status.exit_signal?.should eq(Signal::TRAP)
+  stderr.to_s.should be_empty
 end
 
 private def with_union_tag_program(label : String = "runtime", &)
@@ -337,12 +378,7 @@ describe "tagged union test baseline" do
         if label == "widened"
           check_union_tag_export_opcodes(result, mode, debug_opcodes: %w(bl brk), release_opcodes: UNION_TAG_WIDENED_RELEASE_OPCODES)
         end
-        executable = build_union_tag_host(result, output, overflow: true)
-        stderr = IO::Memory.new
-        status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, error: stderr)
-        status.signal_exit?.should be_true, "#{status}: #{stderr}"
-        status.exit_signal?.should eq(Signal::TRAP)
-        stderr.to_s.should be_empty
+        check_union_tag_overflow(result, output)
       end
     end
   end
@@ -421,6 +457,80 @@ describe "tagged union test baseline" do
       receivers = ir.scan(UNION_TAG_EXTRACT).map(&.[1])
       receivers.size.should eq(1)
       ir.should contain("#{receivers.first} = load { i1, i32 }")
+    end
+  end
+
+  it "folds only exact tag comparisons before LLVM and keeps the receiver evaluation" do
+    with_union_tag_program("widened") do |program|
+      plan = AdamasV2::ProjectScalarEmissionPlan.build(program)
+      direct = AdamasV2.union_tag_export_ir_for_spec(plan)
+      AdamasV2.union_tag_export_ir_for_spec(plan, AdamasV2::ScalarOptimizationMode::EmptySchedule).should eq(direct)
+
+      folded = AdamasV2.union_tag_export_ir_for_spec(plan, AdamasV2::ScalarOptimizationMode::FoldExactUnionTags)
+      folded.scan(UNION_TAG_EXTRACT).size.should eq(0)
+      folded.lines.count(&.includes?(" = insertvalue { i1, i32 }")).should eq(4)
+      folded.lines.count(&.matches?(/ = call i32 @\.adamas_project_fn\d+\(/)).should eq(1)
+      folded.should contain("br i1 true,")
+      folded.should contain("br i1 false,")
+      folded.should match(/^overflow\.\d+:\n  call void @llvm\.trap\(\)\n  unreachable$/m)
+    end
+
+    with_union_tag_program("widened_helper") do |program|
+      plan = AdamasV2::ProjectScalarEmissionPlan.build(program)
+      direct = AdamasV2.union_tag_export_ir_for_spec(plan)
+      direct.scan(UNION_TAG_EXTRACT).size.should eq(1)
+      folded = AdamasV2.union_tag_export_ir_for_spec(plan, AdamasV2::ScalarOptimizationMode::FoldExactUnionTags)
+      folded.should contain("target datalayout")
+      folded.scan(UNION_TAG_EXTRACT).should be_empty
+      folded.should contain("ret i1 true")
+    end
+
+    {"runtime", "checked", "helper"}.each do |label|
+      with_union_tag_program(label) do |program|
+        plan = AdamasV2::ProjectScalarEmissionPlan.build(program)
+        direct = AdamasV2.union_tag_export_ir_for_spec(plan)
+        direct.scan(UNION_TAG_EXTRACT).size.should eq(1)
+        AdamasV2.union_tag_export_ir_for_spec(plan, AdamasV2::ScalarOptimizationMode::FoldExactUnionTags).should eq(direct)
+      end
+    end
+  end
+
+  it "publishes the folded export with the same checked behavior and release object" do
+    headers = {} of String => String
+    objects = {} of String => String
+    llvm_inputs = {} of String => String
+    AdamasV2::ScalarOptimizationMode.values.each do |optimization|
+      check_union_tag_baseline(
+        "widened", oracle_driver: UNION_TAG_ORACLE_DRIVER, expected_stdout: UNION_TAG_ORACLE_STDOUT,
+        optimization: optimization, record_llvm_input: true,
+      ) do |result, output, mode|
+        result.compiled?.should be_true, result.native_result.try(&.diagnostic).try(&.message)
+        paths = result.native_result.not_nil!.export_paths.not_nil!
+        header = File.read(paths[:header_path])
+        object = Digest::SHA256.hexdigest(File.read(paths[:object_path]))
+        capture = File.join(File.dirname(output), "llvm-input.ll")
+        ir = File.read(capture)
+        File.delete(capture)
+        case optimization
+        when .direct?
+          ir.scan(UNION_TAG_EXTRACT).size.should eq(2)
+          llvm_inputs[mode] = ir
+          headers[mode] = header
+          objects[mode] = object
+        when .empty_schedule?
+          ir.should eq(llvm_inputs[mode])
+          header.should eq(headers[mode])
+          object.should eq(objects[mode]), "empty schedule changed the #{mode} object"
+        when .fold_exact_union_tags?
+          ir.scan(UNION_TAG_EXTRACT).should be_empty, "the pilot did not reach the #{mode} assembler input"
+          header.should eq(headers[mode])
+          if mode == "release"
+            object.should eq(objects[mode]), "the pilot changed the pinned release object"
+          end
+          check_union_tag_host(build_union_tag_host(result, output))
+          check_union_tag_overflow(result, output)
+        end
+      end
     end
   end
 

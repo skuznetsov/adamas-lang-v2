@@ -1,7 +1,7 @@
 # Crystal-Specific Optimization and Pass Pipeline SDD
 
-**Status:** PROPOSED. No optimization capability or performance improvement is admitted by this document.
-**Current frontier:** The private native union baseline includes explicit widening. The optional pass pilot, union transport, and evidence of work retained after LLVM O2 are open.
+**Status:** The bounded native pilot is implemented. The general pass architecture remains proposed.
+**Current frontier:** An internal schedule can fold exact private scalar union tests. Union transport and evidence of work retained after LLVM O2 are open.
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.
 
@@ -101,7 +101,7 @@ These are candidate seams for falsification, not selected algorithms or admitted
 
 The union-test row is a narrow candidate drawn from legacy source shape: the legacy peephole pass folds direct constant-boolean branches but does not handle union MIR operations. Legacy backend lowering chooses different tagged, raw-reference, and nullable-specialized paths for union queries; a raw variant type ID is not by itself proof of runtime encoding. The legacy encoding is not a contract for v2. ([legacy peephole](../../adamas/src/compiler/mir/optimizations.cr#L1816), [union type-id lowering](../../adamas/src/compiler/mir/llvm_backend.cr#L26345), [union test lowering](../../adamas/src/compiler/mir/llvm_backend.cr#L26487))
 
-## First future optimization slice
+## First native optimization slice
 
 After mandatory semantic lowering and ABI facts exist, test one optional exact-producer `UnionIs` simplification with a hard no-op fallback. Do not alter allocation policy, ownership, layout, public ABI, or macro scheduling in this slice. First establish that the IR pattern is semantically exact and the selected representation emits a check/branch it can remove; if no such case exists, reject or reshape the candidate rather than force a transformation.
 
@@ -227,6 +227,45 @@ Run `python3 -B scripts/test.py -- spec/native/union_tag_baseline_spec.cr`
 with the pinned oracle and the host's declared native toolchain manifest.
 Refresh these checks when the native union representation, parser admission,
 C export rules, or toolchain pin changes.
+
+### Exact union tag pilot
+
+`NativeSliceCompiler` accepts an internal mode for the direct path, an empty
+schedule, or the schedule with `ExactUnionTagFold`. The CLI uses the direct
+path. The backend validates the export layout and runs the built-in schedule
+over one sealed callable body at a time. The pass records constant results
+only for tag tests whose immediate receiver is a `UnionWrap` of a supported
+scalar. The emitter still evaluates and wraps the receiver once before using
+the constant. The schedule leaves the validated tree, control flow, and
+representation intact. A tag read from a merged local retains its test.
+
+The spec checks both exact outcomes in `widened.adm`, a Bool match in a
+helper, and unchanged IR for the three merged-value controls. It records
+the IR reaching the assembler during actual debug and release publication.
+The empty schedule gives the same input as the direct path. The pilot removes
+both tag checks from the widened fixture's assembler input and retains the
+checked call. The C client gets the same values and `SIGTRAP` on overflow.
+
+On Apple arm64, a release-built compiler probe emitted each sealed plan in
+12 batches of 20,000 iterations per mode. Separate measurements ran each
+pinned LLVM stage in 24 alternating trials per mode, including subprocess
+startup. The medians below were measured while the full suite was running.
+
+| Fixture | Emission median (µs), direct / empty / fold | LLVM O2 median (ms), direct / empty / fold |
+| --- | --- | --- |
+| `widened.adm` | 14.500 / 14.628 / 14.501 | 15.883 / 15.807 / 16.044 |
+| `runtime.adm` | 12.325 / 12.266 / 12.299 | 13.702 / 13.562 / 13.736 |
+
+The measured ranges overlapped in every stage, including assembly and object
+generation. These measurements cover stages after plan construction. Both
+fixtures produced byte-identical release objects across modes on the pinned
+LLVM 22.1.8 toolchain.
+
+The pilot provides a compile-time extension point for passes that emit this
+kind of result. A general MIR editor and analysis invalidation remain separate
+work. The [first shadow memory slice](MEMORY_SDD.md#first-bounded-memory-slice)
+establishes facts for future memory-sensitive edits without changing
+allocation or reclamation.
 
 ### LLVM argument-memory attributes
 

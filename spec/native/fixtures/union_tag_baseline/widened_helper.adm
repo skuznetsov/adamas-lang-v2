@@ -1,0 +1,11 @@
+def widened_bool(value : Int32) : Bool
+  (value < 0).as(Bool | Int32).is_a?(Bool)
+end
+
+fun adamas_union_variant(value : Int32) : Int32
+  if widened_bool(value)
+    1
+  else
+    10
+  end
+end
