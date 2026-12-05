@@ -72,6 +72,15 @@ module AdamasV2
     end
   end
 
+  class ProjectNativeInstanceMethodIR
+    def with_swapped_reference_return_for_spec : ProjectNativeInstanceMethodIR
+      returned = @operations.first
+      wrong_formal = 1 - returned.left_id.not_nil!
+      operation = ProjectNativeInstanceIROperation.return_value(wrong_formal, returned.source)
+      self.class.issue(@inventory, @method, @formals, [operation])
+    end
+  end
+
   # Observe the same plan and input file consumed by the real backend in specs.
   class LLVMNativeInstanceBackend
     def compile(

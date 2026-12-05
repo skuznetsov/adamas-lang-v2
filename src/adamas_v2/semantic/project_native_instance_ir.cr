@@ -111,12 +111,6 @@ module AdamasV2
         !parameters.first.instance_variable && parameters.first.value_type.same_type?(owner_type)
     end
 
-    protected def self.reference_formal_id(expression : SyntaxNode, parameter : ProjectNativeInstanceParameter) : Int32?
-      return unless expression.kind.var? && expression.children.empty?
-      return 0 if expression.name == "self"
-      1 if expression.name == parameter.name
-    end
-
     private def validate! : Nil
       @inventory.authenticate_type!(@method.owner)
       selected = @inventory.resolve_method(@method.owner, @method.name, @method.parameters.size)
@@ -228,11 +222,15 @@ module AdamasV2
       expression : SyntaxNode,
       parameter : ProjectNativeInstanceParameter,
     ) : Nil
-      returned_id = self.class.reference_formal_id(expression, parameter)
       operation = @operations.first?
+      formal_name = case operation.try(&.left_id)
+                    when 0 then "self"
+                    when 1 then parameter.name
+                    end
       expected_source = @inventory.bridge.to_hir(origin.ref(expression.ref))
-      unless @operations.size == 1 && operation && returned_id && operation.kind.return_value? &&
-             operation.left_id == returned_id && operation.result_id.nil? && operation.receiver_id.nil? &&
+      unless @operations.size == 1 && operation && operation.kind.return_value? &&
+             formal_name && expression.kind.var? && expression.children.empty? && expression.name == formal_name &&
+             operation.result_id.nil? && operation.receiver_id.nil? &&
              operation.right_id.nil? && operation.field.nil? && operation.core_binding.nil? &&
              operation.source.source_ref == expected_source.source_ref
         raise ArgumentError.new("reference return must preserve the exact source formal")
@@ -371,8 +369,10 @@ module AdamasV2
       ]
       expression_handle = @inventory.bridge.to_hir(origin.ref(expression.ref))
       if reference_forwarding
-        returned_id = ProjectNativeInstanceMethodIR.reference_formal_id(expression, parameter) ||
-                      raise refusal("UnsupportedReferenceReturn", "reference-forwarding methods must return self or the exact reference parameter", expression_handle)
+        unless expression.kind.var? && expression.children.empty? && {"self", parameter.name}.includes?(expression.name)
+          raise refusal("UnsupportedReferenceReturn", "reference-forwarding methods must return self or the exact reference parameter", expression_handle)
+        end
+        returned_id = expression.name == "self" ? 0 : 1
         operations = [ProjectNativeInstanceIROperation.return_value(returned_id, expression_handle)]
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end

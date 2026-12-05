@@ -241,7 +241,7 @@ describe "ProductCompiler native instance integration" do
           chosen = first.forward(second)
           shared = chosen
           puts(shared.bump(1))
-          twice = shared.forward(shared)
+          twice = first.forward(shared)
           puts(twice.bump(1))
           CRYSTAL
         oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(scratch)
@@ -253,46 +253,61 @@ describe "ProductCompiler native instance integration" do
         {"debug", "release"}.each do |mode|
           output = File.join(scratch, mode)
           observation = observe_native_instance_emission(scratch, output, mode: mode, report_enabled: true)
-          ir = observation.assembler_input.not_nil!
-          ir.should eq(baseline.assembler_input)
-          ir.should contain("@instance_roots = internal global [2 x ptr]")
-          ir.should contain("%value_0 = call ptr @instance_method_0(ptr %receiver_0, ptr %argument_0)")
-          ir.should contain("%value_1 = call i32 @instance_method_1(ptr %value_0, i32 1)")
-          ir.should contain("%value_2 = call ptr @instance_method_0(ptr %value_0, ptr %value_0)")
-          ir.should contain("%value_3 = call i32 @instance_method_1(ptr %value_2, i32 1)")
-          ir.should contain(returned == "self" ? "ret ptr %receiver" : "ret ptr %argument")
+          report = observation.report.not_nil!
+          predicted_stdout = String.build do |stdout|
+            report.program.invocations.zip(report.receivers).each do |invocation, receiver|
+              if invocation.method_ir.method.result_type.kind.int32?
+                stdout.puts(receiver.origin.allocation.not_nil!.initial_value + invocation.argument.as(Int32))
+              end
+            end
+          end
 
           stdout = IO::Memory.new
           stderr = IO::Memory.new
           status = Process.run(File.join(output, "bundle", "bin", "program"), output: stdout, error: stderr)
           status.success?.should be_true
-          stdout.to_s.should eq(oracle[:stdout])
+          stdout.to_s.should eq(predicted_stdout)
+          predicted_stdout.should eq(oracle[:stdout])
           stderr.to_s.should be_empty
 
-          report = observation.report.not_nil!
-          report.receivers.map(&.receiver_object_id).should eq([0, expected_id, expected_id, expected_id])
+          ir = observation.assembler_input.not_nil!
+          ir.should eq(baseline.assembler_input)
+          ir.should contain("@instance_roots = internal global [2 x ptr]")
+          ir.should contain("%value_0 = call ptr @instance_method_0(ptr %receiver_0, ptr %argument_0)")
+          ir.should contain("%value_1 = call i32 @instance_method_1(ptr %value_0, i32 1)")
+          ir.should contain("%value_2 = call ptr @instance_method_0(ptr %receiver_2, ptr %value_0)")
+          ir.should contain("%value_3 = call i32 @instance_method_1(ptr %value_2, i32 1)")
+          ir.should contain(returned == "self" ? "ret ptr %receiver" : "ret ptr %argument")
+
+          report.receivers.map(&.receiver_object_id).should eq([0, expected_id, 0, expected_id])
           report.escape_by_allocation.should eq({0 => :unknown, 1 => :unknown})
           report.source_snapshot.resolve(report.receivers.last.origin.allocation.not_nil!.call_source).name.should eq("new")
 
           root_call, short_call, _, long_call = report.program.invocations
+          expect_raises(ArgumentError, "reference return must preserve the exact source formal") do
+            root_call.method_ir.with_swapped_reference_return_for_spec
+          end
+
+          expected_transfers = returned == "self" ? [2] : [2, 0]
+          budget = expected_transfers.size
           short_first = AdamasV2::ProjectNativeInstanceReferenceFlow.new(report.program)
-          limited = short_first.origin_of_receiver(long_call, max_transfers: 1)
+          limited = short_first.origin_of_receiver(long_call, max_transfers: budget - 1)
           limited.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
-          limited.transfers.map(&.result_id).should eq([2])
+          limited.transfers.map(&.result_id).should eq(expected_transfers.first(budget - 1))
           limited.allocation.should be_nil
           short_origin = short_first.origin_of_receiver(short_call, max_transfers: 1)
-          long_origin = short_first.origin_of_receiver(long_call, max_transfers: 2)
+          long_origin = short_first.origin_of_receiver(long_call, max_transfers: budget)
 
           long_first = AdamasV2::ProjectNativeInstanceReferenceFlow.new(report.program)
-          long_first.origin_of_receiver(long_call, max_transfers: 2).should eq(long_origin)
+          long_first.origin_of_receiver(long_call, max_transfers: budget).should eq(long_origin)
           long_first.origin_of_receiver(short_call, max_transfers: 1).should eq(short_origin)
-          long_first.origin_of_receiver(long_call, max_transfers: 1).should eq(limited)
+          long_first.origin_of_receiver(long_call, max_transfers: budget - 1).should eq(limited)
           long_first.origin_of_receiver(root_call, max_transfers: 0).allocation.not_nil!.logical_object_id.should eq(0)
-          long_origin.transfers.map(&.result_id).should eq([2, 0])
+          long_origin.transfers.map(&.result_id).should eq(expected_transfers)
           long_origin.transfers.map do |transfer|
             report.source_snapshot.resolve(transfer.call_source).name.should eq("forward")
             report.source_snapshot.resolve(transfer.return_source).name
-          end.should eq([returned, returned])
+          end.should eq([returned] * budget)
         end
       end
     end

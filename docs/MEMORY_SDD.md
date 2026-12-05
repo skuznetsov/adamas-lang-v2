@@ -190,18 +190,21 @@ is a single expression, either `self` or the parameter name. The spec creates
 `Counter.new(11)` and `Counter.new(37)` as `first` and `second`. In
 `chosen = first.forward(second)`, only the body of
 `forward(other : ::Counter) : ::Counter` changes between the two programs.
-The caller aliases the result and uses it as a receiver and as an argument
-to another call. The assembler input contains the `ptr` results and their
-uses. The native executables and pinned Crystal print 12 twice for
-`self` and 38 twice for `other`.
+The caller aliases the result as `shared` and uses it in
+`twice = first.forward(shared)`. The assembler input contains the pointer
+results and their uses. The native executables and pinned Crystal print
+12 twice for `self` and 38 twice for `other`.
 
-The report identifies the different allocation and return source in
-each case. A mutation that always follows the receiver must fail the
-argument case. The chained query resolves with a budget of two transfers
-and stays `Unknown` with a budget of one, including after a complete warm
-query. Reversing the order of the short and chained queries preserves the
-facts and traversed evidence. This origin query supplies provenance for
-future taint facts.
+The spec computes each `bump` output from the reported allocation's initial
+value and the call's actual argument. Both executables must match those
+predictions. A mutation that always follows the receiver must fail the
+argument case. The sealed method validates the source name from the return
+operand, and the spec rejects a well-typed return using the opposite formal.
+The last receiver traces through one transfer for `self` and two for `other`.
+With one less transfer allowed, the query returns `Unknown` even after a
+complete warm query. Reversing the order of the short and chained queries
+preserves the facts and traversed evidence. This origin query supplies
+provenance for future taint facts.
 
 These fixtures keep both scanned allocations in one static two-slot table,
 registered by one `GC_add_roots` call. A forwarded reference aliases an
