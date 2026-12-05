@@ -123,22 +123,17 @@ overflow trap. LLVM already folds the exact SSA tag query. Keep this as a
 scheduler pilot with direct handoff as the default.
 [Pilot scope and replay](docs/OPTIMIZATION_SDD.md#exact-union-tag-pilot).
 
-Follow with a test-only report of receiver facts already resolved in the
-sealed native instance plan from Crystal-profile source. Escape stays
-`Unknown`. Start reference-flow analysis on a compiler-lowered transfer
-whose resolved result the analysis must derive. Classifying escape
-requires a lowered pair that distinguishes a local allocation from a
-reference that outlives its scope.
-[Hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
-
-A temporary `ProductCompiler` probe on `05ca8b3` read
-`receiver_object_id` directly and reproduced `[0, 1, 0]` and
-`[1, 1, 0]` for the two alias fixtures. Those assertions cover the
-compiler handoff. The builder has already resolved the aliases. In
-debug, the observer preserved the exact input to `llvm-as`
-for both fixtures. A metadata mutation assembled and changed that input
-in each case. Separately, a release replay matched the debug assembler
-input for each fixture with the observer disabled.
+The ProductCompiler instance spec reports the sealed receiver IDs `[0, 1, 0]`
+and `[1, 1, 0]`, with source evidence, input identities, and `Unknown`
+escape for every allocation. The report preserves the actual input to
+`llvm-as` for both fixtures. A metadata control changes the bytes and still
+assembles. Debug and release supply the same assembler input with the
+report disabled. Start reference-flow analysis on a lowered transfer whose
+result the analysis must derive. Escape classification requires a lowered
+pair that distinguishes an allocation kept local from a reference that
+outlives its scope.
+[Handoff spec](spec/native/native_instance_product_integration_spec.cr) and
+[hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
 
 Resume the language frontier with declared `FrameError`, numeric
 statuses in the C export contract, and the hosted frame cleanup control.

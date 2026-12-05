@@ -148,10 +148,10 @@ as an explicit memory operation.
 
 ## First bounded memory slice
 
-**Proposed first experiment.** Report the receiver facts already resolved
-in a sealed
+The [test-only receiver report](../spec/support/native_instance_emission_observation.cr)
+reads a sealed
 [`ProjectNativeInstanceEmissionPlan`](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
-at the handoff to LLVM emission. The
+at the native backend handoff. The
 [instance program builder](../src/adamas_v2/semantic/project_native_instance_program.cr)
 resolves local aliases to allocation IDs and records the receiver and
 method IR on each invocation. The program validator checks those bindings
@@ -159,36 +159,25 @@ against the captured source. The
 [`ProjectNativeInstanceSliceCompiler`](../src/adamas_v2/native/project_native_instance_slice_compiler.cr)
 binds the validated program to the target and runtime facts in the plan.
 
-Record each `Known` receiver ID with the validated invocation's source
-call, method identity, and input dependencies. Escape is `Unknown` for
-every allocation, including in a complete report. Run the report only in
-tests with read-only access to the plan. Storage selection and root edits
-require the publication checks above.
+The report pairs each known receiver ID with the invocation's source call
+and method declaration. It records the source snapshot, ordered unit keys,
+and toolchain manifest digest. Escape is `Unknown` for every allocation.
+Storage selection and root edits require the publication checks above.
 
-Use the [alias-first and alias-second source fixtures](../spec/native/fixtures/instance-bridge-discriminators)
-to check the handoff. Require receiver allocation IDs `[0, 1, 0]` and
-`[1, 1, 0]`, respectively, with `Unknown` escape in both. Reading
-`receiver_object_id` directly is sufficient for the receiver assertion.
-Reusing the first fixture's receiver facts for the second must fail,
-as must supplying `NoEscape` for every allocation.
+The [handoff spec](../spec/native/native_instance_product_integration_spec.cr)
+checks `[0, 1, 0]` and `[1, 1, 0]` for the two alias fixtures. It resolves
+the reported source calls and method declarations in the captured snapshot.
+Both plans emit two scanned allocations and one static table with two slots,
+registered by one `GC_add_roots` call. The emitter keeps the references rooted
+until process exit. The oracle checks executable results against pinned
+Crystal. The two objects stay reachable throughout those runs, so runtime
+behavior supplies no escape or reclamation discriminator for them.
 
-Both plans emit two scanned allocations and one static table with two
-slots, registered by one `GC_add_roots` call. The
-[current emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
-stores the references in those slots and keeps them rooted until process
-exit. The [product control](../spec/native/native_instance_product_integration_spec.cr)
-checks outcomes against pinned Crystal in debug and release. The two objects
-stay reachable throughout those runs, so runtime behavior supplies no
-escape or reclamation discriminator for them.
-
-For each of the two source fixtures, use one fixed build mode. Require
-the enabled report to contain the expected receiver facts and compare
-the actual inputs to `llvm-as` with reporting enabled and disabled.
-They must be byte-identical. Add valid LLVM metadata in the enabled
-emission as a sensitivity control. Assembly must succeed and the byte
-comparison must fail. Separately compare the assembler input in debug and
-release for the same source with reporting disabled. This comparison
-checks mode independence before the optimization pipeline.
+For each fixture the spec compares the actual file supplied to `llvm-as` in
+debug with the report enabled and disabled. The inputs must be byte-identical.
+Appending valid LLVM metadata to the staged input must change the bytes and
+still let the build finish. A separate check compares debug and release with
+the report disabled, before the optimization pipelines diverge.
 
 ### First reference-flow and escape inputs
 

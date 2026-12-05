@@ -1,9 +1,11 @@
 require "spec"
+require "digest/sha256"
 require "file_utils"
 require "json"
 require "../../src/adamas_v2"
 require "../support/native_crash_report"
 require "../support/native_instance_bridge"
+require "../support/native_instance_emission_observation"
 require "../support/toolchain_manifest"
 
 private NATIVE_INSTANCE_PRODUCT_ROOT       = AdamasV2::SpecSupport.toolchain_manifest_path
@@ -39,6 +41,31 @@ private def native_instance_product_compiler(
     session: session,
     native_compiler: AdamasV2::NativeSliceCompiler.new(manifest, configuration),
   )
+end
+
+private def observe_native_instance_emission(
+  source_root : String,
+  output : String,
+  mode : String = "debug",
+  *,
+  report_enabled : Bool = false,
+  add_metadata : Bool = false,
+) : AdamasV2::SpecSupport::NativeInstanceEmissionObservation
+  observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(report_enabled, add_metadata)
+  result = observation.capture do
+    native_instance_product_compiler(source_root).compile(
+      root_path: File.join(source_root, "main.cr"),
+      output_directory: output,
+      target: NATIVE_INSTANCE_PRODUCT_TARGET,
+      mode: mode,
+    )
+  end
+  unless result.compiled?
+    diagnostic = result.native_result.try(&.diagnostic).try(&.message) || "product compiler did not enter native compilation"
+    raise "ProductCompiler declined emission observation for #{source_root}: #{diagnostic}"
+  end
+  observation.assembler_input.should_not be_nil
+  observation
 end
 
 describe "ProductCompiler native instance integration" do
@@ -143,6 +170,44 @@ describe "ProductCompiler native instance integration" do
           Dir.glob(File.join(output, "**", "*.o")).should be_empty
           Dir.glob(File.join(output, "**", "work")).should be_empty
         end
+      end
+    end
+  end
+
+  {"alias-first" => [0, 1, 0], "alias-second" => [1, 1, 0]}.each do |name, receiver_ids|
+    it "reports sealed receiver facts at the emission handoff for #{name}" do
+      source_root = File.join(NATIVE_INSTANCE_DISCRIMINATOR_ROOT, name)
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-handoff-#{name}") do |scratch|
+        baseline = observe_native_instance_emission(source_root, File.join(scratch, "baseline"))
+        observed = observe_native_instance_emission(source_root, File.join(scratch, "observed"), report_enabled: true)
+        marked = observe_native_instance_emission(source_root, File.join(scratch, "marked"), report_enabled: true, add_metadata: true)
+        release = observe_native_instance_emission(source_root, File.join(scratch, "release"), mode: "release")
+
+        baseline.report.should be_nil
+        release.report.should be_nil
+        baseline_input = baseline.assembler_input.not_nil!
+        observed.assembler_input.should eq(baseline_input)
+        marked.report.should_not be_nil
+        marked.assembler_input.should_not eq(baseline_input)
+        marked.assembler_input.should eq(baseline_input + AdamasV2::SpecSupport::NativeInstanceEmissionObservation::METADATA)
+        release.assembler_input.should eq(baseline_input)
+
+        report = observed.report.not_nil!
+        report.receivers.map(&.receiver_object_id).should eq(receiver_ids)
+        report.escape_by_allocation.should eq({0 => :unknown, 1 => :unknown})
+        report.manifest_sha256.should eq(Digest::SHA256.hexdigest(File.read(NATIVE_INSTANCE_PRODUCT_ROOT)))
+
+        method_path = File.join(source_root, "vault", "unit.cr")
+        root_path = File.join(source_root, "main.cr")
+        report.source_units.map(&.uri).should eq([method_path, root_path])
+        report.receivers.map do |receiver|
+          receiver.call_source.source_ref.unit_key.should eq(report.source_units.last)
+          call = report.source_snapshot.resolve(receiver.call_source)
+          call.name.should eq("bump")
+          receiver.method_declaration.source_ref.unit_key.should eq(report.source_units.first)
+          report.source_snapshot.resolve(receiver.method_declaration).name.should eq("bump")
+          report.source_snapshot.tree_for(receiver.call_source.source_ref.unit_key).resolve(call.children.first).name
+        end.should eq(["shared_unit", "right_unit", "left_unit"])
       end
     end
   end
