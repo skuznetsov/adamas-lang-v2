@@ -135,8 +135,18 @@ outlives its scope.
 [Handoff spec](spec/native/native_instance_product_integration_spec.cr) and
 [hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
 
-Resume the language frontier with declared `FrameError`, numeric
-statuses in the C export contract, and the hosted frame cleanup control.
+On the optimization branch, lower the reference result of an exact
+instance method before running shadow provenance queries. Pinned Crystal
+distinguishes the receiver-return and argument-return probes (12 and 38).
+The native inventory at `f90ae96` still requires scalar signature
+carriers, and the method lowerer refuses the allocation-in-method control.
+Use the paired local and returned allocations to check escape, then add
+taint facts for lowered effects. Keep allocation and reclamation
+decisions behind the memory publication contract.
+[Reference input probes and expected facts](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs).
+
+The language frontier queues declared `FrameError`, numeric statuses in
+the C export contract, and the hosted frame cleanup control.
 [Language frontier](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation).
 
 ## Source profile boundary, 2026-11-28

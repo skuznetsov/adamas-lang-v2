@@ -181,27 +181,44 @@ the report disabled, before the optimization pipelines diverge.
 
 ### First reference-flow and escape inputs
 
-Start reference-flow analysis when a compiler-produced representation
-exposes a reference transfer whose result the analysis has to derive.
-For example, a call can return a reference that is subsequently used
-as a receiver. Use paired source inputs that route the result to different
-allocations and require the analysis to identify each. A mutation that
-ignores the transfer or always chooses the first allocation must fail.
-Require `Unknown` when budget exhaustion leaves a fact's transfer
-uncovered. For complete traversal, compare cold recomputation and warm
-queries across query orders. Match fact states, known values, evidence
-coverage, and normalized dependencies.
-Use the derived provenance as an input to later taint analysis.
+Start with a reference returned from a statically selected instance
+method and consumed as a receiver. Accept exact source class identities in
+the method signature and lower the returned reference, the call result,
+and its later use. The first pair creates `Counter.new(11)` and
+`Counter.new(37)` as `first` and `second`. In
+`chosen = first.forward(second)`, the method
+`forward(other : ::Counter) : ::Counter` returns `self` in one program
+and `other` in the other. With `bump` reading the initialized field
+and adding an `Int32` argument, `puts(chosen.bump(1))` prints 12 or 38.
+The shadow query derives the allocation by applying the method's return
+flow to the call operands. A mutation that ignores the transfer or always
+chooses `first` must fail. Require `Unknown` when budget exhaustion leaves
+a transfer uncovered. Compare cold recomputation and warm queries across
+query orders on the fact states, values, coverage, and normalized
+dependencies. Use the derived provenance for subsequent taint queries.
 
-The current source operations keep all fixture allocations within `main`.
-Before admitting escape classification, lower a pair with the same
-allocation scope. Keep one reference local and let the other survive that
-scope through a return, capture, or retaining store. Require
-`NoEscape(scope)` and `Escapes(destination)`, respectively. Foreign
-retention, thread publication, and recursive retention each need lowered
-inputs that express those edges. Hand-built summary graphs can check the
-analysis algorithms. Once recursive reference flow is admitted, add a
-mutually recursive pair that changes a scalar counter on each call.
+For escape, use `fresh = Counter.new(value)` inside the same method scope
+in both programs. The local case returns `fresh.bump(1)` as `::Int32`.
+The escaping case returns `fresh` as `::Counter` and the caller invokes
+`bump(1)` on it. With `value = 11` both print 12. Their shadow facts
+must distinguish `NoEscape(scope)` from `Escapes(caller)`. Preserve the GC
+baseline while checking that distinction. An always-`NoEscape` mutation
+must fail even though the two programs produce the same output.
+
+The four probes produced those stdout values on pinned Crystal 1.21.1.
+The debug CLI at `f90ae96` on `aarch64-apple-darwin25.6.0` ran the direct alias control
+(`chosen = first`, output 12). It refused all four probes without
+publishing an artifact. The
+[instance inventory](../src/adamas_v2/semantic/project_native_instance_inventory.cr)
+refused each signature with a class reference as outside the scalar
+carrier profile. The local allocation probe reached the
+[method lowerer](../src/adamas_v2/semantic/project_native_instance_ir.cr),
+which requires a single supported binary `Int32` expression.
+
+Foreign retention, thread publication, and recursive retention each need
+lowered inputs that express those edges. Hand-built summary graphs can
+check the analysis algorithms. Once recursive reference flow is admitted,
+add a mutually recursive pair that changes a scalar counter on each call.
 One body retains the argument directly. Its retention is known and its
 caller's retention through the recursive edge is `Unknown`. Both block
 `NoEscape`, and the changing counter creates no new summary keys. Remove
