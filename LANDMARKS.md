@@ -30,6 +30,49 @@ the release object shrank from 576 bytes on `8bf7d5b` to 432 bytes on
 and forwarding from `fun adamas_fib` produced 576 and 472 bytes, respectively.
 The C header was identical across all four builds.
 
+The Clang comparison uses the same direct export in `fib.c`.
+
+```c
+#include <stdint.h>
+int32_t adamas_fib(int32_t n) {
+    if (n < 2) return n;
+    return adamas_fib(n - 1) + adamas_fib(n - 2);
+}
+```
+
+The timing client in `host.c` measures a single invocation and prints
+elapsed milliseconds.
+
+```c
+#include <inttypes.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <time.h>
+#include "scalar_export.h"
+
+int main(void) {
+    struct timespec before, after;
+    if (clock_gettime(CLOCK_MONOTONIC, &before) != 0) return 2;
+    int32_t result = adamas_fib(40);
+    if (clock_gettime(CLOCK_MONOTONIC, &after) != 0) return 2;
+    if (result != INT32_C(102334155)) {
+        fprintf(stderr, "wrong fib result: %" PRId32 "\n", result);
+        return 1;
+    }
+    printf("%.6f\n", (after.tv_sec - before.tv_sec) * 1000.0 +
+                      (after.tv_nsec - before.tv_nsec) / 1000000.0);
+    return 0;
+}
+```
+
+Build the Adamas export in release mode. Use the manifested Clang, target,
+SDK, and minimum macOS version to compile `fib.c` with
+`-O2 -ftrapv -fno-lto` and again with `-fomit-frame-pointer` added.
+Compile `host.c` once with `-O2 -fno-lto` and the directory containing
+the published `scalar_export.h` on the include path. Link the same host
+object against each implementation object separately with the manifested
+linker arguments and `-fno-lto`.
+
 The initial `fib(40)` medians were 579.2 ms on `8bf7d5b`, 378.1 ms on
 `df6ae26`, and 378.6 ms with Clang `-O2 -ftrapv` using its default
 frame-pointer policy. A repeat on the same host included both Clang variants.
