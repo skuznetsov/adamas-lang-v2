@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
-import pwd
 import signal
-import stat
 import struct
 import sys
 import time
@@ -23,6 +21,7 @@ from compare_native_slice import (
     validate_macho,
     validate_native_manifest,
 )
+from native_crash_report import clean_crash_report
 from test import LauncherError, canonical_temp_root, cleanup_owned_environment, make_owned_environment
 
 
@@ -30,27 +29,6 @@ CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_test.c"
 CPP_CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_test.cpp"
 U64_CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_u64_test.c"
 U64_CPP_CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_u64_test.cpp"
-# ReportCrash can publish the report more than four seconds after the trap.
-CRASH_REPORT_WAIT_SECONDS = 5.0
-
-
-def clean_crash_report(executable: Path, started_ns: int) -> None:
-    # ReportCrash uses the account's home, even when the child has a private HOME.
-    uid = os.getuid()
-    reports = Path(pwd.getpwuid(uid).pw_dir) / "Library/Logs/DiagnosticReports"
-    deadline = time.monotonic() + CRASH_REPORT_WAIT_SECONDS
-    while True:
-        for report in reports.glob(f"{executable.name}-*.ips"):
-            try:
-                info = report.lstat()
-                if stat.S_ISREG(info.st_mode) and info.st_uid == uid and info.st_mtime_ns >= started_ns:
-                    report.unlink()
-                    return
-            except FileNotFoundError:
-                continue
-        if time.monotonic() >= deadline:
-            return
-        time.sleep(0.05)
 
 
 def check(options: argparse.Namespace, work: Path, private_env: dict[str, str]) -> None:

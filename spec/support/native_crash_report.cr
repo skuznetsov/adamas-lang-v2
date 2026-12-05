@@ -66,6 +66,8 @@ module AdamasV2::SpecSupport::NativeCrashReport
   end
 
   {% if flag?(:darwin) %}
+    private WAIT_SECONDS = {{ read_file("#{__DIR__}/native_crash_report_wait_seconds.txt").strip.to_i }}
+
     private struct ReportIdentity
       include JSON::Serializable
 
@@ -89,7 +91,7 @@ module AdamasV2::SpecSupport::NativeCrashReport
       canonical_owner_home = File.realpath(owner_home)
       executable = File.realpath(executable)
       name = File.basename(executable)
-      deadline = Time.instant + 3.seconds
+      deadline = Time.instant + WAIT_SECONDS.seconds
       loop do
         Dir.glob(File.join(directory, "#{name}-*.ips")) do |path|
           info = File.info?(path, follow_symlinks: false)

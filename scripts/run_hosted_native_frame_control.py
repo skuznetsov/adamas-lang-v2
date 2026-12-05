@@ -26,11 +26,9 @@ from compare_native_slice import (  # noqa: E402
     validate_macho,
     validate_native_manifest,
 )
+from native_crash_report import clean_crash_report  # noqa: E402
+from run_hosted_borrowed_bytes_control import diagnostic_location_is_on_marker  # noqa: E402
 from run_hosted_scalar_export_control import generated_artifacts  # noqa: E402
-from run_hosted_borrowed_bytes_control import (  # noqa: E402
-    clean_crash_report,
-    diagnostic_location_is_on_marker,
-)
 from test import (  # noqa: E402
     LauncherError,
     canonical_temp_root,

@@ -5,10 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import pwd
 import re
 import signal
-import stat
 import sys
 import time
 from pathlib import Path
@@ -24,6 +22,7 @@ from compare_native_slice import (  # noqa: E402
     validate_macho,
     validate_native_manifest,
 )
+from native_crash_report import clean_crash_report  # noqa: E402
 from run_hosted_scalar_export_control import generated_artifacts as authenticate_artifacts  # noqa: E402
 from test import (  # noqa: E402
     LauncherError,
@@ -36,7 +35,6 @@ FIXTURE_DIR = ROOT / "spec/native/fixtures/hosted_borrowed_bytes"
 EXPORT_FIXTURE = FIXTURE_DIR / "export.adm"
 CALLER_FIXTURE = FIXTURE_DIR / "borrowed_bytes_test.c"
 ONE_BYTE_ADVERSARY = FIXTURE_DIR / "one_byte_guard_adversary.c"
-CRASH_REPORT_WAIT_SECONDS = 3.0
 
 NEGATIVE_CASES = (
     (
@@ -52,25 +50,6 @@ NEGATIVE_CASES = (
     ("return_view", "UnsupportedSyntax", ": BorrowedBytes", None),
     ("second_borrowed_input", "UnsupportedSyntax", "second : BorrowedBytes", None),
 )
-
-
-def clean_crash_report(executable: Path, started_ns: int) -> None:
-    """Remove only a fresh macOS crash report named for our private process."""
-    uid = os.getuid()
-    reports = Path(pwd.getpwuid(uid).pw_dir) / "Library/Logs/DiagnosticReports"
-    deadline = time.monotonic() + CRASH_REPORT_WAIT_SECONDS
-    while True:
-        for report in reports.glob(f"{executable.name}-*.ips"):
-            try:
-                info = report.lstat()
-                if stat.S_ISREG(info.st_mode) and info.st_uid == uid and info.st_mtime_ns >= started_ns:
-                    report.unlink()
-                    return
-            except FileNotFoundError:
-                continue
-        if time.monotonic() >= deadline:
-            return
-        time.sleep(0.05)
 
 
 def require_borrowed_prototype(header_path: Path, label: str) -> None:
