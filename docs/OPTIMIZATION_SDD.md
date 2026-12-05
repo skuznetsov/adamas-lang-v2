@@ -1,7 +1,10 @@
 # Crystal-Specific Optimization and Pass Pipeline SDD
 
 **Status:** The bounded native pilot is implemented. The general pass architecture remains proposed.
-**Current frontier:** An internal schedule can fold exact private scalar union tests. Union transport and evidence of work retained after LLVM O2 are open.
+**Current frontier:** An internal schedule exercises exact private scalar
+union folding. Runtime work remains open for facts across boundaries such as
+calls and memory reloads. Union transport is a separate language and layout
+frontier.
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.
 
@@ -112,10 +115,13 @@ Compare pass enabled versus disabled on the same pinned source snapshot, fixed L
 The v1 HIR and MIR analyses and passes are migration candidates, including
 escape and taint analysis, local CSE, copy propagation, peepholes, and DCE.
 Escape-guided placement follows the [memory and effects contract](MEMORY_SDD.md).
-On the v2 baseline `a31cbe0`, the
-[scalar backend](../src/adamas_v2/native/llvm_scalar_backend.cr) runs LLVM
-`verify` in debug and `default<O2>,verify` in release. The
-[scalar IR](../src/adamas_v2/native/scalar_ir.cr) lacks a tagged-union value.
+The [scalar backend](../src/adamas_v2/native/llvm_scalar_backend.cr) runs
+`opt` with `verify` in debug and `default<O2>,verify` in release. Both
+modes use the pinned `llc` default code-generation level. On a verify-only
+probe with LLVM 22.1.8, the default object matches `llc -O=2` byte for byte
+and differs from `llc -O=0`. A code-generation policy for unoptimized debug
+builds is a separate decision. At the original baseline `a31cbe0`, the
+[scalar IR](../src/adamas_v2/native/scalar_ir.cr) lacked a tagged-union value.
 Use a private `Int32 | Bool` value for the first lowering exercise. Its
 representation facts belong to the [Layout and ABI Facts SDD](LAYOUT_ABI_SDD.md).
 
@@ -191,8 +197,7 @@ fixture retains the sign branch and the overflow check and trap.
 The spec checks the SHA-256 of the disassembler beside the manifested
 `llc` before inspecting either object. Refresh these expectations when
 the representation, lowering, or LLVM pin changes. Use these cases as
-controls for the optional pass. Runtime attribution still requires a
-work difference after O2.
+correctness and compilation controls for the optional pass.
 
 A separate LLVM IR probe with that pipeline folds the test of the exact SSA
 wrap even when an opaque call receives the address of a stored copy. The
@@ -217,11 +222,11 @@ this boundary through a separately linked caller and callee.
    rewrites, and skips. Use the first pair to measure scheduling overhead
    and the second to measure the pass and downstream compile-time costs.
    The cast, merge, and runtime-input fixtures supply correctness and
-   compilation-cost cases. For runtime attribution, first find a
-   representative workload where the admitted fold changes executable
-   work after O2. Include a positive control in the same timing harness
-   that detects a known retained work difference at the scale of the
-   claimed effect with equivalent observable results.
+   compilation-cost cases. Close the exact-wrap pilot at this scope. For a
+   future pass based on facts across calls or memory, first establish a
+   work difference after the shipped O2 pipeline. Include a positive
+   control in the same timing harness that detects a known work difference
+   at the scale of the claimed effect with equivalent observable results.
 
 Run `python3 -B scripts/test.py -- spec/native/union_tag_baseline_spec.cr`
 with the pinned oracle and the host's declared native toolchain manifest.
@@ -256,16 +261,25 @@ startup. The medians below were measured while the full suite was running.
 | `widened.adm` | 14.500 / 14.628 / 14.501 | 15.883 / 15.807 / 16.044 |
 | `runtime.adm` | 12.325 / 12.266 / 12.299 | 13.702 / 13.562 / 13.736 |
 
-The measured ranges overlapped in every stage, including assembly and object
-generation. These measurements cover stages after plan construction. Both
-fixtures produced byte-identical release objects across modes on the pinned
-LLVM 22.1.8 toolchain.
+`runtime.adm` is the no-op timing control. Its assembler input is
+identical across the three modes. In `widened.adm` the fold removes tag
+tests from the assembler input and the release objects remain byte-identical.
+The overlapping ranges are exploratory measurements under load. They do not
+resolve the overhead of the schedule or the fold. Measure on a quiet host if
+that compile-time cost becomes a decision criterion.
 
-The pilot provides a compile-time extension point for passes that emit this
-kind of result. A general MIR editor and analysis invalidation remain separate
-work. The [first shadow memory slice](MEMORY_SDD.md#first-bounded-memory-slice)
-establishes facts for future memory-sensitive edits without changing
-allocation or reclamation.
+The immediate wrapper writes a literal tag to an SSA aggregate. The tag
+query extracts that same field, so the backend can see the constant even
+when it cannot simplify the payload. In a matching LLVM 22.1.8 probe,
+`instcombine` and the shipped O2 pipeline both fold the query and retain the
+opaque payload call. A tag reload through memory the callee may write
+survives both pipelines. Keep the exact fold as an exercise of the scheduler
+and defer runtime measurement to a pass that uses facts LLVM lacks.
+
+A general MIR editor and analysis invalidation remain separate work. The
+[first shadow memory slice](MEMORY_SDD.md#first-bounded-memory-slice) uses
+compiler-produced instance IR to establish facts for future memory-sensitive
+edits.
 
 ### LLVM argument-memory attributes
 

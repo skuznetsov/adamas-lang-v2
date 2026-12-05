@@ -1,6 +1,6 @@
 # Effects, Escape, and Hybrid Memory SDD
 
-**Status:** PROPOSED. No memory-analysis, allocation, ownership, reclamation, or concurrency capability is admitted or design-sealed.
+**Status:** PROPOSED. The native instance path supplies a GC baseline. Hybrid placement and reclamation, ownership analysis, and concurrency contracts remain open.
 **Purpose:** Specify the fact boundary for automating lifetime/storage decisions while preserving pinned Crystal behavior. This is an architecture contract, not an allocator implementation plan.
 **Compatibility:** Full Crystal 1.21.1 plus its standard library at commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive gated extensions, as pinned in [FRONTIER_SDD.md](FRONTIER_SDD.md). Supported platform C/FFI contracts are required; cross-compiler Crystal binary interoperability remains a separate open contract.
 
@@ -8,7 +8,9 @@
 
 The product target includes a hybrid stack of slab allocation, ARC, atomic ARC, and GC, selected using analyses that reduce manual ownership/lifetime work and may reduce compile-time and LLVM optimization work. The intended convenience and any advantage over Rust's borrowing model are hypotheses: compare representative programs and explicit guarantees. Runtime speed, compile time, LLVM time, memory use, and LSP latency are separate measures. No source label or selected analysis fact proves a benefit.
 
-The v2 checkout is still a scaffold. The legacy `../adamas` checkout is dirty/in-progress; these excerpts show inspected source shape only, not current correctness or reproduced runtime failures.
+The current v2 native instance path provides a source-backed GC baseline for
+the first shadow slice. The legacy `../adamas` checkout is dirty/in-progress.
+The legacy excerpts below establish inspected source shape.
 
 | Bounded observation | Pressure on this design |
 |---|---|
@@ -100,8 +102,8 @@ Effect, escape, and ownership summaries are derived from the semantic snapshot a
 
 Analysis is demand-scoped. A CLI memory plan is requested only for code being emitted and must close the transitive lifetime/effect/root/cycle/observability dependencies required for that plan. LSP queries may use partial facts for diagnostics/hover and must not force unrelated whole-program memory analysis. Partial editor facts never become backend allocation or reclamation authority. Requests/results remain bound to the captured snapshot and dependency signatures defined in the [Frontend SDD](FRONTEND_SDD.md); stale work cannot publish into a newer project generation.
 
-The first shadow analysis keys summaries by sealed callable specialization
-and fact family within the captured snapshot and analysis profile. Argument
+Shadow analyses key summaries by sealed callable specialization and fact
+family within the captured snapshot and analysis profile. Argument
 and result slots are symbolic. Runtime values and caller paths leave the key
 unchanged. Discover the requested reachable graph from sealed call targets
 under a finite work budget. Incomplete discovery yields `Unknown` for the
@@ -146,22 +148,48 @@ as an explicit memory operation.
 
 ## First bounded memory slice
 
-**Proposed first experiment: shadow-only facts, no allocator switch.**
-On a small pinned-target program after semantic identities and layout facts
-exist, analyze two otherwise equivalent objects: one proven local and
-non-escaping, and one returned or captured by a closure. Add an unknown
-FFI-retention call and a thread-published reference. Emit a test-only
-structured report of `Known/Unknown` effect, escape, ownership, scan/root
-obligations, evidence, and dependency keys. Keep generated allocation and
-reclamation behavior identical to the pinned baseline.
+**Proposed first experiment.** Run a read-only analysis on the sealed
+[`ProjectNativeInstanceEmissionPlan`](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
+before LLVM emission. The existing
+[`ProjectNativeInstanceSliceCompiler`](../src/adamas_v2/native/project_native_instance_slice_compiler.cr)
+gets `ProjectNativeInstanceProgram` from the captured source through the
+instance program builder, then binds the measured layout and runtime facts
+in the plan. Read constructions, aliases, exact receiver calls, and their
+method and initializer IR from that plan. Use the pinned Crystal-profile
+instance path. A general HIR/MIR memory representation can consume the same
+fact contract when it carries equivalent identities and operations.
 
-For identical inputs with completed graph discovery, compare cold
-recomputation and warm results in both query orders. Compare the fact
-state and any known value for each specialization and fact, its placement
-decision, and normalized coverage and dependency sets. Trace event order
-may follow execution.
+Derive object identity and source-level reference flow within the admitted
+operations. Distinguish an `Int32` computed from a receiver field from a
+transfer of the receiver itself. Report `Known` or `Unknown` per fact family
+for reference flow, effects, and provenance used by taint analysis. Each
+fact records the covered source operations, evidence, and dependencies. Record
+scanned allocation and the process-lifetime static root table separately
+from source-level reference flow, using the sealed runtime profile and the
+[current emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr).
+Source-local references still occupy registered root slots in this profile.
+Unmodeled boundaries yield `Unknown` in the affected fact family. The
+report is test-only and cannot select storage or authorize a root edit.
 
-Add a mutually recursive pair that changes a scalar counter on each call.
+Use the [alias-first and alias-second source fixtures](../spec/native/fixtures/instance-bridge-discriminators)
+as a positive control. In the current lowered plans the alias redirects the
+first receiver from allocation 0 to allocation 1. Both plans emit two
+scanned allocations and register two root slots. Demand facts from both
+compiler-built plans. The shadow report must follow the alias. Use the existing
+[product control](../spec/native/native_instance_product_integration_spec.cr)
+to check the program outcomes against pinned Crystal in debug and release.
+Compare shadow enabled and disabled on the same sealed input for identical
+LLVM emission. Exhaust the analysis budget before a demanded call is covered
+and check that dependent facts become `Unknown`. For identical inputs with
+completed discovery, compare cold recomputation and warm queries within the
+request in both orders. Match fact states, known values, evidence coverage,
+and normalized dependencies.
+
+Returned references, captures, foreign retention, publication to another
+thread, and mutually recursive retention need lowered inputs that express
+those edges. Until then, hand-built summary graphs can check analysis
+algorithms only. Once recursive reference flow is admitted, add a mutually
+recursive pair that changes a scalar counter on each call.
 One body retains the argument directly. Its retention is known and its
 caller's retention through the recursive edge is `Unknown`. Both block
 `NoEscape`, and the changing counter creates no new summary keys. Remove

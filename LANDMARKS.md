@@ -104,9 +104,8 @@ C library. At `22cfced`, the native runtime and checked-payload probes
 also lose their tag tests after O2. The checked-payload probe retains its
 trap. Explicit widening in the same library scope supplies an exact
 `UnionWrap` producer. The C client checks the exact match and miss in
-debug and release. A runtime benefit from the optional fold requires a
-surviving work difference under the fixed LLVM pipeline and a timing
-positive control.
+debug and release. Future runtime claims require a work difference that
+survives the fixed LLVM pipeline and a timing positive control.
 [Baseline, gates, and refresh conditions](docs/OPTIMIZATION_SDD.md#native-baseline-and-entry-gate).
 
 For a reload across a call, first try passing complete memory-effect
@@ -120,11 +119,14 @@ and [editor contract](docs/MEMORY_SDD.md#analysis-and-publication-boundary).
 The internal exact-tag pilot folds two tests before LLVM on the widened
 fixture. Direct handoff, the empty schedule, and the pilot publish identical
 release objects. The folded export preserves the checked call and the C
-overflow trap. Keep the direct path as the default.
+overflow trap. LLVM already folds the exact SSA tag query. Keep this as a
+scheduler pilot with direct handoff as the default.
 [Pilot scope and replay](docs/OPTIMIZATION_SDD.md#exact-union-tag-pilot).
 
-Follow with demand-scoped shadow taint and escape analysis under the
-[hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
+Follow with demand-scoped shadow taint and escape analysis on the sealed
+native instance emission plan produced from Crystal-profile source. Track
+source-level object flow and the backend's GC roots independently.
+[Hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
 Resume the language frontier with declared `FrameError`, numeric
 statuses in the C export contract, and the hosted frame cleanup control.
 [Language frontier](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation).
