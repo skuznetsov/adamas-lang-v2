@@ -18,7 +18,7 @@ private def run_gc_root_probe_tool(
 end
 
 describe "Pinned native instance collector" do
-  it "preserves distinct caller roots across a forced collection and detects a missing registration" do
+  it "distinguishes registration of mapped roots from stores to static roots" do
     manifest_path = AdamasV2::SpecSupport.toolchain_manifest_path
     runtime = AdamasV2::NativeInstanceRuntimeFacts.load(manifest_path)
     manifest = JSON.parse(File.read(manifest_path))
@@ -50,8 +50,11 @@ describe "Pinned native instance collector" do
         )
 
         {
-          "rooted"   => "collection preserved 11 37\n",
-          "unrooted" => "collection cleared the first weak link\n",
+          "rooted"              => "collection preserved 11 37\n",
+          "unrooted"            => "collection cleared the first weak link\n",
+          "static-unregistered" => "collection preserved 11 37\n",
+          "static-drop-store"   => "collection cleared the first weak link\n",
+          "static-reuse-slot"    => "collection cleared the first weak link\n",
         }.each do |mode, expected|
           stdout = IO::Memory.new
           stderr = IO::Memory.new

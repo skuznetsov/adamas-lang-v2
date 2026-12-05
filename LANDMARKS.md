@@ -136,11 +136,12 @@ typed call/return IR, or native emitter changes.
 [Handoff spec](spec/native/native_instance_product_integration_spec.cr) and
 [hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
 
-Escape stays `Unknown` in the current report. On the pinned arm64 macOS
-collector, two calls to one allocation site preserve both values with
-distinct registered caller slots. The second call verifies that collection
-ran. Without registration, the first weak link clears after its allocating
-worker exits. The control qualifies registration at `-O0` and `-O2`.
+Escape stays `Unknown` in the current report. The pinned arm64 macOS
+collector requires registration of mapped caller slots outside static
+roots and scans static caller slots automatically. The control checks
+both at `-O0` and `-O2`. Collection after the second store clears the first
+weak link if its static slot was skipped or reused. Explicit registration
+of the compiler's static table is defensive on this target.
 Next, exercise protection on the actual emitted method allocation and
 return path. Use paired local and returned allocations to check escape,
 then add taint facts for lowered effects. Keep allocation and reclamation

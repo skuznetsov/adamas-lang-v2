@@ -235,14 +235,19 @@ stays on its existing process-rooted baseline. Its scope-escape fact
 remains `Unknown` in this discriminator.
 
 The [collector control](../spec/native/native_instance_gc_roots_spec.cr)
-qualifies explicit root registration on the pinned arm64 macOS collector.
-It calls one allocation site twice with distinct caller slots at `-O0`
-and `-O2`. The second invocation forces collection and checks that the
-collection counter advanced. The joined first worker no longer contributes
-stack or register roots, and the mapped slots lie outside static roots.
-Both values survive with registration. Without it, the first object's
-weak link clears before the second allocation. The control exercises the
-collector directly. Replay it when the target, collector, or root
+qualifies root protection on the pinned arm64 macOS collector at `-O0`
+and `-O2`. It calls one allocation site twice. After the second slot
+store it forces collection and checks that the collection counter
+advanced. The joined first worker no longer contributes stack or register
+roots. The first object's weak link clears for an unregistered mapped
+slot and survives when its range is registered.
+
+The pinned collector already scans the static slots in this executable.
+Distinct static slots preserve both values without explicit registration.
+Omitting the first store or overwriting its slot clears the first weak
+link. The current `module-static-pointer-table` emission retains explicit
+registration as a defensive measure on this target. The control exercises
+the collector directly. Replay it when the target, collector, or root
 representation changes.
 
 For the first straight-line native method slice, the emission plan must
@@ -250,9 +255,11 @@ identify the live slots by invocation and record which references must
 be rooted across each collecting operation. A returned reference must
 remain protected through transfer to a live caller root or its last use.
 Verify the actual emitted path with a test-only collection trigger in
-the second invocation.
-The negative control must expose lost protection even when incidental
-stack, register, or static roots would otherwise keep the object alive.
+the second invocation. To detect slot reuse, collect after the second
+store and observe the first object's weak link before loading either
+result into the caller. An omitted or overwritten store is a
+discriminating mutation for this static table once incidental stack and
+register roots are gone.
 The source profile still refuses explicit collection calls.
 
 Foreign retention, thread publication, and recursive retention each need

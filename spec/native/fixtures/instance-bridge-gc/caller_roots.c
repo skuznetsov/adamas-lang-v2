@@ -28,18 +28,11 @@ struct call {
   bool collect;
   bool did_collect;
   bool first_survived;
-  bool installed;
+  bool completed;
 };
 
 static void *produce(void *opaque) {
   struct call *call = opaque;
-  if (call->collect) {
-    uintptr_t before = GC_get_gc_no();
-    GC_gcollect();
-    call->did_collect = GC_get_gc_no() != before;
-    call->first_survived = *call->weak_first != NULL;
-  }
-
   struct object *object = GC_malloc(sizeof(*object));
   if (!object) {
     return NULL;
@@ -51,43 +44,66 @@ static void *produce(void *opaque) {
       return NULL;
     }
   }
-  *call->slot = object;
-  call->installed = true;
+  if (call->slot) {
+    *call->slot = object;
+  }
+  if (call->collect) {
+    uintptr_t before = GC_get_gc_no();
+    GC_gcollect();
+    call->did_collect = GC_get_gc_no() != before;
+    call->first_survived = *call->weak_first != NULL;
+  }
+  call->completed = true;
   return NULL;
 }
 
 int main(int argc, char **argv) {
-  if (argc != 2 || (strcmp(argv[1], "rooted") && strcmp(argv[1], "unrooted"))) {
+  if (argc != 2) {
     return 2;
   }
-  bool rooted = strcmp(argv[1], "rooted") == 0;
+  bool registered = strcmp(argv[1], "rooted") == 0;
+  bool mapped = registered || strcmp(argv[1], "unrooted") == 0;
+  bool static_intact = strcmp(argv[1], "static-unregistered") == 0;
+  bool drop_store = strcmp(argv[1], "static-drop-store") == 0;
+  bool reuse_slot = strcmp(argv[1], "static-reuse-slot") == 0;
+  if (!(mapped || static_intact || drop_store || reuse_slot)) {
+    return 2;
+  }
+  bool expect_first_survives = registered || static_intact;
   GC_init();
 
-  /* The mapped slots are outside the collector's static roots and heap. */
-  struct object **slots = mmap(NULL, 2 * sizeof(*slots), PROT_READ | PROT_WRITE,
-                              MAP_PRIVATE | MAP_ANON, -1, 0);
+  static struct object *static_slots[2];
+  struct object **slots = static_slots;
+  if (mapped) {
+    /* These slots are outside the collector's static roots and heap. */
+    slots = mmap(NULL, 2 * sizeof(*slots), PROT_READ | PROT_WRITE,
+                 MAP_PRIVATE | MAP_ANON, -1, 0);
+  }
   void **weak_first = GC_malloc_atomic_uncollectable(sizeof(*weak_first));
   if (slots == MAP_FAILED || !weak_first) {
     fputs("could not allocate root slots or weak link\n", stderr);
     return 3;
   }
-  if (rooted) {
+  if (registered) {
     GC_add_roots(slots, slots + 2);
   }
 
-  struct call first = { .slot = slots, .weak_first = weak_first, .value = 11 };
+  struct call first = {
+    .slot = drop_store ? NULL : slots, .weak_first = weak_first, .value = 11,
+  };
   struct call second = {
-    .slot = slots + 1, .weak_first = weak_first, .value = 37, .collect = true,
+    .slot = reuse_slot ? slots : slots + 1,
+    .weak_first = weak_first, .value = 37, .collect = true,
   };
   pthread_t worker;
   /* Joining drops incidental roots from the first worker's stack/registers. */
   if (GC_pthread_create(&worker, NULL, produce, &first) ||
-      GC_pthread_join(worker, NULL) || !first.installed) {
+      GC_pthread_join(worker, NULL) || !first.completed) {
     fputs("first allocation or weak-link registration failed\n", stderr);
     return 4;
   }
   if (GC_pthread_create(&worker, NULL, produce, &second) ||
-      GC_pthread_join(worker, NULL) || !second.installed) {
+      GC_pthread_join(worker, NULL) || !second.completed) {
     fputs("second allocation failed\n", stderr);
     return 5;
   }
@@ -95,11 +111,11 @@ int main(int argc, char **argv) {
     fputs("forced collection did not run\n", stderr);
     return 6;
   }
-  if (second.first_survived != rooted) {
+  if (second.first_survived != expect_first_survives) {
     fputs(second.first_survived ? "unrooted object survived\n" : "rooted object was lost\n", stderr);
     return 7;
   }
-  if (!rooted) {
+  if (!expect_first_survives) {
     puts("collection cleared the first weak link");
     return 0;
   }
