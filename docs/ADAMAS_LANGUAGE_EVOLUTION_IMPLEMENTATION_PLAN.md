@@ -1265,7 +1265,8 @@ fixtures, or toolchain pins change.
 
 Qualify `adamas_checked_add` with two `Int32` parameters and an `Int32`
 result. Put the checked addition in a called Adamas function so the test
-also exercises propagation to the wrapper. The independently compiled
+also exercises the trap at an operation inside the closed call graph.
+The independently compiled
 [C caller](../spec/native/fixtures/hosted_scalar/scalar_export_test.c)
 includes the export header and checks the signed C prototype, ordinary
 results, and a successful return of `INT32_MAX`. In a separate process

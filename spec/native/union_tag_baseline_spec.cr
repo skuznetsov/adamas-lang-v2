@@ -406,7 +406,13 @@ describe "tagged union test baseline" do
       receivers = ir.scan(UNION_TAG_EXTRACT).map(&.[1])
       receivers.size.should eq(2)
       receivers.each { |receiver| ir.should contain("#{receiver} = insertvalue { i1, i32 }") }
-      ir.lines.count(&.includes?(" = call i1 @.#{helper.symbol}(")).should eq(1)
+      ir.should contain("define i32 @adamas_union_variant(i32 %arg0)")
+      ir.should contain("define internal i32 @.#{helper.symbol}(i32 %arg0)")
+      ir.lines.count(&.includes?(" = call i32 @.#{helper.symbol}(")).should eq(1)
+      ir.should_not contain("%callout")
+      ir.should_not contain("%result")
+      ir.should_not contain("call.overflow")
+      ir.should match(/^overflow\.\d+:\n  call void @llvm\.trap\(\)\n  unreachable$/m)
     end
 
     with_union_tag_program("runtime") do |program|

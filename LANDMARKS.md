@@ -4,6 +4,23 @@
 
 Build an Adamas compiler that reaches a correct `S0 → S1 → S2 → S3` self-bootstrap while preserving the full pinned Crystal 1.21.1 language and standard library, with additive gated extensions. The current pin is upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). This is the umbrella goal; no stage bootstrap or full-language capability is currently admitted. The active operation authority is local-only; no push, remote history change, or publication is authorized.
 
+## Checked scalar C call ABI, 2026-12-04
+
+A closed integer C export graph returns each scalar directly and traps
+at the checked operation that overflows. This includes private Boolean
+helpers. Typed failures, borrowed bytes, frame output, and the executable
+harness use their own status conventions.
+[Native scalar C contract](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
+
+On Apple M2 Max with LLVM 22.1.8 and the declared macOS arm64 target,
+the two-recursive-call `fib(40)` (`n < 2` returns `n`) took 579.2 ms
+on `8bf7d5b`, 378.1 ms with direct returns, and 378.6 ms in C compiled
+with Clang `-O2 -ftrapv`. Each median uses 11 interleaved calls timed by
+the same separately linked C host, with one warmup per build and an
+expected result of `102334155`. The release Adamas object was 432 bytes
+after the change, down from 576. Refresh the measurement if the target,
+LLVM pipeline, checked arithmetic, or call ABI changes.
+
 ## Tagged-union optimization baseline, 2026-12-03
 
 Pinned Crystal executes the explicit-widening and merged `Int32 | Bool`

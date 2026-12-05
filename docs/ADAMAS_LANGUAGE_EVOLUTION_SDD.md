@@ -812,12 +812,13 @@ namespaces. Future-library name patterns are outside this check.
 [C11 draft §7.1.3](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf#page=200).
 [Clang language modes](https://clang.llvm.org/docs/UsersManual.html#differences-between-various-standard-modes).
 The compiler publishes the object and header together. A successful
-scalar C call returns the declared value. The C wrapper handles
-checked arithmetic overflow with `llvm.trap` followed by `unreachable`.
-This is a silent trap, including when a called Adamas function
-propagates overflow.
-The wrapper reads the result slot only on success.
-The `OVERFLOW` marker belongs to the executable test harness.
+scalar C call returns the declared value. In a closed export graph whose
+C parameter and result types are `Int32` or `UInt64`, each function
+returns its value directly, including private helpers returning `Bool`.
+Checked arithmetic in this graph traps at the overflowing operation
+with `llvm.trap` followed by `unreachable`. The trap is silent.
+Borrowed-byte and frame exports use status and result slots internally.
+The executable test harness uses its overflow status to print `OVERFLOW`.
 The scalar object exposes the authored export as its sole external
 definition and has no unresolved references. Require independently
 compiled C and C++ callers to resolve this symbol from the supplied object.
@@ -834,7 +835,7 @@ In opted-in scalar code, `UInt64` accepts decimal literals with
 `_u64` and the existing hexadecimal literals typed as `UInt64`.
 Binary `+` and `-` on two `UInt64` operands produce a checked
 `UInt64`. A sum above `UInt64::MAX` or subtraction below zero
-propagates the overflow flag through scalar calls to the C wrapper.
+traps at the overflowing operation within an integer-only C export graph.
 LLVM uses `i64` with unsigned addition and subtraction overflow flags.
 [LLVM addition](https://llvm.org/docs/LangRef.html#llvm-uadd-with-overflow-intrinsics)
 and [LLVM subtraction](https://llvm.org/docs/LangRef.html#llvm-usub-with-overflow-intrinsics).
