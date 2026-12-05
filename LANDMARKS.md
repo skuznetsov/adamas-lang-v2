@@ -12,14 +12,43 @@ helpers. Typed failures, borrowed bytes, frame output, and the executable
 harness use their own status conventions.
 [Native scalar C contract](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
-On Apple M2 Max with LLVM 22.1.8 and the declared macOS arm64 target,
-the two-recursive-call `fib(40)` (`n < 2` returns `n`) took 579.2 ms
-on `8bf7d5b`, 378.1 ms with direct returns, and 378.6 ms in C compiled
-with Clang `-O2 -ftrapv`. Each median uses 11 interleaved calls timed by
-the same separately linked C host, with one warmup per build and an
-expected result of `102334155`. The release Adamas object was 432 bytes
-after the change, down from 576. Refresh the measurement if the target,
-LLVM pipeline, checked arithmetic, or call ABI changes.
+The size and timing measurements use this self-recursive C export.
+
+```crystal
+fun adamas_fib(n : Int32) : Int32
+  if n < 2
+    n
+  else
+    adamas_fib(n - 1) + adamas_fib(n - 2)
+  end
+end
+```
+
+On Apple M2 Max with LLVM 22.1.8 and the manifested macOS arm64 target,
+the release object shrank from 576 bytes on `8bf7d5b` to 432 bytes on
+`df6ae26`. Moving the recursion to a `def fib` helper with the same body
+and forwarding from `fun adamas_fib` produced 576 and 472 bytes, respectively.
+The C header was identical across all four builds.
+
+The initial `fib(40)` medians were 579.2 ms on `8bf7d5b`, 378.1 ms on
+`df6ae26`, and 378.6 ms with Clang `-O2 -ftrapv` using its default
+frame-pointer policy. A repeat on the same host included both Clang variants.
+
+| Build | Median (ms) | Range (ms) |
+| --- | ---: | ---: |
+| Adamas release `8bf7d5b` | 560.4 | 558.1–565.3 |
+| Adamas release `df6ae26` | 364.7 | 356.3–369.5 |
+| Clang `-O2 -ftrapv` | 364.8 | 357.4–371.0 |
+| Clang `-O2 -ftrapv -fomit-frame-pointer` | 362.0 | 354.0–364.7 |
+
+Each run used one warmup per build and 11 interleaved samples timed by the
+same separately compiled C host. Every call returned `102334155`.
+The default Clang build establishes a frame using `add x29, sp, #0x10`
+and has 16 instructions. The Adamas direct-return build and Clang with
+`-fomit-frame-pointer` each have 15 instructions and carry `x29` through
+the recursive calls. Unwinding by the `x29` chain alone can skip those
+recursive frames. Refresh the comparison if the target, LLVM pipeline,
+checked arithmetic, call ABI, or frame-pointer policy changes.
 
 ## Tagged-union optimization baseline, 2026-12-03
 
