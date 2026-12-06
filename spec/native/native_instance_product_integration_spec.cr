@@ -119,19 +119,19 @@ private def instrument_native_static_roots(ir : String, variant : Symbol) : Stri
   first_ready = "allocation_ready_0:"
   ir = replace_native_static_roots_ir_line(ir, first_ready, "#{first_ready}\n  call void @adamas_spec_watch_first(ptr %allocated_0)")
   first_store = "  store volatile ptr %allocated_0, ptr %root_slot_0"
+  second_store = "  store volatile ptr %allocated_1, ptr %root_slot_1"
   case variant
   when :unregistered
     ir = replace_native_static_roots_ir_line(ir, "  call void @GC_add_roots(ptr @instance_roots, ptr %root_table_end)", "")
   when :drop_store
     ir = replace_native_static_roots_ir_line(ir, first_store, "")
-  when :late_store
-    ir = replace_native_static_roots_ir_line(ir, first_store, "")
-    ir = replace_native_static_roots_ir_line(ir, "  ret i32 0", "#{first_store}\n  ret i32 0")
   when :reuse_slot
-    ir = replace_native_static_roots_ir_line(ir,
-      "  store volatile ptr %allocated_1, ptr %root_slot_1",
-      "  store volatile ptr %allocated_1, ptr %root_slot_0",
-    )
+    ir = replace_native_static_roots_ir_line(ir, second_store, "  store volatile ptr %allocated_1, ptr %root_slot_0")
+  when :late_first_store, :late_second_store, :duplicate_second_slot
+    store = variant == :late_first_store ? first_store : second_store
+    replacement = variant == :duplicate_second_slot ? "  store volatile ptr %allocated_0, ptr %root_slot_1" : ""
+    ir = replace_native_static_roots_ir_line(ir, store, replacement)
+    ir = replace_native_static_roots_ir_line(ir, "  ret i32 0", "#{store}\n  ret i32 0")
   end
   ir + <<-LLVM
 
@@ -146,16 +146,27 @@ private def instrument_native_static_roots(ir : String, variant : Symbol) : Stri
 end
 
 describe "ProductCompiler native instance integration" do
-  it "checks emitted static root stores before a collecting call and after the program thread exits" do
+  it "checks all prior static root slots at each allocation and after the program thread exits" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-static-roots") do |scratch|
       source_root = File.join(__DIR__, "fixtures", "instance-bridge-gc")
       oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
       oracle[:success].should be_true
       oracle[:stdout].should eq("1\n")
       host = compile_native_static_roots_host(scratch)
+      lost_first = "first object lost after collection\n"
+      variants = {
+        intact:                {0, ""},
+        unregistered:          {0, ""},
+        drop_store:            {7, lost_first},
+        reuse_slot:            {7, lost_first},
+        late_first_store:      {9, "invalid root slot 0 before allocation 2\n"},
+        late_second_store:     {9, "invalid root slot 1 before allocation 3\n"},
+        duplicate_second_slot: {9, "invalid root slot 1 before allocation 3\n"},
+      }
 
       {"debug", "release"}.each do |mode|
-        {intact: 0, unregistered: 0, drop_store: 7, reuse_slot: 7, late_store: 9}.each do |variant, expected_exit|
+        variants.each do |variant, expected|
+          expected_exit, expected_stderr = expected
           output = File.join(scratch, "#{mode}-#{variant}")
           transform = ->(ir : String) { instrument_native_static_roots(ir, variant) }
           observe_native_instance_emission(source_root, output, mode: mode, transform_ir: transform, link_object: host)
@@ -164,17 +175,12 @@ describe "ProductCompiler native instance integration" do
           stderr = IO::Memory.new
           executable = File.join(output, "bundle", "bin", "program")
           status = Process.run(executable, clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(expected_exit), "#{mode} #{variant} #{status}: #{stderr}"
           if expected_exit == 7
             stdout.to_s.should eq(oracle[:stdout])
           else
             stdout.to_s.should eq(oracle[:stdout] + "collection preserved 11 37\n")
           end
-          status.exit_code?.should eq(expected_exit), "#{mode} #{variant} #{status}: #{stderr}"
-          expected_stderr = case expected_exit
-                            when 7 then "first object lost after collection\n"
-                            when 9 then "first root missing before second allocation\n"
-                            else        ""
-                            end
           stderr.to_s.should eq(expected_stderr)
         end
       end

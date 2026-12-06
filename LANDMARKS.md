@@ -145,10 +145,11 @@ of the compiler's static table is defensive on this target.
 The product control checks the emitted table in debug and release. After
 the program thread exits, a forced collection preserves both watched
 objects without explicit registration. Removing the first store or
-redirecting the second clears the first weak link. At entry to the
-second allocation, the product control separately verifies that the
-first slot already holds the watched reference. A store moved to program
-exit passes the post-join survival check and fails the entry check.
+redirecting the second clears the first weak link. At each allocation,
+the product control checks every prior slot for a non-null, distinct
+reference and confirms the first slot's identity. Delaying either store
+or temporarily duplicating the first pointer in the second slot preserves
+both objects after join and fails at the affected allocation boundary.
 Next, exercise protection on the emitted method allocation and return
 path. Check active invocation slots at collecting calls and verify
 returned-object survival through the caller's slots after the producer

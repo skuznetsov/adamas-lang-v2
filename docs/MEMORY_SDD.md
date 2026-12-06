@@ -256,12 +256,14 @@ release. The host joins that thread and forces collection before loading
 either watched slot. Both objects survive with or without explicit
 registration. Removing the first store or redirecting the second to the
 first slot clears the first weak link. The spec also compares the source
-program's output with pinned Crystal. An allocator-entry probe checks that
-the first slot holds the watched reference when the second allocation
-begins. Moving that store to the end of the program preserves both objects
-after collection and fails the allocator-entry check. This exercises
-`store_before_may_collect` at one allocation boundary in the emitted
-process-rooted table.
+program's output with pinned Crystal. At each allocation, the entry probe
+checks that every prior slot holds a non-null, distinct reference and
+checks the first slot's identity against its weak link. A delayed first
+store fails at the second allocation. A delayed second store or a second
+slot temporarily holding the first object's reference fails at the third
+allocation. All three mutations preserve both objects after collection.
+This exercises `store_before_may_collect` at both nonempty prefixes of
+the emitted fixture's process-rooted table.
 
 For the first straight-line native method slice, the emission plan must
 identify the live slots by invocation and record which references must

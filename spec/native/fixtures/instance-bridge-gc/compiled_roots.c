@@ -20,15 +20,38 @@ struct counter {
 int adamas_spec_program(void);
 struct counter **adamas_spec_root_slots(void);
 
+enum { ROOT_SLOT_COUNT = 3 };
+
 static void **first_weak;
 static int first_link_registered;
 static unsigned program_allocations;
-static int first_root_at_second_allocation;
+static unsigned first_bad_allocation;
+static int first_bad_slot;
+
+static int invalid_prior_slot(unsigned prior_count) {
+  struct counter **slots = adamas_spec_root_slots();
+  for (unsigned slot = 0; slot < prior_count; ++slot) {
+    struct counter *root = slots[slot];
+    if (!root || (slot == 0 && root != *first_weak)) {
+      return (int)slot;
+    }
+    for (unsigned previous = 0; previous < slot; ++previous) {
+      if (slots[previous] == root) {
+        return (int)slot;
+      }
+    }
+  }
+  return -1;
+}
 
 void *adamas_spec_allocate(size_t bytes) {
-  if (++program_allocations == 2) {
-    struct counter *root = adamas_spec_root_slots()[0];
-    first_root_at_second_allocation = root && root == *first_weak;
+  ++program_allocations;
+  if (!first_bad_allocation && program_allocations <= ROOT_SLOT_COUNT) {
+    int slot = invalid_prior_slot(program_allocations - 1);
+    if (slot >= 0) {
+      first_bad_allocation = program_allocations;
+      first_bad_slot = slot;
+    }
   }
   return GC_malloc(bytes);
 }
@@ -59,8 +82,8 @@ int main(void) {
     fputs("program or weak-link registration failed\n", stderr);
     return 4;
   }
-  if (program_allocations != 3) {
-    fputs("expected three program allocations\n", stderr);
+  if (program_allocations != ROOT_SLOT_COUNT) {
+    fprintf(stderr, "expected %d program allocations, got %u\n", ROOT_SLOT_COUNT, program_allocations);
     return 5;
   }
 
@@ -83,8 +106,8 @@ int main(void) {
     return 8;
   }
   printf("collection preserved %d %d\n", slots[0]->value, slots[1]->value);
-  if (!first_root_at_second_allocation) {
-    fputs("first root missing before second allocation\n", stderr);
+  if (first_bad_allocation) {
+    fprintf(stderr, "invalid root slot %d before allocation %u\n", first_bad_slot, first_bad_allocation);
     return 9;
   }
   return 0;
