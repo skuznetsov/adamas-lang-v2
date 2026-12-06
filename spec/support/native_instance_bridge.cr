@@ -1,4 +1,5 @@
 require "file_utils"
+require "json"
 require "random/secure"
 
 module AdamasV2
@@ -136,6 +137,24 @@ module AdamasV2
           stdout:    stdout.to_s,
           stderr:    stderr.to_s,
         }
+      end
+
+      def self.compile_probe_host(scratch : String, fixture : String, manifest_path : String) : String
+        manifest = JSON.parse(File.read(manifest_path))
+        sdk = manifest["sdk"]
+        environment = {
+          "DEVELOPER_DIR" => sdk["developer_dir"].as_s,
+          "SDKROOT"       => sdk["path"].as_s,
+          "LDFLAGS"       => nil,
+          "CPPFLAGS"      => nil,
+        }
+        target = manifest["link_arguments"].as_a.map(&.as_s).reject(&.starts_with?("-fuse-ld="))
+        object = File.join(scratch, "probe_host.o")
+        arguments = %w(-O2 -std=c11 -fno-lto -Wall -Wextra -Werror) + target + ["-c", fixture, "-o", object]
+        diagnostic = IO::Memory.new
+        status = Process.run(manifest["tools"]["clang"]["path"].as_s, arguments, env: environment, output: diagnostic, error: diagnostic)
+        raise "compile instance probe host #{status}: #{diagnostic}" unless status.success?
+        object
       end
     end
   end

@@ -94,21 +94,7 @@ private def write_native_reference_project(directory : String, return_expression
 end
 
 private def compile_native_instance_probe_host(scratch : String, fixture : String) : String
-  manifest = JSON.parse(File.read(NATIVE_INSTANCE_PRODUCT_ROOT))
-  sdk = manifest["sdk"]
-  environment = {
-    "DEVELOPER_DIR" => sdk["developer_dir"].as_s,
-    "SDKROOT"       => sdk["path"].as_s,
-    "LDFLAGS"       => nil,
-    "CPPFLAGS"      => nil,
-  }
-  target = manifest["link_arguments"].as_a.map(&.as_s).reject(&.starts_with?("-fuse-ld="))
-  object = File.join(scratch, "probe_host.o")
-  arguments = %w(-O2 -std=c11 -fno-lto -Wall -Wextra -Werror) + target + ["-c", fixture, "-o", object]
-  diagnostic = IO::Memory.new
-  status = Process.run(manifest["tools"]["clang"]["path"].as_s, arguments, env: environment, output: diagnostic, error: diagnostic)
-  status.success?.should be_true, "compile instance probe host #{status}: #{diagnostic}"
-  object
+  AdamasV2::SpecSupport::NativeInstanceBridge.compile_probe_host(scratch, fixture, NATIVE_INSTANCE_PRODUCT_ROOT)
 end
 
 private def replace_native_instance_ir_line(ir : String, line : String, replacement : String) : String

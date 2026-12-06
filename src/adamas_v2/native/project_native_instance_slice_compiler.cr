@@ -134,6 +134,13 @@ module AdamasV2
                 when ProjectNativeInstanceProgramBuilt
                   built.program
                 when ProjectNativeInstanceProgramRejected
+                  if built.code == "UseAfterForeignKeyConsumption" && (source = built.source)
+                    return ProjectNativeInstanceSliceRefused.new(NativeDiagnostic.new(
+                      NativeDiagnosticCode::InvalidType,
+                      built.message,
+                      inventory.bridge.hir_snapshot.resolve(source).span,
+                    ))
+                  end
                   return refused(NativeDiagnosticCode::UnsupportedSyntax, "selected instance program refused source: #{built.message}")
                 else
                   return refused(NativeDiagnosticCode::InvalidScalarTree, "selected instance program returned an unknown outcome")

@@ -143,6 +143,8 @@ module AdamasV2
     getter borrowed : ProjectNativeInstanceRootRef
     getter retained : ProjectNativeInstanceRootRef
     getter borrowed_at : ProjectHirNodeHandle
+    getter acquired_at : ProjectHirNodeHandle
+    getter empty_read_at : ProjectHirNodeHandle?
     getter retained_at : ProjectHirNodeHandle
     getter retrieved_at : ProjectHirNodeHandle
     getter released_at : ProjectHirNodeHandle
@@ -151,6 +153,8 @@ module AdamasV2
       @borrowed : ProjectNativeInstanceRootRef,
       @retained : ProjectNativeInstanceRootRef,
       @borrowed_at : ProjectHirNodeHandle,
+      @acquired_at : ProjectHirNodeHandle,
+      @empty_read_at : ProjectHirNodeHandle?,
       @retained_at : ProjectHirNodeHandle,
       @retrieved_at : ProjectHirNodeHandle,
       @released_at : ProjectHirNodeHandle,
@@ -163,12 +167,14 @@ module AdamasV2
       borrowed : ProjectNativeInstanceRootRef,
       retained : ProjectNativeInstanceRootRef,
       borrowed_at : ProjectHirNodeHandle,
+      acquired_at : ProjectHirNodeHandle,
+      empty_read_at : ProjectHirNodeHandle?,
       retained_at : ProjectHirNodeHandle,
       retrieved_at : ProjectHirNodeHandle,
       released_at : ProjectHirNodeHandle,
       source : ProjectHirNodeHandle,
     ) : ProjectNativeInstanceForeignRetentionInstruction
-      new(borrowed, retained, borrowed_at, retained_at, retrieved_at, released_at, source)
+      new(borrowed, retained, borrowed_at, acquired_at, empty_read_at, retained_at, retrieved_at, released_at, source)
     end
   end
 
@@ -609,22 +615,31 @@ module AdamasV2
         raise ArgumentError.new("foreign retention requires its exact root library and source region")
       end
       source = ProjectNativeInstanceForeignRetentionSource.resolve(tree, statements, index)
-      unless source && locals[source.borrowed_local]? == instruction.borrowed && locals[source.retained_local]? == instruction.retained
+      unless source && !source.outside_key_use(tree, statements, index) &&
+             locals[source.borrowed_local]? == instruction.borrowed && locals[source.retained_local]? == instruction.retained
         raise ArgumentError.new("foreign retention differs from its exact source operands")
       end
       evidence = {
         {instruction.borrowed_at, source.borrowed_at},
+        {instruction.acquired_at, source.acquired_at},
+        {instruction.empty_read_at, source.empty_read_at},
         {instruction.retained_at, source.retained_at},
         {instruction.retrieved_at, source.retrieved_at},
         {instruction.released_at, source.released_at},
       }
-      unless evidence.all? { |handle, node| root_source?(handle) && bridge.hir_snapshot.resolve(handle).same?(node) }
+      unless evidence.all? do |handle, node|
+               if handle && node
+                 root_source?(handle) && bridge.hir_snapshot.resolve(handle).same?(node)
+               else
+                 handle.nil? && node.nil?
+               end
+             end
         raise ArgumentError.new("foreign retention differs from its exact source calls")
       end
-      validate_foreign_root_order!(library, statements, index)
+      validate_foreign_root_order!(library, statements, index, source.statement_count)
     end
 
-    private def validate_foreign_root_order!(library : SyntaxNode, statements : Array(SyntaxNode), start : Int32) : Nil
+    private def validate_foreign_root_order!(library : SyntaxNode, statements : Array(SyntaxNode), start : Int32, count : Int32) : Nil
       # Cover the complete root stream so a valid-looking operand cannot be
       # obtained by omitting or moving an earlier source assignment.
       actual = [] of NodeRef
@@ -637,7 +652,7 @@ module AdamasV2
           actual << instruction.source.source_ref.node_ref
           actual << instruction.output_binding.source.source_ref.node_ref
         when ProjectNativeInstanceForeignRetentionInstruction
-          actual.concat(statements[start, ProjectNativeInstanceForeignRetentionSource::STATEMENT_COUNT].map(&.ref))
+          actual.concat(statements[start, count].map(&.ref))
         end
       end
       expected = statements.reject do |node|
@@ -800,9 +815,15 @@ module AdamasV2
           unless source
             raise refusal("UnsupportedForeignRetention", "expected a private foreign key with the exact borrow, store, read, and delete guards", handle(root, statement.ref))
           end
+          if use = source.outside_key_use(root.tree, statements, index)
+            if use.span.start_byte >= source.released_at.span.end_byte
+              raise refusal("UseAfterForeignKeyConsumption", "foreign key '#{source.key_local}' was consumed by 'pthread_key_delete'", handle(root, use.ref))
+            end
+            raise refusal("UnsupportedForeignRetention", "foreign key '#{source.key_local}' is private to its owning region", handle(root, use.ref))
+          end
           lower_foreign_retention!(root, statement, source)
           foreign_seen = true
-          next_statement = index + ProjectNativeInstanceForeignRetentionSource::STATEMENT_COUNT
+          next_statement = index + source.statement_count
           next
         end
         join = statements[index + 1]?
@@ -836,7 +857,8 @@ module AdamasV2
         raise refusal("UnsupportedForeignRetentionOperand", "foreign retention requires aliases of earlier root constructions", handle(origin, start.ref))
       end
       @instructions << ProjectNativeInstanceForeignRetentionInstruction.issue(
-        borrowed, retained, handle(origin, source.borrowed_at.ref), handle(origin, source.retained_at.ref),
+        borrowed, retained, handle(origin, source.borrowed_at.ref), handle(origin, source.acquired_at.ref),
+        source.empty_read_at.try { |read| handle(origin, read.ref) }, handle(origin, source.retained_at.ref),
         handle(origin, source.retrieved_at.ref), handle(origin, source.released_at.ref), handle(origin, start.ref),
       )
     end

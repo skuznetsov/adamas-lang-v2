@@ -7,6 +7,7 @@ require "../support/toolchain_manifest"
 private FOREIGN_RETENTION_TARGET   = AdamasV2::PinnedCrystalProfileLock::TARGET
 private FOREIGN_RETENTION_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private FOREIGN_RETENTION_FIXTURE  = File.realpath(File.expand_path("fixtures/instance-bridge-foreign-retention", __DIR__))
+private FOREIGN_EMPTY_KEY_GUARD    = "::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_getspecific(key).null?\n"
 
 private def native_foreign_retention_compiler(
   project_root : String,
@@ -44,8 +45,9 @@ private def observe_native_foreign_retention(
   *,
   report_enabled : Bool = false,
   transform_ir : Proc(String, String)? = nil,
+  link_object : String? = nil,
 ) : AdamasV2::SpecSupport::NativeInstanceEmissionObservation
-  observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(report_enabled, false, transform_ir)
+  observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(report_enabled, false, transform_ir, link_object)
   result = observation.capture do
     native_foreign_retention_compiler(project_root).compile(
       root_path: File.join(project_root, "main.cr"),
@@ -62,27 +64,36 @@ private def observe_native_foreign_retention(
   observation
 end
 
-private def replace_foreign_store_with_success(ir : String) : String
+private def replace_foreign_status_with_success(ir : String, function : String) : String
   lines = ir.lines(chomp: false)
-  index = lines.index { |line| line.includes?("call i32 @pthread_setspecific(") } ||
-          raise "expected one pthread_setspecific call in emitted IR"
-  lines.count { |line| line.includes?("call i32 @pthread_setspecific(") }.should eq(1)
-  lhs = lines[index].split(" = ", 2).first || raise "pthread_setspecific result is not assigned"
+  call = "call i32 @#{function}("
+  index = lines.index(&.includes?(call)) || raise "expected one #{function} call in emitted IR"
+  lines.count(&.includes?(call)).should eq(1)
+  lhs = lines[index].split(" = ", 2).first
   lines[index] = "#{lhs} = add i32 0, 0\n"
   lines.join
 end
 
+private def observe_foreign_key_calls(ir : String) : String
+  ir.gsub("@pthread_key_create(", "@adamas_spec_key_create(")
+    .gsub("@pthread_key_delete(", "@adamas_spec_key_delete(")
+end
+
 module AdamasV2
   class ProjectNativeInstanceProgram
-    def with_wrong_foreign_retained_slot_for_spec : ProjectNativeInstanceProgram
+    def with_foreign_retention_for_spec(
+      *,
+      retained : ProjectNativeInstanceRootRef? = nil,
+      empty_read_at : ProjectHirNodeHandle? = nil,
+    ) : ProjectNativeInstanceProgram
       instructions = @instructions.map do |instruction|
         if instruction.is_a?(ProjectNativeInstanceForeignRetentionInstruction)
-          retained = instruction.retained
-          wrong = ProjectNativeInstanceRootRef.new(1 - retained.slot)
           ProjectNativeInstanceForeignRetentionInstruction.issue(
             instruction.borrowed,
-            wrong,
+            retained || instruction.retained,
             instruction.borrowed_at,
+            instruction.acquired_at,
+            empty_read_at || instruction.empty_read_at,
             instruction.retained_at,
             instruction.retrieved_at,
             instruction.released_at,
@@ -191,7 +202,7 @@ describe "native instance foreign retention" do
           flow.foreign_effects(report.program.constructions[borrowed_id], max_operations: 1).should eq(borrowed_fact)
 
           expect_raises(ArgumentError, "foreign retention differs from its exact source operands") do
-            report.program.with_wrong_foreign_retained_slot_for_spec
+            report.program.with_foreign_retention_for_spec(retained: AdamasV2::ProjectNativeInstanceRootRef.new(borrowed_id))
           end
 
           if selected == "second" && mode == "debug"
@@ -200,7 +211,7 @@ describe "native instance foreign retention" do
               project,
               failed_output,
               mode,
-              transform_ir: ->(input : String) { replace_foreign_store_with_success(input) },
+              transform_ir: ->(input : String) { replace_foreign_status_with_success(input, "pthread_setspecific") },
             )
             failed_ir = failed_observation.assembler_input.not_nil!
             failed_ir.should_not contain("call i32 @pthread_setspecific(")
@@ -216,6 +227,69 @@ describe "native instance foreign retention" do
             failed_status_err.to_s.should be_empty
           end
         end
+      end
+    end
+  end
+
+  it "observes an empty private slot before storing and consumes the exact key in debug and release" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-key-lifetime") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      source = File.read(File.join(FOREIGN_RETENTION_FIXTURE, "main.cr"))
+      store = source.index!("::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_setspecific")
+      File.write(File.join(project, "main.cr"), source.insert(store, FOREIGN_EMPTY_KEY_GUARD))
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("38\n12\n")
+      host = AdamasV2::SpecSupport::NativeInstanceBridge.compile_probe_host(
+        scratch, File.join(FOREIGN_RETENTION_FIXTURE, "key_lifetime.c"), FOREIGN_RETENTION_MANIFEST,
+      )
+
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observation = observe_native_foreign_retention(
+          project,
+          output,
+          mode,
+          report_enabled: true,
+          transform_ir: ->(input : String) { observe_foreign_key_calls(input) },
+          link_object: host,
+        )
+        ir = observation.assembler_input.not_nil!
+        ir.scan(/call ptr @pthread_getspecific\(i64 %foreign_retention_key_value\)/).size.should eq(2)
+        ir.should contain("icmp eq ptr %foreign_retention_initial_value, null")
+        report = observation.report.not_nil!
+        witness = report.program.foreign_retention.not_nil!
+        snapshot = report.source_snapshot
+        snapshot.resolve(witness.acquired_at).name.should eq("pthread_key_create")
+        empty_read = snapshot.resolve(witness.empty_read_at.not_nil!)
+        empty_read.name.should eq("pthread_getspecific")
+        empty_read.span.end_byte.should be < snapshot.resolve(witness.retained_at).span.start_byte
+        expect_raises(ArgumentError, "foreign retention differs from its exact source calls") do
+          report.program.with_foreign_retention_for_spec(empty_read_at: witness.retrieved_at)
+        end
+
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        status = Process.run(File.join(output, "bundle", "bin", "program"), output: stdout, error: stderr)
+        status.exit_code?.should eq(0), "native #{mode}: #{stderr}"
+        stdout.to_s.should eq(oracle[:stdout])
+        stderr.to_s.should be_empty
+
+        missing_delete = File.join(scratch, "#{mode}-missing-delete")
+        observe_native_foreign_retention(
+          project,
+          missing_delete,
+          mode,
+          transform_ir: ->(input : String) { observe_foreign_key_calls(replace_foreign_status_with_success(input, "pthread_key_delete")) },
+          link_object: host,
+        )
+        failure_out = IO::Memory.new
+        failure_err = IO::Memory.new
+        failure = Process.run(File.join(missing_delete, "bundle", "bin", "program"), output: failure_out, error: failure_err)
+        failure.exit_code?.should eq(70)
+        failure_out.to_s.should eq(oracle[:stdout])
+        failure_err.to_s.should eq("owned TLS key was not consumed\n")
       end
     end
   end
@@ -238,12 +312,15 @@ describe "native instance foreign retention" do
       private_key_violation = source.sub("selected = second\n", "selected = second\nkey = first\n")
         .sub("puts(first.bump(1))", "puts(key.bump(1))")
       private_key_violation.should_not eq(source)
+      wrong_initial_key = source.insert(source.index!("::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_setspecific"),
+        FOREIGN_EMPTY_KEY_GUARD.sub("(key)", "(0_u64)"))
 
       {
         "wrong-width"             => wrong_width,
         "wrong-same-class"        => wrong_comparison,
         "key-overwrites-object"   => selected_as_key,
         "key-used-outside-region" => private_key_violation,
+        "wrong-initial-key"       => wrong_initial_key,
       }.each do |label, candidate|
         project = File.join(scratch, label)
         Dir.mkdir(project)
@@ -257,6 +334,41 @@ describe "native instance foreign retention" do
           mode: "debug",
         )
         result.compiled?.should be_false, label
+        File.exists?(output).should be_false, label
+        Dir.glob(File.join(scratch, ".#{label}-output.adamas-native-*")).should be_empty
+      end
+    end
+  end
+
+  it "refuses reuse of the private key after its consuming call before publishing" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-consumed-key") do |scratch|
+      source = File.read(File.join(FOREIGN_RETENTION_FIXTURE, "main.cr"))
+      source = source.insert(source.index!("::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_setspecific"), FOREIGN_EMPTY_KEY_GUARD)
+      continuation = source.index!("puts(selected.bump(1))")
+      {
+        "read"   => "::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_getspecific(key) == selected.as(::Void*)",
+        "write"  => "::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_setspecific(key, selected.as(::Void*)) == 0",
+        "delete" => "::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_key_delete(key) == 0",
+        "copy"   => "saved = key",
+      }.each do |label, reuse|
+        project = File.join(scratch, label)
+        Dir.mkdir(project)
+        root_path = File.join(project, "main.cr")
+        File.write(root_path, source.insert(continuation, reuse + "\n"))
+        output = File.join(scratch, "#{label}-output")
+        result = native_foreign_retention_compiler(project).compile(
+          root_path: root_path,
+          output_directory: output,
+          target: FOREIGN_RETENTION_TARGET,
+          mode: "debug",
+        )
+        result.compiled?.should be_false, label
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType), label
+        diagnostic.message.should contain("foreign key 'key' was consumed by 'pthread_key_delete'"), label
+        range = diagnostic.range.not_nil!
+        key_start = continuation + reuse.rindex!("key")
+        {range.start_byte, range.end_byte}.should eq({key_start, key_start + 3}), label
         File.exists?(output).should be_false, label
         Dir.glob(File.join(scratch, ".#{label}-output.adamas-native-*")).should be_empty
       end

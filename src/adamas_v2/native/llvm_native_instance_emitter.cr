@@ -347,6 +347,12 @@ module AdamasV2
       @lines << "  br i1 %foreign_retention_create_ok, label %foreign_retention_key_created, label %foreign_retention_error"
       @lines << "foreign_retention_key_created:"
       @lines << "  %foreign_retention_key_value = load i64, ptr %foreign_retention_key, align 8"
+      if instruction.empty_read_at
+        @lines << "  %foreign_retention_initial_value = call ptr @pthread_getspecific(i64 %foreign_retention_key_value)"
+        @lines << "  %foreign_retention_initially_empty = icmp eq ptr %foreign_retention_initial_value, null"
+        @lines << "  br i1 %foreign_retention_initially_empty, label %foreign_retention_key_empty, label %foreign_retention_error"
+        @lines << "foreign_retention_key_empty:"
+      end
       retained = reference_operand(instruction.retained, "%foreign_retention_retained")
       @lines << "  %foreign_retention_setspecific_status = call i32 @pthread_setspecific(i64 %foreign_retention_key_value, ptr #{retained})"
       @lines << "  %foreign_retention_setspecific_ok = icmp eq i32 %foreign_retention_setspecific_status, 0"

@@ -1,6 +1,6 @@
 # Effects, Escape, and Hybrid Memory SDD
 
-**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded shadow escape query distinguishes the two source lifetimes. Shadow queries record sealed field effects, strong-field retention, the origin of a reference returned from a construction-bound holder, and publication to one joined source thread. Hybrid placement and reclamation, ownership analysis, and general concurrency contracts remain open.
+**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded shadow escape query distinguishes the two source lifetimes. Shadow queries record sealed field effects, strong-field retention, the origin of a reference returned from a construction-bound holder, publication to one joined source thread, and foreign exposure and retention. One pinned FFI boundary checks a private TLS key's lifecycle. Hybrid placement and reclamation, general ownership analysis, and general concurrency contracts remain open.
 **Purpose:** Specify the fact boundary for automating lifetime/storage decisions while preserving pinned Crystal behavior. This is an architecture contract, not an allocator implementation plan.
 **Compatibility:** Full Crystal 1.21.1 plus its standard library at commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive gated extensions, as pinned in [FRONTIER_SDD.md](FRONTIER_SDD.md). Supported platform C/FFI contracts are required; cross-compiler Crystal binary interoperability remains a separate open contract.
 
@@ -550,10 +550,32 @@ fail before artifact publication. The hosted byte and frame controls
 cover checked reads, failure without changing the caller's output, and
 the C and C++ ABI in debug and release.
 
-The next ownership slice needs a public or foreign call that takes
-ownership of a real value. Keep mutation permission independent of
-transfer and exercise use after transfer. Reuse the checked contract in
-caller dependencies and ABI validation.
+### First consuming foreign call
+
+On the pinned Darwin arm64 instance path, the exact root `ForeignSlot`
+region owns one private `pthread_key_t` after a successful
+`pthread_key_create`. It may check that the fresh slot is empty with
+`pthread_getspecific(key).null?` before the existing store and read.
+`pthread_getspecific` borrows the key for a read. `pthread_setspecific`
+uses the key to write the thread's slot while retaining the object there.
+`pthread_key_delete` consumes the key on the success path and removes
+the foreign storage edge. The GC object remains subject to the existing
+root and collector policy. Each failed guard exits before the continuation.
+
+The region seals the acquisition, any empty-slot read, the store and read,
+and the consuming call to the exact source operands and target ABI.
+Only this sequence may use the private key. A later root use, including
+a copy or a second deletion, is refused at the key before staging.
+General handle aliases, key reuse, additional lifetimes, and branch
+joins are outside this slice. No general FFI ownership inference or
+allocation plan takes this call as authority.
+
+The pinned Crystal oracle and ProductCompiler run the read-before-write
+sequence in debug and release. A linked C probe observes the exact key
+passed to the real POSIX create and delete operations. Replacing
+deletion with a success status must leave an outstanding key at process
+exit and fail the probe. Negative source cases cover reading, writing,
+deleting and copying the consumed key. Revert the corridor as one change.
 
 | Future falsifier | Required signal |
 |---|---|

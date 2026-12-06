@@ -2,9 +2,12 @@ module AdamasV2
   # Recognize one private key lifetime. The syntax tree authenticates token
   # ownership. This matcher authenticates the ABI and the data flow within it.
   private record ProjectNativeInstanceForeignRetentionSource,
+    key_local : String,
     borrowed_local : String,
     retained_local : String,
     borrowed_at : SyntaxNode,
+    acquired_at : SyntaxNode,
+    empty_read_at : SyntaxNode?,
     retained_at : SyntaxNode,
     retrieved_at : SyntaxNode,
     released_at : SyntaxNode do
@@ -57,7 +60,7 @@ module AdamasV2
 
     def self.resolve(tree : SyntaxTree, statements : Array(SyntaxNode), index : Int32) : self?
       return unless index >= 0 && index + STATEMENT_COUNT <= statements.size
-      start, initialization, create_guard, set_guard, get_guard, delete_guard = statements[index, STATEMENT_COUNT]
+      start, initialization, create_guard = statements[index, 3]
 
       borrow = guarded_call(tree, start, "gc_base", 1)
       return unless borrow
@@ -76,6 +79,10 @@ module AdamasV2
       return unless address.kind.pointer_of? && address.children.size == 1 &&
                     local?(tree.resolve(address.children.first), key) && destructor.kind.nil_literal?
 
+      empty_read_at = empty_key_read(tree, statements[index + 3], key)
+      set_index = index + (empty_read_at ? 4 : 3)
+      return unless set_index + 3 <= statements.size
+      set_guard, get_guard, delete_guard = statements[set_index, 3]
       set = guarded_call(tree, set_guard, "pthread_setspecific", 2)
       return unless set && literal?(set[1], "0")
       retained_at = set[0]
@@ -87,9 +94,32 @@ module AdamasV2
       return unless get && local?(tree.resolve(get[0].children[1]), key) && cast_local(tree, get[1]) == retained_local
       delete = guarded_call(tree, delete_guard, "pthread_key_delete", 1)
       return unless delete && local?(tree.resolve(delete[0].children[1]), key) && literal?(delete[1], "0")
-      return unless private_key?(tree, statements, index, key)
 
-      new(borrowed_local, retained_local, borrowed_at, retained_at, get[0], delete[0])
+      new(key, borrowed_local, retained_local, borrowed_at, create[0], empty_read_at, retained_at, get[0], delete[0])
+    end
+
+    def statement_count : Int32
+      STATEMENT_COUNT + (empty_read_at ? 1 : 0)
+    end
+
+    def outside_key_use(tree : SyntaxTree, statements : Array(SyntaxNode), index : Int32) : SyntaxNode?
+      # Outside this lifetime no root statement may read or overwrite the key.
+      # Nominal and library declarations do not share main's locals.
+      pending = [] of NodeRef
+      count = statement_count
+      statements.each_with_index do |statement, position|
+        pending << statement.ref unless position >= index && position < index + count
+      end
+      first : SyntaxNode? = nil
+      while ref = pending.pop?
+        node = tree.resolve(ref)
+        next if node.kind.class_def? || node.kind.module_def? || node.kind.lib_def? || node.kind.require?
+        if node.kind.var? && node.name == key_local && (!first || node.span.start_byte < first.span.start_byte)
+          first = node
+        end
+        pending.concat(node.children)
+      end
+      first
     end
 
     private def self.signature_matches?(tree : SyntaxTree, node : SyntaxNode) : Bool
@@ -130,12 +160,25 @@ module AdamasV2
     end
 
     private def self.guarded_call(tree : SyntaxTree, node : SyntaxNode, name : String, arity : Int32) : Tuple(SyntaxNode, SyntaxNode)?
-      return unless node.kind.unless? && node.children.size == 3
-      comparison, failure, alternative = children(tree, node)
-      return unless alternative.kind.nop? && foreign_call?(tree, failure, "exit", 1) && literal?(tree.resolve(failure.children[1]), "1") &&
-                    comparison.kind.call? && comparison.name == "==" && comparison.call_form.try(&.operator?) == true && comparison.children.size == 2
+      comparison = guarded_condition(tree, node)
+      return unless comparison && comparison.kind.call? && comparison.name == "==" &&
+                    comparison.call_form.try(&.operator?) == true && comparison.children.size == 2
       call, expected = children(tree, comparison)
       {call, expected} if foreign_call?(tree, call, name, arity)
+    end
+
+    private def self.empty_key_read(tree : SyntaxTree, node : SyntaxNode, key : String) : SyntaxNode?
+      condition = guarded_condition(tree, node)
+      return unless condition && condition.kind.call? && condition.name == "null?" &&
+                    condition.call_form.try(&.receiver?) == true && condition.children.size == 1
+      call = tree.resolve(condition.children.first)
+      call if foreign_call?(tree, call, "pthread_getspecific", 1) && local?(tree.resolve(call.children[1]), key)
+    end
+
+    private def self.guarded_condition(tree : SyntaxTree, node : SyntaxNode) : SyntaxNode?
+      return unless node.kind.unless? && node.children.size == 3
+      condition, failure, alternative = children(tree, node)
+      condition if alternative.kind.nop? && foreign_call?(tree, failure, "exit", 1) && literal?(tree.resolve(failure.children[1]), "1")
     end
 
     private def self.foreign_call?(tree : SyntaxTree, node : SyntaxNode, name : String, arity : Int32) : Bool
@@ -147,22 +190,6 @@ module AdamasV2
       return unless node.kind.cast? && node.children.size == 2
       value, type = children(tree, node)
       value.name if value.kind.var? && pointer?(tree, type, "Void")
-    end
-
-    private def self.private_key?(tree : SyntaxTree, statements : Array(SyntaxNode), index : Int32, name : String) : Bool
-      # Outside this lifetime no admitted root statement may read or overwrite
-      # the key. Nominal and library declarations do not share main's locals.
-      pending = [] of NodeRef
-      statements.each_with_index do |statement, position|
-        pending << statement.ref unless position >= index && position < index + STATEMENT_COUNT
-      end
-      while ref = pending.pop?
-        node = tree.resolve(ref)
-        next if node.kind.class_def? || node.kind.module_def? || node.kind.lib_def? || node.kind.require?
-        return false if local?(node, name)
-        pending.concat(node.children)
-      end
-      true
     end
 
     private def self.children(tree : SyntaxTree, node : SyntaxNode) : Array(SyntaxNode)

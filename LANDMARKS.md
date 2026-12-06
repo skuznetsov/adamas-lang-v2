@@ -263,9 +263,20 @@ rejected before publication. The pinned `scripts/test.py` run passed
 control passed in debug and release. Five representative exports had
 byte-identical headers and objects in both modes against the preceding
 compiler. Replay the controls after changes to source binding, ABI
-transport, or frame staging. The next ownership check needs a call
-that consumes a value and a caller that tries to reuse it.
+transport, or frame staging.
 [Borrow contract](docs/MEMORY_SDD.md#call-scoped-c-export-borrows).
+
+In the sealed Darwin arm64 `ForeignSlot` region, a private `pthread_key_t`
+can be read before storing an object and is consumed by successful
+`pthread_key_delete`. Later reads, writes, repeated deletion, and
+copies are rejected at the key. The addressed GC objects keep their
+existing roots. The debug and release C probe observes the exact key
+through the real POSIX calls and detects deletion replaced by success.
+A forged empty-read witness is rejected even when it names the same
+callee and key. The pinned launcher passed 5331 examples and the hosted
+C/C++ frame control. Replay these checks after source-binding or runtime
+ABI changes.
+[Consuming call contract](docs/MEMORY_SDD.md#first-consuming-foreign-call).
 
 The language frontier queues declared `FrameError`, numeric statuses in
 the C export contract, and the hosted frame cleanup control.
