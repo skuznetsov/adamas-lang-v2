@@ -174,12 +174,23 @@ and returns `Unknown` if its operation budget runs out inside the leaf.
 Replay both decisions and the budget check when the admitted operations
 or the seal change.
 
-Next, add source-backed taint facts for lowered effects. Keep allocation
-and reclamation decisions behind the memory publication contract.
+The same sealed method IR supplies shadow facts for field initialization
+and reads. The allocating method observes its initializer write. The
+local form also observes the nested leaf's read on the fresh receiver.
+The returned form can prove absence of a read within its own scope. A
+budget cut preserves observed witnesses and leaves unvisited effects
+unknown. The report carries source handles for the field and receiver
+and dependencies on the exact initializer and leaf. The observed
+debug assembler input is identical with reporting on and off. Replay these
+checks when the method seal, field operations, or budget accounting
+change. Introduce retention and publication facts when lowered inputs
+express them. Allocation and reclamation decisions remain behind the
+memory publication contract.
 [Collector spec](spec/native/native_instance_gc_roots_spec.cr),
 [product control](spec/native/native_instance_product_integration_spec.cr),
 [method allocation contract](docs/MEMORY_SDD.md#first-returned-method-allocation),
-and [escape discriminator](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs).
+[escape discriminator](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs),
+and [field effects](docs/MEMORY_SDD.md#shadow-field-effects-from-method-ir).
 
 The language frontier queues declared `FrameError`, numeric statuses in
 the C export contract, and the hosted frame cleanup control.

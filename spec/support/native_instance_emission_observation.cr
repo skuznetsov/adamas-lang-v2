@@ -15,6 +15,7 @@ module AdamasV2
       getter receivers : Array(Receiver)
       getter escape_by_allocation : Hash(Int32, Symbol)
       getter method_escapes : Array(ProjectNativeInstanceEscapeFact)
+      getter method_taints : Array(ProjectNativeInstanceTaintSummary)
       getter program : ProjectNativeInstanceProgram
       getter source_snapshot : ProjectHirSourceSnapshot
       getter source_units : Array(SourceUnitKey)
@@ -36,6 +37,9 @@ module AdamasV2
         end
         @method_escapes = plan.method_irs.compact_map do |ir|
           ProjectNativeInstanceEscapeAnalysis.query(ir, max_operations: 6) if ir.allocation
+        end
+        @method_taints = plan.method_irs.map do |ir|
+          ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 7)
         end
       end
     end

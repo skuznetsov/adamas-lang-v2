@@ -1,6 +1,6 @@
 # Effects, Escape, and Hybrid Memory SDD
 
-**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded shadow escape query distinguishes the two source lifetimes. Hybrid placement and reclamation, ownership analysis, and concurrency contracts remain open.
+**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded shadow escape query distinguishes the two source lifetimes. A separate shadow query records source field initialization and reads in the sealed method IR. Hybrid placement and reclamation, ownership analysis, and concurrency contracts remain open.
 **Purpose:** Specify the fact boundary for automating lifetime/storage decisions while preserving pinned Crystal behavior. This is an architecture contract, not an allocator implementation plan.
 **Compatibility:** Full Crystal 1.21.1 plus its standard library at commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive gated extensions, as pinned in [FRONTIER_SDD.md](FRONTIER_SDD.md). Supported platform C/FFI contracts are required; cross-compiler Crystal binary interoperability remains a separate open contract.
 
@@ -350,8 +350,36 @@ and disabled. The local query visits three method operations and three
 leaf operations. A budget of three stops inside the leaf and returns
 `Unknown(BudgetExhausted)` with the evidence traversed. The spec checks
 both escape decisions and rejects forged constructor and call operands.
-Taint, foreign retention, and publication facts require their own lowered
-inputs.
+
+### Shadow field effects from method IR
+
+[`ProjectNativeInstanceTaintAnalysis`](../src/adamas_v2/semantic/project_native_instance_taint_analysis.cr)
+queries the sealed native instance method IR for two source effects:
+instance-field initialization and instance-field reads. A construction
+visits the implicit field write from its sealed initializer. A nested
+scalar call visits the sealed leaf on the constructed receiver. The
+witness records the access source, field declaration, and receiver origin.
+In a query of the leaf itself, its declaration identifies the symbolic
+receiver. The enclosing method, covered operations, and initializer and
+callee declarations bind the result to the captured source. Execution may
+terminate before a covered access.
+
+Charge each visited operation, including the implicit initializer write,
+to the request budget. Preserve an observed effect as `KnownPresent`
+even when a later operation is uncovered or the budget runs out. An
+unobserved effect is `Unknown` in that case. Only complete coverage of
+the two modeled field effects yields `KnownAbsent` for either one. A
+local construction followed by a scalar call has both effects. A method
+that returns the constructed reference initializes the field, and any
+read by its caller is outside that query. An isolated leaf reads its
+receiver field.
+
+The product observation requests these facts from the sealed backend plan
+and compares the actual debug LLVM assembler input with and without the
+report.
+There is no production consumer of the facts. Post-initialization writes,
+foreign retention, publication, and GC observability remain unmodeled.
+The query supplies no authority to change placement or root obligations.
 
 Foreign retention, thread publication, and recursive retention each need
 lowered inputs that express those edges. Hand-built summary graphs can

@@ -195,6 +195,71 @@ end
 
 private NATIVE_INSTANCE_RETURN_ALLOCATION = File.join(__DIR__, "fixtures", "instance-bridge-method-allocation")
 
+private def check_native_method_field_effects(report : AdamasV2::SpecSupport::NativeInstanceReceiverReport, local : Bool) : Nil
+  method = report.program.invocations.first.method_ir
+  allocation = method.allocation.not_nil!
+  initializer = allocation.initializer.not_nil!
+  write = initializer.field_writes.first
+  construction = AdamasV2::ProjectNativeInstanceFieldWitness.new(allocation.source, write.field.declaration, write.source)
+  build = report.method_taints.find! { |summary| summary.scope == method.method.declaration }
+  leaf_ir = if local
+              method.operations[1].scalar_call.not_nil!.target
+            else
+              report.program.invocations.find! { |invocation| invocation.method_ir.method.name == "bump" }.method_ir
+            end
+  leaf = report.method_taints.find! { |summary| summary.scope == leaf_ir.method.declaration }
+  field_read = leaf_ir.operations.first
+  leaf.field_read_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+  leaf.field_initialization_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownAbsent)
+  leaf.coverage_gap.should be_nil
+  leaf.dependencies.should be_empty
+  leaf.evidence.should eq(leaf_ir.operations.map(&.source))
+  leaf.field_read.should eq(AdamasV2::ProjectNativeInstanceFieldWitness.new(leaf.scope, write.field.declaration, field_read.source))
+
+  build.field_initialization_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+  build.field_initialization.should eq(construction)
+  build.coverage_gap.should be_nil
+  build.evidence.first(2).should eq([allocation.source, write.source])
+
+  analysis = AdamasV2::ProjectNativeInstanceTaintAnalysis
+  if local
+    call = method.operations[1]
+    build.field_read_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+    read = AdamasV2::ProjectNativeInstanceFieldWitness.new(allocation.source, write.field.declaration, field_read.source)
+    build.field_read.should eq(read)
+    build.dependencies.should eq([initializer.method.declaration, leaf.scope])
+    build.evidence.should eq([allocation.source, write.source, call.source] + leaf.evidence + [method.operations.last.source])
+
+    before_read = analysis.query(method, max_operations: 3)
+    before_read.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+    before_read.field_initialization_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+    before_read.field_initialization.should eq(construction)
+    before_read.field_read_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::Unknown)
+    before_read.evidence.should eq(build.evidence.first(3))
+    before_read.dependencies.should eq(build.dependencies)
+
+    after_read = analysis.query(method, max_operations: 4)
+    after_read.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+    after_read.field_read_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+    after_read.field_read.should eq(read)
+  else
+    build.field_read_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownAbsent)
+    build.field_read.should be_nil
+    build.dependencies.should eq([initializer.method.declaration])
+    build.evidence.should eq([allocation.source, write.source, method.operations.last.source])
+
+    before_write = analysis.query(method, max_operations: 1)
+    before_write.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+    before_write.field_initialization_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::Unknown)
+    before_write.evidence.should eq([allocation.source])
+    before_write.dependencies.should eq(build.dependencies)
+
+    before_return = analysis.query(method, max_operations: 2)
+    before_return.field_initialization_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+    before_return.field_read_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::Unknown)
+  end
+end
+
 describe "ProductCompiler native instance integration" do
   it "distinguishes local and returned method allocations without changing emitted code" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-escape") do |scratch|
@@ -230,6 +295,7 @@ describe "ProductCompiler native instance integration" do
           output = File.join(scratch, "#{kind}-#{mode}")
           observation = observe_native_instance_emission(source_root, output, mode: mode, report_enabled: true)
           report = observation.report.not_nil!
+          check_native_method_field_effects(report, local: kind == :local)
           report.method_escapes.size.should eq(1)
           fact = report.method_escapes.first
           expected_escape = kind == :local ? AdamasV2::ProjectNativeInstanceEscape::NoEscape : AdamasV2::ProjectNativeInstanceEscape::EscapesToCaller

@@ -1,0 +1,130 @@
+require "./project_native_instance_ir"
+
+module AdamasV2
+  enum ProjectNativeInstanceEffectState
+    KnownPresent
+    KnownAbsent
+    Unknown
+  end
+
+  enum ProjectNativeInstanceTaintGap
+    BudgetExhausted
+    UncoveredOperation
+  end
+
+  record ProjectNativeInstanceFieldWitness,
+    receiver_origin : ProjectHirNodeHandle,
+    field_declaration : ProjectHirNodeHandle,
+    source : ProjectHirNodeHandle
+
+  class ProjectNativeInstanceTaintSummary
+    getter scope : ProjectHirNodeHandle
+    getter field_read : ProjectNativeInstanceFieldWitness?
+    getter field_initialization : ProjectNativeInstanceFieldWitness?
+    getter coverage_gap : ProjectNativeInstanceTaintGap?
+
+    protected def initialize(
+      @scope : ProjectHirNodeHandle,
+      @field_read : ProjectNativeInstanceFieldWitness?,
+      @field_initialization : ProjectNativeInstanceFieldWitness?,
+      @coverage_gap : ProjectNativeInstanceTaintGap?,
+      evidence : Array(ProjectHirNodeHandle),
+      dependencies : Array(ProjectHirNodeHandle),
+    )
+      @evidence = evidence.dup
+      @dependencies = dependencies.dup
+    end
+
+    def evidence : Array(ProjectHirNodeHandle)
+      @evidence.dup
+    end
+
+    def dependencies : Array(ProjectHirNodeHandle)
+      @dependencies.dup
+    end
+
+    def field_read_state : ProjectNativeInstanceEffectState
+      effect_state(@field_read)
+    end
+
+    def field_initialization_state : ProjectNativeInstanceEffectState
+      effect_state(@field_initialization)
+    end
+
+    private def effect_state(witness : ProjectNativeInstanceFieldWitness?) : ProjectNativeInstanceEffectState
+      return ProjectNativeInstanceEffectState::KnownPresent if witness
+      return ProjectNativeInstanceEffectState::Unknown if @coverage_gap
+      ProjectNativeInstanceEffectState::KnownAbsent
+    end
+  end
+
+  # This query covers source field initialization and reads in the sealed
+  # instance-method slice. Runtime allocation and root effects have their own contracts.
+  class ProjectNativeInstanceTaintAnalysis
+    @field_read : ProjectNativeInstanceFieldWitness? = nil
+    @field_initialization : ProjectNativeInstanceFieldWitness? = nil
+
+    def self.query(ir : ProjectNativeInstanceMethodIR, max_operations : Int32) : ProjectNativeInstanceTaintSummary
+      raise ArgumentError.new("taint query requires a sealed instance method") unless ir.class == ProjectNativeInstanceMethodIR
+      raise ArgumentError.new("taint operation budget must be nonnegative") if max_operations < 0
+      new(max_operations).summarize(ir)
+    end
+
+    private def initialize(@remaining : Int32)
+      @evidence = [] of ProjectHirNodeHandle
+      @dependencies = [] of ProjectHirNodeHandle
+    end
+
+    protected def summarize(ir : ProjectNativeInstanceMethodIR) : ProjectNativeInstanceTaintSummary
+      scope = ir.method.declaration
+      gap = cover_method(ir, scope)
+      ProjectNativeInstanceTaintSummary.new(scope, @field_read, @field_initialization, gap, @evidence, @dependencies)
+    end
+
+    private def cover_method(ir : ProjectNativeInstanceMethodIR, receiver_origin : ProjectHirNodeHandle) : ProjectNativeInstanceTaintGap?
+      allocation = ir.allocation
+      ir.operations.each do |operation|
+        return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(operation.source)
+        case operation.kind
+        when .construct?
+          initializer = operation.initializer
+          unless operation.same?(allocation) && initializer
+            return ProjectNativeInstanceTaintGap::UncoveredOperation
+          end
+          @dependencies << initializer.method.declaration
+          initializer.field_writes.each do |write|
+            return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(write.source)
+            @field_initialization ||= ProjectNativeInstanceFieldWitness.new(operation.source, write.field.declaration, write.source)
+          end
+        when .call_int32?
+          call = operation.scalar_call
+          unless allocation && operation.receiver_id == allocation.result_id && call && call.target.allocation.nil?
+            return ProjectNativeInstanceTaintGap::UncoveredOperation
+          end
+          @dependencies << call.target.method.declaration
+          if gap = cover_method(call.target, allocation.source)
+            return gap
+          end
+        when .field_read?
+          field = operation.field
+          unless operation.receiver_id == 0 && field
+            return ProjectNativeInstanceTaintGap::UncoveredOperation
+          end
+          @field_read ||= ProjectNativeInstanceFieldWitness.new(receiver_origin, field.declaration, operation.source)
+        when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?, .return_value?
+          # These operations have neither modeled field effect.
+        else
+          return ProjectNativeInstanceTaintGap::UncoveredOperation
+        end
+      end
+      nil
+    end
+
+    private def cover(source : ProjectHirNodeHandle) : Bool
+      return false if @remaining == 0
+      @remaining -= 1
+      @evidence << source
+      true
+    end
+  end
+end
