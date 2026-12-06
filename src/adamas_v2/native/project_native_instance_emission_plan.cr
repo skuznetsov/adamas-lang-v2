@@ -33,6 +33,8 @@ module AdamasV2
     getter runtime_facts : NativeInstanceRuntimeFacts
     @classes : Array(ProjectNativeInstancePlannedClass)
     @methods : Array(ProjectNativeInstanceMethodIR)
+    @construction_slots : Hash(Int32, Int32)
+    @returned_slots : Hash(Int32, Int32)
 
     private def initialize(
       @program : ProjectNativeInstanceProgram,
@@ -42,6 +44,20 @@ module AdamasV2
     )
       @classes = classes.dup
       @methods = methods.dup
+      @construction_slots = {} of Int32 => Int32
+      @returned_slots = {} of Int32 => Int32
+      # Each allocating instruction reserves its own root in execution order.
+      # Earlier slots are the roots already populated at that boundary.
+      program.instructions.each do |instruction|
+        case instruction
+        when ProjectNativeInstanceConstructInstruction
+          @construction_slots[instruction.logical_object_id] = root_slot_count
+        when ProjectNativeInstanceInvocation
+          if instruction.method_ir.result_allocation
+            @returned_slots[instruction.result_id] = root_slot_count
+          end
+        end
+      end
       validate!
     end
 
@@ -114,6 +130,18 @@ module AdamasV2
       @methods.dup
     end
 
+    def root_slot_count : Int32
+      @construction_slots.size + @returned_slots.size
+    end
+
+    def construction_root_slot(logical_id : Int32) : Int32
+      @construction_slots[logical_id]
+    end
+
+    def returned_root_slot(value_id : Int32) : Int32?
+      @returned_slots[value_id]?
+    end
+
     def class_for(type_key : ProjectNativeInstanceTypeKey) : ProjectNativeInstancePlannedClass
       @classes.find { |entry| entry.klass.type_key.same_type?(type_key) } ||
         raise ProjectNativeInstanceEmissionPlanError.new("UnknownClass", "source operation refers to a class outside the exact program")
@@ -140,6 +168,7 @@ module AdamasV2
       NativeInstanceRuntimeFacts.assert_issued_current!(@runtime_facts)
       unless @runtime_facts.target_facts.class == NativeTargetFacts &&
              @runtime_facts.target_facts.target_key_sha256 == @runtime_facts.target_key_sha256 &&
+             root_slot_count == @program.root_slot_count &&
              @classes.size == @program.instance_classes.size &&
              @classes.each_with_index.all? do |entry, index|
                entry.class == ProjectNativeInstancePlannedClass &&
@@ -152,24 +181,19 @@ module AdamasV2
       end
 
       @program.constructions.each do |construction|
-        planned = class_for(construction.klass.type_key)
-        initializer = construction.initializer
-        unless initializer.class == ProjectNativeInstanceInitializerIR &&
-               initializer.inventory.same?(@program.inventory) &&
-               initializer.klass.type_key.same_type?(planned.klass.type_key) &&
-               initializer.formals.size == 2 && initializer.formals[1].value_id == 1 &&
-               initializer.field_writes.size == 1 &&
-               initializer.field_writes.first.value_id == 1 &&
-               initializer.field_writes.first.field.index == 0 &&
-               initializer.field_writes.first.field.carrier.int32?
-          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "emission requires the exact one-field Int32 ivar-initializer profile")
-        end
+        validate_initializer!(construction.initializer, class_for(construction.klass.type_key))
       end
 
       @methods.each do |ir|
         formals = ir.formals
         operations = ir.operations
-        expected_operations = ir.method.result_type.kind.reference? ? 1 : 3
+        expected_operations = if allocation = ir.result_allocation
+                                initializer = allocation.initializer || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocation has no sealed initializer")
+                                validate_initializer!(initializer, class_for(ir.method.owner))
+                                2
+                              else
+                                ir.method.result_type.kind.reference? ? 1 : 3
+                              end
         unless formals.size == 2 && formals[0].value_id == 0 && formals[1].value_id == 1 &&
                ir.method.physical_parameter_types.size == 2 && operations.size == expected_operations &&
                operations.last.kind.return_value?
@@ -178,6 +202,19 @@ module AdamasV2
       end
     rescue error : NativeInstanceRuntimeFactsError
       raise ProjectNativeInstanceEmissionPlanError.new("NativeFactsRejected", "runtime facts became stale after plan issuance")
+    end
+
+    private def validate_initializer!(initializer : ProjectNativeInstanceInitializerIR, planned : ProjectNativeInstancePlannedClass) : Nil
+      unless initializer.class == ProjectNativeInstanceInitializerIR &&
+             initializer.inventory.same?(@program.inventory) &&
+             initializer.klass.type_key.same_type?(planned.klass.type_key) &&
+             initializer.formals.size == 2 && initializer.formals[1].value_id == 1 &&
+             initializer.field_writes.size == 1 &&
+             initializer.field_writes.first.value_id == 1 &&
+             initializer.field_writes.first.field.index == 0 &&
+             initializer.field_writes.first.field.carrier.int32?
+        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "emission requires the exact one-field Int32 ivar-initializer profile")
+      end
     end
 
     private def self.same_method_ir?(left : ProjectNativeInstanceMethodIR, right : ProjectNativeInstanceMethodIR) : Bool

@@ -1,4 +1,5 @@
 require "./project_native_instance_inventory"
+require "./project_native_instance_initializer_ir"
 require "../native/project_native_core_bindings"
 
 module AdamasV2
@@ -8,6 +9,7 @@ module AdamasV2
     WrappingAddInt32
     ReturnValue
     WrappingSubtractInt32
+    Construct
   end
 
   # Formal IDs are stable within one method IR: receiver is ID 0, then
@@ -34,6 +36,7 @@ module AdamasV2
     getter field : ProjectNativeInstanceField?
     getter core_binding : ProjectNativeCoreBinding?
     getter source : ProjectHirNodeHandle
+    getter initializer : ProjectNativeInstanceInitializerIR?
 
     protected def initialize(
       @kind : ProjectNativeInstanceIROperationKind,
@@ -44,6 +47,7 @@ module AdamasV2
       @field : ProjectNativeInstanceField?,
       @core_binding : ProjectNativeCoreBinding?,
       @source : ProjectHirNodeHandle,
+      @initializer : ProjectNativeInstanceInitializerIR? = nil,
     )
     end
 
@@ -67,6 +71,10 @@ module AdamasV2
 
     protected def self.return_value(value_id : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
       new(ProjectNativeInstanceIROperationKind::ReturnValue, nil, nil, value_id, nil, nil, nil, source)
+    end
+
+    protected def self.construct(result_id : Int32, argument_id : Int32, initializer : ProjectNativeInstanceInitializerIR, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::Construct, result_id, nil, argument_id, nil, nil, nil, source, initializer)
     end
   end
 
@@ -104,11 +112,22 @@ module AdamasV2
       @operations.dup
     end
 
+    def result_allocation : ProjectNativeInstanceIROperation?
+      operation = @operations.first?
+      operation if operation && operation.kind.construct?
+    end
+
     protected def self.reference_forwarding_signature?(method : ProjectNativeInstanceMethod) : Bool
       owner_type = ProjectNativeInstanceValueType.reference(method.owner)
       parameters = method.parameters
       method.result_type.same_type?(owner_type) && parameters.size == 1 &&
         !parameters.first.instance_variable && parameters.first.value_type.same_type?(owner_type)
+    end
+
+    protected def self.allocated_reference_signature?(method : ProjectNativeInstanceMethod) : Bool
+      parameters = method.parameters
+      method.result_type.nominal_key.try(&.same_type?(method.owner)) == true && parameters.size == 1 &&
+        !parameters.first.instance_variable && parameters.first.value_type.kind.int32?
     end
 
     private def validate! : Nil
@@ -119,9 +138,10 @@ module AdamasV2
       end
       snapshot = @inventory.bridge.hir_snapshot
       reference_forwarding = self.class.reference_forwarding_signature?(@method)
-      unless reference_forwarding || (@method.result_type.kind.int32? && @method.parameters.size == 1 &&
+      allocated_reference = self.class.allocated_reference_signature?(@method)
+      unless reference_forwarding || allocated_reference || (@method.result_type.kind.int32? && @method.parameters.size == 1 &&
              @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable)
-        raise ArgumentError.new("instance IR requires one Int32 argument and result or exact owner reference forwarding")
+        raise ArgumentError.new("instance IR requires an Int32 parameter or exact owner reference forwarding")
       end
       raise ArgumentError.new("instance IR requires receiver and one explicit parameter") unless @formals.size == 2
 
@@ -156,6 +176,10 @@ module AdamasV2
         validate_reference_return!(origin, expression, parameter)
         return
       end
+      if allocated_reference
+        validate_allocated_return!(origin, expression, parameter)
+        return
+      end
 
       field_source, addition_source = source_operation_handles!(origin, expression, parameter)
       raise ArgumentError.new("instance IR requires exact field, addition, and return operations") unless @operations.size == 3
@@ -169,7 +193,7 @@ module AdamasV2
         raise ArgumentError.new("field read does not use the exact inventory field binding")
       end
       unless field_read.kind.field_read? && field_read.result_id == 2 && field_read.receiver_id == 0 &&
-             field_read.left_id.nil? && field_read.right_id.nil? && field_read.core_binding.nil? && field_node.kind.instance_variable? &&
+             field_read.left_id.nil? && field_read.right_id.nil? && field_read.core_binding.nil? && field_read.initializer.nil? && field_node.kind.instance_variable? &&
              field_node.name == "@#{field.name}" && field_read.source.source_ref == field_source.source_ref
         raise ArgumentError.new("field read is not the exact source read from the physical receiver")
       end
@@ -190,7 +214,7 @@ module AdamasV2
                         false
                       end
       unless binding_valid && addition.result_id == 3 && addition.receiver_id.nil? &&
-             addition.field.nil? && addition.left_id == 2 && addition.right_id == 1 &&
+             addition.field.nil? && addition.initializer.nil? && addition.left_id == 2 && addition.right_id == 1 &&
              addition_node.kind.call? && addition_node.call_form.try(&.operator?) == true && addition_node.children.size == 2 &&
              addition.source.source_ref == addition_source.source_ref
         raise ArgumentError.new("integer add operands, operation, or source do not match the exact authenticated binding")
@@ -198,7 +222,7 @@ module AdamasV2
 
       return_node = snapshot.resolve(return_value.source)
       unless return_value.kind.return_value? && return_value.result_id.nil? && return_value.receiver_id.nil? &&
-             return_value.left_id == 3 && return_value.right_id.nil? && return_value.field.nil? && return_value.core_binding.nil? &&
+             return_value.left_id == 3 && return_value.right_id.nil? && return_value.field.nil? && return_value.core_binding.nil? && return_value.initializer.nil? &&
              return_node.kind.method_body? && return_value.source.source_ref == @method.body.source_ref
         raise ArgumentError.new("return is not the exact terminal method-body result")
       end
@@ -231,11 +255,58 @@ module AdamasV2
       unless @operations.size == 1 && operation && operation.kind.return_value? &&
              formal_name && expression.kind.var? && expression.children.empty? && expression.name == formal_name &&
              operation.result_id.nil? && operation.receiver_id.nil? &&
-             operation.right_id.nil? && operation.field.nil? && operation.core_binding.nil? &&
+             operation.right_id.nil? && operation.field.nil? && operation.core_binding.nil? && operation.initializer.nil? &&
              operation.source.source_ref == expected_source.source_ref
         raise ArgumentError.new("reference return must preserve the exact source formal")
       end
       @inventory.bridge.hir_snapshot.resolve(operation.source)
+    end
+
+    private def validate_allocated_return!(
+      origin : ProjectSourceOrigin,
+      expression : SyntaxNode,
+      parameter : ProjectNativeInstanceParameter,
+    ) : Nil
+      unless expression.kind.expressions? && expression.children.size == 2 && @operations.size == 2
+        raise ArgumentError.new("allocated return requires a construction assignment and a terminal local expression")
+      end
+      assignment = origin.tree.resolve(expression.children.first)
+      result = origin.tree.resolve(expression.children.last)
+      unless assignment.kind.assign? && assignment.children.size == 2 && result.kind.var?
+        raise ArgumentError.new("allocated return must bind and return the constructed local")
+      end
+      target = origin.tree.resolve(assignment.children.first)
+      call = origin.tree.resolve(assignment.children.last)
+      unless target.kind.var? && target.name && target.name != "self" && target.name != parameter.name &&
+             result.name == target.name && call.kind.call? && call.name == "new" &&
+             call.call_form.try(&.receiver_parenthesized?) == true && call.children.size == 2
+        raise ArgumentError.new("allocated return does not match its source binding and constructor")
+      end
+      receiver = origin.tree.resolve(call.children.first)
+      argument = origin.tree.resolve(call.children.last)
+      path = receiver.children.map { |ref| origin.tree.resolve(ref) }
+      unless receiver.kind.path? && receiver.path_is_absolute && path.all?(&.kind.path_segment?) &&
+             path.map(&.name) == @method.owner.qualified_path && argument.kind.var? && argument.name == parameter.name
+        raise ArgumentError.new("construction must select the exact owner using the source Int32 parameter")
+      end
+
+      construction, returned = @operations
+      initializer = construction.initializer
+      snapshot = @inventory.bridge.hir_snapshot
+      unless construction.kind.construct? && construction.result_id == 2 && construction.left_id == 1 &&
+             construction.receiver_id.nil? && construction.right_id.nil? && construction.field.nil? && construction.core_binding.nil? &&
+             initializer && initializer.class == ProjectNativeInstanceInitializerIR && initializer.inventory.same?(@inventory) &&
+             initializer.klass.type_key.same_type?(@method.owner) && initializer.field_writes.size == 1 &&
+             initializer.field_writes.first.field.value_type.kind.int32? &&
+             snapshot.resolve(construction.source).same?(call)
+        raise ArgumentError.new("construction must use the sealed Int32 initializer and its exact source call")
+      end
+      unless returned.kind.return_value? && returned.left_id == construction.result_id &&
+             returned.result_id.nil? && returned.receiver_id.nil? && returned.right_id.nil? &&
+             returned.field.nil? && returned.core_binding.nil? && returned.initializer.nil? &&
+             snapshot.resolve(returned.source).same?(result)
+        raise ArgumentError.new("allocated return must use the exact constructed reference")
+      end
     end
 
     private def source_operation_handles!(
@@ -310,13 +381,14 @@ module AdamasV2
     end
   end
 
-  # Lower one exact scalar expression or return an existing reference formal.
-  # The physical receiver is SSA formal zero in both cases.
+  # Lower an exact scalar expression, reference forward, or allocated return.
+  # The physical receiver is SSA formal zero.
   class ProjectNativeInstanceMethodLowerer
     def self.lower(
       inventory : ProjectNativeInstanceInventory,
       method : ProjectNativeInstanceMethod,
       core_bindings : ProjectNativeCoreBindingSet? = nil,
+      macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
     ) : ProjectNativeInstanceIRBuildResult
       begin
         inventory.authenticate_type!(method.owner)
@@ -327,7 +399,7 @@ module AdamasV2
       unless selected && selected.not_nil!.declaration.source_ref == method.declaration.source_ref
         return ProjectNativeInstanceIRRejected.new("ForeignMethod", "instance method is not from this exact inventory")
       end
-      builder = ProjectNativeInstanceMethodLowering.new(inventory, selected.not_nil!, core_bindings)
+      builder = ProjectNativeInstanceMethodLowering.new(inventory, selected.not_nil!, core_bindings, macro_call_admission)
       ProjectNativeInstanceIRBuilt.new(builder.build)
     rescue ex : ProjectNativeInstanceIRRefusal
       ProjectNativeInstanceIRRejected.new(ex.code, ex.message.not_nil!, ex.source)
@@ -341,22 +413,25 @@ module AdamasV2
       @inventory : ProjectNativeInstanceInventory,
       @method : ProjectNativeInstanceMethod,
       @core_bindings : ProjectNativeCoreBindingSet?,
+      @macro_call_admission : ProjectNativeMacroCallAdmission?,
     )
     end
 
     def build : ProjectNativeInstanceMethodIR
       reference_forwarding = ProjectNativeInstanceMethodIR.reference_forwarding_signature?(@method)
+      allocated_reference = ProjectNativeInstanceMethodIR.allocated_reference_signature?(@method)
       scalar = @method.result_type.kind.int32? && @method.parameters.size == 1 &&
                @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable
-      unless @method.name != "initialize" && (reference_forwarding || scalar)
-        raise refusal("UnsupportedInstanceMethodSignature", "instance methods require one Int32 argument and result or exact owner reference forwarding", @method.declaration)
+      unless @method.name != "initialize" && (reference_forwarding || allocated_reference || scalar)
+        raise refusal("UnsupportedInstanceMethodSignature", "instance methods require an Int32 parameter with an Int32 or exact owner result, or exact owner reference forwarding", @method.declaration)
       end
       snapshot = @inventory.bridge.hir_snapshot
       origin = @inventory.bridge.source_origins.origin_for(@method.body.source_ref.unit_key) ||
                raise refusal("MissingMethodOrigin", "method body source unit is outside the sealed closure")
       body = snapshot.resolve(@method.body)
       unless body.kind.method_body? && body.children.size == 1
-        raise refusal("UnsupportedInstanceMethodBody", "method body must contain one direct expression", @method.body)
+        message = allocated_reference ? "allocated return requires a construction assignment followed by its local" : "method body must contain one direct expression"
+        raise refusal("UnsupportedInstanceMethodBody", message, @method.body)
       end
       expression = snapshot.resolve(@inventory.bridge.to_hir(origin.ref(body.children.first)))
       if expression.kind.expressions? && expression.children.size == 1
@@ -368,6 +443,10 @@ module AdamasV2
         ProjectNativeInstanceIRFormal.issue(1, parameter.value_type, parameter),
       ]
       expression_handle = @inventory.bridge.to_hir(origin.ref(expression.ref))
+      if allocated_reference
+        operations = lower_allocated_return(origin, expression, parameter)
+        return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
+      end
       if reference_forwarding
         unless expression.kind.var? && expression.children.empty? && {"self", parameter.name}.includes?(expression.name)
           raise refusal("UnsupportedReferenceReturn", "reference-forwarding methods must return self or the exact reference parameter", expression_handle)
@@ -421,6 +500,58 @@ module AdamasV2
         ProjectNativeInstanceIROperation.return_value(3, body_handle),
       ]
       ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
+    end
+
+    private def lower_allocated_return(
+      origin : ProjectSourceOrigin,
+      expression : SyntaxNode,
+      parameter : ProjectNativeInstanceParameter,
+    ) : Array(ProjectNativeInstanceIROperation)
+      unless expression.kind.expressions? && expression.children.size == 2
+        raise refusal("UnsupportedInstanceMethodBody", "allocated return requires a construction assignment followed by its local", @method.body)
+      end
+      assignment = origin.tree.resolve(expression.children.first)
+      unless assignment.kind.assign? && assignment.children.size == 2
+        raise refusal("UnsupportedMethodConstruction", "bind the constructed object to a fresh local", @inventory.bridge.to_hir(origin.ref(assignment.ref)))
+      end
+      target = origin.tree.resolve(assignment.children.first)
+      call = origin.tree.resolve(assignment.children.last)
+      result = origin.tree.resolve(expression.children.last)
+      result_handle = @inventory.bridge.to_hir(origin.ref(result.ref))
+      unless target.kind.var? && target.name && target.name != "self" && target.name != parameter.name &&
+             result.kind.var? && result.name == target.name
+        raise refusal("UnsupportedReferenceReturn", "return the local bound by the construction assignment", result_handle)
+      end
+
+      call_handle = @inventory.bridge.to_hir(origin.ref(call.ref))
+      unless call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size == 2
+        raise refusal("UnsupportedMethodConstruction", "allocated return requires ::#{@method.owner.qualified_name}.new(#{parameter.name})", call_handle)
+      end
+      receiver = origin.tree.resolve(call.children.first)
+      argument = origin.tree.resolve(call.children.last)
+      path = receiver.children.map { |ref| origin.tree.resolve(ref) }
+      unless receiver.kind.path? && receiver.path_is_absolute && path.all?(&.kind.path_segment?) &&
+             path.map(&.name) == @method.owner.qualified_path && argument.kind.var? && argument.name == parameter.name
+        raise refusal("UnsupportedMethodConstruction", "allocated return requires ::#{@method.owner.qualified_name}.new(#{parameter.name})", call_handle)
+      end
+      if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, call))
+        raise refusal("MacroAdmissionRefused", message, call_handle)
+      end
+
+      klass = @inventory.class_for_path(@method.owner.qualified_path) ||
+              raise refusal("UnknownConstructorOwner", "constructor does not resolve on the exact inventory owner", call_handle)
+      initializer = ProjectNativeInstanceInitializerLowerer.lower(@inventory, klass)
+      case initializer
+      when ProjectNativeInstanceInitializerBuilt
+        [
+          ProjectNativeInstanceIROperation.construct(2, 1, initializer.ir, call_handle),
+          ProjectNativeInstanceIROperation.return_value(2, result_handle),
+        ]
+      when ProjectNativeInstanceInitializerRejected
+        raise refusal("InitializerRejected:#{initializer.code}", initializer.message, initializer.source)
+      else
+        raise refusal("UnsupportedMethodConstruction", "constructor lowering returned an unsupported result", call_handle)
+      end
     end
 
     private def refusal(code : String, message : String, source : ProjectHirNodeHandle? = nil) : ProjectNativeInstanceIRRefusal

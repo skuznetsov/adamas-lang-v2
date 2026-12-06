@@ -89,7 +89,7 @@ private def write_native_reference_project(directory : String, return_expression
     CRYSTAL
 end
 
-private def compile_native_static_roots_host(scratch : String) : String
+private def compile_native_roots_host(scratch : String, source_root : String) : String
   manifest = JSON.parse(File.read(NATIVE_INSTANCE_PRODUCT_ROOT))
   sdk = manifest["sdk"]
   environment = {
@@ -99,12 +99,12 @@ private def compile_native_static_roots_host(scratch : String) : String
     "CPPFLAGS"      => nil,
   }
   target = manifest["link_arguments"].as_a.map(&.as_s).reject(&.starts_with?("-fuse-ld="))
-  fixture = File.join(__DIR__, "fixtures", "instance-bridge-gc", "compiled_roots.c")
+  fixture = File.join(source_root, "compiled_roots.c")
   object = File.join(scratch, "compiled_roots.o")
   arguments = %w(-O2 -std=c11 -fno-lto -Wall -Wextra -Werror) + target + ["-c", fixture, "-o", object]
   diagnostic = IO::Memory.new
   status = Process.run(manifest["tools"]["clang"]["path"].as_s, arguments, env: environment, output: diagnostic, error: diagnostic)
-  status.success?.should be_true, "compile static-roots host #{status}: #{diagnostic}"
+  status.success?.should be_true, "compile root probe host #{status}: #{diagnostic}"
   object
 end
 
@@ -114,8 +114,7 @@ private def replace_native_static_roots_ir_line(ir : String, line : String, repl
 end
 
 private def instrument_native_static_roots(ir : String, variant : Symbol) : String
-  ir = replace_native_static_roots_ir_line(ir, "define i32 @main() {", "define i32 @adamas_spec_program() {")
-  ir = ir.gsub("@GC_malloc(", "@adamas_spec_allocate(")
+  ir = expose_native_root_slots(ir)
   first_ready = "allocation_ready_0:"
   ir = replace_native_static_roots_ir_line(ir, first_ready, "#{first_ready}\n  call void @adamas_spec_watch_first(ptr %allocated_0)")
   first_store = "  store volatile ptr %allocated_0, ptr %root_slot_0"
@@ -136,9 +135,13 @@ private def instrument_native_static_roots(ir : String, variant : Symbol) : Stri
     ir = replace_native_static_roots_ir_line(ir, store, replacement)
     ir = replace_native_static_roots_ir_line(ir, "  ret i32 0", "#{store}\n  ret i32 0")
   end
-  ir + <<-LLVM
+  ir + "\ndeclare void @adamas_spec_watch_first(ptr)\n"
+end
 
-    declare void @adamas_spec_watch_first(ptr)
+private def expose_native_root_slots(ir : String) : String
+  ir = replace_native_static_roots_ir_line(ir, "define i32 @main() {", "define i32 @adamas_spec_program() {")
+  ir = ir.gsub("@GC_malloc(", "@adamas_spec_allocate(")
+  ir + <<-LLVM
 
     define ptr @adamas_spec_root_slots() {
     entry:
@@ -148,14 +151,129 @@ private def instrument_native_static_roots(ir : String, variant : Symbol) : Stri
     LLVM
 end
 
+private def instrument_native_returned_roots(ir : String, variant : Symbol) : String
+  ir = expose_native_root_slots(ir)
+  first_call = "  call void @instance_method_0(ptr %receiver_0, i32 11, ptr %root_slot_1)"
+  second_call = "  call void @instance_method_0(ptr %receiver_1, i32 37, ptr %root_slot_3)"
+  first_handoff = "  call void @adamas_spec_handoff(i32 1)"
+  second_handoff = "  call void @adamas_spec_handoff(i32 3)"
+  first_replacement = "#{first_call}\n#{first_handoff}"
+  second_replacement = "#{second_call}\n#{second_handoff}"
+  case variant
+  when :late_handoff
+    first_replacement = <<-LLVM
+        %probe_result = alloca ptr
+      #{first_call.sub("%root_slot_1", "%probe_result")}
+      #{first_handoff}
+        %late_result = load volatile ptr, ptr %probe_result
+        store volatile ptr %late_result, ptr %root_slot_1
+      LLVM
+  when :wrong_prior_root
+    second_replacement = <<-LLVM
+        %saved_result = load volatile ptr, ptr %root_slot_1
+        store volatile ptr @instance_roots, ptr %root_slot_1
+      #{second_call}
+        store volatile ptr %saved_result, ptr %root_slot_1
+      #{second_handoff}
+      LLVM
+  when :lost_first_result
+    ir = replace_native_static_roots_ir_line(ir, "  ret i32 0", "  store volatile ptr null, ptr %root_slot_1\n  ret i32 0")
+  end
+  ir = replace_native_static_roots_ir_line(ir, first_call, first_replacement)
+  ir = replace_native_static_roots_ir_line(ir, second_call, second_replacement)
+  ir + "\ndeclare void @adamas_spec_handoff(i32)\n"
+end
+
+private NATIVE_INSTANCE_RETURN_ALLOCATION = File.join(__DIR__, "fixtures", "instance-bridge-method-allocation")
+
 describe "ProductCompiler native instance integration" do
+  it "runs a method allocation twice and keeps both returned references usable" do
+    source_root = NATIVE_INSTANCE_RETURN_ALLOCATION
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+    oracle[:success].should be_true
+    oracle[:stdout].should eq("12\n38\n24\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-allocated-return") do |scratch|
+      {"debug", "release"}.each do |mode|
+        output = File.join(scratch, mode)
+        observation = observe_native_instance_emission(source_root, output, mode: mode, report_enabled: true)
+        report = observation.report.not_nil!
+        allocation = report.program.invocations.first.method_ir
+        expect_raises(ArgumentError, "allocated return must use the exact constructed reference") do
+          allocation.with_forged_allocated_return_for_spec
+        end
+        report.receivers.map(&.receiver_object_id).should eq([0, 0, nil, nil, 1])
+
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        executable = File.join(output, "bundle", "bin", "program")
+        status = Process.run(executable, clear_env: true, output: stdout, error: stderr)
+        status.exit_code?.should eq(oracle[:exit_code]), "#{mode} #{status}: #{stderr}"
+        stdout.to_s.should eq(oracle[:stdout])
+        stderr.to_s.should be_empty
+      end
+    end
+  end
+
+  it "checks each caller slot at allocating calls, handoff, and collection after thread exit" do
+    source_root = NATIVE_INSTANCE_RETURN_ALLOCATION
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+    oracle[:success].should be_true
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-return-roots") do |scratch|
+      host = compile_native_roots_host(scratch, source_root)
+      variants = {
+        intact:            {0, ""},
+        late_handoff:      {10, "invalid returned root slot 1 at handoff\n"},
+        wrong_prior_root:  {9, "invalid root slot 1 before allocation 4\n"},
+        lost_first_result: {7, "first returned object lost after collection\n"},
+      }
+      {"debug", "release"}.each do |mode|
+        variants.each do |variant, (expected_exit, expected_stderr)|
+          output = File.join(scratch, "#{mode}-#{variant}")
+          transform = ->(ir : String) { instrument_native_returned_roots(ir, variant) }
+          observe_native_instance_emission(source_root, output, mode: mode, transform_ir: transform, link_object: host)
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          executable = File.join(output, "bundle", "bin", "program")
+          status = Process.run(executable, clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(expected_exit), "#{mode} #{variant} #{status}: #{stderr}"
+          after_collection = expected_exit == 7 ? "" : "collection preserved 11 37\n"
+          stdout.to_s.should eq(oracle[:stdout] + after_collection)
+          stderr.to_s.should eq(expected_stderr)
+        end
+      end
+    end
+  end
+
+  it "refuses an allocated return that changes the constructor argument or returns another object" do
+    fixture = File.read(File.join(NATIVE_INSTANCE_RETURN_ALLOCATION, "main.cr"))
+    {
+      {"::Counter.new(value)", "::Counter.new(41)", "allocated return requires ::Counter.new(value)"},
+      {"    result\n", "    self\n", "return the local bound by the construction assignment"},
+    }.each do |original, replacement, diagnostic|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-return-shape") do |scratch|
+        source = File.join(scratch, "main.cr")
+        File.write(source, fixture.sub(original, replacement))
+        output = File.join(scratch, "output")
+        result = native_instance_product_compiler(scratch).compile(
+          root_path: source,
+          output_directory: output,
+          target: NATIVE_INSTANCE_PRODUCT_TARGET,
+          mode: "debug",
+        )
+        result.compiled?.should be_false
+        result.native_result.not_nil!.diagnostic.not_nil!.message.should contain(diagnostic)
+        File.exists?(output).should be_false
+      end
+    end
+  end
+
   it "checks all prior static root slots at each allocation and after the program thread exits" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-static-roots") do |scratch|
       source_root = File.join(__DIR__, "fixtures", "instance-bridge-gc")
       oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
       oracle[:success].should be_true
       oracle[:stdout].should eq("1\n")
-      host = compile_native_static_roots_host(scratch)
+      host = compile_native_roots_host(scratch, source_root)
       lost_first = "first object lost after collection\n"
       variants = {
         intact:                {0, ""},

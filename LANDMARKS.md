@@ -151,14 +151,26 @@ reference and confirms the first slot's identity. Delaying either store,
 temporarily storing the table's address in the first slot, or temporarily
 duplicating the first pointer in the second slot fails at the affected
 allocation boundary and preserves both objects after join.
-Next, exercise protection on the emitted method allocation and return
-path. Check active invocation slots at collecting calls and verify
-returned-object survival through the caller's slots after the producer
-thread has exited. Use paired local and returned allocations to check
-escape, then add taint facts for lowered effects. Keep allocation and
-reclamation decisions behind the memory publication contract.
+
+The native instance compiler now also lowers a method that binds
+`::Owner.new(value)` to a fresh local and returns it. Each allocating
+invocation writes into a distinct caller slot. An intervening main
+construction exercises allocation order across both slot sets. The
+emitted product agrees with pinned Crystal in debug and release. On the
+pinned collector, a delayed handoff and a temporarily wrong prior root
+fail at their respective boundaries even when the objects survive.
+Clearing the first result slot after its last use clears its weak link
+after the program thread exits. Replay the controls when the method
+ABI, root layout, target, or collector changes.
+
+Next, lower the local counterpart that returns `fresh.bump(1)` as
+`::Int32`. Use both lowerings to distinguish `NoEscape(method scope)`
+from `Escapes(caller)` in a shadow query, then add taint facts for
+lowered effects. Keep allocation and reclamation decisions behind the
+memory publication contract.
 [Collector spec](spec/native/native_instance_gc_roots_spec.cr),
 [product control](spec/native/native_instance_product_integration_spec.cr),
+[method allocation contract](docs/MEMORY_SDD.md#first-returned-method-allocation),
 and [escape discriminator](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs).
 
 The language frontier queues declared `FrameError`, numeric statuses in

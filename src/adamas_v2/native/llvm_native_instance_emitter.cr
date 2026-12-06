@@ -54,7 +54,7 @@ module AdamasV2
         end
         @lines << "%#{type_name(planned)} = type { i32, #{fields.join(", ")} }"
       end
-      root_count = @program.root_slot_count
+      root_count = @plan.root_slot_count
       raise NativeInstanceEmissionError.new("EmptyProgram", "instance program has no rooted objects") if root_count <= 0
       @lines << "@instance_roots = internal global [#{root_count} x ptr] zeroinitializer"
       @lines << "@fmt_int32_line = private unnamed_addr constant [4 x i8] c\"%d\\0A\\00\", align 1"
@@ -78,9 +78,11 @@ module AdamasV2
         unless ir.method.physical_parameter_types.size == 2 && formals.map(&.value_id) == [0, 1]
           raise NativeInstanceEmissionError.new("UnsupportedMethodABI", "instance method ABI is receiver-first followed by one source parameter")
         end
-        result_type = llvm_type(ir.method.result_type)
+        allocation = ir.result_allocation
+        result_type = allocation ? "void" : llvm_type(ir.method.result_type)
         argument_type = llvm_type(formals[1].value_type)
-        @lines << "define internal #{result_type} @#{@plan.method_symbol(ir)}(ptr %receiver, #{argument_type} %argument) {"
+        root_parameter = allocation ? ", ptr %result_root" : ""
+        @lines << "define internal #{result_type} @#{@plan.method_symbol(ir)}(ptr %receiver, #{argument_type} %argument#{root_parameter}) {"
         @lines << "entry:"
         values = {0 => "%receiver", 1 => "%argument"} of Int32 => String
         ir.operations.each do |operation|
@@ -126,9 +128,22 @@ module AdamasV2
             result = value_name(result_id)
             @lines << "  #{result} = sub i32 #{left}, #{right}"
             values[result_id] = result
+          when .construct?
+            initializer = operation.initializer || raise NativeInstanceEmissionError.new("UnsupportedInitializer", "method allocation has no sealed initializer")
+            result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
+            raw = value_name(result_id)
+            suffix = "method_#{method_index}"
+            emit_allocation(planned.layout, raw, suffix)
+            @lines << "  store volatile ptr #{raw}, ptr %result_root"
+            emit_object_fields(planned, initializer, raw, value(values, operation.left_id), suffix)
+            values[result_id] = raw
           when .return_value?
-            returned = value(values, operation.left_id)
-            @lines << "  ret #{result_type} #{returned}"
+            if allocation
+              @lines << "  ret void"
+            else
+              returned = value(values, operation.left_id)
+              @lines << "  ret #{result_type} #{returned}"
+            end
           else
             raise NativeInstanceEmissionError.new("UnsupportedMethodOperation", "instance method IR operation is outside the emitter profile")
           end
@@ -139,7 +154,7 @@ module AdamasV2
     end
 
     private def emit_main : Nil
-      count = @program.root_slot_count
+      count = @plan.root_slot_count
       @lines << "define i32 @main() {"
       @lines << "entry:"
       count.times do |index|
@@ -158,17 +173,7 @@ module AdamasV2
         when ProjectNativeInstanceInt32LiteralInstruction
           @main_values[instruction.result_id] = instruction.value.to_s
         when ProjectNativeInstanceInvocation
-          receiver = reference_operand(instruction.receiver, "%receiver_#{instruction.result_id}")
-          argument = instruction.argument
-          emitted_argument = if argument.is_a?(Int32)
-                               "i32 #{argument}"
-                             else
-                               "ptr #{reference_operand(argument, "%argument_#{instruction.result_id}")}"
-                             end
-          result = value_name(instruction.result_id)
-          result_type = llvm_type(instruction.method_ir.method.result_type)
-          @lines << "  #{result} = call #{result_type} @#{@plan.method_symbol(instruction.method_ir)}(ptr #{receiver}, #{emitted_argument})"
-          @main_values[instruction.result_id] = result
+          emit_invocation(instruction)
         when ProjectNativeInstanceCheckedAddInstruction
           left = value(@main_values, instruction.left_value_id)
           right = value(@main_values, instruction.right_value_id)
@@ -193,16 +198,40 @@ module AdamasV2
       @lines << "}"
     end
 
-    private def reference_operand(reference : ProjectNativeInstanceReference, name : String) : String
-      case reference
-      when ProjectNativeInstanceRootRef
-        @lines << "  #{name} = load volatile ptr, ptr %root_slot_#{reference.slot}"
-        name
-      when ProjectNativeInstanceResultRef
-        value(@main_values, reference.value_id)
+    private def emit_invocation(instruction : ProjectNativeInstanceInvocation) : Nil
+      result_id = instruction.result_id
+      receiver = reference_operand(instruction.receiver, "%receiver_#{result_id}")
+      argument = instruction.argument
+      emitted_argument = if argument.is_a?(Int32)
+                           "i32 #{argument}"
+                         else
+                           "ptr #{reference_operand(argument, "%argument_#{result_id}")}"
+                         end
+      method_symbol = @plan.method_symbol(instruction.method_ir)
+      if slot = @plan.returned_root_slot(result_id)
+        suffix = "call_#{result_id}"
+        emit_prior_root_stores(slot, suffix)
+        @lines << "  call void @#{method_symbol}(ptr #{receiver}, #{emitted_argument}, ptr %root_slot_#{slot})"
+        emit_root_reloads(slot + 1, suffix)
       else
-        raise NativeInstanceEmissionError.new("UnsupportedReferenceOperand", "instance reference operand has no LLVM carrier")
+        result = value_name(result_id)
+        result_type = llvm_type(instruction.method_ir.method.result_type)
+        @lines << "  #{result} = call #{result_type} @#{method_symbol}(ptr #{receiver}, #{emitted_argument})"
+        @main_values[result_id] = result
       end
+    end
+
+    private def reference_operand(reference : ProjectNativeInstanceReference, name : String) : String
+      slot = case reference
+             when ProjectNativeInstanceRootRef
+               @plan.construction_root_slot(reference.slot)
+             when ProjectNativeInstanceResultRef
+               @plan.returned_root_slot(reference.value_id) || return value(@main_values, reference.value_id)
+             else
+               raise NativeInstanceEmissionError.new("UnsupportedReferenceOperand", "instance reference operand has no LLVM carrier")
+             end
+      @lines << "  #{name} = load volatile ptr, ptr %root_slot_#{slot}"
+      name
     end
 
     private def llvm_type(type : ProjectNativeInstanceValueType) : String
@@ -219,45 +248,60 @@ module AdamasV2
     private def emit_construction(instruction : ProjectNativeInstanceConstructInstruction) : Nil
       logical_id = instruction.logical_object_id
       planned = @plan.class_for(instruction.klass.type_key)
-      layout = planned.layout
-      unless instruction.initializer.field_writes.size == 1 &&
-             instruction.initializer.field_writes.first.value_id == 1 &&
-             instruction.initializer.field_writes.first.field.index == 0 &&
-             instruction.initializer.field_writes.first.field.carrier.int32?
-        raise NativeInstanceEmissionError.new("UnsupportedInitializer", "constructor is outside the one-Int32-field initializer profile")
-      end
+      slot = @plan.construction_root_slot(logical_id)
+      suffix = logical_id.to_s
+      raw = "%allocated_#{suffix}"
+      emit_prior_root_stores(slot, suffix)
+      emit_allocation(planned.layout, raw, suffix)
+      @lines << "  store volatile ptr #{raw}, ptr %root_slot_#{slot}"
+      emit_root_reloads(slot + 1, suffix)
+      emit_object_fields(planned, instruction.initializer, raw, instruction.initial_value.to_s, suffix)
+    end
 
-      logical_id.times do |prior_id|
-        prior_value = "%pre_root_#{logical_id}_#{prior_id}"
-        @lines << "  #{prior_value} = load volatile ptr, ptr %root_slot_#{prior_id}"
-        @lines << "  store volatile ptr #{prior_value}, ptr %root_slot_#{prior_id}"
+    private def emit_prior_root_stores(count : Int32, suffix : String) : Nil
+      count.times do |slot|
+        prior_value = "%pre_root_#{suffix}_#{slot}"
+        @lines << "  #{prior_value} = load volatile ptr, ptr %root_slot_#{slot}"
+        @lines << "  store volatile ptr #{prior_value}, ptr %root_slot_#{slot}"
       end
+    end
 
-      raw = "%allocated_#{logical_id}"
-      failed = "allocation_failed_#{logical_id}"
-      ready = "allocation_ready_#{logical_id}"
+    private def emit_root_reloads(count : Int32, suffix : String) : Nil
+      count.times do |slot|
+        @lines << "  %post_root_#{suffix}_#{slot} = load volatile ptr, ptr %root_slot_#{slot}"
+      end
+    end
+
+    private def emit_allocation(layout : ProjectNativeInstanceLayout, raw : String, suffix : String) : Nil
+      failed = "allocation_failed_#{suffix}"
+      ready = "allocation_ready_#{suffix}"
       @lines << "  #{raw} = call ptr @#{@plan.runtime_facts.scanned_allocation_symbol}(i64 #{layout.size_bytes})"
-      is_null = "%allocation_is_null_#{logical_id}"
+      is_null = "%allocation_is_null_#{suffix}"
       @lines << "  #{is_null} = icmp eq ptr #{raw}, null"
       @lines << "  br i1 #{is_null}, label %#{failed}, label %#{ready}"
       @lines << "#{failed}:"
       @lines << "  call void @llvm.trap()"
       @lines << "  unreachable"
       @lines << "#{ready}:"
-      @lines << "  store volatile ptr #{raw}, ptr %root_slot_#{logical_id}"
-      (logical_id + 1).times do |root_id|
-        @lines << "  %post_root_#{logical_id}_#{root_id} = load volatile ptr, ptr %root_slot_#{root_id}"
-      end
+    end
 
-      header_pointer = "%header_#{logical_id}"
+    private def emit_object_fields(
+      planned : ProjectNativeInstancePlannedClass,
+      initializer : ProjectNativeInstanceInitializerIR,
+      raw : String,
+      initial_value : String,
+      suffix : String,
+    ) : Nil
+      layout = planned.layout
+      header_pointer = "%header_#{suffix}"
       @lines << "  #{header_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr #{raw}, i32 0, i32 0"
       @lines << "  store i32 #{planned.class_id}, ptr #{header_pointer}, align #{layout.header_alignment_bytes}"
-      write = instruction.initializer.field_writes.first
-      field_pointer = "%constructor_field_#{logical_id}_#{write.field.index}"
+      write = initializer.field_writes.first
+      field_pointer = "%constructor_field_#{suffix}_#{write.field.index}"
       field_alignment = layout.field_alignment_bytes[write.field.index]? ||
                         raise NativeInstanceEmissionError.new("InvalidFieldLayout", "initializer field has no target alignment")
       @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr #{raw}, i32 0, i32 #{write.field.index + 1}"
-      @lines << "  store i32 #{instruction.initial_value}, ptr #{field_pointer}, align #{field_alignment}"
+      @lines << "  store i32 #{initial_value}, ptr #{field_pointer}, align #{field_alignment}"
     end
 
     private def emit_checked_add(left : String, right : String, result_id : Int32, scope : String) : Nil

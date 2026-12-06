@@ -1,6 +1,6 @@
 # Effects, Escape, and Hybrid Memory SDD
 
-**Status:** PROPOSED. The native instance path supplies a GC baseline. Hybrid placement and reclamation, ownership analysis, and concurrency contracts remain open.
+**Status:** PROPOSED. The native instance path supplies a GC baseline through method-local allocation and return into a caller root. Hybrid placement and reclamation, ownership analysis, and concurrency contracts remain open.
 **Purpose:** Specify the fact boundary for automating lifetime/storage decisions while preserving pinned Crystal behavior. This is an architecture contract, not an allocator implementation plan.
 **Compatibility:** Full Crystal 1.21.1 plus its standard library at commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive gated extensions, as pinned in [FRONTIER_SDD.md](FRONTIER_SDD.md). Supported platform C/FFI contracts are required; cross-compiler Crystal binary interoperability remains a separate open contract.
 
@@ -154,8 +154,9 @@ SSA call result. Local aliases preserve that operand. The program
 validator checks the bindings, result types, and operands against captured
 source. The
 [`ProjectNativeInstanceSliceCompiler`](../src/adamas_v2/native/project_native_instance_slice_compiler.cr)
-binds the validated program to the target and runtime facts. The emitter
-uses the reference call result directly in subsequent calls.
+binds the validated program to the target and runtime facts. Forwarded
+references stay in SSA. A reference to an object allocated in a method is
+loaded from the caller's result slot.
 
 [`ProjectNativeInstanceReferenceFlow`](../src/adamas_v2/semantic/project_native_instance_reference_flow.cr)
 answers receiver-origin queries on one sealed program. A known result
@@ -164,7 +165,8 @@ each transfer. A query follows the returned formal through the actual
 receiver or argument of its defining call. The session caches transfer
 edges, and every query counts its traversed edges against its own budget,
 including cached edges. Incomplete queries return `Unknown` with their
-reason and the evidence already traversed.
+reason and the evidence already traversed. Newly allocated returns are
+`Unknown` in this query until it can trace allocation provenance.
 
 The [test-only receiver report](../spec/support/native_instance_emission_observation.cr)
 requests those facts at the native backend handoff. It records the source
@@ -212,15 +214,16 @@ already rooted object. The roots remain live until process exit, so the
 runtime outputs exercise reference flow and supply no escape or
 reclamation discriminator.
 
-The next escape discriminator uses `fresh = Counter.new(value)` inside
+The escape discriminator uses `fresh = ::Counter.new(value)` inside
 the same method scope in both programs. The local case returns
 `fresh.bump(1)` as `::Int32`. The escaping case returns `fresh` as
 `::Counter` and the caller invokes `bump(1)`. Pinned Crystal 1.21.1
-prints 12 in both cases with `value = 11`. The
-[native method lowerer](../src/adamas_v2/semantic/project_native_instance_ir.cr)
-still refuses method-local allocations. Both cases are needed to
-distinguish `NoEscape(method scope)` from `Escapes(caller)`. Mutations that
-answer always `NoEscape` or always `Escapes` must each fail.
+prints 12 in both cases with `value = 11`. The returned form is admitted
+below. The local form remains outside the
+[native method lowerer](../src/adamas_v2/semantic/project_native_instance_ir.cr).
+Both cases are needed to distinguish `NoEscape(method scope)` from
+`Escapes(caller)`. Mutations that answer always `NoEscape` or always
+`Escapes` must each fail.
 
 Before admitting method-local allocations, establish the protection
 contract for the pinned scanned collector. Each active invocation needs
@@ -281,6 +284,40 @@ caller store in that control to check that it distinguishes loss of the
 root. Slot observations during invocation cover roots that are cleared
 on return.
 The source profile still refuses explicit collection calls.
+
+### First returned method allocation
+
+Admit a two-statement instance method with one non-ivar `::Int32`
+parameter and the exact absolute owner as its result. It binds a fresh
+local to `::Owner.new(parameter)`, then returns that local. Resolve the
+absolute constructor to the same inventoried class and reuse its sealed
+one-field Int32 initializer. The method IR carries one construction and
+one terminal reference return. Other method allocation bodies, including
+local consumption, multiple allocations and calls after allocation,
+remain outside this slice.
+
+The native plan gives each allocating main invocation a distinct
+caller-owned slot in the existing process-rooted table. Constructors
+and allocating invocations receive physical slots in execution order.
+The plan records a prefix of already installed roots at each allocation
+boundary. The caller preserves that prefix across the call and uses
+the result slot for later reference loads. The callee receives the
+slot address as a hidden output argument and installs the new object
+there before returning. In this leaf body the allocation is the only
+collecting operation. The result uses its caller slot as protection as
+soon as it exists, without a callee-local slot or a second handoff copy.
+
+Compare two calls to the same method on the emitted product path with
+pinned Crystal in debug and release. Interleave a main construction
+to distinguish physical slots from the two independent value ID
+sequences. Check exact prior-root identities before every allocation
+and the initialized result at each handoff. A temporary invalid
+root at either boundary must fail even when both references survive
+after join. Clear the first result slot after its last source use to
+check that the weak-link control detects actual loss. The collector
+profile and shipped process-lifetime policy remain the same. The
+local allocation pair and source-level escape and taint facts follow
+in subsequent slices.
 
 Foreign retention, thread publication, and recursive retention each need
 lowered inputs that express those edges. Hand-built summary graphs can

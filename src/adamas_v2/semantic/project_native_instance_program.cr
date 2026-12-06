@@ -217,7 +217,7 @@ module AdamasV2
     # This is a conservative process-lifetime root count, not a liveness or
     # no-escape result. The runtime profile retains every allocated object.
     def root_slot_count : Int32
-      constructions.size
+      constructions.size + invocations.count { |call| !call.method_ir.result_allocation.nil? }
     end
 
     def instance_classes : Array(ProjectNativeInstanceClass)
@@ -826,7 +826,7 @@ module AdamasV2
         candidate.method.owner.same_type?(method.owner) && candidate.method.declaration.source_ref == method.declaration.source_ref
       end
       return existing.not_nil! if existing
-      result = ProjectNativeInstanceMethodLowerer.lower(@inventory, method, @core_bindings)
+      result = ProjectNativeInstanceMethodLowerer.lower(@inventory, method, @core_bindings, @macro_call_admission)
       case result
       when ProjectNativeInstanceIRBuilt
         ir = result.ir

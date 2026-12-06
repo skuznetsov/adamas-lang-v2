@@ -82,6 +82,12 @@ module AdamasV2
   end
 
   class ProjectNativeInstanceMethodIR
+    def with_forged_allocated_return_for_spec : ProjectNativeInstanceMethodIR
+      construction, returned = @operations
+      wrong_return = ProjectNativeInstanceIROperation.return_value(0, returned.source)
+      self.class.issue(@inventory, @method, @formals, [construction, wrong_return])
+    end
+
     def with_swapped_reference_return_for_spec : ProjectNativeInstanceMethodIR
       returned = @operations.first
       wrong_formal = 1 - returned.left_id.not_nil!
