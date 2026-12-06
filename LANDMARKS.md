@@ -220,6 +220,24 @@ binding, the pthread ABI, root policy, or the collector. Placement and
 reclamation remain behind the memory publication contract.
 [Publication contract](docs/MEMORY_SDD.md#joined-thread-publication).
 
+The Darwin arm64 native instance compiler lowers one source-owned
+`ForeignSlot` region. Its shadow report traces both objects exposed to
+foreign calls and the exact object retained in a private pthread key
+between the store and deletion. The source-owned call witnesses travel
+with the facts. Two alias choices agree with pinned Crystal in debug and
+release, and the shadow observer preserves the bytes supplied to
+`llvm-as`. Returning success without storing the pointer stops the
+program before its next source statement. Substituting a same-type root
+in the sealed instruction is rejected. The ordinary process root table
+protects both objects throughout the region. Allocation policy remains
+behind the memory publication contract. The pinned `scripts/test.py`
+run passed 5323 examples and the C/C++ frame control. The targeted specs
+caught accepting a TLS key outside its lifetime, dropping an alias from
+the sealed root order, and reporting retention for the borrowed object.
+Replay the controls after changes to source binding, the runtime ABI,
+the root policy, or the collector.
+[Foreign reference contract](docs/MEMORY_SDD.md#first-foreign-reference-boundary).
+
 The language frontier queues declared `FrameError`, numeric statuses in
 the C export contract, and the hosted frame cleanup control.
 [Language frontier](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation).

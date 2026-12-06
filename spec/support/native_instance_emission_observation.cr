@@ -18,6 +18,7 @@ module AdamasV2
       getter method_taints : Array(ProjectNativeInstanceTaintSummary)
       getter field_retentions : Array(ProjectNativeInstanceRetentionFact)
       getter thread_publications : Array(ProjectNativeInstancePublicationFact)
+      getter foreign_effects : Array(ProjectNativeInstanceForeignEffects)
       getter program : ProjectNativeInstanceProgram
       getter source_snapshot : ProjectHirSourceSnapshot
       getter source_units : Array(SourceUnitKey)
@@ -39,6 +40,9 @@ module AdamasV2
         end
         @thread_publications = @program.constructions.map do |allocation|
           flow.thread_publication(allocation, max_operations: 1)
+        end
+        @foreign_effects = @program.constructions.map do |allocation|
+          flow.foreign_effects(allocation, max_operations: 1)
         end
         @escape_by_allocation = @program.constructions.to_h do |allocation|
           {allocation.logical_object_id, :unknown}

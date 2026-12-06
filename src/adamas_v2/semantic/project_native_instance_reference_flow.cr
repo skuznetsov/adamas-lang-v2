@@ -27,6 +27,15 @@ module AdamasV2
     witness : ProjectNativeInstanceThreadPublication?,
     unknown_reason : ProjectNativeInstanceReferenceUnknown?
 
+  record ProjectNativeInstanceForeignEffects,
+    ffi_exposed : ProjectNativeInstanceEffectState,
+    foreign_retained : ProjectNativeInstanceEffectState,
+    borrowed_at : ProjectHirNodeHandle?,
+    retained_at : ProjectHirNodeHandle?,
+    retrieved_at : ProjectHirNodeHandle?,
+    released_at : ProjectHirNodeHandle?,
+    unknown_reason : ProjectNativeInstanceReferenceUnknown?
+
   record ProjectNativeInstanceReferenceTransfer,
     result_id : Int32,
     call_source : ProjectHirNodeHandle,
@@ -47,12 +56,14 @@ module AdamasV2
     @invocations : Hash(Int32, ProjectNativeInstanceInvocation)
     @edges : Hash(Int32, TransferEdge)
     @joined_thread : ProjectNativeInstanceJoinedThreadInstruction?
+    @foreign_retention : ProjectNativeInstanceForeignRetentionInstruction?
 
     def initialize(program : ProjectNativeInstanceProgram)
       @allocations = program.constructions.to_h { |allocation| {allocation.logical_object_id, allocation} }
       @invocations = program.invocations.to_h { |invocation| {invocation.result_id, invocation} }
       @edges = {} of Int32 => TransferEdge
       @joined_thread = program.joined_thread
+      @foreign_retention = program.foreign_retention
     end
 
     # ThreadShared evidence is scoped to this program's sealed handoff.
@@ -70,6 +81,28 @@ module AdamasV2
         return ProjectNativeInstancePublicationFact.new(:known_present, witness, nil)
       end
       ProjectNativeInstancePublicationFact.new(:known_absent, nil, nil)
+    end
+
+    # Report explicit source FFI edges, including a historical store/delete
+    # interval. A foreign pointer is not a collector root or ownership grant.
+    def foreign_effects(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : ProjectNativeInstanceForeignEffects
+      raise ArgumentError.new("foreign effect operation budget must be nonnegative") if max_operations < 0
+      unless @allocations[allocation.logical_object_id]?.try(&.same?(allocation))
+        return ProjectNativeInstanceForeignEffects.new(:unknown, :unknown, nil, nil, nil, nil, :unresolved_reference)
+      end
+      if max_operations == 0
+        return ProjectNativeInstanceForeignEffects.new(:unknown, :unknown, nil, nil, nil, nil, :budget_exhausted)
+      end
+
+      region = @foreign_retention
+      reference = ProjectNativeInstanceRootRef.new(allocation.logical_object_id)
+      borrowed = region && region.borrowed == reference ? region.borrowed_at : nil
+      if region && region.retained == reference
+        return ProjectNativeInstanceForeignEffects.new(:known_present, :known_present, borrowed,
+          region.retained_at, region.retrieved_at, region.released_at, nil)
+      end
+      exposed = borrowed ? ProjectNativeInstanceEffectState::KnownPresent : ProjectNativeInstanceEffectState::KnownAbsent
+      ProjectNativeInstanceForeignEffects.new(exposed, :known_absent, borrowed, nil, nil, nil, nil)
     end
 
     def field_retention(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : ProjectNativeInstanceRetentionFact

@@ -68,11 +68,11 @@ module AdamasV2
       unless program.class == ProjectNativeInstanceProgram
         raise ProjectNativeInstanceEmissionPlanError.new("InvalidProgram", "instance emission requires an exact validated source program")
       end
-      if program.joined_thread
-        NativeInstanceRuntimeFacts.assert_joined_thread_supported!(runtime_facts)
-      else
-        NativeInstanceRuntimeFacts.assert_issued_current!(runtime_facts)
-      end
+      joined_thread = program.joined_thread
+      foreign_retention = program.foreign_retention
+      NativeInstanceRuntimeFacts.assert_issued_current!(runtime_facts) unless joined_thread || foreign_retention
+      NativeInstanceRuntimeFacts.assert_joined_thread_supported!(runtime_facts) if joined_thread
+      NativeInstanceRuntimeFacts.assert_foreign_retention_supported!(runtime_facts) if foreign_retention
       unless runtime_facts.root_table_storage == "module-static-pointer-table" &&
              runtime_facts.root_table_lifetime == "process" &&
              runtime_facts.store_before_may_collect? &&
@@ -178,6 +178,9 @@ module AdamasV2
       if joined_thread = @program.joined_thread
         validate_joined_thread!(joined_thread)
       end
+      if foreign_retention = @program.foreign_retention
+        validate_foreign_retention!(foreign_retention)
+      end
 
       @program.constructions.each do |construction|
         validate_initializer!(construction.initializer, class_for(construction.klass.type_key))
@@ -233,6 +236,15 @@ module AdamasV2
       end
       class_for(invocation.method_ir.method.owner)
       nil
+    end
+
+    private def validate_foreign_retention!(instruction : ProjectNativeInstanceForeignRetentionInstruction) : Nil
+      unless @program.instructions.any?(&.same?(instruction))
+        raise ProjectNativeInstanceEmissionPlanError.new("InvalidForeignRetention", "foreign-retention instruction is outside the exact source program")
+      end
+      unless @construction_slots.has_key?(instruction.borrowed.slot) && @construction_slots.has_key?(instruction.retained.slot)
+        raise ProjectNativeInstanceEmissionPlanError.new("InvalidForeignRetentionRoots", "foreign retention must reference two existing construction roots")
+      end
     end
 
     protected def self.methods_for(program : ProjectNativeInstanceProgram) : Array(ProjectNativeInstanceMethodIR)

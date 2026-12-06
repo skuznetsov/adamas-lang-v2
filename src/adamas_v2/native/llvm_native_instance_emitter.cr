@@ -50,6 +50,7 @@ module AdamasV2
         @lines << "%#{type_name(planned)} = type { i32, #{llvm_type(fields.first.value_type)} }"
       end
       joined_thread = @program.joined_thread
+      foreign_retention = @program.foreign_retention
       if joined_thread
         @lines << "%thread_context = type { ptr, i32 }"
       end
@@ -67,6 +68,15 @@ module AdamasV2
       if joined_thread
         @lines << "declare i32 @GC_pthread_create(ptr, ptr, ptr, ptr)"
         @lines << "declare i32 @GC_pthread_join(ptr, ptr)"
+      end
+      if foreign_retention
+        @lines << "declare ptr @GC_base(ptr)"
+        @lines << "declare i32 @pthread_key_create(ptr, ptr)"
+        @lines << "declare i32 @pthread_setspecific(i64, ptr)"
+        @lines << "declare ptr @pthread_getspecific(i64)"
+        @lines << "declare i32 @pthread_key_delete(i64)"
+      end
+      if joined_thread || foreign_retention
         @lines << "declare void @exit(i32) noreturn"
       end
       @lines << ""
@@ -188,6 +198,8 @@ module AdamasV2
           emit_invocation(instruction)
         when ProjectNativeInstanceJoinedThreadInstruction
           emit_joined_thread(instruction)
+        when ProjectNativeInstanceForeignRetentionInstruction
+          emit_foreign_retention(instruction)
         when ProjectNativeInstanceCheckedAddInstruction
           left = value(@main_values, instruction.left_value_id)
           right = value(@main_values, instruction.right_value_id)
@@ -260,6 +272,37 @@ module AdamasV2
       format_pointer = "%joined_thread_puts_format"
       @lines << "  #{format_pointer} = getelementptr inbounds [4 x i8], ptr @fmt_int32_line, i64 0, i64 0"
       @lines << "  call i32 (ptr, ...) @printf(ptr #{format_pointer}, i32 %worker_joined_result)"
+    end
+
+    private def emit_foreign_retention(instruction : ProjectNativeInstanceForeignRetentionInstruction) : Nil
+      borrowed = reference_operand(instruction.borrowed, "%foreign_retention_borrowed")
+      @lines << "  %foreign_retention_base = call ptr @GC_base(ptr #{borrowed})"
+      @lines << "  %foreign_retention_is_base = icmp eq ptr %foreign_retention_base, #{borrowed}"
+      @lines << "  br i1 %foreign_retention_is_base, label %foreign_retention_base_ok, label %foreign_retention_error"
+      @lines << "foreign_retention_base_ok:"
+      @lines << "  %foreign_retention_key = alloca i64, align 8"
+      @lines << "  store i64 0, ptr %foreign_retention_key, align 8"
+      @lines << "  %foreign_retention_create_status = call i32 @pthread_key_create(ptr %foreign_retention_key, ptr null)"
+      @lines << "  %foreign_retention_create_ok = icmp eq i32 %foreign_retention_create_status, 0"
+      @lines << "  br i1 %foreign_retention_create_ok, label %foreign_retention_key_created, label %foreign_retention_error"
+      @lines << "foreign_retention_key_created:"
+      @lines << "  %foreign_retention_key_value = load i64, ptr %foreign_retention_key, align 8"
+      retained = reference_operand(instruction.retained, "%foreign_retention_retained")
+      @lines << "  %foreign_retention_setspecific_status = call i32 @pthread_setspecific(i64 %foreign_retention_key_value, ptr #{retained})"
+      @lines << "  %foreign_retention_setspecific_ok = icmp eq i32 %foreign_retention_setspecific_status, 0"
+      @lines << "  br i1 %foreign_retention_setspecific_ok, label %foreign_retention_value_set, label %foreign_retention_error"
+      @lines << "foreign_retention_value_set:"
+      @lines << "  %foreign_retention_tls_value = call ptr @pthread_getspecific(i64 %foreign_retention_key_value)"
+      @lines << "  %foreign_retention_value_matches = icmp eq ptr %foreign_retention_tls_value, #{retained}"
+      @lines << "  br i1 %foreign_retention_value_matches, label %foreign_retention_value_verified, label %foreign_retention_error"
+      @lines << "foreign_retention_value_verified:"
+      @lines << "  %foreign_retention_delete_status = call i32 @pthread_key_delete(i64 %foreign_retention_key_value)"
+      @lines << "  %foreign_retention_delete_ok = icmp eq i32 %foreign_retention_delete_status, 0"
+      @lines << "  br i1 %foreign_retention_delete_ok, label %foreign_retention_complete, label %foreign_retention_error"
+      @lines << "foreign_retention_error:"
+      @lines << "  call void @exit(i32 1)"
+      @lines << "  unreachable"
+      @lines << "foreign_retention_complete:"
     end
 
     private def emit_invocation(instruction : ProjectNativeInstanceInvocation) : Nil

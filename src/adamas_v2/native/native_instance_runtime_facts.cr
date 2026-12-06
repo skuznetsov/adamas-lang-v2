@@ -315,6 +315,23 @@ module AdamasV2
       facts.assert_current!
     end
 
+    # This foreign-thread-specific corridor uses Darwin's pthread_key_t as an
+    # unsigned long (i64 on the pinned arm64 target) and GC_base to recognize
+    # an exact BDWGC object base. Keep its extra collector symbol check scoped
+    # to programs that actually carry this source-issued instruction.
+    def self.assert_foreign_retention_supported!(facts : NativeInstanceRuntimeFacts) : Nil
+      assert_issued_current!(facts)
+      target = facts.target_facts
+      unless target.declared_target == "aarch64-apple-darwin25.6.0" &&
+             target.normalized_llvm_triple == "arm64-apple-macosx26.0.0" &&
+             target.minimum_macos_version == "26.0" &&
+             target.sdk_version == "26.5"
+        mismatch("foreign-retention pthread key ABI is not reviewed for this native target and SDK")
+      end
+      verify_symbols!(facts.library_path, ["GC_base"])
+      facts.assert_current!
+    end
+
     def manifest_sha256 : String
       @manifest_sha256.dup
     end

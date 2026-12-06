@@ -1,5 +1,6 @@
 require "./project_native_instance_initializer_ir"
 require "./project_native_instance_ir"
+require "./project_native_instance_foreign_retention_source"
 require "./project_native_instance_joined_thread_source"
 require "./project_native_instance_output_ir"
 require "../native/project_native_core_bindings"
@@ -134,6 +135,39 @@ module AdamasV2
     end
   end
 
+  class ProjectNativeInstanceForeignRetentionInstruction < ProjectNativeInstanceProgramInstruction
+    getter borrowed : ProjectNativeInstanceRootRef
+    getter retained : ProjectNativeInstanceRootRef
+    getter borrowed_at : ProjectHirNodeHandle
+    getter retained_at : ProjectHirNodeHandle
+    getter retrieved_at : ProjectHirNodeHandle
+    getter released_at : ProjectHirNodeHandle
+
+    protected def initialize(
+      @borrowed : ProjectNativeInstanceRootRef,
+      @retained : ProjectNativeInstanceRootRef,
+      @borrowed_at : ProjectHirNodeHandle,
+      @retained_at : ProjectHirNodeHandle,
+      @retrieved_at : ProjectHirNodeHandle,
+      @released_at : ProjectHirNodeHandle,
+      source : ProjectHirNodeHandle,
+    )
+      super(source)
+    end
+
+    protected def self.issue(
+      borrowed : ProjectNativeInstanceRootRef,
+      retained : ProjectNativeInstanceRootRef,
+      borrowed_at : ProjectHirNodeHandle,
+      retained_at : ProjectHirNodeHandle,
+      retrieved_at : ProjectHirNodeHandle,
+      released_at : ProjectHirNodeHandle,
+      source : ProjectHirNodeHandle,
+    ) : ProjectNativeInstanceForeignRetentionInstruction
+      new(borrowed, retained, borrowed_at, retained_at, retrieved_at, released_at, source)
+    end
+  end
+
   class ProjectNativeInstanceCheckedAddInstruction < ProjectNativeInstanceProgramInstruction
     getter result_id : Int32
     getter left_value_id : Int32
@@ -188,6 +222,7 @@ module AdamasV2
   class ProjectNativeInstanceProgram
     getter inventory : ProjectNativeInstanceInventory
     getter core_bindings : ProjectNativeCoreBindingSet
+    getter foreign_retention : ProjectNativeInstanceForeignRetentionInstruction? = nil
     @instructions : Array(ProjectNativeInstanceProgramInstruction)
     @require_order : Array(SourceUnitKey)
 
@@ -278,6 +313,7 @@ module AdamasV2
       next_object_id = 0
       output_count = 0
       thread_seen = false
+      foreign_library = ProjectNativeInstanceForeignRetentionSource.root_library(origins.root_origin.tree)
 
       @instructions.each_with_index do |instruction, index|
         case instruction
@@ -378,6 +414,12 @@ module AdamasV2
           validate_joined_thread_source!(instruction, index)
           thread_seen = true
           output_count += 1
+        when ProjectNativeInstanceForeignRetentionInstruction
+          unless foreign_library && @foreign_retention.nil?
+            raise ArgumentError.new("program requires exactly one declared foreign-retention region")
+          end
+          validate_foreign_retention_source!(instruction, foreign_library, locals)
+          @foreign_retention = instruction
         when ProjectNativeInstanceCheckedAddInstruction
           raise ArgumentError.new("checked-add result id must match its nonnegative SSA position") unless instruction.result_id >= 0 && instruction.result_id == next_value_id
           left = value_sources[instruction.left_value_id]? if instruction.left_value_id >= 0
@@ -406,6 +448,9 @@ module AdamasV2
         end
       end
 
+      if foreign_library && @foreign_retention.nil?
+        raise ArgumentError.new("foreign library requires its exact source-owned retention region")
+      end
       unless next_object_id > 0 && (thread_seen || !invocations.empty?) && output_count > 0
         raise ArgumentError.new("program requires at least one construction, receiver call, and output")
       end
@@ -474,6 +519,60 @@ module AdamasV2
       end
       unless @core_bindings.root_thread_source_for?(@inventory)
         raise ArgumentError.new("joined thread requires pinned ::Thread authority")
+      end
+    end
+
+    private def validate_foreign_retention_source!(
+      instruction : ProjectNativeInstanceForeignRetentionInstruction,
+      library : SyntaxNode,
+      locals : Hash(String, ProjectNativeInstanceReference),
+    ) : Nil
+      bridge = @inventory.bridge
+      tree = bridge.source_origins.root_origin.tree
+      root = tree.resolve(tree.root)
+      statements = root.children.map { |ref| tree.resolve(ref) }
+      start = bridge.hir_snapshot.resolve(instruction.source)
+      index = statements.index(&.same?(start))
+      unless index && root_source?(instruction.source) && ProjectNativeInstanceForeignRetentionSource.library_matches?(@inventory, library)
+        raise ArgumentError.new("foreign retention requires its exact root library and source region")
+      end
+      source = ProjectNativeInstanceForeignRetentionSource.resolve(tree, statements, index)
+      unless source && locals[source.borrowed_local]? == instruction.borrowed && locals[source.retained_local]? == instruction.retained
+        raise ArgumentError.new("foreign retention differs from its exact source operands")
+      end
+      evidence = {
+        {instruction.borrowed_at, source.borrowed_at},
+        {instruction.retained_at, source.retained_at},
+        {instruction.retrieved_at, source.retrieved_at},
+        {instruction.released_at, source.released_at},
+      }
+      unless evidence.all? { |handle, node| root_source?(handle) && bridge.hir_snapshot.resolve(handle).same?(node) }
+        raise ArgumentError.new("foreign retention differs from its exact source calls")
+      end
+      validate_foreign_root_order!(library, statements, index)
+    end
+
+    private def validate_foreign_root_order!(library : SyntaxNode, statements : Array(SyntaxNode), start : Int32) : Nil
+      # Cover the complete root stream so a valid-looking operand cannot be
+      # obtained by omitting or moving an earlier source assignment.
+      actual = [] of NodeRef
+      @instructions.each do |instruction|
+        case instruction
+        when ProjectNativeInstanceConstructInstruction, ProjectNativeInstanceAliasInstruction, ProjectNativeInstancePutsInstruction
+          actual << instruction.source.source_ref.node_ref
+        when ProjectNativeInstanceJoinedThreadInstruction
+          actual << instruction.initialization_source.source_ref.node_ref
+          actual << instruction.source.source_ref.node_ref
+          actual << instruction.output_binding.source.source_ref.node_ref
+        when ProjectNativeInstanceForeignRetentionInstruction
+          actual.concat(statements[start, ProjectNativeInstanceForeignRetentionSource::STATEMENT_COUNT].map(&.ref))
+        end
+      end
+      expected = statements.reject do |node|
+        node.kind.lib_def? || node.kind.class_def? || node.kind.module_def? || node.kind.require?
+      end
+      unless library.span.end_byte <= expected.first.span.start_byte && actual == expected.map(&.ref)
+        raise ArgumentError.new("foreign retention requires the exact root statement order")
       end
     end
 
@@ -600,8 +699,10 @@ module AdamasV2
       validate_inventory_declarations!(origins)
       root = origins.root_origin
       statements = source_statements(root)
+      foreign_library = statements.find(&.kind.lib_def?)
       runtime_seen = false
       thread_seen = false
+      foreign_seen = false
       next_statement = 0
       statements.each_with_index do |statement, index|
         next if index < next_statement
@@ -614,7 +715,24 @@ module AdamasV2
           raise refusal("LateDeclarationUnsupported", "declarations must precede runtime statements", handle(root, statement.ref)) if runtime_seen
           next
         end
+        if statement.kind.lib_def?
+          unless !runtime_seen && ProjectNativeInstanceForeignRetentionSource.library_matches?(@inventory, statement)
+            raise refusal("UnsupportedForeignLibrary", "instance execution requires the exact root ForeignSlot ABI", handle(root, statement.ref))
+          end
+          next
+        end
         runtime_seen = true
+        if foreign_library && statement.kind.unless?
+          raise refusal("RepeatedForeignRetention", "instance execution admits one foreign-retention region", handle(root, statement.ref)) if foreign_seen
+          source = ProjectNativeInstanceForeignRetentionSource.resolve(root.tree, statements, index)
+          unless source
+            raise refusal("UnsupportedForeignRetention", "expected a private foreign key with the exact borrow, store, read, and delete guards", handle(root, statement.ref))
+          end
+          lower_foreign_retention!(root, statement, source)
+          foreign_seen = true
+          next_statement = index + ProjectNativeInstanceForeignRetentionSource::STATEMENT_COUNT
+          next
+        end
         join = statements[index + 1]?
         if join && ProjectNativeInstanceJoinedThreadSource.candidate?(root.tree, join)
           raise refusal("RepeatedJoinedThread", "instance execution admits only one joined thread", handle(root, join.ref)) if thread_seen
@@ -632,7 +750,22 @@ module AdamasV2
           raise refusal("UnsupportedRootOperation", "root execution admits only object bindings and pinned puts", handle(root, statement.ref))
         end
       end
+      if foreign_library && !foreign_seen
+        raise refusal("MissingForeignRetention", "ForeignSlot requires its source-owned retention region", handle(root, foreign_library.ref))
+      end
       ProjectNativeInstanceProgram.issue(@inventory, @core_bindings, @instructions, require_order)
+    end
+
+    private def lower_foreign_retention!(origin : ProjectSourceOrigin, start : SyntaxNode, source : ProjectNativeInstanceForeignRetentionSource) : Nil
+      borrowed = @locals[source.borrowed_local]?.try(&.[0])
+      retained = @locals[source.retained_local]?.try(&.[0])
+      unless borrowed.is_a?(ProjectNativeInstanceRootRef) && retained.is_a?(ProjectNativeInstanceRootRef)
+        raise refusal("UnsupportedForeignRetentionOperand", "foreign retention requires aliases of earlier root constructions", handle(origin, start.ref))
+      end
+      @instructions << ProjectNativeInstanceForeignRetentionInstruction.issue(
+        borrowed, retained, handle(origin, source.borrowed_at.ref), handle(origin, source.retained_at.ref),
+        handle(origin, source.retrieved_at.ref), handle(origin, source.released_at.ref), handle(origin, start.ref),
+      )
     end
 
     private def validate_closure_and_get_require_order(origins : ProjectSourceOrigins) : Array(SourceUnitKey)

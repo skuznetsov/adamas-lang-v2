@@ -464,9 +464,42 @@ and join failures prevent the continuation. Refusals leave no native
 artifact. The feature is a reversible change to this one native instance
 corridor.
 
-Foreign retention and recursive retention each need
-lowered inputs that express those edges. Hand-built summary graphs can
-check the analysis algorithms. Once recursive reference flow is admitted,
+### First foreign reference boundary
+
+Admit one source-owned POSIX thread-specific storage round trip in the
+pinned single-file Crystal native instance profile on Darwin arm64. The root
+`lib ForeignSlot` declares the exact collector `GC_base` and libSystem entry points.
+An identity check against `GC_base` observes an already constructed object
+through a call with no retaining effect. A separate sequence creates a
+private `pthread_key_t`, stores an already constructed object's address,
+reads the address back, checks its identity, and deletes the key. Arguments
+can name aliases of earlier root constructions. Each guard exits with status
+1 on failure, before the continuation. A failed path may leave the key for
+process teardown. The sealed program checks the FFI declarations, the source
+operands, the private key and the order of the region. Other foreign calls,
+callbacks, raw pointer use, a key that outlives the region and additional
+source contributions to the binding are outside this corridor.
+
+The shadow query reports `FFIExposed` for either object and
+`ForeignRetained` for the object stored in the foreign slot. These facts
+describe edges in the admitted region, including storage after the retaining
+call returns and before deletion. The release witness marks key deletion.
+A query outside the sealed allocation set or operation budget yields
+`Unknown`. `KnownAbsent` refers to coverage of these explicit source FFI
+edges. Boehm liveness comes from the usual scanned root slots during the
+TLS lifetime. The shadow report provides evidence. Placement, root removal,
+and reclamation require a published memory plan.
+
+Check both objects with different values through the real ProductCompiler
+and pinned Crystal. A successful status substituted for the storing call
+must fail the address comparison at runtime. Exercise source refusal and
+forge a same-type retained operand to test the seal. Compiling with a
+shadow observer must preserve the assembler input. This change can be
+reverted as a single native instance corridor.
+
+Recursive retention needs a lowered input that expresses those edges.
+Hand-built summary graphs can check the algorithms. Once recursive reference
+flow is admitted,
 add a mutually recursive pair that changes a scalar counter on each call.
 One body retains the argument directly. Its retention is known and its
 caller's retention through the recursive edge is `Unknown`. Both block
