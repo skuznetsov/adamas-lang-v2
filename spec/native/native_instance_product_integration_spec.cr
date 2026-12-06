@@ -435,19 +435,32 @@ describe "ProductCompiler native instance integration" do
 
   it "refuses a recursive counter update outside the sealed body shape" do
     source = File.read(File.join(NATIVE_INSTANCE_RECURSIVE_FIXTURE, "main.cr"))
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-retention-refusal") do |scratch|
-      entry = File.join(scratch, "main.cr")
-      File.write(entry, source.sub("depth &- 1", "depth &+ 1"))
-      output = File.join(scratch, "output")
-      result = native_instance_product_compiler(scratch).compile(
-        root_path: entry,
-        output_directory: output,
-        target: NATIVE_INSTANCE_PRODUCT_TARGET,
-        mode: "debug",
-      )
-      result.compiled?.should be_false
-      result.native_result.not_nil!.diagnostic.not_nil!.message.should contain("reference-tail body requires")
-      File.exists?(output).should be_false
+    {
+      {"increment", "depth &- 1", "depth &+ 1"},
+      {"guard-threshold", "    @item = item\n    if depth > 0", "    @item = item\n    if depth > 1"},
+      {"decrement-amount", "self.left(item, depth &- 1)", "self.left(item, depth &- 2)"},
+      {"forwarded-reference", "self.left(item, depth &- 1)", "self.left(@item, depth &- 1)"},
+      {"self-store", "    @item = item\n", "    @item = @item\n"},
+    }.each do |label, original, replacement|
+      mutated_source = source.sub(original, replacement)
+      mutated_source.should_not eq(source), "#{label} substitution did not match the fixture"
+
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-retention-refusal-#{label}") do |scratch|
+        entry = File.join(scratch, "main.cr")
+        File.write(entry, mutated_source)
+        output = File.join(scratch, "output")
+        result = native_instance_product_compiler(scratch).compile(
+          root_path: entry,
+          output_directory: output,
+          target: NATIVE_INSTANCE_PRODUCT_TARGET,
+          mode: "debug",
+        )
+        result.compiled?.should be_false, label
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax), label
+        diagnostic.message.should contain("reference-tail body requires an optional exact field store and a literal or guarded same-receiver tail call"), label
+        File.exists?(output).should be_false, label
+      end
     end
   end
 
