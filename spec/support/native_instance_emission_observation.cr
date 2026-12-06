@@ -16,6 +16,7 @@ module AdamasV2
       getter escape_by_allocation : Hash(Int32, Symbol)
       getter method_escapes : Array(ProjectNativeInstanceEscapeFact)
       getter method_taints : Array(ProjectNativeInstanceTaintSummary)
+      getter field_retentions : Array(ProjectNativeInstanceRetentionFact)
       getter program : ProjectNativeInstanceProgram
       getter source_snapshot : ProjectHirSourceSnapshot
       getter source_units : Array(SourceUnitKey)
@@ -31,6 +32,9 @@ module AdamasV2
         @receivers = invocations.map do |invocation|
           origin = flow.origin_of_receiver(invocation, max_transfers: invocations.size)
           Receiver.new(origin, invocation.source, invocation.method_ir.method.declaration)
+        end
+        @field_retentions = @program.constructions.map do |allocation|
+          flow.field_retention(allocation, max_operations: 1)
         end
         @escape_by_allocation = @program.constructions.to_h do |allocation|
           {allocation.logical_object_id, :unknown}
@@ -115,6 +119,28 @@ module AdamasV2
       wrong_formal = 1 - returned.left_id.not_nil!
       operation = ProjectNativeInstanceIROperation.return_value(wrong_formal, returned.source)
       self.class.issue(@inventory, @method, @formals, [operation])
+    end
+  end
+
+  class ProjectNativeInstanceProgram
+    def with_retention_operand_for_spec(slot : Int32) : ProjectNativeInstanceProgram
+      instructions = @instructions.map do |instruction|
+        if instruction.is_a?(ProjectNativeInstanceConstructInstruction) && instruction.initial_value.is_a?(ProjectNativeInstanceRootRef)
+          ProjectNativeInstanceConstructInstruction.issue(
+            instruction.logical_object_id,
+            instruction.local_name,
+            instruction.klass,
+            instruction.initializer,
+            ProjectNativeInstanceRootRef.new(slot),
+            instruction.argument_source,
+            instruction.call_source,
+            instruction.source,
+          )
+        else
+          instruction
+        end
+      end
+      self.class.issue(@inventory, @core_bindings, instructions, @require_order)
     end
   end
 

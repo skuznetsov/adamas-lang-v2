@@ -78,7 +78,7 @@ describe "whole-source native instance program IR" do
     origins.origin_count.should eq(2)
     origins.require_edge_count.should eq(1)
     program.root_slot_count.should eq(2)
-    program.field_carriers_for(program.instance_classes.first).should eq([AdamasV2::ProjectNativeInstanceScalarKind::Int32])
+    program.field_carriers_for(program.instance_classes.first).should eq([AdamasV2::ProjectNativeInstanceTypeKind::Int32])
     program.constructions.map(&.logical_object_id).should eq([0, 1])
     program.constructions.map(&.local_name).should eq(["first", "second"])
     program.constructions.map(&.initial_value).should eq([7, 19])

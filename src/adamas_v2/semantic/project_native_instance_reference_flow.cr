@@ -1,4 +1,5 @@
 require "./project_native_instance_program"
+require "./project_native_instance_taint_analysis"
 
 module AdamasV2
   enum ProjectNativeInstanceReferenceUnknown
@@ -6,10 +7,21 @@ module AdamasV2
     UnresolvedReference
   end
 
+  record ProjectNativeInstanceFieldRetention,
+    holder : ProjectNativeInstanceConstructInstruction,
+    retained : ProjectNativeInstanceConstructInstruction,
+    write : ProjectNativeInstanceFieldWrite
+
+  record ProjectNativeInstanceRetentionFact,
+    state : ProjectNativeInstanceEffectState,
+    witness : ProjectNativeInstanceFieldRetention?,
+    unknown_reason : ProjectNativeInstanceReferenceUnknown?
+
   record ProjectNativeInstanceReferenceTransfer,
     result_id : Int32,
     call_source : ProjectHirNodeHandle,
-    return_source : ProjectHirNodeHandle
+    return_source : ProjectHirNodeHandle,
+    field_retention : ProjectNativeInstanceFieldRetention? = nil
 
   record ProjectNativeInstanceReferenceOrigin,
     allocation : ProjectNativeInstanceConstructInstruction?,
@@ -29,6 +41,25 @@ module AdamasV2
       @allocations = program.constructions.to_h { |allocation| {allocation.logical_object_id, allocation} }
       @invocations = program.invocations.to_h { |invocation| {invocation.result_id, invocation} }
       @edges = {} of Int32 => TransferEdge
+    end
+
+    def field_retention(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : ProjectNativeInstanceRetentionFact
+      raise ArgumentError.new("retention operation budget must be nonnegative") if max_operations < 0
+      unless @allocations[allocation.logical_object_id]?.try(&.same?(allocation))
+        return ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)
+      end
+      if max_operations == 0
+        return ProjectNativeInstanceRetentionFact.new(:unknown, nil, :budget_exhausted)
+      end
+      write = allocation.initializer.field_writes.first
+      return ProjectNativeInstanceRetentionFact.new(:known_absent, nil, nil) if write.field.value_type.kind.int32?
+      argument = allocation.initial_value
+      if write.field.value_type.kind.reference? && argument.is_a?(ProjectNativeInstanceRootRef) &&
+         (retained = @allocations[argument.slot]?)
+        witness = ProjectNativeInstanceFieldRetention.new(allocation, retained, write)
+        return ProjectNativeInstanceRetentionFact.new(:known_present, witness, nil)
+      end
+      ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)
     end
 
     def origin_of_receiver(invocation : ProjectNativeInstanceInvocation, max_transfers : Int32) : ProjectNativeInstanceReferenceOrigin
@@ -62,18 +93,29 @@ module AdamasV2
       invocation = @invocations[result_id]?
       return unless invocation && invocation.method_ir.method.result_type.kind.reference?
       operations = invocation.method_ir.operations
-      returned = operations.first?
-      return unless operations.size == 1 && returned && returned.kind.return_value?
-
-      reference = case returned.left_id
-                  when 0
-                    invocation.receiver
-                  when 1
-                    argument = invocation.argument
-                    argument unless argument.is_a?(Int32)
-                  end
-      return unless reference
-      @edges[result_id] = {reference, ProjectNativeInstanceReferenceTransfer.new(result_id, invocation.source, returned.source)}
+      returned = operations.last
+      if operations.size == 1 && returned.kind.return_value?
+        reference = case returned.left_id
+                    when 0
+                      invocation.receiver
+                    when 1
+                      argument = invocation.argument
+                      argument unless argument.is_a?(Int32)
+                    end
+        return unless reference
+        transfer = ProjectNativeInstanceReferenceTransfer.new(result_id, invocation.source, returned.source)
+        return @edges[result_id] = {reference, transfer}
+      end
+      read = operations.first
+      receiver = invocation.receiver
+      if operations.size == 2 && read.kind.field_read? && receiver.is_a?(ProjectNativeInstanceRootRef)
+        holder = @allocations[receiver.slot]?
+        return unless holder
+        witness = field_retention(holder, max_operations: 1).witness
+        return unless witness && witness.write.field.same?(read.field)
+        transfer = ProjectNativeInstanceReferenceTransfer.new(result_id, invocation.source, returned.source, witness)
+        @edges[result_id] = {ProjectNativeInstanceRootRef.new(witness.retained.logical_object_id), transfer}
+      end
     end
   end
 end

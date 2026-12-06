@@ -7,6 +7,12 @@ lib LibC
 end
 
 module AdamasV2
+  enum NativeInstanceFieldCarrier
+    Int32
+    Bool
+    Reference
+  end
+
   private class NativeLLVMTargetDataError < Exception
   end
 
@@ -16,6 +22,7 @@ module AdamasV2
     getter header_offset_bytes : UInt64
     getter header_alignment_bytes : UInt32
     getter field_offsets_bytes : Array(UInt64)
+    getter field_size_bytes : Array(UInt64)
     getter field_alignment_bytes : Array(UInt32)
 
     def initialize(
@@ -24,6 +31,7 @@ module AdamasV2
       @header_offset_bytes : UInt64,
       @header_alignment_bytes : UInt32,
       @field_offsets_bytes : Array(UInt64),
+      @field_size_bytes : Array(UInt64),
       @field_alignment_bytes : Array(UInt32),
     )
     end
@@ -54,6 +62,7 @@ module AdamasV2
       "LLVMContextDispose",
       "LLVMInt1TypeInContext",
       "LLVMInt32TypeInContext",
+      "LLVMPointerTypeInContext",
       "LLVMStructTypeInContext",
       "LLVMABISizeOfType",
       "LLVMABIAlignmentOfType",
@@ -170,22 +179,40 @@ module AdamasV2
         end
       end
 
-      def query_instance_layout(data : Void*, bool_fields : Array(Bool)) : NativeLLVMInstanceLayoutFacts
+      def query_instance_layout(
+        data : Void*,
+        field_carriers : Array(NativeInstanceFieldCarrier),
+      ) : NativeLLVMInstanceLayoutFacts
         context = Proc(Void*).new(address("LLVMContextCreate"), Pointer(Void).null).call
         raise NativeLLVMTargetDataError.new("LLVM could not create a type context") if context.null?
         begin
           int1 = Proc(Void*, Void*).new(address("LLVMInt1TypeInContext"), Pointer(Void).null).call(context)
           int32 = Proc(Void*, Void*).new(address("LLVMInt32TypeInContext"), Pointer(Void).null).call(context)
-          raise NativeLLVMTargetDataError.new("LLVM could not create the required integer types") if int1.null? || int32.null?
+          pointer = Proc(Void*, UInt32, Void*).new(address("LLVMPointerTypeInContext"), Pointer(Void).null)
+            .call(context, 0_u32)
+          if int1.null? || int32.null? || pointer.null?
+            raise NativeLLVMTargetDataError.new("LLVM could not create the required field types")
+          end
 
-          element_count = bool_fields.size + 1
           element_types = [int32]
-          bool_fields.each_with_index do |is_bool, index|
-            element_types << (is_bool ? int1 : int32)
+          field_types = [] of Void*
+          field_carriers.each do |carrier|
+            field_type = case carrier
+                         when NativeInstanceFieldCarrier::Int32
+                           int32
+                         when NativeInstanceFieldCarrier::Bool
+                           int1
+                         when NativeInstanceFieldCarrier::Reference
+                           pointer
+                         else
+                           raise NativeLLVMTargetDataError.new("unsupported native instance field carrier")
+                         end
+            field_types << field_type
+            element_types << field_type
           end
           instance_type = Proc(Void*, Void**, UInt32, Int32, Void*)
             .new(address("LLVMStructTypeInContext"), Pointer(Void).null)
-            .call(context, element_types.to_unsafe, element_count.to_u32, 0)
+            .call(context, element_types.to_unsafe, element_types.size.to_u32, 0)
           raise NativeLLVMTargetDataError.new("LLVM could not create the instance struct type") if instance_type.null?
 
           size = Proc(Void*, Void*, UInt64).new(address("LLVMABISizeOfType"), Pointer(Void).null)
@@ -193,10 +220,11 @@ module AdamasV2
           offset = Proc(Void*, Void*, UInt32, UInt64).new(address("LLVMOffsetOfElement"), Pointer(Void).null)
 
           field_offsets = [] of UInt64
+          field_sizes = [] of UInt64
           field_alignments = [] of UInt32
-          bool_fields.each_with_index do |is_bool, index|
-            field_type = is_bool ? int1 : int32
+          field_types.each_with_index do |field_type, index|
             field_offsets << offset.call(data, instance_type, (index + 1).to_u32)
+            field_sizes << size.call(data, field_type)
             field_alignments << alignment.call(data, field_type)
           end
           NativeLLVMInstanceLayoutFacts.new(
@@ -205,6 +233,7 @@ module AdamasV2
             offset.call(data, instance_type, 0_u32),
             alignment.call(data, int32),
             field_offsets,
+            field_sizes,
             field_alignments,
           )
         ensure
@@ -234,13 +263,13 @@ module AdamasV2
       expected_llvm_version : String,
       expected_triple : String,
       expected_data_layout : String,
-      bool_fields : Array(Bool),
+      field_carriers : Array(NativeInstanceFieldCarrier),
     ) : NativeLLVMInstanceLayoutFacts
       with_target_data(library_path, library_sha256, expected_llvm_version, expected_triple) do |library, _machine, data, layout|
         unless layout == expected_data_layout
           raise NativeLLVMTargetDataError.new("live LLVM TargetData differs from validated target facts")
         end
-        library.query_instance_layout(data, bool_fields)
+        library.query_instance_layout(data, field_carriers)
       end
     end
 

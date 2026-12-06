@@ -4,11 +4,6 @@ require "../native/project_source_origin"
 require "../native/project_hir_native_source_bridge"
 
 module AdamasV2
-  enum ProjectNativeInstanceScalarKind
-    Int32
-    Bool
-  end
-
   enum ProjectNativeInstanceTypeKind
     NoValue
     Int32
@@ -146,7 +141,7 @@ module AdamasV2
     getter owner : ProjectNativeInstanceTypeKey
     getter declaration : ProjectHirNodeHandle
     getter index : Int32
-    getter carrier : ProjectNativeInstanceScalarKind
+    getter value_type : ProjectNativeInstanceValueType
     @name : String
 
     protected def initialize(
@@ -154,7 +149,7 @@ module AdamasV2
       name : String,
       @declaration : ProjectHirNodeHandle,
       @index : Int32,
-      @carrier : ProjectNativeInstanceScalarKind,
+      @value_type : ProjectNativeInstanceValueType,
     )
       @name = String.new(name.to_slice)
     end
@@ -163,18 +158,14 @@ module AdamasV2
       String.new(@name.to_slice)
     end
 
-    def value_type : ProjectNativeInstanceValueType
-      @carrier.int32? ? ProjectNativeInstanceValueType.int32 : ProjectNativeInstanceValueType.bool
-    end
-
     protected def self.issue(
       owner : ProjectNativeInstanceTypeKey,
       name : String,
       declaration : ProjectHirNodeHandle,
       index : Int32,
-      carrier : ProjectNativeInstanceScalarKind,
+      value_type : ProjectNativeInstanceValueType,
     ) : ProjectNativeInstanceField
-      new(owner, name, declaration, index, carrier)
+      new(owner, name, declaration, index, value_type)
     end
   end
 
@@ -388,6 +379,10 @@ module AdamasV2
           raise ArgumentError.new("instance field owner differs from containing class") unless field.owner.same_type?(key)
           raise ArgumentError.new("instance field order is not contiguous") unless field.index == index
           raise ArgumentError.new("instance field name is duplicated") unless field_names.add?(field.name)
+          raise ArgumentError.new("instance field requires a value type") if field.value_type.kind.no_value?
+          if target = field.value_type.nominal_key
+            authenticate_type!(target)
+          end
         end
         method_resolution_keys = Set(Tuple(String, Int32)).new
         klass.methods.each do |method|
@@ -397,10 +392,23 @@ module AdamasV2
           physical = method.physical_parameter_types
           raise ArgumentError.new("instance method receiver must be physical parameter zero") unless physical.first?.try { |type| type.kind.reference? && type.nominal_key.try(&.same_type?(key)) } == true
           raise ArgumentError.new("instance method physical ABI lost explicit parameters") unless physical.size == method.parameters.size + 1
-          (physical[1..] + [method.result_type]).each do |type|
-            next unless type.kind.reference?
-            unless method.name != "initialize" && type.nominal_key.try(&.same_type?(key))
-              raise ArgumentError.new("reference annotations must name the exact non-initializer method owner")
+          method.parameters.each do |parameter|
+            target = parameter.value_type.nominal_key || next
+            authenticate_type!(target)
+            if method.name == "initialize"
+              field = klass.field(parameter.name)
+              unless parameter.instance_variable && field && field.value_type.same_type?(parameter.value_type)
+                raise ArgumentError.new("reference initializer parameter must bind its exact instance field")
+              end
+            elsif !target.same_type?(key)
+              raise ArgumentError.new("reference method parameter must name its exact owner")
+            end
+          end
+          if target = method.result_type.nominal_key
+            authenticate_type!(target)
+            unless method.name != "initialize" &&
+                   (target.same_type?(key) || klass.fields.any? { |field| field.value_type.same_type?(method.result_type) })
+              raise ArgumentError.new("reference result must name its owner or a declared reference field type")
             end
           end
         end
@@ -409,6 +417,8 @@ module AdamasV2
   end
 
   private class ProjectNativeInstanceInventoryBuilder
+    @class_keys = {} of Array(String) => ProjectNativeInstanceTypeKey
+
     def initialize(
       @bridge : ProjectHirNativeSourceBridge,
       @issuer : ProjectNativeInstanceInventoryIssuer,
@@ -422,15 +432,17 @@ module AdamasV2
       validate_root_int32_reopening!(sources, nominal)
       class_events = nominal.source_declaration_events.select(&.syntax_kind.class_def?)
       validate_class_event_coverage!(class_events)
-      classes = [] of ProjectNativeInstanceClass
-      class_events.each do |event|
+      class_slots = class_events.compact_map do |event|
         slot = nominal.slot_for_declaration(event.source_ref) ||
                raise refusal("MissingCanonicalClassSlot", "class declaration has no canonical nominal slot", sources.handle(event.source_ref))
         next unless slot.kind.class?
         validate_class_slot!(slot, event)
-        key = ProjectNativeInstanceTypeKey.issue(@issuer, qualified_path(slot), slot.kind)
-        classes << build_class(key, slot, event)
+        path = qualified_path(slot)
+        key = ProjectNativeInstanceTypeKey.issue(@issuer, path, slot.kind)
+        @class_keys[path] = key
+        {key, slot, event}
       end
+      classes = class_slots.map { |key, slot, event| build_class(key, slot, event) }
       ProjectNativeInstanceInventory.issue(@bridge, @issuer, classes)
     end
 
@@ -562,8 +574,7 @@ module AdamasV2
           if fields.any? { |field| field.name == name }
             raise refusal("DuplicateInstanceField", "initializer declares the same instance field twice", parameter.syntax)
           end
-          carrier = parameter.value_type.kind.int32? ? ProjectNativeInstanceScalarKind::Int32 : ProjectNativeInstanceScalarKind::Bool
-          fields << ProjectNativeInstanceField.issue(key, name, parameter.syntax, fields.size, carrier)
+          fields << ProjectNativeInstanceField.issue(key, name, parameter.syntax, fields.size, parameter.value_type)
         end
         methods << ProjectNativeInstanceMethod.issue(
           key,
@@ -602,7 +613,8 @@ module AdamasV2
           end
           name = node.name.not_nil!
           raise refusal("DuplicateParameter", "instance parameter name is duplicated", @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref)) unless parameter_names.add?(name)
-          value_type = parse_method_type(origin, node.children.first, reference_owner)
+          value_type = parse_method_type(origin, node.children.first, reference_owner,
+            allow_field_reference: reference_owner.nil? && node.kind.instance_variable_parameter?)
           parameters << ProjectNativeInstanceParameter.issue(
             @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref),
             name,
@@ -620,13 +632,14 @@ module AdamasV2
         return {parameters, ProjectNativeInstanceValueType.no_value}
       end
       result_ref || raise refusal("MissingMethodResult", "non-initializer instance methods require a result annotation")
-      {parameters, parse_method_type(origin, result_ref.not_nil!, reference_owner)}
+      {parameters, parse_method_type(origin, result_ref.not_nil!, reference_owner, allow_field_reference: !reference_owner.nil?)}
     end
 
     private def parse_method_type(
       origin : ProjectSourceOrigin,
       ref : NodeRef,
       reference_owner : ProjectNativeInstanceTypeKey?,
+      allow_field_reference : Bool,
     ) : ProjectNativeInstanceValueType
       tree = origin.tree
       node = tree.resolve(ref)
@@ -640,9 +653,20 @@ module AdamasV2
         if reference_owner && path == reference_owner.qualified_path
           return ProjectNativeInstanceValueType.reference(reference_owner)
         end
+        if allow_field_reference && path.none?(&.nil?)
+          if target = @class_keys[path.compact]?
+            return ProjectNativeInstanceValueType.reference(target)
+          end
+        end
       end
 
-      types = reference_owner ? "::Int32, ::Bool, or ::#{reference_owner.qualified_name}" : "::Int32 or ::Bool"
+      types = if allow_field_reference
+                "::Int32, ::Bool, or an inventoried class"
+              elsif reference_owner
+                "::Int32, ::Bool, or ::#{reference_owner.qualified_name}"
+              else
+                "::Int32 or ::Bool"
+              end
       raise refusal("UnsupportedInstanceType", "instance annotations must use exact absolute #{types} syntax", @bridge.hir_snapshot.handle(origin.unit_key, tree, ref))
     end
 

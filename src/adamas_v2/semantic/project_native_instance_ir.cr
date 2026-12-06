@@ -141,6 +141,13 @@ module AdamasV2
         !parameters.first.instance_variable && parameters.first.value_type.kind.int32?
     end
 
+    protected def self.reference_field_result_signature?(method : ProjectNativeInstanceMethod) : Bool
+      target = method.result_type.nominal_key
+      parameters = method.parameters
+      !target.nil? && !target.same_type?(method.owner) && parameters.size == 1 &&
+        !parameters.first.instance_variable && parameters.first.value_type.kind.int32?
+    end
+
     private def validate! : Nil
       @inventory.authenticate_type!(@method.owner)
       selected = @inventory.resolve_method(@method.owner, @method.name, @method.parameters.size)
@@ -150,7 +157,9 @@ module AdamasV2
       snapshot = @inventory.bridge.hir_snapshot
       reference_forwarding = self.class.reference_forwarding_signature?(@method)
       allocated_reference = self.class.allocated_reference_signature?(@method)
-      unless reference_forwarding || allocated_reference || (@method.result_type.kind.int32? && @method.parameters.size == 1 &&
+      reference_field_result = self.class.reference_field_result_signature?(@method)
+      unless reference_forwarding || allocated_reference || reference_field_result ||
+             (@method.result_type.kind.int32? && @method.parameters.size == 1 &&
              @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable)
         raise ArgumentError.new("instance IR requires an Int32 parameter or exact owner reference forwarding")
       end
@@ -187,6 +196,10 @@ module AdamasV2
         validate_reference_return!(origin, expression, parameter)
         return
       end
+      if reference_field_result
+        validate_reference_field_return!(origin, expression)
+        return
+      end
       if allocated_reference || allocation
         validate_allocation!(origin, expression, parameter, allocated_reference)
         return
@@ -195,20 +208,7 @@ module AdamasV2
       field_source, addition_source = source_operation_handles!(origin, expression, parameter)
       raise ArgumentError.new("instance IR requires exact field, addition, and return operations") unless @operations.size == 3
       field_read, addition, return_value = @operations
-      field_node = snapshot.resolve(field_read.source)
-      field = field_read.field || raise ArgumentError.new("field read has no exact field owner")
-      raise ArgumentError.new("field read owner differs from receiver") unless field.owner.same_type?(@method.owner)
-      selected_field = @inventory.resolve_field(@method.owner, field.name)
-      unless selected_field && selected_field.not_nil!.declaration.source_ref == field.declaration.source_ref &&
-             selected_field.not_nil!.index == field.index && selected_field.not_nil!.carrier == field.carrier
-        raise ArgumentError.new("field read does not use the exact inventory field binding")
-      end
-      unless field_read.kind.field_read? && field_read.result_id == 2 && field_read.receiver_id == 0 &&
-             field_read.left_id.nil? && field_read.right_id.nil? && field_read.core_binding.nil? && field_read.initializer.nil? &&
-             field_read.scalar_call.nil? && field_node.kind.instance_variable? &&
-             field_node.name == "@#{field.name}" && field_read.source.source_ref == field_source.source_ref
-        raise ArgumentError.new("field read is not the exact source read from the physical receiver")
-      end
+      field = validate_field_read!(field_read, field_source)
 
       addition_node = snapshot.resolve(addition.source)
       binding = addition.core_binding || raise ArgumentError.new("integer addition has no authenticated core binding")
@@ -251,6 +251,40 @@ module AdamasV2
       install_result!(values, addition.result_id, ProjectNativeInstanceValueType.int32)
       returned = value_type!(values, return_value.left_id)
       raise ArgumentError.new("return type differs from method result") unless returned.same_type?(@method.result_type)
+    end
+
+    private def validate_field_read!(
+      field_read : ProjectNativeInstanceIROperation,
+      field_source : ProjectHirNodeHandle,
+    ) : ProjectNativeInstanceField
+      field_node = @inventory.bridge.hir_snapshot.resolve(field_read.source)
+      field = field_read.field || raise ArgumentError.new("field read has no exact field owner")
+      selected = @inventory.resolve_field(@method.owner, field.name)
+      unless field.owner.same_type?(@method.owner) && selected && selected.same?(field)
+        raise ArgumentError.new("field read does not use the exact inventory field binding")
+      end
+      unless field_read.kind.field_read? && field_read.result_id == 2 && field_read.receiver_id == 0 &&
+             field_read.left_id.nil? && field_read.right_id.nil? && field_read.core_binding.nil? && field_read.initializer.nil? &&
+             field_read.scalar_call.nil? && field_node.kind.instance_variable? &&
+             field_node.name == "@#{field.name}" && field_read.source.source_ref == field_source.source_ref
+        raise ArgumentError.new("field read is not the exact source read from the physical receiver")
+      end
+      field
+    end
+
+    private def validate_reference_field_return!(origin : ProjectSourceOrigin, expression : SyntaxNode) : Nil
+      raise ArgumentError.new("reference field return requires one field read and one return") unless @operations.size == 2
+      read, returned = @operations
+      source = @inventory.bridge.to_hir(origin.ref(expression.ref))
+      field = validate_field_read!(read, source)
+      unless field.value_type.same_type?(@method.result_type) &&
+             returned.kind.return_value? && returned.left_id == 2 &&
+             returned.result_id.nil? && returned.receiver_id.nil? && returned.right_id.nil? &&
+             returned.field.nil? && returned.core_binding.nil? && returned.initializer.nil? && returned.scalar_call.nil? &&
+             returned.source.source_ref == source.source_ref
+        raise ArgumentError.new("reference field return does not preserve the exact field value")
+      end
+      @inventory.bridge.hir_snapshot.resolve(returned.source)
     end
 
     private def validate_reference_return!(
@@ -469,10 +503,11 @@ module AdamasV2
     def build(allow_allocation : Bool = true) : ProjectNativeInstanceMethodIR
       reference_forwarding = ProjectNativeInstanceMethodIR.reference_forwarding_signature?(@method)
       allocated_reference = ProjectNativeInstanceMethodIR.allocated_reference_signature?(@method)
+      reference_field_result = ProjectNativeInstanceMethodIR.reference_field_result_signature?(@method)
       scalar = @method.result_type.kind.int32? && @method.parameters.size == 1 &&
                @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable
-      unless @method.name != "initialize" && (reference_forwarding || allocated_reference || scalar)
-        raise refusal("UnsupportedInstanceMethodSignature", "instance methods require an Int32 parameter with an Int32 or exact owner result, or exact owner reference forwarding", @method.declaration)
+      unless @method.name != "initialize" && (reference_forwarding || allocated_reference || reference_field_result || scalar)
+        raise refusal("UnsupportedInstanceMethodSignature", "instance methods require one Int32 parameter or exact owner reference forwarding", @method.declaration)
       end
       snapshot = @inventory.bridge.hir_snapshot
       origin = @inventory.bridge.source_origins.origin_for(@method.body.source_ref.unit_key) ||
@@ -492,6 +527,21 @@ module AdamasV2
         ProjectNativeInstanceIRFormal.issue(1, parameter.value_type, parameter),
       ]
       expression_handle = @inventory.bridge.to_hir(origin.ref(expression.ref))
+      if reference_field_result
+        field_name = expression.name
+        unless expression.kind.instance_variable? && expression.children.empty? && field_name && field_name.starts_with?('@')
+          raise refusal("UnsupportedReferenceFieldReturn", "reference field result requires a direct read of the exact instance field", expression_handle)
+        end
+        field = @inventory.resolve_field(@method.owner, field_name[1..])
+        unless field && field.value_type.same_type?(@method.result_type)
+          raise refusal("InvalidReferenceFieldResult", "returned field type differs from the nominal result annotation", expression_handle)
+        end
+        operations = [
+          ProjectNativeInstanceIROperation.field_read(2, field, expression_handle),
+          ProjectNativeInstanceIROperation.return_value(2, expression_handle),
+        ]
+        return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
+      end
       if allow_allocation && (allocated_reference || (scalar && expression.kind.expressions? &&
          expression.children.size == 2 && origin.tree.resolve(expression.children.first).kind.assign?))
         operations = lower_allocation(origin, expression, parameter, allocated_reference)

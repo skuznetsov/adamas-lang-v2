@@ -678,7 +678,7 @@ describe "ProductCompiler native instance integration" do
           predicted_stdout = String.build do |stdout|
             report.program.invocations.zip(report.receivers).each do |invocation, receiver|
               if invocation.method_ir.method.result_type.kind.int32?
-                stdout.puts(receiver.origin.allocation.not_nil!.initial_value + invocation.argument.as(Int32))
+                stdout.puts(receiver.origin.allocation.not_nil!.initial_value.as(Int32) + invocation.argument.as(Int32))
               end
             end
           end
@@ -1091,6 +1091,132 @@ describe "ProductCompiler native instance integration" do
       result.native_result.not_nil!.diagnostic.not_nil!.message.should contain("native output destination already exists")
       File.read(marker).should eq("previous output remains")
       Dir.glob(File.join(scratch, ".output.adamas-native-*")).should be_empty
+    end
+  end
+
+  it "runs a reference retained by a typed instance field" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-retention") do |scratch|
+      fixture = File.join(__DIR__, "fixtures/instance-bridge-retention/main.cr")
+      source = File.read(fixture)
+      {"first" => "12\n", "second" => "38\n"}.each_with_index do |(selected, expected), selected_id|
+        project = File.join(scratch, selected)
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), source.sub("selected = second", "selected = #{selected}"))
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq(expected)
+        baseline = observe_native_instance_emission(project, File.join(scratch, "#{selected}-baseline"))
+
+        %w(debug release).each do |mode|
+          output = File.join(scratch, "#{selected}-#{mode}")
+          observation = observe_native_instance_emission(project, output, mode, report_enabled: true)
+          ir = observation.assembler_input.not_nil!
+          ir.should eq(baseline.assembler_input)
+          ir.should contain("type { i32, ptr }")
+          ir.should contain("store ptr %constructor_argument_2, ptr %constructor_field_2_0, align 8")
+
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(File.join(output, "bundle", "bin", "program"), output: stdout, error: stderr)
+          status.success?.should be_true, stderr.to_s
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should be_empty
+
+          report = observation.report.not_nil!
+          report.field_retentions.map(&.state).should eq([
+            AdamasV2::ProjectNativeInstanceEffectState::KnownAbsent,
+            AdamasV2::ProjectNativeInstanceEffectState::KnownAbsent,
+            AdamasV2::ProjectNativeInstanceEffectState::KnownPresent,
+          ])
+          program = report.program
+          constructions = program.constructions
+          holder = constructions.last
+          retained = constructions[selected_id]
+          witness = report.field_retentions.last.witness.not_nil!
+          witness.should eq(AdamasV2::ProjectNativeInstanceFieldRetention.new(holder, retained, holder.initializer.field_writes.first))
+          report.source_snapshot.resolve(holder.argument_source).name.should eq("selected")
+          report.source_snapshot.resolve(witness.write.field.declaration).name.should eq("item")
+          report.receivers.map(&.receiver_object_id).should eq([2, selected_id])
+          report.escape_by_allocation.should eq({0 => :unknown, 1 => :unknown, 2 => :unknown})
+
+          item, bump = program.invocations
+          origin = report.receivers.last.origin
+          origin.transfers.map(&.field_retention).should eq([witness])
+          origin.transfers.first.return_source.should eq(item.method_ir.operations.last.source)
+          report.source_snapshot.resolve(origin.transfers.first.return_source).name.should eq("@item")
+          field_query = report.method_taints.find! { |summary| summary.scope == item.method_ir.method.declaration }
+          field_query.field_read_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+
+          flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+          flow.field_retention(holder, max_operations: 0).unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
+          flow.field_retention(holder, max_operations: 1).should eq(report.field_retentions.last)
+          flow.origin_of_receiver(bump, max_transfers: 1).should eq(origin)
+          flow.origin_of_receiver(bump, max_transfers: 0).unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
+          flow.origin_of_receiver(bump, max_transfers: 1).should eq(origin)
+
+          program.with_retention_operand_for_spec(selected_id).constructions.last.initial_value.should eq(AdamasV2::ProjectNativeInstanceRootRef.new(selected_id))
+          expect_raises(ArgumentError, "constructor operand differs from its exact source value or field type") do
+            program.with_retention_operand_for_spec(1 - selected_id)
+          end
+        end
+      end
+    end
+  end
+
+  it "refuses a reference field initializer outside the exact construction profile" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-retention-refusal") do |scratch|
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-retention/main.cr"))
+      other_class = <<-CRYSTAL
+        class OtherCounter
+          def initialize(@value : ::Int32)
+          end
+        end
+
+        CRYSTAL
+      {
+        "nominal" => other_class + source.sub("second = Counter.new(37)", "second = OtherCounter.new(37)"),
+        "result"  => source.sub("puts(kept.bump(1))", "another = Holder.new(kept)"),
+      }.each do |label, candidate|
+        project = File.join(scratch, label)
+        Dir.mkdir(project)
+        root_path = File.join(project, "main.cr")
+        File.write(root_path, candidate)
+        output = File.join(scratch, "#{label}-output")
+        result = native_instance_product_compiler(project).compile(
+          root_path: root_path,
+          output_directory: output,
+          target: NATIVE_INSTANCE_PRODUCT_TARGET,
+          mode: "debug",
+        )
+        result.compiled?.should be_false
+        result.native_result.not_nil!.diagnostic.not_nil!.message.should contain("reference initializer argument must name a previously constructed ::Counter local")
+        File.exists?(output).should be_false
+      end
+    end
+  end
+
+  it "traces the emitted strong reference field after direct roots are cleared" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-retention-gc") do |scratch|
+      project = File.join(__DIR__, "fixtures/instance-bridge-retention")
+      host = compile_native_roots_host(scratch, project)
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observe_native_instance_emission(
+          project, output, mode,
+          transform_ir: ->(ir : String) { expose_native_root_slots(ir) },
+          link_object: host,
+        )
+        executable = File.join(output, "bundle", "bin", "program")
+        {"intact"        => {0, "38\nretained 37\n", ""},
+         "atomic-holder" => {7, "38\n", "retained object lost after collection\n"}}.each do |scenario, (code, expected_stdout, expected_stderr)|
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(executable, [scenario], output: stdout, error: stderr)
+          status.exit_code?.should eq(code), "#{mode} #{scenario} #{status}: #{stderr}"
+          stdout.to_s.should eq(expected_stdout)
+          stderr.to_s.should eq(expected_stderr)
+        end
+      end
     end
   end
 

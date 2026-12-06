@@ -67,7 +67,7 @@ describe "project native instance inventory" do
     klass = inventory.class_for_path(["Cell"]).not_nil!
     klass.type_key.qualified_name.should eq("Cell")
     klass.fields.map(&.name).should eq(["value"])
-    klass.fields.first.carrier.should eq(AdamasV2::ProjectNativeInstanceScalarKind::Int32)
+    klass.fields.first.value_type.kind.int32?.should be_true
 
     initializer = inventory.resolve_method(klass.type_key, "initialize", 1).not_nil!
     expect_raises(ArgumentError) { inventory.resolve_method(klass.type_key, "initialize", -1) }

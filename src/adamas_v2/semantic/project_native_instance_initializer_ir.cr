@@ -108,9 +108,9 @@ module AdamasV2
         unless write.receiver_id == 0 && write.value_id == index + 1 &&
                write_field.owner.same_type?(@klass.type_key) && selected_field &&
                selected_field.not_nil!.declaration.source_ref == field.declaration.source_ref &&
-               selected_field.not_nil!.index == field.index && selected_field.not_nil!.carrier == field.carrier &&
+               selected_field.not_nil!.index == field.index && selected_field.not_nil!.value_type.same_type?(field.value_type) &&
                write_field.declaration.source_ref == field.declaration.source_ref &&
-               write_field.index == field.index && write_field.carrier == field.carrier &&
+               write_field.index == field.index && write_field.value_type.same_type?(field.value_type) &&
                write.source.source_ref == parameter.syntax.source_ref
           raise ArgumentError.new("initializer write does not bind the exact field, receiver, parameter, and source")
         end

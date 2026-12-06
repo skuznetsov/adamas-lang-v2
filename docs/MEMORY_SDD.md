@@ -1,6 +1,6 @@
 # Effects, Escape, and Hybrid Memory SDD
 
-**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded shadow escape query distinguishes the two source lifetimes. A separate shadow query records source field initialization and reads in the sealed method IR. Hybrid placement and reclamation, ownership analysis, and concurrency contracts remain open.
+**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded shadow escape query distinguishes the two source lifetimes. Shadow queries record sealed field effects, strong-field retention, and the origin of a reference returned from a construction-bound holder. Hybrid placement and reclamation, ownership analysis, and concurrency contracts remain open.
 **Purpose:** Specify the fact boundary for automating lifetime/storage decisions while preserving pinned Crystal behavior. This is an architecture contract, not an allocator implementation plan.
 **Compatibility:** Full Crystal 1.21.1 plus its standard library at commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive gated extensions, as pinned in [FRONTIER_SDD.md](FRONTIER_SDD.md). Supported platform C/FFI contracts are required; cross-compiler Crystal binary interoperability remains a separate open contract.
 
@@ -149,10 +149,11 @@ as an explicit memory operation.
 ## First bounded memory slice
 
 The [instance program builder](../src/adamas_v2/semantic/project_native_instance_program.cr)
-represents a reference as a main-program root slot or a previously defined
-SSA call result. Local aliases preserve that operand. The program
-validator checks the bindings, result types, and operands against captured
-source. The
+represents a reference as a main-program construction identity or a
+previously defined SSA call result. Local aliases preserve that operand.
+The emission plan maps construction identities to physical root slots.
+The program validator checks the bindings, result types, and operands
+against captured source. The
 [`ProjectNativeInstanceSliceCompiler`](../src/adamas_v2/native/project_native_instance_slice_compiler.cr)
 binds the validated program to the target and runtime facts. Forwarded
 references stay in SSA. A reference to an object allocated in a method is
@@ -377,9 +378,42 @@ receiver field.
 The product observation requests these facts from the sealed backend plan
 and compares the actual debug LLVM assembler input with and without the
 report.
-There is no production consumer of the facts. Post-initialization writes,
-foreign retention, publication, and GC observability remain unmodeled.
-The query supplies no authority to change placement or root obligations.
+This query supplies no authority to change placement or root obligations.
+It covers neither post-initialization writes nor foreign retention or
+publication. Collector behavior is checked separately below.
+
+### Strong reference fields and shadow retention
+
+Admit one constructor-bound strong reference field on a native instance.
+An ivar-parameter annotation names an exact absolute class in the captured
+inventory. Its constructor takes a previously constructed object local
+of that class, including a local alias. An invocation-result reference
+is outside the accepted constructor operands. A method with one Int32
+parameter may return the exact field directly with its declared nominal
+result when the field type differs from the receiver class. The field
+is immutable after construction in this slice.
+
+Measure the pointer field through pinned LLVM TargetData and use the
+existing scanned Boehm allocation and process-lifetime root table.
+The constructor seal checks both the source local and its nominal type.
+The field-load seal checks the source field, physical receiver, and
+terminal result. A shadow query witnesses the retained allocation,
+the retaining allocation, and their sealed initializer write. A scalar
+field write contributes no reference retention edge. The origin query
+follows a direct field return from a construction-bound holder to its
+retained allocation. A field read on a result-bound holder has unknown
+origin within this slice. An insufficient budget yields `Unknown`.
+Retention alone supplies neither an escape decision nor authority to
+change placement or roots.
+
+Compare two source aliases against pinned Crystal, then compare the
+actual assembler input with and without observation. A separate runtime
+control clears the direct child roots after the last source use in a
+GC-managed worker. Collection after worker exit must preserve the
+retained child and clear the unretained one. Allocating just the holder
+with the collector's atomic allocator is the negative control.
+The worker belongs to the test harness. Thread publication remains
+unmodeled until lowering supplies a real handoff.
 
 Foreign retention, thread publication, and recursive retention each need
 lowered inputs that express those edges. Hand-built summary graphs can

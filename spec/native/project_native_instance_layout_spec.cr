@@ -129,6 +129,24 @@ describe AdamasV2::ProjectNativeInstanceLayout do
     two_fields.field_carriers.size.should eq(2)
   end
 
+  it "measures a strong reference field with the pinned pointer layout" do
+    target = AdamasV2::NativeTargetFacts.load(native_target_manifest_path)
+    reference_field = AdamasV2::ProjectNativeInstanceLayout.query(
+      target,
+      [AdamasV2::NativeInstanceFieldCarrier::Reference],
+    )
+
+    reference_field.size_bytes.should eq(16_u64)
+    reference_field.alignment_bytes.should eq(8_u32)
+    reference_field.header_offset_bytes.should eq(0_u64)
+    reference_field.header_alignment_bytes.should eq(4_u32)
+    reference_field.field_offsets_bytes.should eq([8_u64])
+    reference_field.field_size_bytes.should eq([8_u64])
+    reference_field.field_alignment_bytes.should eq([8_u32])
+    reference_field.field_carriers.should eq([AdamasV2::NativeInstanceFieldCarrier::Reference])
+    reference_field.representation_profile_sha256.size.should eq(64)
+  end
+
   it "rejects invalid enum values instead of treating them as Int32" do
     target = AdamasV2::NativeTargetFacts.load(native_target_manifest_path)
     invalid = AdamasV2::NativeInstanceFieldCarrier.new(99)

@@ -183,14 +183,30 @@ unknown. The report carries source handles for the field and receiver
 and dependencies on the exact initializer and leaf. The observed
 debug assembler input is identical with reporting on and off. Replay these
 checks when the method seal, field operations, or budget accounting
-change. Introduce retention and publication facts when lowered inputs
-express them. Allocation and reclamation decisions remain behind the
-memory publication contract.
+change. Allocation and reclamation decisions remain behind the memory
+publication contract.
 [Collector spec](spec/native/native_instance_gc_roots_spec.cr),
 [product control](spec/native/native_instance_product_integration_spec.cr),
 [method allocation contract](docs/MEMORY_SDD.md#first-returned-method-allocation),
 [escape discriminator](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs),
 and [field effects](docs/MEMORY_SDD.md#shadow-field-effects-from-method-ir).
+
+A top-level native construction can store an earlier object in an
+immutable nominal reference field. The sealed field write and a direct
+field-return call let the shadow query recover the retained allocation.
+Two source aliases select different `Counter` instances and agree with
+pinned Crystal in debug and release. Reporting preserves the bytes
+supplied to `llvm-as`. The collector control clears the direct roots,
+waits for the GC-managed worker to exit, and collects. Only the counter
+held by the scanned object survives. The same generated code loses that
+counter when the harness uses atomic allocation for the holder. Replay
+the controls after changes to reference binding, LLVM layout, rooting,
+or the pinned collector. The pinned full suite passed 5316 examples and
+the C/C++ frame control. Skipping the exact constructor-local check made
+the forged same-type operand spec fail. The next publication input needs
+a handoff expressed in lowered source IR. Placement and reclamation
+remain behind the memory publication contract.
+[Retention contract](docs/MEMORY_SDD.md#strong-reference-fields-and-shadow-retention).
 
 The language frontier queues declared `FrameError`, numeric statuses in
 the C export contract, and the hosted frame cleanup control.

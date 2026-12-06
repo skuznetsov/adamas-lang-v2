@@ -20,7 +20,7 @@ module AdamasV2
     getter local_name : String
     getter klass : ProjectNativeInstanceClass
     getter initializer : ProjectNativeInstanceInitializerIR
-    getter initial_value : Int32
+    getter initial_value : Int32 | ProjectNativeInstanceRootRef
     getter argument_source : ProjectHirNodeHandle
     getter call_source : ProjectHirNodeHandle
 
@@ -29,7 +29,7 @@ module AdamasV2
       local_name : String,
       @klass : ProjectNativeInstanceClass,
       @initializer : ProjectNativeInstanceInitializerIR,
-      @initial_value : Int32,
+      @initial_value : Int32 | ProjectNativeInstanceRootRef,
       @argument_source : ProjectHirNodeHandle,
       @call_source : ProjectHirNodeHandle,
       source : ProjectHirNodeHandle,
@@ -43,7 +43,7 @@ module AdamasV2
       local_name : String,
       klass : ProjectNativeInstanceClass,
       initializer : ProjectNativeInstanceInitializerIR,
-      initial_value : Int32,
+      initial_value : Int32 | ProjectNativeInstanceRootRef,
       argument_source : ProjectHirNodeHandle,
       call_source : ProjectHirNodeHandle,
       source : ProjectHirNodeHandle,
@@ -228,9 +228,9 @@ module AdamasV2
       result
     end
 
-    def field_carriers_for(klass : ProjectNativeInstanceClass) : Array(ProjectNativeInstanceScalarKind)
+    def field_carriers_for(klass : ProjectNativeInstanceClass) : Array(ProjectNativeInstanceTypeKind)
       raise ArgumentError.new("layout request class is outside the exact program inventory") unless instance_classes.any? { |candidate| candidate.type_key.same_type?(klass.type_key) }
-      klass.fields.map(&.carrier)
+      klass.fields.map(&.value_type.kind)
     end
 
     private def validate! : Nil
@@ -254,35 +254,48 @@ module AdamasV2
         when ProjectNativeInstanceConstructInstruction
           raise ArgumentError.new("constructed object ids must be dense source-order ids") unless instruction.logical_object_id == next_object_id
           @inventory.authenticate_type!(instruction.klass.type_key)
-          raise ArgumentError.new("class profile requires one Int32 instance field") unless instruction.klass.fields.size == 1 && instruction.klass.fields.first.value_type.kind.int32?
+          field = instruction.klass.fields.first?
+          unless instruction.klass.fields.size == 1 && field && (field.value_type.kind.int32? || field.value_type.kind.reference?)
+            raise ArgumentError.new("class profile requires one Int32 or exact reference field")
+          end
           raise ArgumentError.new("initializer must write that exact one-field owner") unless instruction.initializer.inventory.same?(@inventory) &&
                                                                                               instruction.initializer.klass.type_key.same_type?(instruction.klass.type_key) &&
                                                                                               instruction.initializer.field_writes.size == 1 &&
                                                                                               instruction.initializer.field_writes.first.field.owner.same_type?(instruction.klass.type_key) &&
-                                                                                              instruction.initializer.field_writes.first.field.value_type.kind.int32?
+                                                                                              instruction.initializer.field_writes.first.field.same?(field)
           assignment = @inventory.bridge.hir_snapshot.resolve(instruction.source)
           native_assignment = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.source))
           call = @inventory.bridge.hir_snapshot.resolve(instruction.call_source)
           native_call = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.call_source))
           native_argument = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.argument_source))
           argument = unwrap_source_node(instruction.argument_source)
-          raise ArgumentError.new("construction instruction must preserve its local, class call, and Int32 argument") unless root_source?(instruction.source) && root_source?(instruction.call_source) && root_source?(instruction.argument_source) &&
-                                                                                                                             assignment.kind.assign? && assignment.children.size == 2 &&
-                                                                                                                             assignment.children.last == instruction.call_source.source_ref.node_ref &&
-                                                                                                                             native_assignment.node.ref == instruction.source.source_ref.node_ref &&
-                                                                                                                             native_call.node.ref == instruction.call_source.source_ref.node_ref &&
-                                                                                                                             native_assignment.origin.unit_key == native_call.origin.unit_key &&
-                                                                                                                             native_argument.origin.unit_key == native_call.origin.unit_key &&
-                                                                                                                             call.kind.call? && call.name == "new" &&
-                                                                                                                             call.call_form.try(&.receiver_parenthesized?) == true && call.children.size == 2 &&
-                                                                                                                             call.children.last == instruction.argument_source.source_ref.node_ref &&
-                                                                                                                             native_call.node.kind.call? && native_call.node.name == "new" &&
-                                                                                                                             native_call.node.call_form.try(&.receiver_parenthesized?) == true && native_call.node.children.size == 2 &&
-                                                                                                                             native_call.node.children.last == native_argument.node.ref &&
-                                                                                                                             native_argument.node.ref == instruction.argument_source.source_ref.node_ref &&
-                                                                                                                             constructor_path_matches?(native_call.origin, native_call.node, instruction.klass) &&
-                                                                                                                             inventory_class_is_exact?(instruction.klass) &&
-                                                                                                                             argument.kind.number_literal? && argument.value.try(&.to_i32?) == instruction.initial_value
+          raise ArgumentError.new("construction instruction must preserve its local, class call, and argument source") unless root_source?(instruction.source) && root_source?(instruction.call_source) && root_source?(instruction.argument_source) &&
+                                                                                                                              assignment.kind.assign? && assignment.children.size == 2 &&
+                                                                                                                              assignment.children.last == instruction.call_source.source_ref.node_ref &&
+                                                                                                                              native_assignment.node.ref == instruction.source.source_ref.node_ref &&
+                                                                                                                              native_call.node.ref == instruction.call_source.source_ref.node_ref &&
+                                                                                                                              native_assignment.origin.unit_key == native_call.origin.unit_key &&
+                                                                                                                              native_argument.origin.unit_key == native_call.origin.unit_key &&
+                                                                                                                              call.kind.call? && call.name == "new" &&
+                                                                                                                              call.call_form.try(&.receiver_parenthesized?) == true && call.children.size == 2 &&
+                                                                                                                              call.children.last == instruction.argument_source.source_ref.node_ref &&
+                                                                                                                              native_call.node.kind.call? && native_call.node.name == "new" &&
+                                                                                                                              native_call.node.call_form.try(&.receiver_parenthesized?) == true && native_call.node.children.size == 2 &&
+                                                                                                                              native_call.node.children.last == native_argument.node.ref &&
+                                                                                                                              native_argument.node.ref == instruction.argument_source.source_ref.node_ref &&
+                                                                                                                              constructor_path_matches?(native_call.origin, native_call.node, instruction.klass) &&
+                                                                                                                              inventory_class_is_exact?(instruction.klass)
+          value = instruction.initial_value
+          argument_matches = case value
+                             when Int32
+                               field.value_type.kind.int32? && argument.kind.number_literal? && argument.value.try(&.to_i32?) == value
+                             when ProjectNativeInstanceRootRef
+                               name = argument.name
+                               target = field.value_type.nominal_key
+                               argument.kind.var? && name && locals[name]? == value && target &&
+                                 objects[value.slot]?.try(&.type_key.same_type?(target)) == true
+                             end
+          raise ArgumentError.new("constructor operand differs from its exact source value or field type") unless argument_matches
           target_node = native_assignment.origin.tree.resolve(native_assignment.node.children.first)
           raise ArgumentError.new("constructor local name differs from source assignment") unless target_node.kind.var? && target_node.name == instruction.local_name
           objects[instruction.logical_object_id] = instruction.klass
@@ -666,7 +679,7 @@ module AdamasV2
         return
       end
       unless receiver_call && value.name == "new"
-        raise refusal("UnsupportedConstructorDispatch", "object construction requires a source class .new(Int32) call", handle(origin, value.ref))
+        raise refusal("UnsupportedConstructorDispatch", "object construction requires a source class .new(...) call", handle(origin, value.ref))
       end
       refuse_if_macro_call!(origin, value)
       receiver = origin.tree.resolve(value.children.first)
@@ -678,9 +691,17 @@ module AdamasV2
               raise refusal("UnknownConstructorOwner", "constructor path does not resolve to one exact inventoried class", handle(origin, receiver.ref))
       initializer = initializer_for(klass)
       argument_node = unwrap_node(origin.tree, origin.tree.resolve(value.children.last))
-      initial_value = int32_literal!(origin, argument_node)
-      raise refusal("ConstructorArityUnsupported", "first native object profile requires one Int32 initializer parameter", handle(origin, value.ref)) unless initializer.field_writes.size == 1 && initializer.method.parameters.size == 1 &&
-                                                                                                                                                             initializer.field_writes.first.field.value_type.kind.int32?
+      parameter_type = initializer.method.parameters.first.value_type
+      initial_value = if expected_owner = parameter_type.nominal_key
+                        binding = @locals[argument_node.name]? if argument_node.kind.var? && argument_node.name
+                        reference = binding.try(&.[0])
+                        unless binding && reference.is_a?(ProjectNativeInstanceRootRef) && binding[1].same_type?(expected_owner)
+                          raise refusal("InvalidConstructorReferenceArgument", "reference initializer argument must name a previously constructed ::#{expected_owner.qualified_name} local", handle(origin, argument_node.ref))
+                        end
+                        reference
+                      else
+                        int32_literal!(origin, argument_node)
+                      end
       logical_object_id = @next_object_id
       instruction = ProjectNativeInstanceConstructInstruction.issue(
         logical_object_id,
@@ -803,7 +824,10 @@ module AdamasV2
     private def initializer_for(klass : ProjectNativeInstanceClass) : ProjectNativeInstanceInitializerIR
       cached = @initializers.find { |entry| entry[0].type_key.same_type?(klass.type_key) }
       return cached.not_nil![1] if cached
-      raise refusal("UnsupportedInstanceClassProfile", "class must expose one Int32 field and one ivar initializer") unless klass.fields.size == 1 && klass.fields.first.value_type.kind.int32?
+      field = klass.fields.first?
+      unless klass.fields.size == 1 && field && (field.value_type.kind.int32? || field.value_type.kind.reference?)
+        raise refusal("UnsupportedInstanceClassProfile", "class must expose one Int32 or exact reference field and one ivar initializer")
+      end
       result = ProjectNativeInstanceInitializerLowerer.lower(@inventory, klass)
       ir = case result
            when ProjectNativeInstanceInitializerBuilt
@@ -814,8 +838,8 @@ module AdamasV2
              raise refusal("InitializerRejected", "initializer lowering returned an unsupported result")
            end
       unless ir.method.parameters.size == 1 && ir.field_writes.size == 1 &&
-             ir.method.parameters.first.value_type.kind.int32? && ir.field_writes.first.field.value_type.kind.int32?
-        raise refusal("UnsupportedInitializerProfile", "constructor profile requires one Int32 ivar parameter")
+             ir.method.parameters.first.value_type.same_type?(field.value_type) && ir.field_writes.first.field.same?(field)
+        raise refusal("UnsupportedInitializerProfile", "constructor profile requires one exact ivar parameter")
       end
       @initializers << {klass, ir}
       ir

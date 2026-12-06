@@ -83,11 +83,13 @@ module AdamasV2
           unless field.owner.same_type?(klass.type_key) && field.index == index
             raise ProjectNativeInstanceEmissionPlanError.new("InvalidFieldOrder", "instance fields are not an ordered sequence owned by the exact class")
           end
-          case field.carrier
+          case field.value_type.kind
           when .int32?
             NativeInstanceFieldCarrier::Int32
           when .bool?
             NativeInstanceFieldCarrier::Bool
+          when .reference?
+            NativeInstanceFieldCarrier::Reference
           else
             raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedFieldCarrier", "instance field carrier is outside the measured layout profile")
           end
@@ -180,6 +182,8 @@ module AdamasV2
                                 initializer = allocation.initializer || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocation has no sealed initializer")
                                 validate_initializer!(initializer, class_for(ir.method.owner))
                                 ir.method.result_type.kind.reference? ? 2 : 3
+                              elsif ProjectNativeInstanceMethodIR.reference_field_result_signature?(ir.method)
+                                2
                               else
                                 ir.method.result_type.kind.reference? ? 1 : 3
                               end
@@ -201,8 +205,9 @@ module AdamasV2
              initializer.field_writes.size == 1 &&
              initializer.field_writes.first.value_id == 1 &&
              initializer.field_writes.first.field.index == 0 &&
-             initializer.field_writes.first.field.carrier.int32?
-        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "emission requires the exact one-field Int32 ivar-initializer profile")
+             initializer.field_writes.first.field.same?(planned.klass.fields.first) &&
+             initializer.formals[1].value_type.same_type?(planned.klass.fields.first.value_type)
+        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "emission requires the exact one-field ivar-initializer profile")
       end
     end
 
