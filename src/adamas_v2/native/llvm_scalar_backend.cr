@@ -278,15 +278,17 @@ module AdamasV2
       @lines.join("\n") + "\n"
     end
 
-    def emit_export(
-      entry : ScalarEmissionEntry, public_name : String, optimization : ScalarOptimizationMode,
-    ) : String
-      plan = @project_emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar export requires a validated project plan")
-      export_kind = ScalarCExportABI.kind(entry.parameter_types, entry.result_type) ||
-                    raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar C export signature is outside the validated ABI")
+    def emit_export(optimization : ScalarOptimizationMode) : String
+      plan = @project_emission_plan
+      unless plan && plan.class == ProjectScalarEmissionPlan
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar export requires a validated project plan")
+      end
+      export = plan.program.export || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project has no validated scalar export")
+      entry = plan.export_entry || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export has no validated emission entry")
+      export_kind = export.kind
       @export_transport_symbols = true
       # The sealed integer export graph needs no overflow status or ABI adapter.
-      @direct_export = {entry.reference, public_name} if export_kind.scalar?
+      @direct_export = {entry.reference, export.name} if export_kind.scalar?
       @export_optimization = optimization unless optimization.direct?
       @lines << "source_filename = \"adamas-v2-scalar-export\""
       emit_checked_arithmetic_declarations
@@ -297,9 +299,9 @@ module AdamasV2
       plan.callable_entries.each { |callable| emit_callable(callable) }
       case export_kind
       when .hosted_frame?
-        emit_hosted_frame_export_wrapper(entry, public_name)
+        emit_hosted_frame_export_wrapper(entry, export)
       when .borrowed_bytes?
-        emit_borrowed_export_wrapper(entry, public_name)
+        emit_borrowed_export_wrapper(entry, export)
       end
       @lines.join("\n") + "\n"
     end
@@ -960,13 +962,13 @@ module AdamasV2
       @lines << "}"
     end
 
-    private def emit_borrowed_export_wrapper(entry : ScalarEmissionEntry, public_name : String) : Nil
-      parameters = entry.parameter_types
-      result_type = entry.result_type
-      arguments = borrowed_export_arguments(parameters)
-      call_arguments = borrowed_export_call_arguments(parameters)
+    private def emit_borrowed_export_wrapper(entry : ScalarEmissionEntry, export : ProjectScalarExport) : Nil
+      result_type = export.abi.result_type
+      arguments = c_export_arguments(export.abi)
+      call_arguments = incoming_arguments(entry.parameter_types)
+      call_arguments.shift # Replace the source borrow with the packed C pointer and extent.
       call_arguments << "ptr %result"
-      @lines << "define #{llvm_type(result_type)} @#{public_name}(#{arguments.join(", ")}) {"
+      @lines << "define #{llvm_type(result_type)} @#{export.name}(#{arguments.join(", ")}) {"
       @lines << "entry:"
       @lines << "  %result = alloca #{llvm_type(result_type)}, align #{llvm_alignment(result_type)}"
       borrowed = temp
@@ -1002,22 +1004,17 @@ module AdamasV2
       end
     end
 
-    private def borrowed_export_arguments(parameter_types : Array(ScalarValueType)) : Array(String)
-      arguments = ["ptr %arg0_data", "i64 %arg0_extent"]
-      parameter_types.each_with_index do |type, index|
-        next if index == 0
-
-        arguments << "#{llvm_type(type)} %arg#{index}"
-      end
-      arguments
-    end
-
-    private def borrowed_export_call_arguments(parameter_types : Array(ScalarValueType)) : Array(String)
+    private def c_export_arguments(abi : ScalarCExportABI) : Array(String)
       arguments = [] of String
-      parameter_types.each_with_index do |type, index|
-        next if index == 0
-
-        arguments << "#{llvm_type(type)} %arg#{index}"
+      abi.each_parameter do |type, access, index|
+        case access
+        when ScalarCExportABI::BorrowAccess::ReadOnly
+          arguments << "ptr %arg#{index}_data" << "i64 %arg#{index}_extent"
+        when ScalarCExportABI::BorrowAccess::StagedOutput
+          arguments << "ptr %arg#{index}_output"
+        else
+          arguments << "#{llvm_type(type)} %arg#{index}"
+        end
       end
       arguments
     end
@@ -1161,20 +1158,12 @@ module AdamasV2
       end
 
       export = program.export || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project has no validated scalar export")
-      entry = plan.export_entry || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export has no validated emission entry")
-      export_kind = ScalarCExportABI.kind(entry.parameter_types, entry.result_type)
-      unless export.class == ProjectScalarExport && export.reference.class == FunctionRef &&
-             entry.class == ScalarEmissionEntry && entry.reference == export.reference &&
-             export_kind && export.kind == export_kind && ScalarCExportABI.supported?(entry.parameter_types, entry.result_type)
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export differs from its validated C export callable entry")
-      end
-
       header_path = File.join(staging, "scalar_export.h")
-      header = ScalarCExportHeader.new(export.name, entry.parameter_types, entry.result_type, export.kind)
+      header = ScalarCExportHeader.new(export.name, export.abi)
       File.write(header_path, header.declaration)
       ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, staging, export.span)
 
-      ir = emit_export_ir(plan, entry, export.name, optimization)
+      ir = emit_export_ir(plan, optimization)
       object_path = compile_object(File.join(staging, "scalar_export"), ir, mode, keep_intermediates: false)
       validate_relocatable_mach_o!(object_path)
       {object_path: object_path, header_path: header_path}
@@ -1188,19 +1177,17 @@ module AdamasV2
       raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure, "scalar export compilation failed: #{error.message}")
     end
 
-    def emit_export_ir(
-      plan : ProjectScalarEmissionPlan, entry : ScalarEmissionEntry, public_name : String, optimization : ScalarOptimizationMode,
-    ) : String
+    def emit_export_ir(plan : ProjectScalarEmissionPlan, optimization : ScalarOptimizationMode) : String
       program = plan.program
       emitter = ScalarLLVMEmitter.new(program.main, false, nil, nil, program, plan)
-      return emitter.emit_export(entry, public_name, ScalarOptimizationMode::Direct) unless plan.uses_local_union?
+      return emitter.emit_export(ScalarOptimizationMode::Direct) unless plan.uses_local_union?
 
       target = NativeTargetFacts.load(@manifest_path)
       unless target.declared_target == @toolchain.target
         raise NativeBackendAbort.new(NativeDiagnosticCode::ToolchainMismatch, "private scalar union target differs from the export toolchain target")
       end
       layout = %(target datalayout = "#{target.llvm_data_layout}"\ntarget triple = "#{target.normalized_llvm_triple}"\n\n)
-      layout + emitter.emit_export(entry, public_name, optimization)
+      layout + emitter.emit_export(optimization)
     end
 
     def compile(plan : ProjectNativeCallGraphEmissionPlan, staging : String, harness : Bool, mode : String) : String

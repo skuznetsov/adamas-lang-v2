@@ -527,12 +527,33 @@ executable results against pinned Crystal and require the shadow observer to
 leave the assembler input identical. These summaries are scoped to the
 sealed program. They do not authorize changes to allocation or reclamation.
 
-Use those facts to qualify a later explicit ownership contract at public
-and foreign calls, with inference inside the checked body. Compare a
-call that borrows bytes for the duration of the call with one that takes
-ownership. Exercise a use after transfer and an attempted retention of
-the borrowed bytes. Track mutation permission independently of transfer.
-Reuse the checked contract in caller dependencies and ABI validation.
+### Call-scoped C export borrows
+
+The C export boundary takes its ABI from the exact root declaration in the
+sealed source inventory. Its validated emission plan binds the public
+symbol to that declaration's body. Both the C header and the LLVM
+wrapper use this authority. A reachable helper with the same ABI cannot
+serve as the public entry.
+
+The `BorrowedBytes` input borrows the caller's bytes for one call and
+allows checked reads. The `FrameOutput` argument allows staged writes
+for one call. The wrapper passes a private stage to Adamas and publishes
+its fields to the caller only on success. The closed scalar graph
+allows these handles as local values and as parameters to validated
+helpers. Returning a handle, storing it in a longer-lived location, or
+passing it to foreign or unknown code is outside this slice. The borrow
+contract grants no ownership transfer or exclusive aliasing guarantee.
+
+The same-signature helper control must verify which body the emitted
+wrapper invokes. A reachable helper returning a borrowed handle must
+fail before artifact publication. The hosted byte and frame controls
+cover checked reads, failure without changing the caller's output, and
+the C and C++ ABI in debug and release.
+
+The next ownership slice needs a public or foreign call that takes
+ownership of a real value. Keep mutation permission independent of
+transfer and exercise use after transfer. Reuse the checked contract in
+caller dependencies and ABI validation.
 
 | Future falsifier | Required signal |
 |---|---|

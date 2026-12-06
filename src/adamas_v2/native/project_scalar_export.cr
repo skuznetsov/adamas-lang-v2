@@ -12,13 +12,17 @@ module AdamasV2
 
   # ABI facts come from the exact root declaration in the sealed inventory.
   class ProjectScalarExport
-    getter kind : ScalarExportKind
+    getter abi : ScalarCExportABI
 
-    private def initialize(@candidate : ProjectFunctionCandidate, @kind : ScalarExportKind)
+    private def initialize(@candidate : ProjectFunctionCandidate, @abi : ScalarCExportABI)
+    end
+
+    def kind : ScalarExportKind
+      @abi.kind
     end
 
     def allows_local_union? : Bool
-      @kind.scalar? && @candidate.origin.tree.language_profile.experimental_adamas?
+      kind.scalar? && @candidate.origin.tree.language_profile.experimental_adamas?
     end
 
     def name : String
@@ -87,8 +91,8 @@ module AdamasV2
       budget.consume!(signature.span, candidate.parameter_count + 1)
       result_type = candidate.result_type
       parameters = candidate.parameter_types
-      kind = ScalarCExportABI.kind(parameters, result_type) if result_type
-      unless candidate.supported? && kind
+      abi = ScalarCExportABI.capture(parameters, result_type) if result_type
+      unless candidate.supported? && abi
         message = if result_type.try(&.frame_type?) || parameters.any?(&.frame_type?)
                     "hosted frame C export requires BorrowedBytes and FrameOutput parameters, in that order, and a FrameStatus result"
                   elsif result_type.try(&.borrowed_byte_type?) || parameters.any?(&.borrowed_byte_type?)
@@ -98,7 +102,7 @@ module AdamasV2
                   end
         raise ProjectScalarExportRefusal.new(message, signature.span)
       end
-      new(candidate, kind)
+      new(candidate, abi)
     end
 
     private def self.refuse_helper!(tree : SyntaxTree, node : SyntaxNode) : NoReturn

@@ -52,6 +52,28 @@ private def compile_hosted_scalar_export(
 end
 
 describe "hosted scalar export refusal" do
+  {"BorrowedBytes" => "bytes", "FrameOutput" => "output"}.each do |type, argument|
+    it "refuses returning the call-scoped #{type} handle from a helper" do
+      source = <<-ADAMAS
+        def keep(value : #{type}) : #{type}
+          value
+        end
+
+        fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
+          _ = keep(#{argument})
+          FrameStatus::TruncatedPayload
+        end
+        ADAMAS
+
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-borrow-return") do |project|
+        result = compile_hosted_scalar_export(project, "main.adm", source)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+        diagnostic.message.should eq("#{type} cannot be returned from a helper")
+      end
+    end
+  end
+
   it "requires opting into the Adamas root profile" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scalar-export-refusal") do |project|
       result = compile_hosted_scalar_export(project, "main.adm", File.read(HOSTED_SCALAR_EXPORT_FIXTURE), false)

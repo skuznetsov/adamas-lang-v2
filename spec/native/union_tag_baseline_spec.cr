@@ -13,7 +13,7 @@ module AdamasV2
   ) : String
     manifest = SpecSupport.toolchain_manifest_path
     backend = LLVMScalarBackend.new(NativeToolchain.new(manifest), manifest)
-    backend.emit_export_ir(plan, plan.export_entry.not_nil!, plan.program.export.not_nil!.name, optimization)
+    backend.emit_export_ir(plan, optimization)
   end
 end
 

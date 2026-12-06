@@ -6,6 +6,12 @@ module AdamasV2
     plan = ProjectScalarEmissionPlan.build(program)
     ScalarLLVMEmitter.new(program.main, false, project_program: program, project_emission_plan: plan).emit
   end
+
+  def self.hosted_export_ir_for_spec(plan : ProjectScalarEmissionPlan) : String
+    program = plan.program
+    ScalarLLVMEmitter.new(program.main, false, project_program: program, project_emission_plan: plan)
+      .emit_export(ScalarOptimizationMode::Direct)
+  end
 end
 
 private def with_hosted_export_program(source : String, &)
@@ -58,6 +64,35 @@ private def validate_export_with_replaced_node!(program : AdamasV2::ProjectScala
 end
 
 describe "hosted borrowed byte source authority" do
+  it "binds the public borrowed wrapper to the root even with a same-signature helper" do
+    source = <<-ADAMAS
+      def head(bytes : BorrowedBytes, cursor : UInt64) : UInt32
+        bytes.read_u16_be(bytes.start + ByteCount.new(cursor), 0x10000_u32)
+      end
+
+      fun read_head(bytes : BorrowedBytes, cursor : UInt64) : UInt32
+        _ = head(bytes, cursor)
+        2_u32
+      end
+      ADAMAS
+
+    with_hosted_export_program(source) do |program|
+      plan = AdamasV2::ProjectScalarEmissionPlan.build(program)
+      export = program.export.not_nil!
+      entry = plan.callable_entries.find! { |callable| callable.reference == export.reference }
+      helper = plan.callable_entries.find! { |callable| callable.reference != export.reference }
+      entry.parameter_types.should eq(helper.parameter_types)
+      entry.result_type.should eq(helper.result_type)
+
+      signature = "define i32 @read_head(ptr %arg0_data, i64 %arg0_extent, i64 %arg1) {"
+      ir = AdamasV2.hosted_export_ir_for_spec(plan)
+      ir.should contain(signature)
+      wrapper = ir.split(signature, 2).last
+      wrapper.should contain("call i1 @.#{entry.symbol}(")
+      wrapper.should_not contain("call i1 @.#{helper.symbol}(")
+    end
+  end
+
   it "lowers each allowed unit operation to checked unsigned arithmetic" do
     source = <<-ADAMAS
       fun adamas_read_u16_be(bytes : BorrowedBytes, cursor : UInt64) : UInt32

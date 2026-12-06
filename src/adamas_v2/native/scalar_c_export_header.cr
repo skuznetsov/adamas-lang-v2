@@ -18,34 +18,21 @@ module AdamasV2
     @result_type : String
     @parameters : String
 
-    def initialize(
-      @name : String,
-      parameter_types : Array(ScalarValueType),
-      result_type : ScalarValueType,
-      export_kind : ScalarExportKind? = nil,
-    )
-      @kind = ScalarCExportABI.kind(parameter_types, result_type) ||
-              raise ArgumentError.new("scalar C export header signature is outside the validated ABI")
-      if export_kind && export_kind != @kind
-        raise ArgumentError.new("scalar C export header kind differs from the validated signature")
+    def initialize(@name : String, abi : ScalarCExportABI)
+      @kind = abi.kind
+      @result_type = c_type(abi.result_type)
+      parameters = [] of String
+      abi.each_parameter do |type, access, _|
+        case access
+        when ScalarCExportABI::BorrowAccess::ReadOnly
+          parameters << "const uint8_t *" << "uint64_t"
+        when ScalarCExportABI::BorrowAccess::StagedOutput
+          parameters << "struct #{HostedFrameABI::RESULT_TAG} *"
+        else
+          parameters << c_type(type)
+        end
       end
-      unless ScalarCExportABI.supported?(parameter_types, result_type)
-        raise ArgumentError.new("scalar C export header signature is outside the validated ABI")
-      end
-
-      @result_type = @kind.hosted_frame? ? "int32_t" : c_type(result_type)
-      c_parameters = if @kind.hosted_frame?
-                       ["const uint8_t *", "uint64_t", "struct #{HostedFrameABI::RESULT_TAG} *"]
-                     else
-                       parameter_types.flat_map do |type|
-                         if type.borrowed_bytes?
-                           ["const uint8_t *", "uint64_t"]
-                         else
-                           [c_type(type)]
-                         end
-                       end
-                     end
-      @parameters = c_parameters.empty? ? "void" : c_parameters.join(", ")
+      @parameters = parameters.empty? ? "void" : parameters.join(", ")
     end
 
     def declaration : String
@@ -144,9 +131,9 @@ module AdamasV2
 
     private def c_type(type : ScalarValueType) : String
       case type
-      when .int32?   then "int32_t"
-      when .u_int64? then "uint64_t"
-      when .u_int32? then "uint32_t"
+      when .int32?, .frame_status? then "int32_t"
+      when .u_int64?               then "uint64_t"
+      when .u_int32?               then "uint32_t"
       else
         raise ArgumentError.new("scalar C export headers do not support #{type}")
       end

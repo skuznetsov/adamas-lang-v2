@@ -1,13 +1,8 @@
 module AdamasV2
   private class ScalarLLVMEmitter
-    private def emit_hosted_frame_export_wrapper(entry : ScalarEmissionEntry, public_name : String) : Nil
-      parameters = entry.parameter_types
-      unless parameters == [ScalarValueType::BorrowedBytes, ScalarValueType::FrameOutput] &&
-             entry.result_type.frame_status?
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "hosted frame export signature is outside the validated ABI")
-      end
-
-      @lines << "define i32 @#{public_name}(ptr %arg0_data, i64 %arg0_extent, ptr %arg1_output) {"
+    private def emit_hosted_frame_export_wrapper(entry : ScalarEmissionEntry, export : ProjectScalarExport) : Nil
+      arguments = c_export_arguments(export.abi)
+      @lines << "define i32 @#{export.name}(#{arguments.join(", ")}) {"
       @lines << "entry:"
       input_is_null = temp
       output_is_null = temp

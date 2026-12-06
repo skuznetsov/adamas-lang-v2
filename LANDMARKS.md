@@ -253,6 +253,20 @@ process-lifetime roots. Replay the controls after changes to source
 binding, the reachable method catalog, or the collector and root policy.
 [Recursive reference contract](docs/MEMORY_SDD.md#first-recursive-reference-retention-query).
 
+The Darwin arm64 hosted export keeps call-scoped borrows in the ABI
+captured from the exact root declaration. The C header and LLVM wrapper
+share the read-only `BorrowedBytes` and staged `FrameOutput` roles.
+Substituting a same-signature helper fails the public wrapper's
+callee check. Returning either handle from a reachable helper is
+rejected before publication. The pinned `scripts/test.py` run passed
+5329 examples and the C/C++ frame control. The separate borrowed-bytes
+control passed in debug and release. Five representative exports had
+byte-identical headers and objects in both modes against the preceding
+compiler. Replay the controls after changes to source binding, ABI
+transport, or frame staging. The next ownership check needs a call
+that consumes a value and a caller that tries to reuse it.
+[Borrow contract](docs/MEMORY_SDD.md#call-scoped-c-export-borrows).
+
 The language frontier queues declared `FrameError`, numeric statuses in
 the C export contract, and the hosted frame cleanup control.
 [Language frontier](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation).

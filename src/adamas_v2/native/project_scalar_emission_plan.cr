@@ -198,7 +198,11 @@ module AdamasV2
 
     def export_entry : ScalarEmissionEntry?
       if export = @program.export
-        resolve(ScalarCallTarget.new(export.reference))
+        entry = resolve(ScalarCallTarget.new(export.reference))
+        unless export.abi.matches?(entry.parameter_types, entry.result_type)
+          raise ArgumentError.new("project scalar export differs from its validated C export callable entry")
+        end
+        entry
       end
     end
 
