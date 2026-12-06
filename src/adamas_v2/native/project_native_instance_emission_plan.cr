@@ -143,15 +143,19 @@ module AdamasV2
     end
 
     def method_symbol(ir : ProjectNativeInstanceMethodIR) : String
-      index = @methods.index do |candidate|
-        candidate.inventory.same?(ir.inventory) &&
-          candidate.method.owner.same_type?(ir.method.owner) &&
-          candidate.method.declaration.source_ref == ir.method.declaration.source_ref &&
-          candidate.method.signature.source_ref == ir.method.signature.source_ref &&
-          candidate.method.body.source_ref == ir.method.body.source_ref
-      end ||
-              raise ProjectNativeInstanceEmissionPlanError.new("UnknownMethod", "method IR is outside the exact planned program")
-      "instance_method_#{index}"
+      unless ir.class == ProjectNativeInstanceMethodIR && ir.inventory.same?(@program.inventory)
+        raise ProjectNativeInstanceEmissionPlanError.new("UnknownMethod", "method IR is outside the exact planned program inventory")
+      end
+      method_symbol(ir.method)
+    end
+
+    def method_symbol(method : ProjectNativeInstanceMethod) : String
+      "instance_method_#{method_index!(method)}"
+    end
+
+    private def method_index!(method : ProjectNativeInstanceMethod) : Int32
+      @program.method_index?(method) ||
+        raise ProjectNativeInstanceEmissionPlanError.new("UnknownMethod", "method is outside the sealed program method catalog")
     end
 
     def bound_to?(program : ProjectNativeInstanceProgram, runtime_facts : NativeInstanceRuntimeFacts) : Bool
@@ -189,6 +193,10 @@ module AdamasV2
       @methods.each do |ir|
         formals = ir.formals
         operations = ir.operations
+        if tail = ir.reference_tail
+          validate_reference_tail!(ir, tail)
+          next
+        end
         expected_operations = if allocation = ir.allocation
                                 initializer = allocation.initializer || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocation has no sealed initializer")
                                 validate_initializer!(initializer, class_for(ir.method.owner))
@@ -222,6 +230,47 @@ module AdamasV2
       end
     end
 
+    private def validate_reference_tail!(ir : ProjectNativeInstanceMethodIR, tail : ProjectNativeInstanceReferenceTail) : Nil
+      formals = ir.formals
+      parameters = ir.method.parameters
+      expected_receiver = ProjectNativeInstanceValueType.reference(ir.method.owner)
+      unless ir.inventory.same?(@program.inventory) && ir.method.result_type.kind.int32? &&
+             ir.method.physical_parameter_types.size == 3 && parameters.size == 2 &&
+             formals.size == 3 && formals.map(&.value_id) == [0, 1, 2] &&
+             formals[0].value_type.same_type?(expected_receiver) &&
+             formals[1].value_type.kind.reference? &&
+             formals[2].value_type.kind.int32? &&
+             parameters[0].value_type.same_type?(formals[1].value_type) &&
+             parameters[1].value_type.kind.int32? &&
+             ir.allocation.nil? && ir.operations.empty?
+        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedReferenceTailABI", "reference tail methods require receiver, exact reference, and Int32 formals with an Int32 result")
+      end
+
+      if store = tail.store
+        field = store.field
+        selected = @program.inventory.resolve_field(ir.method.owner, field.name)
+        unless field.owner.same_type?(ir.method.owner) && selected.try(&.same?(field)) == true &&
+               field.value_type.kind.reference? && field.value_type.same_type?(formals[1].value_type)
+          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedReferenceTailStore", "reference tail store must target the exact owner field and reference formal type")
+        end
+      end
+
+      if call = tail.call
+        target = call.target
+        target_ir = @program.method_ir_at(method_index!(target))
+        unless call.comparison.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan) &&
+               call.decrement.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract) &&
+               target_ir.reference_tail && target_ir.operations.empty? &&
+               target.result_type.kind.int32? && target.parameters.size == 2 &&
+               target.physical_parameter_types.size == 3 &&
+               target.physical_parameter_types[0].same_type?(expected_receiver) &&
+               target.parameters[0].value_type.same_type?(formals[1].value_type) &&
+               target.parameters[1].value_type.kind.int32?
+          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedReferenceTailTarget", "tail call target must have the exact receiver, reference, counter, and Int32 result ABI")
+        end
+      end
+    end
+
     private def validate_joined_thread!(instruction : ProjectNativeInstanceJoinedThreadInstruction) : Nil
       unless @program.instructions.any?(&.same?(instruction))
         raise ProjectNativeInstanceEmissionPlanError.new("InvalidJoinedThread", "joined-thread instruction is outside the exact source program")
@@ -248,18 +297,14 @@ module AdamasV2
     end
 
     protected def self.methods_for(program : ProjectNativeInstanceProgram) : Array(ProjectNativeInstanceMethodIR)
-      invocations = program.invocations
-      if joined_thread = program.joined_thread
-        invocations << joined_thread.invocation
-      end
-      methods = invocations.flat_map do |invocation|
-        ir = invocation.method_ir
-        [ir] + ir.operations.compact_map { |operation| operation.scalar_call.try(&.target) }
-      end
+      methods = program.method_irs
       unless methods.all? { |ir| ir.class == ProjectNativeInstanceMethodIR && ir.inventory.same?(program.inventory) }
         raise ProjectNativeInstanceEmissionPlanError.new("ForeignMethodIR", "receiver call method IR belongs to another source inventory")
       end
-      methods.uniq { |ir| ir.method.declaration.source_ref }
+      unless methods.uniq { |ir| ir.method.declaration.source_ref }.size == methods.size
+        raise ProjectNativeInstanceEmissionPlanError.new("DuplicateMethodIR", "sealed program method catalog contains duplicate source methods")
+      end
+      methods
     end
   end
 end

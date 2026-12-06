@@ -8,6 +8,7 @@ require "../native/project_native_core_bindings"
 module AdamasV2
   record ProjectNativeInstanceRootRef, slot : Int32
   record ProjectNativeInstanceResultRef, value_id : Int32
+  record ProjectNativeInstanceCounterArgument, value : Int32, source : ProjectHirNodeHandle
   alias ProjectNativeInstanceReference = ProjectNativeInstanceRootRef | ProjectNativeInstanceResultRef
 
   abstract class ProjectNativeInstanceProgramInstruction
@@ -87,6 +88,7 @@ module AdamasV2
     getter method_ir : ProjectNativeInstanceMethodIR
     getter argument : Int32 | ProjectNativeInstanceReference
     getter argument_source : ProjectHirNodeHandle
+    getter counter : ProjectNativeInstanceCounterArgument?
 
     protected def initialize(
       @result_id : Int32,
@@ -95,6 +97,7 @@ module AdamasV2
       @argument : Int32 | ProjectNativeInstanceReference,
       @argument_source : ProjectHirNodeHandle,
       source : ProjectHirNodeHandle,
+      @counter : ProjectNativeInstanceCounterArgument? = nil,
     )
       super(source)
     end
@@ -106,8 +109,9 @@ module AdamasV2
       argument : Int32 | ProjectNativeInstanceReference,
       argument_source : ProjectHirNodeHandle,
       source : ProjectHirNodeHandle,
+      counter : ProjectNativeInstanceCounterArgument? = nil,
     ) : ProjectNativeInstanceInvocation
-      new(result_id, receiver, method_ir, argument, argument_source, source)
+      new(result_id, receiver, method_ir, argument, argument_source, source, counter)
     end
   end
 
@@ -225,16 +229,23 @@ module AdamasV2
     getter foreign_retention : ProjectNativeInstanceForeignRetentionInstruction? = nil
     @instructions : Array(ProjectNativeInstanceProgramInstruction)
     @require_order : Array(SourceUnitKey)
+    @method_irs : Array(ProjectNativeInstanceMethodIR)
+    @method_indices : Hash(ProjectNativeInstanceMethod, Int32)
 
     private def initialize(
       @inventory : ProjectNativeInstanceInventory,
       @core_bindings : ProjectNativeCoreBindingSet,
       instructions : Array(ProjectNativeInstanceProgramInstruction),
       require_order : Array(SourceUnitKey),
+      reference_methods : Array(ProjectNativeInstanceMethodIR),
     )
       @instructions = instructions.dup
       @require_order = require_order.dup
+      @method_irs = [] of ProjectNativeInstanceMethodIR
       validate!
+      @method_irs = seal_method_graph!(reference_methods)
+      @method_indices = {} of ProjectNativeInstanceMethod => Int32
+      @method_irs.each_with_index { |ir, index| @method_indices[ir.method] = index }
     end
 
     protected def self.issue(
@@ -242,8 +253,9 @@ module AdamasV2
       core_bindings : ProjectNativeCoreBindingSet,
       instructions : Array(ProjectNativeInstanceProgramInstruction),
       require_order : Array(SourceUnitKey),
+      reference_methods : Array(ProjectNativeInstanceMethodIR) = [] of ProjectNativeInstanceMethodIR,
     ) : ProjectNativeInstanceProgram
-      new(inventory, core_bindings, instructions, require_order)
+      new(inventory, core_bindings, instructions, require_order, reference_methods)
     end
 
     def instructions : Array(ProjectNativeInstanceProgramInstruction)
@@ -252,6 +264,18 @@ module AdamasV2
 
     def require_order : Array(SourceUnitKey)
       @require_order.dup
+    end
+
+    def method_irs : Array(ProjectNativeInstanceMethodIR)
+      @method_irs.dup
+    end
+
+    protected def method_index?(method : ProjectNativeInstanceMethod) : Int32?
+      @method_indices[method]?
+    end
+
+    protected def method_ir_at(index : Int32) : ProjectNativeInstanceMethodIR
+      @method_irs[index]
     end
 
     def constructions : Array(ProjectNativeInstanceConstructInstruction)
@@ -463,9 +487,12 @@ module AdamasV2
       reference_results : Hash(Int32, ProjectNativeInstanceInvocation),
     ) : Nil
       method = instruction.method_ir.method
+      arity = method.parameters.size
+      counter = instruction.counter
       receiver_owner = reference_owner(instruction.receiver, objects, reference_results)
       unless receiver_owner && method.owner.same_type?(receiver_owner) && instruction.method_ir.inventory.same?(@inventory) &&
-             @inventory.resolve_method(method.owner, method.name, 1).try(&.same?(method))
+             @inventory.resolve_method(method.owner, method.name, arity).try(&.same?(method)) &&
+             (counter.nil? ? arity == 1 : arity == 2 && !instruction.method_ir.reference_tail.nil?)
         raise ArgumentError.new("receiver call must use exact owner and method IR from this inventory")
       end
       call = @inventory.bridge.hir_snapshot.resolve(instruction.source)
@@ -473,8 +500,8 @@ module AdamasV2
       native_argument = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.argument_source))
       unless root_source?(instruction.source) && root_source?(instruction.argument_source) &&
              call.kind.call? && call.name == method.name && call.call_form.try(&.receiver_parenthesized?) == true &&
-             call.children.size == 2 && native.origin.tree.same?(native_argument.origin.tree) &&
-             call.children.last == native_argument.node.ref
+             call.children.size == arity + 1 && native.origin.tree.same?(native_argument.origin.tree) &&
+             call.children[1] == native_argument.node.ref
         raise ArgumentError.new("receiver call differs from exact source call")
       end
       receiver_node = native.origin.tree.resolve(call.children.first)
@@ -493,6 +520,51 @@ module AdamasV2
                              argument_node.name && locals[argument_node.name]? == argument
                          end
       raise ArgumentError.new("receiver call differs from exact source argument") unless argument_matches
+      if counter
+        unless root_source?(counter.source) && call.children[2] == counter.source.source_ref.node_ref &&
+               ProjectNativeInstanceReferenceTailSource.literal(unwrap_source_node(counter.source)) == counter.value
+          raise ArgumentError.new("receiver call differs from exact source counter")
+        end
+      end
+    end
+
+    private def seal_method_graph!(reference_methods : Array(ProjectNativeInstanceMethodIR)) : Array(ProjectNativeInstanceMethodIR)
+      calls = invocations
+      if thread = joined_thread
+        calls << thread.invocation
+      end
+      roots = calls.flat_map do |call|
+        [call.method_ir] + call.method_ir.operations.compact_map(&.scalar_call.try(&.target))
+      end
+      available = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR
+      (roots + reference_methods).each do |ir|
+        method = ir.method
+        unless ir.inventory.same?(@inventory) && @inventory.resolve_method(method.owner, method.name, method.parameters.size).try(&.same?(method))
+          raise ArgumentError.new("method graph contains an IR outside its exact inventory")
+        end
+        if ir.reference_tail && (previous = available[method]?) && !previous.same?(ir)
+          raise ArgumentError.new("reference method graph has multiple IRs for one declaration")
+        end
+        available[method] ||= ir
+      end
+
+      methods = roots.uniq(&.method)
+      seen = methods.map(&.method).to_set
+      index = 0
+      while index < methods.size
+        ir = methods[index]
+        index += 1
+        next unless edge = ir.reference_tail.try(&.call)
+        target = available[edge.target]?
+        unless target && target.reference_tail
+          raise ArgumentError.new("reference tail target is missing from its sealed method graph")
+        end
+        methods << target if seen.add?(edge.target)
+      end
+      unless reference_methods.all? { |ir| ir.reference_tail && seen.includes?(ir.method) }
+        raise ArgumentError.new("extra method IRs must be reachable reference tail methods")
+      end
+      methods
     end
 
     private def validate_joined_thread_source!(instruction : ProjectNativeInstanceJoinedThreadInstruction, position : Int32) : Nil
@@ -689,7 +761,7 @@ module AdamasV2
       @locals = {} of String => Tuple(ProjectNativeInstanceReference, ProjectNativeInstanceTypeKey)
       @next_object_id = 0
       @initializers = [] of Tuple(ProjectNativeInstanceClass, ProjectNativeInstanceInitializerIR)
-      @method_irs = [] of ProjectNativeInstanceMethodIR
+      @method_irs = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR
       @next_value_id = 0
     end
 
@@ -753,7 +825,8 @@ module AdamasV2
       if foreign_library && !foreign_seen
         raise refusal("MissingForeignRetention", "ForeignSlot requires its source-owned retention region", handle(root, foreign_library.ref))
       end
-      ProjectNativeInstanceProgram.issue(@inventory, @core_bindings, @instructions, require_order)
+      reference_methods = @method_irs.values.select { |ir| !ir.reference_tail.nil? }
+      ProjectNativeInstanceProgram.issue(@inventory, @core_bindings, @instructions, require_order, reference_methods)
     end
 
     private def lower_foreign_retention!(origin : ProjectSourceOrigin, start : SyntaxNode, source : ProjectNativeInstanceForeignRetentionSource) : Nil
@@ -1008,7 +1081,7 @@ module AdamasV2
         @instructions << ProjectNativeInstanceCheckedAddInstruction.issue(result_id, left, right, binding, handle(origin, node.ref))
         return result_id
       end
-      if node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true && node.children.size == 2
+      if node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true && node.children.size.in?(2, 3)
         return lower_receiver_call!(origin, node, ProjectNativeInstanceTypeKind::Int32).result_id
       end
       raise refusal("UnsupportedInt32Expression", "output expressions admit only Int32 literals, checked addition, and resolved instance calls", handle(origin, node.ref))
@@ -1039,14 +1112,14 @@ module AdamasV2
       receiver_ref, owner = @locals[receiver.name.not_nil!]? ||
                             raise refusal("UnboundReceiverLocal", "receiver local does not name a previously bound object", handle(origin, receiver.ref))
       name = call.name || raise refusal("UnnamedInstanceCall", "receiver call has no method name", handle(origin, call.ref))
-      method = @inventory.resolve_method(owner, name, 1) ||
+      method = @inventory.resolve_method(owner, name, call.children.size - 1) ||
                raise refusal("UnresolvedInstanceMethod", "receiver name and arity do not resolve on the exact object's class", handle(origin, call.ref))
       method_ir = method_ir_for(method)
       unless method.result_type.kind == result_kind
         expected = result_kind.int32? ? "Int32" : "a reference"
         raise refusal("InvalidInstanceCallResult", "instance call must produce #{expected} here", handle(origin, call.ref))
       end
-      argument_node = origin.tree.resolve(call.children.last)
+      argument_node = origin.tree.resolve(call.children[1])
       operand = unwrap_node(origin.tree, argument_node)
       parameter_type = method.parameters.first.value_type
       argument_value = if parameter_type.kind.reference?
@@ -1059,6 +1132,13 @@ module AdamasV2
                        else
                          int32_literal!(origin, operand)
                        end
+      counter = if method_ir.reference_tail
+                  counter_source = origin.tree.resolve(call.children[2])
+                  counter_handle = handle(origin, counter_source.ref)
+                  value = ProjectNativeInstanceReferenceTailSource.literal(unwrap_node(origin.tree, counter_source)) ||
+                          raise refusal("NonInt32Literal", "reference-tail call counter must be a decimal Int32 literal", counter_handle)
+                  ProjectNativeInstanceCounterArgument.new(value, counter_handle)
+                end
       ProjectNativeInstanceInvocation.issue(
         result_id,
         receiver_ref,
@@ -1066,6 +1146,7 @@ module AdamasV2
         argument_value,
         handle(origin, argument_node.ref),
         handle(origin, call.ref),
+        counter,
       )
     end
 
@@ -1104,16 +1185,22 @@ module AdamasV2
     end
 
     private def method_ir_for(method : ProjectNativeInstanceMethod) : ProjectNativeInstanceMethodIR
-      existing = @method_irs.find do |candidate|
-        candidate.method.owner.same_type?(method.owner) && candidate.method.declaration.source_ref == method.declaration.source_ref
+      pending = method
+      until @method_irs.has_key?(pending)
+        ir = lower_method_ir!(pending)
+        @method_irs[pending] = ir
+        call = ir.reference_tail.try(&.call)
+        break unless call
+        pending = call.target
       end
-      return existing.not_nil! if existing
+      @method_irs[method]
+    end
+
+    private def lower_method_ir!(method : ProjectNativeInstanceMethod) : ProjectNativeInstanceMethodIR
       result = ProjectNativeInstanceMethodLowerer.lower(@inventory, method, @core_bindings, @macro_call_admission)
       case result
       when ProjectNativeInstanceIRBuilt
-        ir = result.ir
-        @method_irs << ir
-        ir
+        result.ir
       when ProjectNativeInstanceIRRejected
         raise refusal("MethodRejected:#{result.code}", result.message, result.source)
       else

@@ -89,6 +89,10 @@ module AdamasV2
     private def emit_methods : Nil
       @plan.method_irs.each_with_index do |ir, method_index|
         planned = @plan.class_for(ir.method.owner)
+        if tail = ir.reference_tail
+          emit_reference_tail_method(ir, planned, method_index, tail)
+          next
+        end
         formals = ir.formals
         unless ir.method.physical_parameter_types.size == 2 && formals.map(&.value_id) == [0, 1]
           raise NativeInstanceEmissionError.new("UnsupportedMethodABI", "instance method ABI is receiver-first followed by one source parameter")
@@ -173,6 +177,62 @@ module AdamasV2
         @lines << "}"
         @lines << ""
       end
+    end
+
+    private def emit_reference_tail_method(
+      ir : ProjectNativeInstanceMethodIR,
+      planned : ProjectNativeInstancePlannedClass,
+      method_index : Int32,
+      tail : ProjectNativeInstanceReferenceTail,
+    ) : Nil
+      formals = ir.formals
+      unless ir.method.result_type.kind.int32? && ir.method.physical_parameter_types.size == 3 &&
+             formals.size == 3 && formals.map(&.value_id) == [0, 1, 2] &&
+             formals[0].value_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
+             formals[1].value_type.kind.reference? && formals[2].value_type.kind.int32? &&
+             ir.allocation.nil? && ir.operations.empty?
+        raise NativeInstanceEmissionError.new("UnsupportedReferenceTailABI", "reference tail methods require receiver, reference, and Int32 formals with an Int32 result")
+      end
+
+      method_symbol = @plan.method_symbol(ir)
+      @lines << "define internal i32 @#{method_symbol}(ptr %receiver, ptr %argument, i32 %counter) {"
+      @lines << "entry:"
+      if store = tail.store
+        field = store.field
+        unless field.owner.same_type?(ir.method.owner) && field.value_type.same_type?(formals[1].value_type)
+          raise NativeInstanceEmissionError.new("InvalidReferenceTailStore", "reference tail store differs from the exact receiver field and argument type")
+        end
+        field_alignment = planned.layout.field_alignment_bytes[field.index]? ||
+                          raise NativeInstanceEmissionError.new("InvalidFieldLayout", "reference tail field has no measured target alignment")
+        field_pointer = "%method_#{method_index}_reference_tail_field_#{field.index}"
+        @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr %receiver, i32 0, i32 #{field.index + 1}"
+        @lines << "  store ptr %argument, ptr #{field_pointer}, align #{field_alignment}"
+      end
+
+      if call = tail.call
+        unless call.comparison.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan) &&
+               call.decrement.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "reference tail guard and decrement lack authenticated source bindings")
+        end
+        condition = "%method_#{method_index}_reference_tail_positive"
+        decrement = "%method_#{method_index}_reference_tail_decrement"
+        result = "%method_#{method_index}_reference_tail_result"
+        tail_block = "method_#{method_index}_reference_tail_recurse"
+        base_block = "method_#{method_index}_reference_tail_base"
+        target_symbol = @plan.method_symbol(call.target)
+        @lines << "  #{condition} = icmp sgt i32 %counter, 0"
+        @lines << "  br i1 #{condition}, label %#{tail_block}, label %#{base_block}"
+        @lines << "#{tail_block}:"
+        @lines << "  #{decrement} = sub i32 %counter, 1"
+        @lines << "  #{result} = tail call i32 @#{target_symbol}(ptr %receiver, ptr %argument, i32 #{decrement})"
+        @lines << "  ret i32 #{result}"
+        @lines << "#{base_block}:"
+        @lines << "  ret i32 #{tail.base_value}"
+      else
+        @lines << "  ret i32 #{tail.base_value}"
+      end
+      @lines << "}"
+      @lines << ""
     end
 
     private def emit_main : Nil
@@ -308,13 +368,29 @@ module AdamasV2
     private def emit_invocation(instruction : ProjectNativeInstanceInvocation) : Nil
       result_id = instruction.result_id
       receiver = reference_operand(instruction.receiver, "%receiver_#{result_id}")
+      method_symbol = @plan.method_symbol(instruction.method_ir)
+      if instruction.method_ir.reference_tail
+        counter = instruction.counter || raise NativeInstanceEmissionError.new("MissingCounter", "reference tail invocation has no exact source Int32 counter")
+        argument = instruction.argument
+        unless argument.is_a?(ProjectNativeInstanceReference) && instruction.method_ir.allocation.nil? &&
+               instruction.method_ir.method.result_type.kind.int32?
+          raise NativeInstanceEmissionError.new("UnsupportedReferenceTailCall", "reference tail invocation requires a stable reference argument and Int32 result")
+        end
+        if @plan.invocation_root_slot(result_id)
+          raise NativeInstanceEmissionError.new("UnsupportedReferenceTailCall", "reference tail invocation cannot allocate or require an output root")
+        end
+        reference = reference_operand(argument, "%argument_#{result_id}")
+        result = value_name(result_id)
+        @lines << "  #{result} = call i32 @#{method_symbol}(ptr #{receiver}, ptr #{reference}, i32 #{counter.value})"
+        @main_values[result_id] = result
+        return
+      end
       argument = instruction.argument
       emitted_argument = if argument.is_a?(Int32)
                            "i32 #{argument}"
                          else
                            "ptr #{reference_operand(argument, "%argument_#{result_id}")}"
                          end
-      method_symbol = @plan.method_symbol(instruction.method_ir)
       slot = @plan.invocation_root_slot(result_id)
       suffix = "call_#{result_id}"
       emit_prior_root_stores(slot, suffix) if slot

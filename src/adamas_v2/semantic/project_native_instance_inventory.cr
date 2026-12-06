@@ -387,12 +387,13 @@ module AdamasV2
         method_resolution_keys = Set(Tuple(String, Int32)).new
         klass.methods.each do |method|
           raise ArgumentError.new("instance method owner differs from containing class") unless method.owner.same_type?(key)
-          resolution_key = {method.name, method.parameters.size}
+          parameters = method.parameters
+          resolution_key = {method.name, parameters.size}
           raise ArgumentError.new("instance method resolution key is duplicated") unless method_resolution_keys.add?(resolution_key)
           physical = method.physical_parameter_types
           raise ArgumentError.new("instance method receiver must be physical parameter zero") unless physical.first?.try { |type| type.kind.reference? && type.nominal_key.try(&.same_type?(key)) } == true
-          raise ArgumentError.new("instance method physical ABI lost explicit parameters") unless physical.size == method.parameters.size + 1
-          method.parameters.each do |parameter|
+          raise ArgumentError.new("instance method physical ABI lost explicit parameters") unless physical.size == parameters.size + 1
+          parameters.each_with_index do |parameter, index|
             target = parameter.value_type.nominal_key || next
             authenticate_type!(target)
             if method.name == "initialize"
@@ -400,8 +401,9 @@ module AdamasV2
               unless parameter.instance_variable && field && field.value_type.same_type?(parameter.value_type)
                 raise ArgumentError.new("reference initializer parameter must bind its exact instance field")
               end
-            elsif !target.same_type?(key)
-              raise ArgumentError.new("reference method parameter must name its exact owner")
+            elsif !target.same_type?(key) &&
+                  !(index == 0 && parameters.size == 2 && parameters[1].value_type.kind.int32? && method.result_type.kind.int32?)
+              raise ArgumentError.new("reference method parameter must name its exact owner or use the reference and Int32 signature")
             end
           end
           if target = method.result_type.nominal_key
@@ -601,6 +603,7 @@ module AdamasV2
     ) : Tuple(Array(ProjectNativeInstanceParameter), ProjectNativeInstanceValueType)
       children = signature.children
       parameters = [] of ProjectNativeInstanceParameter
+      reference_pair = !reference_owner.nil? && children.count { |ref| origin.tree.resolve(ref).kind.method_parameter? } == 2
       result_ref = nil.as(NodeRef?)
       saw_result = false
       parameter_names = Set(String).new
@@ -614,7 +617,8 @@ module AdamasV2
           name = node.name.not_nil!
           raise refusal("DuplicateParameter", "instance parameter name is duplicated", @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref)) unless parameter_names.add?(name)
           value_type = parse_method_type(origin, node.children.first, reference_owner,
-            allow_field_reference: reference_owner.nil? && node.kind.instance_variable_parameter?)
+            allow_class_reference: (reference_owner.nil? && node.kind.instance_variable_parameter?) ||
+                                   (reference_pair && parameters.empty? && node.kind.method_parameter?))
           parameters << ProjectNativeInstanceParameter.issue(
             @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref),
             name,
@@ -632,14 +636,14 @@ module AdamasV2
         return {parameters, ProjectNativeInstanceValueType.no_value}
       end
       result_ref || raise refusal("MissingMethodResult", "non-initializer instance methods require a result annotation")
-      {parameters, parse_method_type(origin, result_ref.not_nil!, reference_owner, allow_field_reference: !reference_owner.nil?)}
+      {parameters, parse_method_type(origin, result_ref.not_nil!, reference_owner, allow_class_reference: !reference_owner.nil?)}
     end
 
     private def parse_method_type(
       origin : ProjectSourceOrigin,
       ref : NodeRef,
       reference_owner : ProjectNativeInstanceTypeKey?,
-      allow_field_reference : Bool,
+      allow_class_reference : Bool,
     ) : ProjectNativeInstanceValueType
       tree = origin.tree
       node = tree.resolve(ref)
@@ -653,14 +657,14 @@ module AdamasV2
         if reference_owner && path == reference_owner.qualified_path
           return ProjectNativeInstanceValueType.reference(reference_owner)
         end
-        if allow_field_reference && path.none?(&.nil?)
+        if allow_class_reference && path.none?(&.nil?)
           if target = @class_keys[path.compact]?
             return ProjectNativeInstanceValueType.reference(target)
           end
         end
       end
 
-      types = if allow_field_reference
+      types = if allow_class_reference
                 "::Int32, ::Bool, or an inventoried class"
               elsif reference_owner
                 "::Int32, ::Bool, or ::#{reference_owner.qualified_name}"

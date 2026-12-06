@@ -238,6 +238,21 @@ Replay the controls after changes to source binding, the runtime ABI,
 the root policy, or the collector.
 [Foreign reference contract](docs/MEMORY_SDD.md#first-foreign-reference-boundary).
 
+The Darwin arm64 native instance compiler admits a sealed
+`(Reference, Int32) -> Int32` method with an optional strong field store
+and either a literal result or a guarded same-receiver tail call. The
+shadow query reports may-retain from a source-owned store, keeps an
+unresolved recursive edge at `Unknown`, and proves `NoEscape` for a
+completely covered acyclic non-retaining path. The generated program
+matches pinned Crystal in debug and release. The shadow observer
+preserves the bytes supplied to `llvm-as`. The controls catch a dropped
+field store and a recursive
+`NoEscape` proof. The pinned `scripts/test.py` run passed 5326 examples and
+the C/C++ frame control. The executable uses the scanned collector and
+process-lifetime roots. Replay the controls after changes to source
+binding, the reachable method catalog, or the collector and root policy.
+[Recursive reference contract](docs/MEMORY_SDD.md#first-recursive-reference-retention-query).
+
 The language frontier queues declared `FrameError`, numeric statuses in
 the C export contract, and the hosted frame cleanup control.
 [Language frontier](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation).

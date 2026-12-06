@@ -1,5 +1,6 @@
 require "./project_native_instance_program"
 require "./project_native_instance_taint_analysis"
+require "set"
 
 module AdamasV2
   enum ProjectNativeInstanceReferenceUnknown
@@ -57,6 +58,7 @@ module AdamasV2
     @edges : Hash(Int32, TransferEdge)
     @joined_thread : ProjectNativeInstanceJoinedThreadInstruction?
     @foreign_retention : ProjectNativeInstanceForeignRetentionInstruction?
+    @potentially_mutated_reference_fields : Set(ProjectNominalNodeRef)
 
     def initialize(program : ProjectNativeInstanceProgram)
       @allocations = program.constructions.to_h { |allocation| {allocation.logical_object_id, allocation} }
@@ -64,6 +66,11 @@ module AdamasV2
       @edges = {} of Int32 => TransferEdge
       @joined_thread = program.joined_thread
       @foreign_retention = program.foreign_retention
+      @potentially_mutated_reference_fields = Set(ProjectNominalNodeRef).new
+      program.method_irs.each do |method_ir|
+        store = method_ir.reference_tail.try(&.store)
+        @potentially_mutated_reference_fields.add(store.field.declaration.source_ref) if store
+      end
     end
 
     # ThreadShared evidence is scoped to this program's sealed handoff.
@@ -173,11 +180,21 @@ module AdamasV2
       if operations.size == 2 && read.kind.field_read? && receiver.is_a?(ProjectNativeInstanceRootRef)
         holder = @allocations[receiver.slot]?
         return unless holder
+        field = read.field
+        return unless field
+        # A sealed reachable tail body may overwrite the constructor's field.
+        # In that case the old constructor operand is not a sound origin for a
+        # later getter, even though the initialization witness remains valid.
+        return if potentially_mutated_reference_field?(field)
         witness = field_retention(holder, max_operations: 1).witness
-        return unless witness && witness.write.field.same?(read.field)
+        return unless witness && witness.write.field.same?(field)
         transfer = ProjectNativeInstanceReferenceTransfer.new(result_id, invocation.source, returned.source, witness)
         @edges[result_id] = {ProjectNativeInstanceRootRef.new(witness.retained.logical_object_id), transfer}
       end
+    end
+
+    private def potentially_mutated_reference_field?(field : ProjectNativeInstanceField) : Bool
+      @potentially_mutated_reference_fields.includes?(field.declaration.source_ref)
     end
   end
 end

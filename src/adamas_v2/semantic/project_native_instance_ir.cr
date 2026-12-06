@@ -32,6 +32,24 @@ module AdamasV2
     target : ProjectNativeInstanceMethodIR,
     argument : Int32
 
+  record ProjectNativeInstanceReferenceStore,
+    field : ProjectNativeInstanceField,
+    source : ProjectHirNodeHandle
+
+  record ProjectNativeInstanceReferenceTailCall,
+    target : ProjectNativeInstanceMethod,
+    source : ProjectHirNodeHandle,
+    comparison : ProjectNativeCoreBinding,
+    decrement : ProjectNativeCoreBinding
+
+  # One optional receiver-field store, then a terminal literal or a guarded
+  # tail call. Recursive targets refer to declarations, not nested IR objects.
+  record ProjectNativeInstanceReferenceTail,
+    base_value : Int32,
+    base_source : ProjectHirNodeHandle,
+    store : ProjectNativeInstanceReferenceStore?,
+    call : ProjectNativeInstanceReferenceTailCall?
+
   class ProjectNativeInstanceIROperation
     getter kind : ProjectNativeInstanceIROperationKind
     getter result_id : Int32?
@@ -92,6 +110,7 @@ module AdamasV2
   class ProjectNativeInstanceMethodIR
     getter inventory : ProjectNativeInstanceInventory
     getter method : ProjectNativeInstanceMethod
+    getter reference_tail : ProjectNativeInstanceReferenceTail?
     @formals : Array(ProjectNativeInstanceIRFormal)
     @operations : Array(ProjectNativeInstanceIROperation)
 
@@ -100,6 +119,7 @@ module AdamasV2
       @method : ProjectNativeInstanceMethod,
       formals : Array(ProjectNativeInstanceIRFormal),
       operations : Array(ProjectNativeInstanceIROperation),
+      @reference_tail : ProjectNativeInstanceReferenceTail? = nil,
     )
       @formals = formals.dup
       @operations = operations.dup
@@ -111,8 +131,9 @@ module AdamasV2
       method : ProjectNativeInstanceMethod,
       formals : Array(ProjectNativeInstanceIRFormal),
       operations : Array(ProjectNativeInstanceIROperation),
+      reference_tail : ProjectNativeInstanceReferenceTail? = nil,
     ) : ProjectNativeInstanceMethodIR
-      new(inventory, method, formals, operations)
+      new(inventory, method, formals, operations, reference_tail)
     end
 
     def formals : Array(ProjectNativeInstanceIRFormal)
@@ -148,6 +169,13 @@ module AdamasV2
         !parameters.first.instance_variable && parameters.first.value_type.kind.int32?
     end
 
+    protected def self.reference_tail_signature?(method : ProjectNativeInstanceMethod) : Bool
+      parameters = method.parameters
+      method.name != "initialize" && method.result_type.kind.int32? && parameters.size == 2 &&
+        parameters[0].value_type.kind.reference? && parameters[1].value_type.kind.int32? &&
+        parameters.none?(&.instance_variable)
+    end
+
     private def validate! : Nil
       @inventory.authenticate_type!(@method.owner)
       selected = @inventory.resolve_method(@method.owner, @method.name, @method.parameters.size)
@@ -158,29 +186,32 @@ module AdamasV2
       reference_forwarding = self.class.reference_forwarding_signature?(@method)
       allocated_reference = self.class.allocated_reference_signature?(@method)
       reference_field_result = self.class.reference_field_result_signature?(@method)
-      unless reference_forwarding || allocated_reference || reference_field_result ||
+      reference_tail = self.class.reference_tail_signature?(@method)
+      unless reference_forwarding || allocated_reference || reference_field_result || reference_tail ||
              (@method.result_type.kind.int32? && @method.parameters.size == 1 &&
              @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable)
-        raise ArgumentError.new("instance IR requires an Int32 parameter or exact owner reference forwarding")
+        raise ArgumentError.new("instance IR requires a supported scalar, reference, or reference-tail signature")
       end
-      raise ArgumentError.new("instance IR requires receiver and one explicit parameter") unless @formals.size == 2
+      parameters = @method.parameters
+      unless @formals.size == parameters.size + 1 && reference_tail == !@reference_tail.nil?
+        raise ArgumentError.new("instance IR formals or operation profile differ from its method signature")
+      end
 
       receiver = @formals[0]
-      parameter_formal = @formals[1]
-      parameter = @method.parameters.first
+      parameter = parameters.first
       raise ArgumentError.new("receiver formal id must be zero") unless receiver.value_id == 0
       raise ArgumentError.new("receiver formal cannot bind a source parameter") unless receiver.parameter.nil?
       raise ArgumentError.new("receiver formal type differs from exact owner") unless receiver.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
-      raise ArgumentError.new("parameter formal id must be one") unless parameter_formal.value_id == 1
-      bound_parameter = parameter_formal.parameter || raise ArgumentError.new("parameter formal has no source binding")
-      unless bound_parameter.syntax.source_ref == parameter.syntax.source_ref &&
-             bound_parameter.name == parameter.name &&
-             bound_parameter.instance_variable == parameter.instance_variable &&
-             bound_parameter.value_type.same_type?(parameter.value_type) &&
-             parameter_formal.value_type.same_type?(parameter.value_type)
-        raise ArgumentError.new("parameter formal differs from exact source parameter")
+      parameters.each_with_index do |expected, index|
+        formal = @formals[index + 1]
+        bound = formal.parameter || raise ArgumentError.new("parameter formal has no source binding")
+        unless formal.value_id == index + 1 && bound.syntax.source_ref == expected.syntax.source_ref &&
+               bound.name == expected.name && bound.instance_variable == expected.instance_variable &&
+               bound.value_type.same_type?(expected.value_type) && formal.value_type.same_type?(expected.value_type)
+          raise ArgumentError.new("parameter formal differs from exact source parameter")
+        end
+        snapshot.resolve(bound.syntax)
       end
-      snapshot.resolve(bound_parameter.syntax)
 
       origin = @inventory.bridge.source_origins.origin_for(@method.body.source_ref.unit_key) ||
                raise ArgumentError.new("method body is outside the sealed source closure")
@@ -191,6 +222,10 @@ module AdamasV2
       expression = origin.tree.resolve(body.children.first)
       if expression.kind.expressions? && expression.children.size == 1
         expression = origin.tree.resolve(expression.children.first)
+      end
+      if tail = @reference_tail
+        validate_reference_tail!(origin, expression, tail)
+        return
       end
       if reference_forwarding
         validate_reference_return!(origin, expression, parameter)
@@ -241,7 +276,7 @@ module AdamasV2
 
       values = Array(ProjectNativeInstanceValueType?).new(2, nil)
       values[0] = receiver.value_type
-      values[1] = parameter_formal.value_type
+      values[1] = @formals[1].value_type
       install_result!(values, field_read.result_id, field.value_type)
       left = value_type!(values, addition.left_id)
       right = value_type!(values, addition.right_id)
@@ -251,6 +286,34 @@ module AdamasV2
       install_result!(values, addition.result_id, ProjectNativeInstanceValueType.int32)
       returned = value_type!(values, return_value.left_id)
       raise ArgumentError.new("return type differs from method result") unless returned.same_type?(@method.result_type)
+    end
+
+    private def validate_reference_tail!(origin : ProjectSourceOrigin, expression : SyntaxNode, tail : ProjectNativeInstanceReferenceTail) : Nil
+      expected = ProjectNativeInstanceReferenceTailSource.resolve(@inventory, @method, origin.tree, expression)
+      unless expected && @operations.empty? && tail.base_value == expected.base_value && exact_source?(origin, tail.base_source, expected.base)
+        raise ArgumentError.new("reference tail base differs from exact source body")
+      end
+      if store = tail.store
+        unless (field = expected.field) && store.field.same?(field) && exact_source?(origin, store.source, expected.assignment.not_nil!)
+          raise ArgumentError.new("reference tail store differs from exact source field or value")
+        end
+      elsif expected.field
+        raise ArgumentError.new("reference tail omits its source field store")
+      end
+      if call = tail.call
+        unless (target = expected.target) && call.target.same?(target) && exact_source?(origin, call.source, expected.call.not_nil!) &&
+               call.comparison.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan) &&
+               call.decrement.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract)
+          raise ArgumentError.new("reference tail call differs from exact source target or pinned arithmetic")
+        end
+      elsif expected.target
+        raise ArgumentError.new("reference tail omits its source call")
+      end
+    end
+
+    private def exact_source?(origin : ProjectSourceOrigin, source : ProjectHirNodeHandle, node : SyntaxNode) : Bool
+      @inventory.bridge.hir_snapshot.resolve(source)
+      source.source_ref == @inventory.bridge.to_hir(origin.ref(node.ref)).source_ref
     end
 
     private def validate_field_read!(
@@ -464,8 +527,77 @@ module AdamasV2
     end
   end
 
-  # Lower a scalar expression, a reference forward, or one sealed allocation.
-  # The physical receiver is SSA formal zero.
+  private record ProjectNativeInstanceReferenceTailShape,
+    base_value : Int32,
+    base : SyntaxNode,
+    field : ProjectNativeInstanceField? = nil,
+    assignment : SyntaxNode? = nil,
+    target : ProjectNativeInstanceMethod? = nil,
+    call : SyntaxNode? = nil,
+    comparison : SyntaxNode? = nil,
+    decrement : SyntaxNode? = nil
+
+  private module ProjectNativeInstanceReferenceTailSource
+    def self.resolve(
+      inventory : ProjectNativeInstanceInventory,
+      method : ProjectNativeInstanceMethod,
+      tree : SyntaxTree,
+      expression : SyntaxNode,
+    ) : ProjectNativeInstanceReferenceTailShape?
+      reference, counter = method.parameters
+      assignment = nil
+      field = nil
+      if expression.kind.expressions?
+        return nil unless expression.children.size == 2
+        assignment = tree.resolve(expression.children.first)
+        return nil unless assignment.kind.assign? && assignment.children.size == 2
+        lhs = tree.resolve(assignment.children.first)
+        rhs = tree.resolve(assignment.children.last)
+        name = lhs.name
+        return nil unless lhs.kind.instance_variable? && lhs.children.empty? && name && name.starts_with?('@') &&
+                          named_local?(rhs, reference.name)
+        field = inventory.resolve_field(method.owner, name[1..])
+        return nil unless field && field.value_type.same_type?(reference.value_type)
+        expression = tree.resolve(expression.children.last)
+      end
+      if base_value = literal(expression)
+        return ProjectNativeInstanceReferenceTailShape.new(base_value, expression, field, assignment)
+      end
+
+      return nil unless expression.kind.if? && expression.end_span && expression.children.size == 3
+      condition, call, base = expression.children.map { |child| tree.resolve(child) }
+      return nil unless counter_operator?(tree, condition, counter.name, ">", 0)
+      base_value = literal(base)
+      name = call.name
+      return nil unless base_value && call.kind.call? && name && call.call_form.try(&.receiver_parenthesized?) && call.children.size == 3
+      receiver, argument, decrement = call.children.map { |child| tree.resolve(child) }
+      return nil unless named_local?(receiver, "self") && named_local?(argument, reference.name) &&
+                        counter_operator?(tree, decrement, counter.name, "&-", 1)
+      target = inventory.resolve_method(method.owner, name, 2)
+      return nil unless target && ProjectNativeInstanceMethodIR.reference_tail_signature?(target) &&
+                        target.parameters.first.value_type.same_type?(reference.value_type)
+      ProjectNativeInstanceReferenceTailShape.new(base_value, base, field, assignment, target, call, condition, decrement)
+    end
+
+    private def self.counter_operator?(tree : SyntaxTree, node : SyntaxNode, counter : String, operator : String, rhs : Int32) : Bool
+      node.kind.call? && node.name == operator && node.call_form.try(&.operator?) == true &&
+        node.children.size == 2 && named_local?(tree.resolve(node.children.first), counter) &&
+        literal(tree.resolve(node.children.last)) == rhs
+    end
+
+    private def self.named_local?(node : SyntaxNode, name : String) : Bool
+      node.kind.var? && node.name == name && node.children.empty?
+    end
+
+    def self.literal(node : SyntaxNode) : Int32?
+      return nil unless node.kind.number_literal?
+      payload = node.integer_literal
+      payload.int32_value if payload && (payload.kind.decimal? || payload.kind.decimal_int32?)
+    end
+  end
+
+  # Lower a scalar expression, a reference return, a sealed allocation, or
+  # a bounded reference tail. The physical receiver is SSA formal zero.
   class ProjectNativeInstanceMethodLowerer
     def self.lower(
       inventory : ProjectNativeInstanceInventory,
@@ -504,10 +636,11 @@ module AdamasV2
       reference_forwarding = ProjectNativeInstanceMethodIR.reference_forwarding_signature?(@method)
       allocated_reference = ProjectNativeInstanceMethodIR.allocated_reference_signature?(@method)
       reference_field_result = ProjectNativeInstanceMethodIR.reference_field_result_signature?(@method)
+      reference_tail = ProjectNativeInstanceMethodIR.reference_tail_signature?(@method)
       scalar = @method.result_type.kind.int32? && @method.parameters.size == 1 &&
                @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable
-      unless @method.name != "initialize" && (reference_forwarding || allocated_reference || reference_field_result || scalar)
-        raise refusal("UnsupportedInstanceMethodSignature", "instance methods require one Int32 parameter or exact owner reference forwarding", @method.declaration)
+      unless @method.name != "initialize" && (reference_forwarding || allocated_reference || reference_field_result || scalar || reference_tail)
+        raise refusal("UnsupportedInstanceMethodSignature", "instance methods require a supported scalar, reference, or reference-tail signature", @method.declaration)
       end
       snapshot = @inventory.bridge.hir_snapshot
       origin = @inventory.bridge.source_origins.origin_for(@method.body.source_ref.unit_key) ||
@@ -527,6 +660,12 @@ module AdamasV2
         ProjectNativeInstanceIRFormal.issue(1, parameter.value_type, parameter),
       ]
       expression_handle = @inventory.bridge.to_hir(origin.ref(expression.ref))
+      if reference_tail
+        counter = @method.parameters[1]
+        formals << ProjectNativeInstanceIRFormal.issue(2, counter.value_type, counter)
+        tail = lower_reference_tail!(origin, expression, expression_handle)
+        return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, [] of ProjectNativeInstanceIROperation, tail)
+      end
       if reference_field_result
         field_name = expression.name
         unless expression.kind.instance_variable? && expression.children.empty? && field_name && field_name.starts_with?('@')
@@ -600,6 +739,33 @@ module AdamasV2
         ProjectNativeInstanceIROperation.return_value(3, body_handle),
       ]
       ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
+    end
+
+    private def lower_reference_tail!(origin : ProjectSourceOrigin, expression : SyntaxNode, source : ProjectHirNodeHandle) : ProjectNativeInstanceReferenceTail
+      shape = ProjectNativeInstanceReferenceTailSource.resolve(@inventory, @method, origin.tree, expression) ||
+              raise refusal("UnsupportedReferenceTail", "reference-tail body requires an optional exact field store and a literal or guarded same-receiver tail call", source)
+      bridge = @inventory.bridge
+      store = if field = shape.field
+                ProjectNativeInstanceReferenceStore.new(field, bridge.to_hir(origin.ref(shape.assignment.not_nil!.ref)))
+              end
+      call = if target = shape.target
+               call_node = shape.call.not_nil!
+               call_handle = bridge.to_hir(origin.ref(call_node.ref))
+               if admission = @macro_call_admission
+                 {call_node, shape.comparison.not_nil!, shape.decrement.not_nil!}.each do |node|
+                   if message = admission.refusal_for_revision_call(origin.revision, origin.tree, node)
+                     raise refusal("MacroAdmissionRefused", message, bridge.to_hir(origin.ref(node.ref)))
+                   end
+                 end
+               end
+               comparison = @core_bindings.try(&.int32_greater_than_for(@inventory))
+               decrement = @core_bindings.try(&.wrapping_int32_subtract_for(@inventory))
+               unless comparison && decrement
+                 raise refusal("UnresolvedOperatorBinding", "reference tail requires authenticated signed Int32 comparison and wrapping subtraction", call_handle)
+               end
+               ProjectNativeInstanceReferenceTailCall.new(target, call_handle, comparison, decrement)
+             end
+      ProjectNativeInstanceReferenceTail.new(shape.base_value, bridge.to_hir(origin.ref(shape.base.ref)), store, call)
     end
 
     private def lower_allocation(

@@ -16,6 +16,7 @@ module AdamasV2
       getter escape_by_allocation : Hash(Int32, Symbol)
       getter method_escapes : Array(ProjectNativeInstanceEscapeFact)
       getter method_taints : Array(ProjectNativeInstanceTaintSummary)
+      getter method_retentions : Array(ProjectNativeInstanceRetentionSummary)
       getter field_retentions : Array(ProjectNativeInstanceRetentionFact)
       getter thread_publications : Array(ProjectNativeInstancePublicationFact)
       getter foreign_effects : Array(ProjectNativeInstanceForeignEffects)
@@ -52,6 +53,10 @@ module AdamasV2
         end
         @method_taints = plan.method_irs.map do |ir|
           ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 7)
+        end
+        methods = plan.method_irs
+        @method_retentions = methods.compact_map do |ir|
+          ProjectNativeInstanceRetentionAnalysis.query(@program, ir, max_methods: methods.size) if ir.reference_tail
         end
       end
     end
@@ -127,6 +132,18 @@ module AdamasV2
       wrong_formal = 1 - returned.left_id.not_nil!
       operation = ProjectNativeInstanceIROperation.return_value(wrong_formal, returned.source)
       self.class.issue(@inventory, @method, @formals, [operation])
+    end
+
+    def with_forged_reference_tail_for_spec(*, omit_store : Bool = false) : ProjectNativeInstanceMethodIR
+      tail = @reference_tail.not_nil!
+      call = tail.call.not_nil!
+      if omit_store
+        changed = ProjectNativeInstanceReferenceTail.new(tail.base_value, tail.base_source, nil, call)
+      else
+        swapped = ProjectNativeInstanceReferenceTailCall.new(@method, call.source, call.comparison, call.decrement)
+        changed = ProjectNativeInstanceReferenceTail.new(tail.base_value, tail.base_source, tail.store, swapped)
+      end
+      self.class.issue(@inventory, @method, @formals, @operations, changed)
     end
   end
 

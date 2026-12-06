@@ -12,6 +12,7 @@ private NATIVE_INSTANCE_PRODUCT_ROOT       = AdamasV2::SpecSupport.toolchain_man
 private NATIVE_INSTANCE_PRODUCT_TARGET     = AdamasV2::PinnedCrystalProfileLock::TARGET
 private NATIVE_INSTANCE_PRODUCT_FIXTURE    = File.realpath(File.expand_path("fixtures/instance-bridge-basic", __DIR__))
 private NATIVE_INSTANCE_DISCRIMINATOR_ROOT = File.realpath(File.expand_path("fixtures/instance-bridge-discriminators", __DIR__))
+private NATIVE_INSTANCE_RECURSIVE_FIXTURE  = File.realpath(File.expand_path("fixtures/instance-bridge-recursive-retention", __DIR__))
 
 private def native_instance_product_compiler(
   project_root : String,
@@ -286,7 +287,170 @@ private def check_native_method_field_effects(report : AdamasV2::SpecSupport::Na
   end
 end
 
+private def native_reference_program_output(output : String) : String
+  stdout = IO::Memory.new
+  stderr = IO::Memory.new
+  status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout, error: stderr)
+  status.success?.should be_true, stderr.to_s
+  stdout.to_s
+end
+
 describe "ProductCompiler native instance integration" do
+  it "runs recursive reference calls and distinguishes a direct store from the recursive edge" do
+    fixture = NATIVE_INSTANCE_RECURSIVE_FIXTURE
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-recursive-retention") do |scratch|
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("37\n72\n")
+
+      baseline = observe_native_instance_emission(fixture, File.join(scratch, "baseline"))
+      baseline.report.should be_nil
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true)
+        native_reference_program_output(output).should eq(oracle[:stdout])
+        observed.assembler_input.should eq(baseline.assembler_input)
+        report = observed.report.not_nil!
+        report.receivers.last.origin.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::UnresolvedReference)
+
+        methods = report.program.method_irs
+        left = methods.find!(&.method.name.==("left"))
+        right = methods.find!(&.method.name.==("right"))
+        new_methods = [left, right]
+        edges = new_methods.map { |ir| ir.reference_tail.not_nil!.call.not_nil!.source.source_ref }
+        facts = report.method_retentions.to_h { |fact| {fact.scope.source_ref, fact} }
+        left_fact = facts[left.method.declaration.source_ref]
+        right_fact = facts[right.method.declaration.source_ref]
+        left_fact.retention_state.unknown?.should be_true
+        left_fact.retention_unknown_reason.try(&.recursive_edge?).should be_true
+        left_fact.no_escape_unknown_reason.try(&.recursive_edge?).should be_true
+        left_fact.witness.should be_nil
+        right_fact.retention_state.known_present?.should be_true
+        right_fact.retention_unknown_reason.should be_nil
+        right_fact.no_escape_unknown_reason.try(&.reference_retained?).should be_true
+        store = right.reference_tail.not_nil!.store.not_nil!
+        right_fact.witness.should eq(store)
+        snapshot = report.source_snapshot
+        snapshot.resolve(store.source).kind.assign?.should be_true
+        snapshot.resolve(store.field.declaration).name.should eq("item")
+
+        new_methods.reverse_each do |ir|
+          scope = ir.method.declaration.source_ref
+          original = facts[scope]
+          reversed = AdamasV2::ProjectNativeInstanceRetentionAnalysis.query(report.program, ir, max_methods: 2)
+          reversed.retention_state.should eq(original.retention_state)
+          reversed.no_escape.unknown?.should be_true
+          reversed.witness.should eq(original.witness)
+          reversed.coverage_complete.should be_true
+          reversed.dependencies.map(&.source_ref).should eq(original.dependencies.map(&.source_ref))
+          reversed.dependencies.map(&.source_ref).should contain(store.source.source_ref)
+          reversed.unresolved_cycle_edges.map(&.source_ref).should eq(edges)
+          original.unresolved_cycle_edges.map(&.source_ref).should eq(edges)
+          taint = report.method_taints.find! { |summary| summary.scope.source_ref == scope }
+          taint.coverage_gap.try(&.uncovered_operation?).should be_true
+          taint.field_read_state.unknown?.should be_true
+        end
+
+        zero = AdamasV2::ProjectNativeInstanceRetentionAnalysis.query(report.program, right, max_methods: 0)
+        zero.retention_state.unknown?.should be_true
+        zero.retention_unknown_reason.try(&.budget_exhausted?).should be_true
+        zero.no_escape.unknown?.should be_true
+        one = AdamasV2::ProjectNativeInstanceRetentionAnalysis.query(report.program, right, max_methods: 1)
+        one.retention_state.known_present?.should be_true
+        one.witness.should eq(store)
+        one.no_escape.unknown?.should be_true
+        one.coverage_complete.should be_false
+        one.unresolved_cycle_edges.should be_empty
+        if mode == "debug"
+          expect_raises(ArgumentError, "reference tail call differs from exact source target or pinned arithmetic") do
+            left.with_forged_reference_tail_for_spec
+          end
+          expect_raises(ArgumentError, "reference tail omits its source field store") do
+            right.with_forged_reference_tail_for_spec(omit_store: true)
+          end
+        end
+      end
+    end
+  end
+
+  it "requires complete acyclic coverage to prove that the reference is not retained" do
+    source = File.read(File.join(NATIVE_INSTANCE_RECURSIVE_FIXTURE, "main.cr"))
+    no_store = source.sub("    @item = item\n", "")
+    last_call = /    if depth > 0\n      self\.left[^\n]*\n    else\n      37\n    end/
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-retention-controls") do |scratch|
+      {
+        cycle:         {no_store, "37\n4\n"},
+        acyclic:       {no_store.sub(last_call, "    37"), "37\n4\n"},
+        acyclic_store: {source.sub(last_call, "    37"), "37\n72\n"},
+        negative:      {source.sub("holder.left(retained, 3)", "holder.right(retained, -1)"), "37\n72\n"},
+      }.each do |kind, (program_source, expected_stdout)|
+        project = File.join(scratch, kind.to_s)
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), program_source)
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq(expected_stdout)
+        output = File.join(scratch, "#{kind}-output")
+        observed = observe_native_instance_emission(project, output, report_enabled: true)
+        native_reference_program_output(output).should eq(oracle[:stdout])
+        report = observed.report.not_nil!
+        methods = report.program.method_irs
+        left = methods.find!(&.method.name.==("left"))
+        right = methods.find!(&.method.name.==("right"))
+        report.method_retentions.map(&.scope.source_ref).to_set.should eq(Set{left.method.declaration.source_ref, right.method.declaration.source_ref})
+        if kind == :acyclic
+          report.receivers.last.receiver_object_id.should eq(0)
+          report.method_retentions.each do |fact|
+            fact.coverage_complete.should be_true
+            fact.retention_state.known_absent?.should be_true
+            fact.no_escape.no_escape?.should be_true
+            fact.unresolved_cycle_edges.should be_empty
+          end
+          short = AdamasV2::ProjectNativeInstanceRetentionAnalysis.query(report.program, left, max_methods: 1)
+          short.coverage_complete.should be_false
+          short.retention_unknown_reason.try(&.budget_exhausted?).should be_true
+          short.no_escape.unknown?.should be_true
+        elsif kind == :acyclic_store
+          right_store = right.reference_tail.not_nil!.store.not_nil!
+          report.method_retentions.each do |fact|
+            fact.coverage_complete.should be_true
+            fact.retention_state.known_present?.should be_true
+            fact.witness.should eq(right_store)
+            fact.no_escape.unknown?.should be_true
+            fact.unresolved_cycle_edges.should be_empty
+          end
+        elsif kind == :cycle
+          report.receivers.last.receiver_object_id.should eq(0)
+          report.method_retentions.each do |fact|
+            fact.coverage_complete.should be_true
+            fact.retention_state.unknown?.should be_true
+            fact.retention_unknown_reason.try(&.recursive_edge?).should be_true
+            fact.no_escape.unknown?.should be_true
+            fact.unresolved_cycle_edges.size.should eq(2)
+          end
+        end
+      end
+    end
+  end
+
+  it "refuses a recursive counter update outside the sealed body shape" do
+    source = File.read(File.join(NATIVE_INSTANCE_RECURSIVE_FIXTURE, "main.cr"))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-retention-refusal") do |scratch|
+      entry = File.join(scratch, "main.cr")
+      File.write(entry, source.sub("depth &- 1", "depth &+ 1"))
+      output = File.join(scratch, "output")
+      result = native_instance_product_compiler(scratch).compile(
+        root_path: entry,
+        output_directory: output,
+        target: NATIVE_INSTANCE_PRODUCT_TARGET,
+        mode: "debug",
+      )
+      result.compiled?.should be_false
+      result.native_result.not_nil!.diagnostic.not_nil!.message.should contain("reference-tail body requires")
+      File.exists?(output).should be_false
+    end
+  end
+
   it "distinguishes local and returned method allocations without changing emitted code" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-escape") do |scratch|
       {

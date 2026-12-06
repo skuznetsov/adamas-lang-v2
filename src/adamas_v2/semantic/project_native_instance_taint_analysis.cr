@@ -102,6 +102,11 @@ module AdamasV2
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
           @dependencies << call.target.method.declaration
+          # The scalar taint query predates recursive reference-tail bodies.
+          # Do not recursively descend through a newly admitted edge it does
+          # not model; that could either claim closed coverage or recurse
+          # indefinitely. Local positive observations above remain useful.
+          return ProjectNativeInstanceTaintGap::UncoveredOperation if call.target.reference_tail
           if gap = cover_method(call.target, allocation.source)
             return gap
           end
@@ -117,6 +122,10 @@ module AdamasV2
           return ProjectNativeInstanceTaintGap::UncoveredOperation
         end
       end
+      # A reference tail may contain a strong-field store or a recursive edge
+      # that this older two-fact query does not cover. Keep any positive facts
+      # already witnessed, but never turn that gap into KnownAbsent.
+      return ProjectNativeInstanceTaintGap::UncoveredOperation if ir.reference_tail
       nil
     end
 

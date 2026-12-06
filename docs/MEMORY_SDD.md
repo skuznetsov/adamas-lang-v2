@@ -497,16 +497,35 @@ forge a same-type retained operand to test the seal. Compiling with a
 shadow observer must preserve the assembler input. This change can be
 reverted as a single native instance corridor.
 
-Recursive retention needs a lowered input that expresses those edges.
-Hand-built summary graphs can check the algorithms. Once recursive reference
-flow is admitted,
-add a mutually recursive pair that changes a scalar counter on each call.
-One body retains the argument directly. Its retention is known and its
-caller's retention through the recursive edge is `Unknown`. Both block
-`NoEscape`, and the changing counter creates no new summary keys. Remove
-the retention while keeping the recursion. Retention becomes `Unknown`
-for both. Break the cycle to close the now-local case and prove
-`NoEscape`. Each edit invalidates the affected summaries.
+### First recursive reference-retention query
+
+The first recursive input is a native instance method with an exact reference
+formal, an Int32 counter, and an Int32 result. Its body can store that formal
+into its receiver's exact strong reference field before either returning an
+Int32 literal or tail-calling a method on the same receiver and forwarding the
+reference unchanged. The recursive arm requires a positive counter and uses
+wrapping subtraction by one. The other arm returns an Int32 literal. Calls
+are sealed to the same source inventory before emission. No allocation, foreign
+call, or thread operation is admitted in these bodies. The current scanned
+collector and existing root policy still apply.
+
+The query follows at most one outgoing call per visited method. Its work
+budget counts distinct discovered method bodies in the sealed program. Full
+discovery includes identifying a recursive component and its unresolved
+edges. A store gives a positive may-retain witness. A covered acyclic caller
+can inherit that witness. Retention through an unresolved recursive edge
+remains `Unknown` and blocks `NoEscape`. A previously observed direct store
+remains a witness after a budget cutoff. If an emitted method may write a
+field, the provenance query conservatively withholds the constructor
+origin for reads of that field. The initialization witness remains valid.
+
+Compare a mutually recursive pair with a store in one body, the same cycle
+without a store, and acyclic calls with and without retention. Repeat fresh
+bounded queries in both entry orders and compare exact dependency and cycle
+edge handles. Vary the input counter at the source and rebuild. Compare
+executable results against pinned Crystal and require the shadow observer to
+leave the assembler input identical. These summaries are scoped to the
+sealed program. They do not authorize changes to allocation or reclamation.
 
 Use those facts to qualify a later explicit ownership contract at public
 and foreign calls, with inference inside the checked body. Compare a

@@ -8,6 +8,7 @@ module AdamasV2
     Int32WrappingAdd
     RootFreePutsDefinition
     Int32WrappingSubtract
+    Int32GreaterThan
   end
 
   enum ProjectNativeCoreEffect
@@ -120,6 +121,7 @@ module AdamasV2
     @checked_int32_add : ProjectNativeCoreBinding
     @wrapping_int32_add : ProjectNativeCoreBinding
     @wrapping_int32_subtract : ProjectNativeCoreBinding
+    @int32_greater_than : ProjectNativeCoreBinding
     @root_puts_definition : ProjectNativeCoreBinding
 
     private def initialize(
@@ -128,6 +130,7 @@ module AdamasV2
       @checked_int32_add : ProjectNativeCoreBinding,
       @wrapping_int32_add : ProjectNativeCoreBinding,
       @wrapping_int32_subtract : ProjectNativeCoreBinding,
+      @int32_greater_than : ProjectNativeCoreBinding,
       @root_puts_definition : ProjectNativeCoreBinding,
     )
       validate_publication!
@@ -179,6 +182,15 @@ module AdamasV2
           inventory,
           arithmetic_sources,
         )
+        greater_than = ProjectNativeCoreBinding.issue(
+          ProjectNativeCoreBindingOperation::Int32GreaterThan,
+          ProjectNativeCoreEffect::Pure,
+          ProjectNativeCoreOverflowLowering::NotApplicable,
+          "::Int32#>(other : ::Int32) : ::Bool",
+          environment,
+          inventory,
+          arithmetic_sources,
+        )
         puts_definition = ProjectNativeCoreBinding.issue(
           ProjectNativeCoreBindingOperation::RootFreePutsDefinition,
           ProjectNativeCoreEffect::WritesStdout,
@@ -188,7 +200,7 @@ module AdamasV2
           inventory,
           [kernel],
         )
-        ProjectNativeCoreBindingsBuilt.new(new(environment, inventory, checked, wrapping, wrapping_subtract, puts_definition))
+        ProjectNativeCoreBindingsBuilt.new(new(environment, inventory, checked, wrapping, wrapping_subtract, greater_than, puts_definition))
       rescue ex : ProjectNativeCoreBindingRefusal
         ProjectNativeCoreBindingsRejected.new(ex.code, ex.message.not_nil!)
       rescue ex : ArgumentError | IndexError | OverflowError | File::Error | IO::Error
@@ -209,6 +221,10 @@ module AdamasV2
     def wrapping_int32_subtract_for(inventory : ProjectNativeInstanceInventory) : ProjectNativeCoreBinding?
       return nil unless @inventory.same?(inventory)
       @wrapping_int32_subtract.authorized_for?(inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract) ? @wrapping_int32_subtract : nil
+    end
+
+    def int32_greater_than_for(inventory : ProjectNativeInstanceInventory) : ProjectNativeCoreBinding?
+      @int32_greater_than if @int32_greater_than.authorized_for?(inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
     end
 
     # This authenticates the pinned free definition only. A future call-site
@@ -256,6 +272,12 @@ module AdamasV2
                                                                                                     @wrapping_int32_subtract.effect.pure? &&
                                                                                                     @wrapping_int32_subtract.overflow_lowering.not_applicable? &&
                                                                                                     @wrapping_int32_subtract.semantic_signature == "::Int32#&-(other : ::Int32) : ::Int32"
+      unless @int32_greater_than.source_sha256s == @checked_int32_add.source_sha256s &&
+             @int32_greater_than.operation.int32_greater_than? && @int32_greater_than.effect.pure? &&
+             @int32_greater_than.overflow_lowering.not_applicable? &&
+             @int32_greater_than.semantic_signature == "::Int32#>(other : ::Int32) : ::Bool"
+        raise ArgumentError.new("signed Int32 comparison differs from pinned primitive semantics")
+      end
       raise ArgumentError.new("puts binding must retain the pinned free definition") unless @root_puts_definition.operation.root_free_puts_definition? &&
                                                                                             @root_puts_definition.effect.writes_stdout? &&
                                                                                             @root_puts_definition.semantic_signature.includes?("call-site specialization is unresolved")
