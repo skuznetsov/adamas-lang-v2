@@ -1,6 +1,6 @@
 # Effects, Escape, and Hybrid Memory SDD
 
-**Status:** PROPOSED. The native instance path supplies a GC baseline through method-local allocation and return into a caller root. Hybrid placement and reclamation, ownership analysis, and concurrency contracts remain open.
+**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded shadow escape query distinguishes the two source lifetimes. Hybrid placement and reclamation, ownership analysis, and concurrency contracts remain open.
 **Purpose:** Specify the fact boundary for automating lifetime/storage decisions while preserving pinned Crystal behavior. This is an architecture contract, not an allocator implementation plan.
 **Compatibility:** Full Crystal 1.21.1 plus its standard library at commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive gated extensions, as pinned in [FRONTIER_SDD.md](FRONTIER_SDD.md). Supported platform C/FFI contracts are required; cross-compiler Crystal binary interoperability remains a separate open contract.
 
@@ -172,9 +172,9 @@ The [test-only receiver report](../spec/support/native_instance_emission_observa
 requests those facts at the native backend handoff. It records the source
 snapshot, ordered unit keys, toolchain manifest digest, and invocation and
 method sources. The default compiler emits the program without starting
-an analysis session. Escape stays `Unknown` for every allocation in the
-report. Storage selection and root edits require the publication checks
-above.
+an analysis session. Main-program allocations carry `Unknown` escape
+facts in the report. Allocating methods use the bounded query below.
+Storage selection and root edits require the publication checks above.
 
 The [handoff spec](../spec/native/native_instance_product_integration_spec.cr)
 checks `[0, 1, 0]` and `[1, 1, 0]` for two aliases already bound to root
@@ -218,9 +218,8 @@ The escape discriminator uses `fresh = ::Counter.new(value)` inside
 the same method scope in both programs. The local case returns
 `fresh.bump(1)` as `::Int32`. The escaping case returns `fresh` as
 `::Counter` and the caller invokes `bump(1)`. Pinned Crystal 1.21.1
-prints 12 in both cases with `value = 11`. The returned form is admitted
-below. The local form remains outside the
-[native method lowerer](../src/adamas_v2/semantic/project_native_instance_ir.cr).
+prints 12 in both cases with `value = 11`. The two forms and their
+protection obligations are specified below.
 Both cases are needed to distinguish `NoEscape(method scope)` from
 `Escapes(caller)`. Mutations that answer always `NoEscape` or always
 `Escapes` must each fail.
@@ -292,9 +291,8 @@ parameter and the exact absolute owner as its result. It binds a fresh
 local to `::Owner.new(parameter)`, then returns that local. Resolve the
 absolute constructor to the same inventoried class and reuse its sealed
 one-field Int32 initializer. The method IR carries one construction and
-one terminal reference return. Other method allocation bodies, including
-local consumption, multiple allocations and calls after allocation,
-remain outside this slice.
+one terminal reference return. The scalar-result form below admits
+one further body shape.
 
 The native plan gives each allocating main invocation a distinct
 caller-owned slot in the existing process-rooted table. Constructors
@@ -313,11 +311,47 @@ to distinguish physical slots from the two independent value ID
 sequences. Check exact prior-root identities before every allocation
 and the initialized result at each handoff. A temporary invalid
 root at either boundary must fail even when both references survive
-after join. Clear the first result slot after its last source use to
-check that the weak-link control detects actual loss. The collector
-profile and shipped process-lifetime policy remain the same. The
-local allocation pair and source-level escape and taint facts follow
-in subsequent slices.
+after join. The handoff probe exercises both a delayed slot store and
+a temporarily wrong pointer with the expected field value. Clear the
+first result slot after its last source use to check that the weak-link
+control detects actual loss. The collector profile and shipped
+process-lifetime policy remain the same.
+
+### First method-local allocation and shadow escape facts
+
+Admit the same construction assignment followed by a call on that exact
+local, with a decimal Int32 literal as argument and an Int32 result.
+The same-owner call must resolve to a sealed scalar leaf that reads its
+receiver field, applies pinned Int32 arithmetic, and returns an Int32.
+The method IR records the allocation, call receiver and target, and
+terminal scalar result. Reentry, additional allocations, reference
+stores, and calls with incomplete bindings remain outside the slice.
+
+Give the invocation its own caller slot using the same allocation order
+as a returned allocation. The method installs the new reference before
+the nested call. The slot remains a process-lifetime root, and the source
+result travels as an Int32. Runtime retention in this baseline and
+source-level escape are separate facts.
+
+[`ProjectNativeInstanceEscapeAnalysis`](../src/adamas_v2/semantic/project_native_instance_escape_analysis.cr)
+queries the sealed method IR for the first allocation. A return of its
+reference establishes `Escapes(caller)`. A scalar return after the
+closed field-read call establishes `NoEscape(method scope)` only if the
+query covers the call and its leaf operations. Record the allocation,
+method scope, covered operation sources, and resolved callee dependency.
+Return `Unknown` for missing coverage or insufficient operation budget.
+These queries are bound to the supplied sealed IR. They publish no
+cross-snapshot cache and carry no authority to choose storage or edit roots.
+
+The [product spec](../spec/native/native_instance_product_integration_spec.cr)
+compares the local and returned forms against pinned Crystal in debug and
+release and compares the actual assembler input with the report enabled
+and disabled. The local query visits three method operations and three
+leaf operations. A budget of three stops inside the leaf and returns
+`Unknown(BudgetExhausted)` with the evidence traversed. The spec checks
+both escape decisions and rejects forged constructor and call operands.
+Taint, foreign retention, and publication facts require their own lowered
+inputs.
 
 Foreign retention, thread publication, and recursive retention each need
 lowered inputs that express those edges. Hand-built summary graphs can

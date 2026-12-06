@@ -217,7 +217,7 @@ module AdamasV2
     # This is a conservative process-lifetime root count, not a liveness or
     # no-escape result. The runtime profile retains every allocated object.
     def root_slot_count : Int32
-      constructions.size + invocations.count { |call| !call.method_ir.result_allocation.nil? }
+      constructions.size + invocations.count { |call| !call.method_ir.allocation.nil? }
     end
 
     def instance_classes : Array(ProjectNativeInstanceClass)

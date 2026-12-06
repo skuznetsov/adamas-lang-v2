@@ -78,8 +78,8 @@ module AdamasV2
         unless ir.method.physical_parameter_types.size == 2 && formals.map(&.value_id) == [0, 1]
           raise NativeInstanceEmissionError.new("UnsupportedMethodABI", "instance method ABI is receiver-first followed by one source parameter")
         end
-        allocation = ir.result_allocation
-        result_type = allocation ? "void" : llvm_type(ir.method.result_type)
+        allocation = ir.allocation
+        result_type = allocation && ir.method.result_type.kind.reference? ? "void" : llvm_type(ir.method.result_type)
         argument_type = llvm_type(formals[1].value_type)
         root_parameter = allocation ? ", ptr %result_root" : ""
         @lines << "define internal #{result_type} @#{@plan.method_symbol(ir)}(ptr %receiver, #{argument_type} %argument#{root_parameter}) {"
@@ -137,8 +137,15 @@ module AdamasV2
             @lines << "  store volatile ptr #{raw}, ptr %result_root"
             emit_object_fields(planned, initializer, raw, value(values, operation.left_id), suffix)
             values[result_id] = raw
+          when .call_int32?
+            call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
+            result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
+            receiver = value(values, operation.receiver_id)
+            result = value_name(result_id)
+            @lines << "  #{result} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, i32 #{call.argument})"
+            values[result_id] = result
           when .return_value?
-            if allocation
+            if result_type == "void"
               @lines << "  ret void"
             else
               returned = value(values, operation.left_id)
@@ -208,17 +215,20 @@ module AdamasV2
                            "ptr #{reference_operand(argument, "%argument_#{result_id}")}"
                          end
       method_symbol = @plan.method_symbol(instruction.method_ir)
-      if slot = @plan.returned_root_slot(result_id)
-        suffix = "call_#{result_id}"
-        emit_prior_root_stores(slot, suffix)
-        @lines << "  call void @#{method_symbol}(ptr #{receiver}, #{emitted_argument}, ptr %root_slot_#{slot})"
-        emit_root_reloads(slot + 1, suffix)
+      slot = @plan.invocation_root_slot(result_id)
+      suffix = "call_#{result_id}"
+      emit_prior_root_stores(slot, suffix) if slot
+      arguments = "ptr #{receiver}, #{emitted_argument}"
+      arguments += ", ptr %root_slot_#{slot}" if slot
+      result_type = llvm_type(instruction.method_ir.method.result_type)
+      if slot && result_type == "ptr"
+        @lines << "  call void @#{method_symbol}(#{arguments})"
       else
         result = value_name(result_id)
-        result_type = llvm_type(instruction.method_ir.method.result_type)
-        @lines << "  #{result} = call #{result_type} @#{method_symbol}(ptr #{receiver}, #{emitted_argument})"
+        @lines << "  #{result} = call #{result_type} @#{method_symbol}(#{arguments})"
         @main_values[result_id] = result
       end
+      emit_root_reloads(slot + 1, suffix) if slot
     end
 
     private def reference_operand(reference : ProjectNativeInstanceReference, name : String) : String
@@ -226,7 +236,7 @@ module AdamasV2
              when ProjectNativeInstanceRootRef
                @plan.construction_root_slot(reference.slot)
              when ProjectNativeInstanceResultRef
-               @plan.returned_root_slot(reference.value_id) || return value(@main_values, reference.value_id)
+               @plan.invocation_root_slot(reference.value_id) || return value(@main_values, reference.value_id)
              else
                raise NativeInstanceEmissionError.new("UnsupportedReferenceOperand", "instance reference operand has no LLVM carrier")
              end

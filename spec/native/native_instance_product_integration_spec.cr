@@ -168,6 +168,15 @@ private def instrument_native_returned_roots(ir : String, variant : Symbol) : St
         %late_result = load volatile ptr, ptr %probe_result
         store volatile ptr %late_result, ptr %root_slot_1
       LLVM
+  when :wrong_handoff
+    ir += "\n@adamas_spec_wrong_handoff = private constant %instance_class_0 { i32 0, i32 11 }\n"
+    first_replacement = <<-LLVM
+      #{first_call}
+        %saved_handoff = load volatile ptr, ptr %root_slot_1
+        store volatile ptr @adamas_spec_wrong_handoff, ptr %root_slot_1
+      #{first_handoff}
+        store volatile ptr %saved_handoff, ptr %root_slot_1
+      LLVM
   when :wrong_prior_root
     second_replacement = <<-LLVM
         %saved_result = load volatile ptr, ptr %root_slot_1
@@ -187,6 +196,130 @@ end
 private NATIVE_INSTANCE_RETURN_ALLOCATION = File.join(__DIR__, "fixtures", "instance-bridge-method-allocation")
 
 describe "ProductCompiler native instance integration" do
+  it "distinguishes local and returned method allocations without changing emitted code" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-escape") do |scratch|
+      {
+        local:    {"::Int32", "fresh.bump(1)", "puts(owner.build(11))\nputs(owner.build(37))"},
+        returned: {"::Counter", "fresh", "first = owner.build(11)\nsecond = owner.build(37)\nputs(first.bump(1))\nputs(second.bump(1))"},
+      }.each do |kind, (return_type, expression, main)|
+        source_root = File.join(scratch, kind.to_s)
+        Dir.mkdir(source_root)
+        File.write(File.join(source_root, "main.cr"), <<-CRYSTAL)
+          class Counter
+            def initialize(@value : ::Int32)
+            end
+
+            def build(value : ::Int32) : #{return_type}
+              fresh = ::Counter.new(value)
+              #{expression}
+            end
+
+            def bump(delta : ::Int32) : ::Int32
+              @value + delta
+            end
+          end
+
+          owner = Counter.new(7)
+          #{main}
+          CRYSTAL
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq("12\n38\n")
+
+        {"debug", "release"}.each do |mode|
+          output = File.join(scratch, "#{kind}-#{mode}")
+          observation = observe_native_instance_emission(source_root, output, mode: mode, report_enabled: true)
+          report = observation.report.not_nil!
+          report.method_escapes.size.should eq(1)
+          fact = report.method_escapes.first
+          expected_escape = kind == :local ? AdamasV2::ProjectNativeInstanceEscape::NoEscape : AdamasV2::ProjectNativeInstanceEscape::EscapesToCaller
+          fact.escape.should eq(expected_escape), "escape of #{kind} allocation in #{mode}"
+          fact.unknown_reason.should be_nil
+          snapshot = report.source_snapshot
+          snapshot.resolve(fact.scope).name.should eq("build")
+          snapshot.resolve(fact.allocation.not_nil!).name.should eq("new")
+          fact.evidence.first.should eq(fact.allocation)
+          report.escape_by_allocation.should eq({0 => :unknown})
+          ir = observation.assembler_input.not_nil!
+          ir.should contain("@instance_roots = internal global [3 x ptr] zeroinitializer")
+
+          if kind == :local
+            fact.dependencies.map { |source| snapshot.resolve(source).name }.should eq(["bump"])
+            fact.evidence.map { |source| snapshot.resolve(source).name }.should eq(["new", "bump", "@value", "+", nil, "bump"])
+            local_call = "  %value_3 = call i32 @instance_method_1(ptr %value_2, i32 1)"
+            root_store = "  store volatile ptr %value_2, ptr %result_root"
+            ir.index(root_store).not_nil!.should be < ir.index(local_call).not_nil!
+            ir.should contain("call i32 @instance_method_0(ptr %receiver_0, i32 11, ptr %root_slot_1)")
+            ir.should contain("call i32 @instance_method_0(ptr %receiver_1, i32 37, ptr %root_slot_2)")
+          else
+            fact.dependencies.should be_empty
+            fact.evidence.map { |source| snapshot.resolve(source).name }.should eq(["new", "fresh"])
+          end
+
+          if mode == "debug"
+            plain = observe_native_instance_emission(source_root, File.join(scratch, "#{kind}-plain"))
+            plain.report.should be_nil
+            plain.assembler_input.should eq(ir)
+
+            method = report.program.invocations.first.method_ir
+            expect_raises(ArgumentError, "construction must use the sealed Int32 initializer and its exact source call") do
+              method.with_forged_constructor_argument_for_spec
+            end
+            if kind == :local
+              expect_raises(ArgumentError, "local allocation call must use the exact constructed receiver") do
+                method.with_forged_local_receiver_for_spec
+              end
+              short = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query(method, max_operations: 3)
+              short.escape.should eq(AdamasV2::ProjectNativeInstanceEscape::Unknown)
+              short.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceEscapeUnknown::BudgetExhausted)
+              short.evidence.should eq(fact.evidence.first(3))
+              short.dependencies.should eq(fact.dependencies)
+              AdamasV2::ProjectNativeInstanceEscapeAnalysis.query(method, max_operations: 6).should eq(fact)
+            end
+          end
+
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          executable = File.join(output, "bundle", "bin", "program")
+          status = Process.run(executable, clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(oracle[:exit_code]), "#{kind} #{mode} #{status}: #{stderr}"
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should be_empty
+        end
+      end
+    end
+  end
+
+  it "refuses reentry from a method-local allocation before lowering the call" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-local-reentry") do |scratch|
+      source = File.join(scratch, "main.cr")
+      File.write(source, <<-CRYSTAL)
+        class Counter
+          def initialize(@value : ::Int32)
+          end
+
+          def build(value : ::Int32) : ::Int32
+            fresh = ::Counter.new(value)
+            fresh.build(1)
+          end
+        end
+
+        owner = Counter.new(7)
+        puts(owner.build(11))
+        CRYSTAL
+      output = File.join(scratch, "output")
+      result = native_instance_product_compiler(scratch).compile(
+        root_path: source,
+        output_directory: output,
+        target: NATIVE_INSTANCE_PRODUCT_TARGET,
+        mode: "debug",
+      )
+      result.compiled?.should be_false
+      result.native_result.not_nil!.diagnostic.not_nil!.message.should contain("the local allocation call requires a method with one supported receiver-field arithmetic expression")
+      File.exists?(output).should be_false
+    end
+  end
+
   it "runs a method allocation twice and keeps both returned references usable" do
     source_root = NATIVE_INSTANCE_RETURN_ALLOCATION
     oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
@@ -223,6 +356,7 @@ describe "ProductCompiler native instance integration" do
       variants = {
         intact:            {0, ""},
         late_handoff:      {10, "invalid returned root slot 1 at handoff\n"},
+        wrong_handoff:     {10, "invalid returned root slot 1 at handoff\n"},
         wrong_prior_root:  {9, "invalid root slot 1 before allocation 4\n"},
         lost_first_result: {7, "first returned object lost after collection\n"},
       }

@@ -34,7 +34,7 @@ module AdamasV2
     @classes : Array(ProjectNativeInstancePlannedClass)
     @methods : Array(ProjectNativeInstanceMethodIR)
     @construction_slots : Hash(Int32, Int32)
-    @returned_slots : Hash(Int32, Int32)
+    @invocation_slots : Hash(Int32, Int32)
 
     private def initialize(
       @program : ProjectNativeInstanceProgram,
@@ -45,7 +45,7 @@ module AdamasV2
       @classes = classes.dup
       @methods = methods.dup
       @construction_slots = {} of Int32 => Int32
-      @returned_slots = {} of Int32 => Int32
+      @invocation_slots = {} of Int32 => Int32
       # Each allocating instruction reserves its own root in execution order.
       # Earlier slots are the roots already populated at that boundary.
       program.instructions.each do |instruction|
@@ -53,8 +53,8 @@ module AdamasV2
         when ProjectNativeInstanceConstructInstruction
           @construction_slots[instruction.logical_object_id] = root_slot_count
         when ProjectNativeInstanceInvocation
-          if instruction.method_ir.result_allocation
-            @returned_slots[instruction.result_id] = root_slot_count
+          if instruction.method_ir.allocation
+            @invocation_slots[instruction.result_id] = root_slot_count
           end
         end
       end
@@ -104,18 +104,7 @@ module AdamasV2
         ProjectNativeInstancePlannedClass.issue(klass, class_id.to_i32, layout)
       end.to_a
 
-      methods = [] of ProjectNativeInstanceMethodIR
-      program.invocations.each do |invocation|
-        ir = invocation.method_ir
-        unless ir.class == ProjectNativeInstanceMethodIR && ir.inventory.same?(program.inventory)
-          raise ProjectNativeInstanceEmissionPlanError.new("ForeignMethodIR", "receiver call method IR belongs to another source inventory")
-        end
-        unless methods.any? { |candidate| same_method_ir?(candidate, ir) }
-          methods << ir
-        end
-      end
-
-      new(program, runtime_facts, classes, methods)
+      new(program, runtime_facts, classes, methods_for(program))
     rescue error : NativeInstanceRuntimeFactsError | NativeTargetFactsError
       raise ProjectNativeInstanceEmissionPlanError.new("NativeFactsRejected", "target or runtime facts became stale or were not issued by their exact loaders")
     rescue error : ArgumentError | IndexError | OverflowError
@@ -131,15 +120,15 @@ module AdamasV2
     end
 
     def root_slot_count : Int32
-      @construction_slots.size + @returned_slots.size
+      @construction_slots.size + @invocation_slots.size
     end
 
     def construction_root_slot(logical_id : Int32) : Int32
       @construction_slots[logical_id]
     end
 
-    def returned_root_slot(value_id : Int32) : Int32?
-      @returned_slots[value_id]?
+    def invocation_root_slot(value_id : Int32) : Int32?
+      @invocation_slots[value_id]?
     end
 
     def class_for(type_key : ProjectNativeInstanceTypeKey) : ProjectNativeInstancePlannedClass
@@ -176,7 +165,7 @@ module AdamasV2
                entry.klass.type_key.same_type?(@program.instance_classes[index].type_key) &&
                entry.layout.target_key_sha256 == @runtime_facts.target_key_sha256
              end &&
-             @methods.size == @program.invocations.map(&.method_ir).uniq { |ir| ir.method.declaration.source_ref }.size
+             @methods == self.class.methods_for(@program)
         raise ProjectNativeInstanceEmissionPlanError.new("PlanBindingMismatch", "plan entries no longer match exact source owners or target facts")
       end
 
@@ -187,10 +176,10 @@ module AdamasV2
       @methods.each do |ir|
         formals = ir.formals
         operations = ir.operations
-        expected_operations = if allocation = ir.result_allocation
+        expected_operations = if allocation = ir.allocation
                                 initializer = allocation.initializer || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocation has no sealed initializer")
                                 validate_initializer!(initializer, class_for(ir.method.owner))
-                                2
+                                ir.method.result_type.kind.reference? ? 2 : 3
                               else
                                 ir.method.result_type.kind.reference? ? 1 : 3
                               end
@@ -217,12 +206,15 @@ module AdamasV2
       end
     end
 
-    private def self.same_method_ir?(left : ProjectNativeInstanceMethodIR, right : ProjectNativeInstanceMethodIR) : Bool
-      left.inventory.same?(right.inventory) &&
-        left.method.owner.same_type?(right.method.owner) &&
-        left.method.declaration.source_ref == right.method.declaration.source_ref &&
-        left.method.signature.source_ref == right.method.signature.source_ref &&
-        left.method.body.source_ref == right.method.body.source_ref
+    protected def self.methods_for(program : ProjectNativeInstanceProgram) : Array(ProjectNativeInstanceMethodIR)
+      methods = program.invocations.flat_map do |invocation|
+        ir = invocation.method_ir
+        [ir] + ir.operations.compact_map { |operation| operation.scalar_call.try(&.target) }
+      end
+      unless methods.all? { |ir| ir.class == ProjectNativeInstanceMethodIR && ir.inventory.same?(program.inventory) }
+        raise ProjectNativeInstanceEmissionPlanError.new("ForeignMethodIR", "receiver call method IR belongs to another source inventory")
+      end
+      methods.uniq { |ir| ir.method.declaration.source_ref }
     end
   end
 end

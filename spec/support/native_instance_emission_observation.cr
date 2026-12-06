@@ -14,6 +14,7 @@ module AdamasV2
 
       getter receivers : Array(Receiver)
       getter escape_by_allocation : Hash(Int32, Symbol)
+      getter method_escapes : Array(ProjectNativeInstanceEscapeFact)
       getter program : ProjectNativeInstanceProgram
       getter source_snapshot : ProjectHirSourceSnapshot
       getter source_units : Array(SourceUnitKey)
@@ -32,6 +33,9 @@ module AdamasV2
         end
         @escape_by_allocation = @program.constructions.to_h do |allocation|
           {allocation.logical_object_id, :unknown}
+        end
+        @method_escapes = plan.method_irs.compact_map do |ir|
+          ProjectNativeInstanceEscapeAnalysis.query(ir, max_operations: 6) if ir.allocation
         end
       end
     end
@@ -82,6 +86,20 @@ module AdamasV2
   end
 
   class ProjectNativeInstanceMethodIR
+    def with_forged_constructor_argument_for_spec : ProjectNativeInstanceMethodIR
+      operations = @operations.dup
+      construction = operations.first
+      operations[0] = ProjectNativeInstanceIROperation.construct(2, 0, construction.initializer.not_nil!, construction.source)
+      self.class.issue(@inventory, @method, @formals, operations)
+    end
+
+    def with_forged_local_receiver_for_spec : ProjectNativeInstanceMethodIR
+      operations = @operations.dup
+      call = operations[1]
+      operations[1] = ProjectNativeInstanceIROperation.call_int32(3, 0, call.scalar_call.not_nil!, call.source)
+      self.class.issue(@inventory, @method, @formals, operations)
+    end
+
     def with_forged_allocated_return_for_spec : ProjectNativeInstanceMethodIR
       construction, returned = @operations
       wrong_return = ProjectNativeInstanceIROperation.return_value(0, returned.source)

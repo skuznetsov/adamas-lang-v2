@@ -136,7 +136,7 @@ typed call/return IR, or native emitter changes.
 [Handoff spec](spec/native/native_instance_product_integration_spec.cr) and
 [hybrid memory contract](docs/MEMORY_SDD.md#first-bounded-memory-slice).
 
-Escape stays `Unknown` in the current report. The pinned arm64 macOS
+Main-program escape stays `Unknown` in the report. The pinned arm64 macOS
 collector requires registration of mapped caller slots outside static
 roots and scans static caller slots automatically. The control checks
 both at `-O0` and `-O2`. Collection after the second store clears the first
@@ -157,17 +157,25 @@ The native instance compiler now also lowers a method that binds
 invocation writes into a distinct caller slot. An intervening main
 construction exercises allocation order across both slot sets. The
 emitted product agrees with pinned Crystal in debug and release. On the
-pinned collector, a delayed handoff and a temporarily wrong prior root
-fail at their respective boundaries even when the objects survive.
+pinned collector, a delayed handoff and temporarily wrong pointers at the
+prior root or handoff fail at their respective boundaries even when the
+objects survive.
 Clearing the first result slot after its last use clears its weak link
 after the program thread exits. Replay the controls when the method
 ABI, root layout, target, or collector changes.
 
-Next, lower the local counterpart that returns `fresh.bump(1)` as
-`::Int32`. Use both lowerings to distinguish `NoEscape(method scope)`
-from `Escapes(caller)` in a shadow query, then add taint facts for
-lowered effects. Keep allocation and reclamation decisions behind the
-memory publication contract.
+The local counterpart returns `fresh.bump(1)` as `::Int32` and uses a
+distinct process root per invocation. A demand-scoped shadow query
+derives `NoEscape(method scope)` from the receiver use in the sealed
+scalar leaf and `Escapes(caller)` from the reference return. Both emitted
+programs match pinned Crystal in debug and release. Enabling the report
+preserves the assembler input. The query exposes the callee dependency
+and returns `Unknown` if its operation budget runs out inside the leaf.
+Replay both decisions and the budget check when the admitted operations
+or the seal change.
+
+Next, add source-backed taint facts for lowered effects. Keep allocation
+and reclamation decisions behind the memory publication contract.
 [Collector spec](spec/native/native_instance_gc_roots_spec.cr),
 [product control](spec/native/native_instance_product_integration_spec.cr),
 [method allocation contract](docs/MEMORY_SDD.md#first-returned-method-allocation),
