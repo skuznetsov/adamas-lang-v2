@@ -127,6 +127,9 @@ private def instrument_native_static_roots(ir : String, variant : Symbol) : Stri
     ir = replace_native_static_roots_ir_line(ir, first_store, "")
   when :reuse_slot
     ir = replace_native_static_roots_ir_line(ir, second_store, "  store volatile ptr %allocated_1, ptr %root_slot_0")
+  when :wrong_first_slot
+    ir = replace_native_static_roots_ir_line(ir, first_store, "  store volatile ptr @instance_roots, ptr %root_slot_0")
+    ir = replace_native_static_roots_ir_line(ir, "  ret i32 0", "#{first_store}\n  ret i32 0")
   when :late_first_store, :late_second_store, :duplicate_second_slot
     store = variant == :late_first_store ? first_store : second_store
     replacement = variant == :duplicate_second_slot ? "  store volatile ptr %allocated_0, ptr %root_slot_1" : ""
@@ -160,6 +163,7 @@ describe "ProductCompiler native instance integration" do
         drop_store:            {7, lost_first},
         reuse_slot:            {7, lost_first},
         late_first_store:      {9, "invalid root slot 0 before allocation 2\n"},
+        wrong_first_slot:      {9, "invalid root slot 0 before allocation 2\n"},
         late_second_store:     {9, "invalid root slot 1 before allocation 3\n"},
         duplicate_second_slot: {9, "invalid root slot 1 before allocation 3\n"},
       }

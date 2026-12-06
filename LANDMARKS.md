@@ -147,9 +147,10 @@ the program thread exits, a forced collection preserves both watched
 objects without explicit registration. Removing the first store or
 redirecting the second clears the first weak link. At each allocation,
 the product control checks every prior slot for a non-null, distinct
-reference and confirms the first slot's identity. Delaying either store
-or temporarily duplicating the first pointer in the second slot preserves
-both objects after join and fails at the affected allocation boundary.
+reference and confirms the first slot's identity. Delaying either store,
+temporarily storing the table's address in the first slot, or temporarily
+duplicating the first pointer in the second slot fails at the affected
+allocation boundary and preserves both objects after join.
 Next, exercise protection on the emitted method allocation and return
 path. Check active invocation slots at collecting calls and verify
 returned-object survival through the caller's slots after the producer
