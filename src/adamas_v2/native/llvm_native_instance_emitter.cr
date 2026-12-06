@@ -49,6 +49,10 @@ module AdamasV2
         end
         @lines << "%#{type_name(planned)} = type { i32, #{llvm_type(fields.first.value_type)} }"
       end
+      joined_thread = @program.joined_thread
+      if joined_thread
+        @lines << "%thread_context = type { ptr, i32 }"
+      end
       root_count = @plan.root_slot_count
       raise NativeInstanceEmissionError.new("EmptyProgram", "instance program has no rooted objects") if root_count <= 0
       @lines << "@instance_roots = internal global [#{root_count} x ptr] zeroinitializer"
@@ -60,8 +64,14 @@ module AdamasV2
       @lines << "declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)"
       @lines << "declare void @llvm.trap()"
       @lines << "declare i32 @printf(ptr, ...)"
+      if joined_thread
+        @lines << "declare i32 @GC_pthread_create(ptr, ptr, ptr, ptr)"
+        @lines << "declare i32 @GC_pthread_join(ptr, ptr)"
+        @lines << "declare void @exit(i32) noreturn"
+      end
       @lines << ""
       emit_methods
+      emit_thread_entry(joined_thread) if joined_thread
       emit_main
       @lines.join("\n") + "\n"
     end
@@ -176,6 +186,8 @@ module AdamasV2
           @main_values[instruction.result_id] = instruction.value.to_s
         when ProjectNativeInstanceInvocation
           emit_invocation(instruction)
+        when ProjectNativeInstanceJoinedThreadInstruction
+          emit_joined_thread(instruction)
         when ProjectNativeInstanceCheckedAddInstruction
           left = value(@main_values, instruction.left_value_id)
           right = value(@main_values, instruction.right_value_id)
@@ -198,6 +210,56 @@ module AdamasV2
       end
       @lines << "  ret i32 0"
       @lines << "}"
+    end
+
+    private def emit_thread_entry(instruction : ProjectNativeInstanceJoinedThreadInstruction) : Nil
+      invocation = instruction.invocation
+      method_symbol = @plan.method_symbol(invocation.method_ir)
+      @lines << "define internal ptr @adamas_thread_entry(ptr %opaque_context) {"
+      @lines << "entry:"
+      @lines << "  %worker_context_receiver_slot = getelementptr inbounds %thread_context, ptr %opaque_context, i32 0, i32 0"
+      @lines << "  %worker_receiver = load ptr, ptr %worker_context_receiver_slot, align 8"
+      @lines << "  %worker_call_result = call i32 @#{method_symbol}(ptr %worker_receiver, i32 #{invocation.argument.as(Int32)})"
+      @lines << "  %worker_context_result_slot = getelementptr inbounds %thread_context, ptr %opaque_context, i32 0, i32 1"
+      @lines << "  store i32 %worker_call_result, ptr %worker_context_result_slot, align 4"
+      @lines << "  ret ptr null"
+      @lines << "}"
+      @lines << ""
+    end
+
+    private def emit_joined_thread(instruction : ProjectNativeInstanceJoinedThreadInstruction) : Nil
+      invocation = instruction.invocation
+      binding = instruction.output_binding
+      unless binding.authorized_for?(@program.inventory, @program.core_bindings, binding.source, binding.argument_source)
+        raise NativeInstanceEmissionError.new("UnresolvedOutput", "joined-thread result has no exact source-authorized one-Int32 output binding")
+      end
+
+      receiver = reference_operand(invocation.receiver, "%joined_thread_receiver")
+      @lines << "  %joined_thread_context = alloca %thread_context, align 8"
+      @lines << "  %worker_context_receiver_slot = getelementptr inbounds %thread_context, ptr %joined_thread_context, i32 0, i32 0"
+      @lines << "  %worker_context_result_slot = getelementptr inbounds %thread_context, ptr %joined_thread_context, i32 0, i32 1"
+      @lines << "  store ptr #{receiver}, ptr %worker_context_receiver_slot, align 8"
+      @lines << "  store i32 0, ptr %worker_context_result_slot, align 4"
+      @lines << "  %worker_handle = alloca ptr, align 8"
+      @lines << "  %thread_create_status = call i32 @GC_pthread_create(ptr %worker_handle, ptr null, ptr @adamas_thread_entry, ptr %joined_thread_context)"
+      @lines << "  %thread_create_failed = icmp ne i32 %thread_create_status, 0"
+      @lines << "  br i1 %thread_create_failed, label %joined_thread_create_error, label %joined_thread_created"
+      @lines << "joined_thread_create_error:"
+      @lines << "  call void @exit(i32 1)"
+      @lines << "  unreachable"
+      @lines << "joined_thread_created:"
+      @lines << "  %worker_handle_value = load ptr, ptr %worker_handle, align 8"
+      @lines << "  %thread_join_status = call i32 @GC_pthread_join(ptr %worker_handle_value, ptr null)"
+      @lines << "  %thread_join_failed = icmp ne i32 %thread_join_status, 0"
+      @lines << "  br i1 %thread_join_failed, label %joined_thread_join_error, label %joined_thread_joined"
+      @lines << "joined_thread_join_error:"
+      @lines << "  call void @exit(i32 1)"
+      @lines << "  unreachable"
+      @lines << "joined_thread_joined:"
+      @lines << "  %worker_joined_result = load i32, ptr %worker_context_result_slot, align 4"
+      format_pointer = "%joined_thread_puts_format"
+      @lines << "  #{format_pointer} = getelementptr inbounds [4 x i8], ptr @fmt_int32_line, i64 0, i64 0"
+      @lines << "  call i32 (ptr, ...) @printf(ptr #{format_pointer}, i32 %worker_joined_result)"
     end
 
     private def emit_invocation(instruction : ProjectNativeInstanceInvocation) : Nil

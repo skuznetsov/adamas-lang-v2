@@ -17,6 +17,7 @@ module AdamasV2
       getter method_escapes : Array(ProjectNativeInstanceEscapeFact)
       getter method_taints : Array(ProjectNativeInstanceTaintSummary)
       getter field_retentions : Array(ProjectNativeInstanceRetentionFact)
+      getter thread_publications : Array(ProjectNativeInstancePublicationFact)
       getter program : ProjectNativeInstanceProgram
       getter source_snapshot : ProjectHirSourceSnapshot
       getter source_units : Array(SourceUnitKey)
@@ -35,6 +36,9 @@ module AdamasV2
         end
         @field_retentions = @program.constructions.map do |allocation|
           flow.field_retention(allocation, max_operations: 1)
+        end
+        @thread_publications = @program.constructions.map do |allocation|
+          flow.thread_publication(allocation, max_operations: 1)
         end
         @escape_by_allocation = @program.constructions.to_h do |allocation|
           {allocation.logical_object_id, :unknown}
@@ -123,6 +127,18 @@ module AdamasV2
   end
 
   class ProjectNativeInstanceProgram
+    def with_thread_capture_for_spec(slot : Int32) : ProjectNativeInstanceProgram
+      instructions = @instructions.map do |instruction|
+        next instruction unless instruction.is_a?(ProjectNativeInstanceJoinedThreadInstruction)
+        call = instruction.invocation
+        forged = ProjectNativeInstanceInvocation.issue(
+          call.result_id, ProjectNativeInstanceRootRef.new(slot), call.method_ir, call.argument, call.argument_source, call.source,
+        )
+        ProjectNativeInstanceJoinedThreadInstruction.issue(instruction.initialization_source, forged, instruction.output_binding, instruction.source)
+      end
+      self.class.issue(@inventory, @core_bindings, instructions, @require_order)
+    end
+
     def with_retention_operand_for_spec(slot : Int32) : ProjectNativeInstanceProgram
       instructions = @instructions.map do |instruction|
         if instruction.is_a?(ProjectNativeInstanceConstructInstruction) && instruction.initial_value.is_a?(ProjectNativeInstanceRootRef)

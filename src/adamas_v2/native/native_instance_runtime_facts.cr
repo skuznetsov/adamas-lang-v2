@@ -298,6 +298,23 @@ module AdamasV2
       facts.assert_current!
     end
 
+    # The pinned Crystal macOS arm64 ABI models pthread_t as a pointer. Keep
+    # this capability conditional on the exact authenticated target and check
+    # the two Boehm thread entry points only when a joined-thread region exists.
+    # The manifest schema remains unchanged: these names are additional
+    # required exports from the already hash-authenticated collector dylib.
+    def self.assert_joined_thread_supported!(facts : NativeInstanceRuntimeFacts) : Nil
+      assert_issued_current!(facts)
+      target = facts.target_facts
+      unless target.declared_target == "aarch64-apple-darwin25.6.0" &&
+             target.normalized_llvm_triple == "arm64-apple-macosx26.0.0" &&
+             target.minimum_macos_version == "26.0"
+        mismatch("joined-thread pthread handle carrier is not reviewed for this native target")
+      end
+      verify_symbols!(facts.library_path, ["GC_pthread_create", "GC_pthread_join"])
+      facts.assert_current!
+    end
+
     def manifest_sha256 : String
       @manifest_sha256.dup
     end

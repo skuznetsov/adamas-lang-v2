@@ -203,10 +203,22 @@ counter when the harness uses atomic allocation for the holder. Replay
 the controls after changes to reference binding, LLVM layout, rooting,
 or the pinned collector. The pinned full suite passed 5316 examples and
 the C/C++ frame control. Skipping the exact constructor-local check made
-the forged same-type operand spec fail. The next publication input needs
-a handoff expressed in lowered source IR. Placement and reclamation
-remain behind the memory publication contract.
+the forged same-type operand spec fail.
 [Retention contract](docs/MEMORY_SDD.md#strong-reference-fields-and-shadow-retention).
+
+The pinned Darwin arm64 native instance path lowers a joined `::Thread.new`
+region from a Crystal source file. Two same-type captures yield 12 or 38
+as in pinned Crystal. The `ThreadShared` shadow query identifies the exact
+selected construction, carries the worker-call and join source handles,
+and preserves the bytes supplied to `llvm-as`. A synchronous replacement
+fails the worker-thread check, and a deferred start distinguishes a load
+moved ahead of join. Suppressing the publication edge fails the exact
+receiver assertion. The pinned suite passed 5319 examples and the C/C++
+frame control. The program keeps the captured object in its
+process-lifetime root table. Replay the controls after changes to source
+binding, the pthread ABI, root policy, or the collector. Placement and
+reclamation remain behind the memory publication contract.
+[Publication contract](docs/MEMORY_SDD.md#joined-thread-publication).
 
 The language frontier queues declared `FrameError`, numeric statuses in
 the C export contract, and the hosted frame cleanup control.

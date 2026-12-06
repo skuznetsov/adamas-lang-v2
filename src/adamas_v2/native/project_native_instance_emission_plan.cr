@@ -68,7 +68,11 @@ module AdamasV2
       unless program.class == ProjectNativeInstanceProgram
         raise ProjectNativeInstanceEmissionPlanError.new("InvalidProgram", "instance emission requires an exact validated source program")
       end
-      NativeInstanceRuntimeFacts.assert_issued_current!(runtime_facts)
+      if program.joined_thread
+        NativeInstanceRuntimeFacts.assert_joined_thread_supported!(runtime_facts)
+      else
+        NativeInstanceRuntimeFacts.assert_issued_current!(runtime_facts)
+      end
       unless runtime_facts.root_table_storage == "module-static-pointer-table" &&
              runtime_facts.root_table_lifetime == "process" &&
              runtime_facts.store_before_may_collect? &&
@@ -171,6 +175,10 @@ module AdamasV2
         raise ProjectNativeInstanceEmissionPlanError.new("PlanBindingMismatch", "plan entries no longer match exact source owners or target facts")
       end
 
+      if joined_thread = @program.joined_thread
+        validate_joined_thread!(joined_thread)
+      end
+
       @program.constructions.each do |construction|
         validate_initializer!(construction.initializer, class_for(construction.klass.type_key))
       end
@@ -211,8 +219,28 @@ module AdamasV2
       end
     end
 
+    private def validate_joined_thread!(instruction : ProjectNativeInstanceJoinedThreadInstruction) : Nil
+      unless @program.instructions.any?(&.same?(instruction))
+        raise ProjectNativeInstanceEmissionPlanError.new("InvalidJoinedThread", "joined-thread instruction is outside the exact source program")
+      end
+
+      invocation = instruction.invocation
+      receiver = invocation.receiver
+      unless invocation.class == ProjectNativeInstanceInvocation && invocation.result_id == 0 &&
+             receiver.is_a?(ProjectNativeInstanceRootRef) && invocation.argument.is_a?(Int32) &&
+             invocation.method_ir.inventory.same?(@program.inventory)
+        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedJoinedThreadCall", "worker requires a captured construction receiver, Int32 literal argument, and exact source method")
+      end
+      class_for(invocation.method_ir.method.owner)
+      nil
+    end
+
     protected def self.methods_for(program : ProjectNativeInstanceProgram) : Array(ProjectNativeInstanceMethodIR)
-      methods = program.invocations.flat_map do |invocation|
+      invocations = program.invocations
+      if joined_thread = program.joined_thread
+        invocations << joined_thread.invocation
+      end
+      methods = invocations.flat_map do |invocation|
         ir = invocation.method_ir
         [ir] + ir.operations.compact_map { |operation| operation.scalar_call.try(&.target) }
       end

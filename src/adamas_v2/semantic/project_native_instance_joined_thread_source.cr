@@ -1,0 +1,100 @@
+module AdamasV2
+  # The frontend already owns this syntax. Extract only the three statements
+  # whose execution can be represented by the native joined-thread instruction.
+  private record ProjectNativeInstanceJoinedThreadSource,
+    create : SyntaxNode,
+    invocation : SyntaxNode,
+    output_argument : SyntaxNode do
+    def self.candidate?(tree : SyntaxTree, join : SyntaxNode) : Bool
+      return false unless join.kind.call? && join.name == "join" &&
+                          join.call_form.try(&.receiver?) == true && join.children.size == 1
+      wrapped = tree.resolve(join.children.first)
+      return false unless wrapped.kind.call_with_block? && wrapped.children.size == 2
+      create = tree.resolve(wrapped.children.first)
+      return false unless create.kind.call? && create.name == "new" &&
+                          create.call_form.try(&.receiver?) == true && create.children.size == 1
+      thread_path?(tree, tree.resolve(create.children.first))
+    end
+
+    def self.resolve(
+      tree : SyntaxTree,
+      initialization : SyntaxNode,
+      join : SyntaxNode,
+      output : SyntaxNode,
+    ) : self?
+      return unless tree.language_profile.crystal? && candidate?(tree, join)
+
+      root = tree.resolve(tree.root)
+      statements = root.kind.expressions? ? root.children : [root.ref]
+      index = statements.index(join.ref)
+      return unless index && index > 0 && statements[index - 1] == initialization.ref && statements[index + 1]? == output.ref
+
+      initial = assignment(tree, initialization)
+      return unless initial
+      target, zero = initial
+      name = target.name
+      return unless name && zero.kind.number_literal? && zero.integer_literal.try(&.raw_spelling) == "0"
+
+      wrapped = tree.resolve(join.children.first)
+      create = tree.resolve(wrapped.children.first)
+      block = tree.resolve(wrapped.children.last)
+      return unless tree.resolve(create.children.first).path_is_absolute &&
+                    block.kind.block? && block.block_parameters.empty? && block.children.size == 1
+
+      worker = assignment(tree, tree.resolve(block.children.first))
+      return unless worker
+      worker_target, invocation = worker
+      return unless worker_target.name == name && invocation.kind.call? &&
+                    invocation.call_form.try(&.receiver_parenthesized?) == true && invocation.children.size == 2
+
+      return unless output.kind.call? && output.name == "puts" && output.call_form.try(&.parenthesized_direct?) == true &&
+                    output.children.size == 1
+      output_argument = tree.resolve(output.children.first)
+      return unless output_argument.kind.var? && output_argument.name == name
+      return unless private_result_local?(tree, statements, name, [target.ref, worker_target.ref, output_argument.ref])
+
+      new(create, invocation, output_argument)
+    end
+
+    def self.worker_compatible?(invocation : ProjectNativeInstanceInvocation, klass : ProjectNativeInstanceClass) : Bool
+      ir = invocation.method_ir
+      invocation.receiver.is_a?(ProjectNativeInstanceRootRef) && invocation.argument.is_a?(Int32) &&
+        klass.fields.size == 1 && klass.fields.first.value_type.kind.int32? &&
+        ir.method.result_type.kind.int32? && ir.method.parameters.first.value_type.kind.int32? &&
+        ir.operations.all? do |operation|
+          case operation.kind
+          when .field_read?
+            operation.receiver_id == 0 && operation.field.try(&.value_type.kind.int32?) == true
+          when .wrapping_add_int32?, .wrapping_subtract_int32?, .return_value?
+            true
+          else
+            false
+          end
+        end
+    end
+
+    private def self.assignment(tree : SyntaxTree, node : SyntaxNode) : Tuple(SyntaxNode, SyntaxNode)?
+      return unless node.kind.assign? && node.children.size == 2
+      target = tree.resolve(node.children.first)
+      return unless target.kind.var?
+      {target, tree.resolve(node.children.last)}
+    end
+
+    private def self.thread_path?(tree : SyntaxTree, path : SyntaxNode) : Bool
+      return false unless path.kind.path? && path.children.size == 1
+      segment = tree.resolve(path.children.first)
+      segment.kind.path_segment? && segment.name == "Thread"
+    end
+
+    private def self.private_result_local?(tree : SyntaxTree, statements : Array(NodeRef), name : String, allowed : Array(NodeRef)) : Bool
+      pending = statements.dup
+      while ref = pending.pop?
+        node = tree.resolve(ref)
+        next if node.kind.class_def? || node.kind.module_def? || node.kind.require?
+        return false if node.kind.var? && node.name == name && !allowed.includes?(node.ref)
+        pending.concat(node.children)
+      end
+      true
+    end
+  end
+end

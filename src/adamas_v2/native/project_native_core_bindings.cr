@@ -218,6 +218,23 @@ module AdamasV2
       @root_puts_definition.authorized_for?(inventory, ProjectNativeCoreBindingOperation::RootFreePutsDefinition) ? @root_puts_definition : nil
     end
 
+    # The joined-thread corridor depends on the pinned Thread definition and
+    # its platform implementation. Ordinary instance programs skip these captures.
+    def root_thread_source_for?(inventory : ProjectNativeInstanceInventory) : Bool
+      return false unless @inventory.same?(inventory) && !inventory.bridge.hir_snapshot.nominal_index.root_slot_named("Thread")
+      self.class.capture_thread_sources!(@environment)
+      true
+    rescue ProjectNativeCoreBindingRefusal | ArgumentError | IndexError | OverflowError | File::Error | IO::Error
+      false
+    end
+
+    protected def self.capture_thread_sources!(environment : PinnedCrystalSourceEnvironment) : Nil
+      capture_locked_source!(environment, "crystal/system/thread.cr", 6_630_i64,
+        "f2ecb29a759e7a2b9081c1f56b56d20b044888e9f492cd2aa2ce94e4bd77ef1e", 3_u64)
+      capture_locked_source!(environment, "crystal/system/unix/pthread.cr", 9_850_i64,
+        "247777674f415127f4141391b5154b378ba9f1399608e5344cf0151286f32e83", 4_u64)
+    end
+
     private def validate_publication! : Nil
       raise ArgumentError.new("core binding set lost exact source or inventory owners") unless @environment.class == PinnedCrystalSourceEnvironment && @inventory.class == ProjectNativeInstanceInventory
       raise ArgumentError.new("checked arithmetic binding is missing codegen source provenance") unless @checked_int32_add.source_sha256s == [

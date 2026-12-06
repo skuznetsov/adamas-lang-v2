@@ -17,6 +17,16 @@ module AdamasV2
     witness : ProjectNativeInstanceFieldRetention?,
     unknown_reason : ProjectNativeInstanceReferenceUnknown?
 
+  record ProjectNativeInstanceThreadPublication,
+    allocation : ProjectNativeInstanceConstructInstruction,
+    join_source : ProjectHirNodeHandle,
+    call_source : ProjectHirNodeHandle
+
+  record ProjectNativeInstancePublicationFact,
+    state : ProjectNativeInstanceEffectState,
+    witness : ProjectNativeInstanceThreadPublication?,
+    unknown_reason : ProjectNativeInstanceReferenceUnknown?
+
   record ProjectNativeInstanceReferenceTransfer,
     result_id : Int32,
     call_source : ProjectHirNodeHandle,
@@ -36,11 +46,30 @@ module AdamasV2
     @allocations : Hash(Int32, ProjectNativeInstanceConstructInstruction)
     @invocations : Hash(Int32, ProjectNativeInstanceInvocation)
     @edges : Hash(Int32, TransferEdge)
+    @joined_thread : ProjectNativeInstanceJoinedThreadInstruction?
 
     def initialize(program : ProjectNativeInstanceProgram)
       @allocations = program.constructions.to_h { |allocation| {allocation.logical_object_id, allocation} }
       @invocations = program.invocations.to_h { |invocation| {invocation.result_id, invocation} }
       @edges = {} of Int32 => TransferEdge
+      @joined_thread = program.joined_thread
+    end
+
+    # ThreadShared evidence is scoped to this program's sealed handoff.
+    def thread_publication(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : ProjectNativeInstancePublicationFact
+      raise ArgumentError.new("thread publication operation budget must be nonnegative") if max_operations < 0
+      unless @allocations[allocation.logical_object_id]?.try(&.same?(allocation))
+        return ProjectNativeInstancePublicationFact.new(:unknown, nil, :unresolved_reference)
+      end
+      if max_operations == 0
+        return ProjectNativeInstancePublicationFact.new(:unknown, nil, :budget_exhausted)
+      end
+      thread = @joined_thread
+      if thread && thread.invocation.receiver == ProjectNativeInstanceRootRef.new(allocation.logical_object_id)
+        witness = ProjectNativeInstanceThreadPublication.new(allocation, thread.source, thread.invocation.source)
+        return ProjectNativeInstancePublicationFact.new(:known_present, witness, nil)
+      end
+      ProjectNativeInstancePublicationFact.new(:known_absent, nil, nil)
     end
 
     def field_retention(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : ProjectNativeInstanceRetentionFact

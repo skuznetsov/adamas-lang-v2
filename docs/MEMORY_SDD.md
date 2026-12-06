@@ -1,6 +1,6 @@
 # Effects, Escape, and Hybrid Memory SDD
 
-**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded shadow escape query distinguishes the two source lifetimes. Shadow queries record sealed field effects, strong-field retention, and the origin of a reference returned from a construction-bound holder. Hybrid placement and reclamation, ownership analysis, and concurrency contracts remain open.
+**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded shadow escape query distinguishes the two source lifetimes. Shadow queries record sealed field effects, strong-field retention, the origin of a reference returned from a construction-bound holder, and publication to one joined source thread. Hybrid placement and reclamation, ownership analysis, and general concurrency contracts remain open.
 **Purpose:** Specify the fact boundary for automating lifetime/storage decisions while preserving pinned Crystal behavior. This is an architecture contract, not an allocator implementation plan.
 **Compatibility:** Full Crystal 1.21.1 plus its standard library at commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive gated extensions, as pinned in [FRONTIER_SDD.md](FRONTIER_SDD.md). Supported platform C/FFI contracts are required; cross-compiler Crystal binary interoperability remains a separate open contract.
 
@@ -412,10 +412,59 @@ control clears the direct child roots after the last source use in a
 GC-managed worker. Collection after worker exit must preserve the
 retained child and clear the unretained one. Allocating just the holder
 with the collector's atomic allocator is the negative control.
-The worker belongs to the test harness. Thread publication remains
-unmodeled until lowering supplies a real handoff.
+The worker in that retention control belongs to the test harness.
 
-Foreign retention, thread publication, and recursive retention each need
+### Joined thread publication
+
+The first source-level handoff is a root execution region in the pinned
+Crystal native instance profile:
+
+```crystal
+result = 0
+::Thread.new { result = selected.bump(1) }.join
+puts(result)
+```
+
+The region has three consecutive statements and an otherwise unused
+result local. The block captures a previously constructed object local
+or its alias. Its exact `Int32` field is initialized before publication
+and immutable afterward. The worker body writes one scalar result from
+one instance call with a literal `Int32` argument. The method may read
+the receiver and perform wrapping arithmetic. Checked arithmetic,
+reference-valued fields and results, nested calls, worker allocation,
+detached workers, and multiple handoffs are outside this corridor. A
+project declaration that can replace or reopen `::Thread` closes it.
+The program seal authenticates the locked Crystal thread and pthread
+sources, and ordinary macro call admission still applies to the worker
+method and output call.
+
+Use the verified collector's pthread create and join entry points on the
+pinned Darwin arm64 target, with a stack context owned by main. The
+receiver remains in the existing scanned process-lifetime root table.
+Main initializes the context before creation and observes the worker's
+scalar write only after successful join. A create or join error terminates
+the process before the continuation or the context's lifetime can end.
+The worker does not use Crystal's event loop or standard output.
+
+For the shadow query, the worker receiver contributes a known publication
+edge with exact allocation, call, and join sources. With closed coverage
+of this sealed program's handoffs, the unselected allocation has no such
+edge. An insufficient operation budget or a foreign allocation handle
+yields `Unknown`. Publication grants no placement, ownership, or
+reclamation authority. Preserve the emitted IR byte for byte when observing
+the query.
+
+Verify at the ProductCompiler boundary against pinned Crystal in debug
+and release, using two captures of the same nominal type with distinct
+values. A runtime probe checks that the worker ran on a different system
+thread. A synchronous replacement must fail that probe, and a forged
+same-type capture must fail the program seal. Deferred execution makes a
+load moved before join observe the initial zero. Forced pthread create
+and join failures prevent the continuation. Refusals leave no native
+artifact. The feature is a reversible change to this one native instance
+corridor.
+
+Foreign retention and recursive retention each need
 lowered inputs that express those edges. Hand-built summary graphs can
 check the analysis algorithms. Once recursive reference flow is admitted,
 add a mutually recursive pair that changes a scalar counter on each call.

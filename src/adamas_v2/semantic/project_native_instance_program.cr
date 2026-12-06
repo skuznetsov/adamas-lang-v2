@@ -1,5 +1,6 @@
 require "./project_native_instance_initializer_ir"
 require "./project_native_instance_ir"
+require "./project_native_instance_joined_thread_source"
 require "./project_native_instance_output_ir"
 require "../native/project_native_core_bindings"
 
@@ -109,6 +110,30 @@ module AdamasV2
     end
   end
 
+  class ProjectNativeInstanceJoinedThreadInstruction < ProjectNativeInstanceProgramInstruction
+    getter initialization_source : ProjectHirNodeHandle
+    getter invocation : ProjectNativeInstanceInvocation
+    getter output_binding : ProjectNativeRootPutsInt32CallSiteBinding
+
+    protected def initialize(
+      @initialization_source : ProjectHirNodeHandle,
+      @invocation : ProjectNativeInstanceInvocation,
+      @output_binding : ProjectNativeRootPutsInt32CallSiteBinding,
+      source : ProjectHirNodeHandle,
+    )
+      super(source)
+    end
+
+    protected def self.issue(
+      initialization_source : ProjectHirNodeHandle,
+      invocation : ProjectNativeInstanceInvocation,
+      output_binding : ProjectNativeRootPutsInt32CallSiteBinding,
+      source : ProjectHirNodeHandle,
+    ) : ProjectNativeInstanceJoinedThreadInstruction
+      new(initialization_source, invocation, output_binding, source)
+    end
+  end
+
   class ProjectNativeInstanceCheckedAddInstruction < ProjectNativeInstanceProgramInstruction
     getter result_id : Int32
     getter left_value_id : Int32
@@ -210,6 +235,10 @@ module AdamasV2
       @instructions.compact_map { |item| item.as?(ProjectNativeInstanceInvocation) }
     end
 
+    def joined_thread : ProjectNativeInstanceJoinedThreadInstruction?
+      @instructions.find(&.is_a?(ProjectNativeInstanceJoinedThreadInstruction)).as?(ProjectNativeInstanceJoinedThreadInstruction)
+    end
+
     def outputs : Array(ProjectNativeInstancePutsInstruction)
       @instructions.compact_map { |item| item.as?(ProjectNativeInstancePutsInstruction) }
     end
@@ -248,8 +277,9 @@ module AdamasV2
       next_value_id = 0
       next_object_id = 0
       output_count = 0
+      thread_seen = false
 
-      @instructions.each do |instruction|
+      @instructions.each_with_index do |instruction, index|
         case instruction
         when ProjectNativeInstanceConstructInstruction
           raise ArgumentError.new("constructed object ids must be dense source-order ids") unless instruction.logical_object_id == next_object_id
@@ -329,43 +359,25 @@ module AdamasV2
           next_value_id += 1
         when ProjectNativeInstanceInvocation
           raise ArgumentError.new("receiver call result id must match its nonnegative SSA position") unless instruction.result_id >= 0 && instruction.result_id == next_value_id
-          method = instruction.method_ir.method
-          receiver_owner = reference_owner(instruction.receiver, objects, reference_results)
-          unless receiver_owner && method.owner.same_type?(receiver_owner) && instruction.method_ir.inventory.same?(@inventory) &&
-                 @inventory.resolve_method(method.owner, method.name, 1).try(&.same?(method))
-            raise ArgumentError.new("receiver call must use exact owner and method IR from this inventory")
-          end
-          call = @inventory.bridge.hir_snapshot.resolve(instruction.source)
-          native = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.source))
-          native_argument = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.argument_source))
-          unless root_source?(instruction.source) && root_source?(instruction.argument_source) &&
-                 call.kind.call? && call.name == method.name && call.call_form.try(&.receiver_parenthesized?) == true &&
-                 call.children.size == 2 && native.origin.tree.same?(native_argument.origin.tree) &&
-                 call.children.last == native_argument.node.ref
-            raise ArgumentError.new("receiver call differs from exact source call")
-          end
-          receiver_node = native.origin.tree.resolve(call.children.first)
-          unless receiver_node.kind.var? && receiver_node.name && locals[receiver_node.name]? == instruction.receiver
-            raise ArgumentError.new("receiver call differs from exact source local")
-          end
-          argument_node = unwrap_source_node(instruction.argument_source)
-          argument_type = method.parameters.first.value_type
-          argument = instruction.argument
-          argument_matches = if argument.is_a?(Int32)
-                               argument_type.kind.int32? && argument_node.kind.number_literal? && argument_node.value.try(&.to_i32?) == argument
-                             else
-                               owner = reference_owner(argument, objects, reference_results)
-                               expected = argument_type.nominal_key
-                               owner && expected && owner.same_type?(expected) && argument_node.kind.var? &&
-                                 argument_node.name && locals[argument_node.name]? == argument
-                             end
-          raise ArgumentError.new("receiver call differs from exact source argument") unless argument_matches
-          if method.result_type.kind.reference?
+          validate_invocation!(instruction, objects, locals, reference_results)
+          if instruction.method_ir.method.result_type.kind.reference?
             reference_results[instruction.result_id] = instruction
           else
             value_sources[instruction.result_id] = instruction.source
           end
           next_value_id += 1
+        when ProjectNativeInstanceJoinedThreadInstruction
+          raise ArgumentError.new("program admits one joined thread") if thread_seen
+          invocation = instruction.invocation
+          validate_invocation!(invocation, objects, locals, reference_results)
+          receiver = invocation.receiver
+          klass = objects[receiver.slot]? if receiver.is_a?(ProjectNativeInstanceRootRef)
+          unless klass && invocation.result_id == 0 && ProjectNativeInstanceJoinedThreadSource.worker_compatible?(invocation, klass)
+            raise ArgumentError.new("joined thread requires an immutable scalar instance call")
+          end
+          validate_joined_thread_source!(instruction, index)
+          thread_seen = true
+          output_count += 1
         when ProjectNativeInstanceCheckedAddInstruction
           raise ArgumentError.new("checked-add result id must match its nonnegative SSA position") unless instruction.result_id >= 0 && instruction.result_id == next_value_id
           left = value_sources[instruction.left_value_id]? if instruction.left_value_id >= 0
@@ -394,7 +406,75 @@ module AdamasV2
         end
       end
 
-      raise ArgumentError.new("program requires at least one construction, receiver call, and output") unless next_object_id > 0 && invocations.size > 0 && output_count > 0
+      unless next_object_id > 0 && (thread_seen || !invocations.empty?) && output_count > 0
+        raise ArgumentError.new("program requires at least one construction, receiver call, and output")
+      end
+    end
+
+    private def validate_invocation!(
+      instruction : ProjectNativeInstanceInvocation,
+      objects : Hash(Int32, ProjectNativeInstanceClass),
+      locals : Hash(String, ProjectNativeInstanceReference),
+      reference_results : Hash(Int32, ProjectNativeInstanceInvocation),
+    ) : Nil
+      method = instruction.method_ir.method
+      receiver_owner = reference_owner(instruction.receiver, objects, reference_results)
+      unless receiver_owner && method.owner.same_type?(receiver_owner) && instruction.method_ir.inventory.same?(@inventory) &&
+             @inventory.resolve_method(method.owner, method.name, 1).try(&.same?(method))
+        raise ArgumentError.new("receiver call must use exact owner and method IR from this inventory")
+      end
+      call = @inventory.bridge.hir_snapshot.resolve(instruction.source)
+      native = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.source))
+      native_argument = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.argument_source))
+      unless root_source?(instruction.source) && root_source?(instruction.argument_source) &&
+             call.kind.call? && call.name == method.name && call.call_form.try(&.receiver_parenthesized?) == true &&
+             call.children.size == 2 && native.origin.tree.same?(native_argument.origin.tree) &&
+             call.children.last == native_argument.node.ref
+        raise ArgumentError.new("receiver call differs from exact source call")
+      end
+      receiver_node = native.origin.tree.resolve(call.children.first)
+      unless receiver_node.kind.var? && receiver_node.name && locals[receiver_node.name]? == instruction.receiver
+        raise ArgumentError.new("receiver call differs from exact source local")
+      end
+      argument_node = unwrap_source_node(instruction.argument_source)
+      argument_type = method.parameters.first.value_type
+      argument = instruction.argument
+      argument_matches = if argument.is_a?(Int32)
+                           argument_type.kind.int32? && argument_node.kind.number_literal? && argument_node.value.try(&.to_i32?) == argument
+                         else
+                           owner = reference_owner(argument, objects, reference_results)
+                           expected = argument_type.nominal_key
+                           owner && expected && owner.same_type?(expected) && argument_node.kind.var? &&
+                             argument_node.name && locals[argument_node.name]? == argument
+                         end
+      raise ArgumentError.new("receiver call differs from exact source argument") unless argument_matches
+    end
+
+    private def validate_joined_thread_source!(instruction : ProjectNativeInstanceJoinedThreadInstruction, position : Int32) : Nil
+      bridge = @inventory.bridge
+      tree = bridge.source_origins.root_origin.tree
+      binding = instruction.output_binding
+      unless root_source?(instruction.initialization_source) && root_source?(instruction.source) &&
+             binding.authorized_for?(@inventory, @core_bindings, binding.source, binding.argument_source)
+        raise ArgumentError.new("joined thread requires exact root source and output authority")
+      end
+      initialization = bridge.hir_snapshot.resolve(instruction.initialization_source)
+      join = bridge.hir_snapshot.resolve(instruction.source)
+      output = bridge.hir_snapshot.resolve(binding.source)
+      source = ProjectNativeInstanceJoinedThreadSource.resolve(tree, initialization, join, output)
+      unless source && source.invocation.ref == instruction.invocation.source.source_ref.node_ref &&
+             source.output_argument.ref == binding.argument_source.source_ref.node_ref
+        raise ArgumentError.new("joined thread differs from the exact source region")
+      end
+      @instructions.each_with_index do |other, index|
+        next if index == position
+        span = bridge.hir_snapshot.resolve(other.source).span
+        ordered = index < position ? span.end_byte <= initialization.span.start_byte : span.start_byte >= output.span.end_byte
+        raise ArgumentError.new("joined thread instruction is outside its source order") unless ordered
+      end
+      unless @core_bindings.root_thread_source_for?(@inventory)
+        raise ArgumentError.new("joined thread requires pinned ::Thread authority")
+      end
     end
 
     private def reference_owner(
@@ -521,7 +601,10 @@ module AdamasV2
       root = origins.root_origin
       statements = source_statements(root)
       runtime_seen = false
-      statements.each do |statement|
+      thread_seen = false
+      next_statement = 0
+      statements.each_with_index do |statement, index|
+        next if index < next_statement
         if statement.kind.require?
           raise refusal("LateRequireUnsupported", "root require must precede runtime statements", handle(root, statement.ref)) if runtime_seen
           next
@@ -532,6 +615,14 @@ module AdamasV2
           next
         end
         runtime_seen = true
+        join = statements[index + 1]?
+        if join && ProjectNativeInstanceJoinedThreadSource.candidate?(root.tree, join)
+          raise refusal("RepeatedJoinedThread", "instance execution admits only one joined thread", handle(root, join.ref)) if thread_seen
+          lower_joined_thread!(root, statement, join, statements[index + 2]?)
+          thread_seen = true
+          next_statement = index + 3
+          next
+        end
         case
         when statement.kind.assign?
           lower_assignment!(root, statement)
@@ -727,15 +818,41 @@ module AdamasV2
       end
       argument = origin.tree.resolve(call.children.first)
       result_id = lower_expression!(origin, argument)
-      argument_handle = handle(origin, argument.ref)
+      binding = root_output_binding!(origin, call, argument)
+      @instructions << ProjectNativeInstancePutsInstruction.issue(result_id, binding.argument_source, binding, binding.source)
+    end
+
+    private def root_output_binding!(origin : ProjectSourceOrigin, call : SyntaxNode, argument : SyntaxNode) : ProjectNativeRootPutsInt32CallSiteBinding
       puts_handle = handle(origin, call.ref)
-      binding = ProjectNativeRootPutsInt32CallSiteResolver.resolve(
+      ProjectNativeRootPutsInt32CallSiteResolver.resolve(
         @inventory,
         @core_bindings,
         puts_handle,
-        argument_handle,
+        handle(origin, argument.ref),
       ) || raise refusal("UnresolvedRootPutsCall", "pinned free puts call-site authority did not resolve", puts_handle)
-      @instructions << ProjectNativeInstancePutsInstruction.issue(result_id, argument_handle, binding, puts_handle)
+    end
+
+    private def lower_joined_thread!(origin : ProjectSourceOrigin, initialization : SyntaxNode, join : SyntaxNode, output : SyntaxNode?) : Nil
+      source = output.try { |node| ProjectNativeInstanceJoinedThreadSource.resolve(origin.tree, initialization, join, node) }
+      unless source && output
+        raise refusal("UnsupportedJoinedThread", "joined thread requires a private result local set to 0, a single ::Thread.new block followed by .join, and puts of that local in the pinned Crystal source profile", handle(origin, join.ref))
+      end
+      if @inventory.bridge.hir_snapshot.nominal_index.root_slot_named("Thread")
+        raise refusal("RootThreadReopeningUnsupported", "root Thread source contributions prevent pinned ::Thread selection", handle(origin, source.create.ref))
+      end
+      # The sealed region binds these two calls to the pinned Thread sources.
+      # General macro lookup cannot resolve block applicability on ::Thread.
+      refuse_if_macro_call!(origin, output)
+      invocation = resolve_receiver_call!(origin, source.invocation, ProjectNativeInstanceTypeKind::Int32, 0)
+      owner = invocation.method_ir.method.owner
+      klass = @inventory.class_for_path(owner.qualified_path, owner.kind).not_nil!
+      unless ProjectNativeInstanceJoinedThreadSource.worker_compatible?(invocation, klass)
+        raise refusal("UnsupportedJoinedThreadWorker", "joined thread requires a captured construction with one Int32 field and a worker method limited to a field read and wrapping Int32 arithmetic", invocation.source)
+      end
+      binding = root_output_binding!(origin, output, source.output_argument)
+      @instructions << ProjectNativeInstanceJoinedThreadInstruction.issue(
+        handle(origin, initialization.ref), invocation, binding, handle(origin, join.ref),
+      )
     end
 
     private def lower_expression!(origin : ProjectSourceOrigin, node : SyntaxNode) : Int32
@@ -769,6 +886,18 @@ module AdamasV2
       call : SyntaxNode,
       result_kind : ProjectNativeInstanceTypeKind,
     ) : ProjectNativeInstanceInvocation
+      invocation = resolve_receiver_call!(origin, call, result_kind, @next_value_id)
+      @next_value_id += 1
+      @instructions << invocation
+      invocation
+    end
+
+    private def resolve_receiver_call!(
+      origin : ProjectSourceOrigin,
+      call : SyntaxNode,
+      result_kind : ProjectNativeInstanceTypeKind,
+      result_id : Int32,
+    ) : ProjectNativeInstanceInvocation
       refuse_if_macro_call!(origin, call)
       receiver = origin.tree.resolve(call.children.first)
       unless receiver.kind.var? && receiver.name
@@ -797,9 +926,7 @@ module AdamasV2
                        else
                          int32_literal!(origin, operand)
                        end
-      result_id = @next_value_id
-      @next_value_id += 1
-      invocation = ProjectNativeInstanceInvocation.issue(
+      ProjectNativeInstanceInvocation.issue(
         result_id,
         receiver_ref,
         method_ir,
@@ -807,8 +934,6 @@ module AdamasV2
         handle(origin, argument_node.ref),
         handle(origin, call.ref),
       )
-      @instructions << invocation
-      invocation
     end
 
     private def refuse_if_macro_call!(origin : ProjectSourceOrigin, call : SyntaxNode) : Nil
