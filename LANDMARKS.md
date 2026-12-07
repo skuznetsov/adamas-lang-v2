@@ -191,6 +191,19 @@ publication contract.
 [escape discriminator](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs),
 and [field effects](docs/MEMORY_SDD.md#shadow-field-effects-from-method-ir).
 
+The shadow stack-placement query combines the sealed method allocation's
+escape and field effects with its measured layout. The local and returned
+forms distinguish `NoEscape` from `EscapesToCaller`. Separate budget cuts
+preserve the corresponding proof gaps. At the test backend handoff, debug
+assembler input is identical with the query enabled and disabled. Both
+programs match pinned Crystal in debug and release. Each budget control
+fails if its proof gap is suppressed. The pinned full suite passed 5332
+examples and the hosted C/C++ frame control. Observability, pointer
+tracing, and root transitions remain proof requirements for changing the
+scanned GC allocation. Replay the controls after changes to the method
+seal, target layout, or analysis coverage.
+[Placement contract](docs/MEMORY_SDD.md#shadow-check-for-stack-placement).
+
 A top-level native construction can store an earlier object in an
 immutable nominal reference field. The sealed field write and a direct
 field-return call let the shadow query recover the retained allocation.

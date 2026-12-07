@@ -14,7 +14,8 @@ module AdamasV2
 
       getter receivers : Array(Receiver)
       getter escape_by_allocation : Hash(Int32, Symbol)
-      getter method_escapes : Array(ProjectNativeInstanceEscapeFact)
+      getter method_placements : Array(ProjectNativeInstancePlacementAssessment)
+      getter instance_plan : ProjectNativeInstanceEmissionPlan
       getter method_taints : Array(ProjectNativeInstanceTaintSummary)
       getter method_retentions : Array(ProjectNativeInstanceRetentionSummary)
       getter field_retentions : Array(ProjectNativeInstanceRetentionFact)
@@ -25,7 +26,8 @@ module AdamasV2
       getter source_units : Array(SourceUnitKey)
       getter manifest_sha256 : String
 
-      def initialize(plan : ProjectNativeInstanceEmissionPlan)
+      def initialize(@instance_plan : ProjectNativeInstanceEmissionPlan)
+        plan = @instance_plan
         @program = plan.program
         @source_snapshot = @program.inventory.bridge.hir_snapshot
         @source_units = @program.require_order
@@ -48,9 +50,7 @@ module AdamasV2
         @escape_by_allocation = @program.constructions.to_h do |allocation|
           {allocation.logical_object_id, :unknown}
         end
-        @method_escapes = plan.method_irs.compact_map do |ir|
-          ProjectNativeInstanceEscapeAnalysis.query(ir, max_operations: 6) if ir.allocation
-        end
+        @method_placements = ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 6, max_field_operations: 7)
         @method_taints = plan.method_irs.map do |ir|
           ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 7)
         end

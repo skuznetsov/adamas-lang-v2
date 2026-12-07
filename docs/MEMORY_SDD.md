@@ -1,6 +1,6 @@
 # Effects, Escape, and Hybrid Memory SDD
 
-**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded shadow escape query distinguishes the two source lifetimes. Shadow queries record sealed field effects, strong-field retention, the origin of a reference returned from a construction-bound holder, publication to one joined source thread, and foreign exposure and retention. One pinned FFI boundary checks a private TLS key's lifecycle. Hybrid placement and reclamation, general ownership analysis, and general concurrency contracts remain open.
+**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded shadow escape query distinguishes the two source lifetimes. Shadow queries record sealed field effects, strong-field retention, the origin of a reference returned from a construction-bound holder, publication to one joined source thread, and foreign exposure and retention. A shadow placement query combines escape and field-effect facts with measured layout and reports outstanding proofs. One pinned FFI boundary checks a private TLS key's lifecycle. Hybrid placement and reclamation, general ownership analysis, and general concurrency contracts remain open.
 **Purpose:** Specify the fact boundary for automating lifetime/storage decisions while preserving pinned Crystal behavior. This is an architecture contract, not an allocator implementation plan.
 **Compatibility:** Full Crystal 1.21.1 plus its standard library at commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive gated extensions, as pinned in [FRONTIER_SDD.md](FRONTIER_SDD.md). Supported platform C/FFI contracts are required; cross-compiler Crystal binary interoperability remains a separate open contract.
 
@@ -381,6 +381,31 @@ report.
 This query supplies no authority to change placement or root obligations.
 It covers neither post-initialization writes nor foreign retention or
 publication. Collector behavior is checked separately below.
+
+### Shadow check for stack placement
+
+Run the placement query on request against the exact sealed native
+instance emission plan. Each result identifies the source allocation and
+method through its escape fact and carries the measured layout of the
+allocated class and the field-effect summary. The two analyses have
+independent operation budgets per method. A direct reference return
+blocks the non-escape requirement. An incomplete escape or field-effect
+query blocks its respective requirement even when the other query closes.
+
+Report the remaining observability, tracing, and root-transition proof
+obligations for every allocation. Measured field carriers alone do not
+close tracing, and known field effects alone do not close observability.
+The query does not select storage or issue a memory plan. It is scoped
+to the supplied plan and has no cross-snapshot cache. Ordinary compilation
+does not request it. The scanned GC allocation and its caller root are
+still the baseline.
+
+Exercise the local and returned forms over successive captures of the
+same file, along with separate low escape and low field-effect budgets.
+Run the query at the product backend handoff, compare the actual assembler
+input with observation disabled, and compare the executable output with
+pinned Crystal. Removing an independent proof requirement must break the
+corresponding control.
 
 ### Strong reference fields and shadow retention
 

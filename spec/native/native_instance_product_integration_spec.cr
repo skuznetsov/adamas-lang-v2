@@ -452,12 +452,13 @@ describe "ProductCompiler native instance integration" do
 
   it "distinguishes local and returned method allocations without changing emitted code" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-escape") do |scratch|
+      source_root = File.join(scratch, "project")
+      Dir.mkdir(source_root)
+      previous_scope : AdamasV2::ProjectHirNodeHandle? = nil
       {
         local:    {"::Int32", "fresh.bump(1)", "puts(owner.build(11))\nputs(owner.build(37))"},
         returned: {"::Counter", "fresh", "first = owner.build(11)\nsecond = owner.build(37)\nputs(first.bump(1))\nputs(second.bump(1))"},
       }.each do |kind, (return_type, expression, main)|
-        source_root = File.join(scratch, kind.to_s)
-        Dir.mkdir(source_root)
         File.write(File.join(source_root, "main.cr"), <<-CRYSTAL)
           class Counter
             def initialize(@value : ::Int32)
@@ -485,12 +486,17 @@ describe "ProductCompiler native instance integration" do
           observation = observe_native_instance_emission(source_root, output, mode: mode, report_enabled: true)
           report = observation.report.not_nil!
           check_native_method_field_effects(report, local: kind == :local)
-          report.method_escapes.size.should eq(1)
-          fact = report.method_escapes.first
+          report.method_placements.size.should eq(1)
+          assessment = report.method_placements.first
+          fact = assessment.escape
           expected_escape = kind == :local ? AdamasV2::ProjectNativeInstanceEscape::NoEscape : AdamasV2::ProjectNativeInstanceEscape::EscapesToCaller
           fact.escape.should eq(expected_escape), "escape of #{kind} allocation in #{mode}"
           fact.unknown_reason.should be_nil
           snapshot = report.source_snapshot
+          if kind == :returned
+            old_scope = previous_scope.not_nil!
+            expect_raises(ArgumentError, "HIR node handle belongs to another snapshot") { snapshot.resolve(old_scope) }
+          end
           snapshot.resolve(fact.scope).name.should eq("build")
           snapshot.resolve(fact.allocation.not_nil!).name.should eq("new")
           fact.evidence.first.should eq(fact.allocation)
@@ -512,6 +518,27 @@ describe "ProductCompiler native instance integration" do
           end
 
           if mode == "debug"
+            plan = report.instance_plan
+            assessment.field_effects.field_initialization_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+            assessment.layout.target_key_sha256.should eq(plan.runtime_facts.target_key_sha256)
+            assessment.layout.field_carriers.should eq([AdamasV2::NativeInstanceFieldCarrier::Int32])
+            remaining = AdamasV2::ProjectNativeInstanceStackProofGap::Observability |
+                        AdamasV2::ProjectNativeInstanceStackProofGap::PointerEdges |
+                        AdamasV2::ProjectNativeInstanceStackProofGap::RootTransitions
+            if kind == :local
+              previous_scope = assessment.escape.scope
+              assessment.stack_proof_gaps.should eq(remaining)
+              short_escape = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 3, max_field_operations: 7).first
+              short_escape.stack_proof_gaps.should eq(remaining | AdamasV2::ProjectNativeInstanceStackProofGap::Escape)
+              short_escape.escape.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceEscapeUnknown::BudgetExhausted)
+              short_escape.field_effects.coverage_gap.should be_nil
+              short_fields = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 6, max_field_operations: 3).first
+              short_fields.stack_proof_gaps.should eq(remaining | AdamasV2::ProjectNativeInstanceStackProofGap::FieldEffects)
+              short_fields.escape.should eq(fact)
+              short_fields.field_effects.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+            else
+              assessment.stack_proof_gaps.should eq(remaining | AdamasV2::ProjectNativeInstanceStackProofGap::Escape)
+            end
             plain = observe_native_instance_emission(source_root, File.join(scratch, "#{kind}-plain"))
             plain.report.should be_nil
             plain.assembler_input.should eq(ir)
