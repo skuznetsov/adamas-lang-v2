@@ -140,10 +140,13 @@ private def expose_native_root_slots(ir : String) : String
     LLVM
 end
 
-private def instrument_native_returned_roots(ir : String, variant : Symbol) : String
+private def instrument_native_returned_roots(
+  ir : String,
+  variant : Symbol,
+  first_call = "  call void @instance_method_0(ptr %receiver_0, i32 11, ptr %root_slot_1)",
+  second_call = "  call void @instance_method_0(ptr %receiver_1, i32 37, ptr %root_slot_3)",
+) : String
   ir = expose_native_root_slots(ir)
-  first_call = "  call void @instance_method_0(ptr %receiver_0, i32 11, ptr %root_slot_1)"
-  second_call = "  call void @instance_method_0(ptr %receiver_1, i32 37, ptr %root_slot_3)"
   first_handoff = "  call void @adamas_spec_handoff(i32 1)"
   second_handoff = "  call void @adamas_spec_handoff(i32 3)"
   first_replacement = "#{first_call}\n#{first_handoff}"
@@ -206,7 +209,83 @@ private def instrument_native_joined_thread(ir : String, variant : Symbol) : Str
   ir + "\ndeclare void @adamas_spec_check_worker()\n"
 end
 
-private NATIVE_INSTANCE_RETURN_ALLOCATION = File.join(__DIR__, "fixtures", "instance-bridge-method-allocation")
+private NATIVE_INSTANCE_RETURN_ALLOCATION  = File.join(__DIR__, "fixtures", "instance-bridge-method-allocation")
+private NATIVE_INSTANCE_STACK_TRIAL        = File.join(__DIR__, "fixtures", "instance-bridge-stack-trial")
+private NATIVE_INSTANCE_PENDING_STACK_GAPS = AdamasV2::ProjectNativeInstanceStackProofGap::RootTransitions |
+                                             AdamasV2::ProjectNativeInstanceStackProofGap::AllocationFailure |
+                                             AdamasV2::ProjectNativeInstanceStackProofGap::CollectorEntry
+
+private def native_instance_allocation_call(
+  plan : AdamasV2::ProjectNativeInstanceEmissionPlan,
+  allocation : AdamasV2::ProjectNativeInstanceIROperation,
+) : String
+  klass = plan.class_for(allocation.initializer.not_nil!.klass.type_key)
+  "  %value_#{allocation.result_id} = call ptr @GC_malloc(i64 #{klass.layout.size_bytes})"
+end
+
+private def native_instance_stack_trial_header(
+  plan : AdamasV2::ProjectNativeInstanceEmissionPlan,
+  ir : AdamasV2::ProjectNativeInstanceMethodIR,
+) : String
+  "define internal i32 @#{plan.method_symbol(ir)}(ptr %receiver, i32 %argument, ptr %result_root) {"
+end
+
+# Try one narrowly scoped ABI in the real backend's test observation. Refuse
+# any unaccounted-for use of a retired slot when rewriting the survivors.
+private def project_native_instance_stack_trial(
+  ir : String,
+  plan : AdamasV2::ProjectNativeInstanceEmissionPlan,
+  local_calls : Array(AdamasV2::ProjectNativeInstanceInvocation),
+) : String
+  local = local_calls.first.method_ir
+  symbol = plan.method_symbol(local)
+  retired = [] of Int32
+  local_calls.each do |call|
+    slot = plan.invocation_root_slot(call.result_id).not_nil!
+    arguments = "ptr %receiver_#{call.result_id}, i32 #{call.argument}"
+    before = "  %value_#{call.result_id} = call i32 @#{symbol}(#{arguments}, ptr %root_slot_#{slot})"
+    ir = replace_native_instance_ir_line(ir, before, "  %value_#{call.result_id} = call i32 @#{symbol}(#{arguments})")
+    retired << slot
+  end
+
+  allocation = local.allocation.not_nil!
+  klass = plan.class_for(allocation.initializer.not_nil!.klass.type_key)
+  header = native_instance_stack_trial_header(plan, local)
+  ir = replace_native_instance_ir_line(ir, header, header.sub(", ptr %result_root", ""))
+  scope = symbol.sub("instance_", "")
+  raw = "%value_#{allocation.result_id}"
+  heap_allocation = <<-LLVM
+    #{native_instance_allocation_call(plan, allocation)}
+      %allocation_is_null_#{scope} = icmp eq ptr #{raw}, null
+      br i1 %allocation_is_null_#{scope}, label %allocation_failed_#{scope}, label %allocation_ready_#{scope}
+    allocation_failed_#{scope}:
+      call void @llvm.trap()
+      unreachable
+    allocation_ready_#{scope}:
+      store volatile ptr #{raw}, ptr %result_root
+    LLVM
+  ir.includes?(heap_allocation + "\n").should be_true, "expected the emitted heap allocation in #{symbol}"
+  ir = ir.sub(heap_allocation, "  #{raw} = alloca %instance_class_#{klass.class_id}, align #{klass.layout.alignment_bytes}")
+
+  old_count = plan.root_slot_count
+  survivors = (0...old_count).reject { |slot| retired.includes?(slot) }
+  slot_map = survivors.each_with_index.to_h
+  old_count.times do |slot|
+    address = "  %root_slot_#{slot} = getelementptr inbounds [#{old_count} x ptr], ptr @instance_roots, i64 0, i64 "
+    compact_slot = slot_map[slot]?
+    ir = replace_native_instance_ir_line(ir, "#{address}#{slot}", compact_slot ? "#{address}#{compact_slot}" : "")
+  end
+  retired_calls = local_calls.map { |call| "call_#{call.result_id}" }
+  lines = ir.lines.reject do |line|
+    transition = line.match(/%(?:pre|post)_root_(call_\d+|\d+)_(\d+)\b/)
+    transition && (retired_calls.includes?(transition[1]) || retired.includes?(transition[2].to_i))
+  end
+  ir = lines.join("\n") + "\n"
+  old_end = "  %root_table_end = getelementptr inbounds [#{old_count} x ptr], ptr @instance_roots, i64 0, i64 #{old_count}"
+  ir = replace_native_instance_ir_line(ir, old_end, old_end.sub(/#{old_count}\z/, survivors.size.to_s))
+  ir = ir.gsub("[#{old_count} x ptr]", "[#{survivors.size} x ptr]")
+  ir.gsub(/%root_slot_(\d+)\b/) { |_slot, match| "%root_slot_#{slot_map[match[1].to_i]}" }
+end
 
 private def check_native_method_field_effects(report : AdamasV2::SpecSupport::NativeInstanceReceiverReport, local : Bool) : Nil
   method = report.program.invocations.first.method_ir
@@ -523,7 +602,7 @@ describe "ProductCompiler native instance integration" do
             assessment.layout.target_key_sha256.should eq(plan.runtime_facts.target_key_sha256)
             assessment.layout.field_carriers.should eq([AdamasV2::NativeInstanceFieldCarrier::Int32])
             assessment.observability_blocker.should be_nil
-            remaining = AdamasV2::ProjectNativeInstanceStackProofGap::RootTransitions
+            remaining = NATIVE_INSTANCE_PENDING_STACK_GAPS
             uncovered_observability = remaining | AdamasV2::ProjectNativeInstanceStackProofGap::Observability
             if kind == :local
               previous_scope = assessment.escape.scope
@@ -852,6 +931,100 @@ describe "ProductCompiler native instance integration" do
           stdout.to_s.should eq(oracle[:stdout] + after_collection)
           stderr.to_s.should eq(expected_stderr)
         end
+      end
+    end
+  end
+
+  it "retires only the local call slots in a mixed stack and heap trial" do
+    source_root = NATIVE_INSTANCE_STACK_TRIAL
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("14\n18\n12\n38\n24\n")
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-stack-trial") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(NATIVE_INSTANCE_RETURN_ALLOCATION, "compiled_roots.c"))
+      variants = {
+        intact:              {0, "", "collection preserved 11 37\n"},
+        late_handoff:        {10, "invalid returned root slot 1 at handoff\n", "collection preserved 11 37\n"},
+        wrong_at_collection: {9, "invalid root slot 1 before allocation 3\n", "collection preserved 11 37\n"},
+        lost_first_result:   {7, "first returned object lost after collection\n", ""},
+      }
+      {"debug", "release"}.each do |mode|
+        output = File.join(scratch, mode)
+        observation = observe_native_instance_emission(source_root, output, mode: mode, report_enabled: true)
+        report = observation.report.not_nil!
+        plan = report.instance_plan
+        plan.root_slot_count.should eq(6)
+        plan.program.invocations.compact_map { |invocation| plan.invocation_root_slot(invocation.result_id) }.should eq([1, 2, 4, 5])
+        local = plan.method_irs.find!(&.method.name.==("local"))
+        assessment = report.method_placements.find!(&.escape.scope.==(local.method.declaration))
+        assessment.stack_proof_gaps.should eq(NATIVE_INSTANCE_PENDING_STACK_GAPS)
+        returned = report.method_placements.find!(&.escape.escape.escapes_to_caller?)
+        returned.stack_proof_gaps.escape?.should be_true
+
+        stdout = IO::Memory.new
+        status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout)
+        status.exit_code?.should eq(oracle[:exit_code]), "#{mode} heap baseline #{status}"
+        stdout.to_s.should eq(oracle[:stdout])
+
+        variants.each do |variant, (expected_exit, expected_stderr, collected)|
+          output = File.join(scratch, "#{mode}-#{variant}")
+          transform = ->(ir : String) do
+            ir.should eq(observation.assembler_input)
+            trial_report = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!
+            trial = trial_report.instance_plan
+            candidate = trial_report.method_placements.find!(&.escape.escape.no_escape?)
+            candidate.stack_proof_gaps.should eq(NATIVE_INSTANCE_PENDING_STACK_GAPS)
+            local_calls = trial.program.invocations.select { |call| call.method_ir.method.declaration == candidate.escape.scope }
+            local_calls.map { |call| trial.invocation_root_slot(call.result_id) }.should eq([1, 4])
+            projected = project_native_instance_stack_trial(ir, trial, local_calls)
+            projected.should contain("@instance_roots = internal global [4 x ptr] zeroinitializer")
+            projected.should contain("%root_table_end = getelementptr inbounds [4 x ptr], ptr @instance_roots, i64 0, i64 4")
+            projected.should contain("%value_2 = alloca %instance_class_0, align #{candidate.layout.alignment_bytes}")
+            returned_calls = trial.program.invocations.select do |call|
+              call.method_ir.allocation && call.method_ir.method.result_type.kind.reference?
+            end
+            first, second = returned_calls.zip([1, 3]).map do |call, slot|
+              "  call void @#{trial.method_symbol(call.method_ir)}(ptr %receiver_#{call.result_id}, i32 #{call.argument}, ptr %root_slot_#{slot})"
+            end
+            instrumented = instrument_native_returned_roots(projected, variant, first, second)
+            bridge_allocation = "  %allocated_1 = call ptr @adamas_spec_allocate(i64 #{candidate.layout.size_bytes})"
+            collecting = bridge_allocation.sub("spec_allocate", "spec_collecting_allocate")
+            if variant == :wrong_at_collection
+              collecting = <<-LLVM
+                  %saved_bridge_root = load volatile ptr, ptr %root_slot_1
+                  store volatile ptr @instance_roots, ptr %root_slot_1
+                #{collecting}
+                  store volatile ptr %saved_bridge_root, ptr %root_slot_1
+                LLVM
+            end
+            instrumented = replace_native_instance_ir_line(instrumented, bridge_allocation, collecting)
+            instrumented + "\ndeclare ptr @adamas_spec_collecting_allocate(i64)\n"
+          end
+          observe_native_instance_emission(source_root, output, mode: mode, report_enabled: true, transform_ir: transform, link_object: host)
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(File.join(output, "bundle", "bin", "program"), ["3"], clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(expected_exit), "#{mode} #{variant} #{status}: #{stderr}"
+          stdout.to_s.should eq(oracle[:stdout] + collected)
+          stderr.to_s.should eq(expected_stderr)
+        end
+
+        failure = ->(ir : String) do
+          entry = "#{native_instance_stack_trial_header(plan, local)}\nentry:\n"
+          allocation = local.allocation.not_nil!
+          before = entry + native_instance_allocation_call(plan, allocation) + "\n"
+          ir.includes?(before).should be_true
+          ir.sub(before, "#{entry}  %value_#{allocation.result_id} = inttoptr i64 0 to ptr\n")
+        end
+        failed_output = File.join(scratch, "#{mode}-allocation-failure")
+        observe_native_instance_emission(source_root, failed_output, mode: mode, transform_ir: failure)
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(failed_output, "bundle", "bin", "program"), output: stdout, error: stderr)
+        status.exit_signal?.should eq(Signal::TRAP), "#{mode} local allocation failure #{status}: #{stderr}"
+        stdout.to_s.should be_empty
+        stderr.to_s.should be_empty
       end
     end
   end

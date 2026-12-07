@@ -403,6 +403,12 @@ register finalizers without an explicit source call. This check covers
 source uses in the current instance profile. Allocation failure and
 collector entry remain part of the placement contract.
 
+The implicit-base observer check is defensive in this profile. The
+native path currently admits some contributions with instance variables
+on `Object` or `Reference` that pinned Crystal rejects. Those inputs
+exercise the observer check. Support for reopening these prelude classes
+requires its own parity checks.
+
 Trace the exact emitted record through the sealed class and measured field
 offsets. Its header is an `i32`. Every admitted reference carrier denotes a
 strong field edge, and scalar carriers add none. A method allocation in
@@ -410,16 +416,32 @@ the current slice has only an Int32 field. A constructed holder has a
 strong field edge to its counter. Keep the pointer-edge proof obligation
 open for a record with edges until their stack tracing is accounted for.
 
-Each assessment still reports `RootTransitions`. The query issues no
-memory plan, and ordinary compilation still uses the scanned GC allocation
-and caller root. Before changing the invocation ABI, bind each call to
-its original caller slot. A stack plan must retire only the slot for a
-promoted call and preserve the distinct, populated prefix for remaining
-heap allocations. Exercise a local scalar allocation alongside a
-returned allocation and a later collecting boundary. Check the live
-roots at that boundary and check the returned heap object after the
-worker has exited. A stack-local address must never enter the process
-root table.
+Each assessment carries the open `RootTransitions`, `AllocationFailure`,
+and `CollectorEntry` proof obligations. The query issues no memory plan.
+Ordinary compilation uses the scanned GC allocation and caller root.
+Before changing the invocation ABI, bind each call to its original caller
+slot. A stack plan must retire only the slot for a promoted call and
+preserve the distinct, populated prefix for remaining heap allocations.
+A stack-local address must never enter the process root table.
+
+The mixed product control tries this ABI at the assembler handoff in
+specs. It projects two calls to the same sealed local scalar method
+onto a callee stack allocation without a caller root parameter. It
+compacts the six original slots to four and keeps the caller-root
+handoff for both calls returning heap references. The collector probe
+checks allocation identities before forced collection at a later
+allocation. It collects again after the worker exits to check that the
+returned heap objects survive. A late handoff, a transient wrong root
+at the collection boundary, and a cleared root at worker return each
+have distinct probe failures. The ordinary and projected source
+outputs agree with pinned Crystal in debug and release.
+
+Forcing a null result at the local heap allocation takes the current
+native trap before the first scalar is printed. The trial removes that
+allocation site. This difference requires a contract for allocation
+failure. Removing the call also removes an entry into the collector.
+The control checks the remaining root obligations and leaves the
+failure and collector-entry policies open.
 
 Exercise the local and returned forms over successive captures of the
 same file, along with separate low escape and low field-effect budgets.

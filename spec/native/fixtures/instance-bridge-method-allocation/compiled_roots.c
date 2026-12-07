@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 /* Probe-only declarations for the manifest-pinned arm64 collector. */
 void GC_init(void);
@@ -29,6 +30,7 @@ static const unsigned returned_slots[RETURNED_SLOT_COUNT] = {1, 3};
 /* Atomic storage keeps these disappearing links from becoming strong roots. */
 static void **weak_links;
 static unsigned program_allocations;
+static unsigned collection_allocation;
 static unsigned handoff_count;
 static unsigned first_bad_allocation;
 static unsigned first_bad_slot;
@@ -58,7 +60,7 @@ static int invalid_prior_slot(unsigned prior_count) {
   return first_invalid;
 }
 
-void *adamas_spec_allocate(size_t bytes) {
+static void *allocate(size_t bytes, int collect) {
   unsigned allocation_number = ++program_allocations;
   unsigned prior_count = allocation_number - 1;
   if (prior_count > ROOT_SLOT_COUNT) {
@@ -69,6 +71,20 @@ void *adamas_spec_allocate(size_t bytes) {
   if (bad_slot >= 0 && !first_bad_allocation) {
     first_bad_allocation = allocation_number;
     first_bad_slot = (unsigned)bad_slot;
+  }
+
+  if (collect) {
+    if (collection_allocation) {
+      fputs("unexpected second collection at an allocation\n", stderr);
+      exit(6);
+    }
+    uintptr_t before = GC_get_gc_no();
+    GC_gcollect();
+    if (GC_get_gc_no() <= before) {
+      fputs("forced collection at allocation did not advance GC counter\n", stderr);
+      exit(6);
+    }
+    collection_allocation = allocation_number;
   }
 
   void *object = GC_malloc(bytes);
@@ -87,6 +103,14 @@ void *adamas_spec_allocate(size_t bytes) {
     }
   }
   return object;
+}
+
+void *adamas_spec_allocate(size_t bytes) {
+  return allocate(bytes, 0);
+}
+
+void *adamas_spec_collecting_allocate(size_t bytes) {
+  return allocate(bytes, 1);
 }
 
 static void record_bad_handoff(unsigned slot) {
@@ -121,7 +145,7 @@ static void *run_program(void *opaque) {
   return NULL;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
   GC_init();
   weak_links = GC_malloc_atomic_uncollectable(sizeof(*weak_links) * ROOT_SLOT_COUNT);
   if (!weak_links) {
@@ -158,6 +182,12 @@ int main(void) {
     fprintf(stderr, "expected %u program allocations, got %u\n",
             (unsigned)ROOT_SLOT_COUNT, program_allocations);
     return 5;
+  }
+  unsigned expected_collection = argc == 2 ? (unsigned)strtoul(argv[1], NULL, 10) : 0;
+  if (collection_allocation != expected_collection) {
+    fprintf(stderr, "expected collection at allocation %u, got %u\n",
+            expected_collection, collection_allocation);
+    return 6;
   }
 
   if (handoff_count < RETURNED_SLOT_COUNT) {

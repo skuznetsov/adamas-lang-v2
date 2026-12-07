@@ -10,6 +10,8 @@ module AdamasV2
     Observability
     PointerEdges
     RootTransitions
+    AllocationFailure
+    CollectorEntry
   end
 
   record ProjectNativeInstancePlacementAssessment,
@@ -44,7 +46,9 @@ module AdamasV2
         escape = ProjectNativeInstanceEscapeAnalysis.query(ir, max_escape_operations)
         fields = ProjectNativeInstanceTaintAnalysis.query(ir, max_field_operations)
 
-        gaps = ProjectNativeInstanceStackProofGap::RootTransitions
+        gaps = ProjectNativeInstanceStackProofGap::RootTransitions |
+               ProjectNativeInstanceStackProofGap::AllocationFailure |
+               ProjectNativeInstanceStackProofGap::CollectorEntry
         gaps |= ProjectNativeInstanceStackProofGap::Escape unless escape.escape.no_escape?
         gaps |= ProjectNativeInstanceStackProofGap::FieldEffects if fields.coverage_gap
         if blocker || !escape.escape.no_escape? || fields.coverage_gap

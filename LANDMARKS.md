@@ -211,6 +211,25 @@ after changes to method admission, observer reachability, target layout,
 or the collector.
 [Placement contract](docs/MEMORY_SDD.md#shadow-check-for-stack-placement).
 
+The mixed native instance control trials a stack ABI at the real
+assembler handoff. Two calls to one local scalar method move to an
+aligned callee stack record. Their slots leave the process root table,
+which compacts from six entries to four. Both reference returns keep
+their caller-root handoffs. The test checks the live root prefix before
+forced collection at the third allocation and all four root identities
+after the worker exits. A late handoff, a wrong root during collection,
+and a dropped root each have a distinct failure. A separate mutation
+that skips the in-worker collection fails the boundary check. The
+stack trial and ordinary heap baseline match pinned Crystal in debug and
+release. A forced null at the heap site's allocation traps before the
+first result. The ordinary compiler still uses the heap, and the shadow
+report names root transitions, allocation failure, and collector entry
+as open obligations. The pinned suite passed 5335 examples and the
+hosted C/C++ frame control. Replay the control after changes to root
+slots, the return ABI, placement effects, or the pinned collector.
+[Product control](spec/native/native_instance_product_integration_spec.cr)
+and [placement contract](docs/MEMORY_SDD.md#shadow-check-for-stack-placement).
+
 A top-level native construction can store an earlier object in an
 immutable nominal reference field. The sealed field write and a direct
 field-return call let the shadow query recover the retained allocation.
