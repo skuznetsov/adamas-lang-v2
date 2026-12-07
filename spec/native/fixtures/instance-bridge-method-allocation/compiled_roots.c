@@ -34,6 +34,7 @@ static unsigned collection_allocation;
 static unsigned handoff_count;
 static unsigned first_bad_allocation;
 static unsigned first_bad_slot;
+static int first_bad_slot_is_future;
 static unsigned first_bad_handoff;
 static unsigned failed_link_allocation;
 static int have_bad_handoff;
@@ -44,20 +45,24 @@ static struct counter *volatile *root_slots(void) {
   return (struct counter *volatile *)adamas_spec_root_slots();
 }
 
-static int invalid_prior_slot(unsigned prior_count) {
+static int invalid_root_slot(unsigned prior_count) {
   struct counter *volatile *slots = root_slots();
   if (!slots) {
     return prior_count ? 0 : -1;
   }
 
-  int first_invalid = -1;
   for (unsigned slot = 0; slot < prior_count; ++slot) {
     struct counter *root = slots[slot];
-    if ((!root || root != weak_links[slot]) && first_invalid < 0) {
-      first_invalid = (int)slot;
+    if (!root || root != weak_links[slot]) {
+      return (int)slot;
     }
   }
-  return first_invalid;
+  for (unsigned slot = prior_count; slot < ROOT_SLOT_COUNT; ++slot) {
+    if (slots[slot]) {
+      return (int)slot;
+    }
+  }
+  return -1;
 }
 
 static void *allocate(size_t bytes, int collect) {
@@ -67,10 +72,11 @@ static void *allocate(size_t bytes, int collect) {
     prior_count = ROOT_SLOT_COUNT;
   }
 
-  int bad_slot = invalid_prior_slot(prior_count);
+  int bad_slot = invalid_root_slot(prior_count);
   if (bad_slot >= 0 && !first_bad_allocation) {
     first_bad_allocation = allocation_number;
     first_bad_slot = (unsigned)bad_slot;
+    first_bad_slot_is_future = first_bad_slot >= prior_count;
   }
 
   if (collect) {
@@ -228,6 +234,11 @@ int main(int argc, char **argv) {
 
   printf("collection preserved %d %d\n", slots[1]->value, slots[3]->value);
   if (first_bad_allocation) {
+    if (first_bad_slot_is_future) {
+      fprintf(stderr, "non-null future root slot %u before allocation %u\n",
+              first_bad_slot, first_bad_allocation);
+      return 11;
+    }
     fprintf(stderr, "invalid root slot %u before allocation %u\n",
             first_bad_slot, first_bad_allocation);
     return 9;

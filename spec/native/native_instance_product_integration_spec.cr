@@ -944,10 +944,11 @@ describe "ProductCompiler native instance integration" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-stack-trial") do |scratch|
       host = compile_native_instance_probe_host(scratch, File.join(NATIVE_INSTANCE_RETURN_ALLOCATION, "compiled_roots.c"))
       variants = {
-        intact:              {0, "", "collection preserved 11 37\n"},
-        late_handoff:        {10, "invalid returned root slot 1 at handoff\n", "collection preserved 11 37\n"},
-        wrong_at_collection: {9, "invalid root slot 1 before allocation 3\n", "collection preserved 11 37\n"},
-        lost_first_result:   {7, "first returned object lost after collection\n", ""},
+        intact:                {0, "", "collection preserved 11 37\n"},
+        late_handoff:          {10, "invalid returned root slot 1 at handoff\n", "collection preserved 11 37\n"},
+        wrong_at_collection:   {9, "invalid root slot 1 before allocation 3\n", "collection preserved 11 37\n"},
+        lost_first_result:     {7, "first returned object lost after collection\n", ""},
+        stack_address_in_root: {11, "non-null future root slot 3 before allocation 2\n", "collection preserved 11 37\n"},
       }
       {"debug", "release"}.each do |mode|
         output = File.join(scratch, mode)
@@ -958,6 +959,7 @@ describe "ProductCompiler native instance integration" do
         plan.program.invocations.compact_map { |invocation| plan.invocation_root_slot(invocation.result_id) }.should eq([1, 2, 4, 5])
         local = plan.method_irs.find!(&.method.name.==("local"))
         assessment = report.method_placements.find!(&.escape.scope.==(local.method.declaration))
+        assessment.layout.size_bytes.should eq(8)
         assessment.stack_proof_gaps.should eq(NATIVE_INSTANCE_PENDING_STACK_GAPS)
         returned = report.method_placements.find!(&.escape.escape.escapes_to_caller?)
         returned.stack_proof_gaps.escape?.should be_true
@@ -980,7 +982,16 @@ describe "ProductCompiler native instance integration" do
             projected = project_native_instance_stack_trial(ir, trial, local_calls)
             projected.should contain("@instance_roots = internal global [4 x ptr] zeroinitializer")
             projected.should contain("%root_table_end = getelementptr inbounds [4 x ptr], ptr @instance_roots, i64 0, i64 4")
-            projected.should contain("%value_2 = alloca %instance_class_0, align #{candidate.layout.alignment_bytes}")
+            stack_allocation = "  %value_2 = alloca %instance_class_0, align #{candidate.layout.alignment_bytes}"
+            projected.should contain(stack_allocation)
+            if variant == :stack_address_in_root
+              leaked = <<-LLVM
+                #{stack_allocation}
+                  %future_root = getelementptr inbounds [4 x ptr], ptr @instance_roots, i64 0, i64 3
+                  store volatile ptr %value_2, ptr %future_root
+                LLVM
+              projected = replace_native_instance_ir_line(projected, stack_allocation, leaked)
+            end
             returned_calls = trial.program.invocations.select do |call|
               call.method_ir.allocation && call.method_ir.method.result_type.kind.reference?
             end

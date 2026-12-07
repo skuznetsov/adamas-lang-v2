@@ -230,6 +230,21 @@ slots, the return ABI, placement effects, or the pinned collector.
 [Product control](spec/native/native_instance_product_integration_spec.cr)
 and [placement contract](docs/MEMORY_SDD.md#shadow-check-for-stack-placement).
 
+The mixed trial also checks that every unassigned root slot is null
+at each allocation boundary. A transient stack pointer in slot 3
+fails before allocation 2 even though the subsequent heap handoff
+overwrites it and every root survives the post-worker collection.
+The pinned Boehm 8.2.12 probe observes collection within a successful
+eight-byte allocation and a null result under a 2 MiB heap cap at both
+C optimization levels. Removing the cap and disabling collection fail
+with distinct diagnoses. The generated product traps on a forced null
+at the same eight-byte allocation site. Ordinary placement retains
+both effects. The pinned full suite passed 5336 examples and the hosted
+C/C++ frame control. Recheck the controls when the record size, runtime
+profile, collector, or caller root layout changes.
+[Collector probe](spec/native/native_instance_gc_roots_spec.cr) and
+[allocation contract](docs/MEMORY_SDD.md#allocation-effects-before-stack-placement).
+
 A top-level native construction can store an earlier object in an
 immutable nominal reference field. The sealed field write and a direct
 field-return call let the shadow query recover the retained allocation.

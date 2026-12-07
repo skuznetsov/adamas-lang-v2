@@ -422,26 +422,26 @@ Ordinary compilation uses the scanned GC allocation and caller root.
 Before changing the invocation ABI, bind each call to its original caller
 slot. A stack plan must retire only the slot for a promoted call and
 preserve the distinct, populated prefix for remaining heap allocations.
-A stack-local address must never enter the process root table.
+Unassigned slots stay null at every allocation boundary. A stack-local
+address must never enter the process root table. The projected record
+uses a fixed-size callee-entry slot and initializes its header and Int32
+field before the scalar leaf reads it. Future placement must account for
+all observable bytes and any repeated allocation in the same frame.
 
 The mixed product control tries this ABI at the assembler handoff in
 specs. It projects two calls to the same sealed local scalar method
 onto a callee stack allocation without a caller root parameter. It
 compacts the six original slots to four and keeps the caller-root
-handoff for both calls returning heap references. The collector probe
-checks allocation identities before forced collection at a later
-allocation. It collects again after the worker exits to check that the
-returned heap objects survive. A late handoff, a transient wrong root
-at the collection boundary, and a cleared root at worker return each
-have distinct probe failures. The ordinary and projected source
-outputs agree with pinned Crystal in debug and release.
-
-Forcing a null result at the local heap allocation takes the current
-native trap before the first scalar is printed. The trial removes that
-allocation site. This difference requires a contract for allocation
-failure. Removing the call also removes an entry into the collector.
-The control checks the remaining root obligations and leaves the
-failure and collector-entry policies open.
+handoff for both calls returning heap references. Before each heap
+allocation, the collector probe checks the installed identities and
+the null suffix. It forces collection at a later allocation and again
+after the worker exits to check that the returned heap objects survive.
+A late handoff, a transient wrong live root, a stack address in a future
+slot, and a cleared root at worker return each have distinct probe
+failures. Later root stores overwrite the leaked stack address, so
+post-worker survival alone cannot distinguish that case. The ordinary
+and projected source outputs agree with pinned Crystal in debug and
+release.
 
 Exercise the local and returned forms over successive captures of the
 same file, along with separate low escape and low field-effect budgets.
@@ -452,6 +452,38 @@ finalizers and implicit base contributions to check the observability
 barrier and the constructed holder to distinguish scalar layout from a
 layout with a reference. Removing an independent proof requirement must
 break the corresponding control.
+
+### Allocation effects before stack placement
+
+The current pinned native profile treats a scanned instance allocation
+as potentially returning null and entering collection. A null result
+traps before initializing the record or executing the rest of the body.
+The product control forces null at the exact local heap allocation and
+observes the trap before the first scalar is printed. The stack trial
+omits that call and its failure path.
+
+The pinned collector probe uses the same eight-byte record in a
+standalone process on Darwin arm64. It retains the returned pointers
+in static roots, caps the heap at 2 MiB, and uses the default failure
+handler with zero allocation retries. The collection counter advances
+across a successful allocation, and a later allocation returns null
+within the cap. Exercise both with C compiled at `-O0` and `-O2`.
+The probe makes no forced collection call and does not specify when
+collection or exhaustion occurs in product execution.
+
+Keep the checked allocation and its collector effects in the ordinary
+native profile. A change in storage for an otherwise eligible record
+needs a contract for both effects before it can remove or move that
+allocation. Non-escape, complete field initialization, an empty typed
+pointer map, and matching successful output establish other parts of
+the placement decision. The Pin comparison covers successful source
+execution. Pin's behavior under exhaustion and equivalence of
+collection timing are separate obligations.
+
+Keep the shadow allocation-failure and collector-entry obligations open
+until the exact runtime contract authorizes the proposed transformation
+and the emitted path passes positive and distinguishing negative
+controls.
 
 ### Strong reference fields and shadow retention
 
