@@ -392,20 +392,44 @@ independent operation budgets per method. A direct reference return
 blocks the non-escape requirement. An incomplete escape or field-effect
 query blocks its respective requirement even when the other query closes.
 
-Report the remaining observability, tracing, and root-transition proof
-obligations for every allocation. Measured field carriers alone do not
-close tracing, and known field effects alone do not close observability.
-The query does not select storage or issue a memory plan. It is scoped
-to the supplied plan and has no cross-snapshot cache. Ordinary compilation
-does not request it. The scanned GC allocation and its caller root are
-still the baseline.
+For the sealed local allocation followed by an Int32 receiver leaf, the
+initializer and leaf restrict source uses to the field write, field read,
+and scalar arithmetic. Require complete operation coverage and non-escape
+to close this local observability check. Keep it open and report the source
+witness when an allocated class declares `finalize`, the project contributes
+to an implicit `Object` or `Reference` base, or the program has a joined
+thread or a foreign-retention region. Pinned Crystal construction can
+register finalizers without an explicit source call. This check covers
+source uses in the current instance profile. Allocation failure and
+collector entry remain part of the placement contract.
+
+Trace the exact emitted record through the sealed class and measured field
+offsets. Its header is an `i32`. Every admitted reference carrier denotes a
+strong field edge, and scalar carriers add none. A method allocation in
+the current slice has only an Int32 field. A constructed holder has a
+strong field edge to its counter. Keep the pointer-edge proof obligation
+open for a record with edges until their stack tracing is accounted for.
+
+Each assessment still reports `RootTransitions`. The query issues no
+memory plan, and ordinary compilation still uses the scanned GC allocation
+and caller root. Before changing the invocation ABI, bind each call to
+its original caller slot. A stack plan must retire only the slot for a
+promoted call and preserve the distinct, populated prefix for remaining
+heap allocations. Exercise a local scalar allocation alongside a
+returned allocation and a later collecting boundary. Check the live
+roots at that boundary and check the returned heap object after the
+worker has exited. A stack-local address must never enter the process
+root table.
 
 Exercise the local and returned forms over successive captures of the
 same file, along with separate low escape and low field-effect budgets.
-Run the query at the product backend handoff, compare the actual assembler
-input with observation disabled, and compare the executable output with
-pinned Crystal. Removing an independent proof requirement must break the
-corresponding control.
+Run the query at the product backend handoff and compare the actual
+assembler input with observation disabled. Compare ordinary local and
+returned executable output with pinned Crystal. Use source-defined
+finalizers and implicit base contributions to check the observability
+barrier and the constructed holder to distinguish scalar layout from a
+layout with a reference. Removing an independent proof requirement must
+break the corresponding control.
 
 ### Strong reference fields and shadow retention
 

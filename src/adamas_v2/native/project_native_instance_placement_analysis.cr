@@ -16,6 +16,7 @@ module AdamasV2
     escape : ProjectNativeInstanceEscapeFact,
     field_effects : ProjectNativeInstanceTaintSummary,
     layout : ProjectNativeInstanceLayout,
+    observability_blocker : ProjectHirNodeHandle?,
     stack_proof_gaps : ProjectNativeInstanceStackProofGap
 
   # Shadow only. The issued plan supplies both the scoped method IR and the
@@ -34,19 +35,45 @@ module AdamasV2
         raise ArgumentError.new("placement query budgets must be nonnegative")
       end
 
-      plan.method_irs.compact_map do |ir|
-        next unless allocation = ir.allocation
-        layout = plan.class_for(allocation.initializer.not_nil!.klass.type_key).layout
+      methods = plan.method_irs.select(&.allocation)
+      return [] of ProjectNativeInstancePlacementAssessment if methods.empty?
+
+      blocker = observability_blocker(plan)
+      methods.map do |ir|
+        allocated = plan.class_for(ir.allocation.not_nil!.initializer.not_nil!.klass.type_key)
         escape = ProjectNativeInstanceEscapeAnalysis.query(ir, max_escape_operations)
         fields = ProjectNativeInstanceTaintAnalysis.query(ir, max_field_operations)
 
-        gaps = ProjectNativeInstanceStackProofGap::Observability |
-               ProjectNativeInstanceStackProofGap::PointerEdges |
-               ProjectNativeInstanceStackProofGap::RootTransitions
+        gaps = ProjectNativeInstanceStackProofGap::RootTransitions
         gaps |= ProjectNativeInstanceStackProofGap::Escape unless escape.escape.no_escape?
         gaps |= ProjectNativeInstanceStackProofGap::FieldEffects if fields.coverage_gap
-        ProjectNativeInstancePlacementAssessment.new(escape, fields, layout, gaps)
+        if blocker || !escape.escape.no_escape? || fields.coverage_gap
+          gaps |= ProjectNativeInstanceStackProofGap::Observability
+        end
+        gaps |= ProjectNativeInstanceStackProofGap::PointerEdges unless allocated.reference_fields.empty?
+        ProjectNativeInstancePlacementAssessment.new(escape, fields, allocated.layout, blocker, gaps)
       end
+    end
+
+    private def self.observability_blocker(plan : ProjectNativeInstanceEmissionPlan) : ProjectHirNodeHandle?
+      program = plan.program
+      if boundary = program.joined_thread || program.foreign_retention
+        return boundary.source
+      end
+
+      # A source contribution to an implicit base can add an observer
+      # without adding a call to the sealed method body.
+      if base = program.inventory.class_for_path(["Object"]) || program.inventory.class_for_path(["Reference"])
+        return base.declaration
+      end
+      # Crystal construction can register finalizers implicitly. Look at
+      # every allocated class since allocation frequency can affect collection.
+      plan.planned_classes.each do |entry|
+        if finalizer = entry.klass.methods.find(&.name.==("finalize"))
+          return finalizer.declaration
+        end
+      end
+      nil
     end
   end
 end

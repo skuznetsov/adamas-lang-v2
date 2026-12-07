@@ -522,22 +522,22 @@ describe "ProductCompiler native instance integration" do
             assessment.field_effects.field_initialization_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
             assessment.layout.target_key_sha256.should eq(plan.runtime_facts.target_key_sha256)
             assessment.layout.field_carriers.should eq([AdamasV2::NativeInstanceFieldCarrier::Int32])
-            remaining = AdamasV2::ProjectNativeInstanceStackProofGap::Observability |
-                        AdamasV2::ProjectNativeInstanceStackProofGap::PointerEdges |
-                        AdamasV2::ProjectNativeInstanceStackProofGap::RootTransitions
+            assessment.observability_blocker.should be_nil
+            remaining = AdamasV2::ProjectNativeInstanceStackProofGap::RootTransitions
+            uncovered_observability = remaining | AdamasV2::ProjectNativeInstanceStackProofGap::Observability
             if kind == :local
               previous_scope = assessment.escape.scope
               assessment.stack_proof_gaps.should eq(remaining)
               short_escape = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 3, max_field_operations: 7).first
-              short_escape.stack_proof_gaps.should eq(remaining | AdamasV2::ProjectNativeInstanceStackProofGap::Escape)
+              short_escape.stack_proof_gaps.should eq(uncovered_observability | AdamasV2::ProjectNativeInstanceStackProofGap::Escape)
               short_escape.escape.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceEscapeUnknown::BudgetExhausted)
               short_escape.field_effects.coverage_gap.should be_nil
               short_fields = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 6, max_field_operations: 3).first
-              short_fields.stack_proof_gaps.should eq(remaining | AdamasV2::ProjectNativeInstanceStackProofGap::FieldEffects)
+              short_fields.stack_proof_gaps.should eq(uncovered_observability | AdamasV2::ProjectNativeInstanceStackProofGap::FieldEffects)
               short_fields.escape.should eq(fact)
               short_fields.field_effects.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
             else
-              assessment.stack_proof_gaps.should eq(remaining | AdamasV2::ProjectNativeInstanceStackProofGap::Escape)
+              assessment.stack_proof_gaps.should eq(uncovered_observability | AdamasV2::ProjectNativeInstanceStackProofGap::Escape)
             end
             plain = observe_native_instance_emission(source_root, File.join(scratch, "#{kind}-plain"))
             plain.report.should be_nil
@@ -568,6 +568,86 @@ describe "ProductCompiler native instance integration" do
           stdout.to_s.should eq(oracle[:stdout])
           stderr.to_s.should be_empty
         end
+      end
+    end
+  end
+
+  it "leaves observability open when construction can have an implicit observer" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-observer") do |scratch|
+      source = <<-CRYSTAL
+        class Counter
+          def initialize(@value : ::Int32)
+          end
+
+          def build(value : ::Int32) : ::Int32
+            fresh = ::Counter.new(value)
+            fresh.bump(1)
+          end
+
+          def bump(delta : ::Int32) : ::Int32
+            @value + delta
+          end
+        end
+
+        owner = Counter.new(7)
+        puts(owner.build(11))
+        CRYSTAL
+      finalizer = "  def finalize : ::Int32\n    0\n  end\n"
+      finalizer_class = ->(name : String) { "class #{name}\n  def initialize(@value : ::Int32)\n  end\n#{finalizer}end\n" }
+      {
+        "Counter"   => source.sub("end\n\nowner", "#{finalizer}end\n\nowner"),
+        "Observer"  => finalizer_class.call("Observer") + source.sub("owner = Counter.new", "observer = Observer.new(1)\nowner = Counter.new"),
+        "Reference" => finalizer_class.call("Reference") + source,
+        "Object"    => finalizer_class.call("Object") + source,
+      }.each do |owner, candidate|
+        project = File.join(scratch, owner)
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), candidate)
+        observation = observe_native_instance_emission(project, File.join(scratch, "#{owner}-output"), report_enabled: true)
+        report = observation.report.not_nil!
+        report.method_placements.size.should eq(1), owner
+        assessment = report.method_placements.first
+        assessment.escape.escape.no_escape?.should be_true, owner
+        assessment.field_effects.coverage_gap.should be_nil, owner
+        klass = report.program.inventory.class_for_path([owner]).not_nil!
+        blocker = if owner == "Reference" || owner == "Object"
+                    klass.declaration
+                  else
+                    klass.method("finalize", 0).not_nil!.declaration
+                  end
+        assessment.observability_blocker.should eq(blocker), owner
+        assessment.stack_proof_gaps.observability?.should be_true, owner
+        assessment.stack_proof_gaps.root_transitions?.should be_true, owner
+      end
+    end
+  end
+
+  it "leaves local observability open across thread and foreign boundaries" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-observer-boundary") do |scratch|
+      {
+        "thread-publication" => "ThreadCounter",
+        "foreign-retention"  => "ForeignCounter",
+      }.each do |fixture, klass|
+        method = <<-CRYSTAL
+            def build(value : ::Int32) : ::Int32
+              fresh = ::#{klass}.new(value)
+              fresh.bump(1)
+            end
+          CRYSTAL
+        original = File.read(File.join(__DIR__, "fixtures", "instance-bridge-#{fixture}", "main.cr"))
+        source = original.sub("  def bump", "#{method}\n\n  def bump") + "\nputs(first.build(11))\n"
+        project = File.join(scratch, fixture)
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), source)
+        observation = observe_native_instance_emission(project, File.join(scratch, "#{fixture}-output"), report_enabled: true)
+        report = observation.report.not_nil!
+        report.method_placements.size.should eq(1), fixture
+        assessment = report.method_placements.first
+        boundary = (report.program.joined_thread || report.program.foreign_retention).not_nil!
+        assessment.escape.escape.no_escape?.should be_true, fixture
+        assessment.field_effects.coverage_gap.should be_nil, fixture
+        assessment.observability_blocker.should eq(boundary.source), fixture
+        assessment.stack_proof_gaps.observability?.should be_true, fixture
       end
     end
   end
@@ -1464,6 +1544,11 @@ describe "ProductCompiler native instance integration" do
           constructions = program.constructions
           holder = constructions.last
           retained = constructions[selected_id]
+          plan = report.instance_plan
+          plan.class_for(retained.klass.type_key).reference_fields.should be_empty
+          plan.class_for(holder.klass.type_key).reference_fields.should eq([
+            AdamasV2::ProjectNativeInstanceReferenceField.new(holder.klass.fields.first, 8_u64),
+          ])
           witness = report.field_retentions.last.witness.not_nil!
           witness.should eq(AdamasV2::ProjectNativeInstanceFieldRetention.new(holder, retained, holder.initializer.field_writes.first))
           report.source_snapshot.resolve(holder.argument_source).name.should eq("selected")

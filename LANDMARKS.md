@@ -192,16 +192,23 @@ publication contract.
 and [field effects](docs/MEMORY_SDD.md#shadow-field-effects-from-method-ir).
 
 The shadow stack-placement query combines the sealed method allocation's
-escape and field effects with its measured layout. The local and returned
-forms distinguish `NoEscape` from `EscapesToCaller`. Separate budget cuts
-preserve the corresponding proof gaps. At the test backend handoff, debug
-assembler input is identical with the query enabled and disabled. Both
-programs match pinned Crystal in debug and release. Each budget control
-fails if its proof gap is suppressed. The pinned full suite passed 5332
-examples and the hosted C/C++ frame control. Observability, pointer
-tracing, and root transitions remain proof requirements for changing the
-scanned GC allocation. Replay the controls after changes to the method
-seal, target layout, or analysis coverage.
+escape and field effects with exact measured layout. The fully covered
+local Int32 leaf closes source observability and typed pointer edges.
+The return and independent budget cuts keep observability open. Source
+finalizers, implicit base contributions, and joined-thread and foreign
+boundaries each give an observability witness. Pinned Crystal's LLVM IR
+registers the finalizer of a constructed `Counter`. The layout query
+distinguishes that scalar record from a constructed holder with one
+strong field at byte offset 8 on Darwin arm64.
+At the backend handoff, debug assembler input is identical with the
+query enabled and disabled. Both local and returned forms match pinned
+Crystal in debug and release. Three mutations that omitted the other
+class's finalizer, omitted foreign retention, or erased the pointer map
+failed at their corresponding assertions. The pinned full suite passed
+5334 examples and the hosted C/C++ frame control. Root transitions and
+allocation failure still need a placement contract. Replay the controls
+after changes to method admission, observer reachability, target layout,
+or the collector.
 [Placement contract](docs/MEMORY_SDD.md#shadow-check-for-stack-placement).
 
 A top-level native construction can store an earlier object in an

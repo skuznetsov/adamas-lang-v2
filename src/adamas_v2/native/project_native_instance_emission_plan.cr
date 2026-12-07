@@ -11,6 +11,10 @@ module AdamasV2
     end
   end
 
+  record ProjectNativeInstanceReferenceField,
+    field : ProjectNativeInstanceField,
+    offset_bytes : UInt64
+
   # One semantic owner paired with its program-local type number and the exact
   # TargetData layout measured for this runtime target.
   class ProjectNativeInstancePlannedClass
@@ -19,6 +23,17 @@ module AdamasV2
     getter layout : ProjectNativeInstanceLayout
 
     private def initialize(@klass : ProjectNativeInstanceClass, @class_id : Int32, @layout : ProjectNativeInstanceLayout)
+    end
+
+    # Typed strong references in this exact emitted record. The fixed i32
+    # header and the scalar carriers do not add edges to it.
+    def reference_fields : Array(ProjectNativeInstanceReferenceField)
+      offsets = @layout.field_offsets_bytes
+      @klass.fields.compact_map do |field|
+        if field.value_type.kind.reference?
+          ProjectNativeInstanceReferenceField.new(field, offsets[field.index])
+        end
+      end
     end
 
     protected def self.issue(klass : ProjectNativeInstanceClass, class_id : Int32, layout : ProjectNativeInstanceLayout) : ProjectNativeInstancePlannedClass
