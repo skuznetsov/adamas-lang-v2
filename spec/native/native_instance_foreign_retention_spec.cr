@@ -80,11 +80,41 @@ private def observe_foreign_key_calls(ir : String) : String
 end
 
 module AdamasV2
+  class ProjectNativeInstanceProgramBuilder
+    def self.seal_without_foreign_key_preflight_for_spec(snapshot : ParsedSourceSnapshot) : ProjectNativeInstanceProgram
+      budget = ProjectNominalIndexBudget.new(
+        max_units: 8, max_nodes: 20_000_i64, max_require_edges: 16_i64, max_events: 20_000_i64,
+        max_unit_depth: 4, max_ast_depth: 256, max_total_source_bytes: 65_536_i64,
+      )
+      origins = ProjectSourceOrigins.seal(snapshot, budget).as(ProjectSourceOriginsSealed).origins
+      inventory = ProjectNativeInstanceInventory.build(origins, budget).as(ProjectNativeInstanceInventoryBuilt).inventory
+      environment = SpecSupport::NativeInstanceBridge.pinned_environment
+      bindings = ProjectNativeCoreBindingSet.build(environment, inventory).as(ProjectNativeCoreBindingsBuilt).bindings
+      ProjectNativeInstanceProgramLowering.new(inventory, bindings).seal_without_foreign_key_preflight_for_spec
+    end
+  end
+
+  private class ProjectNativeInstanceProgramLowering
+    # Construct the otherwise complete source stream and let the program seal
+    # check the private key independently of the builder's early refusal.
+    def seal_without_foreign_key_preflight_for_spec : ProjectNativeInstanceProgram
+      origins = @inventory.bridge.source_origins
+      root = origins.root_origin
+      statements = source_statements(root)
+      start = statements.index!(&.kind.unless?)
+      region = ProjectNativeInstanceForeignRetentionSource.resolve(root.tree, statements, start).not_nil!
+      statements[0, start].select(&.kind.assign?).each { |statement| lower_assignment!(root, statement) }
+      lower_foreign_retention!(root, statements[start], region)
+      statements[start + region.statement_count..].each { |statement| lower_puts!(root, statement) }
+      ProjectNativeInstanceProgram.issue(@inventory, @core_bindings, @instructions, validate_closure_and_get_require_order(origins))
+    end
+  end
+
   class ProjectNativeInstanceProgram
     def with_foreign_retention_for_spec(
       *,
       retained : ProjectNativeInstanceRootRef? = nil,
-      empty_read_at : ProjectHirNodeHandle? = nil,
+      empty_read_at : ProjectHirNodeHandle? = @foreign_retention.try(&.empty_read_at),
     ) : ProjectNativeInstanceProgram
       instructions = @instructions.map do |instruction|
         if instruction.is_a?(ProjectNativeInstanceForeignRetentionInstruction)
@@ -93,7 +123,7 @@ module AdamasV2
             retained || instruction.retained,
             instruction.borrowed_at,
             instruction.acquired_at,
-            empty_read_at || instruction.empty_read_at,
+            empty_read_at,
             instruction.retained_at,
             instruction.retrieved_at,
             instruction.released_at,
@@ -182,6 +212,10 @@ describe "native instance foreign retention" do
           snapshot.resolve(witness.retrieved_at).name.should eq("pthread_getspecific")
           snapshot.resolve(witness.released_at).name.should eq("pthread_key_delete")
           snapshot.resolve(witness.source).kind.unless?.should be_true
+          witness.empty_read_at.should be_nil
+          expect_raises(ArgumentError, "foreign retention differs from its exact source calls") do
+            report.program.with_foreign_retention_for_spec(empty_read_at: witness.retrieved_at)
+          end
 
           borrowed_fact = effects[borrowed_id]
           borrowed_fact.borrowed_at.should eq(witness.borrowed_at)
@@ -268,6 +302,9 @@ describe "native instance foreign retention" do
         expect_raises(ArgumentError, "foreign retention differs from its exact source calls") do
           report.program.with_foreign_retention_for_spec(empty_read_at: witness.retrieved_at)
         end
+        expect_raises(ArgumentError, "foreign retention differs from its exact source calls") do
+          report.program.with_foreign_retention_for_spec(empty_read_at: nil)
+        end
 
         stdout = IO::Memory.new
         stderr = IO::Memory.new
@@ -336,6 +373,11 @@ describe "native instance foreign retention" do
         result.compiled?.should be_false, label
         File.exists?(output).should be_false, label
         Dir.glob(File.join(scratch, ".#{label}-output.adamas-native-*")).should be_empty
+        if label == "key-used-outside-region"
+          expect_raises(ArgumentError, "foreign retention differs from its exact source operands") do
+            AdamasV2::ProjectNativeInstanceProgramBuilder.seal_without_foreign_key_preflight_for_spec(result.snapshot)
+          end
+        end
       end
     end
   end
@@ -346,10 +388,14 @@ describe "native instance foreign retention" do
       source = source.insert(source.index!("::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_setspecific"), FOREIGN_EMPTY_KEY_GUARD)
       continuation = source.index!("puts(selected.bump(1))")
       {
-        "read"   => "::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_getspecific(key) == selected.as(::Void*)",
-        "write"  => "::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_setspecific(key, selected.as(::Void*)) == 0",
-        "delete" => "::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_key_delete(key) == 0",
-        "copy"   => "saved = key",
+        "read"           => "::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_getspecific(key) == selected.as(::Void*)",
+        "write"          => "::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_setspecific(key, selected.as(::Void*)) == 0",
+        "delete"         => "::ForeignSlot.exit(1) unless ::ForeignSlot.pthread_key_delete(key) == 0",
+        "copy"           => "saved = key",
+        "read-in-rebind" => "key = key",
+        "op-assign"      => "key += 1_u64",
+        "capture"        => "2.times { puts(key) }",
+        "proc-capture"   => "->(other : ::Int32) { key }",
       }.each do |label, reuse|
         project = File.join(scratch, label)
         Dir.mkdir(project)
@@ -371,6 +417,38 @@ describe "native instance foreign retention" do
         {range.start_byte, range.end_byte}.should eq({key_start, key_start + 3}), label
         File.exists?(output).should be_false, label
         Dir.glob(File.join(scratch, ".#{label}-output.adamas-native-*")).should be_empty
+      end
+    end
+  end
+
+  it "distinguishes a fresh binding from reading the consumed key" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-key-binding") do |scratch|
+      source = File.read(File.join(FOREIGN_RETENTION_FIXTURE, "main.cr"))
+      continuation = source.index!("puts(selected.bump(1))")
+      root_path = File.join(scratch, "main.cr")
+      {
+        "rebind"          => {"key = 5_u64", "rebinding the private foreign key 'key' is outside the native instance slice"},
+        "function-local"  => {"def twice(key : ::Int32) : ::Int32\n  key &+ key\nend", "root execution admits only object bindings and pinned puts"},
+        "block-parameter" => {"2.times { |key| puts(key) }", "root execution admits only object bindings and pinned puts"},
+        "proc-parameter"  => {"->(key : ::Int32) { key }", "root execution admits only object bindings and pinned puts"},
+      }.each do |label, (statement, message)|
+        File.write(root_path, source.insert(continuation, statement + "\n"))
+        output = File.join(scratch, "#{label}-output")
+        result = native_foreign_retention_compiler(scratch).compile(
+          root_path: root_path,
+          output_directory: output,
+          target: FOREIGN_RETENTION_TARGET,
+          mode: "debug",
+        )
+        result.compiled?.should be_false, label
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax), label
+        diagnostic.message.should contain(message), label
+        if label == "rebind"
+          range = diagnostic.range.not_nil!
+          {range.start_byte, range.end_byte}.should eq({continuation, continuation + 3}), label
+        end
+        File.exists?(output).should be_false, label
       end
     end
   end

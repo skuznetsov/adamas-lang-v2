@@ -102,24 +102,58 @@ module AdamasV2
       STATEMENT_COUNT + (empty_read_at ? 1 : 0)
     end
 
-    def outside_key_use(tree : SyntaxTree, statements : Array(SyntaxNode), index : Int32) : SyntaxNode?
-      # Outside this lifetime no root statement may read or overwrite the key.
-      # Nominal and library declarations do not share main's locals.
+    record KeyAccess, node : SyntaxNode, rebinding : Bool
+
+    def outside_key_access(tree : SyntaxTree, statements : Array(SyntaxNode), index : Int32) : KeyAccess?
       pending = [] of NodeRef
-      count = statement_count
+      region_end = index + statement_count
       statements.each_with_index do |statement, position|
-        pending << statement.ref unless position >= index && position < index + count
-      end
-      first : SyntaxNode? = nil
-      while ref = pending.pop?
-        node = tree.resolve(ref)
-        next if node.kind.class_def? || node.kind.module_def? || node.kind.lib_def? || node.kind.require?
-        if node.kind.var? && node.name == key_local && (!first || node.span.start_byte < first.span.start_byte)
-          first = node
+        next if position >= index && position < region_end
+        pending << statement.ref
+        read : SyntaxNode? = nil
+        rebind : SyntaxNode? = nil
+        while ref = pending.pop?
+          node = tree.resolve(ref)
+          case node.kind
+          when .class_def?, .module_def?, .lib_def?, .function_def?, .method_def?, .macro_def?, .require?
+            next
+          when .block?
+            shadows_key = node.block_parameters.any? do |parameter|
+              parameter.named_leaves.any? { |leaf| leaf.name == key_local }
+            end
+            next if shadows_key
+          when .proc_literal?
+            header = node.children[0...-1]
+            shadows_key = header.any? do |child|
+              parameter = tree.resolve(child)
+              parameter.kind.proc_literal_parameter? && parameter.name == key_local
+            end
+            if shadows_key
+              pending.concat(header)
+              next
+            end
+          when .assign?
+            target = tree.resolve(node.children.first)
+            if key_variable?(target)
+              rebind = target if !rebind || target.span.start_byte < rebind.span.start_byte
+              pending << node.children.last
+              next
+            end
+          when .var?
+            read = node if key_variable?(node) && (!read || node.span.start_byte < read.span.start_byte)
+          end
+          pending.concat(node.children)
         end
-        pending.concat(node.children)
+        # A simple assignment only binds on its left, but its value can still
+        # read the key. Operations such as += read their target as well.
+        return KeyAccess.new(read, false) if read
+        return KeyAccess.new(rebind, true) if rebind
       end
-      first
+      nil
+    end
+
+    private def key_variable?(node : SyntaxNode) : Bool
+      node.kind.var? && node.name == key_local
     end
 
     private def self.signature_matches?(tree : SyntaxTree, node : SyntaxNode) : Bool

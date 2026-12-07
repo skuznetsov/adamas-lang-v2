@@ -566,6 +566,10 @@ The region seals the acquisition, any empty-slot read, the store and read,
 and the consuming call to the exact source operands and target ABI.
 Only this sequence may use the private key. A later root use, including
 a copy or a second deletion, is refused at the key before staging.
+An isolated assignment to the key receives the unsupported rebinding
+diagnostic. A read on the right of an assignment still refers to the
+consumed key. A matching formal in a separate definition, block, or Proc
+body does not refer to the root key. Captures still count as uses.
 General handle aliases, key reuse, additional lifetimes, and branch
 joins are outside this slice. No general FFI ownership inference or
 allocation plan takes this call as authority.
@@ -575,7 +579,10 @@ sequence in debug and release. A linked C probe observes the exact key
 passed to the real POSIX create and delete operations. Replacing
 deletion with a success status must leave an outstanding key at process
 exit and fail the probe. Negative source cases cover reading, writing,
-deleting and copying the consumed key. Revert the corridor as one change.
+deleting, copying, and rebinding the key. The program seal rejects an
+outside binding independently of the builder, and it requires the
+empty-slot witness to be present exactly when its call is in the source.
+Revert the corridor as one change.
 
 | Future falsifier | Required signal |
 |---|---|

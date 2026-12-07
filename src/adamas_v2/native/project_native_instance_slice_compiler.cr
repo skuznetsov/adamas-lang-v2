@@ -134,9 +134,13 @@ module AdamasV2
                 when ProjectNativeInstanceProgramBuilt
                   built.program
                 when ProjectNativeInstanceProgramRejected
-                  if built.code == "UseAfterForeignKeyConsumption" && (source = built.source)
+                  code = case built.code
+                         when "UseAfterForeignKeyConsumption"  then NativeDiagnosticCode::InvalidType
+                         when "UnsupportedForeignKeyRebinding" then NativeDiagnosticCode::UnsupportedSyntax
+                         end
+                  if code && (source = built.source)
                     return ProjectNativeInstanceSliceRefused.new(NativeDiagnostic.new(
-                      NativeDiagnosticCode::InvalidType,
+                      code,
                       built.message,
                       inventory.bridge.hir_snapshot.resolve(source).span,
                     ))

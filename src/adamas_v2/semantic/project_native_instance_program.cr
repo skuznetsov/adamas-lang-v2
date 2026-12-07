@@ -615,7 +615,7 @@ module AdamasV2
         raise ArgumentError.new("foreign retention requires its exact root library and source region")
       end
       source = ProjectNativeInstanceForeignRetentionSource.resolve(tree, statements, index)
-      unless source && !source.outside_key_use(tree, statements, index) &&
+      unless source && !source.outside_key_access(tree, statements, index) &&
              locals[source.borrowed_local]? == instruction.borrowed && locals[source.retained_local]? == instruction.retained
         raise ArgumentError.new("foreign retention differs from its exact source operands")
       end
@@ -815,11 +815,15 @@ module AdamasV2
           unless source
             raise refusal("UnsupportedForeignRetention", "expected a private foreign key with the exact borrow, store, read, and delete guards", handle(root, statement.ref))
           end
-          if use = source.outside_key_use(root.tree, statements, index)
-            if use.span.start_byte >= source.released_at.span.end_byte
-              raise refusal("UseAfterForeignKeyConsumption", "foreign key '#{source.key_local}' was consumed by 'pthread_key_delete'", handle(root, use.ref))
+          if access = source.outside_key_access(root.tree, statements, index)
+            location = handle(root, access.node.ref)
+            if access.rebinding
+              raise refusal("UnsupportedForeignKeyRebinding", "rebinding the private foreign key '#{source.key_local}' is outside the native instance slice", location)
             end
-            raise refusal("UnsupportedForeignRetention", "foreign key '#{source.key_local}' is private to its owning region", handle(root, use.ref))
+            if access.node.span.start_byte >= source.released_at.span.end_byte
+              raise refusal("UseAfterForeignKeyConsumption", "foreign key '#{source.key_local}' was consumed by 'pthread_key_delete'", location)
+            end
+            raise refusal("UnsupportedForeignRetention", "foreign key '#{source.key_local}' is private to its owning region", location)
           end
           lower_foreign_retention!(root, statement, source)
           foreign_seen = true
