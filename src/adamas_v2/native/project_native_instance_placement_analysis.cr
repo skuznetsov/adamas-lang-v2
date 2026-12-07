@@ -14,12 +14,55 @@ module AdamasV2
     CollectorEntry
   end
 
+  # A proposed slot layout for all calls to one method in one sealed plan.
+  # The caller still needs an authorized ABI and allocator effect proof.
+  class ProjectNativeInstanceStackRootProjection
+    getter plan : ProjectNativeInstanceEmissionPlan
+    getter method_ir : ProjectNativeInstanceMethodIR
+    getter root_slot_count : Int32
+    @slots : Array(Int32?)
+
+    private def initialize(
+      @plan : ProjectNativeInstanceEmissionPlan,
+      @method_ir : ProjectNativeInstanceMethodIR,
+      @retired_calls : Array(ProjectNativeInstanceInvocation),
+    )
+      retired_slots = @retired_calls.map { |call| @plan.invocation_root_slot(call.result_id).not_nil! }.to_set
+      @root_slot_count = 0
+      @slots = Array(Int32?).new(@plan.root_slot_count) do |slot|
+        next if retired_slots.includes?(slot)
+        @root_slot_count += 1
+        @root_slot_count - 1
+      end
+    end
+
+    protected def self.issue(
+      plan : ProjectNativeInstanceEmissionPlan,
+      method_ir : ProjectNativeInstanceMethodIR,
+    ) : ProjectNativeInstanceStackRootProjection?
+      calls = plan.program.invocations.select { |call| call.method_ir.method.same?(method_ir.method) }
+      return if calls.empty? || calls.any? { |call| !call.method_ir.same?(method_ir) }
+      new(plan, method_ir, calls)
+    end
+
+    def retired_calls : Array(ProjectNativeInstanceInvocation)
+      @retired_calls.dup
+    end
+
+    # A retained slot's new index is also its live prefix size before allocation.
+    def projected_slot(original_slot : Int32) : Int32?
+      raise IndexError.new if original_slot < 0
+      @slots[original_slot]
+    end
+  end
+
   record ProjectNativeInstancePlacementAssessment,
     escape : ProjectNativeInstanceEscapeFact,
     field_effects : ProjectNativeInstanceTaintSummary,
     layout : ProjectNativeInstanceLayout,
     observability_blocker : ProjectHirNodeHandle?,
-    stack_proof_gaps : ProjectNativeInstanceStackProofGap
+    stack_proof_gaps : ProjectNativeInstanceStackProofGap,
+    root_projection : ProjectNativeInstanceStackRootProjection?
 
   # Shadow only. The issued plan supplies both the scoped method IR and the
   # layout. Decisions still need independent proofs before they can affect it.
@@ -46,16 +89,18 @@ module AdamasV2
         escape = ProjectNativeInstanceEscapeAnalysis.query(ir, max_escape_operations)
         fields = ProjectNativeInstanceTaintAnalysis.query(ir, max_field_operations)
 
-        gaps = ProjectNativeInstanceStackProofGap::RootTransitions |
-               ProjectNativeInstanceStackProofGap::AllocationFailure |
-               ProjectNativeInstanceStackProofGap::CollectorEntry
+        gaps = ProjectNativeInstanceStackProofGap::None
         gaps |= ProjectNativeInstanceStackProofGap::Escape unless escape.escape.no_escape?
         gaps |= ProjectNativeInstanceStackProofGap::FieldEffects if fields.coverage_gap
         if blocker || !escape.escape.no_escape? || fields.coverage_gap
           gaps |= ProjectNativeInstanceStackProofGap::Observability
         end
         gaps |= ProjectNativeInstanceStackProofGap::PointerEdges unless allocated.reference_fields.empty?
-        ProjectNativeInstancePlacementAssessment.new(escape, fields, allocated.layout, blocker, gaps)
+        projection = ProjectNativeInstanceStackRootProjection.issue(plan, ir) if gaps == ProjectNativeInstanceStackProofGap::None
+        gaps |= ProjectNativeInstanceStackProofGap::RootTransitions |
+                ProjectNativeInstanceStackProofGap::AllocationFailure |
+                ProjectNativeInstanceStackProofGap::CollectorEntry
+        ProjectNativeInstancePlacementAssessment.new(escape, fields, allocated.layout, blocker, gaps, projection)
       end
     end
 

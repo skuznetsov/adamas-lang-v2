@@ -234,18 +234,17 @@ end
 # any unaccounted-for use of a retired slot when rewriting the survivors.
 private def project_native_instance_stack_trial(
   ir : String,
-  plan : AdamasV2::ProjectNativeInstanceEmissionPlan,
-  local_calls : Array(AdamasV2::ProjectNativeInstanceInvocation),
+  projection : AdamasV2::ProjectNativeInstanceStackRootProjection,
 ) : String
-  local = local_calls.first.method_ir
+  plan = projection.plan
+  local = projection.method_ir
   symbol = plan.method_symbol(local)
-  retired = [] of Int32
+  local_calls = projection.retired_calls
   local_calls.each do |call|
     slot = plan.invocation_root_slot(call.result_id).not_nil!
     arguments = "ptr %receiver_#{call.result_id}, i32 #{call.argument}"
     before = "  %value_#{call.result_id} = call i32 @#{symbol}(#{arguments}, ptr %root_slot_#{slot})"
     ir = replace_native_instance_ir_line(ir, before, "  %value_#{call.result_id} = call i32 @#{symbol}(#{arguments})")
-    retired << slot
   end
 
   allocation = local.allocation.not_nil!
@@ -268,23 +267,26 @@ private def project_native_instance_stack_trial(
   ir = ir.sub(heap_allocation, "  #{raw} = alloca %instance_class_#{klass.class_id}, align #{klass.layout.alignment_bytes}")
 
   old_count = plan.root_slot_count
-  survivors = (0...old_count).reject { |slot| retired.includes?(slot) }
-  slot_map = survivors.each_with_index.to_h
+  new_count = projection.root_slot_count
   old_count.times do |slot|
     address = "  %root_slot_#{slot} = getelementptr inbounds [#{old_count} x ptr], ptr @instance_roots, i64 0, i64 "
-    compact_slot = slot_map[slot]?
+    compact_slot = projection.projected_slot(slot)
     ir = replace_native_instance_ir_line(ir, "#{address}#{slot}", compact_slot ? "#{address}#{compact_slot}" : "")
   end
   retired_calls = local_calls.map { |call| "call_#{call.result_id}" }
   lines = ir.lines.reject do |line|
     transition = line.match(/%(?:pre|post)_root_(call_\d+|\d+)_(\d+)\b/)
-    transition && (retired_calls.includes?(transition[1]) || retired.includes?(transition[2].to_i))
+    transition && (retired_calls.includes?(transition[1]) || projection.projected_slot(transition[2].to_i).nil?)
   end
   ir = lines.join("\n") + "\n"
   old_end = "  %root_table_end = getelementptr inbounds [#{old_count} x ptr], ptr @instance_roots, i64 0, i64 #{old_count}"
-  ir = replace_native_instance_ir_line(ir, old_end, old_end.sub(/#{old_count}\z/, survivors.size.to_s))
-  ir = ir.gsub("[#{old_count} x ptr]", "[#{survivors.size} x ptr]")
-  ir.gsub(/%root_slot_(\d+)\b/) { |_slot, match| "%root_slot_#{slot_map[match[1].to_i]}" }
+  ir = replace_native_instance_ir_line(ir, old_end, old_end.sub(/#{old_count}\z/, new_count.to_s))
+  ir = ir.gsub("[#{old_count} x ptr]", "[#{new_count} x ptr]")
+  ir.gsub(/%root_slot_(\d+)\b/) do |_slot, match|
+    slot = match[1].to_i
+    projected = projection.projected_slot(slot) || raise "stack trial still uses retired root slot #{slot}"
+    "%root_slot_#{projected}"
+  end
 end
 
 private def check_native_method_field_effects(report : AdamasV2::SpecSupport::NativeInstanceReceiverReport, local : Bool) : Nil
@@ -611,12 +613,15 @@ describe "ProductCompiler native instance integration" do
               short_escape.stack_proof_gaps.should eq(uncovered_observability | AdamasV2::ProjectNativeInstanceStackProofGap::Escape)
               short_escape.escape.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceEscapeUnknown::BudgetExhausted)
               short_escape.field_effects.coverage_gap.should be_nil
+              short_escape.root_projection.should be_nil
               short_fields = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 6, max_field_operations: 3).first
               short_fields.stack_proof_gaps.should eq(uncovered_observability | AdamasV2::ProjectNativeInstanceStackProofGap::FieldEffects)
               short_fields.escape.should eq(fact)
               short_fields.field_effects.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+              short_fields.root_projection.should be_nil
             else
               assessment.stack_proof_gaps.should eq(uncovered_observability | AdamasV2::ProjectNativeInstanceStackProofGap::Escape)
+              assessment.root_projection.should be_nil
             end
             plain = observe_native_instance_emission(source_root, File.join(scratch, "#{kind}-plain"))
             plain.report.should be_nil
@@ -697,6 +702,7 @@ describe "ProductCompiler native instance integration" do
         assessment.observability_blocker.should eq(blocker), owner
         assessment.stack_proof_gaps.observability?.should be_true, owner
         assessment.stack_proof_gaps.root_transitions?.should be_true, owner
+        assessment.root_projection.should be_nil, owner
       end
     end
   end
@@ -727,6 +733,7 @@ describe "ProductCompiler native instance integration" do
         assessment.field_effects.coverage_gap.should be_nil, fixture
         assessment.observability_blocker.should eq(boundary.source), fixture
         assessment.stack_proof_gaps.observability?.should be_true, fixture
+        assessment.root_projection.should be_nil, fixture
       end
     end
   end
@@ -961,8 +968,15 @@ describe "ProductCompiler native instance integration" do
         assessment = report.method_placements.find!(&.escape.scope.==(local.method.declaration))
         assessment.layout.size_bytes.should eq(8)
         assessment.stack_proof_gaps.should eq(NATIVE_INSTANCE_PENDING_STACK_GAPS)
+        projection = assessment.root_projection.not_nil!
+        projection.plan.same?(plan).should be_true
+        projection.method_ir.same?(local).should be_true
+        projection.retired_calls.map(&.argument).should eq([13, 17])
+        projection.root_slot_count.should eq(4)
+        (0...plan.root_slot_count).map { |slot| projection.projected_slot(slot) }.should eq([0, nil, 1, 2, nil, 3])
         returned = report.method_placements.find!(&.escape.escape.escapes_to_caller?)
         returned.stack_proof_gaps.escape?.should be_true
+        returned.root_projection.should be_nil
 
         stdout = IO::Memory.new
         status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout)
@@ -977,9 +991,10 @@ describe "ProductCompiler native instance integration" do
             trial = trial_report.instance_plan
             candidate = trial_report.method_placements.find!(&.escape.escape.no_escape?)
             candidate.stack_proof_gaps.should eq(NATIVE_INSTANCE_PENDING_STACK_GAPS)
-            local_calls = trial.program.invocations.select { |call| call.method_ir.method.declaration == candidate.escape.scope }
-            local_calls.map { |call| trial.invocation_root_slot(call.result_id) }.should eq([1, 4])
-            projected = project_native_instance_stack_trial(ir, trial, local_calls)
+            trial_projection = candidate.root_projection.not_nil!
+            trial_projection.plan.same?(trial).should be_true
+            trial_projection.plan.same?(plan).should be_false
+            projected = project_native_instance_stack_trial(ir, trial_projection)
             projected.should contain("@instance_roots = internal global [4 x ptr] zeroinitializer")
             projected.should contain("%root_table_end = getelementptr inbounds [4 x ptr], ptr @instance_roots, i64 0, i64 4")
             stack_allocation = "  %value_2 = alloca %instance_class_0, align #{candidate.layout.alignment_bytes}"

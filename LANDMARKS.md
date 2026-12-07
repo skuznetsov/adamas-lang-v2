@@ -245,6 +245,31 @@ profile, collector, or caller root layout changes.
 [Collector probe](spec/native/native_instance_gc_roots_spec.cr) and
 [allocation contract](docs/MEMORY_SDD.md#allocation-effects-before-stack-placement).
 
+The shadow placement assessment now projects caller root slots from the
+exact sealed plan. The mixed product trial consumes that projection at
+the assembler handoff. It retires original slots 1 and 4 and preserves
+the allocation order of the other four slots. Using invocation result
+IDs as physical slots or issuing a projection after an escape budget cut
+fails the corresponding product assertion. The query withholds the
+projection for returned allocations, incomplete field coverage,
+finalizers, and thread and foreign boundaries. Ordinary compilation uses
+checked heap allocation and caller roots. The full test launcher passed
+5336 examples and the hosted frame control in debug and release. Replay
+the control after changing slot numbering, placement eligibility, or the
+caller ABI.
+[Placement report](src/adamas_v2/native/project_native_instance_placement_analysis.cr)
+and [product control](spec/native/native_instance_product_integration_spec.cr).
+
+A standalone variant of the pinned allocation probe initialized and
+read each record. It compared retaining every static slot with clearing
+each slot after the read. Across three runs per mode at both `-O0` and
+`-O2`, under the same 2 MiB cap, retaining the slots returned null on
+request 119297 or 119553. Clearing them completed all 262144 requests.
+These counts apply to that probe. An unchanged allocation call and null
+check alone cannot establish that changing root lifetime preserves
+later exhaustion behavior. Repeat if the runtime or collector changes.
+[Allocation contract](docs/MEMORY_SDD.md#allocation-effects-before-stack-placement).
+
 A top-level native construction can store an earlier object in an
 immutable nominal reference field. The sealed field write and a direct
 field-return call let the shadow query recover the retained allocation.

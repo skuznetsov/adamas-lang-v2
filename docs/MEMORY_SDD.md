@@ -417,25 +417,35 @@ strong field edge to its counter. Keep the pointer-edge proof obligation
 open for a record with edges until their stack tracing is accounted for.
 
 Each assessment carries the open `RootTransitions`, `AllocationFailure`,
-and `CollectorEntry` proof obligations. The query issues no memory plan.
-Ordinary compilation uses the scanned GC allocation and caller root.
-Before changing the invocation ABI, bind each call to its original caller
-slot. A stack plan must retire only the slot for a promoted call and
-preserve the distinct, populated prefix for remaining heap allocations.
-Unassigned slots stay null at every allocation boundary. A stack-local
-address must never enter the process root table. The projected record
-uses a fixed-size callee-entry slot and initializes its header and Int32
-field before the scalar leaf reads it. Future placement must account for
-all observable bytes and any repeated allocation in the same frame.
+and `CollectorEntry` proof obligations. When escape, field coverage,
+observability, and pointer edges allow a local candidate, the query
+projects the caller-root layout for that method. It binds to the exact
+emission plan and every root-level invocation of the exact method IR.
+The projection retires those calls' original caller slots and gives every
+surviving slot a dense index in the original allocation order. That
+index is the live prefix size before the corresponding heap allocation.
+Reference returns and top-level constructions keep separate slots.
+If evidence is incomplete or the method's calls disagree on the exact
+IR, withhold the projection.
 
-The mixed product control tries this ABI at the assembler handoff in
-specs. It projects two calls to the same sealed local scalar method
-onto a callee stack allocation without a caller root parameter. It
-compacts the six original slots to four and keeps the caller-root
-handoff for both calls returning heap references. Before each heap
-allocation, the collector probe checks the installed identities and
-the null suffix. It forces collection at a later allocation and again
-after the worker exits to check that the returned heap objects survive.
+The projection serves as shadow evidence for placement. Ordinary
+compilation uses scanned GC allocation and a caller root. An ABI that
+consumes a projection must keep unassigned slots null at every allocation
+boundary and keep stack-local addresses out of the process root table.
+The projected record uses a fixed-size callee-entry slot and initializes
+its header and Int32 field before the scalar leaf reads it. Future
+placement must account for all observable bytes and any repeated
+allocation in the same frame.
+
+The mixed product control consumes the projection from the current plan
+at the assembler handoff in specs. It projects two calls to the same
+sealed local scalar method onto a callee stack allocation without a
+caller root parameter. It compacts the six original slots to four and
+keeps the caller-root handoff for both calls returning heap references.
+Before each heap allocation, the collector probe checks the installed
+identities and the null suffix. It forces collection at a later
+allocation and again after the worker exits to check that the returned
+heap objects survive.
 A late handoff, a transient wrong live root, a stack address in a future
 slot, and a cleared root at worker return each have distinct probe
 failures. Later root stores overwrite the leaked stack address, so
@@ -470,6 +480,14 @@ across a successful allocation, and a later allocation returns null
 within the cap. Exercise both with C compiled at `-O0` and `-O2`.
 The probe makes no forced collection call and does not specify when
 collection or exhaustion occurs in product execution.
+
+Reclamation can change later exhaustion even when each call to
+`GC_malloc` requests the same bytes. In a standalone variant of that
+probe, initialize and read each record, then either leave its static slot
+installed or clear it. The retained run reaches null. The cleared run
+completes the request budget under the same heap cap. A change to root
+lifetime must account for this effect as well as collection during the
+current allocation.
 
 Keep the checked allocation and its collector effects in the ordinary
 native profile. A change in storage for an otherwise eligible record
