@@ -83,6 +83,12 @@ module AdamasV2
       methods = plan.method_irs.select(&.allocation)
       return [] of ProjectNativeInstancePlacementAssessment if methods.empty?
 
+      effects = plan.runtime_facts.allocation_effects
+      runtime_gaps = ProjectNativeInstanceStackProofGap::None
+      runtime_gaps |= ProjectNativeInstanceStackProofGap::RootTransitions if effects.process_root_lifetime?
+      runtime_gaps |= ProjectNativeInstanceStackProofGap::AllocationFailure if effects.null_trap_before_initialization?
+      runtime_gaps |= ProjectNativeInstanceStackProofGap::CollectorEntry if effects.may_collect?
+
       blocker = observability_blocker(plan)
       methods.map do |ir|
         allocated = plan.class_for(ir.allocation.not_nil!.initializer.not_nil!.klass.type_key)
@@ -97,10 +103,7 @@ module AdamasV2
         end
         gaps |= ProjectNativeInstanceStackProofGap::PointerEdges unless allocated.reference_fields.empty?
         projection = ProjectNativeInstanceStackRootProjection.issue(plan, ir) if gaps == ProjectNativeInstanceStackProofGap::None
-        gaps |= ProjectNativeInstanceStackProofGap::RootTransitions |
-                ProjectNativeInstanceStackProofGap::AllocationFailure |
-                ProjectNativeInstanceStackProofGap::CollectorEntry
-        ProjectNativeInstancePlacementAssessment.new(escape, fields, allocated.layout, blocker, gaps, projection)
+        ProjectNativeInstancePlacementAssessment.new(escape, fields, allocated.layout, blocker, gaps | runtime_gaps, projection)
       end
     end
 

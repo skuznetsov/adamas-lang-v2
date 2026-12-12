@@ -67,6 +67,7 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
     facts.reload_after_may_collect?.should be_true
     facts.register_before_first_allocation?.should be_true
     facts.unregister_before_exit?.should be_false
+    facts.allocation_effects.should eq(AdamasV2::NativeInstanceAllocationEffect.flags(ProcessRootLifetime, NullTrapBeforeInitialization, MayCollect))
     facts.bundle_relative_library_path.should eq("lib/libgc.1.dylib")
     facts.bundle_install_name.should eq("@rpath/libgc.1.dylib")
     facts.executable_rpath.should eq("@executable_path/../lib")

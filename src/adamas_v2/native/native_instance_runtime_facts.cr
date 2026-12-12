@@ -6,10 +6,21 @@ module AdamasV2
   class NativeInstanceRuntimeFactsError < Exception
   end
 
+  # Effects a replacement for the issued scanned allocation and caller roots
+  # must preserve. These are part of the runtime profile's semantics.
+  @[Flags]
+  enum NativeInstanceAllocationEffect
+    ProcessRootLifetime
+    NullTrapBeforeInitialization
+    MayCollect
+  end
+
   # Immutable metadata for the first BDWGC-backed native instance runtime profile.
   # This class validates link/runtime identities; it never loads the collector or
   # allocates a managed object.
   class NativeInstanceRuntimeFacts
+    getter allocation_effects : NativeInstanceAllocationEffect
+
     struct MachOBuildVersion
       getter platform : String
       getter minimum_macos_version : String
@@ -112,6 +123,7 @@ module AdamasV2
       @executable_rpath : String,
     )
       @dependency_install_names = dependency_install_names.dup
+      @allocation_effects = NativeInstanceAllocationEffect.flags(ProcessRootLifetime, NullTrapBeforeInitialization, MayCollect)
     end
 
     def self.load(manifest_path : String) : NativeInstanceRuntimeFacts

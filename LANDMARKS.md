@@ -287,6 +287,21 @@ the collector.
 [Product control](spec/native/native_instance_product_integration_spec.cr)
 and [allocation contract](docs/MEMORY_SDD.md#allocation-effects-before-stack-placement).
 
+The issued scanned-instance profile requires process-lifetime caller
+roots, a null trap before initialization, and possible collector entry.
+The shadow analysis derives its open runtime obligations from those
+effects. The production plan requires the emitter's exact effect set
+even when source facts allow a local root projection. The product spec
+rejects each missing effect and an unknown additional effect.
+Removing the check and weakening it to subset coverage each fail that
+spec. Omitting collector entry from the issued facts in an archive
+probe produced a backend refusal without an artifact in both debug and
+release. The pinned test launcher passed 5338 examples and the hosted
+C/C++ frame control in debug and release. Recheck if the runtime
+profile, allocator, or emitter changes.
+[Runtime facts](src/adamas_v2/native/native_instance_runtime_facts.cr)
+and [allocation contract](docs/MEMORY_SDD.md#allocation-effects-before-stack-placement).
+
 A top-level native construction can store an earlier object in an
 immutable nominal reference field. The sealed field write and a direct
 field-return call let the shadow query recover the retained allocation.

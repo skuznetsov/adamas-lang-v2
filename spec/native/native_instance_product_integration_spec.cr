@@ -699,6 +699,31 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
+  it "refuses emission plans with incompatible runtime allocation effects" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-allocation-contract") do |scratch|
+      observation = observe_native_instance_emission(NATIVE_INSTANCE_STACK_TRIAL, File.join(scratch, "output"), report_enabled: true)
+      report = observation.report.not_nil!
+      plan = report.instance_plan
+      candidate = report.method_placements.find!(&.escape.escape.no_escape?)
+      candidate.root_projection.not_nil!.plan.same?(plan).should be_true
+      candidate.stack_proof_gaps.should eq(NATIVE_INSTANCE_PENDING_STACK_GAPS)
+
+      effects = plan.runtime_facts.allocation_effects
+      {
+        effects & ~AdamasV2::NativeInstanceAllocationEffect::ProcessRootLifetime,
+        effects & ~AdamasV2::NativeInstanceAllocationEffect::NullTrapBeforeInitialization,
+        effects & ~AdamasV2::NativeInstanceAllocationEffect::MayCollect,
+        effects | ~AdamasV2::NativeInstanceAllocationEffect::All,
+      }.each do |replacement|
+        incompatible = plan.runtime_facts.with_allocation_effects_for_spec(replacement)
+        error = expect_raises(AdamasV2::ProjectNativeInstanceEmissionPlanError, "instance emission requires process roots") do
+          AdamasV2::ProjectNativeInstanceEmissionPlan.build(plan.program, incompatible)
+        end
+        error.code.should eq("UnsupportedAllocationEffects"), "replacement effects #{replacement.value}"
+      end
+    end
+  end
+
   it "leaves observability open when construction can have an implicit observer" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-observer") do |scratch|
       source = <<-CRYSTAL

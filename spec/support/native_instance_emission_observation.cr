@@ -106,6 +106,18 @@ module AdamasV2
     end
   end
 
+  class NativeInstanceRuntimeFacts
+    def with_allocation_effects_for_spec(effects : NativeInstanceAllocationEffect) : self
+      copy = dup
+      copy.allocation_effects_for_spec = effects
+      copy
+    end
+
+    protected def allocation_effects_for_spec=(effects : NativeInstanceAllocationEffect) : Nil
+      @allocation_effects = effects
+    end
+  end
+
   class ProjectNativeInstanceMethodIR
     def with_forged_constructor_argument_for_spec : ProjectNativeInstanceMethodIR
       operations = @operations.dup

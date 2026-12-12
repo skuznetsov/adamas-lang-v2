@@ -416,10 +416,11 @@ the current slice has only an Int32 field. A constructed holder has a
 strong field edge to its counter. Keep the pointer-edge proof obligation
 open for a record with edges until their stack tracing is accounted for.
 
-Each assessment carries the open `RootTransitions`, `AllocationFailure`,
-and `CollectorEntry` proof obligations. When escape, field coverage,
-observability, and pointer edges allow a local candidate, the query
-projects the caller-root layout for that method. It binds to the exact
+Each assessment derives its open `RootTransitions`, `AllocationFailure`,
+and `CollectorEntry` proof obligations from the plan's issued runtime
+allocation effects. When escape, field coverage, observability, and
+pointer edges allow a local candidate, the query projects the caller-root
+layout for that method. It binds to the exact
 emission plan and every root-level invocation of the exact method IR.
 The projection retires those calls' original caller slots and gives every
 surviving slot a dense index in the original allocation order. That
@@ -465,9 +466,15 @@ break the corresponding control.
 
 ### Allocation effects before stack placement
 
-The current pinned native profile treats a scanned instance allocation
-as potentially returning null and entering collection. A null result
-traps before initializing the record or executing the rest of the body.
+The validated native runtime profile issues a contract that keeps caller
+roots installed for the life of the process, traps on a null allocation
+before initialization, and treats each scanned allocation as a possible
+collector entry. The manifest identifies the pinned profile and root
+policy. The runtime facts loader owns the effect contract. Plan validation
+requires the exact effect set supported by the current emitter and
+rejects a missing or additional effect before code generation. This check
+also applies when a plan reaches the native backend for emission.
+
 The product control forces null at the exact local heap allocation and
 observes the trap before the first scalar is printed. The stack trial
 omits that call and its failure path.
@@ -511,10 +518,11 @@ the placement decision. The Pin comparison covers successful source
 execution. Pin's behavior under exhaustion and equivalence of
 collection timing are separate obligations.
 
-Keep the shadow allocation-failure and collector-entry obligations open
-until the exact runtime contract authorizes the proposed transformation
-and the emitted path passes positive and distinguishing negative
-controls.
+Keep all three runtime proof obligations open for the pinned profile.
+A slot projection still describes a candidate for a separate trial.
+Changing root lifetime or replacing a heap allocation requires a
+reviewed runtime contract for that transformation and positive and
+distinguishing negative controls on the emitted path.
 
 ### Strong reference fields and shadow retention
 
