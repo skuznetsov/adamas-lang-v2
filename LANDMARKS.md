@@ -270,6 +270,23 @@ check alone cannot establish that changing root lifetime preserves
 later exhaustion behavior. Repeat if the runtime or collector changes.
 [Allocation contract](docs/MEMORY_SDD.md#allocation-effects-before-stack-placement).
 
+The mixed product control clears the two local heap roots after their
+last scalar use at the assembler handoff. The baseline and the
+experiment keep six slots and six checked heap allocations, and both
+match pinned Crystal in debug and release. After the worker exits and
+collection runs, both local weak links clear and the other four root
+identities survive. Delaying the second clear fails before allocation
+six. An extra static root fails the weak-link check with the six slots
+in their expected state. Forcing null at the second local call still
+traps after the first printed result. These controls establish a change
+in reachability for the pinned collector. The ordinary profile keeps
+its heap allocation and root lifetime. The pinned test launcher passed
+5337 examples and the hosted C/C++ frame control in debug and release.
+Replay after changes to slot lifetime, the call ABI, record layout, or
+the collector.
+[Product control](spec/native/native_instance_product_integration_spec.cr)
+and [allocation contract](docs/MEMORY_SDD.md#allocation-effects-before-stack-placement).
+
 A top-level native construction can store an earlier object in an
 immutable nominal reference field. The sealed field write and a direct
 field-return call let the shadow query recover the retained allocation.

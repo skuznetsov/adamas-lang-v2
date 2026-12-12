@@ -289,6 +289,49 @@ private def project_native_instance_stack_trial(
   end
 end
 
+private def instrument_native_heap_root_lifetime(
+  ir : String,
+  projection : AdamasV2::ProjectNativeInstanceStackRootProjection,
+  variant : Symbol,
+) : String
+  plan = projection.plan
+  plan.root_slot_count.should eq(6)
+  ir = expose_native_root_slots(ir)
+  return ir if variant == :retained
+
+  calls = projection.retired_calls
+  calls.each_with_index do |call, index|
+    slot = plan.invocation_root_slot(call.result_id).not_nil!
+    address = "%root_slot_#{slot}"
+    rooted = "%post_root_call_#{call.result_id}_#{slot}"
+    reload = "  #{rooted} = load volatile ptr, ptr #{address}"
+    clear = "  store volatile ptr null, ptr #{address}"
+    if index == calls.size - 1
+      return_line = "  ret i32 0"
+      case variant
+      when :late_second_clear
+        ir = replace_native_instance_ir_line(ir, return_line, "#{clear}\n#{return_line}")
+        next
+      when :hidden_second_root
+        retain = "  store volatile ptr #{rooted}, ptr @adamas_spec_extra_root"
+        ir = replace_native_instance_ir_line(ir, return_line, "#{retain}\n#{return_line}")
+        ir += "\n@adamas_spec_extra_root = internal global ptr null\n"
+      end
+    end
+    ir = replace_native_instance_ir_line(ir, reload, "#{reload}\n#{clear}")
+  end
+
+  if variant == :failed_allocation
+    local = projection.method_ir
+    allocation = native_instance_allocation_call(plan, local.allocation.not_nil!)
+    entry = "#{native_instance_stack_trial_header(plan, local)}\nentry:\n#{allocation.sub("@GC_malloc(", "@adamas_spec_allocate(")}\n"
+    ir.includes?(entry).should be_true, "expected the emitted local heap allocation"
+    ir = ir.sub(entry, entry.sub("@adamas_spec_allocate(", "@adamas_spec_refuse_second_local("))
+    ir += "\ndeclare ptr @adamas_spec_refuse_second_local(i64)\n"
+  end
+  ir
+end
+
 private def check_native_method_field_effects(report : AdamasV2::SpecSupport::NativeInstanceReceiverReport, local : Bool) : Nil
   method = report.program.invocations.first.method_ir
   allocation = method.allocation.not_nil!
@@ -1051,6 +1094,48 @@ describe "ProductCompiler native instance integration" do
         status.exit_signal?.should eq(Signal::TRAP), "#{mode} local allocation failure #{status}: #{stderr}"
         stdout.to_s.should be_empty
         stderr.to_s.should be_empty
+      end
+    end
+  end
+
+  it "distinguishes clearing local heap roots from keeping them through collection" do
+    source_root = NATIVE_INSTANCE_STACK_TRIAL
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+    oracle[:success].should be_true, oracle[:stderr]
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-heap-lifetime") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(source_root, "heap_lifetime.c"))
+      variants = {
+        retained:           {0, "", oracle[:stdout]},
+        released:           {0, "", oracle[:stdout]},
+        late_second_clear:  {7, "invalid root slot 4 before allocation 6\n", "14\n18\n"},
+        hidden_second_root: {9, "released object in slot 4 survived collection\n", oracle[:stdout]},
+        failed_allocation:  {nil, "", "14\n"},
+      }
+      {"debug", "release"}.each do |mode|
+        variants.each do |variant, (exit_code, expected_error, expected_output)|
+          output = File.join(scratch, "#{mode}-#{variant}")
+          transform = ->(ir : String) do
+            report = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!
+            projection = report.method_placements.find!(&.escape.escape.no_escape?).root_projection.not_nil!
+            projection.plan.same?(report.instance_plan).should be_true
+            instrument_native_heap_root_lifetime(ir, projection, variant)
+          end
+          observe_native_instance_emission(source_root, output, mode: mode, report_enabled: true, transform_ir: transform, link_object: host)
+          executable = File.join(output, "bundle", "bin", "program")
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          if variant == :failed_allocation
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, output: stdout, error: stderr)
+            status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{variant} #{status}: #{stderr}"
+          else
+            args = variant == :retained ? ["retained"] : [] of String
+            status = Process.run(executable, args, clear_env: true, output: stdout, error: stderr)
+            status.exit_code?.should eq(exit_code), "#{mode} #{variant} #{status}: #{stderr}"
+          end
+          stdout.to_s.should eq(expected_output)
+          stderr.to_s.should eq(expected_error)
+        end
       end
     end
   end

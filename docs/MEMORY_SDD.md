@@ -489,6 +489,19 @@ completes the request budget under the same heap cap. A change to root
 lifetime must account for this effect as well as collection during the
 current allocation.
 
+At the actual assembler handoff, exercise earlier root clearing separately
+from stack placement. Use the mixed fixture and the current sealed
+projection to clear the two local slots after their scalar calls return.
+Keep all six slots, the same allocation requests, and the checked heap
+ABI. Check slot identity and emptiness before each allocation.
+Use weak links after worker exit to distinguish the two collectible
+locals from the four preserved heap objects. A delayed clear must fail
+at the next allocating call. Keeping an extra static reference to a
+cleared local must fail the weak-link check even when all six slots have
+their expected contents. Force a null return at the second local
+allocation to check that the trap still follows the first scalar result
+and precedes all subsequent output.
+
 Keep the checked allocation and its collector effects in the ordinary
 native profile. A change in storage for an otherwise eligible record
 needs a contract for both effects before it can remove or move that
