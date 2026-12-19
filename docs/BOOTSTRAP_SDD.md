@@ -122,6 +122,19 @@ When an effect cannot be captured, preserve language behavior for that run but m
 
 The foundation, lexer/parser/native slice packets, and the other subsystem/design documents define bounded evidence or contracts; they do not satisfy the full-compiler implementation gates. The [First Slice Plan](FIRST_SLICE_PLAN.md) records the original source foundation. No `S1`, `S2`, or `S3` build command, Adamas-produced stage binary, or bootstrap success result is admitted by this SDD.
 
+The [bounded bootstrap frontier spec](../spec/compiler/bootstrap_frontier_spec.cr)
+runs the checked-in CLI entry through `ProductCompiler` with the CLI's
+local discovery limits and extensions disabled. The entry parses completely.
+Discovery reaches the source-unit budget at `src/adamas_v2.cr`. The test
+requires this specific diagnostic and no native output on refusal. A future
+successful build must produce an executable. A local required helper runs
+under the same limits. A missing helper and a malformed entry distinguish
+other failures from the observed budget limit.
+
+This test exercises source capture and the bounded product path. It provides
+no `S2` evidence. Stage admission still requires the frozen closure and a
+successor built by an Adamas-produced compiler.
+
 ## Resource limits, stop rules, and unresolved local inputs
 
 For each bootstrap stage build or full-stage verification gate, record wall-time cap, memory cap, worker count, output/disk cap, cache state, and exact command. For the first such run, choose explicit conservative caps from the available host capacity and report that basis; once measurements exist, revise caps only with observed peak/time and a stated justification. Sampled RSS threshold monitoring is a guard whose coverage depends on its sampling interval and mechanism, not proof of instantaneous peak RSS. If an exact peak measure is unavailable, record it as unknown while retaining the declared stop limits. A budget exit is `BudgetExceeded`, not success or proof of a compiler defect. Preserve the failure artifact/log, identify whether the signal is timeout, memory, toolchain, source drift, or semantic mismatch, and change a cap only when evidence justifies that change. Do not retry indefinitely with larger limits.
