@@ -4,6 +4,17 @@
 
 Build an Adamas compiler that reaches a correct `S0 → S1 → S2 → S3` self-bootstrap while preserving the full pinned Crystal 1.21.1 language and standard library, with additive gated extensions. The current pin is upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). This is the umbrella goal; no stage bootstrap or full-language capability is currently admitted. The active operation authority is local-only; no push, remote history change, or publication is authorized.
 
+## Product compatibility and bootstrap entry
+
+The [product matrix](spec/native/product_compatibility_spec.cr) exercises
+local compound assignments across files and through a C caller. It also
+checks that unused typed failures preserve graph selection while invalid
+failure bodies and their dependencies still prevent publication.
+The [bootstrap entry controls](docs/BOOTSTRAP_SDD.md#local-product-entry-and-pinned-dependency-controls)
+separate discovery limits, unresolved external sources and the native
+readiness rule for a captured standard library. Replay them before
+attributing bootstrap progress to a larger source budget.
+
 ## Checked scalar C call ABI, 2026-12-04
 
 A closed integer C export graph returns each scalar directly and traps

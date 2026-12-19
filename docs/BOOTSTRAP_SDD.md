@@ -122,6 +122,8 @@ When an effect cannot be captured, preserve language behavior for that run but m
 
 The foundation, lexer/parser/native slice packets, and the other subsystem/design documents define bounded evidence or contracts; they do not satisfy the full-compiler implementation gates. The [First Slice Plan](FIRST_SLICE_PLAN.md) records the original source foundation. No `S1`, `S2`, or `S3` build command, Adamas-produced stage binary, or bootstrap success result is admitted by this SDD.
 
+### Local product entry and pinned dependency controls
+
 The [bounded bootstrap frontier spec](../spec/compiler/bootstrap_frontier_spec.cr)
 runs the checked-in CLI entry through `ProductCompiler` with the CLI's
 local discovery limits and extensions disabled. The entry parses completely.
@@ -130,6 +132,25 @@ requires this specific diagnostic and no native output on refusal. A future
 successful build must produce an executable. A local required helper runs
 under the same limits. A missing helper and a malformed entry distinguish
 other failures from the observed budget limit.
+
+The unit limit is one of several independent blockers. At `c1505c9`,
+the CLI built by Crystal 1.21.1 on Darwin arm64 produced the following
+results with its stock limits. Each command exited 1 without publishing
+an output directory. The small control contains `require "sync/mutex"`
+followed by `42` on the next line.
+
+| Input | Local sources only | [Locked source profile](PINNED_CRYSTAL_CLI_DISCOVERY_SDD.md) |
+| --- | --- | --- |
+| `bin/adamas-v2.cr` | Discovery cannot resolve `sync/mutex` in `source_revision.cr` and `node_ref.cr`. It also exhausts the unit limit in `src/adamas_v2.cr`. | Discovery reaches the depth limit at `require "./waiter"` in pinned `src/sync/mu.cr`. The unit limit also fires in `src/adamas_v2.cr`. |
+| Small control | Discovery reports `UnknownExternalDependency` on the require. | Capture and parsing complete. The CLI reports `PinnedSourcesUnsupported` on the require. Native compilation is skipped. |
+
+In separate local-only `ProductCompiler` probes with larger discovery
+budgets, 32 and 256 captured units still left unresolved external
+dependencies. Returning to the stock limits reproduced the eight-unit
+result. Changing the unit cap alone cannot provide a standard library.
+Repeat both inputs in both profiles when the require graph, source pin,
+discovery limits or native readiness rules change. Diagnostic ordering
+and the exact require at a limit depend on those inputs.
 
 This test exercises source capture and the bounded product path. It provides
 no `S2` evidence. Stage admission still requires the frozen closure and a
