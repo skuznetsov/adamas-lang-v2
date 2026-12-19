@@ -51,3 +51,14 @@ An absent or uninitialized target is rejected before RHS lowering. Bool, NoValue
 Overflow follows the existing backend checked-operation status path. The intrinsic branches before the same-slot store. The tests do not establish an `OverflowError` object, traceback, unwinding, or general Crystal exception parity. The run does not establish custom operator dispatch, other numeric types, other assignment targets, general Crystal or standard-library compatibility, whole-program behavior, ABI stability, self-hosting, or bootstrap readiness.
 
 Evidence expires if any pinned native source/spec, active V5 map or selected consumer, compiler/toolchain, gate runner/supervisor, physical input snapshot, or relevant dynamic spec roster changes. Refresh by preparing a new bounded snapshot and rerunning the reviewed gate; retain any failure and stop without automatic retry.
+
+## Project compilation
+
+The project source validator admits the same local `+=`, `-=` and `*=`
+operator spellings as scalar lowering. It checks the source-owned token
+between a plain local target and the RHS, then visits both operands.
+The existing type, slot and checked-arithmetic rules still apply.
+`spec/native/product_compatibility_spec.cr` runs products and observes
+their results through a harness compiled from the same snapshot. It
+also links a C caller against the generated header and object, exercises
+a local required helper, and checks refusal without publication.

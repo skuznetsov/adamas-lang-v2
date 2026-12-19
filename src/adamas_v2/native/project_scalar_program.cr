@@ -438,6 +438,22 @@ module AdamasV2
         end
         validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
         validate_scalar_source_node!(origin, children.last, budget, nominal_method_inventory, export_sources, failure_context)
+      when .op_assign?
+        unless children.size == 2 && (stem = node.name) &&
+               (operator = ScalarLocalOpAssignmentPlan.from_stem(stem)) && (span = node.name_span)
+          raise ArgumentError.new("scalar compound assignment requires an admitted operator and two operands")
+        end
+        target = origin.tree.resolve(children.first)
+        span.validate_for!(origin.revision)
+        spelling = ScalarLocalOpAssignmentPlan.spelling(operator)
+        unless target.kind.var? && target.name && target.children.empty? &&
+               span.start_byte >= target.span.end_byte &&
+               span.end_byte <= origin.tree.resolve(children.last).span.start_byte &&
+               String.new(origin.revision.bytes[span.start_byte.to_i...span.end_byte.to_i]) == spelling
+          raise ArgumentError.new("scalar compound assignment requires an exact local target and operator")
+        end
+        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
+        validate_scalar_source_node!(origin, children.last, budget, nominal_method_inventory, export_sources, failure_context)
       when .call?
         name = node.name
         form = node.call_form
