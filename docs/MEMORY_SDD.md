@@ -509,6 +509,23 @@ their expected contents. Force a null return at the second local
 allocation to check that the trap still follows the first scalar result
 and precedes all subsequent output.
 
+Probe whether the scalar leaf can read from a stack copy while the
+original checked heap allocation, initialized record, and caller root
+remain in place. Observe the actual leaf receiver and force a collection
+at each local allocation boundary. Compare the successful source output
+against Pin and force null at each local call. Use separate controls
+for a heap receiver, a skipped collection probe, and a cleared root.
+Perturb only the verified stack copy at leaf entry and check the changed
+output to distinguish its field read from a read through the heap root.
+Redirect the emitted field read to the heap root as a separate mutant
+control while retaining the stack receiver observation.
+This test uses the pinned Darwin arm64 stack bounds and keeps all heap
+allocations. The probe controls the collection schedule. Its own reads
+can keep pointers live on a conservatively scanned stack. The result
+establishes which copy the leaf reads under instrumentation. It cannot
+establish that the collector needs a particular slot or that omitting
+the allocation preserves observable effects.
+
 Keep the checked allocation and its collector effects in the ordinary
 native profile. A change in storage for an otherwise eligible record
 needs a contract for both effects before it can remove or move that

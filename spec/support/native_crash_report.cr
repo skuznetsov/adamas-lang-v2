@@ -40,7 +40,8 @@ module AdamasV2::SpecSupport::NativeCrashReport
 
   def self.run(executable : String,
                output : Process::Redirect | IO = Process::Redirect::Close,
-               error : Process::Redirect | IO = Process::Redirect::Close) : Process::Status
+               error : Process::Redirect | IO = Process::Redirect::Close,
+               args : Enumerable(String)? = nil) : Process::Status
     {% if flag?(:darwin) %}
       # ReportCrash can suppress repeated crashes under one executable name.
       # Give each probe its own basename within the caller's scratch directory.
@@ -52,7 +53,7 @@ module AdamasV2::SpecSupport::NativeCrashReport
     {% end %}
 
     started = Time.utc
-    child = Process.new(executable, output: output, error: error)
+    child = Process.new(executable, args: args, output: output, error: error)
     pid = child.pid
     status = child.wait
     {% if flag?(:darwin) %}

@@ -302,6 +302,20 @@ profile, allocator, or emitter changes.
 [Runtime facts](src/adamas_v2/native/native_instance_runtime_facts.cr)
 and [allocation contract](docs/MEMORY_SDD.md#allocation-effects-before-stack-placement).
 
+The instrumented mixed-instance product keeps checked heap allocations
+and caller roots while the local scalar leaf reads a stack copy. On
+the pinned Darwin arm64 profile, changing only that copy at leaf entry
+shifts the first two results from 14 and 18 to 114 and 118 in debug
+and release. Redirecting the actual field load to the heap restores
+the original values even though the observer still sees a stack
+receiver. The remaining results stay 12, 38 and 24. Null allocation
+still traps before the first or second local result. This distinguishes
+the source of the load under instrumentation. Allocation removal and
+production stack placement remain open. Replay with changes to the
+leaf ABI, field layout, root policy or runtime effects.
+[Product probe](spec/native/native_instance_product_integration_spec.cr)
+and [scope](docs/MEMORY_SDD.md#allocation-effects-before-stack-placement).
+
 A top-level native construction can store an earlier object in an
 immutable nominal reference field. The sealed field write and a direct
 field-return call let the shadow query recover the retained allocation.

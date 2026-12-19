@@ -321,15 +321,67 @@ private def instrument_native_heap_root_lifetime(
     ir = replace_native_instance_ir_line(ir, reload, "#{reload}\n#{clear}")
   end
 
-  if variant == :failed_allocation
-    local = projection.method_ir
-    allocation = native_instance_allocation_call(plan, local.allocation.not_nil!)
-    entry = "#{native_instance_stack_trial_header(plan, local)}\nentry:\n#{allocation.sub("@GC_malloc(", "@adamas_spec_allocate(")}\n"
-    ir.includes?(entry).should be_true, "expected the emitted local heap allocation"
-    ir = ir.sub(entry, entry.sub("@adamas_spec_allocate(", "@adamas_spec_refuse_second_local("))
-    ir += "\ndeclare ptr @adamas_spec_refuse_second_local(i64)\n"
-  end
+  ir = redirect_native_local_allocation(ir, projection, "adamas_spec_refuse_second_local") if variant == :failed_allocation
   ir
+end
+
+private def redirect_native_local_allocation(
+  ir : String,
+  projection : AdamasV2::ProjectNativeInstanceStackRootProjection,
+  symbol : String,
+) : String
+  plan = projection.plan
+  local = projection.method_ir
+  allocation = native_instance_allocation_call(plan, local.allocation.not_nil!)
+  entry = "#{native_instance_stack_trial_header(plan, local)}\nentry:\n#{allocation.sub("@GC_malloc(", "@adamas_spec_allocate(")}\n"
+  ir.includes?(entry).should be_true, "expected the emitted local heap allocation"
+  ir.sub(entry, entry.sub("@adamas_spec_allocate(", "@#{symbol}(")) + "\ndeclare ptr @#{symbol}(i64)\n"
+end
+
+# Keep the rooted heap record and copy its initialized bytes just before the
+# leaf call. The leaf observer receives the same pointer as its field read.
+private def instrument_native_stack_copy(
+  ir : String,
+  projection : AdamasV2::ProjectNativeInstanceStackRootProjection,
+  variant : Symbol,
+) : String
+  plan = projection.plan
+  local = projection.method_ir
+  allocation = local.allocation.not_nil!
+  klass = plan.class_for(allocation.initializer.not_nil!.klass.type_key)
+  copy_type = "%instance_class_#{klass.class_id}"
+  alignment = klass.layout.alignment_bytes
+  heap = "%value_#{allocation.result_id}"
+  call = local.operations.find!(&.kind.call_int32?)
+  leaf = call.scalar_call.not_nil!
+  symbol = plan.method_symbol(leaf.target)
+  before = "  %value_#{call.result_id} = call i32 @#{symbol}(ptr #{heap}, i32 #{leaf.argument})"
+  receiver = variant == :heap_receiver ? heap : "%stack_record"
+  copy = <<-LLVM
+      %stack_record = alloca #{copy_type}, align #{alignment}
+      %initialized_record = load #{copy_type}, ptr #{heap}, align #{alignment}
+      store #{copy_type} %initialized_record, ptr %stack_record, align #{alignment}
+    #{before.sub("ptr #{heap},", "ptr #{receiver},")}
+    LLVM
+
+  ir = instrument_native_heap_root_lifetime(ir, projection, variant == :released_root ? :released : :retained)
+  ir = redirect_native_local_allocation(ir, projection, "adamas_spec_collect_local") unless variant == :skipped_collection
+  ir = replace_native_instance_ir_line(ir, before, copy)
+  leaf_entry = "define internal i32 @#{symbol}(ptr %receiver, i32 %argument) {\nentry:\n"
+  ir.includes?(leaf_entry).should be_true, "expected the emitted scalar leaf"
+  ir = ir.sub(leaf_entry, leaf_entry + "  call void @adamas_spec_check_local_receiver(ptr %receiver)\n")
+  if variant == :heap_field_read
+    start = ir.index!(leaf_entry)
+    finish = ir.index!("\n}", start)
+    leaf = ir[start...finish]
+    reads = leaf.lines.select { |line| line.includes?("getelementptr inbounds %instance_class_") && line.includes?("ptr %receiver,") }
+    reads.size.should eq(1), "expected exactly one leaf field read"
+    leaf = leaf.sub(reads.first, reads.first.sub("ptr %receiver,", "ptr %field_receiver,"))
+    leaf = leaf.sub(leaf_entry, leaf_entry + "  %field_receiver = call ptr @adamas_spec_local_heap(ptr %receiver)\n")
+    ir = ir[0...start] + leaf + ir[finish..]
+    ir += "\ndeclare ptr @adamas_spec_local_heap(ptr)\n"
+  end
+  ir + "\ndeclare void @adamas_spec_check_local_receiver(ptr)\n"
 end
 
 private def check_native_method_field_effects(report : AdamasV2::SpecSupport::NativeInstanceReceiverReport, local : Bool) : Nil
@@ -1160,6 +1212,68 @@ describe "ProductCompiler native instance integration" do
           end
           stdout.to_s.should eq(expected_output)
           stderr.to_s.should eq(expected_error)
+        end
+      end
+    end
+  end
+
+  it "reads a stack copy while preserving the checked heap allocation and root" do
+    source_root = NATIVE_INSTANCE_STACK_TRIAL
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+    oracle[:success].should be_true, oracle[:stderr]
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-stack-effects") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(source_root, "heap_lifetime.c"))
+      variants = {
+        intact:             {0, "", oracle[:stdout]},
+        heap_receiver:      {11, "local receiver for slot 1 is outside the worker stack\n", ""},
+        heap_field_read:    {0, "", oracle[:stdout]},
+        skipped_collection: {10, "local allocation at slot 1 skipped probe collection\n", ""},
+        released_root:      {7, "invalid root slot 1 before allocation 3\n", "14\n"},
+      }
+      {"debug", "release"}.each do |mode|
+        variants.each do |variant, (exit_code, expected_error, expected_output)|
+          output = File.join(scratch, "#{mode}-#{variant}")
+          transform = ->(ir : String) do
+            report = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!
+            candidate = report.method_placements.find!(&.escape.escape.no_escape?)
+            candidate.stack_proof_gaps.should eq(NATIVE_INSTANCE_PENDING_STACK_GAPS)
+            projection = candidate.root_projection.not_nil!
+            projection.plan.same?(report.instance_plan).should be_true
+            instrument_native_stack_copy(ir, projection, variant)
+          end
+          observe_native_instance_emission(source_root, output, mode: mode, report_enabled: true, transform_ir: transform, link_object: host)
+          executable = File.join(output, "bundle", "bin", "program")
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(executable, ["stack-copy"], clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(exit_code), "#{mode} #{variant} #{status}: #{stderr}"
+          stdout.to_s.should eq(expected_output)
+          stderr.to_s.should eq(expected_error)
+
+          if variant == :heap_field_read
+            stdout = IO::Memory.new
+            stderr = IO::Memory.new
+            status = Process.run(executable, ["stack-copy", "perturb"], clear_env: true, output: stdout, error: stderr)
+            status.exit_code?.should eq(0), "#{mode} heap field mutant #{status}: #{stderr}"
+            stdout.to_s.should eq(oracle[:stdout])
+            stderr.to_s.should be_empty
+          end
+          next unless variant == :intact
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(executable, ["stack-copy", "perturb"], clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(0), "#{mode} perturb #{status}: #{stderr}"
+          stdout.to_s.should eq("114\n118\n12\n38\n24\n")
+          stderr.to_s.should be_empty
+          {"fail-first" => "", "fail-second" => "14\n"}.each do |failure, prefix|
+            stdout = IO::Memory.new
+            stderr = IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: ["stack-copy", failure], output: stdout, error: stderr)
+            status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{failure} #{status}: #{stderr}"
+            stdout.to_s.should eq(prefix)
+            stderr.to_s.should be_empty
+          end
         end
       end
     end
