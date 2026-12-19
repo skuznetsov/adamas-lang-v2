@@ -64,6 +64,10 @@ module AdamasV2
       @argument_sources.dup
     end
 
+    def argument_source(index : Int32) : ProjectHirNodeHandle
+      @argument_sources[index]
+    end
+
     def initial_value : Int32 | ProjectNativeInstanceRootRef
       raise ArgumentError.new("constructor has more than one argument") unless @initial_values.size == 1
       @initial_values.first
@@ -74,15 +78,15 @@ module AdamasV2
       @argument_sources.first
     end
 
-    # Each declared field must be initialized exactly once. Multiple fields
-    # are supported only for scalar Int32 values.
+    # Each declared field must be initialized exactly once. Admit homogeneous
+    # Int32 or strong-reference records, preserving source parameter positions.
     def self.supported_initializer?(klass : ProjectNativeInstanceClass, ir : ProjectNativeInstanceInitializerIR) : Bool
       fields = klass.fields
       writes = ir.field_writes
       return false if fields.empty? || writes.size != fields.size || ir.method.parameters.size != fields.size
       return false unless ir.klass.type_key.same_type?(klass.type_key)
       return false unless fields.all? { |field| field.value_type.kind.int32? } ||
-                          (fields.size == 1 && fields.first.value_type.kind.reference?)
+                          fields.all? { |field| field.value_type.kind.reference? }
       return false unless writes.map(&.field.index).uniq.size == fields.size
       writes.each_with_index.all? do |write, index|
         field = write.field
@@ -1266,7 +1270,7 @@ module AdamasV2
              raise refusal("InitializerRejected", "initializer lowering returned an unsupported result")
            end
       unless ProjectNativeInstanceConstructInstruction.supported_initializer?(klass, ir)
-        raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using ordered Int32 ivar parameters or one exact reference parameter")
+        raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using ordered Int32 or strong-reference ivar parameters")
       end
       @initializers << {klass, ir}
       ir

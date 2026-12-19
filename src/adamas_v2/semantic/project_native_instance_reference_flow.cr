@@ -11,7 +11,11 @@ module AdamasV2
   record ProjectNativeInstanceFieldRetention,
     holder : ProjectNativeInstanceConstructInstruction,
     retained : ProjectNativeInstanceConstructInstruction,
-    write : ProjectNativeInstanceFieldWrite
+    write : ProjectNativeInstanceFieldWrite do
+    def argument_source : ProjectHirNodeHandle
+      holder.argument_source(write.value_id - 1)
+    end
+  end
 
   record ProjectNativeInstanceRetentionFact,
     state : ProjectNativeInstanceEffectState,
@@ -42,7 +46,8 @@ module AdamasV2
     call_source : ProjectHirNodeHandle,
     return_source : ProjectHirNodeHandle,
     field_retention : ProjectNativeInstanceFieldRetention? = nil,
-    field_store : ProjectNativeInstanceReferenceStore? = nil
+    field_store : ProjectNativeInstanceReferenceStore? = nil,
+    argument_source : ProjectHirNodeHandle? = nil
 
   record ProjectNativeInstanceReferenceOrigin,
     allocation : ProjectNativeInstanceConstructInstruction?,
@@ -53,7 +58,8 @@ module AdamasV2
     holder : ProjectNativeInstanceConstructInstruction,
     retained : ProjectNativeInstanceConstructInstruction,
     source : ProjectHirNodeHandle,
-    call_source : ProjectHirNodeHandle
+    call_source : ProjectHirNodeHandle,
+    argument_source : ProjectHirNodeHandle
 
   # Source-ordered facts over one sealed program. Queries charge the same
   # provenance edges on every access.
@@ -79,11 +85,12 @@ module AdamasV2
       def strong_edge(holder : ProjectNativeInstanceConstructInstruction) : ProjectNativeInstanceStrongEdge?
         return unless child = value.allocation
         if initializer = constructor
-          return ProjectNativeInstanceStrongEdge.new(holder, child, initializer.write.source, holder.call_source)
+          return ProjectNativeInstanceStrongEdge.new(holder, child, initializer.write.source, holder.call_source, initializer.argument_source)
         end
         return unless transfer = value.link.try(&.edge)
         return unless store = transfer.field_store
-        ProjectNativeInstanceStrongEdge.new(holder, child, store.source, transfer.call_source)
+        return unless argument = transfer.argument_source
+        ProjectNativeInstanceStrongEdge.new(holder, child, store.source, transfer.call_source, argument)
       end
     end
 
@@ -146,28 +153,37 @@ module AdamasV2
       ProjectNativeInstanceForeignEffects.new(exposed, :known_absent, borrowed, nil, nil, nil, nil)
     end
 
-    def field_retention(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : ProjectNativeInstanceRetentionFact
+    # One fact per strong initializer write, in source parameter order.
+    # The budget covers the allocation lookup, as in the singular query.
+    def field_retentions(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : Array(ProjectNativeInstanceRetentionFact)
       raise ArgumentError.new("retention operation budget must be nonnegative") if max_operations < 0
       unless @allocations[allocation.logical_object_id]?.try(&.same?(allocation))
-        return ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)
+        return [ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)]
       end
       if max_operations == 0
-        return ProjectNativeInstanceRetentionFact.new(:unknown, nil, :budget_exhausted)
+        return [ProjectNativeInstanceRetentionFact.new(:unknown, nil, :budget_exhausted)]
       end
-      writes = allocation.initializer.field_writes
-      return ProjectNativeInstanceRetentionFact.new(:known_absent, nil, nil) if writes.all?(&.field.value_type.kind.int32?)
-      # The supported reference profile has one field. Do not infer retention
-      # from an arbitrary first field if a future profile adds mixed layouts.
-      if writes.size == 1
-        write = writes.first
-        arguments = allocation.initial_values
-        argument = arguments[write.value_id - 1]? if write.value_id > 0
-        if write.field.value_type.kind.reference? && argument.is_a?(ProjectNativeInstanceRootRef) &&
-           (retained = @allocations[argument.slot]?)
-          witness = ProjectNativeInstanceFieldRetention.new(allocation, retained, write)
-          return ProjectNativeInstanceRetentionFact.new(:known_present, witness, nil)
+      arguments = allocation.initial_values
+      facts = [] of ProjectNativeInstanceRetentionFact
+      allocation.initializer.field_writes.each do |write|
+        next unless write.field.value_type.kind.reference?
+        argument = write.value_id > 0 ? arguments[write.value_id - 1]? : nil
+        if argument.is_a?(ProjectNativeInstanceRootRef) && (retained = @allocations[argument.slot]?)
+          facts << ProjectNativeInstanceRetentionFact.new(:known_present,
+            ProjectNativeInstanceFieldRetention.new(allocation, retained, write), nil)
+        else
+          facts << ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)
         end
       end
+      facts
+    end
+
+    # A singular answer cannot represent multiple strong fields, even when
+    # their values alias. Callers needing the full layout use field_retentions.
+    def field_retention(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : ProjectNativeInstanceRetentionFact
+      facts = field_retentions(allocation, max_operations)
+      return ProjectNativeInstanceRetentionFact.new(:known_absent, nil, nil) if facts.empty?
+      return facts.first if facts.size == 1
       ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)
     end
 
@@ -283,9 +299,11 @@ module AdamasV2
 
     private def initialize_fields(instruction : ProjectNativeInstanceConstructInstruction,
                                   fields : FieldSlots) : Nil
-      return unless witness = field_retention(instruction, max_operations: 1).witness
-      key = {instruction.logical_object_id, witness.write.field.declaration.source_ref}
-      fields[key] = Slot.new(Value.new(witness.retained), witness)
+      field_retentions(instruction, max_operations: 1).each do |fact|
+        next unless witness = fact.witness
+        key = {instruction.logical_object_id, witness.write.field.declaration.source_ref}
+        fields[key] = Slot.new(Value.new(witness.retained), witness)
+      end
     end
 
     private def invalidate_field(fields : FieldSlots,
@@ -308,7 +326,7 @@ module AdamasV2
         if holder = receiver.allocation
           key = {holder.logical_object_id, field}
           edge = ProjectNativeInstanceReferenceTransfer.new(instruction.result_id, instruction.source,
-            tail.base_source, field_store: store)
+            tail.base_source, field_store: store, argument_source: instruction.argument_source)
           value = transferred(argument, edge, receiver)
           if value.allocation
             fields[key] = Slot.new(value)

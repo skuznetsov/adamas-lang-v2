@@ -18,7 +18,7 @@ module AdamasV2
       getter instance_plan : ProjectNativeInstanceEmissionPlan
       getter method_taints : Array(ProjectNativeInstanceTaintSummary)
       getter method_retentions : Array(ProjectNativeInstanceRetentionSummary)
-      getter field_retentions : Array(ProjectNativeInstanceRetentionFact)
+      getter field_retentions : Array(Array(ProjectNativeInstanceRetentionFact))
       getter thread_publications : Array(ProjectNativeInstancePublicationFact)
       getter foreign_effects : Array(ProjectNativeInstanceForeignEffects)
       getter foreign_escapes : Array(ProjectNativeInstanceForeignEscapeFact)
@@ -40,7 +40,7 @@ module AdamasV2
           Receiver.new(origin, invocation.source, invocation.method_ir.method.declaration)
         end
         @field_retentions = @program.constructions.map do |allocation|
-          flow.field_retention(allocation, max_operations: 1)
+          flow.field_retentions(allocation, max_operations: 1)
         end
         @thread_publications = @program.constructions.map do |allocation|
           flow.thread_publication(allocation, max_operations: 1)

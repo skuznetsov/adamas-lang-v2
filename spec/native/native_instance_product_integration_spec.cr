@@ -2004,6 +2004,62 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
+  it "retains both strong branches through a foreign slot without exposing their children directly" do
+    source_root = File.join(__DIR__, "fixtures/instance-bridge-foreign-branch")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-foreign-branch") do |scratch|
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("12\n38\n17\n94\n38\n")
+      baseline = observe_native_instance_emission(source_root, File.join(scratch, "baseline"))
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observation = observe_native_instance_emission(source_root, output, mode, report_enabled: true)
+        observation.assembler_input.should eq(baseline.assembler_input)
+        native_reference_program_output(output).should eq(oracle[:stdout])
+        report = observation.report.not_nil!
+        allocations = report.program.constructions
+        allocations.size.should eq(8)
+        pair = allocations[6]
+        fields = report.instance_plan.class_for(pair.klass.type_key).reference_fields
+        fields.map(&.field).should eq(pair.klass.fields)
+        fields.map(&.offset_bytes).should eq([8_u64, 16_u64])
+        report.field_retentions[6].map(&.witness.not_nil!.retained).should eq([allocations[3], allocations[4]])
+        facts = report.foreign_escapes
+        facts.map(&.escape).should eq([
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot, # first payload
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot, # second payload
+          AdamasV2::ProjectNativeInstanceEscape::NoEscape,             # borrowed only
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot, # left holder
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot, # right holder
+          AdamasV2::ProjectNativeInstanceEscape::NoEscape,             # unused holder
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot, # pair
+          AdamasV2::ProjectNativeInstanceEscape::NoEscape,             # replacement after release
+        ])
+        facts.each { |fact| fact.unknown_reason.should be_nil }
+        facts[0].path.map(&.holder).should eq([allocations[6], allocations[3]])
+        facts[0].path.map(&.retained).should eq([allocations[3], allocations[0]])
+        facts[1].path.map(&.holder).should eq([allocations[6], allocations[4]])
+        facts[1].path.map(&.retained).should eq([allocations[4], allocations[1]])
+        facts[3].path.map(&.retained).should eq([allocations[3]])
+        facts[4].path.map(&.retained).should eq([allocations[4]])
+        {0, 1}.each do |index|
+          pair_write = allocations[6].initializer.field_writes[index]
+          holder_write = allocations[3 + index].initializer.field_writes.first
+          facts[index].path[0].argument_source.should eq(pair.argument_sources[index])
+          facts[index].path[0].source.should eq(pair_write.source)
+          facts[index].path[1].source.should eq(holder_write.source)
+          facts[index].path.map(&.call_source).should eq([allocations[6].call_source, allocations[3 + index].call_source])
+        end
+        {2, 5, 6, 7}.each { |index| facts[index].path.should be_empty }
+        report.foreign_effects.each_with_index do |effect, index|
+          expected = {2, 6}.includes?(index) ? AdamasV2::ProjectNativeInstanceEffectState::KnownPresent : AdamasV2::ProjectNativeInstanceEffectState::KnownAbsent
+          effect.ffi_exposed.should eq(expected)
+        end
+        report.foreign_effects[6].foreign_retained.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+      end
+    end
+  end
+
   it "preserves the graph at the foreign retention boundary" do
     source_root = File.join(__DIR__, "fixtures/instance-bridge-foreign-graph")
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-foreign-graph") do |scratch|
@@ -3244,12 +3300,14 @@ describe "ProductCompiler native instance integration" do
           stderr.to_s.should be_empty
 
           report = observation.report.not_nil!
-          report.field_retentions.map(&.state).should eq([
+          report.field_retentions.map(&.size).should eq([0, 0, 1])
+          program = report.program
+          flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+          program.constructions.map { |allocation| flow.field_retention(allocation, max_operations: 1).state }.should eq([
             AdamasV2::ProjectNativeInstanceEffectState::KnownAbsent,
             AdamasV2::ProjectNativeInstanceEffectState::KnownAbsent,
             AdamasV2::ProjectNativeInstanceEffectState::KnownPresent,
           ])
-          program = report.program
           constructions = program.constructions
           holder = constructions.last
           retained = constructions[selected_id]
@@ -3258,7 +3316,7 @@ describe "ProductCompiler native instance integration" do
           plan.class_for(holder.klass.type_key).reference_fields.should eq([
             AdamasV2::ProjectNativeInstanceReferenceField.new(holder.klass.fields.first, 8_u64),
           ])
-          witness = report.field_retentions.last.witness.not_nil!
+          witness = report.field_retentions.last.first.witness.not_nil!
           witness.should eq(AdamasV2::ProjectNativeInstanceFieldRetention.new(holder, retained, holder.initializer.field_writes.first))
           report.source_snapshot.resolve(holder.argument_source).name.should eq("selected")
           report.source_snapshot.resolve(witness.write.field.declaration).name.should eq("item")
@@ -3273,9 +3331,8 @@ describe "ProductCompiler native instance integration" do
           field_query = report.method_taints.find! { |summary| summary.scope == item.method_ir.method.declaration }
           field_query.field_read_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
 
-          flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
           flow.field_retention(holder, max_operations: 0).unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
-          flow.field_retention(holder, max_operations: 1).should eq(report.field_retentions.last)
+          flow.field_retention(holder, max_operations: 1).should eq(report.field_retentions.last.first)
           flow.origin_of_receiver(bump, max_transfers: 1).should eq(origin)
           flow.origin_of_receiver(bump, max_transfers: 0).unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
           flow.origin_of_receiver(bump, max_transfers: 1).should eq(origin)

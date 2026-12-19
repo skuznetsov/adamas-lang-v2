@@ -67,8 +67,8 @@ module AdamasV2
       @lines << ""
       @plan.planned_classes.each do |planned|
         fields = planned.klass.fields
-        unless fields.size == 1 || (!fields.empty? && fields.all?(&.value_type.kind.int32?))
-          raise NativeInstanceEmissionError.new("UnsupportedRecordShape", "instance emitter requires scalar fields or a single reference")
+        unless !fields.empty? && (fields.all?(&.value_type.kind.int32?) || fields.all?(&.value_type.kind.reference?))
+          raise NativeInstanceEmissionError.new("UnsupportedRecordShape", "instance emitter requires Int32 fields or strong-reference fields")
         end
         carriers = fields.join(", ") { |field| llvm_type(field.value_type) }
         @lines << "%#{type_name(planned)} = type { i32, #{carriers} }"
@@ -651,9 +651,12 @@ module AdamasV2
       emit_allocation(planned.layout, raw, suffix)
       @lines << "  store volatile ptr #{raw}, ptr %root_slot_#{slot}"
       emit_root_reloads(slot + 1, suffix)
-      operands = instruction.initial_values.map do |argument|
+      initial_values = instruction.initial_values
+      operands = initial_values.map_with_index do |argument, index|
         if argument.is_a?(ProjectNativeInstanceRootRef)
-          reference_operand(argument, "%constructor_argument_#{suffix}")
+          name = "%constructor_argument_#{suffix}"
+          name += "_#{index}" if initial_values.size > 1
+          reference_operand(argument, name)
         else
           argument.to_s
         end

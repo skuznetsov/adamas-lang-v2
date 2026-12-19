@@ -176,7 +176,10 @@ describe "strong reference escape through a foreign slot" do
     fact.path.last.call_source.should_not eq(program.invocations.select(&.method_ir.method.name.==("replace")).last.source)
     _, recaptured = build_instance_program(FOREIGN_GRAPH_PROJECT, "foreign-graph-recapture")
     other = analysis.foreign_retention(recaptured, max_operations: 3)
-    other.query(second).escape.unknown?.should be_true
+    foreign = other.query(second)
+    foreign.escape.unknown?.should be_true
+    foreign.retained_at.should be_nil
+    foreign.released_at.should be_nil
     other.query(recaptured.constructions[1]).escape.escapes_to_foreign_slot?.should be_true
   end
 
@@ -324,6 +327,134 @@ class AdamasV2::ProjectNativeInstanceProgram
       end
     end
     self.class.issue(@inventory, @core_bindings, instructions, @require_order, @method_irs)
+  end
+end
+
+private FOREIGN_BRANCH_PROJECT = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-foreign-branch"))
+
+describe "branching foreign escape" do
+  it "binds each argument to its own field even when both have the same nominal type" do
+    _, program = build_instance_program(FOREIGN_BRANCH_PROJECT, "branch-construction")
+    _, _, _, left, right, _, pair, _ = program.constructions
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    writes = pair.initializer.field_writes
+    facts = flow.field_retentions(pair, max_operations: 1)
+    facts.size.should eq(2)
+    facts.each_with_index do |fact, index|
+      fact.state.known_present?.should be_true
+      witness = fact.witness.not_nil!
+      witness.holder.same?(pair).should be_true
+      witness.retained.same?([left, right][index]).should be_true
+      witness.write.should eq(writes[index])
+      witness.argument_source.should eq(pair.argument_sources[index])
+    end
+    flow.field_retention(pair, max_operations: 1).state.unknown?.should be_true
+    flow.field_retentions(pair, max_operations: 0).first.unknown_reason.try(&.budget_exhausted?).should be_true
+    expect_raises(ArgumentError) do
+      program.with_construction_for_spec(pair.logical_object_id, pair.initial_values.reverse, pair.argument_sources)
+    end
+    expect_raises(ArgumentError) do
+      program.with_construction_for_spec(pair.logical_object_id, pair.initial_values, pair.argument_sources.reverse)
+    end
+  end
+
+  it "charges a diamond once and breaks equal-length path ties by field order" do
+    source = File.read(File.join(FOREIGN_BRANCH_PROJECT, "main.cr"))
+      .sub("right = Holder.new(second)", "right = Holder.new(first)")
+    analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+    {"left, right" => 4, "right, left" => 4, "right, right" => 3}.each do |args, budget|
+      program = build_foreign_graph_variant(source.sub("Pair.new(left, right)", "Pair.new(#{args})"))
+      shared, unrelated, _, left, right, _, pair, _ = program.constructions
+      chosen = args.starts_with?("left") ? left : right
+      complete = analysis.foreign_retention(program, max_operations: budget)
+      complete.query(unrelated).escape.no_escape?.should be_true
+      complete.query(unrelated).retained_at.should be_nil
+      path = complete.query(shared).path
+      path.map(&.holder).should eq([pair, chosen])
+      path.first.source.should eq(pair.initializer.field_writes.first.source)
+      path.first.argument_source.should eq(pair.argument_sources.first)
+      complete.query(right).escape.escapes_to_foreign_slot?.should be_true
+      complete.query(left).escape.no_escape?.should eq(budget == 3)
+      partial = analysis.foreign_retention(program, max_operations: budget - 1)
+      partial.query(chosen).escape.escapes_to_foreign_slot?.should be_true
+      [shared, unrelated].each do |allocation|
+        fact = partial.query(allocation)
+        fact.escape.unknown?.should be_true
+        fact.unknown_reason.try(&.budget_exhausted?).should be_true
+        fact.retained_at.should be_nil
+        fact.path.should be_empty
+      end
+    end
+  end
+
+  it "prefers a direct third field to an earlier longer route and checks each nominal type" do
+    source = File.read(File.join(FOREIGN_BRANCH_PROJECT, "main.cr"))
+      .sub("@right : ::Holder)", "@right : ::Holder, @direct : ::Payload)")
+      .sub("Pair.new(left, right)", "Pair.new(left, right, first)")
+    program = build_foreign_graph_variant(source)
+    first, second, _, _, right, _, pair, _ = program.constructions
+    closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.foreign_retention(program, max_operations: 5)
+    path = closure.query(first).path
+    path.map(&.holder).should eq([pair])
+    path.first.argument_source.should eq(pair.argument_sources[2])
+    path.first.source.should eq(pair.initializer.field_writes[2].source)
+    closure.query(second).path.map(&.holder).should eq([pair, right])
+    expect_raises(Exception, /InvalidConstructorReferenceArgument/) do
+      build_foreign_graph_variant(source.sub("right, first)", "right, left)"))
+    end
+    expect_raises(Exception, /UnsupportedInstanceClassProfile/) do
+      build_foreign_graph_variant(source.sub("@direct : ::Payload", "@direct : ::Int32").sub("right, first)", "right, 1)"))
+    end
+  end
+
+  it "updates only the written field and preserves a proven sibling across a guarded store" do
+    methods = <<-CRYSTAL
+      def replace_left(next_holder : ::Holder, unused : ::Int32) : ::Int32
+        @left = next_holder
+        23
+      end
+
+      def maybe(next_holder : ::Holder, depth : ::Int32) : ::Int32
+        if depth > 0
+          self.replace_left(next_holder, depth &- 1)
+        else
+          0
+        end
+      end
+    CRYSTAL
+    source = File.read(File.join(FOREIGN_BRANCH_PROJECT, "main.cr"))
+      .sub("class Pair\n", "class Pair\n#{methods}\n")
+    {"maybe" => false, "replace_left" => true}.each do |method, definite|
+      call = "pair_alias = pair\nputs(pair_alias.#{method}(unused_holder, 1))"
+      program = build_foreign_graph_variant(source.sub("replacement = Payload", "#{call}\nreplacement = Payload"))
+      first, second, borrowed, left, right, other, pair, _ = program.constructions
+      analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+      closure = analysis.foreign_retention(program, max_operations: 5)
+      right_path = closure.query(second).path
+      right_path.map(&.holder).should eq([pair, right])
+      right_path.first.source.should eq(pair.initializer.field_writes[1].source)
+      right_path.first.argument_source.should eq(pair.argument_sources[1])
+      if definite
+        closure.query(first).escape.no_escape?.should be_true
+        closure.query(left).escape.no_escape?.should be_true
+        path = closure.query(borrowed).path
+        path.map(&.holder).should eq([pair, other])
+        store = program.invocations.first
+        path.first.call_source.should eq(store.source)
+        path.first.source.should eq(store.method_ir.reference_tail.not_nil!.store.not_nil!.source)
+        path.first.argument_source.should eq(store.argument_source)
+      else
+        [first, left, other, borrowed].each do |allocation|
+          unknown = closure.query(allocation)
+          unknown.escape.unknown?.should be_true
+          unknown.unknown_reason.try(&.uncovered_use?).should be_true
+          unknown.path.should be_empty
+        end
+        # Losing the left field is the first gap, even if the right branch later runs out of budget.
+        partial = analysis.foreign_retention(program, max_operations: 1)
+        partial.query(right).unknown_reason.try(&.uncovered_use?).should be_true
+      end
+    end
   end
 end
 

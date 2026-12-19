@@ -515,6 +515,19 @@ exhaustion. Recheck after changes to field effects or the sealed region.
 and storage placement stay open.
 [Strong-field escape contract](docs/MEMORY_SDD.md#escape-through-strong-fields).
 
+A [branching product](spec/native/fixtures/instance-bridge-foreign-branch/main.cr)
+retains a pair of holders through that key. Both children are reachable
+without having their own addresses stored in C. The
+[reference flow](src/adamas_v2/semantic/project_native_instance_reference_flow.cr)
+keeps each constructor argument with its own field and tracks alias
+writes per slot. The escape query charges shared descendants once and
+records a shortest path, breaking ties in field declaration order.
+The controls include a diamond, repeated arguments, a shorter third
+edge and an unresolved sibling. A guarded write may hide one branch
+while another still has a proven path. Recheck after changes to field
+order, nominal layout, replay or the TLS lifetime. Mixed scalar and
+reference records and general heap placement remain outside this scope.
+
 The Darwin arm64 native instance compiler admits a sealed
 `(Reference, Int32) -> Int32` method with an optional strong field store
 and either a literal result or a guarded same-receiver tail call. The

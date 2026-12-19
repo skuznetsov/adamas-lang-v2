@@ -691,24 +691,27 @@ distinguishing negative controls on the emitted path.
 
 ### Strong reference fields and shadow retention
 
-Admit one constructor-bound strong reference field on a native instance.
-An ivar-parameter annotation names an exact absolute class in the captured
-inventory. Its constructor takes a previously constructed object local
-of that class, including a local alias. An invocation-result reference
-is outside the accepted constructor operands. A method with one Int32
-parameter may return the exact field directly with its declared nominal
-result when the field type differs from the receiver class. A sealed
+A main-program construction may initialize one or more strong reference
+fields. Each ivar parameter names an exact absolute class in the captured
+inventory. Different fields may name different classes. Each argument
+must name a previously constructed local of its declared class, including
+a local alias. Two arguments may denote the same object. Mixed Int32 and
+reference records and invocation-result arguments remain outside this
+constructor profile. A method with one Int32 parameter may return an
+exact field directly with its declared nominal result when the field
+type differs from the receiver class. A sealed
 [reference store](#first-recursive-reference-retention-query) may replace
 the constructor value.
 
-Measure the pointer field through pinned LLVM TargetData and use the
-existing scanned Boehm allocation and process-lifetime root table.
-The constructor seal checks both the source local and its nominal type.
-The field-load seal checks the source field, physical receiver, and
-terminal result. A shadow query witnesses the retained allocation,
-the retaining allocation, and their sealed initializer write. A scalar
-field write contributes no reference retention edge. This constructor
-witness records history even if a later store changes the field.
+Measure each pointer offset through pinned LLVM TargetData and keep the
+scanned Boehm allocation and process-lifetime root table. The constructor
+seal checks the local and nominal type at each argument position. The
+field-load seal checks the source field, physical receiver and terminal
+result. The shadow query `field_retentions` records one witness per strong
+initializer write in parameter order, including the exact source argument.
+This history survives subsequent overwrites. Scalar records have no such
+edges. The one-field query returns `Unknown` on a multi-reference record,
+even when all arguments denote the same object.
 
 The [origin query](../src/adamas_v2/semantic/project_native_instance_reference_flow.cr)
 replays the sealed program in source order. Key each field by the holder's
@@ -841,28 +844,39 @@ direct FFI effects above still describe only the addresses passed to C.
 Use the [ordered field state](../src/adamas_v2/semantic/project_native_instance_reference_flow.cr)
 at the store. The sealed region admits no intervening source mutation.
 An exact write through an alias replaces the old edge. A later write
-after key deletion cannot change the snapshot. Follow strong edges from
-each holder to its current child. Another holder of the same child gains
-no escape fact from that incoming edge. Each positive path records the
-holder, child, initializer or store source, and call site for every hop.
-The root has an empty path. The store and deletion delimit the interval.
+after key deletion cannot change the snapshot. Follow every resolved
+strong field from its holder to its current child. Other holders of that
+child gain no fact from the incoming edge. For each hop record the holder,
+child, initializer or store source, call site and source argument.
+Only positive facts carry the store and deletion witnesses. The retained
+root has an empty path.
 
-After source replay the iterative walk charges one unit per distinct
-reachable construction. A partial walk preserves its proven prefix.
-Budget exhaustion or an unresolved reachable field leaves all unproven
-objects `Unknown`. An absent region or a construction from another
-capture also yields `Unknown`. Only a complete walk can issue `NoEscape`,
-scoped to this key and interval. The current constructor profile permits
-one strong field per holder or scalar fields. Method-local allocations,
-other sinks, storage placement, and root removal need separate proofs.
+After source replay, traverse in breadth-first order. Enqueue each
+construction once and keep its first predecessor. This selects a shortest
+path, with field declaration order breaking ties. Charge one unit per
+expanded construction, including the root. Two fields that reach the same
+object still have distinct initializer witnesses. They share one expansion.
+The budget bounds expansions, while the cost of each expansion depends
+on the number of fields.
 
-The [product fixture](../spec/native/fixtures/instance-bridge-foreign-graph/main.cr)
+An unresolved field leaves resolved siblings available for traversal.
+Keep proven paths and the first cause of incompleteness in traversal
+order. A later budget stop cannot erase an earlier missing field. Unproven
+objects remain `Unknown` on an incomplete walk. An absent region or an
+allocation from another capture also yields `Unknown`. Only a complete
+walk can issue `NoEscape`, scoped to this key and interval. Method-local
+allocations, other sinks, storage placement and root removal need separate
+proofs.
+
+The [chain fixture](../spec/native/fixtures/instance-bridge-foreign-graph/main.cr)
 distinguishes the constructor child, its replacement before the store,
-and the replacement after deletion. Compare both native modes to pinned
-Crystal and compare assembler input with the observer disabled. The
+and the replacement after deletion. The [branching fixture](../spec/native/fixtures/instance-bridge-foreign-branch/main.cr)
+reads the child of each holder before the store and after an alias
+write following key deletion. Compare both native modes to pinned Crystal and
+compare assembler input with the observer disabled. The
 [semantic tests](../spec/native/project_native_instance_program_spec.cr)
-also switch the root to a longer chain with a shared child, exhaust the
-budget at each depth, and invalidate a field through a guarded call.
+cover shared children, duplicate siblings, a shorter third edge, nominal
+mismatches, field-specific invalidation and exact budget boundaries.
 
 ### First recursive reference-retention query
 

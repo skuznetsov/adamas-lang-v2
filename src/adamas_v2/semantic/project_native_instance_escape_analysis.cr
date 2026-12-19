@@ -78,16 +78,18 @@ module AdamasV2
       while index < pending.size
         holder = pending[index]
         index += 1
-        next if @seen.includes?(holder.logical_object_id)
         if @seen.size == max_operations
-          @reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
+          @reason ||= ProjectNativeInstanceEscapeUnknown::BudgetExhausted
           return
         end
         @seen.add(holder.logical_object_id)
         edges, unresolved = flow.foreign_strong_edges(holder)
-        @reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse if unresolved
+        # Keep the first incomplete cause in breadth-first field order.
+        @reason ||= ProjectNativeInstanceEscapeUnknown::UncoveredUse if unresolved
         edges.each do |edge|
           child_id = edge.retained.logical_object_id
+          # The parent table doubles as the discovery set for every non-root
+          # vertex. The first edge wins ties in declaration order.
           next if edge.retained.same?(seed) || @parents.has_key?(child_id)
           @parents[child_id] = edge
           pending << edge.retained
@@ -115,7 +117,11 @@ module AdamasV2
     end
 
     private def fact(escape : ProjectNativeInstanceEscape, reason : ProjectNativeInstanceEscapeUnknown?, path : Array(ProjectNativeInstanceStrongEdge)) : ProjectNativeInstanceForeignEscapeFact
-      ProjectNativeInstanceForeignEscapeFact.new(escape, reason, @retained_at, @released_at, path)
+      # The interval is a witness for this allocation only when a path proves
+      # membership in this capture's retained closure.
+      retained = escape.escapes_to_foreign_slot? ? @retained_at : nil
+      released = escape.escapes_to_foreign_slot? ? @released_at : nil
+      ProjectNativeInstanceForeignEscapeFact.new(escape, reason, retained, released, path)
     end
   end
 
