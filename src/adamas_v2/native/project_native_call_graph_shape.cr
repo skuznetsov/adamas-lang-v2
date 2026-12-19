@@ -63,11 +63,14 @@ module AdamasV2
   class ProjectNativeCallGraphShapeProbe
     @shapes : Array(ProjectNativeCallGraphSourceShape)
 
-    private def initialize(@shapes : Array(ProjectNativeCallGraphSourceShape))
+    getter failure_count : Int32
+
+    private def initialize(@shapes : Array(ProjectNativeCallGraphSourceShape), @failure_count : Int32)
     end
 
     def self.build(origins : ProjectSourceOrigins, budget : ScalarCompileBudget) : ProjectNativeCallGraphShapeProbe
       shapes = [] of ProjectNativeCallGraphSourceShape
+      failure_count = 0
 
       origins.origins.each do |origin|
         tree = origin.tree
@@ -81,6 +84,13 @@ module AdamasV2
               shapes << shape
             end
           when .method_def?
+            # Count syntax independently of scalar inventory admission. A
+            # dropped candidate must not silently disable body checking.
+            signature = tree.resolve(node.children.first)
+            if signature.children.any? { |child| tree.resolve(child).kind.failure_restriction? }
+              failure_count += 1
+              next
+            end
             if shape = root_method_shape(origin, node)
               shapes << shape
             end
@@ -92,7 +102,7 @@ module AdamasV2
         end
       end
 
-      new(shapes)
+      new(shapes, failure_count)
     end
 
     def selected_for_root?(root : ProjectSourceOrigin) : Bool

@@ -113,3 +113,70 @@ describe "ProductCompiler local compound assignment" do
       helper: "def change\n y = 2\n y += 1\n y\nend\n")
   end
 end
+
+private ADAMAS_MATRIX_ID    = "def id(value : type T) -> T; value; end\n"
+private ADAMAS_MATRIX_SPARE = "def spare() : Int32 fails Int32; 7_i32; end\n"
+
+private def check_matrix_refusal(source : String, code : AdamasV2::NativeDiagnosticCode, message : String, fragment : String) : Nil
+  with_matrix_product(source) do |product|
+    product.snapshot.readiness.ready_for_semantic_phase?.should be_true, product.snapshot.diagnostics.first?.try(&.message)
+    product.compiled?.should be_false, source
+    diagnostic = product.native_result.not_nil!.diagnostic.not_nil!
+    span = diagnostic.range.as(AdamasV2::SourceSpan)
+    diagnostic.code.should eq(code), diagnostic.message
+    source.byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32).should eq(fragment), diagnostic.message
+    diagnostic.message.should contain(message)
+  end
+end
+
+describe "ProductCompiler call graph compatibility" do
+  {
+    {"concrete", "def answer() : Int32; 41_i32; end\n", "answer()"},
+    {"generic", ADAMAS_MATRIX_ID, "id(41_i32)"},
+    {"qualified", "def answer() : ::Int32; 41_i32; end\n", "answer()"},
+    {"static method", "class Pair; def self.first(x : ::Int32) : ::Int32; x; end; end\n", "Pair.first(41_i32)"},
+    {"qualified calling a generic", ADAMAS_MATRIX_ID + "def answer(x : ::Int32) : ::Int32; id(x); end\n", "answer(41_i32)"},
+  }.each do |label, definitions, root|
+    it "preserves the #{label} result beside an unused typed failure" do
+      check_matrix_value(definitions + root, 41)
+      check_matrix_value(ADAMAS_MATRIX_SPARE + definitions + root, 41)
+      check_matrix_value(definitions + ADAMAS_MATRIX_SPARE + root, 41, mode: "release")
+    end
+  end
+
+  it "checks an unused failure channel and its transitive dependencies before graph publication" do
+    helper = "def read() : Int32 fails Int32; fail => 3_i32; end\n"
+    propagator = "def spare() : Int32 fails Int32; try read(); end\n"
+    check_matrix_value(ADAMAS_MATRIX_ID + helper + propagator + "id(41_i32)", 41)
+  end
+
+  it "admits a local update in an ordinary helper reached only from a fallible body" do
+    helper = "def change() : Int32\n y = 2\n y += 1\n y\nend\n"
+    spare = "def spare() : Int32 fails Bool; change(); end\n"
+    check_matrix_value(ADAMAS_MATRIX_ID + helper + spare + "id(41_i32)", 41)
+  end
+
+  it "rejects a nested failure declaration before graph selection" do
+    nested = "class Pair\n def self.bad() : Int32 fails Int32\n  fail => true\n end\nend\n"
+    with_matrix_product(ADAMAS_MATRIX_ID + nested + "id(41_i32)") do |product|
+      product.compiled?.should be_false
+      product.native_result.should be_nil
+      product.snapshot.diagnostics.any? { |issue| issue.message.includes?("requires a concrete root 'def'") }.should be_true
+    end
+  end
+
+  {
+    {"wrong payload", "def spare() : Int32 fails Bool; fail => 41_i32; end\nid(41_i32)", AdamasV2::NativeDiagnosticCode::InvalidType, "'fail =>' requires an error value of type Bool", "41_i32"},
+    {"unsupported channel", "def spare() : Int32 fails String; 2; end\nid(41_i32)", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "typed failure error type must be unqualified Int32 or Bool", "String"},
+    {"invalid transitive dependency", "def ordinary() : Int32; true; end\ndef spare() : Int32 fails Bool; ordinary(); end\nid(41_i32)", AdamasV2::NativeDiagnosticCode::InvalidType, "function body result differs", "true"},
+    {"collision", "def id() : Int32 fails Bool; 1; end\nid(41_i32)", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "require unique root function names", "id"},
+    {"shadow", "struct Int32; end\n" + ADAMAS_MATRIX_SPARE + "id(41_i32)", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "requires unshadowed builtin Int32 and Bool types", "id(41_i32)"},
+    {"graph to failure", ADAMAS_MATRIX_SPARE + "id(spare())", AdamasV2::NativeDiagnosticCode::InvalidType, "Graph callers have no such channel", "spare()"},
+    {"graph try", ADAMAS_MATRIX_SPARE + "def answer() : ::Int32; try spare(); end\nanswer()", AdamasV2::NativeDiagnosticCode::InvalidType, "'try' requires an enclosing function with a typed error channel", "try spare()"},
+    {"failure to generic", "def spare() : Int32 fails Bool; id(1); end\nid(41_i32)", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "generic call 'id' is outside the concrete typed failure profile", "id(1)"},
+  }.each do |label, tail, code, message, span|
+    it "blocks #{label} before graph publication" do
+      check_matrix_refusal(ADAMAS_MATRIX_ID + tail, code, message, span)
+    end
+  end
+end

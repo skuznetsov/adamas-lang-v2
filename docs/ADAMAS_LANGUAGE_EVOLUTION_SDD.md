@@ -635,10 +635,22 @@ concrete root functions in a standalone single-file `.adm` project with
 an unqualified `Int32` or `Bool` error type. Project source admission
 requires an isolated `.adm` root before native preflight. The native API
 for a bare source revision parses with the Crystal profile.
-The standalone path checks every fallible body,
-including unused definitions. It checks ordinary bodies when reached
-through the call graph. Private callables carry distinct tags for
+The standalone path checks every fallible body, including unused
+definitions. It checks ordinary bodies when reached through calls.
+On the concrete scalar path, private callables carry distinct tags for
 success, typed failure and checked overflow.
+
+An unrelated `fails` declaration preserves graph selection for a generic
+or qualified entry, including an admitted static method. Before publishing
+such a graph the compiler checks all fallible bodies and their transitive
+concrete helpers against the same captured source. It independently checks
+the resulting body set and call edges, then discards those bodies. Only
+the selected graph is emitted. This mixed profile requires unique root
+function names. A graph call into a fallible function has no error channel,
+and a fallible body cannot demand a generic specialization. Both directions
+are refused at the call. The [product matrix](../spec/native/product_compatibility_spec.cr)
+checks both declaration orders, executable results and refusals without
+publication.
 
 This slice has no source-level entry point for fallible code. The program
 root and ordinary functions have no channel for `try`. A direct call to

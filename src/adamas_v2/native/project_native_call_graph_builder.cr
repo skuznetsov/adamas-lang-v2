@@ -4,6 +4,7 @@ require "../semantic/project_hir/adamas_scalar_generic_body"
 require "./project_hir_native_source_bridge"
 require "./project_native_call_graph_emission_plan"
 require "./project_native_call_graph_shape"
+require "./project_scalar_lowering"
 require "./project_native_call_graph_source_resolver"
 require "../frontend/callable_type_formals"
 
@@ -68,6 +69,7 @@ module AdamasV2
       @profile : ProjectNativeCallGraphShapeProbe,
       @budget : ScalarCompileBudget,
       @macro_call_admission : ProjectNativeMacroCallAdmission?,
+      @failure_inventory : ProjectFunctionInventory?,
     )
       @function_owner = FunctionProgramOwner.issue
       @method_owner = NominalStaticMethodTableOwner.issue
@@ -104,6 +106,19 @@ module AdamasV2
         end
         return ProjectNativeCallGraphNotSelected.new
       end
+      if profile.failure_count > 0
+        inventory = ProjectFunctionInventory.build(origins)
+        unless inventory.candidates.count(&.fallible?) == profile.failure_count
+          return ProjectNativeCallGraphRefused.new(NativeDiagnostic.new(
+            NativeDiagnosticCode::InvalidScalarTree, "graph failure declarations differ from the sealed scalar inventory",
+            root.tree.resolve(root.tree.root).span,
+          ))
+        end
+        checker = ProjectScalarProgramLowerer.new(origins, inventory, root, macro_call_admission: macro_call_admission)
+        if diagnostic = checker.check_failure_bodies(compile_budget)
+          return ProjectNativeCallGraphRefused.new(diagnostic)
+        end
+      end
       if unsupported_header = profile.first_unsupported_owner_header
         return ProjectNativeCallGraphRefused.new(NativeDiagnostic.new(
           NativeDiagnosticCode::UnsupportedSyntax,
@@ -121,7 +136,7 @@ module AdamasV2
       when ProjectHirNativeSourceBridge
         index = ProjectCallableIndex.from_snapshot(captured.hir_snapshot)
         session = ProjectCallableBatchSession.new(index)
-        builder = new(origins, captured, index, session, profile, compile_budget, macro_call_admission)
+        builder = new(origins, captured, index, session, profile, compile_budget, macro_call_admission, inventory)
         builder.execute
       else
         ProjectNativeCallGraphRefused.new(NativeDiagnostic.new(
@@ -212,7 +227,7 @@ module AdamasV2
       registration = ->(found : ProjectCallableLookupFound, site : ProjectDeclarationCallSite, argument_types : Array(ScalarValueType)) do
         register_target(found, site, argument_types)
       end
-      ProjectNativeCallGraphSourceResolver.new(@bridge, @index, @session, origin, registration, @macro_call_admission)
+      ProjectNativeCallGraphSourceResolver.new(@bridge, @index, @session, origin, registration, @macro_call_admission, @failure_inventory)
     end
 
     private def register_target(

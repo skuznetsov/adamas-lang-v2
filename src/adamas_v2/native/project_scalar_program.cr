@@ -299,16 +299,29 @@ module AdamasV2
       end
       validate_sequence_tree!(source_origins, main, root_origin, expected_roots, budget)
 
+      validate_body_closure!(source_origins, inventory, reachable_bodies, budget, main, expected_export, nominal_method_inventory)
+    end
+
+    # With no scalar main, the only seeds are the authored fallible definitions.
+    # Independently rediscover their edges and require the exact body set.
+    def self.validate_body_closure!(
+      source_origins : ProjectSourceOrigins,
+      inventory : ProjectFunctionInventory,
+      reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody),
+      budget : ScalarCompileBudget,
+      main : ScalarTree? = nil,
+      expected_export : ProjectScalarExport? = nil,
+      nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
+    ) : Nil
+      root_origin = source_origins.root_origin
       scalar_arenas = Set(ArenaId).new
-      unless scalar_arenas.add?(main.arena_id)
-        raise ArgumentError.new("project scalar trees must use distinct arenas")
-      end
+      scalar_arenas << main.arena_id if main
       pending = [] of FunctionRef
       pending << expected_export.reference if expected_export
       inventory.candidates.each do |candidate|
         pending << candidate.reference if candidate.fallible?
       end
-      enqueue_calls(source_origins, inventory, root_origin, main, pending, budget, nominal_method_inventory)
+      enqueue_calls(source_origins, inventory, root_origin, main, pending, budget, nominal_method_inventory) if main
 
       checked_bodies = Set(FunctionRef).new
       index = 0

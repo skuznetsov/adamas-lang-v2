@@ -144,11 +144,16 @@ module AdamasV2
       if error.failure_kind.missing_captured_function? &&
          @caller_origin.same?(@resolver.inventory.source_origins.root_origin) &&
          @deferred_generic_definitions.has_key?(name)
+        message = if @resolver.inventory.typed_failure_mode?
+                    "generic call '#{name}' is outside the concrete typed failure profile"
+                  else
+                    "generic call '#{name}' requires native call-graph lowering. #{NATIVE_CALL_GRAPH_ENTRY_HINT}"
+                  end
         failure = ProjectCallResolutionError.new(
           @caller_origin,
           ProjectCallResolutionFailureKind::UnsupportedSignature,
           NativeDiagnosticCode::UnsupportedSyntax,
-          "generic call '#{name}' requires native call-graph lowering. #{NATIVE_CALL_GRAPH_ENTRY_HINT}",
+          message,
           span,
         )
       end
@@ -235,37 +240,7 @@ module AdamasV2
       )
       main = root_result.tree || raise_lowering_failure(root_result.diagnostic.not_nil!, @root_origin, root_resolver.failure)
 
-      reachable = Set(FunctionRef).new
-      pending = [] of ProjectFunctionCandidate
-      bodies = {} of FunctionRef => ProjectScalarFunctionBody
-      if export
-        budget.consume!(export.span)
-        reachable << export.reference
-        pending << @inventory.resolve(export.reference)
-      end
-      if @inventory.typed_failure_mode?
-        @inventory.candidates.each do |candidate|
-          next unless candidate.fallible?
-          next unless reachable.add?(candidate.reference)
-          budget.consume!(candidate.definition_span)
-          pending << candidate
-        end
-      end
-      enqueue_reached!(root_resolver, reachable, pending, budget)
-
-      cursor = 0
-      while cursor < pending.size
-        candidate = pending[cursor]
-        cursor += 1
-        reference = candidate.reference
-        next if bodies.has_key?(reference)
-
-        candidate = @inventory.resolve(reference)
-        body, resolver = lower_function_body(candidate, budget, export)
-        budget.consume!(candidate.definition_span) # publish each reached body once
-        bodies[reference] = body
-        enqueue_reached!(resolver, reachable, pending, budget)
-      end
+      bodies = lower_bodies(budget, export, root_resolver)
 
       @deferred_generic_definitions.each do |name, span|
         unsupported!(@root_origin, span, "generic definition '#{name}' requires native call-graph lowering. #{NATIVE_CALL_GRAPH_ENTRY_HINT}")
@@ -316,6 +291,72 @@ module AdamasV2
           )
         )
       )
+    end
+
+    # A graph-selected root has its own typed main and callable identities.
+    # Check the disjoint, non-emitted failure closure on the same source seal.
+    def check_failure_bodies(budget : ScalarCompileBudget) : NativeDiagnostic?
+      root_span = @root_origin.tree.resolve(@root_origin.tree.root).span
+      charge_inputs!(budget, root_span)
+      validate_project_sources!(budget)
+      names = Set(String).new
+      top_level_refs(@root_origin).each do |ref|
+        node = @root_origin.tree.resolve(ref)
+        budget.consume!(node.span)
+        case node.kind
+        when .function_def?, .method_def?
+          # Include generic MethodDefs that the concrete inventory cannot resolve.
+          unless (name = node.name) && names.add?(name)
+            unsupported!(@root_origin, node.name_span || node.span, "mixed typed failure and graph declarations require unique root function names")
+          end
+          defer_generic_definition?(@root_origin.tree, node, budget)
+        end
+      end
+      bodies = lower_bodies(budget, nil, nil)
+      ProjectScalarProgramValidator.validate_body_closure!(@source_origins, @inventory, bodies, budget)
+      nil
+    rescue abort : ProjectScalarProgramLoweringAbort
+      abort.unavailable.diagnostic
+    end
+
+    private def lower_bodies(
+      budget : ScalarCompileBudget,
+      export : ProjectScalarExport?,
+      root_resolver : ProjectScalarCallResolverAdapter?,
+    ) : Hash(FunctionRef, ProjectScalarFunctionBody)
+      reachable = Set(FunctionRef).new
+      pending = [] of ProjectFunctionCandidate
+      bodies = {} of FunctionRef => ProjectScalarFunctionBody
+      if export
+        budget.consume!(export.span)
+        reachable << export.reference
+        pending << @inventory.resolve(export.reference)
+      end
+      if @inventory.typed_failure_mode?
+        @inventory.candidates.each do |candidate|
+          next unless candidate.fallible?
+          next unless reachable.add?(candidate.reference)
+          budget.consume!(candidate.definition_span)
+          pending << candidate
+        end
+      end
+      enqueue_reached!(root_resolver, reachable, pending, budget) if root_resolver
+
+      cursor = 0
+      while cursor < pending.size
+        candidate = pending[cursor]
+        cursor += 1
+        reference = candidate.reference
+        next if bodies.has_key?(reference)
+
+        candidate = @inventory.resolve(reference)
+        admit_candidate!(candidate, budget, nil) unless root_resolver
+        body, resolver = lower_function_body(candidate, budget, export)
+        budget.consume!(candidate.definition_span) # publish each reached body once
+        bodies[reference] = body
+        enqueue_reached!(resolver, reachable, pending, budget)
+      end
+      bodies
     end
 
     private def charge_inputs!(budget : ScalarCompileBudget, span : SourceSpan) : Nil
@@ -538,34 +579,34 @@ module AdamasV2
     end
 
     private def admit_inventory!(budget : ScalarCompileBudget, export : ProjectScalarExport?) : Nil
-      export_kind = export.try(&.kind) || ScalarExportKind::Scalar
       names = Set(String).new
-      charge_count!(
-        budget,
-        @root_origin.tree.resolve(@root_origin.tree.root).span,
-        @inventory.candidate_count.to_i64
-      )
+      charge_count!(budget, @root_origin.tree.resolve(@root_origin.tree.root).span, @inventory.candidate_count.to_i64)
       @inventory.candidates.each do |candidate|
-        budget.consume!(candidate.definition_span)
-        charge_count!(budget, candidate.definition_span, candidate.parameter_count.to_i64)
-        parameter_types = candidate.parameter_types
         unless names.add?(candidate.name)
           unsupported!(candidate.origin, candidate.definition_span, "duplicate top-level free-function names are outside the B2 profile")
         end
-        if candidate.fallible? && !candidate.failure_type
-          failure_span = candidate.failure_type_span || candidate.failure_restriction_span || candidate.definition_span
-          unsupported!(candidate.origin, failure_span, "typed failure error type must be unqualified Int32 or Bool")
+        admit_candidate!(candidate, budget, export)
+      end
+    end
+
+    private def admit_candidate!(candidate : ProjectFunctionCandidate, budget : ScalarCompileBudget, export : ProjectScalarExport?) : Nil
+      budget.consume!(candidate.definition_span)
+      charge_count!(budget, candidate.definition_span, candidate.parameter_count.to_i64)
+      parameter_types = candidate.parameter_types
+      export_kind = export.try(&.kind) || ScalarExportKind::Scalar
+      if candidate.fallible? && !candidate.failure_type
+        failure_span = candidate.failure_type_span || candidate.failure_restriction_span || candidate.definition_span
+        unsupported!(candidate.origin, failure_span, "typed failure error type must be unqualified Int32 or Bool")
+      end
+      unless candidate.supported? && candidate.signature_fact.try(&.supported_shape) == true &&
+             !candidate.result_type.nil? && parameter_types.size == candidate.parameter_count
+        if !export && candidate.origin.tree.language_profile.experimental_adamas?
+          refuse_qualified_concrete_type!(candidate)
         end
-        unless candidate.supported? && candidate.signature_fact.try(&.supported_shape) == true &&
-               !candidate.result_type.nil? && parameter_types.size == candidate.parameter_count
-          if !export && candidate.origin.tree.language_profile.experimental_adamas?
-            refuse_qualified_concrete_type!(candidate)
-          end
-          unsupported!(candidate.origin, candidate.definition_span, "every captured free function requires an explicit supported scalar signature")
-        end
-        if message = candidate.export_scope_error(export_kind)
-          unsupported!(candidate.origin, candidate.definition_span, message)
-        end
+        unsupported!(candidate.origin, candidate.definition_span, "every captured free function requires an explicit supported scalar signature")
+      end
+      if message = candidate.export_scope_error(export_kind)
+        unsupported!(candidate.origin, candidate.definition_span, message)
       end
     end
 
@@ -924,6 +965,11 @@ module AdamasV2
       end
       @nominal_method_inventory = nominal_method_inventory
       @macro_call_admission = macro_call_admission
+    end
+
+    def check_failure_bodies(budget : ScalarCompileBudget) : NativeDiagnostic?
+      ProjectScalarProgramLoweringEngine.new(
+        @source_origins, @inventory, @root_origin, macro_call_admission: @macro_call_admission).check_failure_bodies(budget)
     end
 
     def lower(budget : ScalarCompileBudget = ScalarCompileBudget.new) : ProjectScalarProgramLoweringResult

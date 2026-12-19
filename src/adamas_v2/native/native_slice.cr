@@ -102,10 +102,6 @@ module AdamasV2
         ))
       end
 
-      if failure_preflight.typed_failure_mode
-        return compile_scalar_project(origins, destination, toolchain, mode, harness, macro_call_admission)
-      end
-
       unless origins.root_origin.tree.root_c_exports.empty?
         return compile_scalar_project(origins, destination, toolchain, mode, harness, macro_call_admission)
       end
@@ -116,13 +112,16 @@ module AdamasV2
         staging = create_staging_directory(parent, File.basename(destination))
         staging.not_nil!
       end
-      case instance = ProjectNativeInstanceSliceCompiler.new(@toolchain_manifest, @pinned_environment).compile(
-        origins,
-        target,
-        mode,
-        instance_staging_factory,
-        macro_call_admission,
-      )
+      # Instance lowering cannot check typed failure bodies. Both scalar
+      # routes below own those checks, including for unused declarations.
+      instance = if failure_preflight.typed_failure_mode
+                   ProjectNativeInstanceSliceNotSelected.new
+                 else
+                   ProjectNativeInstanceSliceCompiler.new(@toolchain_manifest, @pinned_environment).compile(
+                     origins, target, mode, instance_staging_factory, macro_call_admission,
+                   )
+                 end
+      case instance
       when ProjectNativeInstanceSliceNotSelected
         # Existing graph and scalar routes remain eligible only when the
         # source selector found no declared-class constructor candidate.
@@ -141,7 +140,7 @@ module AdamasV2
         return failure(NativeDiagnosticCode::InvalidScalarTree, "instance dispatch returned an unsupported outcome")
       end
 
-      # The explicit absolute ::Int32 source witness selects the graph lane.
+      # Qualified and generic root calls select the graph lane.
       # Any selected refusal is terminal; only NotSelected reaches the legacy
       # inventory/lowering path below.
       case graph = ProjectNativeCallGraphBuilder.build(

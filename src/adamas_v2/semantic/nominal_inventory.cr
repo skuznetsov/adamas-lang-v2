@@ -781,6 +781,11 @@ module AdamasV2
         SyntaxNodeKind::Unless,
         SyntaxNodeKind::Or,
         SyntaxNodeKind::Return,
+        # These wrappers introduce no declarations. Keep walking the type
+        # and operand children in their enclosing header or body context.
+        SyntaxNodeKind::FailureRestriction,
+        SyntaxNodeKind::FailureReturn,
+        SyntaxNodeKind::TryPropagation,
         SyntaxNodeKind::MethodSelfReceiver,
         SyntaxNodeKind::SelfType,
         SyntaxNodeKind::And,

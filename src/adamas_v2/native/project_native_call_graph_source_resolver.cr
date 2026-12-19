@@ -31,11 +31,13 @@ module AdamasV2
       @origin : ProjectSourceOrigin,
       @target_registration : ProjectNativeCallGraphTargetRegistration,
       @macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
+      @failure_inventory : ProjectFunctionInventory? = nil,
     )
       unless @bridge.class == ProjectHirNativeSourceBridge &&
              @index.class == ProjectCallableIndex && @session.class == ProjectCallableBatchSession &&
              @index.sources.same?(@bridge.hir_snapshot) && @session.index.same?(@index) &&
-             @bridge.source_origins.owns?(@origin)
+             @bridge.source_origins.owns?(@origin) &&
+             (@failure_inventory.nil? || @failure_inventory.not_nil!.source_origins.same?(@bridge.source_origins))
         raise ArgumentError.new("source-call resolver inputs must share one captured bridge, index, session, and origin")
       end
     end
@@ -53,6 +55,14 @@ module AdamasV2
       end
       unless argument_types.size == argument_refs.size
         refuse(NativeDiagnosticCode::InvalidScalarTree, "source argument types differ in count from the checked call", site.call_span)
+      end
+      if (inventory = @failure_inventory) && (name = site.name) && site.call_form == CallForm::ParenthesizedDirect
+        candidate = inventory.lookup_top_level_free_function(name)
+        if candidate.is_a?(ProjectFunctionUnique) && candidate.candidate.fallible?
+          refuse(NativeDiagnosticCode::InvalidType,
+            "fallible call '#{name}' requires 'try' in a function with a typed error channel. Graph callers have no such channel.",
+            site.call_span)
+        end
       end
       generic_candidate = @session.has_generic_callable_candidate?(site)
       if generic_candidate
