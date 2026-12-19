@@ -37,7 +37,10 @@ module AdamasV2
     @tool_paths : Hash(String, String)
     @tool_environment : Hash(String, String?)
 
-    def initialize(manifest_path : String)
+    def initialize(
+      manifest_path : String,
+      @instance_optimization : NativeInstanceOptimizationMode = NativeInstanceOptimizationMode::Direct,
+    )
       @manifest_path = File.expand_path(manifest_path)
       @manifest_raw = File.read(@manifest_path)
       @manifest = JSON.parse(@manifest_raw)
@@ -83,7 +86,7 @@ module AdamasV2
       collector_path = File.join(bundle_root, facts.bundle_relative_library_path)
       Dir.mkdir_p(File.dirname(collector_path))
 
-      File.write(ir_path, LLVMNativeInstanceEmitter.emit(plan))
+      File.write(ir_path, LLVMNativeInstanceEmitter.emit(plan, @instance_optimization))
       run_tool!("llvm_as", [ir_path, "-o", bitcode_path])
       passes = case mode
                when "release"

@@ -360,3 +360,33 @@ describe "whole-source native instance emission" do
     end
   end
 end
+
+describe AdamasV2::NativeInstanceOptimizationSchedule do
+  it "forwards only the initialized field of each exact local receiver" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-interleaved-locals", __DIR__))
+    _, program = build_instance_program(project, "native-instance-field-forwarding")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::Direct).should be_empty
+    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::EmptySchedule).should be_empty
+    forwards = schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+    forwards.size.should eq(2)
+    plan.method_irs.select { |ir| ir.method.name == "local" }.each do |ir|
+      _, initialization, call, _ = ir.operations
+      forwards[call].initialization.same?(initialization).should be_true
+      forwards[call].arithmetic.kind.checked_add_int32?.should be_true
+      leaf = plan.method_irs.find! { |candidate| candidate.method.same?(call.scalar_call.not_nil!.target.method) }
+      forwards[call].arithmetic.same?(leaf.operations[1]).should be_true
+      initialization.left_id.should eq(1)
+      call.scalar_call.not_nil!.target.method.owner.same_type?(ir.method.owner).should be_true
+    end
+    plan.method_irs.select { |ir| ir.method.name == "fresh" }.each do |ir|
+      ir.operations.each { |op| forwards.has_key?(op).should be_false }
+    end
+    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields, max_escape_operations: 6).should be_empty
+    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields, max_field_operations: 6).should be_empty
+    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields, max_escape_operations: 0, max_field_operations: 0).should be_empty
+    plan.root_slot_count.should eq(7)
+  end
+end

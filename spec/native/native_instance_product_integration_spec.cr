@@ -20,6 +20,7 @@ private def native_instance_product_compiler(
   manifest : String = NATIVE_INSTANCE_PRODUCT_ROOT,
   *,
   experimental_adamas : Bool = false,
+  instance_optimization : AdamasV2::NativeInstanceOptimizationMode = AdamasV2::NativeInstanceOptimizationMode::Direct,
 ) : AdamasV2::ProductCompiler
   provider = AdamasV2::FileSourceProvider.new(
     project_root: project_root,
@@ -43,7 +44,7 @@ private def native_instance_product_compiler(
   )
   AdamasV2::ProductCompiler.new(
     session: session,
-    native_compiler: AdamasV2::NativeSliceCompiler.new(manifest, configuration),
+    native_compiler: AdamasV2::NativeSliceCompiler.new(manifest, configuration, instance_optimization: instance_optimization),
   )
 end
 
@@ -68,10 +69,11 @@ private def observe_native_instance_emission(
   add_metadata : Bool = false,
   transform_ir : Proc(String, String)? = nil,
   link_object : String? = nil,
+  instance_optimization : AdamasV2::NativeInstanceOptimizationMode = AdamasV2::NativeInstanceOptimizationMode::Direct,
 ) : AdamasV2::SpecSupport::NativeInstanceEmissionObservation
   observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(report_enabled, add_metadata, transform_ir, link_object)
   result = observation.capture do
-    native_instance_product_compiler(source_root).compile(
+    native_instance_product_compiler(source_root, instance_optimization: instance_optimization).compile(
       root_path: File.join(source_root, "main.cr"),
       output_directory: output,
       target: NATIVE_INSTANCE_PRODUCT_TARGET,
@@ -112,6 +114,23 @@ end
 private def replace_native_instance_ir_line(ir : String, line : String, replacement : String) : String
   ir.lines.count { |candidate| candidate == line }.should eq(1), "expected one emitted IR line: #{line}"
   ir.sub("#{line}\n", "#{replacement}\n")
+end
+
+private def native_instance_function(ir : String, symbol : String) : String
+  start = ir.index("define internal i32 @#{symbol}(") || raise "missing function #{symbol}"
+  finish = ir.index("\n}", start) || raise "unterminated function #{symbol}"
+  ir.byte_slice(start, finish + 2 - start)
+end
+
+private def poison_native_local_field(ir : String, symbol : String) : String
+  body = native_instance_function(ir, symbol)
+  store = body.lines.find! { |line| line.includes?("store i32 %argument, ptr %constructor_field_") }
+  changed = replace_native_instance_ir_line(body + "\n", store, store.sub("i32 %argument", "i32 100")).rstrip
+  ir.sub(body, changed)
+end
+
+private def normalize_native_check_ids(body : String) : String
+  body.gsub(/(method_\d+_(?:checked_pair|overflow(?:_fail|_ok)?)_)\d+/) { "#{$1}N" }
 end
 
 private def instrument_native_static_roots(ir : String, variant : Symbol) : String
@@ -501,6 +520,136 @@ private def native_reference_program_output(output : String) : String
 end
 
 describe "ProductCompiler native instance integration" do
+  it "forwards the local field instead of calling the scalar leaf" do
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(NATIVE_INSTANCE_STACK_TRIAL)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("14\n18\n12\n38\n24\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-local-forward") do |scratch|
+      symbols = nil.as(Tuple(String, String)?)
+      {"debug", "release"}.each do |mode|
+        inputs = {} of AdamasV2::NativeInstanceOptimizationMode => String
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(NATIVE_INSTANCE_STACK_TRIAL, output, mode,
+            report_enabled: true, instance_optimization: optimization)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_symbol(plan.method_irs.find!(&.method.name.==("local")))
+          leaf = plan.method_symbol(plan.method_irs.find!(&.method.name.==("bump")))
+          symbols = {local, leaf}
+          ir = observed.assembler_input.not_nil!
+          inputs[optimization] = ir
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(oracle[:exit_code])
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should eq("")
+        end
+        local, leaf = symbols.not_nil!
+        direct = inputs[AdamasV2::NativeInstanceOptimizationMode::Direct]
+        forwarded = inputs[AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields]
+        inputs[AdamasV2::NativeInstanceOptimizationMode::EmptySchedule].should eq(direct)
+        direct_body = native_instance_function(direct, local)
+        forwarded_body = native_instance_function(forwarded, local)
+        direct_body.includes?("call i32 @#{leaf}(").should be_true
+        forwarded_body.includes?("call i32 @#{leaf}(").should be_false
+        forwarded_body.includes?("@llvm.sadd.with.overflow.i32").should be_true
+        prefix = direct_body.split("  %value_3 = call i32", 2).first
+        prefix.should_not eq(direct_body)
+        forwarded_body.starts_with?(prefix).should be_true
+        prefix.includes?("@GC_malloc(").should be_true
+        prefix.includes?("store volatile ptr").should be_true
+        prefix.includes?("store i32 %argument, ptr %constructor_field_").should be_true
+        normalize_native_check_ids(native_instance_function(forwarded, leaf)).should eq(
+          normalize_native_check_ids(native_instance_function(direct, leaf)))
+        normalize_native_check_ids(forwarded.sub(forwarded_body, "<local>")).should eq(
+          normalize_native_check_ids(direct.sub(direct_body, "<local>")))
+
+        if mode == "debug"
+          {AdamasV2::NativeInstanceOptimizationMode::Direct             => "101\n101\n12\n38\n24\n",
+           AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields => oracle[:stdout]}.each do |optimization, expected|
+            transform = ->(ir : String) { poison_native_local_field(ir, local) }
+            output = File.join(scratch, "poison-#{optimization}")
+            observe_native_instance_emission(NATIVE_INSTANCE_STACK_TRIAL, output, mode,
+              transform_ir: transform, instance_optimization: optimization)
+            stdout = IO::Memory.new
+            status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout)
+            status.success?.should be_true
+            stdout.to_s.should eq(expected)
+          end
+        end
+      end
+    end
+  end
+
+  it "preserves wrapping arithmetic and checked overflow when forwarding local fields" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-local-forward-arithmetic") do |scratch|
+      {
+        "wrapping-add" => {"&+", 2147483647, "add i32", "-2147483646\n"},
+        "wrapping-sub" => {"&-", -2147483648, "sub i32", "2147483645\n"},
+        "checked"      => {"+", 2147483647, "@llvm.sadd.with.overflow.i32", nil},
+      }.each do |name, (operator, initial, instruction, expected)|
+        project = File.join(scratch, name)
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), <<-CRYSTAL)
+          class Counter
+            def initialize(@value : ::Int32)
+            end
+
+            def local(value : ::Int32) : ::Int32
+              result = ::Counter.new(value)
+              result.bump(3)
+            end
+
+            def bump(delta : ::Int32) : ::Int32
+              @value #{operator} delta
+            end
+          end
+
+          owner = Counter.new(0)
+          puts(owner.local(#{initial}))
+          CRYSTAL
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        if expected
+          oracle[:success].should be_true, oracle[:stderr]
+          oracle[:stdout].should eq(expected)
+        else
+          oracle[:success].should be_false
+          oracle[:stderr].should contain("OverflowError")
+        end
+        {"debug", "release"}.each do |mode|
+          output = File.join(scratch, "#{name}-#{mode}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_symbol(plan.method_irs.find!(&.method.name.==("local")))
+          leaf = plan.method_symbol(plan.method_irs.find!(&.method.name.==("bump")))
+          body = native_instance_function(observed.assembler_input.not_nil!, local)
+          body.includes?(instruction).should be_true
+          body.includes?("call i32 @#{leaf}(").should be_false
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          executable = File.join(output, "bundle", "bin", "program")
+          status = if expected
+                     Process.run(executable, output: stdout, error: stderr)
+                   else
+                     AdamasV2::SpecSupport::NativeCrashReport.run(executable, output: stdout, error: stderr)
+                   end
+          if expected
+            status.success?.should be_true
+            stdout.to_s.should eq(expected)
+            stderr.to_s.should eq("")
+          else
+            status.success?.should be_false
+            status.exit_signal?.should eq(Signal::TRAP)
+            stdout.to_s.should eq("")
+          end
+        end
+      end
+    end
+  end
   it "preserves the source diagnostic when observation stops before native compilation" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-early-refusal") do |scratch|
       File.write(File.join(scratch, "main.cr"), "def (\n")
@@ -878,6 +1027,8 @@ describe "ProductCompiler native instance integration" do
         assessment.stack_proof_gaps.observability?.should be_true, owner
         assessment.stack_proof_gaps.root_transitions?.should be_true, owner
         assessment.root_projection.should be_nil, owner
+        AdamasV2::LLVMNativeInstanceEmitter.emit(report.instance_plan,
+          AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields).should eq(observation.assembler_input), owner
       end
     end
   end
@@ -909,6 +1060,8 @@ describe "ProductCompiler native instance integration" do
         assessment.observability_blocker.should eq(boundary.source), fixture
         assessment.stack_proof_gaps.observability?.should be_true, fixture
         assessment.root_projection.should be_nil, fixture
+        AdamasV2::LLVMNativeInstanceEmitter.emit(report.instance_plan,
+          AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields).should eq(observation.assembler_input), fixture
       end
     end
   end
@@ -1238,19 +1391,21 @@ describe "ProductCompiler native instance integration" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-heap-requests") do |scratch|
       host = compile_native_instance_probe_host(scratch, File.join(source_root, "heap_request_count.c"))
       {"debug", "release"}.each do |mode|
-        {:ordinary, :projected, :kept_request}.each do |placement|
+        {:ordinary, :forwarded, :projected, :kept_request}.each do |placement|
           output = File.join(scratch, "#{mode}-#{placement}")
+          optimization = placement == :forwarded ? AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields : AdamasV2::NativeInstanceOptimizationMode::Direct
           transform = ->(ir : String) do
             report = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!
             projection = report.method_placements.find!(&.escape.escape.no_escape?).root_projection.not_nil!
             projection.plan.same?(report.instance_plan).should be_true
-            unless placement == :ordinary
+            if placement.in?({:projected, :kept_request})
               ir = project_native_instance_stack_trial(ir, projection, keep_checked_request: placement == :kept_request)
             end
             ir = replace_native_instance_ir_line(ir, "define i32 @main() {", "define i32 @adamas_spec_program() {")
             ir.gsub("@GC_malloc(", "@adamas_spec_counted_allocate(")
           end
-          observe_native_instance_emission(source_root, output, mode: mode, report_enabled: true, transform_ir: transform, link_object: host)
+          observe_native_instance_emission(source_root, output, mode: mode, report_enabled: true,
+            transform_ir: transform, link_object: host, instance_optimization: optimization)
           executable = File.join(output, "bundle", "bin", "program")
 
           # Refusing request six traps in the ordinary program. A projected
@@ -1270,6 +1425,9 @@ describe "ProductCompiler native instance integration" do
           # returned object moves from 6 to 4. Keep the host independent
           # of the plan's slot numbers and identify progress by actual IO.
           failures = projected ? {3 => "14\n", 4 => "14\n18\n"} : {4 => "14\n", 6 => "14\n18\n"}
+          # Each local call must still make and check its own request before
+          # publishing its result, even when its field read was forwarded.
+          failures.merge!({2 => "", 5 => "14\n"}) if placement.in?({:ordinary, :forwarded})
           failures.each do |request, prefix|
             stdout = IO::Memory.new
             stderr = IO::Memory.new

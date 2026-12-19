@@ -1,10 +1,10 @@
 # Crystal-Specific Optimization and Pass Pipeline SDD
 
-**Status:** The bounded native pilot is implemented. The general pass architecture remains proposed.
-**Current frontier:** An internal schedule exercises exact private scalar
-union folding. Runtime work remains open for facts across boundaries such as
-calls and memory reloads. Union transport is a separate language and layout
-frontier.
+**Status:** Two internal native pilots are implemented. The general pass architecture remains proposed.
+**Current frontier:** The scalar export path can fold exact union tests.
+The instance path can forward a local field through one sealed scalar
+method call while retaining allocation effects. Both are opt-in. A runtime
+benefit after LLVM optimization remains open.
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.
 
@@ -280,8 +280,45 @@ A general MIR editor and analysis invalidation remain separate work. The
 [first shadow memory slice](MEMORY_SDD.md#first-bounded-memory-slice)
 derives receiver origins across lowered instance calls. Tests query those
 facts at the assembler handoff and verify that the input bytes are
-unchanged. Escape and memory effects still require lowered inputs that
-distinguish their fact states.
+unchanged. The local and returned allocation forms below distinguish
+method escape and field effects.
+
+### Local field forwarding
+
+The [instance schedule](../src/adamas_v2/native/native_instance_optimization.cr)
+is selected by the internal `instance_optimization` argument to
+`NativeSliceCompiler`. The CLI keeps `Direct`, which bypasses the schedule.
+`EmptySchedule` runs without substitutions. `ForwardLocalFields` computes
+a read-only map for one validated emission plan. Each key is the exact
+call operation in the allocating method. The value identifies its field
+initialization and the scalar arithmetic in the emitted leaf.
+
+For example, given `fresh = ::Counter.new(value)` followed by
+`fresh.bump(3)`, the leaf `@value &- delta` can use `value &- 3` in
+the caller. The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
+uses the same authenticated checked addition or wrapping addition or
+subtraction as the leaf. It retains the heap request, null trap, volatile
+root, class header and field store in their original order. A call to
+`bump` on a returned object still loads its field. There is no general
+inliner, shared IR edit or change to the receiver ABI.
+
+Require the [local field proof](MEMORY_SDD.md#local-field-forwarding-proof).
+The [product tests](../spec/native/native_instance_product_integration_spec.cr)
+compare all three paths at the assembler handoff and run the mixed program
+against pinned Crystal in debug and release. A debug control changes only
+the stored local payload to 100. The ordinary calls print 101 twice.
+Forwarding preserves 14 and 18, and the other calls still print 12, 38
+and 24. Separate tests exercise both wrapping boundaries, checked overflow
+and failure of each local heap request.
+
+A Darwin arm64 probe of the [mixed fixture](../spec/native/fixtures/instance-bridge-stack-trial/main.cr)
+captured `module.o` after `llc` for each unmodified input, before linking.
+With LLVM 22.1.8 the debug object
+changed under forwarding. The three release objects were byte-identical
+(2,456 bytes). Both direct and forwarded O2 bitcode retained six collector
+calls and stored the two local payloads with their class headers.
+This example demonstrates the transformation before LLVM. It provides
+no evidence of a release speedup.
 
 ### LLVM argument-memory attributes
 
@@ -355,7 +392,7 @@ Establish a cold baseline after the relevant full mandatory pipeline exists. Run
 
 **Rejected shortcuts:** Treating IR size as the objective; running Crystal-specific specialization without comparison to existing upstream specialization; using unknown facts as legality proof; adding LLVM poison/fast-math promises without proof; deleting work before compile-time macro, diagnostic, identity, and effect obligations complete; or reporting a moved timing bucket as a reduction.
 
-**Guard-only:** Exact union-tag/control-flow simplification and all other Crystal-specific passes until their semantic, layout/ABI, invalidation, and matched-measurement falsifiers pass.
+**Guard-only:** Exact union-tag folding and local field forwarding have internal opt-in paths. Default promotion requires their semantic, layout/ABI, invalidation and matched-measurement checks.
 
 **Open inputs:** Target triples/data layouts, LLVM/backend artifact, runtime/collector artifacts, pass corpus/workload, compile and optimization budgets, extension inventory, and numeric performance promotion rules. Cross-compiler private Crystal binary interoperability remains separate from supported platform C/FFI contracts.
 

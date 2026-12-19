@@ -41,6 +41,7 @@ module AdamasV2
       @pinned_environment : PinnedCrystalSourceEnvironment? = nil,
       *,
       @scalar_optimization : ScalarOptimizationMode = ScalarOptimizationMode::Direct,
+      @instance_optimization : NativeInstanceOptimizationMode = NativeInstanceOptimizationMode::Direct,
     )
     end
 
@@ -117,7 +118,7 @@ module AdamasV2
       instance = if failure_preflight.typed_failure_mode
                    ProjectNativeInstanceSliceNotSelected.new
                  else
-                   ProjectNativeInstanceSliceCompiler.new(@toolchain_manifest, @pinned_environment).compile(
+                   ProjectNativeInstanceSliceCompiler.new(@toolchain_manifest, @pinned_environment, @instance_optimization).compile(
                      origins, target, mode, instance_staging_factory, macro_call_admission,
                    )
                  end

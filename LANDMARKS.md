@@ -209,6 +209,20 @@ governs allocation and reclamation.
 [escape discriminator](docs/MEMORY_SDD.md#first-reference-flow-and-escape-inputs),
 and [field effects](docs/MEMORY_SDD.md#shadow-field-effects-from-method-ir).
 
+The [local field forwarding pilot](docs/OPTIMIZATION_SDD.md#local-field-forwarding)
+uses the [paired witnesses](docs/MEMORY_SDD.md#local-field-forwarding-proof)
+only for a fresh Int32 field consumed by an adjacent scalar call.
+In the [mixed fixture](spec/native/fixtures/instance-bridge-stack-trial/main.cr)
+the local calls use their stored SSA values. The shared leaf still reads
+returned objects. Refusing heap requests 2 and 5 traps before the first
+and second local outputs respectively. Dropping only the forwarded store
+passes the output check but fails the pre-call IR comparison.
+On Darwin arm64 with LLVM 22.1.8, direct and empty assembler inputs matched
+the `9f20077` emitter on the same plan. Forwarding changed the debug
+object. All three release objects were byte-identical. Keep direct emission
+as the default and replay the product and object checks if the admitted
+leaf, observer model, allocation ABI or LLVM pipeline changes.
+
 The shadow stack-placement query combines the sealed method allocation's
 escape and field effects with exact measured layout. The fully covered
 local Int32 leaf closes source observability and typed pointer edges.

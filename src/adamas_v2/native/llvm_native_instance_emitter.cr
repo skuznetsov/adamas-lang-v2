@@ -1,4 +1,5 @@
 require "./project_native_instance_emission_plan"
+require "./native_instance_optimization"
 
 module AdamasV2
   class NativeInstanceEmissionError < Exception
@@ -19,17 +20,24 @@ module AdamasV2
     @main_values : Hash(Int32, String)
     @next_check : Int32
 
-    def self.emit(plan : ProjectNativeInstanceEmissionPlan) : String
+    def self.emit(
+      plan : ProjectNativeInstanceEmissionPlan,
+      optimization : NativeInstanceOptimizationMode = NativeInstanceOptimizationMode::Direct,
+    ) : String
       unless plan.class == ProjectNativeInstanceEmissionPlan
         raise NativeInstanceEmissionError.new("InvalidPlan", "native instance emission requires an exact emission plan")
       end
       plan.validate!
-      new(plan).emit
+      fields = NativeInstanceOptimizationSchedule.run(plan, optimization) unless optimization.direct?
+      new(plan, fields).emit
     rescue error : ProjectNativeInstanceEmissionPlanError
       raise NativeInstanceEmissionError.new(error.code, error.message.not_nil!)
     end
 
-    private def initialize(@plan : ProjectNativeInstanceEmissionPlan)
+    private def initialize(
+      @plan : ProjectNativeInstanceEmissionPlan,
+      @forwarded_fields : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?,
+    )
       @program = @plan.program
       @lines = [] of String
       @main_values = {} of Int32 => String
@@ -118,35 +126,10 @@ module AdamasV2
             @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr %receiver, i32 0, i32 #{field.index + 1}"
             @lines << "  #{result} = load #{llvm_type(field.value_type)}, ptr #{field_pointer}, align #{field_layout}"
             values[operation.result_id.not_nil!] = result
-          when .checked_add_int32?, .wrapping_add_int32?
-            left = value(values, operation.left_id)
-            right = value(values, operation.right_id)
-            result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "integer add has no SSA result")
-            binding = operation.core_binding || raise NativeInstanceEmissionError.new("MissingCoreBinding", "integer add has no authenticated primitive binding")
-            if operation.kind.checked_add_int32?
-              unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
-                raise NativeInstanceEmissionError.new("MissingCoreBinding", "checked add lacks source-authenticated Int32#+ authority")
-              end
-              emit_checked_add(left, right, result_id, "method_#{method_index}")
-            else
-              unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32WrappingAdd)
-                raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping add lacks source-authenticated Int32#&+ authority")
-              end
-              result = value_name(result_id)
-              @lines << "  #{result} = add i32 #{left}, #{right}"
-            end
+          when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
+            result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "integer arithmetic has no SSA result")
+            emit_arithmetic(ir, operation, value(values, operation.left_id), value(values, operation.right_id), result_id, method_index)
             values[result_id] = value_name(result_id)
-          when .wrapping_subtract_int32?
-            left = value(values, operation.left_id)
-            right = value(values, operation.right_id)
-            result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "wrapping subtraction has no SSA result")
-            binding = operation.core_binding || raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping subtraction has no authenticated primitive binding")
-            unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract)
-              raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping subtraction lacks source-authenticated Int32#&- authority")
-            end
-            result = value_name(result_id)
-            @lines << "  #{result} = sub i32 #{left}, #{right}"
-            values[result_id] = result
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
             raw = value_name(result_id)
@@ -162,10 +145,16 @@ module AdamasV2
           when .call_int32?
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
-            receiver = value(values, operation.receiver_id)
-            result = value_name(result_id)
-            @lines << "  #{result} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, i32 #{call.argument})"
-            values[result_id] = result
+            if forwarded = @forwarded_fields.try { |fields| fields[operation]? }
+              # Only the read in this invocation is replaced. The initializer
+              # above still writes the real object, and other callers load it.
+              left = value(values, forwarded.initialization.left_id)
+              emit_arithmetic(call.target, forwarded.arithmetic, left, call.argument.to_s, result_id, method_index)
+            else
+              receiver = value(values, operation.receiver_id)
+              @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, i32 #{call.argument})"
+            end
+            values[result_id] = value_name(result_id)
           when .return_value?
             if result_type == "void"
               @lines << "  ret void"
@@ -179,6 +168,36 @@ module AdamasV2
         end
         @lines << "}"
         @lines << ""
+      end
+    end
+
+    private def emit_arithmetic(
+      ir : ProjectNativeInstanceMethodIR,
+      operation : ProjectNativeInstanceIROperation,
+      left : String,
+      right : String,
+      result_id : Int32,
+      method_index : Int32,
+    ) : Nil
+      binding = operation.core_binding || raise NativeInstanceEmissionError.new("MissingCoreBinding", "integer arithmetic has no authenticated primitive binding")
+      case operation.kind
+      when .checked_add_int32?
+        unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "checked add lacks source-authenticated Int32#+ authority")
+        end
+        emit_checked_add(left, right, result_id, "method_#{method_index}")
+      when .wrapping_add_int32?
+        unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32WrappingAdd)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping add lacks source-authenticated Int32#&+ authority")
+        end
+        @lines << "  #{value_name(result_id)} = add i32 #{left}, #{right}"
+      when .wrapping_subtract_int32?
+        unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping subtraction lacks source-authenticated Int32#&- authority")
+        end
+        @lines << "  #{value_name(result_id)} = sub i32 #{left}, #{right}"
+      else
+        raise NativeInstanceEmissionError.new("UnsupportedMethodOperation", "expected an instance arithmetic operation")
       end
     end
 

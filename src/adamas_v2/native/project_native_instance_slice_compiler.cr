@@ -69,7 +69,11 @@ module AdamasV2
     @manifest_path : String
     @pinned_environment : PinnedCrystalSourceEnvironment?
 
-    def initialize(@manifest_path : String, @pinned_environment : PinnedCrystalSourceEnvironment?)
+    def initialize(
+      @manifest_path : String,
+      @pinned_environment : PinnedCrystalSourceEnvironment?,
+      @instance_optimization : NativeInstanceOptimizationMode = NativeInstanceOptimizationMode::Direct,
+    )
     end
 
     def compile(
@@ -157,7 +161,7 @@ module AdamasV2
 
       plan = ProjectNativeInstanceEmissionPlan.build(program, facts)
       staging = staging_factory.call
-      artifact = LLVMNativeInstanceBackend.new(@manifest_path).compile(plan, staging, mode)
+      artifact = LLVMNativeInstanceBackend.new(@manifest_path, @instance_optimization).compile(plan, staging, mode)
       executable_relative = validate_artifact!(artifact, staging, facts)
       remove_owned_work!(artifact, staging)
       verify_strict_signature!(artifact.executable_path)

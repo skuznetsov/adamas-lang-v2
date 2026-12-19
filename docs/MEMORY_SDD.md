@@ -1,6 +1,6 @@
 # Effects, Escape, and Hybrid Memory SDD
 
-**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded shadow escape query distinguishes the two source lifetimes. Shadow queries record sealed field effects, strong-field retention, the origin of a reference returned from a construction-bound holder, publication to one joined source thread, and foreign exposure and retention. A shadow placement query combines escape and field-effect facts with measured layout and reports outstanding proofs. One pinned FFI boundary checks a private TLS key's lifecycle. Hybrid placement and reclamation, general ownership analysis, and general concurrency contracts remain open.
+**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded escape query distinguishes the two source lifetimes. Queries record sealed field effects, strong-field retention, the origin of a reference returned from a construction-bound holder, publication to one joined source thread, and foreign exposure and retention. A shadow placement query combines escape and field-effect facts with measured layout and reports outstanding proofs. An internal optimization can forward a local field without changing placement. One pinned FFI boundary checks a private TLS key's lifecycle. Hybrid placement and reclamation, general ownership analysis, and general concurrency contracts remain open.
 **Purpose:** Specify the fact boundary for automating lifetime/storage decisions while preserving pinned Crystal behavior. This is an architecture contract, not an allocator implementation plan.
 **Compatibility:** Full Crystal 1.21.1 plus its standard library at commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive gated extensions, as pinned in [FRONTIER_SDD.md](FRONTIER_SDD.md). Supported platform C/FFI contracts are required; cross-compiler Crystal binary interoperability remains a separate open contract.
 
@@ -403,6 +403,27 @@ report.
 This query supplies no authority to change placement or root obligations.
 It covers neither post-initialization writes nor foreign retention or
 publication. Collector behavior is checked separately below.
+
+### Local field forwarding proof
+
+The [optional instance schedule](OPTIMIZATION_SDD.md#local-field-forwarding)
+can reuse a stored Int32 as the input to one scalar operation. Query
+escape and field effects on the current sealed plan. Each budget covers
+seven operations per method, four in the caller and three in the leaf.
+Require `NoEscape` for this allocation, complete field coverage and no
+observability blocker. Match both witnesses to the allocation's receiver
+origin, the same field declaration and their respective source operations.
+Seeing both accesses before a budget cut is insufficient.
+
+The only admitted caller sequence is `Allocate`, `InitializeField`,
+`CallInt32`, `ReturnValue`. The call consumes the initialized reference.
+Both its sealed target and the method catalog entry must read the same
+field on the receiver, apply the same supported primitive to that read
+and the formal, and return the result. An intervening operation, returned
+reference, missing proof or observer retains ordinary emission. The
+schedule recomputes the proof at emission and never consumes a projected
+root table. Placement decisions remain shadow-only. All three runtime
+obligations for root lifetime, allocation failure and collection stand.
 
 ### Shadow check for stack placement
 
