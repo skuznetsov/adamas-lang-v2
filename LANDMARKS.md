@@ -278,7 +278,23 @@ each check prior bindings before treating a receiver as the one fresh
 allocation. The four calls share receiver 2 and retain distinct results
 3 through 6. A forged binding to `self` must fail validation even when
 those IDs look correct. Revisit this proof before supporting rebinding,
-more than one local allocation, reference joins or nested calls.
+reference joins or nested calls.
+
+For [interleaved groups](spec/native/fixtures/instance-bridge-live-groups/main.cr),
+identify the object by its allocation SSA ID and the field by its
+declaration. Calls also consume IDs, so a slot offset must use allocation
+order. The [schedule](src/adamas_v2/native/native_instance_optimization.cr)
+resumes the selected object's field state and requires complete per-object
+escape facts and a complete ordered access trace for the whole method.
+Keep forwarding opt-in and retain every allocation and caller root.
+The [IR checks](spec/native/project_native_instance_program_spec.cr)
+reject crossed receivers and overlapping root ranges. In the
+[product checks](spec/native/native_instance_product_integration_spec.cr)
+compare pinned output and physical write addresses separately. Routing
+all writes to the first object can preserve stdout. Mixing the two
+definition maps instead gave 27 and 16 in place of 15 and -6. Recheck
+after changes to source binding, allocation order, field witnesses,
+branch merging, budgets or root emission.
 
 The shadow stack-placement query combines the sealed method allocation's
 escape and field effects with exact measured layout. The fully covered

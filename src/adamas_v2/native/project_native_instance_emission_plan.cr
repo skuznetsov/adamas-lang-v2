@@ -1,3 +1,4 @@
+require "set"
 require "./native_instance_runtime_facts"
 require "./project_native_instance_layout"
 require "../semantic/project_native_instance_program"
@@ -63,13 +64,16 @@ module AdamasV2
       @invocation_slots = {} of Int32 => Int32
       # Each allocating instruction reserves its own root in execution order.
       # Earlier slots are the roots already populated at that boundary.
+      next_slot = 0
       program.instructions.each do |instruction|
         case instruction
         when ProjectNativeInstanceConstructInstruction
-          @construction_slots[instruction.logical_object_id] = root_slot_count
+          @construction_slots[instruction.logical_object_id] = next_slot
+          next_slot += 1
         when ProjectNativeInstanceInvocation
-          if instruction.method_ir.allocation
-            @invocation_slots[instruction.result_id] = root_slot_count
+          if instruction.method_ir.allocation_count > 0
+            @invocation_slots[instruction.result_id] = next_slot
+            next_slot += instruction.method_ir.allocation_count
           end
         end
       end
@@ -141,7 +145,7 @@ module AdamasV2
     end
 
     def root_slot_count : Int32
-      @construction_slots.size + @invocation_slots.size
+      @program.root_slot_count
     end
 
     def construction_root_slot(logical_id : Int32) : Int32
@@ -186,7 +190,7 @@ module AdamasV2
                when ProjectNativeInstanceConstructInstruction
                  @construction_slots[instruction.logical_object_id]?
                when ProjectNativeInstanceInvocation
-                 next unless instruction.method_ir.allocation
+                 next if instruction.method_ir.allocation_count == 0
                  @invocation_slots[instruction.result_id]?
                else
                  next
@@ -194,11 +198,11 @@ module AdamasV2
         unless slot == next_slot
           raise ProjectNativeInstanceEmissionPlanError.new("InvalidRootSlots", "allocation does not own its root slot in execution order")
         end
-        next_slot += 1
+        next_slot += instruction.is_a?(ProjectNativeInstanceInvocation) ? instruction.method_ir.allocation_count : 1
       end
-      # Every allocating instruction has its own slot, so any remaining
-      # table entry belongs to an unknown or nonallocating instruction.
-      unless next_slot == root_slot_count
+      # Each allocating instruction owns one range and one table entry.
+      unless next_slot == root_slot_count && @construction_slots.size == @program.constructions.size &&
+             @invocation_slots.size == @program.invocations.count { |call| call.method_ir.allocation_count > 0 }
         raise ProjectNativeInstanceEmissionPlanError.new("InvalidRootSlots", "root tables contain unexpected entries")
       end
     end
@@ -242,9 +246,7 @@ module AdamasV2
           next
         end
         supported = if ir.allocation
-                      initializer = ir.field_initialization.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
-                      validate_initializer!(initializer, class_for(ir.method.owner))
-                      validate_allocation_operations?(ir, initializer, operations)
+                      validate_allocation_operations?(ir, operations)
                     elsif ProjectNativeInstanceMethodIR.reference_field_result_signature?(ir.method)
                       operations.size == 2
                     elsif ir.method.result_type.kind.reference?
@@ -271,27 +273,49 @@ module AdamasV2
 
     private def validate_allocation_operations?(
       ir : ProjectNativeInstanceMethodIR,
-      initializer : ProjectNativeInstanceInitializerIR,
       operations : Array(ProjectNativeInstanceIROperation),
     ) : Bool
-      count = initializer.field_writes.size
-      return false unless operations.size >= count + 2 && operations.first.kind.allocate? && operations.first.result_id == 2
-      return false unless operations[1, count].all? { |op| op.kind.initialize_field? && op.receiver_id == 2 }
-      returned = operations.last
-      return false unless returned.kind.return_value?
-      if ir.method.result_type.kind.reference?
-        return operations.size == count + 2 && returned.left_id == 2
+      planned = class_for(ir.method.owner)
+      next_id = 2
+      receivers = Set(Int32).new
+      index = 0
+      calls = 0
+      while index < operations.size - 1
+        op = operations[index]
+        if op.kind.allocate?
+          id = op.result_id
+          return false unless id == next_id && id && !receivers.includes?(id)
+          receivers << id
+          next_id += 1
+          current_initializer = operations[index + 1]?.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
+          validate_initializer!(current_initializer, planned)
+          current_initializer.field_writes.each do |write|
+            index += 1
+            init = operations[index]?
+            return false unless init && init.kind.initialize_field? && init.receiver_id == id &&
+                                init.field.try(&.same?(write.field)) && init.initializer.try(&.same?(current_initializer))
+          end
+        elsif op.kind.call_int32?
+          call = op.scalar_call
+          return false unless op.result_id == next_id && op.receiver_id && receivers.includes?(op.receiver_id.not_nil!) &&
+                              call && call.target.inventory.same?(@program.inventory) &&
+                              call.target.allocation.nil? && call.target.reference_tail.nil? &&
+                              call.target.method.owner.same_type?(ir.method.owner) &&
+                              @program.method_index?(call.target.method) != nil
+          next_id += 1
+          calls += 1
+        else
+          return false
+        end
+        index += 1
       end
-      calls = operations[count + 1, operations.size - count - 2]
-      return false if calls.empty?
-      calls.each_with_index.all? do |op, index|
-        call = op.scalar_call
-        op.kind.call_int32? && op.receiver_id == 2 && op.result_id == index + 3 &&
-          call && call.target.inventory.same?(@program.inventory) &&
-          call.target.allocation.nil? && call.target.reference_tail.nil? &&
-          call.target.method.owner.same_type?(ir.method.owner) &&
-          @program.method_index?(call.target.method) != nil
-      end && returned.left_id == calls.size + 2
+      returned = operations.last
+      return false unless returned.kind.return_value? && !receivers.empty? && receivers.size == ir.allocation_count
+      if ir.method.result_type.kind.reference?
+        receivers.size == 1 && calls == 0 && returned.left_id == 2
+      else
+        calls > 0 && operations[-2].kind.call_int32? && returned.left_id == next_id - 1
+      end
     end
 
     private def validate_initializer!(initializer : ProjectNativeInstanceInitializerIR, planned : ProjectNativeInstancePlannedClass) : Nil

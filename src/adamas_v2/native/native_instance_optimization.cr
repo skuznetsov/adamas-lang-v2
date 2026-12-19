@@ -63,8 +63,8 @@ module AdamasV2
     end
   end
 
-  # Local aliases already share one proven receiver. Key each substitution
-  # by the caller operation so shared and returned objects still load fields.
+  # Local aliases share the allocation identified by their receiver SSA ID.
+  # Substitutions are keyed by caller operation.
   module NativeInstanceOptimizationSchedule
     private alias FieldState = Hash(ProjectNativeInstanceField, NativeInstanceFieldSource)
 
@@ -86,11 +86,13 @@ module AdamasV2
 
       plan.method_irs.each do |ir|
         assessment = assessments[ir.method.declaration]?
-        next unless assessment && assessment.escape.escape.no_escape? &&
-                    assessment.observability_blocker.nil? && assessment.field_effects.coverage_gap.nil?
-
+        next unless assessment && assessment.observability_blocker.nil? && assessment.field_effects.coverage_gap.nil?
         allocation = ir.allocation
-        next unless allocation && allocation.source == assessment.escape.allocation && !ir.reference_tail
+        next unless allocation && !ir.reference_tail && assessment.escapes.size == ir.allocation_count
+        next unless ir.allocations.each_with_index.all? do |object, index|
+                      fact = assessment.escapes[index]
+                      fact.escape.no_escape? && fact.scope == ir.method.declaration && fact.allocation == object.source
+                    end
         fields = plan.class_for(ir.method.owner).klass.fields
         tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses)
         if chain = tracker.track(plan, ir.operations, fields.size)
@@ -100,7 +102,7 @@ module AdamasV2
       forwards
     end
 
-    # One tracker per fresh object. Publish only after the complete chain
+    # One trace cursor per method and one field map per object. Publish only after the complete chain
     # has matched the sealed access trace, including discarded calls.
     private class FieldTracker
       @current = FieldState.new
@@ -111,29 +113,45 @@ module AdamasV2
       end
 
       def track(plan, operations, field_count) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?
-        return unless operations.size >= field_count + 3 && operations.first.same?(@allocation)
-        operations[1, field_count].each do |op|
-          field = op.field
-          return unless op.kind.initialize_field? && op.receiver_id == @allocation.result_id &&
-                        field && field.value_type.kind.int32? && !@current.has_key?(field) &&
-                        matches?(field, op)
-          @current[field] = op
-          @cursor += 1
-        end
-
+        states = {} of Int32 => Tuple(ProjectNativeInstanceIROperation, FieldState)
         chain = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
-        operations[(field_count + 1)...-1].each do |call|
-          return unless call.kind.call_int32? && call.receiver_id == @allocation.result_id
-          target = call.scalar_call.try(&.target)
-          return unless target && (index = plan.program.method_index?(target.method))
-          leaf = plan.program.method_ir_at(index)
-          forward = track_call(call, target, leaf)
-          return unless forward
-          chain[call] = forward
+        last_call : ProjectNativeInstanceIROperation? = nil
+        operations.each_with_index do |op, index|
+          case op.kind
+          when .allocate?
+            id = op.result_id
+            return unless id && !states.has_key?(id)
+            states[id] = {op, FieldState.new}
+          when .initialize_field?
+            id = op.receiver_id
+            state = id ? states[id]? : nil
+            return unless state
+            @allocation, @current = state
+            field = op.field
+            return unless field && field.value_type.kind.int32? && !@current.has_key?(field) && matches?(field, op)
+            @current[field] = op
+            @cursor += 1
+          when .call_int32?
+            id = op.receiver_id
+            state = id ? states[id]? : nil
+            return unless state
+            @allocation, @current = state
+            return unless @current.size == field_count
+            target = op.scalar_call.try(&.target)
+            return unless target && (method_index = plan.program.method_index?(target.method))
+            leaf = plan.program.method_ir_at(method_index)
+            forward = track_call(op, target, leaf)
+            return unless forward
+            states[id.not_nil!] = {@allocation, @current}
+            chain[op] = forward
+            last_call = op
+          when .return_value?
+            return unless index == operations.size - 1 && last_call && op.left_id == last_call.result_id
+          else
+            return
+          end
         end
-        returned = operations.last
-        return unless @cursor == @accesses.size && returned.kind.return_value? &&
-                      returned.left_id == operations[-2].result_id
+        return unless last_call && @cursor == @accesses.size && states.values.all? { |state| state[1].size == field_count }
         chain
       end
 

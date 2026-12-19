@@ -697,6 +697,91 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     assert_native_field_write(forwards[call].source_for(reads[3]), call, writes[1])
   end
 
+  it "tracks independent live groups through one ordered access trace and a shared budget" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-live-groups", __DIR__))
+    _, program = build_instance_program(project, "native-live-groups")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    caller = plan.method_irs.find!(&.method.name.==("local"))
+    ops = caller.operations
+    ops.size.should eq(12)
+    a, value_a, other_a, step_a, b, value_b, other_b, step_b, shift_a, shift_b, read, returned = ops
+    caller.allocations.should eq([a, b])
+    caller.allocations.map(&.result_id).should eq([2, 4])
+    calls = ops.select(&.kind.call_int32?)
+    calls.map(&.receiver_id).should eq([2, 4, 2, 4, 2])
+    calls.map(&.result_id).should eq([3, 5, 6, 7, 8])
+    returned.left_id.should eq(8)
+    budget = ops.size + calls.sum { |call| call.scalar_call.not_nil!.target.operations.size }
+    escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+    escape.query(caller, budget).escape.unknown?.should be_true
+    assessment = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan,
+      max_escape_operations: budget, max_field_operations: budget).first
+    assessment.escapes.map(&.allocation).should eq([a.source, b.source])
+    assessment.escapes.all?(&.escape.no_escape?).should be_true
+    assessment.stack_proof_gaps.multiple_allocations?.should be_true
+    assessment.root_projection.should be_nil
+    trace = assessment.field_effects.field_accesses.map(&.witness.receiver_origin)
+    # Each step touches six fields, each shift three and the final read one.
+    trace.should eq([a.source] * 8 + [b.source] * 8 + [a.source] * 3 + [b.source] * 3 + [a.source])
+
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+    {budget - 1, 4}.each do |limit|
+      short = escape.query_all(caller, limit)
+      short.size.should eq(2)
+      short.all? { |fact| fact.escape.unknown? && fact.unknown_reason.try(&.budget_exhausted?) }.should be_true
+      schedule.run(plan, mode, max_escape_operations: limit).should be_empty
+      schedule.run(plan, mode, max_field_operations: limit).should be_empty
+    end
+    forwards = schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget)
+    forwards.keys.should eq(calls)
+    { {step_a, value_a, other_a, shift_a}, {step_b, value_b, other_b, shift_b} }.each do |step, value, other, shift|
+      operations = forwards[step].leaf.operations
+      reads = operations.select(&.kind.field_read?)
+      forwards[step].source_for(reads.first).same?(value).should be_true
+      forwards[step].source_for(reads.last).same?(other).should be_true
+      merges = forwards[step].merges_at(operations.find!(&.kind.field_end?))
+      merges.size.should eq(1)
+      merge = merges.first
+      merge.call.same?(step).should be_true
+      shift_read = forwards[shift].leaf.operations.find!(&.kind.field_read?)
+      forwards[shift].source_for(shift_read).same?(merge).should be_true
+    end
+    final_read = forwards[read].leaf.operations.find!(&.kind.field_read?)
+    assert_native_field_write(forwards[read].source_for(final_read), shift_a, forwards[shift_a].leaf.operations.find!(&.kind.field_write?))
+  end
+
+  it "rejects cross-wired live groups even when both receivers and root slots exist" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-live-groups", __DIR__))
+    _, program = build_instance_program(project, "native-live-groups-ownership")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    caller = plan.method_irs.find!(&.method.name.==("local"))
+    ops = caller.operations
+    seal = AdamasV2::ProjectNativeInstanceMethodIR
+    forge = AdamasV2::ProjectNativeInstanceIROperation
+    {5, 6, 7, 8, 9, 10}.each do |index|
+      op = ops[index]
+      wrong = op.receiver_id == 2 ? 4 : 2
+      changed = ops.dup
+      changed[index] = forge.forge_for_spec(op.kind, op.result_id, wrong, op.left_id, op.right_id,
+        op.field, op.core_binding, op.source, op.initializer, op.scalar_call, op.initializer_literal)
+      expect_raises(ArgumentError) { seal.issue_for_spec(caller, changed) }
+    end
+    reused = ops.dup
+    reused[4] = forge.forge_for_spec(ops[4].kind, 2, nil, nil, nil, nil, nil, ops[4].source)
+    expect_raises(ArgumentError) { seal.issue_for_spec(caller, reused) }
+    plan.root_slot_count.should eq(6)
+    constructors, invocations = plan.root_tables_for_spec
+    constructors.should eq({0 => 0, 1 => 5})
+    invocations.should eq({0 => 1, 1 => 3})
+    # The second call would overlap the last root of the first call.
+    invocations[1] = 2
+    error = expect_raises(AdamasV2::ProjectNativeInstanceEmissionPlanError) { plan.validate_root_slots! }
+    error.code.should eq("InvalidRootSlots")
+  end
+
   %w(calls alias).each do |variant|
     it "tracks reaching writes and live joins by invocation through the local #{variant} chain" do
       project = File.realpath(File.expand_path("fixtures/instance-bridge-field-#{variant}", __DIR__))

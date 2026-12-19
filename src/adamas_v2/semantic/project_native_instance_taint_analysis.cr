@@ -1,3 +1,4 @@
+require "set"
 require "./project_native_instance_ir"
 
 module AdamasV2
@@ -93,63 +94,56 @@ module AdamasV2
     end
 
     private def cover_method(ir : ProjectNativeInstanceMethodIR, receiver_origin : ProjectHirNodeHandle) : ProjectNativeInstanceTaintGap?
-      allocation = ir.allocation
+      allocations = {} of Int32 => ProjectNativeInstanceIROperation
+      initialized = Set(Int32).new
       ir.operations.each do |operation|
         return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(operation.source)
         case operation.kind
         when .allocate?
-          return ProjectNativeInstanceTaintGap::UncoveredOperation unless operation.same?(allocation)
+          id = operation.result_id
+          return ProjectNativeInstanceTaintGap::UncoveredOperation unless id && !allocations.has_key?(id)
+          allocations[id] = operation
         when .initialize_field?
+          id = operation.receiver_id
           initializer = operation.initializer
           field = operation.field
-          unless allocation && operation.receiver_id == allocation.result_id && initializer && field
+          allocation = id ? allocations[id]? : nil
+          unless id && allocation && initializer && field
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
-          @dependencies << initializer.method.declaration unless @field_initialization
+          @dependencies << initializer.method.declaration if initialized.add?(id)
           witness = ProjectNativeInstanceFieldWitness.new(allocation.source, field.declaration, operation.source)
           @field_initialization ||= witness
           @field_accesses << ProjectNativeInstanceFieldAccess.new(operation.kind, witness)
         when .call_int32?
+          id = operation.receiver_id
+          allocation = id ? allocations[id]? : nil
           call = operation.scalar_call
-          unless allocation && operation.receiver_id == allocation.result_id && call && call.target.allocation.nil?
+          unless allocation && call && call.target.allocation.nil?
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
           @dependencies << call.target.method.declaration
-          # The scalar taint query predates recursive reference-tail bodies.
-          # Do not recursively descend through a newly admitted edge it does
-          # not model; that could either claim closed coverage or recurse
-          # indefinitely. Local positive observations above remain useful.
+          # Keep the dependency without following recursive reference tails.
           return ProjectNativeInstanceTaintGap::UncoveredOperation if call.target.reference_tail
           if gap = cover_method(call.target, allocation.source)
             return gap
           end
-        when .field_read?
+        when .field_read?, .field_write?
           field = operation.field
-          unless operation.receiver_id == 0 && field
+          unless operation.receiver_id == 0 && field &&
+                 (operation.kind.field_read? || (operation.left_id && operation.left_id != 0 && field.value_type.kind.int32?))
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
           witness = ProjectNativeInstanceFieldWitness.new(receiver_origin, field.declaration, operation.source)
-          @field_read ||= witness
-          @field_accesses << ProjectNativeInstanceFieldAccess.new(operation.kind, witness)
-        when .field_write?
-          field = operation.field
-          unless operation.receiver_id == 0 && operation.left_id && operation.left_id != 0 &&
-                 field && field.value_type.kind.int32?
-            return ProjectNativeInstanceTaintGap::UncoveredOperation
-          end
-          witness = ProjectNativeInstanceFieldWitness.new(receiver_origin, field.declaration, operation.source)
+          @field_read ||= witness if operation.kind.field_read?
           @field_accesses << ProjectNativeInstanceFieldAccess.new(operation.kind, witness)
         when .field_if?, .field_else?, .field_end?,
              .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?, .return_value?
-          # Structural coverage includes both arms in source order. Only
-          # explicit reads and writes contribute access witnesses.
+          # Structural coverage includes both arms in source order.
         else
           return ProjectNativeInstanceTaintGap::UncoveredOperation
         end
       end
-      # A reference tail may contain a strong-field store or a recursive edge
-      # that this older two-fact query does not cover. Keep any positive facts
-      # already witnessed, but never turn that gap into KnownAbsent.
       return ProjectNativeInstanceTaintGap::UncoveredOperation if ir.reference_tail
       nil
     end

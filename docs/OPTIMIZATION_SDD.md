@@ -327,8 +327,10 @@ operand IDs, arm delimiters and source identities. An implicit else,
 `elsif`, a conditional as the method result and calls inside the scalar
 leaf remain outside this profile.
 
-Successive calls on a fresh local share one field table. A direct or
-transitive alias of that local names the same SSA receiver. A write
+Keep a separate field table per allocation SSA ID for the lifetime of
+the method. Each call selects its receiver's table, including calls that
+resume updates after a different object was constructed or modified.
+A direct or transitive alias names the same SSA receiver. A write
 through any such name replaces the reaching definition seen through all
 of them. Match a call to the allocation by validated receiver identity,
 never by spelling, class or equal field values. This proof covers only
@@ -340,7 +342,10 @@ at the producing call. The emitter gives each invocation its own scalar
 temporaries and retains the stored values and phis for subsequent calls.
 Require proof of every target and field access through the final return
 before forwarding any call. If either budget runs out, preserve the
-entire sequence of ordinary calls.
+entire sequence of ordinary calls. Use a single ordered field access
+trace for all receivers. Check each witness against the selected
+allocation source. Emission selects physical field addresses by that same
+receiver ID, even for writes whose results come from forwarded SSA values.
 
 Start both arms with the same incoming definitions. Leave an untouched
 field unchanged on that path. At `FieldEnd`, keep identical definitions
@@ -461,6 +466,27 @@ release speedup. The counting host saw four requests with forwarding.
 Refusing requests two, three or four trapped after zero, one or five
 lines of output respectively. Recheck the generated program and method
 seal when binding rules, allocation, emission or the toolchain change.
+
+The [interleaved fixture](../spec/native/fixtures/instance-bridge-live-groups/main.cr)
+constructs two counters with identical initial fields. The first call
+precedes the second construction, so the object IDs are 2 and 4 while
+their caller root offsets are 0 and 1. A branch on each receiver produces
+two different joins. Subsequent calls through the two alias chains update
+those fields independently. Reading the first object yields 15 and -6
+across the two invocations. Changing just the final receiver yields 23
+and 12. A third group with its own overwrite yields 1 and -14.
+
+Compare the three schedules in debug and release against the pinned
+outputs. Check both the SSA sources of forwarded reads and the addresses
+of emitted stores. The latter detects a wrong destination even if the
+SSA result still agrees. The [allocation probe](../spec/native/fixtures/instance-bridge-live-groups/root_order.c)
+checks the identity of every prior root before each heap request and
+again at program exit. Making the two offsets coincide must fail at the
+next request. Refusing the second allocation in the first invocation
+must trap before output. In the second invocation it must trap just
+after the first output line. The probe
+keeps its own pointers to observe publication order. It cannot certify
+collector reachability or permission to drop a root.
 
 A Darwin arm64 probe of the [mixed fixture](../spec/native/fixtures/instance-bridge-stack-trial/main.cr)
 captured `module.o` after `llc` for each unmodified input, before linking.

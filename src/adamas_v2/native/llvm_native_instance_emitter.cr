@@ -129,6 +129,8 @@ module AdamasV2
         @next_field_branch = 0
         values = {0 => "%receiver", 1 => "%argument"} of Int32 => String
         field_pointers = {} of ProjectNativeInstanceField => String
+        allocated_pointers = {} of Int32 => Hash(ProjectNativeInstanceField, String)
+        allocation_index = 0
         branches = [] of NativeFieldBranch
         # Forwarded values belong to this allocating method and its call sites.
         forwarded_writes = nil
@@ -168,22 +170,33 @@ module AdamasV2
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
             raw = value_name(result_id)
-            suffix = "method_#{method_index}"
+            suffix = allocation_index == 0 ? "method_#{method_index}" : "method_#{method_index}_alloc_#{result_id}"
             emit_allocation(planned.layout, raw, suffix)
-            @lines << "  store volatile ptr #{raw}, ptr %result_root"
+            root = "%result_root"
+            if allocation_index > 0
+              root = "%result_root_#{result_id}"
+              @lines << "  #{root} = getelementptr inbounds ptr, ptr %result_root, i64 #{allocation_index}"
+            end
+            @lines << "  store volatile ptr #{raw}, ptr #{root}"
             emit_object_header(planned, raw, suffix)
+            allocated_pointers[result_id] = {} of ProjectNativeInstanceField => String
             values[result_id] = raw
+            allocation_index += 1
           when .initialize_field?
             field = operation.field || raise NativeInstanceEmissionError.new("UnsupportedInitializer", "field initialization has no source-owned field")
             receiver = value(values, operation.receiver_id)
-            field_pointers[field] = emit_field_initialization(planned, field, receiver, initializer_value(operation, values), "method_#{method_index}")
+            receiver_id = operation.receiver_id || raise NativeInstanceEmissionError.new("MissingReceiver", "initializer has no receiver")
+            suffix = receiver_id == 2 ? "method_#{method_index}" : "method_#{method_index}_alloc_#{receiver_id}"
+            pointers = allocated_pointers[receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "initializer receiver is not allocated")
+            pointers[field] = emit_field_initialization(planned, field, receiver, initializer_value(operation, values), suffix)
           when .call_int32?
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
             if forwarded = @forwarded_fields.try { |fields| fields[operation]? }
               forwarded_writes ||= {} of Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation) => String
               forwarded_merges ||= {} of NativeInstanceFieldMerge => String
-              values[result_id] = emit_forwarded_leaf(forwarded, planned, field_pointers, values, call.argument, method_index, operation, forwarded_writes, forwarded_merges)
+              pointers = allocated_pointers[operation.receiver_id.not_nil!]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
+              values[result_id] = emit_forwarded_leaf(forwarded, planned, pointers, values, call.argument, method_index, operation, forwarded_writes, forwarded_merges)
             else
               receiver = value(values, operation.receiver_id)
               @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, i32 #{call.argument})"
@@ -592,7 +605,7 @@ module AdamasV2
         @lines << "  #{result} = call #{result_type} @#{method_symbol}(#{arguments})"
         @main_values[result_id] = result
       end
-      emit_root_reloads(slot + 1, suffix) if slot
+      emit_root_reloads(slot + instruction.method_ir.allocation_count, suffix) if slot
     end
 
     private def reference_operand(reference : ProjectNativeInstanceReference, name : String) : String

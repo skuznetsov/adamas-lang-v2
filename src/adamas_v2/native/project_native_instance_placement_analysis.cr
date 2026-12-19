@@ -12,6 +12,7 @@ module AdamasV2
     RootTransitions
     AllocationFailure
     CollectorEntry
+    MultipleAllocations
   end
 
   # A proposed slot layout for all calls to one method in one sealed plan.
@@ -62,7 +63,8 @@ module AdamasV2
     layout : ProjectNativeInstanceLayout,
     observability_blocker : ProjectHirNodeHandle?,
     stack_proof_gaps : ProjectNativeInstanceStackProofGap,
-    root_projection : ProjectNativeInstanceStackRootProjection?
+    root_projection : ProjectNativeInstanceStackRootProjection?,
+    escapes : Array(ProjectNativeInstanceEscapeFact)
 
   # Shadow only. The issued plan supplies both the scoped method IR and the
   # layout. Decisions still need independent proofs before they can affect it.
@@ -94,18 +96,22 @@ module AdamasV2
       blocker = observability_blocker(plan)
       methods.map do |ir|
         allocated = plan.class_for(ir.method.owner)
-        escape = ProjectNativeInstanceEscapeAnalysis.query(ir, max_escape_operations)
+        escapes = ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_escape_operations)
+        escape = escapes.first
         fields = ProjectNativeInstanceTaintAnalysis.query(ir, max_field_operations)
 
         gaps = ProjectNativeInstanceStackProofGap::None
-        gaps |= ProjectNativeInstanceStackProofGap::Escape unless escape.escape.no_escape?
+        all_local = escapes.all?(&.escape.no_escape?)
+        gaps |= ProjectNativeInstanceStackProofGap::Escape unless all_local
+        # Retiring a caller root requires a whole-block proof for every allocation.
+        gaps |= ProjectNativeInstanceStackProofGap::MultipleAllocations if escapes.size > 1
         gaps |= ProjectNativeInstanceStackProofGap::FieldEffects if fields.coverage_gap
-        if blocker || !escape.escape.no_escape? || fields.coverage_gap
+        if blocker || !all_local || fields.coverage_gap
           gaps |= ProjectNativeInstanceStackProofGap::Observability
         end
         gaps |= ProjectNativeInstanceStackProofGap::PointerEdges unless allocated.reference_fields.empty?
         projection = ProjectNativeInstanceStackRootProjection.issue(plan, ir) if gaps == ProjectNativeInstanceStackProofGap::None
-        ProjectNativeInstancePlacementAssessment.new(escape, fields, allocated.layout, blocker, gaps | runtime_gaps, projection)
+        ProjectNativeInstancePlacementAssessment.new(escape, fields, allocated.layout, blocker, gaps | runtime_gaps, projection, escapes)
       end
     end
 

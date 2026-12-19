@@ -519,7 +519,7 @@ private def native_reference_program_output(output : String) : String
   stdout.to_s
 end
 
-private def check_native_scalar_local_calls(fixture : String, expected : String) : Nil
+private def check_native_scalar_local_calls(fixture : String, expected : String, object_count : Int32 = 1) : Nil
   oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
   oracle[:success].should be_true, oracle[:stderr]
   oracle[:stdout].should eq(expected)
@@ -557,18 +557,32 @@ private def check_native_scalar_local_calls(fixture : String, expected : String)
       direct_local = native_instance_function(direct, local)
       forwarded_local = native_instance_function(forwarded, local)
       direct_local.scan(/call i32 @#{step}\(/).size.should eq(2)
-      direct_local.should contain("call i32 @#{shift}(")
+      direct_local.scan(/call i32 @#{shift}\(/).size.should eq(object_count)
       direct_local.should contain("call i32 @#{read}(")
       {step, shift, read}.each do |leaf|
         forwarded_local.should_not contain("call i32 @#{leaf}(")
         normalize_native_check_ids(native_instance_function(forwarded, leaf)).should eq(
           normalize_native_check_ids(native_instance_function(direct, leaf)))
       end
-      forwarded_local.scan(/call .*@GC_malloc\(/).size.should eq(1)
-      forwarded_local.should contain("icmp eq ptr")
-      forwarded_local.scan(/store volatile ptr /).size.should eq(1)
+      {direct_local, forwarded_local}.each do |body|
+        body.scan(/call .*@GC_malloc\(/).size.should eq(object_count)
+        body.scan(/icmp eq ptr /).size.should eq(object_count)
+        roots = body.scan(/store volatile ptr %\w+, ptr (%\w+)/).map(&.[1])
+        roots.size.should eq(object_count)
+        roots.uniq.size.should eq(object_count)
+      end
       forwarded_local.scan(/load i32, ptr /).size.should eq(0)
-      forwarded_local.scan(/store i32 /).size.should eq(8)
+      # Header, two initializers and one shift per object, plus both arms of two steps.
+      forwarded_local.scan(/store i32 /).size.should eq(4 * object_count + 4)
+      if object_count == 2
+        # SSA can produce the right stdout even when a write uses the other object's address.
+        receivers = forwarded_local.scan(/(%\w+) = call ptr @GC_malloc\(/).map(&.[1])
+        fields = forwarded_local.scan(/(%constructor_field_\w+_0) = getelementptr inbounds [^,]+, ptr (%\w+), i32 0, i32 1/)
+        fields.map(&.[2]).should eq(receivers)
+        left, right = fields.map(&.[1])
+        writes = forwarded_local.scan(/store i32 [^,]+, ptr (%constructor_field_\w+_0),/).map(&.[1])
+        writes.should eq([left, left, left, right, right, right, left, right])
+      end
       forwarded_local.scan(/ = phi i32 /).size.should eq(2)
       forwarded_local.scan(/call \{ i32, i1 \} @llvm\.sadd\.with\.overflow\.i32/).size.should eq(3)
       # Each joined value must reach a later operation in the caller.
@@ -1115,6 +1129,62 @@ describe "ProductCompiler native instance integration" do
     check_native_scalar_local_calls(File.join(__DIR__, "fixtures/instance-bridge-field-alias"), "13\n-4\n40\n40\n6\n21\n6\n")
   end
 
+  it "preserves independent live groups across interleaved updates and repeated invocations" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-live-groups")
+    check_native_scalar_local_calls(fixture, "15\n-6\n8\n21\n8\n", 2)
+    source = File.read(File.join(fixture, "main.cr"))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-live-groups") do |scratch|
+      # Only the final receiver changes. Both objects start with the same values.
+      File.write(File.join(scratch, "main.cr"), source.sub("a.read(1)", "mirror.read(1)"))
+      check_native_scalar_local_calls(scratch, "23\n12\n8\n21\n8\n", 2)
+      third = source.sub("again = left", "c = ::Counter.new(value, 40)\n    last = c\n    last.shift(-7)\n    again = left")
+      File.write(File.join(scratch, "main.cr"), third.sub("a.read(1)", "last.read(1)"))
+      check_native_scalar_local_calls(scratch, "1\n-14\n8\n21\n8\n", 3)
+    end
+  end
+
+  it "publishes all live groups before the next allocation and traps at the refused request" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-live-groups")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-live-roots") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "root_order.c"))
+      %w(debug release).each do |mode|
+        {false, true}.each do |overlap|
+          observe = ->(ir : String) do
+            ir.should contain("@instance_roots = internal global [6 x ptr]")
+            if overlap
+              # Mutate the second slot to alias the first, leaving all SSA computations intact.
+              gep = "getelementptr inbounds ptr, ptr %result_root, i64 1"
+              ir.scan(gep).size.should eq(1)
+              ir = ir.sub(gep, "getelementptr inbounds ptr, ptr %result_root, i64 0")
+            end
+            expose_native_root_slots(ir)
+          end
+          output = File.join(scratch, "#{mode}-#{overlap}")
+          observe_native_instance_emission(fixture, output, mode, transform_ir: observe, link_object: host,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+          executable = File.join(output, "bundle", "bin", "program")
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = Process.run(executable, ["0"], clear_env: true, output: stdout, error: stderr)
+          if overlap
+            status.exit_code?.should eq(9)
+            stderr.to_s.should eq("invalid root 1 after request 3\n")
+            next
+          end
+          status.success?.should be_true, stderr.to_s
+          stdout.to_s.should eq("15\n-6\n8\n21\n8\n")
+          stderr.to_s.should be_empty
+          {3 => "", 5 => "15\n"}.each do |request, prefix|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [request.to_s], output: stdout, error: stderr)
+            status.exit_signal?.should eq(Signal::TRAP)
+            stdout.to_s.should eq(prefix)
+            stderr.to_s.should eq("refusing heap request #{request}\n")
+          end
+        end
+      end
+    end
+  end
+
   it "refuses invalid local aliases before publishing the product" do
     template = File.read(File.join(__DIR__, "fixtures/instance-bridge-field-alias/main.cr"))
     alias_error = "bind a fresh local to an already constructed local or alias"
@@ -1126,7 +1196,8 @@ describe "ProductCompiler native instance integration" do
         "parameter-rebind" => {template.sub("first = obj", "value = obj"), alias_error},
         "original-rebind"  => {template.sub("second = first", "obj = first\n    second = first"), alias_error},
         "early-use"        => {template.sub("second = first", "second.step(1)\n    second = first"), "call the scalar method on the exact constructed local"},
-        "allocation"       => {template.sub("first = obj", "first = ::Counter.new(value, 40)"), alias_error},
+        "new-rebind"       => {template.sub("second = first", "first = ::Counter.new(value, 40)\n    second = first"), alias_error},
+        "other-owner"      => {template.sub("first = obj", "first = ::Other.new(value, 40)"), "same-owner constructor"},
         "unknown"          => {template.sub("first = obj", "first = missing"), alias_error},
         "scalar-call"      => {template.sub("first = obj", "first = obj.step(2)"), alias_error},
         "field-store"      => {template.sub("first = obj", "@value = obj"), alias_error},
