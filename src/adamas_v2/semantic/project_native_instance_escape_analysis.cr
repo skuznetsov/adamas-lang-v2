@@ -90,7 +90,9 @@ module AdamasV2
                when .field_write?
                  operation.receiver_id == 0 && operation.left_id != nil && operation.left_id != 0 &&
                    operation.field.try(&.value_type.kind.int32?) == true
-               when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
+               when .field_if?, .field_else?, .field_end?,
+                    .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
+                 # Both arms are covered. Sealed conditions consume only scalars.
                  true
                when .return_value?
                  operation.left_id != 0 && ir.method.result_type.kind.int32?

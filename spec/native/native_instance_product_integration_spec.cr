@@ -770,6 +770,196 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
+  it "joins divergent local field states through the product compiler" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-field-join")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("7\n-2\n13\n3\n-2147483642\n")
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-join") do |scratch|
+      %w(debug release).each do |mode|
+        inputs = {} of AdamasV2::NativeInstanceOptimizationMode => String
+        symbols = nil.as(Tuple(String, String)?)
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(fixture, output, mode,
+            report_enabled: true, instance_optimization: optimization)
+          plan = observed.report.not_nil!.instance_plan
+          symbols = {
+            plan.method_symbol(plan.method_irs.find!(&.method.name.==("local"))),
+            plan.method_symbol(plan.method_irs.find!(&.method.name.==("bump"))),
+          }
+          inputs[optimization] = observed.assembler_input.not_nil!
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(oracle[:exit_code])
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should be_empty
+        end
+        local, leaf = symbols.not_nil!
+        direct = inputs[AdamasV2::NativeInstanceOptimizationMode::Direct]
+        forwarded = inputs[AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields]
+        inputs[AdamasV2::NativeInstanceOptimizationMode::EmptySchedule].should eq(direct)
+        direct_local = native_instance_function(direct, local)
+        forwarded_local = native_instance_function(forwarded, local)
+        direct_local.should contain("call i32 @#{leaf}(")
+        forwarded_local.should_not contain("call i32 @#{leaf}(")
+        forwarded_local.should contain("@GC_malloc(")
+        forwarded_local.should contain("store volatile ptr")
+        forwarded_local.scan(/load i32, ptr /).size.should eq(0)
+        forwarded_local.should contain("br i1 ")
+        forwarded_local.scan(/ = phi i32 /).size.should eq(3)
+        forwarded_local.should contain("@llvm.sadd.with.overflow.i32")
+        forwarded_local.scan(/store i32 /).size.should eq(9)
+        normalize_native_check_ids(native_instance_function(forwarded, leaf)).should eq(
+          normalize_native_check_ids(native_instance_function(direct, leaf)))
+
+        if mode == "debug"
+          host = compile_native_instance_probe_host(scratch, File.join(NATIVE_INSTANCE_STACK_TRIAL, "heap_request_count.c"))
+          transform = ->(ir : String) do
+            ir = replace_native_instance_ir_line(ir, "define i32 @main() {", "define i32 @adamas_spec_program() {")
+            ir.gsub("@GC_malloc(", "@adamas_spec_counted_allocate(")
+          end
+          output = File.join(scratch, "counted")
+          observe_native_instance_emission(fixture, output, mode, transform_ir: transform, link_object: host,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+          executable = File.join(output, "bundle", "bin", "program")
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(executable, ["0"], clear_env: true, output: stdout, error: stderr)
+          status.success?.should be_true
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should eq("heap requests 4\n")
+          {2 => "", 3 => "7\n", 4 => "7\n-2\n13\n3\n"}.each do |request, prefix|
+            stdout = IO::Memory.new
+            stderr = IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [request.to_s], output: stdout, error: stderr)
+            status.exit_signal?.should eq(Signal::TRAP)
+            stdout.to_s.should eq(prefix)
+            stderr.to_s.should eq("refusing heap request #{request}\n")
+          end
+        end
+      end
+    end
+  end
+
+  it "refuses unsupported field branches before publishing the product" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-field-join/main.cr"))
+    shape = "field sequence requires explicit structured branches and a terminal result"
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-branch-refusal") do |scratch|
+      {
+        "implicit"          => {template.sub("    else\n      @value = @value &- delta\n      @other = delta\n", ""), shape},
+        "elsif"             => {template.sub("    else\n", "    elsif delta > 0\n      @other = delta\n    else\n"), shape},
+        "result"            => {template.sub("    @value\n  end", "  end"), shape},
+        "unknown-condition" => {template.sub("@value > 0", "@value > 1"), "against zero or the parameter"},
+        "branch-call"       => {template.sub("@other = delta", "@other = bump(delta)"), "unsupported field sequence operator"},
+      }.each do |label, pair|
+        project = File.join(scratch, label)
+        Dir.mkdir(project)
+        root = File.join(project, "main.cr")
+        File.write(root, pair[0])
+        output = File.join(scratch, "#{label}-out")
+        result = native_instance_product_compiler(project).compile(
+          root_path: root, output_directory: output, target: NATIVE_INSTANCE_PRODUCT_TARGET, mode: "debug",
+        )
+        result.compiled?.should be_false, label
+        result.native_result.not_nil!.diagnostic.not_nil!.message.should contain(pair[1])
+        File.exists?(output).should be_false
+      end
+    end
+  end
+
+  it "traps on a taken checked overflow in a joined local field" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-field-join")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-join-overflow") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      source = File.read(File.join(fixture, "main.cr")).split("owner = Counter.new", 2).first
+      source = source.sub("result.bump(-3)", "result.bump(3)")
+      File.write(File.join(project, "main.cr"), source + "owner = Counter.new(0, 40)\nputs(owner.local(2147483647))\n")
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_false
+      oracle[:stderr].should contain("OverflowError")
+
+      %w(debug release).each do |mode|
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observe_native_instance_emission(project, output, mode, instance_optimization: optimization)
+          stdout = IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"), output: stdout)
+          status.exit_signal?.should eq(Signal::TRAP)
+          stdout.to_s.should be_empty
+        end
+      end
+    end
+  end
+
+  it "preserves incoming fields across nested one-sided joins" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-nested-field-join") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), <<-CRYSTAL)
+        class Counter
+          def initialize(@value : ::Int32, @other : ::Int32)
+          end
+
+          def local(value : ::Int32) : ::Int32
+            result = ::Counter.new(value, 40)
+            result.bump(3)
+          end
+
+          def bump(delta : ::Int32) : ::Int32
+            if @value > 0
+              if @value > delta
+                @value = @value + delta
+              else
+                @other = @other &- delta
+              end
+            else
+              @value = @value &- delta
+            end
+            @value
+          end
+        end
+
+        owner = Counter.new(7, 40)
+        puts(owner.local(5))
+        puts(owner.local(3))
+        puts(owner.local(1))
+        puts(owner.local(0))
+        puts(owner.local(-1))
+        puts(owner.bump(-3))
+        CRYSTAL
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("8\n3\n1\n-3\n-4\n4\n")
+      {AdamasV2::NativeInstanceOptimizationMode::Direct,
+       AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+        output = File.join(scratch, optimization.to_s)
+        observed = observe_native_instance_emission(project, output, report_enabled: true, instance_optimization: optimization)
+        plan = observed.report.not_nil!.instance_plan
+        local = plan.method_symbol(plan.method_irs.find!(&.method.name.==("local")))
+        body = native_instance_function(observed.assembler_input.not_nil!, local)
+        if optimization.forward_local_fields?
+          body.scan(/load i32, ptr /).size.should eq(0)
+          body.scan(/ = phi i32 /).size.should be >= 2
+          body.should contain("@llvm.sadd.with.overflow.i32")
+        end
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout, error: stderr)
+        status.exit_code?.should eq(oracle[:exit_code])
+        stdout.to_s.should eq(oracle[:stdout])
+        stderr.to_s.should be_empty
+      end
+    end
+  end
+
   it "forwards a local field sequence while preserving shared writes and allocation effects" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-field-sequence")
     oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
@@ -1426,7 +1616,7 @@ describe "ProductCompiler native instance integration" do
         mode: "debug",
       )
       result.compiled?.should be_false
-      result.native_result.not_nil!.diagnostic.not_nil!.message.should contain("the local allocation call requires a method with one supported receiver-field arithmetic expression")
+      result.native_result.not_nil!.diagnostic.not_nil!.message.should contain("a method-local allocation cannot reenter its allocating method")
       File.exists?(output).should be_false
     end
   end

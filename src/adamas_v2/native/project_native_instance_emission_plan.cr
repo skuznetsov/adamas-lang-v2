@@ -254,7 +254,8 @@ module AdamasV2
                       # of leaf effects supported by this ABI explicit.
                       operations.size >= 3 && operations.all? do |op|
                         kind = op.kind
-                        kind.field_read? || kind.field_write? || kind.checked_add_int32? ||
+                        kind.field_if? || kind.field_else? || kind.field_end? ||
+                          kind.field_read? || kind.field_write? || kind.checked_add_int32? ||
                           kind.wrapping_add_int32? || kind.wrapping_subtract_int32? || kind.return_value?
                       end
                     end

@@ -139,8 +139,10 @@ module AdamasV2
           end
           witness = ProjectNativeInstanceFieldWitness.new(receiver_origin, field.declaration, operation.source)
           @field_accesses << ProjectNativeInstanceFieldAccess.new(operation.kind, witness)
-        when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?, .return_value?
-          # These operations have neither modeled field effect.
+        when .field_if?, .field_else?, .field_end?,
+             .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?, .return_value?
+          # Structural coverage includes both arms in source order. Only
+          # explicit reads and writes contribute access witnesses.
         else
           return ProjectNativeInstanceTaintGap::UncoveredOperation
         end

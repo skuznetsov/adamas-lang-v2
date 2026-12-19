@@ -544,6 +544,92 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     end
   end
 
+  it "joins only live field definitions and rejects forged branch operations" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-joins") do |scratch|
+      File.write(File.join(scratch, "main.cr"), <<-CRYSTAL)
+        class Triple
+          def initialize(@a : ::Int32, @b : ::Int32, @c : ::Int32)
+          end
+
+          def local(value : ::Int32) : ::Int32
+            obj = ::Triple.new(31, value, 47)
+            obj.mix(3)
+          end
+
+          def mix(delta : ::Int32) : ::Int32
+            @b = @b &+ delta
+            if @a > delta
+              if delta > 0
+                @b = @b + delta
+              else
+                @c = @b &- delta
+              end
+            else
+              @b = delta
+            end
+            @c = delta
+            @a &+ delta
+            @b + delta
+            @b
+          end
+        end
+
+        owner = Triple.new(5, 11, 17)
+        puts(owner.local(13))
+        puts(owner.mix(2))
+        CRYSTAL
+      _, program = build_instance_program(File.realpath(scratch), "native-instance-joins")
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      caller = plan.method_irs.find!(&.method.name.==("local"))
+      leaf = plan.method_irs.find!(&.method.name.==("mix"))
+      ops = leaf.operations
+      reads = ops.select(&.kind.field_read?)
+      writes = ops.select(&.kind.field_write?)
+      outer_if, inner_if = ops.select(&.kind.field_if?)
+      inner_end, outer_end = ops.select(&.kind.field_end?)
+      schedule = AdamasV2::NativeInstanceOptimizationSchedule
+      mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+      budget = caller.operations.size + ops.size
+      call = caller.operations[-2]
+      forward = schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget)[call]
+      schedule.run(plan, mode, max_escape_operations: budget - 1).should be_empty
+      schedule.run(plan, mode, max_field_operations: budget - 1).should be_empty
+
+      # The inner else reads the pre-branch write, never the then value.
+      # No phi is needed for untouched a or overwritten c.
+      outer = forward.source_for(reads.last).as(AdamasV2::NativeInstanceFieldMerge)
+      inner = outer.then_source.as(AdamasV2::NativeInstanceFieldMerge)
+      outer.else_source.should eq(writes[3])
+      inner.then_source.should eq(writes[1])
+      inner.else_source.should eq(writes[0])
+      forward.source_for(reads[3]).should eq(writes[0])
+      forward.source_for(reads[-3]).should eq(caller.operations[1])
+      forward.source_for(reads[-2]).should eq(outer)
+      forward.merges_at(inner_end).should eq([inner])
+      forward.merges_at(outer_end).should eq([outer])
+
+      forge = AdamasV2::ProjectNativeInstanceIROperation
+      seal = AdamasV2::ProjectNativeInstanceMethodIR
+      marker = ops.find!(&.kind.field_else?)
+      store = writes[3]
+      [
+        {outer_if, forge.forge_for_spec(outer_if.kind, nil, nil, 1, 1, nil, outer_if.core_binding, outer_if.source)},
+        {outer_if, forge.forge_for_spec(outer_if.kind, nil, nil, outer_if.left_id, nil, nil, outer_if.core_binding, outer_if.source)},
+        {inner_if, forge.forge_for_spec(inner_if.kind, nil, nil, 1, nil, nil, nil, inner_if.source)},
+        {marker, forge.forge_for_spec(marker.kind, nil, nil, 1, nil, nil, nil, marker.source)},
+        {marker, forge.forge_for_spec(marker.kind, nil, nil, nil, nil, nil, nil, inner_end.source)},
+        {store, forge.forge_for_spec(store.kind, nil, 0, writes[1].left_id, nil, store.field, nil, store.source)},
+      ].each do |original, forged|
+        changed = ops.dup
+        changed[ops.index!(original)] = forged
+        expect_raises(ArgumentError) { seal.issue_for_spec(leaf, changed) }
+      end
+      expect_raises(ArgumentError) { seal.issue_for_spec(leaf, ops.reject(&.same?(marker))) }
+      expect_raises(ArgumentError) { seal.issue_for_spec(leaf, ops.dup.swap(ops.index!(inner_end), ops.index!(outer_end))) }
+    end
+  end
+
   it "forwards only the initialized field of each exact local receiver" do
     project = File.realpath(File.expand_path("fixtures/instance-bridge-interleaved-locals", __DIR__))
     _, program = build_instance_program(project, "native-instance-field-forwarding")

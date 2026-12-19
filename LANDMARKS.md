@@ -244,10 +244,20 @@ follow the last write changes both local results from 43 to 49. The
 also compare the six store destinations and values before LLVM and
 exercise null traps on both local heap requests. The three release
 objects matched byte for byte on Darwin arm64 with LLVM 22.1.8.
-Keep the schedule opt-in. Before admitting branches or intervening
-calls, test joins of distinct definitions and invalidation by writes
-through other references. Replay the source seals, budget cuts and
-allocation checks if this straight-line boundary changes.
+
+The [branch fixture](spec/native/fixtures/instance-bridge-field-join/main.cr)
+joins two fields after one explicit `if/else` and one after the next.
+Forwarding emits three live scalar phis and no field loads in the
+allocating method. Shared calls still read and write the object.
+Dropping the first merge for the second field and using its initializer
+instead changes the second result from -2 to -8. A nested control also
+checks an arm that leaves a field untouched and a checked add that
+changes the predecessor block. All three release objects were identical
+on Darwin arm64 with LLVM 22.1.8. Keep the schedule opt-in. Replay the
+[product checks](spec/native/native_instance_product_integration_spec.cr)
+after changes to branch lowering, operator binding, allocation or the
+LLVM pipeline. Before admitting intervening calls, test invalidation
+by writes through other references.
 
 The shadow stack-placement query combines the sealed method allocation's
 escape and field effects with exact measured layout. The fully covered

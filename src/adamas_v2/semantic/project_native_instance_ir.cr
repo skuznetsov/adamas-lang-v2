@@ -13,6 +13,9 @@ module AdamasV2
     InitializeField
     CallInt32
     FieldWrite
+    FieldIf
+    FieldElse
+    FieldEnd
   end
 
   # Formal IDs are stable within one method IR: receiver is ID 0, then
@@ -86,6 +89,15 @@ module AdamasV2
 
     protected def self.field_write(value_id : Int32, field : ProjectNativeInstanceField, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
       new(ProjectNativeInstanceIROperationKind::FieldWrite, nil, 0, value_id, nil, field, nil, source)
+    end
+
+    protected def self.field_if(left_id : Int32, right_id : Int32?, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::FieldIf, nil, nil, left_id, right_id, nil, binding, source)
+    end
+
+    protected def self.field_marker(kind : ProjectNativeInstanceIROperationKind, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      raise ArgumentError.new("invalid field marker") unless kind.field_else? || kind.field_end?
+      new(kind, nil, nil, nil, nil, nil, nil, source)
     end
 
     protected def self.binary_int32(result_id : Int32, left_id : Int32, right_id : Int32, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
@@ -313,17 +325,54 @@ module AdamasV2
       raise ArgumentError.new("return type differs from method result") unless returned.same_type?(@method.result_type)
     end
 
-    # Replay the source independently of the lowering. Each read observes the
-    # latest receiver state; every checked operation remains in source order,
+    # Replay operands and SSA IDs against the source traversal independently
+    # of lowering. Checked operations remain ordered within their own arm,
     # including operations whose value is discarded.
     private def validate_field_sequence!(origin : ProjectSourceOrigin, expression : SyntaxNode, parameter : ProjectNativeInstanceParameter) : Nil
-      statements = expression.children.map { |ref| origin.tree.resolve(ref) }
-      raise ArgumentError.new("field sequence requires multiple statements") if statements.size < 2
+      events = ProjectNativeFieldSequenceSource.events(origin, expression) || raise ArgumentError.new("invalid field sequence control flow")
       cursor = 0
       next_id = 2
       final_id : Int32? = nil
-      statements.each_with_index do |statement, index|
-        terminal = index == statements.size - 1
+      events.each_with_index do |event, index|
+        role, statement = event
+        if role == :if
+          left, delta = ProjectNativeFieldSequenceSource.condition(origin, statement, parameter) || raise ArgumentError.new("invalid field condition")
+          left_id = 1
+          if left.kind.instance_variable?
+            name = left.name
+            field = name && name.starts_with?('@') ? @inventory.resolve_field(@method.owner, name[1..]) : nil
+            raise ArgumentError.new("invalid condition field") unless field && field.value_type.kind.int32?
+            op = @operations[cursor]? || raise ArgumentError.new("missing condition field read")
+            unless op.kind.field_read? && op.result_id == next_id && op.receiver_id == 0 &&
+                   op.left_id.nil? && op.right_id.nil? && op.field.try(&.same?(field)) &&
+                   op.core_binding.nil? && op.initializer.nil? && op.scalar_call.nil? && exact_source?(origin, op.source, left)
+              raise ArgumentError.new("condition field read differs from source or SSA")
+            end
+            left_id = next_id
+            next_id += 1
+            cursor += 1
+          end
+          op = @operations[cursor]? || raise ArgumentError.new("missing field condition")
+          unless op.kind.field_if? && op.result_id.nil? && op.receiver_id.nil? && op.left_id == left_id &&
+                 op.right_id == (delta ? 1 : nil) && op.field.nil? &&
+                 op.core_binding.try(&.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)) &&
+                 op.initializer.nil? && op.scalar_call.nil? && exact_source?(origin, op.source, statement)
+            raise ArgumentError.new("field condition differs from source or SSA")
+          end
+          cursor += 1
+          next
+        elsif role == :else || role == :end
+          op = @operations[cursor]? || raise ArgumentError.new("missing field control marker")
+          kind = role == :else ? op.kind.field_else? : op.kind.field_end?
+          unless kind && op.result_id.nil? && op.receiver_id.nil? && op.left_id.nil? && op.right_id.nil? &&
+                 op.field.nil? && op.core_binding.nil? && op.initializer.nil? && op.scalar_call.nil? &&
+                 exact_source?(origin, op.source, statement)
+            raise ArgumentError.new("field control marker differs from source")
+          end
+          cursor += 1
+          next
+        end
+        terminal = index == events.size - 1
         assignment = statement.kind.assign?
         raise ArgumentError.new("terminal field sequence statement cannot assign") if assignment && terminal
         rhs = statement
@@ -761,6 +810,59 @@ module AdamasV2
     end
   end
 
+  # Flatten only explicit block conditionals. The event sources remain the
+  # original syntax nodes, including the exact else body and owning if.
+  private module ProjectNativeFieldSequenceSource
+    def self.events(origin : ProjectSourceOrigin, expression : SyntaxNode) : Array(Tuple(Symbol, SyntaxNode))?
+      events = [] of Tuple(Symbol, SyntaxNode)
+      return nil unless expression.kind.expressions? && expression.children.size >= 2
+      return nil unless append_body(origin, expression, events)
+      return nil unless events.last.first == :statement
+      events
+    end
+
+    private def self.append_body(origin : ProjectSourceOrigin, body : SyntaxNode, events : Array(Tuple(Symbol, SyntaxNode))) : Bool
+      return false if body.kind.nop?
+      statements = body.kind.expressions? ? body.children.map { |ref| origin.tree.resolve(ref) } : [body]
+      return false if statements.empty?
+      statements.each do |statement|
+        if statement.kind.if?
+          return false unless append_if(origin, statement, events)
+        else
+          events << {:statement, statement}
+        end
+      end
+      true
+    end
+
+    private def self.append_if(origin : ProjectSourceOrigin, node : SyntaxNode, events : Array(Tuple(Symbol, SyntaxNode))) : Bool
+      ending = node.end_span
+      return false unless ending && node.children.size == 3
+      condition, yes, no = node.children.map { |ref| origin.tree.resolve(ref) }
+      # The syntax tree already owns the keywords. An elsif shares the
+      # outer end, whereas a nested if ends inside the owning arm.
+      return false unless no.span.end_byte <= ending.start_byte
+      events << {:if, condition}
+      return false unless append_body(origin, yes, events)
+      events << {:else, no}
+      return false unless append_body(origin, no, events)
+      events << {:end, node}
+      true
+    end
+
+    # Return the exact left operand and whether the right operand is delta.
+    def self.condition(origin : ProjectSourceOrigin, node : SyntaxNode, parameter : ProjectNativeInstanceParameter) : Tuple(SyntaxNode, Bool)?
+      return nil unless node.kind.call? && node.name == ">" && node.call_form.try(&.operator?) == true && node.children.size == 2
+      left, right = node.children.map { |ref| origin.tree.resolve(ref) }
+      named = ->(n : SyntaxNode) { n.kind.var? && n.children.empty? && n.name == parameter.name }
+      return nil unless named.call(left) || (left.kind.instance_variable? && left.children.empty?)
+      literal = right.integer_literal
+      zero = right.kind.number_literal? && literal && (literal.kind.decimal? || literal.kind.decimal_int32?) && literal.int32_value == 0
+      return nil unless zero || named.call(right)
+      {left, !zero}
+    end
+  end
+
   # Lower a scalar expression, a reference return, a sealed allocation, or
   # a bounded reference tail. The physical receiver is SSA formal zero.
   class ProjectNativeInstanceMethodLowerer
@@ -916,12 +1018,39 @@ module AdamasV2
       bridge = @inventory.bridge
       operations = [] of ProjectNativeInstanceIROperation
       next_id = 2
-      statements = expression.children.map { |ref| origin.tree.resolve(ref) }
-      raise refusal("UnsupportedInstanceMethodBody", "field sequence requires multiple statements", @method.body) if statements.size < 2
-      statements.each_with_index do |statement, index|
+      events = ProjectNativeFieldSequenceSource.events(origin, expression) ||
+               raise refusal("UnsupportedInstanceMethodBody", "field sequence requires explicit structured branches and a terminal result", @method.body)
+      events.each_with_index do |event, index|
+        role, statement = event
         source = bridge.to_hir(origin.ref(statement.ref))
+        if role == :if
+          left, delta = ProjectNativeFieldSequenceSource.condition(origin, statement, parameter) ||
+                        raise refusal("UnsupportedFieldCondition", "compare an Int32 field or parameter with '>' against zero or the parameter", source)
+          if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, statement))
+            raise refusal("MacroAdmissionRefused", message, source)
+          end
+          binding = @core_bindings.try(&.int32_greater_than_for(@inventory)) ||
+                    raise refusal("UnresolvedOperatorBinding", "field condition requires authenticated signed Int32 comparison", source)
+          left_id = 1
+          if left.kind.instance_variable?
+            name = left.name
+            field = name && name.starts_with?('@') ? @inventory.resolve_field(@method.owner, name[1..]) : nil
+            unless field && field.value_type.kind.int32?
+              raise refusal("InvalidFieldCondition", "field condition requires an exact Int32 field", source)
+            end
+            operations << ProjectNativeInstanceIROperation.field_read(next_id, field, bridge.to_hir(origin.ref(left.ref)))
+            left_id = next_id
+            next_id += 1
+          end
+          operations << ProjectNativeInstanceIROperation.field_if(left_id, delta ? 1 : nil, binding, source)
+          next
+        elsif role == :else || role == :end
+          kind = role == :else ? ProjectNativeInstanceIROperationKind::FieldElse : ProjectNativeInstanceIROperationKind::FieldEnd
+          operations << ProjectNativeInstanceIROperation.field_marker(kind, source)
+          next
+        end
         assignment = statement.kind.assign?
-        terminal = index == statements.size - 1
+        terminal = index == events.size - 1
         target : SyntaxNode? = nil
         rhs = statement
         if assignment
@@ -1123,10 +1252,13 @@ module AdamasV2
       unless target && target.result_type.kind.int32? && target.parameters.first.value_type.kind.int32?
         raise refusal("UnsupportedLocalAllocationCall", "the local allocation call requires an exact same-owner scalar method", expression_handle)
       end
+      if target.same?(@method)
+        raise refusal("UnsupportedLocalAllocationCall", "a method-local allocation cannot reenter its allocating method", expression_handle)
+      end
       begin
         leaf = self.class.new(@inventory, target, @core_bindings, @macro_call_admission).build(allow_allocation: false)
-      rescue ProjectNativeInstanceIRRefusal
-        raise refusal("UnsupportedLocalAllocationCall", "the local allocation call requires a method with one supported receiver-field arithmetic expression", expression_handle)
+      rescue error : ProjectNativeInstanceIRRefusal
+        raise refusal("UnsupportedLocalAllocationCall", "unsupported local receiver method: #{error.message}", error.source || expression_handle)
       end
       ProjectNativeInstanceIROperation.call_int32(3, 2, ProjectNativeInstanceIRCall.new(leaf, argument), expression_handle)
     end

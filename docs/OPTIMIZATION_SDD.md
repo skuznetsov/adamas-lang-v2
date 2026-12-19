@@ -3,8 +3,9 @@
 **Status:** Two internal native pilots are implemented. The general pass architecture remains proposed.
 **Current frontier:** The scalar export path can fold exact union tests.
 The instance path can forward successive values of several local fields
-through a sealed scalar method call while retaining allocation effects. Both are opt-in. A runtime
-benefit after LLVM optimization remains open.
+through a sealed scalar method call, including joins after explicit
+`if/else`. It retains allocation effects. Both optimizations are opt-in.
+A runtime benefit after LLVM optimization remains open.
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.
 
@@ -291,8 +292,9 @@ is selected by the internal `instance_optimization` argument to
 `EmptySchedule` runs without substitutions. `ForwardLocalFields` computes
 a read-only map for one validated emission plan. Each key is the exact
 call operation in the allocating method. For each read in the emitted
-leaf, the map identifies the most recent store to that receiver field.
-Each allocation starts with a fresh table keyed by field declaration.
+leaf, the map identifies the reaching definition of that receiver field
+on each path. Each allocation starts with a fresh table keyed by field
+declaration.
 The caller's ordered initializer writes seed the table. An assignment
 changes only the destination field and only after evaluating its
 right-hand side. A read of a different field keeps its own definition.
@@ -315,6 +317,24 @@ result. The emitter keeps the callee's values separate from the caller's
 even when their formal IDs coincide. A read in a forwarded call reuses
 the corresponding SSA value, while each assignment still updates the
 constructed object. These guarantees describe the input to LLVM.
+
+The [method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
+admits explicit nonempty `if/else` statements before a common scalar
+result. The branches can nest or occur in sequence. Compare an Int32
+receiver field or the scalar parameter with zero or that parameter using
+the pinned signed `>` operation. The method seal checks the condition,
+operand IDs, arm delimiters and source identities. An implicit else,
+`elsif`, a conditional as the method result and intervening calls remain
+outside this profile.
+
+Start both arms with the same incoming definitions. Leave an untouched
+field unchanged on that path. At `FieldEnd`, keep identical definitions
+and pair distinct ones by field. Walk back from the read sources to
+select live merges, including inner merges used only by an outer join.
+Emit a single `phi i32` for each selected field at that join. Use the
+actual predecessor blocks after nested joins and checked arithmetic.
+Keep checked arithmetic and stores in the arm that owns them. Ordinary
+calls use receiver field addresses that dominate both arms.
 
 Require the [local field proof](MEMORY_SDD.md#local-field-forwarding-proof).
 The [product tests](../spec/native/native_instance_product_integration_spec.cr)
@@ -363,6 +383,23 @@ the debug object grew from 2,072 to 2,096 bytes under forwarding.
 All three release objects matched byte for byte (2,104 bytes). Their
 O2 bitcode retained three heap requests, three null tests and six
 volatile pointer stores. These measurements cover this fixture only.
+
+The [branch fixture](../spec/native/fixtures/instance-bridge-field-join/main.cr)
+uses a merged field in a second condition. In the allocating method,
+forwarding emits three scalar phis, keeps the class header and all eight
+field stores and removes the loads. Shared calls still use the ordinary
+method. The three schedules agree with pinned Crystal in debug and
+release on 7, -2, 13, 3 and -2147483642. The last call would overflow
+if the unselected checked add ran. A separate control takes that arm
+and traps. The debug counting host observes four requests and checks
+the output prefix on failure of each of the three local allocations.
+
+On Darwin arm64 with LLVM 22.1.8, the branch fixture's debug object
+grew from 1,992 to 2,040 bytes under forwarding. The three release
+objects matched byte for byte (2,168 bytes). The optimized bitcode
+retained four heap requests, four null checks and ten volatile pointer
+stores in each schedule. Recheck after changes to the leaf, allocation
+protocol or LLVM pipeline.
 
 A Darwin arm64 probe of the [mixed fixture](../spec/native/fixtures/instance-bridge-stack-trial/main.cr)
 captured `module.o` after `llc` for each unmodified input, before linking.

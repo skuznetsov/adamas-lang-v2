@@ -349,6 +349,8 @@ initializers remain outside this form.
 The call must resolve to a sealed scalar leaf that reads Int32 receiver
 fields and returns an Int32. It can overwrite a field with its argument
 or the result of pinned Int32 arithmetic on the same or another field.
+An explicit `if/else` can select which writes execute before the result.
+Both arms are limited to the sealed scalar operations and nested branches.
 The method IR records one allocation, each initializer write in parameter
 order, the call receiver and target, and the terminal scalar result.
 Reentry, additional allocations, reference stores and calls with
@@ -386,7 +388,7 @@ store, header, field write and first use in the actual assembler input.
 ### Shadow field effects from method IR
 
 [`ProjectNativeInstanceTaintAnalysis`](../src/adamas_v2/semantic/project_native_instance_taint_analysis.cr)
-records field initialization, reads and scalar overwrites in execution
+records field initialization, reads and scalar overwrites in source
 order from sealed native instance method IR. With a budget
 of one, only `Allocate` has been visited. The initialization remains
 `Unknown` and there is no initializer dependency. A budget of two
@@ -399,6 +401,13 @@ In a query of the leaf itself, its declaration identifies the symbolic
 receiver. The enclosing method, covered operations, and initializer and
 callee declarations bind the result to the captured source. Execution may
 terminate before a covered access.
+
+For a conditional, visit the condition and both arms in source order.
+Presence means an access occurs in the sealed code. An execution takes
+only one arm. Count `FieldIf`, `FieldElse` and `FieldEnd` against both
+escape and effect budgets. The markers cannot publish a reference or
+access a field themselves. A condition that reads a field has its own
+explicit `FieldRead` witness.
 
 The ordered `field_accesses` list distinguishes `InitializeField` from
 later `FieldWrite` operations and includes repeated reads. It is a copy
@@ -443,8 +452,10 @@ the field, operand IDs, operator bindings and return against the source.
 Start a fresh map for each allocation. Seed one definition per field
 from the ordered initializer writes. A read must find its exact field
 in this map. Only a validated scalar write to that declaration changes
-its current definition. Keep ordinary emission for unsupported
-operations, returned references, missing proofs
+its definition along an arm. Fork the map at the branch and join the
+two normal exits by field identity. A later read can depend on several
+definitions. It cannot see a write from a sibling arm. Keep ordinary
+emission for unsupported operations, returned references, missing proofs
 or observable allocations. The schedule recomputes the proof at emission
 and never consumes a projected root table. Placement decisions remain
 shadow-only. All three runtime

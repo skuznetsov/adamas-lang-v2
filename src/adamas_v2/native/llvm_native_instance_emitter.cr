@@ -10,6 +10,15 @@ module AdamasV2
     end
   end
 
+  private class NativeFieldBranch
+    getter prefix : String
+    property then_predecessor : String?
+    property else_predecessor : String?
+
+    def initialize(@prefix : String)
+    end
+  end
+
   # Emits LLVM IR only from the issued source-operation stream and its exact
   # target/layout/runtime plan. No fixture names, values, paths, or object
   # counts are recognized here.
@@ -19,6 +28,8 @@ module AdamasV2
     @lines : Array(String)
     @main_values : Hash(Int32, String)
     @next_check : Int32
+    @next_field_branch : Int32
+    @current_block : String
 
     def self.emit(
       plan : ProjectNativeInstanceEmissionPlan,
@@ -42,6 +53,8 @@ module AdamasV2
       @lines = [] of String
       @main_values = {} of Int32 => String
       @next_check = 0
+      @next_field_branch = 0
+      @current_block = "entry"
     end
 
     def emit : String
@@ -112,20 +125,30 @@ module AdamasV2
         root_parameter = allocation ? ", ptr %result_root" : ""
         @lines << "define internal #{result_type} @#{@plan.method_symbol(ir)}(ptr %receiver, #{argument_type} %argument#{root_parameter}) {"
         @lines << "entry:"
+        @current_block = "entry"
+        @next_field_branch = 0
         values = {0 => "%receiver", 1 => "%argument"} of Int32 => String
         field_pointers = {} of ProjectNativeInstanceField => String
-        ir.operations.each do |operation|
+        branches = [] of NativeFieldBranch
+        # A pointer first computed in one arm cannot be reused in its sibling.
+        operations = ir.operations
+        if operations.any?(&.kind.field_if?)
+          operations.each do |operation|
+            next unless operation.kind.field_read? || operation.kind.field_write?
+            receiver_field_pointer(operation, planned, method_index, field_pointers)
+          end
+        end
+        operations.each do |operation|
           case operation.kind
+          when .field_if?
+            branches << emit_field_if(ir, operation, values)
+          when .field_else?
+            emit_field_else(branches)
+          when .field_end?
+            emit_field_end(branches)
           when .field_read?, .field_write?
-            field = operation.field || raise NativeInstanceEmissionError.new("InvalidFieldAccess", "field operation has no source-owned field")
-            unless field.owner.same_type?(ir.method.owner) && operation.receiver_id == 0
-              raise NativeInstanceEmissionError.new("InvalidFieldAccess", "field access differs from the exact receiver owner")
-            end
-            field_pointer = field_pointers[field] ||= begin
-              pointer = "%method_#{method_index}_field_#{field.index}"
-              @lines << "  #{pointer} = getelementptr inbounds %#{type_name(planned)}, ptr %receiver, i32 0, i32 #{field.index + 1}"
-              pointer
-            end
+            field_pointer = receiver_field_pointer(operation, planned, method_index, field_pointers)
+            field = operation.field.not_nil!
             if operation.kind.field_write?
               emit_field_store(planned, field, field_pointer, value(values, operation.left_id))
               next
@@ -177,6 +200,18 @@ module AdamasV2
       end
     end
 
+    private def receiver_field_pointer(operation, planned, method_index, field_pointers) : String
+      field = operation.field || raise NativeInstanceEmissionError.new("InvalidFieldAccess", "field operation has no source-owned field")
+      unless field.owner.same_type?(planned.klass.type_key) && operation.receiver_id == 0
+        raise NativeInstanceEmissionError.new("InvalidFieldAccess", "field access differs from the exact receiver owner")
+      end
+      field_pointers[field] ||= begin
+        pointer = "%method_#{method_index}_field_#{field.index}"
+        @lines << "  #{pointer} = getelementptr inbounds %#{type_name(planned)}, ptr %receiver, i32 0, i32 #{field.index + 1}"
+        pointer
+      end
+    end
+
     private def initializer_value(op : ProjectNativeInstanceIROperation, caller_values : Hash(Int32, String)) : String
       op.initializer_literal.try(&.to_s) || value(caller_values, op.left_id)
     end
@@ -192,11 +227,26 @@ module AdamasV2
       # The constructor input and the scalar leaf's argument belong to
       # different SSA scopes, even though both formals have ID 1.
       values = {1 => argument.to_s} of Int32 => String
+      merges = {} of NativeInstanceFieldMerge => String
+      branches = [] of NativeFieldBranch
       forwarded.leaf.operations.each do |op|
         case op.kind
+        when .field_if?
+          branches << emit_field_if(forwarded.leaf, op, values)
+        when .field_else?
+          emit_field_else(branches)
+        when .field_end?
+          branch = emit_field_end(branches)
+          forwarded.merges_at(op).each do |merge|
+            then_value = forwarded_source_value(merge.then_source, values, caller_values, merges)
+            else_value = forwarded_source_value(merge.else_source, values, caller_values, merges)
+            result = "%forward_merge_#{branch.prefix}_#{merge.field.index}"
+            @lines << "  #{result} = phi i32 [ #{then_value}, %#{branch.then_predecessor.not_nil!} ], [ #{else_value}, %#{branch.else_predecessor.not_nil!} ]"
+            merges[merge] = result
+          end
         when .field_read?
           source = forwarded.source_for(op)
-          values[op.result_id.not_nil!] = source.kind.initialize_field? ? initializer_value(source, caller_values) : value(values, source.left_id)
+          values[op.result_id.not_nil!] = forwarded_source_value(source, values, caller_values, merges)
         when .field_write?
           field = op.field.not_nil!
           emit_field_store(planned, field, field_pointers[field], value(values, op.left_id))
@@ -212,6 +262,60 @@ module AdamasV2
         end
       end
       raise NativeInstanceEmissionError.new("MissingResult", "forwarded leaf has no return")
+    end
+
+    private def forwarded_source_value(
+      source : NativeInstanceFieldSource,
+      values : Hash(Int32, String),
+      caller_values : Hash(Int32, String),
+      merges : Hash(NativeInstanceFieldMerge, String),
+    ) : String
+      if source.is_a?(NativeInstanceFieldMerge)
+        merges[source]? || raise NativeInstanceEmissionError.new("MissingFieldMerge", "field merge has no dominating SSA value")
+      elsif source.kind.initialize_field?
+        initializer_value(source, caller_values)
+      else
+        value(values, source.left_id)
+      end
+    end
+
+    private def emit_field_if(
+      ir : ProjectNativeInstanceMethodIR,
+      operation : ProjectNativeInstanceIROperation,
+      values : Hash(Int32, String),
+    ) : NativeFieldBranch
+      binding = operation.core_binding
+      unless binding && binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
+        raise NativeInstanceEmissionError.new("MissingCoreBinding", "field branch lacks authenticated Int32 comparison authority")
+      end
+      prefix = "field_if_#{@next_field_branch}"
+      @next_field_branch += 1
+      left = value(values, operation.left_id)
+      right = operation.right_id ? value(values, operation.right_id) : "0"
+      @lines << "  %#{prefix}_condition = icmp sgt i32 #{left}, #{right}"
+      @lines << "  br i1 %#{prefix}_condition, label %#{prefix}_then, label %#{prefix}_else"
+      @lines << "#{prefix}_then:"
+      @current_block = "#{prefix}_then"
+      NativeFieldBranch.new(prefix)
+    end
+
+    private def emit_field_else(branches : Array(NativeFieldBranch)) : Nil
+      branch = branches.last? || raise NativeInstanceEmissionError.new("InvalidFieldBranch", "field else has no matching if")
+      raise NativeInstanceEmissionError.new("InvalidFieldBranch", "duplicate field else") if branch.then_predecessor
+      branch.then_predecessor = @current_block
+      @lines << "  br label %#{branch.prefix}_end"
+      @lines << "#{branch.prefix}_else:"
+      @current_block = "#{branch.prefix}_else"
+    end
+
+    private def emit_field_end(branches : Array(NativeFieldBranch)) : NativeFieldBranch
+      branch = branches.pop? || raise NativeInstanceEmissionError.new("InvalidFieldBranch", "field end has no matching if")
+      raise NativeInstanceEmissionError.new("InvalidFieldBranch", "field end has no matching else") unless branch.then_predecessor
+      branch.else_predecessor = @current_block
+      @lines << "  br label %#{branch.prefix}_end"
+      @lines << "#{branch.prefix}_end:"
+      @current_block = "#{branch.prefix}_end"
+      branch
     end
 
     private def emit_arithmetic(
@@ -591,6 +695,7 @@ module AdamasV2
       @lines << "  call void @llvm.trap()"
       @lines << "  unreachable"
       @lines << "#{continuation}:"
+      @current_block = continuation
     end
 
     private def type_name(planned : ProjectNativeInstancePlannedClass) : String
