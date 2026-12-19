@@ -80,6 +80,8 @@ module AdamasV2
         raise ArgumentError.new("placement query budgets must be nonnegative")
       end
 
+      # Retiring the wrong slot could discard a returned reference.
+      plan.validate_root_slots!
       methods = plan.method_irs.select(&.allocation)
       return [] of ProjectNativeInstancePlacementAssessment if methods.empty?
 

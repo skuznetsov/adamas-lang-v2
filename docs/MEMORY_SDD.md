@@ -429,6 +429,16 @@ Reference returns and top-level constructions keep separate slots.
 If evidence is incomplete or the method's calls disagree on the exact
 IR, withhold the projection.
 
+Check root ownership against the sealed instruction stream before
+emission and before a shadow query can retire any slot. Constructions
+and allocating invocations must own consecutive slots in execution
+order. Other instructions own none. Reject extra entries, duplicates
+and swaps, including a swap between a local and a returned record
+that preserves the size of the table and the layout of both records.
+With two classes declaring the same local method name, interleave
+both sets of calls and a reference return. Each projection must retire
+only calls to its exact method and preserve the aliased result.
+
 The projection serves as shadow evidence for placement. Ordinary
 compilation uses scanned GC allocation and a caller root. An ABI that
 consumes a projection must keep unassigned slots null at every allocation

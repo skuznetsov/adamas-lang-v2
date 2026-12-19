@@ -313,6 +313,14 @@ profile, allocator, or emitter changes.
 [Runtime facts](src/adamas_v2/native/native_instance_runtime_facts.cr)
 and [allocation contract](docs/MEMORY_SDD.md#allocation-effects-before-stack-placement).
 
+The native instance plan checks each root owner in allocation order
+before emission and before shadow placement. A same-size swap between a
+local call and a reference return previously passed the count check.
+The [plan tests](spec/native/project_native_instance_program_spec.cr)
+reject that swap at both boundaries and keep interleaved, same-named
+methods on different classes separate. Recheck when adding allocating
+instructions or changing the one-slot-per-allocation policy.
+
 The instrumented mixed-instance product keeps checked heap allocations
 and caller roots while the local scalar leaf reads a stack copy. On
 the pinned Darwin arm64 profile, changing only that copy at leaf entry

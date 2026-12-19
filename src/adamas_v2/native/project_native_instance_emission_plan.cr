@@ -177,15 +177,41 @@ module AdamasV2
       @program.same?(program) && @runtime_facts.same?(runtime_facts)
     end
 
+    # Verify ownership as well as cardinality. A permutation can otherwise
+    # redirect a projected slot to a different allocation of the same size.
+    def validate_root_slots! : Nil
+      next_slot = 0
+      @program.instructions.each do |instruction|
+        slot = case instruction
+               when ProjectNativeInstanceConstructInstruction
+                 @construction_slots[instruction.logical_object_id]?
+               when ProjectNativeInstanceInvocation
+                 next unless instruction.method_ir.allocation
+                 @invocation_slots[instruction.result_id]?
+               else
+                 next
+               end
+        unless slot == next_slot
+          raise ProjectNativeInstanceEmissionPlanError.new("InvalidRootSlots", "allocation does not own its root slot in execution order")
+        end
+        next_slot += 1
+      end
+      # Every allocating instruction has its own slot, so any remaining
+      # table entry belongs to an unknown or nonallocating instruction.
+      unless next_slot == root_slot_count
+        raise ProjectNativeInstanceEmissionPlanError.new("InvalidRootSlots", "root tables contain unexpected entries")
+      end
+    end
+
     def validate! : Nil
       raise ProjectNativeInstanceEmissionPlanError.new("InvalidProgram", "plan lost its exact program or runtime facts") unless @program.class == ProjectNativeInstanceProgram && @runtime_facts.class == NativeInstanceRuntimeFacts
       NativeInstanceRuntimeFacts.assert_issued_current!(@runtime_facts)
       unless @runtime_facts.allocation_effects == NativeInstanceAllocationEffect.flags(ProcessRootLifetime, NullTrapBeforeInitialization, MayCollect)
         raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedAllocationEffects", "instance emission requires process roots, a null trap before initialization, and possible collector entry")
       end
+      validate_root_slots!
       unless @runtime_facts.target_facts.class == NativeTargetFacts &&
              @runtime_facts.target_facts.target_key_sha256 == @runtime_facts.target_key_sha256 &&
-             root_slot_count == @program.root_slot_count &&
              @classes.size == @program.instance_classes.size &&
              @classes.each_with_index.all? do |entry, index|
                entry.class == ProjectNativeInstancePlannedClass &&

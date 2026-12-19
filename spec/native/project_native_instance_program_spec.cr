@@ -3,6 +3,14 @@ require "../../src/adamas_v2"
 require "../support/native_instance_bridge"
 require "../support/toolchain_manifest"
 
+# Expose the actual plan tables only in this spec to exercise validation after
+# corruption. No production accessor permits mutation of the tables.
+class AdamasV2::ProjectNativeInstanceEmissionPlan
+  def root_tables_for_spec : Tuple(Hash(Int32, Int32), Hash(Int32, Int32))
+    {@construction_slots, @invocation_slots}
+  end
+end
+
 private INSTANCE_PROGRAM_PROJECT = File.realpath(File.expand_path("fixtures/instance-bridge-basic", __DIR__))
 
 private def instance_program_budget : AdamasV2::ProjectNominalIndexBudget
@@ -120,6 +128,77 @@ describe "whole-source native instance program IR" do
 end
 
 describe "whole-source native instance emission" do
+  it "projects same-named allocating methods by owner and preserves interleaved roots" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-interleaved-locals", __DIR__))
+    _, program = build_instance_program(project, "native-instance-interleaved-locals")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    plan.root_slot_count.should eq(7)
+    program.invocations.map { |call| {call.method_ir.method.owner.qualified_name, call.method_ir.method.name, plan.invocation_root_slot(call.result_id)} }.should eq([
+      {"Alpha", "local", 2}, {"Alpha", "fresh", 3}, {"Beta", "local", 4},
+      {"Alpha", "local", 5}, {"Beta", "local", 6}, {"Alpha", "bump", nil},
+    ])
+
+    assessments = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 6, max_field_operations: 7)
+    projections = assessments.compact_map(&.root_projection)
+    projections.size.should eq(2)
+    alpha, beta = projections
+    alpha.method_ir.method.owner.qualified_name.should eq("Alpha")
+    beta.method_ir.method.owner.qualified_name.should eq("Beta")
+    alpha.method_ir.method.name.should eq(beta.method_ir.method.name)
+    {alpha, beta}.each do |projection|
+      projection.plan.same?(plan).should be_true
+      projection.retired_calls.all? { |call| call.method_ir.same?(projection.method_ir) }.should be_true
+    end
+    alpha.retired_calls.map(&.result_id).should eq([0, 3])
+    beta.retired_calls.map(&.result_id).should eq([2, 4])
+    (0...plan.root_slot_count).map { |slot| alpha.projected_slot(slot) }.should eq([0, 1, nil, 2, 3, nil, 4])
+    (0...plan.root_slot_count).map { |slot| beta.projected_slot(slot) }.should eq([0, 1, 2, 3, nil, 4, nil])
+  end
+
+  it "rejects root tables that no longer match instruction ownership and order" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-stack-trial", __DIR__))
+    _, program = build_instance_program(project, "native-instance-root-ownership")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    constructors, invocations = plan.root_tables_for_spec
+    constructors.should eq({0 => 0, 1 => 3})
+    invocations.should eq({0 => 1, 1 => 2, 2 => 4, 3 => 5})
+    plan.validate!
+
+    # Same cardinality, but the local and escaping call exchange slots.
+    invocations[0], invocations[1] = invocations[1], invocations[0]
+    error = expect_raises(AdamasV2::ProjectNativeInstanceEmissionPlanError) { plan.validate! }
+    error.code.should eq("InvalidRootSlots")
+    emission_error = expect_raises(AdamasV2::NativeInstanceEmissionError) { AdamasV2::LLVMNativeInstanceEmitter.emit(plan) }
+    emission_error.code.should eq("InvalidRootSlots")
+    error = expect_raises(AdamasV2::ProjectNativeInstanceEmissionPlanError) do
+      AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 64, max_field_operations: 64)
+    end
+    error.code.should eq("InvalidRootSlots")
+    invocations[0], invocations[1] = invocations[1], invocations[0]
+
+    constructors[0], invocations[0] = invocations[0], constructors[0]
+    error = expect_raises(AdamasV2::ProjectNativeInstanceEmissionPlanError) { plan.validate! }
+    error.code.should eq("InvalidRootSlots")
+    constructors[0], invocations[0] = invocations[0], constructors[0]
+
+    nonallocating = program.invocations.find! { |call| call.method_ir.allocation.nil? }
+    original = invocations.dup
+    {
+      "duplicate"     => original.merge({0 => original[1]}),
+      "missing"       => original.reject(0).merge({99 => original[0]}),
+      "extra"         => original.merge({99 => 6}),
+      "nonallocating" => original.merge({nonallocating.result_id => 6}),
+    }.each do |label, forged|
+      invocations.clear.merge!(forged)
+      error = expect_raises(AdamasV2::ProjectNativeInstanceEmissionPlanError) { plan.validate! }
+      error.code.should eq("InvalidRootSlots"), label
+    end
+    invocations.clear.merge!(original)
+    plan.validate!
+  end
+
   it "builds and runs generic source-derived operations at O2 and O3" do
     project = File.realpath(File.expand_path("fixtures/instance-bridge-generic", __DIR__))
     pinned = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
