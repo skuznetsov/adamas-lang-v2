@@ -12,6 +12,7 @@ module AdamasV2
     Allocate
     InitializeField
     CallInt32
+    FieldWrite
   end
 
   # Formal IDs are stable within one method IR: receiver is ID 0, then
@@ -79,6 +80,10 @@ module AdamasV2
 
     protected def self.field_read(result_id : Int32, field : ProjectNativeInstanceField, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
       new(ProjectNativeInstanceIROperationKind::FieldRead, result_id, 0, nil, nil, field, nil, source)
+    end
+
+    protected def self.field_write(value_id : Int32, field : ProjectNativeInstanceField, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::FieldWrite, nil, 0, value_id, nil, field, nil, source)
     end
 
     protected def self.binary_int32(result_id : Int32, left_id : Int32, right_id : Int32, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
@@ -253,6 +258,11 @@ module AdamasV2
         return
       end
 
+      if expression.kind.expressions?
+        validate_field_sequence!(origin, expression, parameter)
+        return
+      end
+
       field_source, addition_source = source_operation_handles!(origin, expression, parameter)
       raise ArgumentError.new("instance IR requires exact field, addition, and return operations") unless @operations.size == 3
       field_read, addition, return_value = @operations
@@ -299,6 +309,111 @@ module AdamasV2
       install_result!(values, addition.result_id, ProjectNativeInstanceValueType.int32)
       returned = value_type!(values, return_value.left_id)
       raise ArgumentError.new("return type differs from method result") unless returned.same_type?(@method.result_type)
+    end
+
+    # Replay the source independently of the lowering. Each read observes the
+    # latest receiver state; every checked operation remains in source order,
+    # including operations whose value is discarded.
+    private def validate_field_sequence!(origin : ProjectSourceOrigin, expression : SyntaxNode, parameter : ProjectNativeInstanceParameter) : Nil
+      statements = expression.children.map { |ref| origin.tree.resolve(ref) }
+      raise ArgumentError.new("field sequence requires multiple statements") if statements.size < 2
+      cursor = 0
+      next_id = 2
+      field : ProjectNativeInstanceField? = nil
+      final_id : Int32? = nil
+      statements.each_with_index do |statement, index|
+        terminal = index == statements.size - 1
+        assignment = statement.kind.assign?
+        raise ArgumentError.new("terminal field sequence statement cannot assign") if assignment && terminal
+        rhs = statement
+        target : SyntaxNode? = nil
+        if assignment
+          raise ArgumentError.new("invalid field assignment") unless statement.children.size == 2
+          target = origin.tree.resolve(statement.children.first)
+          rhs = origin.tree.resolve(statement.children.last)
+        end
+        binary = rhs.kind.call?
+        read : SyntaxNode? = nil
+        if binary
+          unless {"+", "&+", "&-"}.includes?(rhs.name) && rhs.call_form.try(&.operator?) == true && rhs.children.size == 2
+            raise ArgumentError.new("invalid field sequence operator")
+          end
+          read = origin.tree.resolve(rhs.children.first)
+          delta = origin.tree.resolve(rhs.children.last)
+          raise ArgumentError.new("invalid field sequence parameter") unless delta.kind.var? && delta.children.empty? && delta.name == parameter.name
+        elsif rhs.kind.instance_variable?
+          raise ArgumentError.new("bare field read must be terminal") unless terminal && !assignment
+          read = rhs
+        else
+          raise ArgumentError.new("only assignment may store the parameter") unless assignment && rhs.kind.var? && rhs.children.empty? && rhs.name == parameter.name
+        end
+        nodes = [target, read].compact
+        nodes.each do |node|
+          name = node.name
+          unless node.kind.instance_variable? && node.children.empty? && name && name.starts_with?('@')
+            raise ArgumentError.new("invalid field sequence receiver")
+          end
+          selected = @inventory.resolve_field(@method.owner, name[1..])
+          unless selected && selected.value_type.kind.int32? && (!field || field.same?(selected))
+            raise ArgumentError.new("field sequence must use one exact Int32 field")
+          end
+          field = selected
+        end
+        value_id = 1
+        if read
+          op = @operations[cursor]? || raise ArgumentError.new("missing field read")
+          unless op.kind.field_read? && op.result_id == next_id && op.receiver_id == 0 &&
+                 op.left_id.nil? && op.right_id.nil? && op.field.try(&.same?(field.not_nil!)) &&
+                 op.core_binding.nil? && op.initializer.nil? && op.scalar_call.nil? &&
+                 exact_source?(origin, op.source, read)
+            raise ArgumentError.new("field sequence read differs from source or SSA")
+          end
+          value_id = next_id
+          next_id += 1
+          cursor += 1
+        end
+        if binary
+          op = @operations[cursor]? || raise ArgumentError.new("missing field arithmetic")
+          binding = op.core_binding || raise ArgumentError.new("missing field arithmetic binding")
+          valid = case rhs.name
+                  when "+"
+                    op.kind.checked_add_int32? && binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
+                  when "&+"
+                    op.kind.wrapping_add_int32? && binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32WrappingAdd)
+                  when "&-"
+                    op.kind.wrapping_subtract_int32? && binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract)
+                  else
+                    false
+                  end
+          unless valid && op.result_id == next_id && op.receiver_id.nil? && op.left_id == value_id &&
+                 op.right_id == 1 && op.field.nil? && op.initializer.nil? && op.scalar_call.nil? &&
+                 exact_source?(origin, op.source, rhs)
+            raise ArgumentError.new("field arithmetic differs from source or SSA")
+          end
+          value_id = next_id
+          next_id += 1
+          cursor += 1
+        end
+        if assignment
+          op = @operations[cursor]? || raise ArgumentError.new("missing field write")
+          unless op.kind.field_write? && op.result_id.nil? && op.receiver_id == 0 &&
+                 op.left_id == value_id && op.right_id.nil? && op.field.try(&.same?(field.not_nil!)) &&
+                 op.core_binding.nil? && op.initializer.nil? && op.scalar_call.nil? &&
+                 exact_source?(origin, op.source, statement)
+            raise ArgumentError.new("field write differs from source or SSA")
+          end
+          cursor += 1
+        end
+        final_id = value_id if terminal
+      end
+      returned = @operations[cursor]? || raise ArgumentError.new("missing field sequence return")
+      unless @operations.size == cursor + 1 && returned.kind.return_value? && returned.left_id == final_id &&
+             returned.result_id.nil? && returned.receiver_id.nil? && returned.right_id.nil? &&
+             returned.field.nil? && returned.core_binding.nil? && returned.initializer.nil? && returned.scalar_call.nil? &&
+             returned.source.source_ref == @method.body.source_ref
+        raise ArgumentError.new("field sequence return differs from source or SSA")
+      end
+      @inventory.bridge.hir_snapshot.resolve(returned.source)
     end
 
     private def validate_reference_tail!(origin : ProjectSourceOrigin, expression : SyntaxNode, tail : ProjectNativeInstanceReferenceTail) : Nil
@@ -708,8 +823,12 @@ module AdamasV2
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
       if allow_allocation && (allocated_reference || (scalar && expression.kind.expressions? &&
-         expression.children.size == 2 && origin.tree.resolve(expression.children.first).kind.assign?))
+         expression.children.size == 2 && local_assignment?(origin, origin.tree.resolve(expression.children.first))))
         operations = lower_allocation(origin, expression, parameter, allocated_reference)
+        return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
+      end
+      if scalar && expression.kind.expressions?
+        operations = lower_field_sequence(origin, expression, parameter)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
       if reference_forwarding
@@ -723,7 +842,6 @@ module AdamasV2
       unless expression.kind.call? && {"+", "&+", "&-"}.includes?(expression.name) && expression.call_form.try(&.operator?) == true && expression.children.size == 2
         raise refusal("UnsupportedInstanceMethodExpression", "method expression must be an exact supported binary Int32 operator", expression_handle)
       end
-
       left = origin.tree.resolve(expression.children.first)
       right = origin.tree.resolve(expression.children.last)
       field_name = left.name
@@ -739,24 +857,7 @@ module AdamasV2
         raise refusal("UnresolvedInstanceMethodParameter", "operator right operand must name the sole explicit parameter", @inventory.bridge.to_hir(origin.ref(right.ref)))
       end
 
-      core_binding = case expression.name
-                     when "+"
-                       @core_bindings.try(&.checked_int32_add_for(@inventory))
-                     when "&+"
-                       @core_bindings.try(&.wrapping_int32_add_for(@inventory))
-                     when "&-"
-                       @core_bindings.try(&.wrapping_int32_subtract_for(@inventory))
-                     else
-                       nil
-                     end
-      unless core_binding
-        raise refusal(
-          "UnresolvedOperatorBinding",
-          "operator spelling and scalar annotations do not prove the selected pinned Int32 operation",
-          @inventory.bridge.to_hir(origin.ref(expression.ref)),
-        )
-      end
-
+      core_binding = scalar_binding!(origin, expression, expression_handle)
       left_handle = @inventory.bridge.to_hir(origin.ref(left.ref))
       body_handle = @method.body
       operations = [
@@ -765,6 +866,94 @@ module AdamasV2
         ProjectNativeInstanceIROperation.return_value(3, body_handle),
       ]
       ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
+    end
+
+    private def scalar_binding!(origin : ProjectSourceOrigin, expression : SyntaxNode, source : ProjectHirNodeHandle) : ProjectNativeCoreBinding
+      if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, expression))
+        raise refusal("MacroAdmissionRefused", message, source)
+      end
+      binding = case expression.name
+                when "+"  then @core_bindings.try(&.checked_int32_add_for(@inventory))
+                when "&+" then @core_bindings.try(&.wrapping_int32_add_for(@inventory))
+                when "&-" then @core_bindings.try(&.wrapping_int32_subtract_for(@inventory))
+                end
+      binding || raise refusal("UnresolvedOperatorBinding", "operator spelling and scalar annotations do not prove the selected pinned Int32 operation", source)
+    end
+
+    private def local_assignment?(origin : ProjectSourceOrigin, node : SyntaxNode) : Bool
+      node.kind.assign? && node.children.size == 2 && origin.tree.resolve(node.children.first).kind.var?
+    end
+
+    private def lower_field_sequence(
+      origin : ProjectSourceOrigin,
+      expression : SyntaxNode,
+      parameter : ProjectNativeInstanceParameter,
+    ) : Array(ProjectNativeInstanceIROperation)
+      bridge = @inventory.bridge
+      operations = [] of ProjectNativeInstanceIROperation
+      field : ProjectNativeInstanceField? = nil
+      next_id = 2
+      statements = expression.children.map { |ref| origin.tree.resolve(ref) }
+      raise refusal("UnsupportedInstanceMethodBody", "field sequence requires multiple statements", @method.body) if statements.size < 2
+      statements.each_with_index do |statement, index|
+        source = bridge.to_hir(origin.ref(statement.ref))
+        assignment = statement.kind.assign?
+        terminal = index == statements.size - 1
+        target : SyntaxNode? = nil
+        rhs = statement
+        if assignment
+          unless !terminal && statement.children.size == 2
+            raise refusal("UnsupportedInstanceMethodExpression", "field assignment must precede the result", source)
+          end
+          target = origin.tree.resolve(statement.children.first)
+          rhs = origin.tree.resolve(statement.children.last)
+        end
+        read : SyntaxNode? = nil
+        binary = rhs.kind.call?
+        if binary
+          unless {"+", "&+", "&-"}.includes?(rhs.name) && rhs.call_form.try(&.operator?) == true && rhs.children.size == 2
+            raise refusal("UnsupportedInstanceMethodExpression", "unsupported field sequence operator", source)
+          end
+          read = origin.tree.resolve(rhs.children.first)
+          delta = origin.tree.resolve(rhs.children.last)
+          unless delta.kind.var? && delta.children.empty? && delta.name == parameter.name
+            raise refusal("UnresolvedInstanceMethodParameter", "field arithmetic requires the exact parameter", source)
+          end
+        elsif rhs.kind.instance_variable? && terminal
+          read = rhs
+        elsif !(assignment && rhs.kind.var? && rhs.children.empty? && rhs.name == parameter.name)
+          raise refusal("UnsupportedInstanceMethodExpression", "unsupported field sequence value", source)
+        end
+        [target, read].compact.each do |node|
+          name = node.name
+          unless node.kind.instance_variable? && node.children.empty? && name && name.starts_with?('@')
+            raise refusal("UnsupportedInstanceFieldRead", "field sequence requires a direct receiver field", source)
+          end
+          selected = @inventory.resolve_field(@method.owner, name[1..])
+          unless selected && selected.value_type.kind.int32? && (!field || field.same?(selected))
+            raise refusal("InvalidInstanceFieldReadType", "field sequence requires one exact Int32 field", source)
+          end
+          field = selected
+        end
+        value_id = 1
+        if read
+          operations << ProjectNativeInstanceIROperation.field_read(next_id, field.not_nil!, bridge.to_hir(origin.ref(read.ref)))
+          value_id = next_id
+          next_id += 1
+        end
+        if binary
+          binary_source = bridge.to_hir(origin.ref(rhs.ref))
+          binding = scalar_binding!(origin, rhs, binary_source)
+          operations << ProjectNativeInstanceIROperation.binary_int32(next_id, value_id, 1, binding, binary_source)
+          value_id = next_id
+          next_id += 1
+        end
+        if assignment
+          operations << ProjectNativeInstanceIROperation.field_write(value_id, field.not_nil!, source)
+        end
+        operations << ProjectNativeInstanceIROperation.return_value(value_id, @method.body) if terminal
+      end
+      operations
     end
 
     private def lower_reference_tail!(origin : ProjectSourceOrigin, expression : SyntaxNode, source : ProjectHirNodeHandle) : ProjectNativeInstanceReferenceTail

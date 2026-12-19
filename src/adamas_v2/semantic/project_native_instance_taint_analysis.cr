@@ -17,6 +17,10 @@ module AdamasV2
     field_declaration : ProjectHirNodeHandle,
     source : ProjectHirNodeHandle
 
+  record ProjectNativeInstanceFieldAccess,
+    kind : ProjectNativeInstanceIROperationKind,
+    witness : ProjectNativeInstanceFieldWitness
+
   class ProjectNativeInstanceTaintSummary
     getter scope : ProjectHirNodeHandle
     getter field_read : ProjectNativeInstanceFieldWitness?
@@ -30,9 +34,11 @@ module AdamasV2
       @coverage_gap : ProjectNativeInstanceTaintGap?,
       evidence : Array(ProjectHirNodeHandle),
       dependencies : Array(ProjectHirNodeHandle),
+      field_accesses : Array(ProjectNativeInstanceFieldAccess),
     )
       @evidence = evidence.dup
       @dependencies = dependencies.dup
+      @field_accesses = field_accesses.dup
     end
 
     def evidence : Array(ProjectHirNodeHandle)
@@ -41,6 +47,10 @@ module AdamasV2
 
     def dependencies : Array(ProjectHirNodeHandle)
       @dependencies.dup
+    end
+
+    def field_accesses : Array(ProjectNativeInstanceFieldAccess)
+      @field_accesses.dup
     end
 
     def field_read_state : ProjectNativeInstanceEffectState
@@ -58,7 +68,7 @@ module AdamasV2
     end
   end
 
-  # This query covers source field initialization and reads in the sealed
+  # This query covers source field initialization, reads and scalar writes in the sealed
   # instance-method slice. Runtime allocation and root effects have their own contracts.
   class ProjectNativeInstanceTaintAnalysis
     @field_read : ProjectNativeInstanceFieldWitness? = nil
@@ -73,12 +83,13 @@ module AdamasV2
     private def initialize(@remaining : Int32)
       @evidence = [] of ProjectHirNodeHandle
       @dependencies = [] of ProjectHirNodeHandle
+      @field_accesses = [] of ProjectNativeInstanceFieldAccess
     end
 
     protected def summarize(ir : ProjectNativeInstanceMethodIR) : ProjectNativeInstanceTaintSummary
       scope = ir.method.declaration
       gap = cover_method(ir, scope)
-      ProjectNativeInstanceTaintSummary.new(scope, @field_read, @field_initialization, gap, @evidence, @dependencies)
+      ProjectNativeInstanceTaintSummary.new(scope, @field_read, @field_initialization, gap, @evidence, @dependencies, @field_accesses)
     end
 
     private def cover_method(ir : ProjectNativeInstanceMethodIR, receiver_origin : ProjectHirNodeHandle) : ProjectNativeInstanceTaintGap?
@@ -95,7 +106,9 @@ module AdamasV2
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
           @dependencies << initializer.method.declaration
-          @field_initialization ||= ProjectNativeInstanceFieldWitness.new(allocation.source, field.declaration, operation.source)
+          witness = ProjectNativeInstanceFieldWitness.new(allocation.source, field.declaration, operation.source)
+          @field_initialization ||= witness
+          @field_accesses << ProjectNativeInstanceFieldAccess.new(operation.kind, witness)
         when .call_int32?
           call = operation.scalar_call
           unless allocation && operation.receiver_id == allocation.result_id && call && call.target.allocation.nil?
@@ -115,7 +128,17 @@ module AdamasV2
           unless operation.receiver_id == 0 && field
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
-          @field_read ||= ProjectNativeInstanceFieldWitness.new(receiver_origin, field.declaration, operation.source)
+          witness = ProjectNativeInstanceFieldWitness.new(receiver_origin, field.declaration, operation.source)
+          @field_read ||= witness
+          @field_accesses << ProjectNativeInstanceFieldAccess.new(operation.kind, witness)
+        when .field_write?
+          field = operation.field
+          unless operation.receiver_id == 0 && operation.left_id && operation.left_id != 0 &&
+                 field && field.value_type.kind.int32?
+            return ProjectNativeInstanceTaintGap::UncoveredOperation
+          end
+          witness = ProjectNativeInstanceFieldWitness.new(receiver_origin, field.declaration, operation.source)
+          @field_accesses << ProjectNativeInstanceFieldAccess.new(operation.kind, witness)
         when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?, .return_value?
           # These operations have neither modeled field effect.
         else

@@ -241,17 +241,25 @@ module AdamasV2
           validate_reference_tail!(ir, tail)
           next
         end
-        expected_operations = if ir.allocation
-                                initializer = ir.field_initialization.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
-                                validate_initializer!(initializer, class_for(ir.method.owner))
-                                ir.method.result_type.kind.reference? ? 3 : 4
-                              elsif ProjectNativeInstanceMethodIR.reference_field_result_signature?(ir.method)
-                                2
-                              else
-                                ir.method.result_type.kind.reference? ? 1 : 3
-                              end
+        supported = if ir.allocation
+                      initializer = ir.field_initialization.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
+                      validate_initializer!(initializer, class_for(ir.method.owner))
+                      operations.size == (ir.method.result_type.kind.reference? ? 3 : 4)
+                    elsif ProjectNativeInstanceMethodIR.reference_field_result_signature?(ir.method)
+                      operations.size == 2
+                    elsif ir.method.result_type.kind.reference?
+                      operations.size == 1
+                    else
+                      # Source and SSA are sealed by MethodIR. Keep the set
+                      # of leaf effects supported by this ABI explicit.
+                      operations.size >= 3 && operations.all? do |op|
+                        kind = op.kind
+                        kind.field_read? || kind.field_write? || kind.checked_add_int32? ||
+                          kind.wrapping_add_int32? || kind.wrapping_subtract_int32? || kind.return_value?
+                      end
+                    end
         unless formals.size == 2 && formals[0].value_id == 0 && formals[1].value_id == 1 &&
-               ir.method.physical_parameter_types.size == 2 && operations.size == expected_operations &&
+               ir.method.physical_parameter_types.size == 2 && supported &&
                operations.last.kind.return_value?
           raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedMethodABI", "emission requires a receiver-first instance method with one argument")
         end

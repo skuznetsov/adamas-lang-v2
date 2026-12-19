@@ -2,8 +2,8 @@
 
 **Status:** Two internal native pilots are implemented. The general pass architecture remains proposed.
 **Current frontier:** The scalar export path can fold exact union tests.
-The instance path can forward a local field through one sealed scalar
-method call while retaining allocation effects. Both are opt-in. A runtime
+The instance path can forward successive values of one local field through
+a sealed scalar method call while retaining allocation effects. Both are opt-in. A runtime
 benefit after LLVM optimization remains open.
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.
@@ -290,17 +290,29 @@ is selected by the internal `instance_optimization` argument to
 `NativeSliceCompiler`. The CLI keeps `Direct`, which bypasses the schedule.
 `EmptySchedule` runs without substitutions. `ForwardLocalFields` computes
 a read-only map for one validated emission plan. Each key is the exact
-call operation in the allocating method. The value identifies its field
-initialization and the scalar arithmetic in the emitted leaf.
+call operation in the allocating method. For each read in the emitted
+leaf, the map identifies the most recent store to that receiver field.
+The first definition comes from the caller's initialization. An assignment
+changes the definition only after evaluating its right-hand side.
 
 For example, given `fresh = ::Counter.new(value)` followed by
 `fresh.bump(3)`, the leaf `@value &- delta` can use `value &- 3` in
 the caller. The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
 uses the same authenticated checked addition or wrapping addition or
 subtraction as the leaf. It retains the heap request, null trap, volatile
-root, class header and field store in their original order. A call to
+root, class header and every field store in their original order. A call to
 `bump` on a returned object still loads its field. There is no general
 inliner, shared IR edit or change to the receiver ABI.
+
+The [sequence fixture](../spec/native/fixtures/instance-bridge-field-sequence/main.cr)
+reads the field twice before the first overwrite and once after each
+of two overwrites. Its discarded checked addition can still trap. Each
+assignment stores either the callee's scalar argument or a supported
+binary result. The last expression reads the field or computes a binary
+result. The emitter keeps the callee's values separate from the caller's
+even when their formal IDs coincide. A read in a forwarded call reuses
+the corresponding SSA value, while each assignment still updates the
+constructed object. These guarantees describe the input to LLVM.
 
 Require the [local field proof](MEMORY_SDD.md#local-field-forwarding-proof).
 The [product tests](../spec/native/native_instance_product_integration_spec.cr)
@@ -310,6 +322,26 @@ the stored local payload to 100. The ordinary calls print 101 twice.
 Forwarding preserves 14 and 18, and the other calls still print 12, 38
 and 24. Separate tests exercise both wrapping boundaries, checked overflow
 and failure of each local heap request.
+
+For the sequence, direct and empty inputs must match. Forwarding replaces
+the local call and its four loads with scalar values, preserves both
+checked additions and both overwrites, and leaves the shared method
+unchanged. The program prints 16, 10, 18 and 20 in order. Feeding the
+second checked addition the initializer changes only the two local
+answers to 13 and 17. Separate overflow cases exercise the discarded
+expression and the checked assignment in debug and release.
+
+A separate allocation probe redirected the sequence's heap requests
+through the [counting host](../spec/native/fixtures/instance-bridge-stack-trial/heap_request_count.c).
+Direct and forwarded builds made three requests in debug and release.
+Refusing the second trapped before any output. Refusing the third trapped
+after 16, 10 and 18. On Darwin arm64 with LLVM 22.1.8, all three
+unmodified release objects matched byte for byte (1,920 bytes). The
+optimized IR retained three `GC_malloc` calls, three null checks and six
+volatile root stores in each mode. LLVM combined each local header and
+the final field value (19 or 23) into one vector store. The two shared
+calls still loaded and updated their field. Repeat these probes after
+changes to the allocation ABI, field operations or LLVM pipeline.
 
 A Darwin arm64 probe of the [mixed fixture](../spec/native/fixtures/instance-bridge-stack-trial/main.cr)
 captured `module.o` after `llc` for each unmodified input, before linking.

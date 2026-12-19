@@ -338,8 +338,9 @@ process-lifetime policy remain the same.
 
 Admit the same construction assignment followed by a call on that exact
 local, with a decimal Int32 literal as argument and an Int32 result.
-The same-owner call must resolve to a sealed scalar leaf that reads its
-receiver field, applies pinned Int32 arithmetic, and returns an Int32.
+The same-owner call must resolve to a sealed scalar leaf that reads one
+Int32 receiver field and returns an Int32. It can also overwrite the
+field with its argument or the result of pinned Int32 arithmetic.
 The method IR records the allocation and field write, the call receiver
 and target, and the terminal scalar result. Reentry, additional
 allocations, reference stores, and calls with incomplete bindings
@@ -354,8 +355,9 @@ source-level escape are separate facts.
 [`ProjectNativeInstanceEscapeAnalysis`](../src/adamas_v2/semantic/project_native_instance_escape_analysis.cr)
 queries the sealed method IR for the first allocation. A return of its
 reference establishes `Escapes(caller)`. A scalar return after the
-closed field-read call establishes `NoEscape(method scope)` only if the
-query covers the call and its leaf operations. Record the allocation,
+closed scalar call establishes `NoEscape(method scope)` only if the
+query covers the call and all leaf operations. Storing an Int32 into the
+receiver publishes no reference. Record the allocation,
 method scope, covered operation sources, and resolved callee dependency.
 Return `Unknown` for missing coverage or insufficient operation budget.
 These queries are bound to the supplied sealed IR. They publish no
@@ -364,19 +366,20 @@ cross-snapshot cache and carry no authority to choose storage or edit roots.
 The [product spec](../spec/native/native_instance_product_integration_spec.cr)
 compares the local and returned forms against pinned Crystal in debug and
 release. It compares debug assembler input with the report enabled and
-disabled. The local escape query visits four method operations and
-three leaf operations. The returned form visits three operations. Both
-charge the scalar store as a use of its destination. A budget of six
-for the local form or two for the returned form stops before the terminal
-return and yields `Unknown(BudgetExhausted)`. In both modes the spec
-checks the branch to the null trap and the order of the volatile root
+disabled. For the original single addition the local escape query visits
+four method operations and three leaf operations. The returned form
+visits three operations. Both charge the scalar store as a use of its
+destination. A budget of six for the local form or two for the returned
+form stops before the terminal return and yields `Unknown(BudgetExhausted)`.
+In both modes the spec checks the branch to the null trap and the
+order of the volatile root
 store, header, field write and first use in the actual assembler input.
 
 ### Shadow field effects from method IR
 
 [`ProjectNativeInstanceTaintAnalysis`](../src/adamas_v2/semantic/project_native_instance_taint_analysis.cr)
-queries the sealed native instance method IR for two source effects:
-instance-field initialization and instance-field reads. With a budget
+records field initialization, reads and scalar overwrites in execution
+order from sealed native instance method IR. With a budget
 of one, only `Allocate` has been visited. The initialization remains
 `Unknown` and there is no initializer dependency. A budget of two
 reaches `InitializeField` and records both the write witness and the
@@ -388,11 +391,14 @@ receiver. The enclosing method, covered operations, and initializer and
 callee declarations bind the result to the captured source. Execution may
 terminate before a covered access.
 
-Charge each visited operation once. Preserve an observed effect as
-`KnownPresent` even when a later operation is uncovered or the budget
-runs out. An unobserved effect is `Unknown` in that case. Only complete coverage of
-the two modeled field effects yields `KnownAbsent` for either one. A
-local construction followed by a scalar call has both effects. A method
+The ordered `field_accesses` list distinguishes `InitializeField` from
+later `FieldWrite` operations and includes repeated reads. It is a copy
+of the covered prefix. The two presence queries still describe the first
+initialization and first read. Charge each visited operation once.
+Preserve an observed effect as `KnownPresent` even when a later operation
+is uncovered or the budget runs out. An unobserved effect is `Unknown`
+in that case. Only complete coverage yields `KnownAbsent` for either one.
+A local construction followed by a scalar call has both effects. A method
 that returns the constructed reference initializes the field, and any
 read by its caller is outside that query. An isolated leaf reads its
 receiver field.
@@ -401,28 +407,34 @@ The product observation requests these facts from the sealed backend plan
 and compares the actual debug LLVM assembler input with and without the
 report.
 This query supplies no authority to change placement or root obligations.
-It covers neither post-initialization writes nor foreign retention or
-publication. Collector behavior is checked separately below.
+Foreign retention, publication and collector behavior have separate checks.
 
 ### Local field forwarding proof
 
 The [optional instance schedule](OPTIMIZATION_SDD.md#local-field-forwarding)
-can reuse a stored Int32 as the input to one scalar operation. Query
-escape and field effects on the current sealed plan. Each budget covers
-seven operations per method, four in the caller and three in the leaf.
+can reuse the most recently stored Int32 at each read. Query escape and
+field effects on the current sealed plan. Each query has a separate
+default budget of 64 operations per allocating method, including the
+four caller operations and the entire leaf through both returns.
 Require `NoEscape` for this allocation, complete field coverage and no
-observability blocker. Match both witnesses to the allocation's receiver
-origin, the same field declaration and their respective source operations.
-Seeing both accesses before a budget cut is insufficient.
+observability blocker. Match every access in order to the allocation's
+receiver origin, the same field declaration, operation kind and source.
+Even a cut after the last access prevents forwarding. The
+[budget test](../spec/native/project_native_instance_program_spec.cr)
+admits 58 writes followed by a read and return. A 59th write gives
+ordinary IR identical to direct emission.
 
 The only admitted caller sequence is `Allocate`, `InitializeField`,
 `CallInt32`, `ReturnValue`. The call consumes the initialized reference.
-Both its sealed target and the method catalog entry must read the same
-field on the receiver, apply the same supported primitive to that read
-and the formal, and return the result. An intervening operation, returned
-reference, missing proof or observer retains ordinary emission. The
-schedule recomputes the proof at emission and never consumes a projected
-root table. Placement decisions remain shadow-only. All three runtime
+The nested target and the emitted catalog entry must have the same
+inventory, method and source operations. The IR validator replays
+the field, operand IDs, operator bindings and return against the source.
+The forwarding map starts with the caller's initialization. Only a
+validated scalar write changes its current definition. Keep ordinary
+emission for unsupported operations, returned references, missing proofs
+or observable allocations. The schedule recomputes the proof at emission
+and never consumes a projected root table. Placement decisions remain
+shadow-only. All three runtime
 obligations for root lifetime, allocation failure and collection stand.
 
 ### Shadow check for stack placement
@@ -436,8 +448,8 @@ blocks the non-escape requirement. An incomplete escape or field-effect
 query blocks its respective requirement even when the other query closes.
 
 For the sealed local allocation followed by an Int32 receiver leaf, the
-initializer and leaf restrict source uses to the field write, field read,
-and scalar arithmetic. Require complete operation coverage and non-escape
+initializer and leaf restrict source uses to scalar field reads, writes
+and arithmetic. Require complete operation coverage and non-escape
 to close this local observability check. Keep it open and report the source
 witness when an allocated class declares `finalize`, the project contributes
 to an implicit `Object` or `Reference` base, or the program has a joined

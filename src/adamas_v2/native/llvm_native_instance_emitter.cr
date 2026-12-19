@@ -112,23 +112,31 @@ module AdamasV2
         @lines << "define internal #{result_type} @#{@plan.method_symbol(ir)}(ptr %receiver, #{argument_type} %argument#{root_parameter}) {"
         @lines << "entry:"
         values = {0 => "%receiver", 1 => "%argument"} of Int32 => String
+        field_pointer = nil
         ir.operations.each do |operation|
           case operation.kind
-          when .field_read?
-            field = operation.field || raise NativeInstanceEmissionError.new("InvalidFieldRead", "field-read operation has no source-owned field")
+          when .field_read?, .field_write?
+            field = operation.field || raise NativeInstanceEmissionError.new("InvalidFieldAccess", "field operation has no source-owned field")
             unless field.owner.same_type?(ir.method.owner) && operation.receiver_id == 0
-              raise NativeInstanceEmissionError.new("InvalidFieldRead", "field read differs from the exact receiver owner")
+              raise NativeInstanceEmissionError.new("InvalidFieldAccess", "field access differs from the exact receiver owner")
+            end
+            # A sealed leaf has one receiver and one field.
+            unless field_pointer
+              field_pointer = "%method_#{method_index}_field_#{field.index}"
+              @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr %receiver, i32 0, i32 #{field.index + 1}"
+            end
+            if operation.kind.field_write?
+              emit_field_store(planned, field, field_pointer, value(values, operation.left_id))
+              next
             end
             field_layout = planned.layout.field_alignment_bytes[field.index]? ||
                            raise NativeInstanceEmissionError.new("InvalidFieldLayout", "field layout has no alignment entry")
-            field_pointer = "%method_#{method_index}_field_#{field.index}"
             result = value_name(operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "field read has no SSA result"))
-            @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr %receiver, i32 0, i32 #{field.index + 1}"
             @lines << "  #{result} = load #{llvm_type(field.value_type)}, ptr #{field_pointer}, align #{field_layout}"
             values[operation.result_id.not_nil!] = result
           when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "integer arithmetic has no SSA result")
-            emit_arithmetic(ir, operation, value(values, operation.left_id), value(values, operation.right_id), result_id, method_index)
+            emit_arithmetic(ir, operation, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index)
             values[result_id] = value_name(result_id)
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
@@ -141,20 +149,19 @@ module AdamasV2
           when .initialize_field?
             field = operation.field || raise NativeInstanceEmissionError.new("UnsupportedInitializer", "field initialization has no source-owned field")
             receiver = value(values, operation.receiver_id)
-            emit_field_initialization(planned, field, receiver, value(values, operation.left_id), "method_#{method_index}")
+            field_pointer = emit_field_initialization(planned, field, receiver, value(values, operation.left_id), "method_#{method_index}")
           when .call_int32?
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
             if forwarded = @forwarded_fields.try { |fields| fields[operation]? }
-              # Only the read in this invocation is replaced. The initializer
-              # above still writes the real object, and other callers load it.
-              left = value(values, forwarded.initialization.left_id)
-              emit_arithmetic(call.target, forwarded.arithmetic, left, call.argument.to_s, result_id, method_index)
+              pointer = field_pointer || raise NativeInstanceEmissionError.new("MissingInitializer", "forwarded field has no initialized slot")
+              initial = value(values, forwarded.initialization.left_id)
+              values[result_id] = emit_forwarded_leaf(forwarded, planned, pointer, initial, call.argument, method_index)
             else
               receiver = value(values, operation.receiver_id)
               @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, i32 #{call.argument})"
+              values[result_id] = value_name(result_id)
             end
-            values[result_id] = value_name(result_id)
           when .return_value?
             if result_type == "void"
               @lines << "  ret void"
@@ -171,12 +178,44 @@ module AdamasV2
       end
     end
 
+    private def emit_forwarded_leaf(
+      forwarded : NativeInstanceForwardedField,
+      planned : ProjectNativeInstancePlannedClass,
+      pointer : String,
+      initial : String,
+      argument : Int32,
+      method_index : Int32,
+    ) : String
+      # The constructor input and the scalar leaf's argument belong to
+      # different SSA scopes, even though both formals have ID 1.
+      values = {1 => argument.to_s} of Int32 => String
+      forwarded.leaf.operations.each do |op|
+        case op.kind
+        when .field_read?
+          source = forwarded.source_for(op)
+          values[op.result_id.not_nil!] = source.same?(forwarded.initialization) ? initial : value(values, source.left_id)
+        when .field_write?
+          emit_field_store(planned, op.field.not_nil!, pointer, value(values, op.left_id))
+        when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
+          id = op.result_id.not_nil!
+          result = "%forward_#{id}"
+          emit_arithmetic(forwarded.leaf, op, value(values, op.left_id), value(values, op.right_id), result, method_index)
+          values[id] = result
+        when .return_value?
+          return value(values, op.left_id)
+        else
+          raise NativeInstanceEmissionError.new("UnsupportedMethodOperation", "unexpected operation in forwarded leaf")
+        end
+      end
+      raise NativeInstanceEmissionError.new("MissingResult", "forwarded leaf has no return")
+    end
+
     private def emit_arithmetic(
       ir : ProjectNativeInstanceMethodIR,
       operation : ProjectNativeInstanceIROperation,
       left : String,
       right : String,
-      result_id : Int32,
+      result : String,
       method_index : Int32,
     ) : Nil
       binding = operation.core_binding || raise NativeInstanceEmissionError.new("MissingCoreBinding", "integer arithmetic has no authenticated primitive binding")
@@ -185,17 +224,17 @@ module AdamasV2
         unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "checked add lacks source-authenticated Int32#+ authority")
         end
-        emit_checked_add(left, right, result_id, "method_#{method_index}")
+        emit_checked_add(left, right, result, "method_#{method_index}")
       when .wrapping_add_int32?
         unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32WrappingAdd)
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping add lacks source-authenticated Int32#&+ authority")
         end
-        @lines << "  #{value_name(result_id)} = add i32 #{left}, #{right}"
+        @lines << "  #{result} = add i32 #{left}, #{right}"
       when .wrapping_subtract_int32?
         unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract)
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping subtraction lacks source-authenticated Int32#&- authority")
         end
-        @lines << "  #{value_name(result_id)} = sub i32 #{left}, #{right}"
+        @lines << "  #{result} = sub i32 #{left}, #{right}"
       else
         raise NativeInstanceEmissionError.new("UnsupportedMethodOperation", "expected an instance arithmetic operation")
       end
@@ -288,7 +327,7 @@ module AdamasV2
           unless instruction.binding.authorized_for?(@program.inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
             raise NativeInstanceEmissionError.new("MissingCoreBinding", "program addition lacks source-authenticated Int32#+ authority")
           end
-          emit_checked_add(left, right, instruction.result_id, "main")
+          emit_checked_add(left, right, value_name(instruction.result_id), "main")
           @main_values[instruction.result_id] = value_name(instruction.result_id)
         when ProjectNativeInstancePutsInstruction
           unless instruction.binding.authorized_for?(@program.inventory, @program.core_bindings, instruction.source, instruction.argument_source)
@@ -518,17 +557,21 @@ module AdamasV2
       raw : String,
       initial_value : String,
       suffix : String,
-    ) : Nil
+    ) : String
       field_pointer = "%constructor_field_#{suffix}_#{field.index}"
-      field_alignment = planned.layout.field_alignment_bytes[field.index]? ||
-                        raise NativeInstanceEmissionError.new("InvalidFieldLayout", "initializer field has no target alignment")
       @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr #{raw}, i32 0, i32 #{field.index + 1}"
-      @lines << "  store #{llvm_type(field.value_type)} #{initial_value}, ptr #{field_pointer}, align #{field_alignment}"
+      emit_field_store(planned, field, field_pointer, initial_value)
+      field_pointer
     end
 
-    private def emit_checked_add(left : String, right : String, result_id : Int32, scope : String) : Nil
+    private def emit_field_store(planned : ProjectNativeInstancePlannedClass, field : ProjectNativeInstanceField, pointer : String, stored : String) : Nil
+      alignment = planned.layout.field_alignment_bytes[field.index]? ||
+                  raise NativeInstanceEmissionError.new("InvalidFieldLayout", "field store has no target alignment")
+      @lines << "  store #{llvm_type(field.value_type)} #{stored}, ptr #{pointer}, align #{alignment}"
+    end
+
+    private def emit_checked_add(left : String, right : String, result : String, scope : String) : Nil
       pair = "%#{scope}_checked_pair_#{@next_check}"
-      result = value_name(result_id)
       overflow = "%#{scope}_overflow_#{@next_check}"
       failure = "#{scope}_overflow_fail_#{@next_check}"
       continuation = "#{scope}_overflow_ok_#{@next_check}"

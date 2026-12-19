@@ -361,6 +361,48 @@ describe "whole-source native instance emission" do
   end
 end
 
+describe "field sequence IR seal" do
+  it "rejects reordered, substituted, and malformed receiver effects and arithmetic" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-field-sequence", __DIR__))
+    _, program = build_instance_program(project, "native-instance-sequence-seal")
+    ir = program.invocations.find! { |call| call.method_ir.method.name == "bump" }.method_ir
+    ops = ir.operations
+    ops.map(&.kind.to_s).should eq(["FieldRead", "CheckedAddInt32", "FieldRead", "WrappingAddInt32", "FieldWrite", "FieldRead", "CheckedAddInt32", "FieldWrite", "FieldRead", "WrappingSubtractInt32", "ReturnValue"])
+    write = ops[4]
+    read = ops[5]
+    arithmetic = ops[6]
+    op = AdamasV2::ProjectNativeInstanceIROperation
+    [
+      op.forge_for_spec(SpecInstanceOpKind::FieldWrite, nil, 1, write.left_id, nil, write.field, nil, write.source),
+      op.forge_for_spec(SpecInstanceOpKind::FieldWrite, nil, 0, 1, nil, write.field, nil, write.source),
+      op.forge_for_spec(SpecInstanceOpKind::FieldWrite, 9, 0, write.left_id, nil, write.field, nil, write.source),
+      op.forge_for_spec(SpecInstanceOpKind::FieldWrite, nil, 0, write.left_id, nil, write.field, nil, read.source),
+    ].each do |forged|
+      changed = ops.dup
+      changed[4] = forged
+      expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+    end
+    [
+      op.forge_for_spec(SpecInstanceOpKind::FieldRead, read.result_id, 0, nil, nil, read.field, nil, ops[0].source),
+      op.forge_for_spec(SpecInstanceOpKind::FieldRead, 2, 0, nil, nil, read.field, nil, read.source),
+    ].each do |forged|
+      changed = ops.dup
+      changed[5] = forged
+      expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+    end
+    changed = ops.dup
+    changed[6] = op.forge_for_spec(SpecInstanceOpKind::CheckedAddInt32, arithmetic.result_id, nil, 2, 1, nil, arithmetic.core_binding, arithmetic.source)
+    expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+    changed = ops.dup
+    changed.delete_at(1)
+    changed.delete_at(0)
+    expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+    changed = ops.dup
+    changed.swap(4, 5)
+    expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+  end
+end
+
 describe AdamasV2::NativeInstanceOptimizationSchedule do
   it "forwards only the initialized field of each exact local receiver" do
     project = File.realpath(File.expand_path("fixtures/instance-bridge-interleaved-locals", __DIR__))
@@ -375,9 +417,10 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     plan.method_irs.select { |ir| ir.method.name == "local" }.each do |ir|
       _, initialization, call, _ = ir.operations
       forwards[call].initialization.same?(initialization).should be_true
-      forwards[call].arithmetic.kind.checked_add_int32?.should be_true
       leaf = plan.method_irs.find! { |candidate| candidate.method.same?(call.scalar_call.not_nil!.target.method) }
-      forwards[call].arithmetic.same?(leaf.operations[1]).should be_true
+      forwards[call].leaf.same?(leaf).should be_true
+      leaf.operations[1].kind.checked_add_int32?.should be_true
+      forwards[call].source_for(leaf.operations.first).same?(initialization).should be_true
       initialization.left_id.should eq(1)
       call.scalar_call.not_nil!.target.method.owner.same_type?(ir.method.owner).should be_true
     end
@@ -388,5 +431,87 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields, max_field_operations: 6).should be_empty
     schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields, max_escape_operations: 0, max_field_operations: 0).should be_empty
     plan.root_slot_count.should eq(7)
+  end
+
+  it "maps each read to the last store and rejects an incomplete caller or leaf proof" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-field-sequence", __DIR__))
+    _, program = build_instance_program(project, "native-instance-reaching-stores")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    caller = plan.method_irs.find!(&.method.name.==("local"))
+    _, initializer, call, _ = caller.operations
+    leaf = plan.method_irs.find!(&.method.name.==("bump"))
+    reads = leaf.operations.select(&.kind.field_read?)
+    writes = leaf.operations.select(&.kind.field_write?)
+    cost = caller.operations.size + leaf.operations.size
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+    schedule.run(plan, mode, max_escape_operations: cost - 1).should be_empty
+    schedule.run(plan, mode, max_field_operations: cost - 1).should be_empty
+    forwards = schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost)
+    forwards.keys.should eq([call])
+    reads.map { |read| forwards[call].source_for(read) }.should eq([initializer, initializer, writes[0], writes[1]])
+  end
+
+  it "keeps ordinary calls beyond the forwarding budget even when every store repeats" do
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    template = File.read(File.expand_path("fixtures/instance-bridge-field-sequence/main.cr", __DIR__))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-field-budget") do |scratch|
+      # Four caller operations plus the writes, final read and return.
+      {58, 59}.each do |count|
+        body = "    @value = delta\n" * count + "    @value\n"
+        source = template.sub(/    @value \+ delta\n.*?    @value &- delta\n/m, body)
+        # Discover the shared leaf before lowering the allocating caller.
+        source = source.sub("puts(owner.local(13))", "puts(owner.bump(2))")
+        File.write(File.join(scratch, "main.cr"), source)
+        _, program = build_instance_program(File.realpath(scratch), "native-instance-store-limit-#{count}")
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+        leaf = plan.method_irs.find!(&.method.name.==("bump"))
+        leaf.operations.count(&.kind.field_write?).should eq(count)
+        emitter = AdamasV2::LLVMNativeInstanceEmitter
+        direct = emitter.emit(plan)
+        optimized = emitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+        if count == 58
+          optimized.should_not eq(direct)
+          optimized.scan(/store i32 3, ptr %constructor_field_method_/).size.should eq(count)
+        else
+          optimized.should eq(direct)
+        end
+      end
+    end
+  end
+
+  it "records ordered field accesses and preserves budget boundaries for scalar leaf writes" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-field-sequence", __DIR__))
+    _, program = build_instance_program(project, "native-instance-field-sequence-effects")
+    caller = program.invocations.find! { |call| call.method_ir.method.name == "local" }.method_ir
+    call = caller.operations.find!(&.kind.call_int32?)
+    leaf = call.scalar_call.not_nil!.target
+    accesses = leaf.operations.select { |op| op.kind.field_read? || op.kind.field_write? }
+    accesses.map(&.kind).should eq([
+      SpecInstanceOpKind::FieldRead, SpecInstanceOpKind::FieldRead, SpecInstanceOpKind::FieldWrite,
+      SpecInstanceOpKind::FieldRead, SpecInstanceOpKind::FieldWrite,
+      SpecInstanceOpKind::FieldRead,
+    ])
+    analysis = AdamasV2::ProjectNativeInstanceTaintAnalysis
+    full = analysis.query(caller, max_operations: 64)
+    full.coverage_gap.should be_nil
+    full.field_accesses.map(&.kind).should eq([SpecInstanceOpKind::InitializeField] + accesses.map(&.kind))
+    full.field_accesses.map(&.witness.source).should eq([caller.field_initialization.not_nil!.source] + accesses.map(&.source))
+    full.field_accesses.map(&.witness.receiver_origin).uniq.should eq([caller.allocation.not_nil!.source])
+    full.field_accesses.clear
+    full.field_accesses.size.should eq(7)
+    last_read = accesses.last
+    cutoff = full.evidence.index!(last_read.source) + 1
+    partial = analysis.query(caller, max_operations: cutoff)
+    partial.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+    partial.field_accesses.should eq(full.field_accesses)
+    partial.field_read_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+    escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+    fact = escape.query(caller, max_operations: 64)
+    fact.escape.should eq(AdamasV2::ProjectNativeInstanceEscape::NoEscape)
+    short = escape.query(caller, max_operations: fact.evidence.size - 1)
+    short.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceEscapeUnknown::BudgetExhausted)
+    short.evidence.should eq(fact.evidence.first(fact.evidence.size - 1))
   end
 end

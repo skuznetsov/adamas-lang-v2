@@ -87,6 +87,9 @@ module AdamasV2
         safe = case operation.kind
                when .field_read?
                  operation.receiver_id == 0 && operation.field.try(&.value_type.kind.int32?) == true
+               when .field_write?
+                 operation.receiver_id == 0 && operation.left_id != nil && operation.left_id != 0 &&
+                   operation.field.try(&.value_type.kind.int32?) == true
                when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
                  true
                when .return_value?

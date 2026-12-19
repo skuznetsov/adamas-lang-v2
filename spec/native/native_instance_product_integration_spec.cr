@@ -520,6 +520,161 @@ private def native_reference_program_output(output : String) : String
 end
 
 describe "ProductCompiler native instance integration" do
+  it "forwards a field sequence that stores the argument and returns the field" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-field-sequence")
+    source = File.read(File.join(fixture, "main.cr"))
+    original = "    @value + delta\n    @value = @value &+ delta\n    @value = @value + delta\n    @value &- delta"
+    source.includes?(original).should be_true
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-sequence-argument") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source.sub(original, "    @value = delta\n    @value"))
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("3\n3\n5\n3\n")
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(project, output, mode,
+          report_enabled: true, instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+        plan = observed.report.not_nil!.instance_plan
+        local = plan.method_symbol(plan.method_irs.find!(&.method.name.==("local")))
+        leaf = plan.method_symbol(plan.method_irs.find!(&.method.name.==("bump")))
+        ir = observed.assembler_input.not_nil!
+        body = native_instance_function(ir, local)
+        body.should_not contain("call i32 @#{leaf}(")
+        body.scan(/store i32 %argument, ptr %constructor_field_/).size.should eq(1)
+        body.scan(/store i32 3, ptr %constructor_field_/).size.should eq(1)
+        body.scan(/load i32, ptr /).size.should eq(0)
+        native_instance_function(ir, leaf).scan(/load i32, ptr %method_\d+_field_0/).size.should eq(1)
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        status = Process.run(File.join(output, "bundle", "bin", "program"), output: stdout, error: stderr)
+        status.success?.should be_true, stderr.to_s
+        stdout.to_s.should eq(oracle[:stdout])
+        stderr.to_s.should be_empty
+      end
+    end
+  end
+
+  it "preserves checked traps in discarded and overwritten field sequence computations" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-field-sequence")
+    source = File.read(File.join(fixture, "main.cr"))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-sequence-traps") do |scratch|
+      # The first case traps in the discarded expression. The second reaches
+      # the checked field assignment after the wrapping assignment.
+      {"discarded" => 2147483647, "assigned" => 2147483643}.each do |name, initial|
+        project = File.join(scratch, name)
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), source.sub("owner.local(13)", "owner.local(#{initial})"))
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_false
+        oracle[:stderr].should contain("OverflowError")
+        %w(debug release).each do |mode|
+          output = File.join(scratch, "#{name}-#{mode}")
+          observed = observe_native_instance_emission(project, output, mode,
+            report_enabled: true, instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_symbol(plan.method_irs.find!(&.method.name.==("local")))
+          leaf = plan.method_symbol(plan.method_irs.find!(&.method.name.==("bump")))
+          body = native_instance_function(observed.assembler_input.not_nil!, local)
+          body.should_not contain("call i32 @#{leaf}(")
+          body.scan(/call \{ i32, i1 \} @llvm\.sadd\.with\.overflow\.i32/).size.should eq(2)
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(
+            File.join(output, "bundle", "bin", "program"), output: stdout, error: stderr)
+          status.exit_signal?.should eq(Signal::TRAP)
+          stdout.to_s.should be_empty
+        end
+      end
+    end
+  end
+
+  it "forwards a local field sequence while preserving shared writes and allocation effects" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-field-sequence")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("16\n10\n18\n20\n")
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-sequence") do |scratch|
+      %w(debug release).each do |mode|
+        inputs = {} of AdamasV2::NativeInstanceOptimizationMode => String
+        symbols = nil.as(Tuple(String, String)?)
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(fixture, output, mode,
+            report_enabled: true, instance_optimization: optimization)
+          plan = observed.report.not_nil!.instance_plan
+          symbols = {
+            plan.method_symbol(plan.method_irs.find!(&.method.name.==("local"))),
+            plan.method_symbol(plan.method_irs.find!(&.method.name.==("bump"))),
+          }
+          inputs[optimization] = observed.assembler_input.not_nil!
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(oracle[:exit_code])
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should be_empty
+        end
+        local, leaf = symbols.not_nil!
+        direct = inputs[AdamasV2::NativeInstanceOptimizationMode::Direct]
+        forwarded = inputs[AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields]
+        inputs[AdamasV2::NativeInstanceOptimizationMode::EmptySchedule].should eq(direct)
+        direct_local = native_instance_function(direct, local)
+        forwarded_local = native_instance_function(forwarded, local)
+        direct_local.should contain("call i32 @#{leaf}(")
+        forwarded_local.should_not contain("call i32 @#{leaf}(")
+        forwarded_local.starts_with?(direct_local.split("  %value_3 = call i32", 2).first).should be_true
+        forwarded_local.should contain("@GC_malloc(")
+        forwarded_local.should contain("icmp eq ptr")
+        forwarded_local.should contain("store volatile ptr")
+        forwarded_local.should contain("store i32 %argument, ptr %constructor_field_")
+        direct_leaf = native_instance_function(direct, leaf)
+        direct_leaf.scan(/load i32, ptr %method_\d+_field_0/).size.should eq(4)
+        direct_leaf.scan(/store i32 /).size.should eq(2)
+        forwarded_local.scan(/load i32, ptr /).size.should eq(0)
+        field_stores = forwarded_local.lines.select { |line| line.includes?("store i32 ") && line.includes?("ptr %constructor_field_") }
+        field_stores.size.should eq(3)
+        pointers = field_stores.map { |line| line.match(/ptr (%constructor_field_\w+)/).try(&.[1]) }
+        pointers.should eq([pointers.first] * 3)
+        pointers.first.should_not be_nil
+        # The local return value could be correct even with stale heap writes.
+        wrapped = forwarded_local.match(/(%forward_\d+) = add i32 %argument, 3/).not_nil![1]
+        checked = forwarded_local.scan(/(%forward_\d+) = extractvalue \{ i32, i1 \} .*?, 0/).last[1]
+        field_stores[1].should contain("store i32 #{wrapped},")
+        field_stores[2].should contain("store i32 #{checked},")
+        forwarded_local.should contain(" = sub i32 #{checked}, 3")
+        forwarded_local.scan(/call \{ i32, i1 \} @llvm\.sadd\.with\.overflow\.i32/).size.should eq(2)
+        forwarded_local.scan(/ = add i32 /).size.should eq(1)
+        forwarded_local.scan(/ = sub i32 /).size.should eq(1)
+        normalize_native_check_ids(native_instance_function(forwarded, leaf)).should eq(
+          normalize_native_check_ids(native_instance_function(direct, leaf)))
+
+        if mode == "debug"
+          # Feed the second checked addition the stale constructor value.
+          # Shared calls still use the unmodified leaf.
+          transform = ->(ir : String) do
+            body = native_instance_function(ir, local)
+            pattern = /@llvm\.sadd\.with\.overflow\.i32\(i32 %forward_\d+, i32 3\)/
+            body.scan(pattern).size.should eq(1)
+            changed = body.sub(pattern, "@llvm.sadd.with.overflow.i32(i32 %argument, i32 3)")
+            ir.sub(body, changed)
+          end
+          output = File.join(scratch, "stale-value")
+          observe_native_instance_emission(fixture, output, mode, transform_ir: transform,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+          stdout = IO::Memory.new
+          status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout)
+          status.success?.should be_true
+          stdout.to_s.should eq("13\n10\n18\n17\n")
+        end
+      end
+    end
+  end
+
   it "forwards the local field instead of calling the scalar leaf" do
     oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(NATIVE_INSTANCE_STACK_TRIAL)
     oracle[:success].should be_true, oracle[:stderr]

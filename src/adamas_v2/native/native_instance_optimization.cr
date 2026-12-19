@@ -7,9 +7,21 @@ module AdamasV2
     ForwardLocalFields
   end
 
-  record NativeInstanceForwardedField,
-    initialization : ProjectNativeInstanceIROperation,
-    arithmetic : ProjectNativeInstanceIROperation
+  class NativeInstanceForwardedField
+    getter initialization : ProjectNativeInstanceIROperation
+    getter leaf : ProjectNativeInstanceMethodIR
+
+    protected def initialize(
+      @initialization : ProjectNativeInstanceIROperation,
+      @leaf : ProjectNativeInstanceMethodIR,
+      @sources : Hash(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation),
+    )
+    end
+
+    def source_for(read : ProjectNativeInstanceIROperation) : ProjectNativeInstanceIROperation
+      @sources[read]
+    end
+  end
 
   # Key each substitution by the exact caller operation. The same leaf can
   # also be called on returned or aliased objects that must load their field.
@@ -18,8 +30,8 @@ module AdamasV2
       plan : ProjectNativeInstanceEmissionPlan,
       mode : NativeInstanceOptimizationMode,
       *,
-      max_escape_operations : Int32 = 7,
-      max_field_operations : Int32 = 7,
+      max_escape_operations : Int32 = 64,
+      max_field_operations : Int32 = 64,
     ) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)
       forwards = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
       return forwards unless mode.forward_local_fields?
@@ -54,27 +66,60 @@ module AdamasV2
         index = plan.program.method_index?(target.method)
         next unless index
         leaf = plan.program.method_ir_at(index)
-        arithmetic = leaf_arithmetic(leaf, field)
-        next unless arithmetic && leaf_arithmetic(target, field).try(&.kind) == arithmetic.kind
-
-        effects = assessment.field_effects
-        next unless effects.field_initialization == ProjectNativeInstanceFieldWitness.new(allocation.source, field.declaration, initialization.source) &&
-                    effects.field_read == ProjectNativeInstanceFieldWitness.new(allocation.source, field.declaration, target.operations.first.source)
-        forwards[call] = NativeInstanceForwardedField.new(initialization, arithmetic)
+        if forward = track_field(allocation, initialization, field, target, leaf, assessment.field_effects.field_accesses)
+          forwards[call] = forward
+        end
       end
       forwards
     end
 
-    private def self.leaf_arithmetic(ir : ProjectNativeInstanceMethodIR, field : ProjectNativeInstanceField) : ProjectNativeInstanceIROperation?
-      operations = ir.operations
-      return unless operations.size == 3 && ir.reference_tail.nil? && ir.allocation.nil?
-      read, arithmetic, returned = operations
-      return unless read.kind.field_read? && read.receiver_id == 0 && read.field.try(&.same?(field)) &&
-                    (arithmetic.kind.checked_add_int32? || arithmetic.kind.wrapping_add_int32? ||
-                    arithmetic.kind.wrapping_subtract_int32?) &&
-                    arithmetic.left_id == read.result_id && arithmetic.right_id == 1 &&
-                    returned.kind.return_value? && returned.left_id == arithmetic.result_id
-      arithmetic
+    private def self.track_field(
+      allocation : ProjectNativeInstanceIROperation,
+      initialization : ProjectNativeInstanceIROperation,
+      field : ProjectNativeInstanceField,
+      target : ProjectNativeInstanceMethodIR,
+      leaf : ProjectNativeInstanceMethodIR,
+      accesses : Array(ProjectNativeInstanceFieldAccess),
+    ) : NativeInstanceForwardedField?
+      return if target.reference_tail || leaf.reference_tail || target.allocation || leaf.allocation
+      return unless target.method.same?(leaf.method) && target.inventory.same?(leaf.inventory)
+      operations = leaf.operations
+      nested = target.operations
+      return unless operations.size == nested.size && matches?(accesses.first?, allocation, field, initialization)
+
+      # A read is an alias of the stored SSA value. Computing a scalar,
+      # even a checked one, never changes the field until the write.
+      sources = {} of ProjectNativeInstanceIROperation => ProjectNativeInstanceIROperation
+      current = initialization
+      cursor = 1
+      operations.each_with_index do |op, index|
+        source_op = nested[index]
+        return unless op.kind == source_op.kind && op.source.source_ref == source_op.source.source_ref
+        case op.kind
+        when .field_read?, .field_write?
+          return unless op.receiver_id == 0 && op.field.try(&.same?(field)) &&
+                        matches?(accesses[cursor]?, allocation, field, source_op)
+          cursor += 1
+          if op.kind.field_write?
+            current = op
+          else
+            sources[op] = current
+          end
+        when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
+          # The emitter replays arithmetic, including unused checked results.
+        when .return_value?
+          return unless index == operations.size - 1
+        else
+          return
+        end
+      end
+      return unless cursor == accesses.size && !sources.empty?
+      NativeInstanceForwardedField.new(initialization, leaf, sources)
+    end
+
+    private def self.matches?(access : ProjectNativeInstanceFieldAccess?, allocation, field, operation) : Bool
+      return false unless access && access.kind == operation.kind
+      access.witness == ProjectNativeInstanceFieldWitness.new(allocation.source, field.declaration, operation.source)
     end
   end
 end

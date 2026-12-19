@@ -189,7 +189,7 @@ The [sealed method IR](src/adamas_v2/semantic/project_native_instance_ir.cr)
 separates `Allocate` from `InitializeField`. The first operation retains
 the checked heap request, caller root and class header. Only the second
 supplies the initializer dependency and the source field-write witness.
-Escape coverage takes seven operations in the local form and three in
+Escape coverage takes seven operations in the single-addition local form and three in
 the returned form. The [IR tests](spec/native/project_native_instance_program_spec.cr)
 reject missing, reordered or misdirected stores. The local form also
 observes the nested leaf's read on the fresh receiver.
@@ -210,7 +210,7 @@ governs allocation and reclamation.
 and [field effects](docs/MEMORY_SDD.md#shadow-field-effects-from-method-ir).
 
 The [local field forwarding pilot](docs/OPTIMIZATION_SDD.md#local-field-forwarding)
-uses the [paired witnesses](docs/MEMORY_SDD.md#local-field-forwarding-proof)
+uses the [ordered access witnesses](docs/MEMORY_SDD.md#local-field-forwarding-proof)
 only for a fresh Int32 field consumed by an adjacent scalar call.
 In the [mixed fixture](spec/native/fixtures/instance-bridge-stack-trial/main.cr)
 the local calls use their stored SSA values. The shared leaf still reads
@@ -222,6 +222,19 @@ the `9f20077` emitter on the same plan. Forwarding changed the debug
 object. All three release objects were byte-identical. Keep direct emission
 as the default and replay the product and object checks if the admitted
 leaf, observer model, allocation ABI or LLVM pipeline changes.
+
+The [sequence fixture](spec/native/fixtures/instance-bridge-field-sequence/main.cr)
+tracks four reads through two overwrites. The first two use the initializer
+and the others use the first and second writes respectively. Only the
+local call is specialized. The shared receiver retains its updated field
+across calls. All three emission paths print 16, 10, 18 and 20 in debug
+and release, matching pinned Crystal. Reusing the initializer for every
+read gives 10, 10, 18 and 14. Omitting the forwarded writes or storing
+the initializer again preserves stdout but fails the assembler-input
+checks. The [schedule tests](spec/native/project_native_instance_program_spec.cr)
+require both proofs through the caller return and pin the fallback from
+64 to 65 operations. Recheck the mapping, actual stores, overflow traps
+and allocation prefix when the method seal or effect model changes.
 
 The shadow stack-placement query combines the sealed method allocation's
 escape and field effects with exact measured layout. The fully covered
