@@ -2,8 +2,8 @@
 
 **Status:** Two internal native pilots are implemented. The general pass architecture remains proposed.
 **Current frontier:** The scalar export path can fold exact union tests.
-The instance path can forward successive values of one local field through
-a sealed scalar method call while retaining allocation effects. Both are opt-in. A runtime
+The instance path can forward successive values of several local fields
+through a sealed scalar method call while retaining allocation effects. Both are opt-in. A runtime
 benefit after LLVM optimization remains open.
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.
@@ -292,8 +292,10 @@ is selected by the internal `instance_optimization` argument to
 a read-only map for one validated emission plan. Each key is the exact
 call operation in the allocating method. For each read in the emitted
 leaf, the map identifies the most recent store to that receiver field.
-The first definition comes from the caller's initialization. An assignment
-changes the definition only after evaluating its right-hand side.
+Each allocation starts with a fresh table keyed by field declaration.
+The caller's ordered initializer writes seed the table. An assignment
+changes only the destination field and only after evaluating its
+right-hand side. A read of a different field keeps its own definition.
 
 For example, given `fresh = ::Counter.new(value)` followed by
 `fresh.bump(3)`, the leaf `@value &- delta` can use `value &- 3` in
@@ -342,6 +344,25 @@ volatile root stores in each mode. LLVM combined each local header and
 the final field value (19 or 23) into one vector store. The two shared
 calls still loaded and updated their field. Repeat these probes after
 changes to the allocation ABI, field operations or LLVM pipeline.
+
+The [two-field fixture](../spec/native/fixtures/instance-bridge-multi-field/main.cr)
+alternates writes to `@right` and `@left`. The caller initializes them
+from a literal and a parameter respectively. At the assembler handoff
+the forwarded body has no field loads and still writes both addresses
+in order, including two initializations and four overwrites. Shared
+calls keep their ordinary loads and stores. The three modes print
+43, 32, 14, 40, 24 and 43 in debug and release. Using the stale right
+initializer in the second checked addition changes both local results
+to 40. A separate [three-field test](../spec/native/project_native_instance_program_spec.cr)
+checks the exact defining operation when the read and write fields differ.
+
+The counting host observes three requests in the forwarded two-field
+case. Refusing request two traps before output and refusing request three
+traps after 43, 32, 14, 40 and 24. On Darwin arm64 with LLVM 22.1.8,
+the debug object grew from 2,072 to 2,096 bytes under forwarding.
+All three release objects matched byte for byte (2,104 bytes). Their
+O2 bitcode retained three heap requests, three null tests and six
+volatile pointer stores. These measurements cover this fixture only.
 
 A Darwin arm64 probe of the [mixed fixture](../spec/native/fixtures/instance-bridge-stack-trial/main.cr)
 captured `module.o` after `llc` for each unmodified input, before linking.

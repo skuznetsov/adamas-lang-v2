@@ -52,10 +52,11 @@ module AdamasV2
       @lines << ""
       @plan.planned_classes.each do |planned|
         fields = planned.klass.fields
-        unless fields.size == 1
-          raise NativeInstanceEmissionError.new("UnsupportedRecordShape", "instance emitter requires one measured field")
+        unless fields.size == 1 || (!fields.empty? && fields.all?(&.value_type.kind.int32?))
+          raise NativeInstanceEmissionError.new("UnsupportedRecordShape", "instance emitter requires scalar fields or a single reference")
         end
-        @lines << "%#{type_name(planned)} = type { i32, #{llvm_type(fields.first.value_type)} }"
+        carriers = fields.join(", ") { |field| llvm_type(field.value_type) }
+        @lines << "%#{type_name(planned)} = type { i32, #{carriers} }"
       end
       joined_thread = @program.joined_thread
       foreign_retention = @program.foreign_retention
@@ -112,7 +113,7 @@ module AdamasV2
         @lines << "define internal #{result_type} @#{@plan.method_symbol(ir)}(ptr %receiver, #{argument_type} %argument#{root_parameter}) {"
         @lines << "entry:"
         values = {0 => "%receiver", 1 => "%argument"} of Int32 => String
-        field_pointer = nil
+        field_pointers = {} of ProjectNativeInstanceField => String
         ir.operations.each do |operation|
           case operation.kind
           when .field_read?, .field_write?
@@ -120,10 +121,10 @@ module AdamasV2
             unless field.owner.same_type?(ir.method.owner) && operation.receiver_id == 0
               raise NativeInstanceEmissionError.new("InvalidFieldAccess", "field access differs from the exact receiver owner")
             end
-            # A sealed leaf has one receiver and one field.
-            unless field_pointer
-              field_pointer = "%method_#{method_index}_field_#{field.index}"
-              @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr %receiver, i32 0, i32 #{field.index + 1}"
+            field_pointer = field_pointers[field] ||= begin
+              pointer = "%method_#{method_index}_field_#{field.index}"
+              @lines << "  #{pointer} = getelementptr inbounds %#{type_name(planned)}, ptr %receiver, i32 0, i32 #{field.index + 1}"
+              pointer
             end
             if operation.kind.field_write?
               emit_field_store(planned, field, field_pointer, value(values, operation.left_id))
@@ -149,14 +150,12 @@ module AdamasV2
           when .initialize_field?
             field = operation.field || raise NativeInstanceEmissionError.new("UnsupportedInitializer", "field initialization has no source-owned field")
             receiver = value(values, operation.receiver_id)
-            field_pointer = emit_field_initialization(planned, field, receiver, value(values, operation.left_id), "method_#{method_index}")
+            field_pointers[field] = emit_field_initialization(planned, field, receiver, initializer_value(operation, values), "method_#{method_index}")
           when .call_int32?
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
             if forwarded = @forwarded_fields.try { |fields| fields[operation]? }
-              pointer = field_pointer || raise NativeInstanceEmissionError.new("MissingInitializer", "forwarded field has no initialized slot")
-              initial = value(values, forwarded.initialization.left_id)
-              values[result_id] = emit_forwarded_leaf(forwarded, planned, pointer, initial, call.argument, method_index)
+              values[result_id] = emit_forwarded_leaf(forwarded, planned, field_pointers, values, call.argument, method_index)
             else
               receiver = value(values, operation.receiver_id)
               @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, i32 #{call.argument})"
@@ -178,11 +177,15 @@ module AdamasV2
       end
     end
 
+    private def initializer_value(op : ProjectNativeInstanceIROperation, caller_values : Hash(Int32, String)) : String
+      op.initializer_literal.try(&.to_s) || value(caller_values, op.left_id)
+    end
+
     private def emit_forwarded_leaf(
       forwarded : NativeInstanceForwardedField,
       planned : ProjectNativeInstancePlannedClass,
-      pointer : String,
-      initial : String,
+      field_pointers : Hash(ProjectNativeInstanceField, String),
+      caller_values : Hash(Int32, String),
       argument : Int32,
       method_index : Int32,
     ) : String
@@ -193,9 +196,10 @@ module AdamasV2
         case op.kind
         when .field_read?
           source = forwarded.source_for(op)
-          values[op.result_id.not_nil!] = source.same?(forwarded.initialization) ? initial : value(values, source.left_id)
+          values[op.result_id.not_nil!] = source.kind.initialize_field? ? initializer_value(source, caller_values) : value(values, source.left_id)
         when .field_write?
-          emit_field_store(planned, op.field.not_nil!, pointer, value(values, op.left_id))
+          field = op.field.not_nil!
+          emit_field_store(planned, field, field_pointers[field], value(values, op.left_id))
         when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
           id = op.result_id.not_nil!
           result = "%forward_#{id}"
@@ -508,14 +512,17 @@ module AdamasV2
       emit_allocation(planned.layout, raw, suffix)
       @lines << "  store volatile ptr #{raw}, ptr %root_slot_#{slot}"
       emit_root_reloads(slot + 1, suffix)
-      argument = instruction.initial_value
-      operand = if argument.is_a?(ProjectNativeInstanceRootRef)
-                  reference_operand(argument, "%constructor_argument_#{suffix}")
-                else
-                  argument.to_s
-                end
+      operands = instruction.initial_values.map do |argument|
+        if argument.is_a?(ProjectNativeInstanceRootRef)
+          reference_operand(argument, "%constructor_argument_#{suffix}")
+        else
+          argument.to_s
+        end
+      end
       emit_object_header(planned, raw, suffix)
-      emit_field_initialization(planned, instruction.initializer.field_writes.first.field, raw, operand, suffix)
+      instruction.initializer.field_writes.each_with_index do |write, index|
+        emit_field_initialization(planned, write.field, raw, operands[index], suffix)
+      end
     end
 
     private def emit_prior_root_stores(count : Int32, suffix : String) : Nil

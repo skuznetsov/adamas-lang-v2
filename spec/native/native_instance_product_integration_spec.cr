@@ -590,6 +590,186 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
+  it "forwards independent scalar fields while preserving shared writes and allocation effects" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-multi-field")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("43\n32\n14\n40\n24\n43\n")
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-multi-field") do |scratch|
+      %w(debug release).each do |mode|
+        inputs = {} of AdamasV2::NativeInstanceOptimizationMode => String
+        local = leaf = ""
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(fixture, output, mode,
+            report_enabled: true, instance_optimization: optimization)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_symbol(plan.method_irs.find!(&.method.name.==("local")))
+          leaf = plan.method_symbol(plan.method_irs.find!(&.method.name.==("bump")))
+          inputs[optimization] = observed.assembler_input.not_nil!
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(oracle[:exit_code])
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should be_empty
+        end
+
+        direct = inputs[AdamasV2::NativeInstanceOptimizationMode::Direct]
+        forwarded = inputs[AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields]
+        inputs[AdamasV2::NativeInstanceOptimizationMode::EmptySchedule].should eq(direct)
+        direct_local = native_instance_function(direct, local)
+        body = native_instance_function(forwarded, local)
+        direct_local.should contain("call i32 @#{leaf}(")
+        body.should_not contain("call i32 @#{leaf}(")
+        body.should contain("@GC_malloc(")
+        body.should contain("icmp eq ptr")
+        body.should contain("store volatile ptr")
+
+        # Check distinct addresses and the values written to each field in order.
+        pointers = (0..1).map do |field|
+          body.match(/(%constructor_field_\w+_#{field}) = getelementptr .*?, i32 #{field + 1}\n/).not_nil![1]
+        end
+        pointers[0].should_not eq(pointers[1])
+        stores = body.scan(/store i32 ([^,]+), ptr (%constructor_field_\w+), align /).map { |match| {match[1], match[2]} }
+        stores.size.should eq(6)
+        stores[0].should eq({"%argument", pointers[0]})
+        stores[1].should eq({"40", pointers[1]})
+        stores.map(&.[1]).should eq([pointers[0], pointers[1], pointers[1], pointers[0], pointers[1], pointers[0]])
+        right_wrap = body.match(/(%forward_\d+) = add i32 40, 3/).not_nil![1]
+        left_checked = body.match(/(%forward_\d+) = extractvalue \{ i32, i1 \} .*?, 0/).not_nil![1]
+        right_checked = body.scan(/(%forward_\d+) = extractvalue \{ i32, i1 \} .*?, 0/).last[1]
+        left_wrap = body.match(/(%forward_\d+) = add i32 #{Regex.escape(left_checked)}, 3/).not_nil![1]
+        stores[2..].map(&.[0]).should eq([right_wrap, left_checked, right_checked, left_wrap])
+        body.should contain("i32 #{right_wrap}, i32 3)")
+        body.should contain(" = sub i32 #{right_checked}, 3")
+        body.scan(/load i32, ptr /).size.should eq(0)
+        leaf_body = native_instance_function(direct, leaf)
+        leaf_body.should contain("_field_0 = getelementptr")
+        leaf_body.should contain("_field_1 = getelementptr")
+        normalize_native_check_ids(native_instance_function(forwarded, leaf)).should eq(normalize_native_check_ids(leaf_body))
+
+        if mode == "debug"
+          # Corrupt only the shared leaf's right-field store. The shared calls
+          # must expose the heap mutation even when the local result is forwarded.
+          transform = ->(ir : String) do
+            shared = native_instance_function(ir, leaf)
+            left_pointer = shared.match(/(%method_\d+_field_0) = getelementptr/).not_nil![1]
+            right_pointer = shared.match(/(%method_\d+_field_1) = getelementptr/).not_nil![1]
+            store = shared.lines.reverse.find! { |line| line.includes?("store i32 ") && line.includes?("ptr #{right_pointer},") }
+            ir.sub(shared, replace_native_instance_ir_line(shared + "\n", store, store.sub(right_pointer, left_pointer)).rstrip)
+          end
+          output = File.join(scratch, "collapsed-shared-field")
+          observe_native_instance_emission(fixture, output, mode, transform_ir: transform,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+          stdout = IO::Memory.new
+          status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout)
+          status.success?.should be_true
+          stdout.to_s.should_not eq(oracle[:stdout])
+
+          # Replay the right checked addition using its stale constructor value.
+          stale = ->(ir : String) do
+            local_body = native_instance_function(ir, local)
+            pattern = /@llvm\.sadd\.with\.overflow\.i32\(i32 #{Regex.escape(right_wrap)}, i32 3\)/
+            local_body.scan(pattern).size.should eq(1)
+            ir.sub(local_body, local_body.sub(pattern, "@llvm.sadd.with.overflow.i32(i32 40, i32 3)"))
+          end
+          output = File.join(scratch, "stale-forwarded-field")
+          observe_native_instance_emission(fixture, output, mode, transform_ir: stale,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+          stdout = IO::Memory.new
+          status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout)
+          status.success?.should be_true
+          stdout.to_s.should eq("40\n32\n14\n40\n24\n40\n")
+        end
+      end
+    end
+  end
+
+  it "refuses incomplete, mistyped and unsupported multi-field constructors before publication" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-multi-field/main.cr"))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-multi-field-refusal") do |scratch|
+      {
+        "root-arity"  => {template.sub("Counter.new(7, 29)", "Counter.new(7)"), "constructor arguments must match"},
+        "local-arity" => {template.sub("::Counter.new(value, 40)", "::Counter.new(value)"), "constructor requires matching Int32 fields"},
+        "overflow"    => {template.sub("value, 40", "value, 2147483648"), "constructor literal must fit Int32"},
+        "wide"        => {template.sub("value, 40", "value, 40_i64"), "constructor literal must fit Int32"},
+        "expression"  => {template.sub("value, 40", "value, value + 1"), "constructor argument requires"},
+        "mixed"       => {template.sub("@right : ::Int32", "@right : ::Counter"), "class must initialize every field once"},
+      }.each do |label, pair|
+        project = File.join(scratch, label)
+        Dir.mkdir(project)
+        root = File.join(project, "main.cr")
+        File.write(root, pair[0])
+        output = File.join(scratch, "#{label}-out")
+        result = native_instance_product_compiler(project).compile(
+          root_path: root, output_directory: output, target: NATIVE_INSTANCE_PRODUCT_TARGET, mode: "debug",
+        )
+        result.compiled?.should be_false, label
+        result.native_result.not_nil!.diagnostic.not_nil!.message.should contain(pair[1])
+        File.exists?(output).should be_false
+      end
+    end
+  end
+
+  it "still requests each multi-field object and traps before using a refused allocation" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-multi-field")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-multi-field-requests") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(NATIVE_INSTANCE_STACK_TRIAL, "heap_request_count.c"))
+      counted = ->(ir : String) do
+        ir = replace_native_instance_ir_line(ir, "define i32 @main() {", "define i32 @adamas_spec_program() {")
+        ir.gsub("@GC_malloc(", "@adamas_spec_counted_allocate(")
+      end
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observe_native_instance_emission(fixture, output, mode, transform_ir: counted, link_object: host,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+        executable = File.join(output, "bundle", "bin", "program")
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        Process.run(executable, ["0"], clear_env: true, output: stdout, error: stderr).success?.should be_true
+        stdout.to_s.should eq("43\n32\n14\n40\n24\n43\n")
+        stderr.to_s.should eq("heap requests 3\n")
+        {2 => "", 3 => "43\n32\n14\n40\n24\n"}.each do |request, prefix|
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [request.to_s], output: stdout, error: stderr)
+          status.exit_signal?.should eq(Signal::TRAP)
+          stdout.to_s.should eq(prefix)
+          stderr.to_s.should eq("refusing heap request #{request}\n")
+        end
+      end
+    end
+  end
+
+  it "preserves checked overflow in a forwarded secondary scalar field" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-multi-field")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-multi-field-overflow") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      source = File.read(File.join(fixture, "main.cr"))
+      File.write(File.join(project, "main.cr"), source.sub("::Counter.new(value, 40)", "::Counter.new(value, 2147483643)"))
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_false
+      oracle[:stderr].should contain("OverflowError")
+      %w(debug release).each do |mode|
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true, instance_optimization: optimization)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_symbol(plan.method_irs.find!(&.method.name.==("local")))
+          native_instance_function(observed.assembler_input.not_nil!, local).includes?("@llvm.sadd.with.overflow.i32").should eq(optimization.forward_local_fields?)
+          stdout = IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"), output: stdout)
+          status.exit_signal?.should eq(Signal::TRAP)
+          stdout.to_s.should be_empty
+        end
+      end
+    end
+  end
+
   it "forwards a local field sequence while preserving shared writes and allocation effects" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-field-sequence")
     oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)

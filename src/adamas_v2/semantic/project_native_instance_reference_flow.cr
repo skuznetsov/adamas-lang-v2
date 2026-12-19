@@ -120,13 +120,19 @@ module AdamasV2
       if max_operations == 0
         return ProjectNativeInstanceRetentionFact.new(:unknown, nil, :budget_exhausted)
       end
-      write = allocation.initializer.field_writes.first
-      return ProjectNativeInstanceRetentionFact.new(:known_absent, nil, nil) if write.field.value_type.kind.int32?
-      argument = allocation.initial_value
-      if write.field.value_type.kind.reference? && argument.is_a?(ProjectNativeInstanceRootRef) &&
-         (retained = @allocations[argument.slot]?)
-        witness = ProjectNativeInstanceFieldRetention.new(allocation, retained, write)
-        return ProjectNativeInstanceRetentionFact.new(:known_present, witness, nil)
+      writes = allocation.initializer.field_writes
+      return ProjectNativeInstanceRetentionFact.new(:known_absent, nil, nil) if writes.all?(&.field.value_type.kind.int32?)
+      # The supported reference profile has one field. Do not infer retention
+      # from an arbitrary first field if a future profile adds mixed layouts.
+      if writes.size == 1
+        write = writes.first
+        arguments = allocation.initial_values
+        argument = arguments[write.value_id - 1]? if write.value_id > 0
+        if write.field.value_type.kind.reference? && argument.is_a?(ProjectNativeInstanceRootRef) &&
+           (retained = @allocations[argument.slot]?)
+          witness = ProjectNativeInstanceFieldRetention.new(allocation, retained, write)
+          return ProjectNativeInstanceRetentionFact.new(:known_present, witness, nil)
+        end
       end
       ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)
     end

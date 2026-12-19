@@ -105,7 +105,7 @@ module AdamasV2
           unless allocation && operation.receiver_id == allocation.result_id && initializer && field
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
-          @dependencies << initializer.method.declaration
+          @dependencies << initializer.method.declaration unless @field_initialization
           witness = ProjectNativeInstanceFieldWitness.new(allocation.source, field.declaration, operation.source)
           @field_initialization ||= witness
           @field_accesses << ProjectNativeInstanceFieldAccess.new(operation.kind, witness)

@@ -121,14 +121,15 @@ module AdamasV2
   class ProjectNativeInstanceMethodIR
     def with_forged_constructor_argument_for_spec : ProjectNativeInstanceMethodIR
       operations = @operations.dup
-      operations[1] = ProjectNativeInstanceIROperation.initialize_field(2, 0, field_initialization.not_nil!.initializer.not_nil!)
+      initializer = field_initialization.not_nil!.initializer.not_nil!
+      operations[1] = ProjectNativeInstanceIROperation.initialize_field(2, 0, initializer, initializer.field_writes.first)
       self.class.issue(@inventory, @method, @formals, operations)
     end
 
     def with_forged_local_receiver_for_spec : ProjectNativeInstanceMethodIR
       operations = @operations.dup
-      call = operations[2]
-      operations[2] = ProjectNativeInstanceIROperation.call_int32(3, 0, call.scalar_call.not_nil!, call.source)
+      call = operations[-2]
+      operations[-2] = ProjectNativeInstanceIROperation.call_int32(3, 0, call.scalar_call.not_nil!, call.source)
       self.class.issue(@inventory, @method, @formals, operations)
     end
 
@@ -173,14 +174,14 @@ module AdamasV2
 
     def with_retention_operand_for_spec(slot : Int32) : ProjectNativeInstanceProgram
       instructions = @instructions.map do |instruction|
-        if instruction.is_a?(ProjectNativeInstanceConstructInstruction) && instruction.initial_value.is_a?(ProjectNativeInstanceRootRef)
+        if instruction.is_a?(ProjectNativeInstanceConstructInstruction) && instruction.initial_values.first.is_a?(ProjectNativeInstanceRootRef)
           ProjectNativeInstanceConstructInstruction.issue(
             instruction.logical_object_id,
             instruction.local_name,
             instruction.klass,
             instruction.initializer,
-            ProjectNativeInstanceRootRef.new(slot),
-            instruction.argument_source,
+            [ProjectNativeInstanceRootRef.new(slot)] of Int32 | ProjectNativeInstanceRootRef,
+            instruction.argument_sources,
             instruction.call_source,
             instruction.source,
           )

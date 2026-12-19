@@ -63,6 +63,7 @@ module AdamasV2
     getter source : ProjectHirNodeHandle
     getter initializer : ProjectNativeInstanceInitializerIR?
     getter scalar_call : ProjectNativeInstanceIRCall?
+    getter initializer_literal : Int32?
 
     protected def initialize(
       @kind : ProjectNativeInstanceIROperationKind,
@@ -75,6 +76,7 @@ module AdamasV2
       @source : ProjectHirNodeHandle,
       @initializer : ProjectNativeInstanceInitializerIR? = nil,
       @scalar_call : ProjectNativeInstanceIRCall? = nil,
+      @initializer_literal : Int32? = nil,
     )
     end
 
@@ -108,11 +110,8 @@ module AdamasV2
       new(ProjectNativeInstanceIROperationKind::Allocate, result_id, nil, nil, nil, nil, nil, source)
     end
 
-    protected def self.initialize_field(receiver_id : Int32, value_id : Int32, initializer : ProjectNativeInstanceInitializerIR) : ProjectNativeInstanceIROperation
-      writes = initializer.field_writes
-      raise ArgumentError.new("field initialization requires one sealed initializer write") unless writes.size == 1
-      write = writes.first
-      new(ProjectNativeInstanceIROperationKind::InitializeField, nil, receiver_id, value_id, nil, write.field, nil, write.source, initializer)
+    protected def self.initialize_field(receiver_id : Int32, value_id : Int32?, initializer : ProjectNativeInstanceInitializerIR, write : ProjectNativeInstanceFieldWrite, initializer_literal : Int32? = nil) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::InitializeField, nil, receiver_id, value_id, nil, write.field, nil, write.source, initializer, initializer_literal: initializer_literal)
     end
 
     protected def self.call_int32(result_id : Int32, receiver_id : Int32, call : ProjectNativeInstanceIRCall, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
@@ -201,6 +200,9 @@ module AdamasV2
         raise ArgumentError.new("instance IR method is not the exact inventory binding")
       end
       snapshot = @inventory.bridge.hir_snapshot
+      unless @operations.all? { |op| op.kind.initialize_field? || op.initializer_literal.nil? }
+        raise ArgumentError.new("initializer literal is only permitted on field initialization")
+      end
       reference_forwarding = self.class.reference_forwarding_signature?(@method)
       allocated_reference = self.class.allocated_reference_signature?(@method)
       reference_field_result = self.class.reference_field_result_signature?(@method)
@@ -319,7 +321,6 @@ module AdamasV2
       raise ArgumentError.new("field sequence requires multiple statements") if statements.size < 2
       cursor = 0
       next_id = 2
-      field : ProjectNativeInstanceField? = nil
       final_id : Int32? = nil
       statements.each_with_index do |statement, index|
         terminal = index == statements.size - 1
@@ -347,6 +348,8 @@ module AdamasV2
         else
           raise ArgumentError.new("only assignment may store the parameter") unless assignment && rhs.kind.var? && rhs.children.empty? && rhs.name == parameter.name
         end
+        target_field : ProjectNativeInstanceField? = nil
+        read_field : ProjectNativeInstanceField? = nil
         nodes = [target, read].compact
         nodes.each do |node|
           name = node.name
@@ -354,16 +357,17 @@ module AdamasV2
             raise ArgumentError.new("invalid field sequence receiver")
           end
           selected = @inventory.resolve_field(@method.owner, name[1..])
-          unless selected && selected.value_type.kind.int32? && (!field || field.same?(selected))
-            raise ArgumentError.new("field sequence must use one exact Int32 field")
+          unless selected && selected.value_type.kind.int32?
+            raise ArgumentError.new("field sequence requires an exact Int32 field")
           end
-          field = selected
+          target_field = selected if node.same?(target)
+          read_field = selected if node.same?(read)
         end
         value_id = 1
         if read
           op = @operations[cursor]? || raise ArgumentError.new("missing field read")
           unless op.kind.field_read? && op.result_id == next_id && op.receiver_id == 0 &&
-                 op.left_id.nil? && op.right_id.nil? && op.field.try(&.same?(field.not_nil!)) &&
+                 op.left_id.nil? && op.right_id.nil? && op.field.try(&.same?(read_field.not_nil!)) &&
                  op.core_binding.nil? && op.initializer.nil? && op.scalar_call.nil? &&
                  exact_source?(origin, op.source, read)
             raise ArgumentError.new("field sequence read differs from source or SSA")
@@ -397,7 +401,7 @@ module AdamasV2
         if assignment
           op = @operations[cursor]? || raise ArgumentError.new("missing field write")
           unless op.kind.field_write? && op.result_id.nil? && op.receiver_id == 0 &&
-                 op.left_id == value_id && op.right_id.nil? && op.field.try(&.same?(field.not_nil!)) &&
+                 op.left_id == value_id && op.right_id.nil? && op.field.try(&.same?(target_field.not_nil!)) &&
                  op.core_binding.nil? && op.initializer.nil? && op.scalar_call.nil? &&
                  exact_source?(origin, op.source, statement)
             raise ArgumentError.new("field write differs from source or SSA")
@@ -505,8 +509,7 @@ module AdamasV2
       parameter : ProjectNativeInstanceParameter,
       returns_reference : Bool,
     ) : Nil
-      operation_count = returns_reference ? 3 : 4
-      unless expression.kind.expressions? && expression.children.size == 2 && @operations.size == operation_count
+      unless expression.kind.expressions? && expression.children.size == 2
         raise ArgumentError.new("method allocation requires a construction assignment and a terminal local expression")
       end
       assignment = origin.tree.resolve(expression.children.first)
@@ -518,15 +521,15 @@ module AdamasV2
       call = origin.tree.resolve(assignment.children.last)
       unless target.kind.var? && target.name && target.name != "self" && target.name != parameter.name &&
              call.kind.call? && call.name == "new" &&
-             call.call_form.try(&.receiver_parenthesized?) == true && call.children.size == 2
+             call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
         raise ArgumentError.new("method allocation does not match its source binding and constructor")
       end
       receiver = origin.tree.resolve(call.children.first)
-      argument = origin.tree.resolve(call.children.last)
+      arguments = call.children.skip(1).map { |ref| origin.tree.resolve(ref) }
       path = receiver.children.map { |ref| origin.tree.resolve(ref) }
       unless receiver.kind.path? && receiver.path_is_absolute && path.all?(&.kind.path_segment?) &&
-             path.map(&.name) == @method.owner.qualified_path && argument.kind.var? && argument.name == parameter.name
-        raise ArgumentError.new("construction must select the exact owner using the source Int32 parameter")
+             path.map(&.name) == @method.owner.qualified_path
+        raise ArgumentError.new("construction must select the exact owner")
       end
 
       allocation = @operations.first
@@ -538,21 +541,42 @@ module AdamasV2
         raise ArgumentError.new("allocation must use its exact source constructor call")
       end
 
-      initialization = @operations[1]
+      initialization = @operations[1]? || raise ArgumentError.new("missing field initialization")
       initializer = initialization.initializer
-      unless initialization.kind.initialize_field? && initialization.result_id.nil? &&
-             initialization.receiver_id == 2 && initialization.left_id == 1 && initialization.right_id.nil? &&
-             initialization.core_binding.nil? && initialization.scalar_call.nil? &&
-             initializer && initializer.class == ProjectNativeInstanceInitializerIR && initializer.inventory.same?(@inventory) &&
-             initializer.klass.type_key.same_type?(@method.owner) && initializer.field_writes.size == 1
+      unless initializer && initializer.class == ProjectNativeInstanceInitializerIR && initializer.inventory.same?(@inventory) &&
+             initializer.klass.type_key.same_type?(@method.owner)
         raise ArgumentError.new("field initialization must write the exact sealed initializer field to the allocated receiver using the source argument")
       end
-      write = initializer.field_writes.first
-      selected_field = @inventory.resolve_field(@method.owner, write.field.name)
-      unless write.receiver_id == 0 && write.value_id == 1 && write.field.owner.same_type?(@method.owner) &&
-             write.field.value_type.kind.int32? && selected_field.try(&.same?(write.field)) &&
-             initialization.field.try(&.same?(write.field)) && snapshot.resolve(initialization.source).same?(snapshot.resolve(write.source))
-        raise ArgumentError.new("field initialization must write the exact sealed initializer field to the allocated receiver using the source argument")
+      writes = initializer.field_writes
+      unless !writes.empty? && arguments.size == writes.size &&
+             @operations.size == 1 + writes.size + (returns_reference ? 1 : 2)
+        raise ArgumentError.new("constructor arguments and initialization count differ")
+      end
+      if returns_reference && writes.size != 1
+        raise ArgumentError.new("allocated reference returns require a single field")
+      end
+      writes.each_with_index do |write, index|
+        op = @operations[index + 1]
+        argument = arguments[index]
+        selected = @inventory.resolve_field(@method.owner, write.field.name)
+        value_id : Int32? = nil
+        literal : Int32? = nil
+        if argument.kind.var? && argument.children.empty? && argument.name == parameter.name
+          value_id = 1
+        elsif writes.size > 1 && argument.kind.number_literal? && (payload = argument.integer_literal) &&
+              (payload.kind.decimal? || payload.kind.decimal_int32?)
+          literal = payload.int32_value || raise ArgumentError.new("constructor literal must fit Int32")
+        else
+          raise ArgumentError.new("constructor argument must be the exact scalar parameter or a decimal Int32 literal")
+        end
+        unless op.kind.initialize_field? && op.result_id.nil? && op.receiver_id == 2 &&
+               op.left_id == value_id && op.initializer_literal == literal && op.right_id.nil? &&
+               op.core_binding.nil? && op.scalar_call.nil? && op.initializer.try(&.same?(initializer)) &&
+               write.receiver_id == 0 && write.value_id == index + 1 && write.field.owner.same_type?(@method.owner) &&
+               write.field.value_type.kind.int32? && selected.try(&.same?(write.field)) &&
+               op.field.try(&.same?(write.field)) && snapshot.resolve(op.source).same?(snapshot.resolve(write.source))
+          raise ArgumentError.new("field initialization must write the exact sealed initializer field to the allocated receiver using the source argument")
+        end
       end
       expected_return_id = if returns_reference
                              unless result.kind.var? && result.name == target.name
@@ -581,7 +605,7 @@ module AdamasV2
       receiver = origin.tree.resolve(expression.children.first)
       literal = origin.tree.resolve(expression.children.last)
       payload = literal.integer_literal
-      operation = @operations[2]
+      operation = @operations[-2]
       call = operation.scalar_call
       target = @inventory.resolve_method(@method.owner, name, 1)
       unless receiver.kind.var? && receiver.name == local_name &&
@@ -891,7 +915,6 @@ module AdamasV2
     ) : Array(ProjectNativeInstanceIROperation)
       bridge = @inventory.bridge
       operations = [] of ProjectNativeInstanceIROperation
-      field : ProjectNativeInstanceField? = nil
       next_id = 2
       statements = expression.children.map { |ref| origin.tree.resolve(ref) }
       raise refusal("UnsupportedInstanceMethodBody", "field sequence requires multiple statements", @method.body) if statements.size < 2
@@ -924,20 +947,23 @@ module AdamasV2
         elsif !(assignment && rhs.kind.var? && rhs.children.empty? && rhs.name == parameter.name)
           raise refusal("UnsupportedInstanceMethodExpression", "unsupported field sequence value", source)
         end
+        target_field : ProjectNativeInstanceField? = nil
+        read_field : ProjectNativeInstanceField? = nil
         [target, read].compact.each do |node|
           name = node.name
           unless node.kind.instance_variable? && node.children.empty? && name && name.starts_with?('@')
             raise refusal("UnsupportedInstanceFieldRead", "field sequence requires a direct receiver field", source)
           end
           selected = @inventory.resolve_field(@method.owner, name[1..])
-          unless selected && selected.value_type.kind.int32? && (!field || field.same?(selected))
-            raise refusal("InvalidInstanceFieldReadType", "field sequence requires one exact Int32 field", source)
+          unless selected && selected.value_type.kind.int32?
+            raise refusal("InvalidInstanceFieldReadType", "field sequence requires an exact Int32 field", source)
           end
-          field = selected
+          target_field = selected if node.same?(target)
+          read_field = selected if node.same?(read)
         end
         value_id = 1
         if read
-          operations << ProjectNativeInstanceIROperation.field_read(next_id, field.not_nil!, bridge.to_hir(origin.ref(read.ref)))
+          operations << ProjectNativeInstanceIROperation.field_read(next_id, read_field.not_nil!, bridge.to_hir(origin.ref(read.ref)))
           value_id = next_id
           next_id += 1
         end
@@ -949,7 +975,7 @@ module AdamasV2
           next_id += 1
         end
         if assignment
-          operations << ProjectNativeInstanceIROperation.field_write(value_id, field.not_nil!, source)
+          operations << ProjectNativeInstanceIROperation.field_write(value_id, target_field.not_nil!, source)
         end
         operations << ProjectNativeInstanceIROperation.return_value(value_id, @method.body) if terminal
       end
@@ -1009,31 +1035,54 @@ module AdamasV2
       end
 
       call_handle = @inventory.bridge.to_hir(origin.ref(call.ref))
+      klass = @inventory.class_for_path(@method.owner.qualified_path) ||
+              raise refusal("UnknownConstructorOwner", "constructor does not resolve on the exact inventory owner", call_handle)
       context = returns_reference ? "allocated return" : "method allocation"
-      constructor_message = "#{context} requires ::#{@method.owner.qualified_name}.new(#{parameter.name})"
-      unless call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size == 2
+      constructor_message = if klass.fields.size == 1
+                              "#{context} requires ::#{@method.owner.qualified_name}.new(#{parameter.name})"
+                            else
+                              "#{context} requires an exact same-owner constructor"
+                            end
+      unless call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
         raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
       end
       receiver = origin.tree.resolve(call.children.first)
-      argument = origin.tree.resolve(call.children.last)
       path = receiver.children.map { |ref| origin.tree.resolve(ref) }
       unless receiver.kind.path? && receiver.path_is_absolute && path.all?(&.kind.path_segment?) &&
-             path.map(&.name) == @method.owner.qualified_path && argument.kind.var? && argument.name == parameter.name
+             path.map(&.name) == @method.owner.qualified_path
         raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
       end
       if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, call))
         raise refusal("MacroAdmissionRefused", message, call_handle)
       end
 
-      klass = @inventory.class_for_path(@method.owner.qualified_path) ||
-              raise refusal("UnknownConstructorOwner", "constructor does not resolve on the exact inventory owner", call_handle)
       initializer = ProjectNativeInstanceInitializerLowerer.lower(@inventory, klass)
       case initializer
       when ProjectNativeInstanceInitializerBuilt
-        operations = [
-          ProjectNativeInstanceIROperation.allocate_instance(2, call_handle),
-          ProjectNativeInstanceIROperation.initialize_field(2, 1, initializer.ir),
-        ]
+        writes = initializer.ir.field_writes
+        arguments = call.children.skip(1).map { |ref| origin.tree.resolve(ref) }
+        unless !writes.empty? && writes.size == arguments.size &&
+               (writes.size == 1 || (!returns_reference && writes.all? { |write| write.field.value_type.kind.int32? }))
+          message = writes.size == 1 ? constructor_message : "constructor requires matching Int32 fields and scalar forwarding"
+          raise refusal("UnsupportedMethodConstruction", message, call_handle)
+        end
+        operations = [ProjectNativeInstanceIROperation.allocate_instance(2, call_handle)]
+        writes.each_with_index do |write, index|
+          argument = arguments[index]
+          value_id : Int32? = nil
+          literal : Int32? = nil
+          if argument.kind.var? && argument.children.empty? && argument.name == parameter.name
+            value_id = 1
+          elsif writes.size == 1
+            raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
+          elsif argument.kind.number_literal? && (payload = argument.integer_literal) &&
+                (payload.kind.decimal? || payload.kind.decimal_int32?)
+            literal = payload.int32_value || raise refusal("NonInt32Literal", "constructor literal must fit Int32", @inventory.bridge.to_hir(origin.ref(argument.ref)))
+          else
+            raise refusal("UnsupportedMethodConstruction", "constructor argument requires the scalar parameter or a decimal Int32 literal", @inventory.bridge.to_hir(origin.ref(argument.ref)))
+          end
+          operations << ProjectNativeInstanceIROperation.initialize_field(2, value_id, initializer.ir, write, literal)
+        end
         if returns_reference
           operations << ProjectNativeInstanceIROperation.return_value(2, result_handle)
         else

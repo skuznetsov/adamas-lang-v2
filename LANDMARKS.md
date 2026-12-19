@@ -211,7 +211,7 @@ and [field effects](docs/MEMORY_SDD.md#shadow-field-effects-from-method-ir).
 
 The [local field forwarding pilot](docs/OPTIMIZATION_SDD.md#local-field-forwarding)
 uses the [ordered access witnesses](docs/MEMORY_SDD.md#local-field-forwarding-proof)
-only for a fresh Int32 field consumed by an adjacent scalar call.
+only for the Int32 fields of a fresh object consumed by an adjacent scalar call.
 In the [mixed fixture](spec/native/fixtures/instance-bridge-stack-trial/main.cr)
 the local calls use their stored SSA values. The shared leaf still reads
 returned objects. Refusing heap requests 2 and 5 traps before the first
@@ -235,6 +235,19 @@ checks. The [schedule tests](spec/native/project_native_instance_program_spec.cr
 require both proofs through the caller return and pin the fallback from
 64 to 65 operations. Recheck the mapping, actual stores, overflow traps
 and allocation prefix when the method seal or effect model changes.
+
+The [two-field fixture](spec/native/fixtures/instance-bridge-multi-field/main.cr)
+alternates overwrites on one fresh receiver. A per-allocation table
+keeps the latest definition of each declared field. Making every field
+follow the last write changes both local results from 43 to 49. The
+[product checks](spec/native/native_instance_product_integration_spec.cr)
+also compare the six store destinations and values before LLVM and
+exercise null traps on both local heap requests. The three release
+objects matched byte for byte on Darwin arm64 with LLVM 22.1.8.
+Keep the schedule opt-in. Before admitting branches or intervening
+calls, test joins of distinct definitions and invalidation by writes
+through other references. Replay the source seals, budget cuts and
+allocation checks if this straight-line boundary changes.
 
 The shadow stack-placement query combines the sealed method allocation's
 escape and field effects with exact measured layout. The fully covered

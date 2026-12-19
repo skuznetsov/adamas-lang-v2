@@ -244,7 +244,7 @@ module AdamasV2
         supported = if ir.allocation
                       initializer = ir.field_initialization.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
                       validate_initializer!(initializer, class_for(ir.method.owner))
-                      operations.size == (ir.method.result_type.kind.reference? ? 3 : 4)
+                      operations.size == initializer.field_writes.size + (ir.method.result_type.kind.reference? ? 2 : 3)
                     elsif ProjectNativeInstanceMethodIR.reference_field_result_signature?(ir.method)
                       operations.size == 2
                     elsif ir.method.result_type.kind.reference?
@@ -269,16 +269,16 @@ module AdamasV2
     end
 
     private def validate_initializer!(initializer : ProjectNativeInstanceInitializerIR, planned : ProjectNativeInstancePlannedClass) : Nil
+      formals = initializer.formals
+      writes = initializer.field_writes
       unless initializer.class == ProjectNativeInstanceInitializerIR &&
              initializer.inventory.same?(@program.inventory) &&
-             initializer.klass.type_key.same_type?(planned.klass.type_key) &&
-             initializer.formals.size == 2 && initializer.formals[1].value_id == 1 &&
-             initializer.field_writes.size == 1 &&
-             initializer.field_writes.first.value_id == 1 &&
-             initializer.field_writes.first.field.index == 0 &&
-             initializer.field_writes.first.field.same?(planned.klass.fields.first) &&
-             initializer.formals[1].value_type.same_type?(planned.klass.fields.first.value_type)
-        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "emission requires the exact one-field ivar-initializer profile")
+             ProjectNativeInstanceConstructInstruction.supported_initializer?(planned.klass, initializer) &&
+             formals.size == writes.size + 1 && writes.each_with_index.all? do |write, index|
+               formal = formals[index + 1]
+               formal.value_id == write.value_id && formal.value_type.same_type?(write.field.value_type)
+             end
+        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "emission requires one exact ivar initializer per measured field")
       end
     end
 

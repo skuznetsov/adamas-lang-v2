@@ -32,8 +32,8 @@ class AdamasV2::ProjectNativeInstanceFieldWrite
 end
 
 class AdamasV2::ProjectNativeInstanceIROperation
-  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil)
-    new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call)
+  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil, literal : Int32? = nil)
+    new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call, literal)
   end
 end
 
@@ -103,6 +103,63 @@ private def build_instance_program(project_root : String, workspace_id : String)
     raise "program rejected: #{result.code}: #{result.message}"
   else
     raise "program builder returned an unknown result"
+  end
+end
+
+class AdamasV2::ProjectNativeInstanceProgram
+  def with_construction_for_spec(
+    object_id : Int32,
+    values : Array(Int32 | ProjectNativeInstanceRootRef),
+    sources : Array(ProjectHirNodeHandle),
+  ) : ProjectNativeInstanceProgram
+    instructions = @instructions.map do |instruction|
+      if instruction.is_a?(ProjectNativeInstanceConstructInstruction) && instruction.logical_object_id == object_id
+        ProjectNativeInstanceConstructInstruction.issue(
+          instruction.logical_object_id, instruction.local_name, instruction.klass,
+          instruction.initializer, values, sources, instruction.call_source, instruction.source,
+        )
+      else
+        instruction
+      end
+    end
+    self.class.issue(@inventory, @core_bindings, instructions, @require_order, @method_irs)
+  end
+end
+
+describe "native instance multi-field construction" do
+  it "preserves ordered source operands and rejects forged values, arity and equal-literal source swaps" do
+    root = File.realpath(File.expand_path("fixtures/instance-bridge-multi-construction", __DIR__))
+    _, program = build_instance_program(root, "multi-construction")
+    first, second = program.constructions
+    first.initial_values.should eq([7, 7])
+    second.initial_values.should eq([7, 29])
+    expect_raises(ArgumentError) { first.initial_value }
+    expect_raises(ArgumentError) { second.argument_source }
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    flow.field_retention(first, max_operations: 1).state.known_absent?.should be_true
+    first.initializer.field_writes.map(&.field.name).should eq(["left", "right"])
+    values = first.initial_values
+    sources = first.argument_sources
+    values[0] = 99
+    sources.reverse!
+    first.initial_values.should eq([7, 7])
+    first.argument_sources.should_not eq(sources)
+
+    expect_raises(ArgumentError) do
+      program.with_construction_for_spec(first.logical_object_id, first.initial_values, first.argument_sources.reverse)
+    end
+    expect_raises(ArgumentError) do
+      program.with_construction_for_spec(first.logical_object_id, [7] of Int32 | AdamasV2::ProjectNativeInstanceRootRef, first.argument_sources)
+    end
+    expect_raises(ArgumentError) do
+      program.with_construction_for_spec(first.logical_object_id, first.initial_values, first.argument_sources[0, 1])
+    end
+    expect_raises(ArgumentError) do
+      program.with_construction_for_spec(second.logical_object_id, [7, 28] of Int32 | AdamasV2::ProjectNativeInstanceRootRef, second.argument_sources)
+    end
+    expect_raises(ArgumentError) do
+      program.with_construction_for_spec(second.logical_object_id, second.initial_values.reverse, second.argument_sources)
+    end
   end
 end
 
@@ -404,6 +461,89 @@ describe "field sequence IR seal" do
 end
 
 describe AdamasV2::NativeInstanceOptimizationSchedule do
+  it "tracks three independent fields through cross-field reads and writes" do
+    source = <<-CRYSTAL
+      class Triple
+        def initialize(@a : ::Int32, @b : ::Int32, @c : ::Int32)
+        end
+
+        def local(value : ::Int32) : ::Int32
+          obj = ::Triple.new(31, value, 47)
+          obj.mix(3)
+        end
+
+        def mix(delta : ::Int32) : ::Int32
+          @c = @b &+ delta
+          @b = @a + delta
+          @a = @c &- delta
+          @b &+ delta
+        end
+      end
+
+      owner = Triple.new(5, 11, 17)
+      puts(owner.local(13))
+      puts(owner.mix(2))
+      CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-triple") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(File.realpath(scratch), "native-instance-triple")
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      plan.root_slot_count.should eq(2)
+      layout = plan.planned_classes.first.layout
+      layout.field_offsets_bytes.should eq([4_u64, 8_u64, 12_u64])
+      layout.size_bytes.should eq(16_u64)
+      caller = plan.method_irs.find!(&.method.name.==("local"))
+      leaf = plan.method_irs.find!(&.method.name.==("mix"))
+      ops = caller.operations
+      _, a, b, c, call, _ = ops
+      [a, b, c].map(&.initializer_literal).should eq([31, nil, 47])
+      [a, b, c].map(&.left_id).should eq([nil, 1, nil])
+      schedule = AdamasV2::NativeInstanceOptimizationSchedule
+      mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+      forward = schedule.run(plan, mode)[call]
+      reads = leaf.operations.select(&.kind.field_read?)
+      writes = leaf.operations.select(&.kind.field_write?)
+      reads.map { |read| forward.source_for(read) }.should eq([b, a, writes[0], writes[1]])
+      budget = ops.size + leaf.operations.size
+      effects = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(caller, max_operations: budget)
+      effects.coverage_gap.should be_nil
+      effects.dependencies.should eq([a.initializer.not_nil!.method.declaration, leaf.method.declaration])
+      declarations = [a, b, c].map(&.field.not_nil!.declaration)
+      effects.field_accesses.map(&.witness.field_declaration).should eq(
+        [0, 1, 2, 1, 2, 0, 1, 2, 0, 1].map { |index| declarations[index] }
+      )
+      schedule.run(plan, mode, max_field_operations: budget - 1).should be_empty
+      schedule.run(plan, mode, max_escape_operations: budget - 1).should be_empty
+      schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget).size.should eq(1)
+
+      # Matching receiver IDs and Int32 types cannot authorize a different
+      # initialization, field declaration or stored operand.
+      seal = AdamasV2::ProjectNativeInstanceMethodIR
+      forge = AdamasV2::ProjectNativeInstanceIROperation
+      expect_raises(ArgumentError) { seal.issue_for_spec(caller, ops.dup.swap(1, 3)) }
+      expect_raises(ArgumentError) { seal.issue_for_spec(caller, ops.reject(&.same?(c))) }
+      [
+        forge.forge_for_spec(a.kind, nil, 2, nil, nil, a.field, nil, a.source, a.initializer, literal: 47),
+        forge.forge_for_spec(a.kind, nil, 2, 1, nil, a.field, nil, a.source, a.initializer, literal: 31),
+        forge.forge_for_spec(a.kind, nil, 2, nil, nil, b.field, nil, a.source, a.initializer, literal: 31),
+        forge.forge_for_spec(a.kind, nil, 2, nil, nil, a.field, nil, c.source, a.initializer, literal: 31),
+      ].each do |forged|
+        changed = ops.dup
+        changed[1] = forged
+        expect_raises(ArgumentError) { seal.issue_for_spec(caller, changed) }
+      end
+      [reads.first, writes.first].each do |op|
+        changed = leaf.operations
+        changed[changed.index!(op)] = forge.forge_for_spec(op.kind, op.result_id, 0, op.left_id, nil, a.field, nil, op.source)
+        expect_raises(ArgumentError) { seal.issue_for_spec(leaf, changed) }
+      end
+      op = reads.first
+      hidden = forge.forge_for_spec(op.kind, op.result_id, 0, nil, nil, op.field, nil, op.source, literal: 0)
+      expect_raises(ArgumentError) { seal.issue_for_spec(leaf, [hidden] + leaf.operations[1..]) }
+    end
+  end
+
   it "forwards only the initialized field of each exact local receiver" do
     project = File.realpath(File.expand_path("fixtures/instance-bridge-interleaved-locals", __DIR__))
     _, program = build_instance_program(project, "native-instance-field-forwarding")
@@ -416,7 +556,6 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     forwards.size.should eq(2)
     plan.method_irs.select { |ir| ir.method.name == "local" }.each do |ir|
       _, initialization, call, _ = ir.operations
-      forwards[call].initialization.same?(initialization).should be_true
       leaf = plan.method_irs.find! { |candidate| candidate.method.same?(call.scalar_call.not_nil!.target.method) }
       forwards[call].leaf.same?(leaf).should be_true
       leaf.operations[1].kind.checked_add_int32?.should be_true

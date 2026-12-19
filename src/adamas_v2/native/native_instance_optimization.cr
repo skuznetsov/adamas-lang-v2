@@ -8,11 +8,9 @@ module AdamasV2
   end
 
   class NativeInstanceForwardedField
-    getter initialization : ProjectNativeInstanceIROperation
     getter leaf : ProjectNativeInstanceMethodIR
 
     protected def initialize(
-      @initialization : ProjectNativeInstanceIROperation,
       @leaf : ProjectNativeInstanceMethodIR,
       @sources : Hash(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation),
     )
@@ -51,32 +49,31 @@ module AdamasV2
         # literal. Require adjacency independently so a future intervening
         # effect cannot silently extend this pass.
         operations = ir.operations
-        next unless operations.size == 4 && ir.reference_tail.nil?
-        allocation, initialization, call, returned = operations
+        next unless ir.allocation && ir.reference_tail.nil?
+        fields = plan.class_for(ir.method.owner).klass.fields
+        next unless operations.size == fields.size + 3
+        allocation, call, returned = operations.first, operations[-2], operations.last
         next unless allocation.kind.allocate? && allocation.source == assessment.escape.allocation &&
-                    initialization.kind.initialize_field? && initialization.receiver_id == allocation.result_id &&
                     call.kind.call_int32? && call.receiver_id == allocation.result_id &&
                     returned.kind.return_value? && returned.left_id == call.result_id
 
-        field = initialization.field
         target = call.scalar_call.try(&.target)
-        next unless field && field.value_type.kind.int32? && target
+        next unless target
         # The nested target and the emitted body may be distinct IR objects
         # for the same declaration. Only substitute that exact scalar leaf.
         index = plan.program.method_index?(target.method)
         next unless index
         leaf = plan.program.method_ir_at(index)
-        if forward = track_field(allocation, initialization, field, target, leaf, assessment.field_effects.field_accesses)
+        if forward = track_fields(allocation, operations[1, fields.size], target, leaf, assessment.field_effects.field_accesses)
           forwards[call] = forward
         end
       end
       forwards
     end
 
-    private def self.track_field(
+    private def self.track_fields(
       allocation : ProjectNativeInstanceIROperation,
-      initialization : ProjectNativeInstanceIROperation,
-      field : ProjectNativeInstanceField,
+      initializations : Array(ProjectNativeInstanceIROperation),
       target : ProjectNativeInstanceMethodIR,
       leaf : ProjectNativeInstanceMethodIR,
       accesses : Array(ProjectNativeInstanceFieldAccess),
@@ -85,25 +82,37 @@ module AdamasV2
       return unless target.method.same?(leaf.method) && target.inventory.same?(leaf.inventory)
       operations = leaf.operations
       nested = target.operations
-      return unless operations.size == nested.size && matches?(accesses.first?, allocation, field, initialization)
+      return unless operations.size == nested.size
+
+      # This table belongs to one allocation. Field identity, independent of
+      # parameter order, selects the last definition for each read.
+      current = {} of ProjectNativeInstanceField => ProjectNativeInstanceIROperation
+      initializations.each_with_index do |op, index|
+        field = op.field
+        return unless op.kind.initialize_field? && op.receiver_id == allocation.result_id &&
+                      field && field.value_type.kind.int32? && !current.has_key?(field) &&
+                      matches?(accesses[index]?, allocation, field, op)
+        current[field] = op
+      end
 
       # A read is an alias of the stored SSA value. Computing a scalar,
       # even a checked one, never changes the field until the write.
       sources = {} of ProjectNativeInstanceIROperation => ProjectNativeInstanceIROperation
-      current = initialization
-      cursor = 1
+      cursor = initializations.size
       operations.each_with_index do |op, index|
         source_op = nested[index]
         return unless op.kind == source_op.kind && op.source.source_ref == source_op.source.source_ref
         case op.kind
         when .field_read?, .field_write?
-          return unless op.receiver_id == 0 && op.field.try(&.same?(field)) &&
+          field = op.field
+          return unless op.receiver_id == 0 && field && current.has_key?(field) &&
+                        source_op.field.try(&.same?(field)) &&
                         matches?(accesses[cursor]?, allocation, field, source_op)
           cursor += 1
           if op.kind.field_write?
-            current = op
+            current[field] = op
           else
-            sources[op] = current
+            sources[op] = current[field]
           end
         when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
           # The emitter replays arithmetic, including unused checked results.
@@ -114,7 +123,7 @@ module AdamasV2
         end
       end
       return unless cursor == accesses.size && !sources.empty?
-      NativeInstanceForwardedField.new(initialization, leaf, sources)
+      NativeInstanceForwardedField.new(leaf, sources)
     end
 
     private def self.matches?(access : ProjectNativeInstanceFieldAccess?, allocation, field, operation) : Bool
