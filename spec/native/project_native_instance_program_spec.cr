@@ -17,6 +17,15 @@ class AdamasV2::ProjectNativeInstanceMethodIR
   def self.issue_for_spec(ir : self, operations : Array(AdamasV2::ProjectNativeInstanceIROperation))
     issue(ir.inventory, ir.method, ir.formals, operations, ir.reference_tail)
   end
+
+  def self.issue_for_spec(inventory : AdamasV2::ProjectNativeInstanceInventory, method : AdamasV2::ProjectNativeInstanceMethod, operations : Array(AdamasV2::ProjectNativeInstanceIROperation))
+    parameter = method.parameters.first
+    formals = [
+      AdamasV2::ProjectNativeInstanceIRFormal.issue(0, AdamasV2::ProjectNativeInstanceValueType.reference(method.owner), nil),
+      AdamasV2::ProjectNativeInstanceIRFormal.issue(1, parameter.value_type, parameter),
+    ]
+    issue(inventory, method, formals, operations)
+  end
 end
 
 class AdamasV2::ProjectNativeInstanceInitializerIR
@@ -688,76 +697,80 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     assert_native_field_write(forwards[call].source_for(reads[3]), call, writes[1])
   end
 
-  it "tracks reaching writes and live joins by invocation through a complete local call chain" do
-    project = File.realpath(File.expand_path("fixtures/instance-bridge-field-calls", __DIR__))
-    _, program = build_instance_program(project, "native-instance-field-calls")
-    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
-    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
-    caller = plan.method_irs.find!(&.method.name.==("local"))
-    ops = caller.operations
-    _, value, other, first, second, shift, read, returned = ops
-    calls = ops.select(&.kind.call_int32?)
-    calls.map(&.result_id).should eq([3, 4, 5, 6])
-    calls.map(&.scalar_call.not_nil!.argument).should eq([3, -2, 4, 1])
-    returned.left_id.should eq(6)
-    targets = calls.map(&.scalar_call.not_nil!.target)
-    targets[0].same?(targets[1]).should be_true
-    budget = ops.size + targets.sum(&.operations.size)
-    declarations = targets.map(&.method.declaration)
-    escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query(caller, max_operations: budget)
-    escape.dependencies.should eq(declarations)
-    effects = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(caller, max_operations: budget)
-    effects.dependencies.should eq([value.initializer.not_nil!.method.declaration] + declarations)
-    schedule = AdamasV2::NativeInstanceOptimizationSchedule
-    mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
-    {budget - 1, budget - targets.last.operations.size - 1}.each do |limit|
-      schedule.run(plan, mode, max_escape_operations: limit).should be_empty
-      schedule.run(plan, mode, max_field_operations: limit).should be_empty
-    end
-    forwards = schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget)
-    forwards.keys.should eq(calls)
-    step = forwards[first].leaf
-    forwards[second].leaf.same?(step).should be_true
-    join = step.operations.find!(&.kind.field_end?)
-    reads = step.operations.select(&.kind.field_read?)
-    writes = step.operations.select(&.kind.field_write?)
-    # Neither step returns @value. Only a later invocation needs its phi.
-    previous = value
-    {first, second}.each do |call|
-      forward = forwards[call]
-      forward.source_for(reads.first).same?(previous).should be_true
-      forward.source_for(reads.last).same?(other).should be_true
-      merges = forward.merges_at(join)
-      merges.size.should eq(1)
-      merged = merges.first
-      merged.call.same?(call).should be_true
-      assert_native_field_write(merged.then_source, call, writes[0])
-      assert_native_field_write(merged.else_source, call, writes[1])
-      previous = merged
-    end
-    shift_ops = forwards[shift].leaf.operations
-    forwards[shift].source_for(shift_ops.find!(&.kind.field_read?)).same?(previous).should be_true
-    last_read = forwards[read].leaf.operations.find!(&.kind.field_read?)
-    assert_native_field_write(forwards[read].source_for(last_read), shift, shift_ops.find!(&.kind.field_write?))
+  %w(calls alias).each do |variant|
+    it "tracks reaching writes and live joins by invocation through the local #{variant} chain" do
+      project = File.realpath(File.expand_path("fixtures/instance-bridge-field-#{variant}", __DIR__))
+      _, program = build_instance_program(project, "native-instance-field-#{variant}")
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      caller = plan.method_irs.find!(&.method.name.==("local"))
+      ops = caller.operations
+      ops.size.should eq(8)
+      _, value, other, first, second, shift, read, returned = ops
+      calls = ops.select(&.kind.call_int32?)
+      calls.map(&.receiver_id).should eq([2, 2, 2, 2])
+      calls.map(&.result_id).should eq([3, 4, 5, 6])
+      calls.map(&.scalar_call.not_nil!.argument).should eq([3, -2, 4, 1])
+      returned.left_id.should eq(6)
+      targets = calls.map(&.scalar_call.not_nil!.target)
+      targets[0].same?(targets[1]).should be_true
+      budget = ops.size + targets.sum(&.operations.size)
+      declarations = targets.map(&.method.declaration)
+      escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query(caller, max_operations: budget)
+      escape.dependencies.should eq(declarations)
+      effects = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(caller, max_operations: budget)
+      effects.dependencies.should eq([value.initializer.not_nil!.method.declaration] + declarations)
+      schedule = AdamasV2::NativeInstanceOptimizationSchedule
+      mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+      {budget - 1, budget - targets.last.operations.size - 1}.each do |limit|
+        schedule.run(plan, mode, max_escape_operations: limit).should be_empty
+        schedule.run(plan, mode, max_field_operations: limit).should be_empty
+      end
+      forwards = schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget)
+      forwards.keys.should eq(calls)
+      step = forwards[first].leaf
+      forwards[second].leaf.same?(step).should be_true
+      join = step.operations.find!(&.kind.field_end?)
+      reads = step.operations.select(&.kind.field_read?)
+      writes = step.operations.select(&.kind.field_write?)
+      # Neither step returns @value. Only a later invocation needs its phi.
+      previous = value
+      {first, second}.each do |call|
+        forward = forwards[call]
+        forward.source_for(reads.first).same?(previous).should be_true
+        forward.source_for(reads.last).same?(other).should be_true
+        merges = forward.merges_at(join)
+        merges.size.should eq(1)
+        merged = merges.first
+        merged.call.same?(call).should be_true
+        assert_native_field_write(merged.then_source, call, writes[0])
+        assert_native_field_write(merged.else_source, call, writes[1])
+        previous = merged
+      end
+      shift_ops = forwards[shift].leaf.operations
+      forwards[shift].source_for(shift_ops.find!(&.kind.field_read?)).same?(previous).should be_true
+      last_read = forwards[read].leaf.operations.find!(&.kind.field_read?)
+      assert_native_field_write(forwards[read].source_for(last_read), shift, shift_ops.find!(&.kind.field_write?))
 
-    seal = AdamasV2::ProjectNativeInstanceMethodIR
-    forge = AdamasV2::ProjectNativeInstanceIROperation
-    missing = ops.dup
-    missing.delete_at(4)
-    expect_raises(ArgumentError) { seal.issue_for_spec(caller, missing) }
-    expect_raises(ArgumentError) { seal.issue_for_spec(caller, ops.dup.swap(3, 4)) }
-    {
-      forge.forge_for_spec(second.kind, 3, 2, nil, nil, nil, nil, second.source, call: second.scalar_call),
-      forge.forge_for_spec(second.kind, 4, 0, nil, nil, nil, nil, second.source, call: second.scalar_call),
-      forge.forge_for_spec(second.kind, 4, 2, nil, nil, nil, nil, second.source, call: first.scalar_call),
-      forge.forge_for_spec(second.kind, 4, 2, nil, nil, nil, nil, first.source, call: second.scalar_call),
-    }.each do |forged|
-      changed = ops.dup
-      changed[4] = forged
-      expect_raises(ArgumentError) { seal.issue_for_spec(caller, changed) }
+      seal = AdamasV2::ProjectNativeInstanceMethodIR
+      forge = AdamasV2::ProjectNativeInstanceIROperation
+      missing = ops.dup
+      missing.delete_at(4)
+      expect_raises(ArgumentError) { seal.issue_for_spec(caller, missing) }
+      expect_raises(ArgumentError) { seal.issue_for_spec(caller, ops.dup.swap(3, 4)) }
+      {
+        forge.forge_for_spec(second.kind, 3, 2, nil, nil, nil, nil, second.source, call: second.scalar_call),
+        forge.forge_for_spec(second.kind, 4, 0, nil, nil, nil, nil, second.source, call: second.scalar_call),
+        forge.forge_for_spec(second.kind, 4, 2, nil, nil, nil, nil, second.source, call: first.scalar_call),
+        forge.forge_for_spec(second.kind, 4, 2, nil, nil, nil, nil, first.source, call: second.scalar_call),
+      }.each do |forged|
+        changed = ops.dup
+        changed[4] = forged
+        expect_raises(ArgumentError) { seal.issue_for_spec(caller, changed) }
+      end
+      stale = forge.forge_for_spec(returned.kind, nil, nil, 3, nil, nil, nil, returned.source)
+      expect_raises(ArgumentError) { seal.issue_for_spec(caller, ops[0...-1] + [stale]) }
     end
-    stale = forge.forge_for_spec(returned.kind, nil, nil, 3, nil, nil, nil, returned.source)
-    expect_raises(ArgumentError) { seal.issue_for_spec(caller, ops[0...-1] + [stale]) }
   end
 
   it "keeps the whole local call chain direct when repeated calls exhaust the default budget" do
@@ -836,5 +849,75 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     short = escape.query(caller, max_operations: fact.evidence.size - 1)
     short.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceEscapeUnknown::BudgetExhausted)
     short.evidence.should eq(fact.evidence.first(fact.evidence.size - 1))
+  end
+end
+
+describe "local receiver alias IR seal" do
+  it "replays alias bindings instead of trusting a normalized receiver id" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-alias-seal") do |scratch|
+      File.write(File.join(scratch, "main.cr"), <<-CRYSTAL)
+        class Counter
+          def initialize(@value : ::Int32, @other : ::Int32)
+          end
+
+          def good(value : ::Int32) : ::Int32
+            obj = ::Counter.new(value, 40)
+            copy = obj
+            copy.step(3)
+          end
+
+          def bad(value : ::Int32) : ::Int32
+            obj = ::Counter.new(value, 40)
+            copy = self
+            copy.step(3)
+          end
+
+          def step(delta : ::Int32) : ::Int32
+            @value = @value &+ delta
+            @other
+          end
+        end
+
+        owner = Counter.new(7, 40)
+        puts(owner.good(7))
+        CRYSTAL
+      origins = capture_instance_program_origins(File.realpath(scratch), "native-instance-alias-seal")
+      built = AdamasV2::ProjectNativeInstanceInventory.build(origins, instance_program_budget)
+      inventory = built.as(AdamasV2::ProjectNativeInstanceInventoryBuilt).inventory
+      bindings = AdamasV2::ProjectNativeCoreBindingSet.build(
+        AdamasV2::SpecSupport::NativeInstanceBridge.pinned_environment, inventory
+      ).as(AdamasV2::ProjectNativeCoreBindingsBuilt).bindings
+      owner = inventory.class_for_path(["Counter"]).not_nil!.type_key
+      good = inventory.resolve_method(owner, "good", 1).not_nil!
+      bad = inventory.resolve_method(owner, "bad", 1).not_nil!
+      lowerer = AdamasV2::ProjectNativeInstanceMethodLowerer
+      ir = lowerer.lower(inventory, good, bindings).as(AdamasV2::ProjectNativeInstanceIRBuilt).ir
+      lowerer.lower(inventory, bad, bindings).should be_a(AdamasV2::ProjectNativeInstanceIRRejected)
+      ops = ir.operations
+      ops.map(&.kind.to_s).should eq(["Allocate", "InitializeField", "InitializeField", "CallInt32", "ReturnValue"])
+      ops[3].receiver_id.should eq(2)
+      seal = AdamasV2::ProjectNativeInstanceMethodIR
+      seal.issue_for_spec(inventory, good, ops).operations.should eq(ops)
+
+      # Rebind every source-bearing operation to the sibling method. The
+      # normalized operands are plausible, but its copy names self, not obj.
+      bridge = inventory.bridge
+      origin = bridge.source_origins.origin_for(bad.body.source_ref.unit_key).not_nil!
+      body = bridge.hir_snapshot.resolve(bad.body)
+      expression = origin.tree.resolve(body.children.first)
+      expression = origin.tree.resolve(expression.children.first) if expression.kind.expressions? && expression.children.size == 1
+      statements = expression.children.map { |ref| origin.tree.resolve(ref) }
+      statements.size.should eq(3)
+      constructor = origin.tree.resolve(statements.first.children.last)
+      call = statements.last
+      constructor_source = bridge.to_hir(origin.ref(constructor.ref))
+      call_source = bridge.to_hir(origin.ref(call.ref))
+      forge = AdamasV2::ProjectNativeInstanceIROperation
+      forged = ops.dup
+      forged[0] = forge.forge_for_spec(ops[0].kind, 2, nil, nil, nil, nil, nil, constructor_source)
+      forged[3] = forge.forge_for_spec(ops[3].kind, 3, 2, nil, nil, nil, nil, call_source, call: ops[3].scalar_call)
+      forged[4] = forge.forge_for_spec(ops[4].kind, nil, nil, 3, nil, nil, nil, call_source)
+      expect_raises(ArgumentError, "invalid local allocation alias") { seal.issue_for_spec(inventory, bad, forged) }
+    end
   end
 end

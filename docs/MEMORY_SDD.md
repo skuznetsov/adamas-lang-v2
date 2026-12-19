@@ -338,7 +338,7 @@ process-lifetime policy remain the same.
 ### First method-local allocation and shadow escape facts
 
 Admit a same-owner construction assignment followed by one or more calls
-on that exact local. Each takes a decimal Int32 literal and returns an
+on that local or a proven alias. Each takes a decimal Int32 literal and returns an
 Int32. The last call supplies the result of the allocating method.
 The scalar constructor can bind several `::Int32` instance variables.
 Top-level construction supplies decimal literals. Inside the allocating
@@ -355,8 +355,17 @@ Both arms are limited to the sealed scalar operations and nested branches.
 The method IR records one allocation, each initializer write in parameter
 order and each call in source order. Check the exact receiver, target,
 source argument and distinct SSA result for every call, even if its
-result is discarded. Reentry, aliases, rebinding, additional allocations,
-reference stores and calls with incomplete bindings remain outside the slice.
+result is discarded.
+
+For a scalar result, a statement such as `copy = obj` can introduce a
+fresh local name for the same allocation. Resolve the right side using
+only earlier bindings. An alias of an alias preserves that identity.
+Lowering and method validation each walk the source in order. Confirm
+the receiver at every call and require the last statement to be a call.
+The binding introduces no call, allocation, root or new IR value. A
+method returning a reference still requires its original two statements.
+Reject rebinding, aliases of `self` or the parameter, unknown sources,
+reentry, additional allocations, reference stores and incomplete calls.
 
 Give the invocation its own caller slot using the same allocation order
 as a returned allocation. The method installs the new reference before
@@ -440,6 +449,8 @@ default budget of 64 operations per allocating method, including the
 allocation, one operation per initializer field, each call and the caller
 return. For N fields and K calls this costs N + K + 2 caller operations
 plus the entire body through its return for each of the K invocations.
+Source-only alias bindings are checked before these queries. They change
+neither the IR operation count nor the allocation identity of a witness.
 Require `NoEscape` for this allocation, complete field coverage and no
 observability blocker. Match every access in order to the allocation's
 receiver origin, the accessed field's declaration, operation kind and source.

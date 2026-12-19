@@ -327,8 +327,13 @@ operand IDs, arm delimiters and source identities. An implicit else,
 `elsif`, a conditional as the method result and calls inside the scalar
 leaf remain outside this profile.
 
-Successive calls on a fresh local share one field table. Each write or
-join identifies its caller operation as well as its position in the
+Successive calls on a fresh local share one field table. A direct or
+transitive alias of that local names the same SSA receiver. A write
+through any such name replaces the reaching definition seen through all
+of them. Match a call to the allocation by validated receiver identity,
+never by spelling, class or equal field values. This proof covers only
+names local to the allocating method. Each write or join identifies
+its caller operation as well as its position in the
 shared leaf. A later call can be the first reader of an earlier merge,
 even when the earlier scalar result is discarded. Mark that merge live
 at the producing call. The emitter gives each invocation its own scalar
@@ -434,6 +439,28 @@ With LLVM 22.1.8 on Darwin arm64 the debug object went from 2,304 to
 The O2 bitcode retained three heap requests, three null checks and six
 volatile pointer stores in each schedule. Recheck these observations
 after changes to this source, call lowering, root policy or LLVM pipeline.
+
+The [alias fixture](../spec/native/fixtures/instance-bridge-field-alias/main.cr)
+writes through `first`, updates through `obj`, overwrites through
+`second = first` and reads through `third = obj`. The two invocations
+return 13 and -4. The original owner starts with the same fields as the
+first fresh object and still produces 6 after its own updates. Reading a
+separate counter gives 21, then reading the owner again gives 6.
+Compare all three schedules with pinned Crystal in debug and release.
+The forwarded caller keeps its allocation, null check, root store, two
+scalar phis and eight integer stores. It has no field loads.
+
+In a separate Darwin arm64 probe with LLVM 22.1.8, replace the aliases
+with direct calls on `obj`, then try a chain from `hop0 = obj` through
+`hop79 = hop78`. Call `step`, `step`, `shift` and `read` on `hop79`,
+`obj`, `hop44` and `obj` respectively. For each schedule and mode, all
+three spellings produced byte-identical assembler inputs and objects.
+Forwarding changed the debug object from 2,352 to 2,344 bytes. All
+release objects matched at 2,264 bytes. This gives no evidence of a
+release speedup. The counting host saw four requests with forwarding.
+Refusing requests two, three or four trapped after zero, one or five
+lines of output respectively. Recheck the generated program and method
+seal when binding rules, allocation, emission or the toolchain change.
 
 A Darwin arm64 probe of the [mixed fixture](../spec/native/fixtures/instance-bridge-stack-trial/main.cr)
 captured `module.o` after `llc` for each unmodified input, before linking.

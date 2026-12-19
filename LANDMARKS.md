@@ -269,8 +269,16 @@ All three release objects matched on Darwin arm64 with LLVM 22.1.8.
 Replay the [IR](spec/native/project_native_instance_program_spec.cr) and
 [product](spec/native/native_instance_product_integration_spec.cr) checks
 when call admission, field effects or emission change. Keep forwarding
-opt-in. Before allowing aliases or nested calls, test invalidation by
-writes through other references.
+opt-in.
+
+The [local alias fixture](spec/native/fixtures/instance-bridge-field-alias/main.cr)
+alternates calls through the original name, a direct alias and an alias
+of that alias. [Lowering and validation](src/adamas_v2/semantic/project_native_instance_ir.cr)
+each check prior bindings before treating a receiver as the one fresh
+allocation. The four calls share receiver 2 and retain distinct results
+3 through 6. A forged binding to `self` must fail validation even when
+those IDs look correct. Revisit this proof before supporting rebinding,
+more than one local allocation, reference joins or nested calls.
 
 The shadow stack-placement query combines the sealed method allocation's
 escape and field effects with exact measured layout. The fully covered

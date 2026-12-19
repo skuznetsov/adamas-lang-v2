@@ -63,8 +63,8 @@ module AdamasV2
     end
   end
 
-  # Key each substitution by the exact caller operation. The same leaf can
-  # also be called on returned or aliased objects that must load their field.
+  # Local aliases already share one proven receiver. Key each substitution
+  # by the caller operation so shared and returned objects still load fields.
   module NativeInstanceOptimizationSchedule
     private alias FieldState = Hash(ProjectNativeInstanceField, NativeInstanceFieldSource)
 

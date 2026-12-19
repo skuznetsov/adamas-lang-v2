@@ -1,3 +1,4 @@
+require "set"
 require "./project_native_instance_inventory"
 require "./project_native_instance_initializer_ir"
 require "../native/project_native_core_bindings"
@@ -568,7 +569,7 @@ module AdamasV2
       end
       target = origin.tree.resolve(assignment.children.first)
       call = origin.tree.resolve(assignment.children.last)
-      unless target.kind.var? && target.name && target.name != "self" && target.name != parameter.name &&
+      unless target.kind.var? && target.children.empty? && target.name && target.name != "_" && target.name != "self" && target.name != parameter.name &&
              call.kind.call? && call.name == "new" &&
              call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
         raise ArgumentError.new("method allocation does not match its source binding and constructor")
@@ -598,7 +599,7 @@ module AdamasV2
       end
       writes = initializer.field_writes
       unless !writes.empty? && arguments.size == writes.size &&
-             @operations.size == 1 + writes.size + (returns_reference ? 1 : expression.children.size)
+             (returns_reference ? @operations.size == 2 + writes.size : @operations.size >= 3 + writes.size)
         raise ArgumentError.new("constructor arguments and initialization count differ")
       end
       if returns_reference && writes.size != 1
@@ -628,15 +629,16 @@ module AdamasV2
         end
       end
       expected_return_id = if returns_reference
-                             unless result.kind.var? && result.name == target.name
+                             unless result.kind.var? && result.children.empty? && result.name == target.name
                                raise ArgumentError.new("allocated return must use the exact constructed reference")
                              end
                              2
                            else
-                             expression.children.skip(1).each_with_index do |ref, index|
-                               validate_local_call!(origin, origin.tree.resolve(ref), target.name.not_nil!, writes.size + 1 + index, 3 + index)
+                             call_count = validate_local_sequence!(origin, expression, parameter, target.name.not_nil!, writes.size)
+                             unless call_count > 0 && @operations.size == writes.size + 2 + call_count
+                               raise ArgumentError.new("local allocation operation count differs from source")
                              end
-                             1 + expression.children.size
+                             2 + call_count
                            end
       returned = @operations.last
       unless returned.kind.return_value? && returned.left_id == expected_return_id &&
@@ -648,7 +650,35 @@ module AdamasV2
       end
     end
 
-    private def validate_local_call!(origin : ProjectSourceOrigin, expression : SyntaxNode, local_name : String, operation_index : Int32, result_id : Int32) : Nil
+    private def validate_local_sequence!(origin : ProjectSourceOrigin, expression : SyntaxNode, parameter : ProjectNativeInstanceParameter, local_name : String, write_count : Int32) : Int32
+      # Reconstruct the receiver proof from source, independently of the
+      # lowerer's normalized operation IDs. A later binding cannot justify a call.
+      locals = Set{local_name}
+      call_count = 0
+      terminal = origin.tree.resolve(expression.children.last)
+      expression.children.skip(1).each do |ref|
+        statement = origin.tree.resolve(ref)
+        if statement.kind.assign?
+          if statement.same?(terminal) || statement.children.size != 2
+            raise ArgumentError.new("invalid local allocation alias")
+          end
+          destination = origin.tree.resolve(statement.children.first)
+          source = origin.tree.resolve(statement.children.last)
+          unless destination.kind.var? && destination.children.empty? && (name = destination.name) &&
+                 name != "_" && name != "self" && name != parameter.name && !locals.includes?(name) &&
+                 source.kind.var? && source.children.empty? && (source_name = source.name) && locals.includes?(source_name)
+            raise ArgumentError.new("invalid local allocation alias")
+          end
+          locals.add(name)
+        else
+          validate_local_call!(origin, statement, locals, write_count + 1 + call_count, 3 + call_count)
+          call_count += 1
+        end
+      end
+      call_count
+    end
+
+    private def validate_local_call!(origin : ProjectSourceOrigin, expression : SyntaxNode, locals : Set(String), operation_index : Int32, result_id : Int32) : Nil
       name = expression.name
       unless expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 2
         raise ArgumentError.new("local allocation requires exact receiver calls")
@@ -656,15 +686,15 @@ module AdamasV2
       receiver = origin.tree.resolve(expression.children.first)
       literal = origin.tree.resolve(expression.children.last)
       payload = literal.integer_literal
-      operation = @operations[operation_index]
+      operation = @operations[operation_index]? || raise ArgumentError.new("missing local allocation call")
       call = operation.scalar_call
       target = @inventory.resolve_method(@method.owner, name, 1)
-      unless receiver.kind.var? && receiver.name == local_name &&
+      unless receiver.kind.var? && receiver.children.empty? && (receiver_name = receiver.name) && locals.includes?(receiver_name) &&
              literal.kind.number_literal? && payload && (payload.kind.decimal? || payload.kind.decimal_int32?) &&
              payload.int32_value != nil && operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == 2 &&
              operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? &&
              operation.core_binding.nil? && operation.initializer.nil? && call && call.argument == payload.int32_value &&
-             target && call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
+             target && !target.same?(@method) && call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
              call.target.method.same?(target) && target.result_type.kind.int32? && target.parameters.first.value_type.kind.int32? &&
              call.target.allocation.nil? && call.target.reference_tail.nil? && @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
         raise ArgumentError.new("local allocation call must use the exact constructed receiver, scalar target, and source argument")
@@ -1158,10 +1188,10 @@ module AdamasV2
       result = origin.tree.resolve(expression.children.last)
       result_handle = @inventory.bridge.to_hir(origin.ref(result.ref))
       local_name = target.name
-      unless target.kind.var? && local_name && local_name != "self" && local_name != parameter.name
+      unless target.kind.var? && target.children.empty? && local_name && local_name != "_" && local_name != "self" && local_name != parameter.name
         raise refusal("UnsupportedMethodConstruction", "bind the constructed object to a fresh local", @inventory.bridge.to_hir(origin.ref(target.ref)))
       end
-      if returns_reference && !(result.kind.var? && result.name == local_name)
+      if returns_reference && !(result.kind.var? && result.children.empty? && result.name == local_name)
         raise refusal("UnsupportedReferenceReturn", "return the local bound by the construction assignment", result_handle)
       end
 
@@ -1219,12 +1249,34 @@ module AdamasV2
         else
           # Reuse the sealed body, never its caller argument or SSA result.
           targets = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR
-          expression.children.skip(1).each_with_index do |ref, index|
-            call_node = origin.tree.resolve(ref)
-            call_source = @inventory.bridge.to_hir(origin.ref(call_node.ref))
-            operations << lower_local_call(origin, call_node, call_source, local_name, 3 + index, targets)
+          # Every admitted name denotes the one fresh allocation (SSA 2).
+          # Bindings emit no IR, so only calls consume result IDs.
+          locals = Set{local_name}
+          call_count = 0
+          expression.children.skip(1).each do |ref|
+            statement = origin.tree.resolve(ref)
+            source = @inventory.bridge.to_hir(origin.ref(statement.ref))
+            if statement.kind.assign?
+              if statement.same?(result)
+                raise refusal("UnsupportedLocalAllocationCall", "end the local allocation method with a scalar call", source)
+              end
+              if statement.children.size != 2
+                raise refusal("UnsupportedLocalAllocationAlias", "expected a single local alias assignment", source)
+              end
+              destination = origin.tree.resolve(statement.children.first)
+              value = origin.tree.resolve(statement.children.last)
+              unless destination.kind.var? && destination.children.empty? && (name = destination.name) &&
+                     name != "_" && name != "self" && name != parameter.name && !locals.includes?(name) &&
+                     value.kind.var? && value.children.empty? && (value_name = value.name) && locals.includes?(value_name)
+                raise refusal("UnsupportedLocalAllocationAlias", "bind a fresh local to an already constructed local or alias", source)
+              end
+              locals.add(name)
+            else
+              operations << lower_local_call(origin, statement, source, locals, 3 + call_count, targets)
+              call_count += 1
+            end
           end
-          operations << ProjectNativeInstanceIROperation.return_value(1 + expression.children.size, result_handle)
+          operations << ProjectNativeInstanceIROperation.return_value(2 + call_count, result_handle)
         end
         operations
       when ProjectNativeInstanceInitializerRejected
@@ -1238,7 +1290,7 @@ module AdamasV2
       origin : ProjectSourceOrigin,
       expression : SyntaxNode,
       expression_handle : ProjectHirNodeHandle,
-      local_name : String,
+      locals : Set(String),
       result_id : Int32,
       targets : Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR),
     ) : ProjectNativeInstanceIROperation
@@ -1247,7 +1299,7 @@ module AdamasV2
         raise refusal("UnsupportedLocalAllocationCall", "expected a scalar method call on the constructed local", expression_handle)
       end
       receiver = origin.tree.resolve(expression.children.first)
-      unless receiver.kind.var? && receiver.name == local_name
+      unless receiver.kind.var? && receiver.children.empty? && (receiver_name = receiver.name) && locals.includes?(receiver_name)
         raise refusal("UnsupportedLocalAllocationCall", "call the scalar method on the exact constructed local", expression_handle)
       end
       literal = origin.tree.resolve(expression.children.last)
