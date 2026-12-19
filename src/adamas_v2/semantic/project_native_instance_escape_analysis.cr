@@ -22,7 +22,7 @@ module AdamasV2
     unknown_reason : ProjectNativeInstanceEscapeUnknown?
 
   # Read-only query for one allocation in sealed, straight-line method IR.
-  # A local result requires coverage of every use, including the called leaf.
+  # Cover every use, charging each invocation even when the body is shared.
   class ProjectNativeInstanceEscapeAnalysis
     def self.query(ir : ProjectNativeInstanceMethodIR, max_operations : Int32) : ProjectNativeInstanceEscapeFact
       raise ArgumentError.new("escape query requires a sealed instance method") unless ir.class == ProjectNativeInstanceMethodIR

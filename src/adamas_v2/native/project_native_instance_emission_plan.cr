@@ -244,7 +244,7 @@ module AdamasV2
         supported = if ir.allocation
                       initializer = ir.field_initialization.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
                       validate_initializer!(initializer, class_for(ir.method.owner))
-                      operations.size == initializer.field_writes.size + (ir.method.result_type.kind.reference? ? 2 : 3)
+                      validate_allocation_operations?(ir, initializer, operations)
                     elsif ProjectNativeInstanceMethodIR.reference_field_result_signature?(ir.method)
                       operations.size == 2
                     elsif ir.method.result_type.kind.reference?
@@ -267,6 +267,31 @@ module AdamasV2
       end
     rescue error : NativeInstanceRuntimeFactsError
       raise ProjectNativeInstanceEmissionPlanError.new("NativeFactsRejected", "runtime facts became stale after plan issuance")
+    end
+
+    private def validate_allocation_operations?(
+      ir : ProjectNativeInstanceMethodIR,
+      initializer : ProjectNativeInstanceInitializerIR,
+      operations : Array(ProjectNativeInstanceIROperation),
+    ) : Bool
+      count = initializer.field_writes.size
+      return false unless operations.size >= count + 2 && operations.first.kind.allocate? && operations.first.result_id == 2
+      return false unless operations[1, count].all? { |op| op.kind.initialize_field? && op.receiver_id == 2 }
+      returned = operations.last
+      return false unless returned.kind.return_value?
+      if ir.method.result_type.kind.reference?
+        return operations.size == count + 2 && returned.left_id == 2
+      end
+      calls = operations[count + 1, operations.size - count - 2]
+      return false if calls.empty?
+      calls.each_with_index.all? do |op, index|
+        call = op.scalar_call
+        op.kind.call_int32? && op.receiver_id == 2 && op.result_id == index + 3 &&
+          call && call.target.inventory.same?(@program.inventory) &&
+          call.target.allocation.nil? && call.target.reference_tail.nil? &&
+          call.target.method.owner.same_type?(ir.method.owner) &&
+          @program.method_index?(call.target.method) != nil
+      end && returned.left_id == calls.size + 2
     end
 
     private def validate_initializer!(initializer : ProjectNativeInstanceInitializerIR, planned : ProjectNativeInstancePlannedClass) : Nil

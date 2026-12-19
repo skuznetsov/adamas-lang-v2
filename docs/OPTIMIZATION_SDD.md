@@ -3,7 +3,7 @@
 **Status:** Two internal native pilots are implemented. The general pass architecture remains proposed.
 **Current frontier:** The scalar export path can fold exact union tests.
 The instance path can forward successive values of several local fields
-through a sealed scalar method call, including joins after explicit
+across sealed scalar method calls, including joins after explicit
 `if/else`. It retains allocation effects. Both optimizations are opt-in.
 A runtime benefit after LLVM optimization remains open.
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
@@ -324,14 +324,26 @@ result. The branches can nest or occur in sequence. Compare an Int32
 receiver field or the scalar parameter with zero or that parameter using
 the pinned signed `>` operation. The method seal checks the condition,
 operand IDs, arm delimiters and source identities. An implicit else,
-`elsif`, a conditional as the method result and intervening calls remain
-outside this profile.
+`elsif`, a conditional as the method result and calls inside the scalar
+leaf remain outside this profile.
+
+Successive calls on a fresh local share one field table. Each write or
+join identifies its caller operation as well as its position in the
+shared leaf. A later call can be the first reader of an earlier merge,
+even when the earlier scalar result is discarded. Mark that merge live
+at the producing call. The emitter gives each invocation its own scalar
+temporaries and retains the stored values and phis for subsequent calls.
+Require proof of every target and field access through the final return
+before forwarding any call. If either budget runs out, preserve the
+entire sequence of ordinary calls.
 
 Start both arms with the same incoming definitions. Leave an untouched
 field unchanged on that path. At `FieldEnd`, keep identical definitions
 and pair distinct ones by field. Walk back from the read sources to
-select live merges, including inner merges used only by an outer join.
-Emit a single `phi i32` for each selected field at that join. Use the
+select merges required by reads, including inner merges used only by an
+outer join. This selection is conservative. A read that only produces a
+discarded return value can still request a phi. Leave dead result removal
+to LLVM. Emit a single `phi i32` for each selected field at that join. Use the
 actual predecessor blocks after nested joins and checked arithmetic.
 Keep checked arithmetic and stores in the arm that owns them. Ordinary
 calls use receiver field addresses that dominate both arms.
@@ -400,6 +412,28 @@ objects matched byte for byte (2,168 bytes). The optimized bitcode
 retained four heap requests, four null checks and ten volatile pointer
 stores in each schedule. Recheck after changes to the leaf, allocation
 protocol or LLVM pipeline.
+
+The [call sequence](../spec/native/fixtures/instance-bridge-field-calls/main.cr)
+invokes `step(3)`, `step(-2)`, `shift(4)` and `read(1)` on one fresh
+receiver. The first three calls change `@value` and return `@other`.
+Only the next call consumes each changed value. All three schedules
+agree with pinned Crystal in debug and release on 13, -4, 40, 40, 6
+and 42. Starting at `Int32::MAX` traps in the first discarded call.
+Before LLVM optimization the forwarded caller has two live scalar phis,
+no field loads and all eight stores including the header. The shared
+methods still operate on their receiver.
+
+In a separate allocation probe, reuse the
+[counting host](../spec/native/fixtures/instance-bridge-stack-trial/heap_request_count.c)
+with the call sequence. The forwarded program made three requests in
+debug and release. Refusing request two trapped before any output.
+Refusing request three trapped after printing only 13.
+
+With LLVM 22.1.8 on Darwin arm64 the debug object went from 2,304 to
+2,296 bytes. All three release objects were byte-identical (2,056 bytes).
+The O2 bitcode retained three heap requests, three null checks and six
+volatile pointer stores in each schedule. Recheck these observations
+after changes to this source, call lowering, root policy or LLVM pipeline.
 
 A Darwin arm64 probe of the [mixed fixture](../spec/native/fixtures/instance-bridge-stack-trial/main.cr)
 captured `module.o` after `llc` for each unmodified input, before linking.

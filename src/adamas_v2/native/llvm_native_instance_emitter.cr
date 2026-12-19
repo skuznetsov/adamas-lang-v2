@@ -130,6 +130,9 @@ module AdamasV2
         values = {0 => "%receiver", 1 => "%argument"} of Int32 => String
         field_pointers = {} of ProjectNativeInstanceField => String
         branches = [] of NativeFieldBranch
+        # Forwarded values belong to this allocating method and its call sites.
+        forwarded_writes = nil
+        forwarded_merges = nil
         # A pointer first computed in one arm cannot be reused in its sibling.
         operations = ir.operations
         if operations.any?(&.kind.field_if?)
@@ -178,7 +181,9 @@ module AdamasV2
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
             if forwarded = @forwarded_fields.try { |fields| fields[operation]? }
-              values[result_id] = emit_forwarded_leaf(forwarded, planned, field_pointers, values, call.argument, method_index)
+              forwarded_writes ||= {} of Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation) => String
+              forwarded_merges ||= {} of NativeInstanceFieldMerge => String
+              values[result_id] = emit_forwarded_leaf(forwarded, planned, field_pointers, values, call.argument, method_index, operation, forwarded_writes, forwarded_merges)
             else
               receiver = value(values, operation.receiver_id)
               @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, i32 #{call.argument})"
@@ -223,12 +228,16 @@ module AdamasV2
       caller_values : Hash(Int32, String),
       argument : Int32,
       method_index : Int32,
+      call_operation : ProjectNativeInstanceIROperation,
+      writes : Hash(Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation), String),
+      merges : Hash(NativeInstanceFieldMerge, String),
     ) : String
       # The constructor input and the scalar leaf's argument belong to
       # different SSA scopes, even though both formals have ID 1.
       values = {1 => argument.to_s} of Int32 => String
-      merges = {} of NativeInstanceFieldMerge => String
       branches = [] of NativeFieldBranch
+      call_id = call_operation.result_id.not_nil!
+      forward_prefix = call_id == 3 ? "forward" : "forward_call_#{call_id}"
       forwarded.leaf.operations.each do |op|
         case op.kind
         when .field_if?
@@ -238,21 +247,23 @@ module AdamasV2
         when .field_end?
           branch = emit_field_end(branches)
           forwarded.merges_at(op).each do |merge|
-            then_value = forwarded_source_value(merge.then_source, values, caller_values, merges)
-            else_value = forwarded_source_value(merge.else_source, values, caller_values, merges)
+            then_value = forwarded_source_value(merge.then_source, caller_values, writes, merges)
+            else_value = forwarded_source_value(merge.else_source, caller_values, writes, merges)
             result = "%forward_merge_#{branch.prefix}_#{merge.field.index}"
             @lines << "  #{result} = phi i32 [ #{then_value}, %#{branch.then_predecessor.not_nil!} ], [ #{else_value}, %#{branch.else_predecessor.not_nil!} ]"
             merges[merge] = result
           end
         when .field_read?
           source = forwarded.source_for(op)
-          values[op.result_id.not_nil!] = forwarded_source_value(source, values, caller_values, merges)
+          values[op.result_id.not_nil!] = forwarded_source_value(source, caller_values, writes, merges)
         when .field_write?
           field = op.field.not_nil!
-          emit_field_store(planned, field, field_pointers[field], value(values, op.left_id))
+          stored = value(values, op.left_id)
+          emit_field_store(planned, field, field_pointers[field], stored)
+          writes[{call_operation, op}] = stored
         when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
           id = op.result_id.not_nil!
-          result = "%forward_#{id}"
+          result = "%#{forward_prefix}_#{id}"
           emit_arithmetic(forwarded.leaf, op, value(values, op.left_id), value(values, op.right_id), result, method_index)
           values[id] = result
         when .return_value?
@@ -266,16 +277,18 @@ module AdamasV2
 
     private def forwarded_source_value(
       source : NativeInstanceFieldSource,
-      values : Hash(Int32, String),
       caller_values : Hash(Int32, String),
+      writes : Hash(Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation), String),
       merges : Hash(NativeInstanceFieldMerge, String),
     ) : String
       if source.is_a?(NativeInstanceFieldMerge)
         merges[source]? || raise NativeInstanceEmissionError.new("MissingFieldMerge", "field merge has no dominating SSA value")
+      elsif source.is_a?(NativeInstanceFieldWrite)
+        writes[{source.call, source.write}]? || raise NativeInstanceEmissionError.new("MissingFieldWrite", "field write has no dominating SSA value")
       elsif source.kind.initialize_field?
         initializer_value(source, caller_values)
       else
-        value(values, source.left_id)
+        raise NativeInstanceEmissionError.new("InvalidFieldSource", "field source is not an initializer")
       end
     end
 

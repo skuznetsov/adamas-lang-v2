@@ -256,8 +256,21 @@ changes the predecessor block. All three release objects were identical
 on Darwin arm64 with LLVM 22.1.8. Keep the schedule opt-in. Replay the
 [product checks](spec/native/native_instance_product_integration_spec.cr)
 after changes to branch lowering, operator binding, allocation or the
-LLVM pipeline. Before admitting intervening calls, test invalidation
-by writes through other references.
+LLVM pipeline.
+
+The [call sequence](spec/native/fixtures/instance-bridge-field-calls/main.cr)
+tracks a fresh receiver through two calls to the same branching method,
+a straight-line overwrite and a final read. The [schedule](src/adamas_v2/native/native_instance_optimization.cr)
+keys each definition by invocation and operation. If only the next call
+reads a joined field, its phi still belongs to the preceding call.
+Ignoring the unbranched overwrite changes 13 and -4 to 9 and -8.
+Exhausting either analysis budget leaves the whole chain direct.
+All three release objects matched on Darwin arm64 with LLVM 22.1.8.
+Replay the [IR](spec/native/project_native_instance_program_spec.cr) and
+[product](spec/native/native_instance_product_integration_spec.cr) checks
+when call admission, field effects or emission change. Keep forwarding
+opt-in. Before allowing aliases or nested calls, test invalidation by
+writes through other references.
 
 The shadow stack-placement query combines the sealed method allocation's
 escape and field effects with exact measured layout. The fully covered

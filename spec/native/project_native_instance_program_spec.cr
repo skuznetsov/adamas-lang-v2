@@ -39,6 +39,12 @@ end
 
 private INSTANCE_PROGRAM_PROJECT = File.realpath(File.expand_path("fixtures/instance-bridge-basic", __DIR__))
 
+private def assert_native_field_write(source : AdamasV2::NativeInstanceFieldSource, call : AdamasV2::ProjectNativeInstanceIROperation, write : AdamasV2::ProjectNativeInstanceIROperation)
+  definition = source.as(AdamasV2::NativeInstanceFieldWrite)
+  definition.call.same?(call).should be_true
+  definition.write.same?(write).should be_true
+end
+
 private def instance_program_budget : AdamasV2::ProjectNominalIndexBudget
   AdamasV2::ProjectNominalIndexBudget.new(
     max_units: 8,
@@ -504,7 +510,9 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       forward = schedule.run(plan, mode)[call]
       reads = leaf.operations.select(&.kind.field_read?)
       writes = leaf.operations.select(&.kind.field_write?)
-      reads.map { |read| forward.source_for(read) }.should eq([b, a, writes[0], writes[1]])
+      reads.first(2).map { |read| forward.source_for(read) }.should eq([b, a])
+      assert_native_field_write(forward.source_for(reads[2]), call, writes[0])
+      assert_native_field_write(forward.source_for(reads[3]), call, writes[1])
       budget = ops.size + leaf.operations.size
       effects = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(caller, max_operations: budget)
       effects.coverage_gap.should be_nil
@@ -600,10 +608,10 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       # No phi is needed for untouched a or overwritten c.
       outer = forward.source_for(reads.last).as(AdamasV2::NativeInstanceFieldMerge)
       inner = outer.then_source.as(AdamasV2::NativeInstanceFieldMerge)
-      outer.else_source.should eq(writes[3])
-      inner.then_source.should eq(writes[1])
-      inner.else_source.should eq(writes[0])
-      forward.source_for(reads[3]).should eq(writes[0])
+      assert_native_field_write(outer.else_source, call, writes[3])
+      assert_native_field_write(inner.then_source, call, writes[1])
+      assert_native_field_write(inner.else_source, call, writes[0])
+      assert_native_field_write(forward.source_for(reads[3]), call, writes[0])
       forward.source_for(reads[-3]).should eq(caller.operations[1])
       forward.source_for(reads[-2]).should eq(outer)
       forward.merges_at(inner_end).should eq([inner])
@@ -675,7 +683,97 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     schedule.run(plan, mode, max_field_operations: cost - 1).should be_empty
     forwards = schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost)
     forwards.keys.should eq([call])
-    reads.map { |read| forwards[call].source_for(read) }.should eq([initializer, initializer, writes[0], writes[1]])
+    reads.first(2).map { |read| forwards[call].source_for(read) }.should eq([initializer, initializer])
+    assert_native_field_write(forwards[call].source_for(reads[2]), call, writes[0])
+    assert_native_field_write(forwards[call].source_for(reads[3]), call, writes[1])
+  end
+
+  it "tracks reaching writes and live joins by invocation through a complete local call chain" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-field-calls", __DIR__))
+    _, program = build_instance_program(project, "native-instance-field-calls")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    caller = plan.method_irs.find!(&.method.name.==("local"))
+    ops = caller.operations
+    _, value, other, first, second, shift, read, returned = ops
+    calls = ops.select(&.kind.call_int32?)
+    calls.map(&.result_id).should eq([3, 4, 5, 6])
+    calls.map(&.scalar_call.not_nil!.argument).should eq([3, -2, 4, 1])
+    returned.left_id.should eq(6)
+    targets = calls.map(&.scalar_call.not_nil!.target)
+    targets[0].same?(targets[1]).should be_true
+    budget = ops.size + targets.sum(&.operations.size)
+    declarations = targets.map(&.method.declaration)
+    escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query(caller, max_operations: budget)
+    escape.dependencies.should eq(declarations)
+    effects = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(caller, max_operations: budget)
+    effects.dependencies.should eq([value.initializer.not_nil!.method.declaration] + declarations)
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+    {budget - 1, budget - targets.last.operations.size - 1}.each do |limit|
+      schedule.run(plan, mode, max_escape_operations: limit).should be_empty
+      schedule.run(plan, mode, max_field_operations: limit).should be_empty
+    end
+    forwards = schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget)
+    forwards.keys.should eq(calls)
+    step = forwards[first].leaf
+    forwards[second].leaf.same?(step).should be_true
+    join = step.operations.find!(&.kind.field_end?)
+    reads = step.operations.select(&.kind.field_read?)
+    writes = step.operations.select(&.kind.field_write?)
+    # Neither step returns @value. Only a later invocation needs its phi.
+    previous = value
+    {first, second}.each do |call|
+      forward = forwards[call]
+      forward.source_for(reads.first).same?(previous).should be_true
+      forward.source_for(reads.last).same?(other).should be_true
+      merges = forward.merges_at(join)
+      merges.size.should eq(1)
+      merged = merges.first
+      merged.call.same?(call).should be_true
+      assert_native_field_write(merged.then_source, call, writes[0])
+      assert_native_field_write(merged.else_source, call, writes[1])
+      previous = merged
+    end
+    shift_ops = forwards[shift].leaf.operations
+    forwards[shift].source_for(shift_ops.find!(&.kind.field_read?)).same?(previous).should be_true
+    last_read = forwards[read].leaf.operations.find!(&.kind.field_read?)
+    assert_native_field_write(forwards[read].source_for(last_read), shift, shift_ops.find!(&.kind.field_write?))
+
+    seal = AdamasV2::ProjectNativeInstanceMethodIR
+    forge = AdamasV2::ProjectNativeInstanceIROperation
+    missing = ops.dup
+    missing.delete_at(4)
+    expect_raises(ArgumentError) { seal.issue_for_spec(caller, missing) }
+    expect_raises(ArgumentError) { seal.issue_for_spec(caller, ops.dup.swap(3, 4)) }
+    {
+      forge.forge_for_spec(second.kind, 3, 2, nil, nil, nil, nil, second.source, call: second.scalar_call),
+      forge.forge_for_spec(second.kind, 4, 0, nil, nil, nil, nil, second.source, call: second.scalar_call),
+      forge.forge_for_spec(second.kind, 4, 2, nil, nil, nil, nil, second.source, call: first.scalar_call),
+      forge.forge_for_spec(second.kind, 4, 2, nil, nil, nil, nil, first.source, call: second.scalar_call),
+    }.each do |forged|
+      changed = ops.dup
+      changed[4] = forged
+      expect_raises(ArgumentError) { seal.issue_for_spec(caller, changed) }
+    end
+    stale = forge.forge_for_spec(returned.kind, nil, nil, 3, nil, nil, nil, returned.source)
+    expect_raises(ArgumentError) { seal.issue_for_spec(caller, ops[0...-1] + [stale]) }
+  end
+
+  it "keeps the whole local call chain direct when repeated calls exhaust the default budget" do
+    template = File.read(File.expand_path("fixtures/instance-bridge-field-calls/main.cr", __DIR__))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-call-budget") do |scratch|
+      File.write(File.join(scratch, "main.cr"), template.sub("    obj.step(3)\n", "    obj.step(3)\n" * 8))
+      _, program = build_instance_program(File.realpath(scratch), "native-instance-call-budget")
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+      schedule = AdamasV2::NativeInstanceOptimizationSchedule
+      schedule.run(plan, mode).should be_empty
+      schedule.run(plan, mode, max_escape_operations: 256, max_field_operations: 256).size.should eq(11)
+      emitter = AdamasV2::LLVMNativeInstanceEmitter
+      emitter.emit(plan, mode).should eq(emitter.emit(plan))
+    end
   end
 
   it "keeps ordinary calls beyond the forwarding budget even when every store repeats" do

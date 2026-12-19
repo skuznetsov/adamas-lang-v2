@@ -293,8 +293,8 @@ local to `::Owner.new(parameter)`, then returns that local. Resolve the
 absolute constructor to the same inventoried class and reuse its sealed
 one-field Int32 initializer. The [method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
 requires `Allocate`, `InitializeField`, then `ReturnValue`. The scalar
-form below can initialize several fields and inserts `CallInt32`
-immediately before the return.
+form below can initialize several fields and inserts one or more
+`CallInt32` operations before the return.
 
 `Allocate` owns the source `new` call and produces a fresh reference
 (value 2). It has no field, initializer or value operand. Its lowering
@@ -337,8 +337,9 @@ process-lifetime policy remain the same.
 
 ### First method-local allocation and shadow escape facts
 
-Admit a same-owner construction assignment followed by a call on that
-exact local, with a decimal Int32 literal as argument and an Int32 result.
+Admit a same-owner construction assignment followed by one or more calls
+on that exact local. Each takes a decimal Int32 literal and returns an
+Int32. The last call supplies the result of the allocating method.
 The scalar constructor can bind several `::Int32` instance variables.
 Top-level construction supplies decimal literals. Inside the allocating
 method, each argument of a multi-field constructor is the method's scalar
@@ -346,29 +347,30 @@ parameter or a decimal Int32 literal. Validate each argument against its
 own source position even when values coincide. Mixed scalar and reference
 initializers remain outside this form.
 
-The call must resolve to a sealed scalar leaf that reads Int32 receiver
+Each call must resolve to a sealed scalar leaf that reads Int32 receiver
 fields and returns an Int32. It can overwrite a field with its argument
 or the result of pinned Int32 arithmetic on the same or another field.
 An explicit `if/else` can select which writes execute before the result.
 Both arms are limited to the sealed scalar operations and nested branches.
 The method IR records one allocation, each initializer write in parameter
-order, the call receiver and target, and the terminal scalar result.
-Reentry, additional allocations, reference stores and calls with
-incomplete bindings remain outside the slice.
+order and each call in source order. Check the exact receiver, target,
+source argument and distinct SSA result for every call, even if its
+result is discarded. Reentry, aliases, rebinding, additional allocations,
+reference stores and calls with incomplete bindings remain outside the slice.
 
 Give the invocation its own caller slot using the same allocation order
 as a returned allocation. The method installs the new reference before
-the nested call. The slot remains a process-lifetime root, and the source
+the first nested call. The slot remains a process-lifetime root, and the source
 result travels as an Int32. Runtime retention in this baseline and
 source-level escape are separate facts.
 
 [`ProjectNativeInstanceEscapeAnalysis`](../src/adamas_v2/semantic/project_native_instance_escape_analysis.cr)
 queries the sealed method IR for the first allocation. A return of its
 reference establishes `Escapes(caller)`. A scalar return after the
-closed scalar call establishes `NoEscape(method scope)` only if the
-query covers the call and all leaf operations. Storing an Int32 into the
+closed scalar calls establishes `NoEscape(method scope)` only if the
+query covers every call and all its leaf operations. Storing an Int32 into the
 receiver publishes no reference. Record the allocation,
-method scope, covered operation sources, and resolved callee dependency.
+method scope, covered operation sources and resolved callee dependencies.
 Return `Unknown` for missing coverage or insufficient operation budget.
 These queries are bound to the supplied sealed IR. They publish no
 cross-snapshot cache and carry no authority to choose storage or edit roots.
@@ -394,9 +396,11 @@ of one, only `Allocate` has been visited. The initialization remains
 `Unknown` and there is no initializer dependency. A budget of two
 reaches `InitializeField` and records both the write witness and the
 initializer declaration. Later initializations add their own field
-witnesses and share this declaration dependency. A nested scalar call
-visits the sealed leaf on the constructed receiver. Each witness records
-the access source, field declaration and receiver origin.
+witnesses and share this declaration dependency. Visit each nested scalar
+call on the constructed receiver. Both queries charge repeated invocations
+of the same sealed body separately and record their dependencies in order.
+Each witness records the access source, field declaration and receiver
+origin.
 In a query of the leaf itself, its declaration identifies the symbolic
 receiver. The enclosing method, covered operations, and initializer and
 callee declarations bind the result to the captured source. Execution may
@@ -416,7 +420,7 @@ initialization and first read. Charge each visited operation once.
 Preserve an observed effect as `KnownPresent` even when a later operation
 is uncovered or the budget runs out. An unobserved effect is `Unknown`
 in that case. Only complete coverage yields `KnownAbsent` for either one.
-A local construction followed by a scalar call has both effects. A method
+A local construction followed by scalar calls has both effects. A method
 that returns the constructed reference initializes the field, and any
 read by its caller is outside that query. An isolated leaf reads its
 receiver field.
@@ -433,8 +437,9 @@ The [optional instance schedule](OPTIMIZATION_SDD.md#local-field-forwarding)
 can reuse the most recently stored Int32 at each read. Query escape and
 field effects on the current sealed plan. Each query has a separate
 default budget of 64 operations per allocating method, including the
-allocation, one operation per initializer field, the call and the caller
-return (N + 3 operations), plus the entire leaf through its return.
+allocation, one operation per initializer field, each call and the caller
+return. For N fields and K calls this costs N + K + 2 caller operations
+plus the entire body through its return for each of the K invocations.
 Require `NoEscape` for this allocation, complete field coverage and no
 observability blocker. Match every access in order to the allocation's
 receiver origin, the accessed field's declaration, operation kind and source.
@@ -444,8 +449,9 @@ admits 58 writes followed by a read and return for a single field. A
 59th write gives ordinary IR identical to direct emission.
 
 The only admitted caller sequence is `Allocate`, one or more
-`InitializeField` operations, `CallInt32` and `ReturnValue`. The call
-consumes the initialized reference.
+`InitializeField` operations, one or more `CallInt32` operations and
+`ReturnValue`. Each call consumes the initialized reference. Require a
+complete access trace through the last return before replacing any call.
 The nested target and the emitted catalog entry must have the same
 inventory, method and source operations. The IR validator replays
 the field, operand IDs, operator bindings and return against the source.
@@ -454,9 +460,12 @@ from the ordered initializer writes. A read must find its exact field
 in this map. Only a validated scalar write to that declaration changes
 its definition along an arm. Fork the map at the branch and join the
 two normal exits by field identity. A later read can depend on several
-definitions. It cannot see a write from a sibling arm. Keep ordinary
-emission for unsupported operations, returned references, missing proofs
-or observable allocations. The schedule recomputes the proof at emission
+definitions. It cannot see a write from a sibling arm. Carry each field's
+exit definition into the next call, including a join with no reader in
+its own method. Identify a write or join by both its invocation and its
+operation in the shared body. Keep ordinary emission for unsupported
+operations, returned references, missing proofs or observable allocations.
+The schedule recomputes the proof at emission
 and never consumes a projected root table. Placement decisions remain
 shadow-only. All three runtime
 obligations for root lifetime, allocation failure and collection stand.
@@ -471,8 +480,8 @@ independent operation budgets per method. A direct reference return
 blocks the non-escape requirement. An incomplete escape or field-effect
 query blocks its respective requirement even when the other query closes.
 
-For the sealed local allocation followed by an Int32 receiver leaf, the
-initializer and leaf restrict source uses to scalar field reads, writes
+For the sealed local allocation followed by Int32 receiver calls, the
+initializer and leaves restrict source uses to scalar field reads, writes
 and arithmetic. Require complete operation coverage and non-escape
 to close this local observability check. Keep it open and report the source
 witness when an allocated class declares `finalize`, the project contributes
