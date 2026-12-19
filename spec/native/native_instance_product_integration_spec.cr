@@ -229,9 +229,10 @@ private NATIVE_INSTANCE_PENDING_STACK_GAPS = AdamasV2::ProjectNativeInstanceStac
 
 private def native_instance_allocation_call(
   plan : AdamasV2::ProjectNativeInstanceEmissionPlan,
-  allocation : AdamasV2::ProjectNativeInstanceIROperation,
+  method : AdamasV2::ProjectNativeInstanceMethodIR,
 ) : String
-  klass = plan.class_for(allocation.initializer.not_nil!.klass.type_key)
+  allocation = method.allocation.not_nil!
+  klass = plan.class_for(method.method.owner)
   "  %value_#{allocation.result_id} = call ptr @GC_malloc(i64 #{klass.layout.size_bytes})"
 end
 
@@ -262,13 +263,13 @@ private def project_native_instance_stack_trial(
   end
 
   allocation = local.allocation.not_nil!
-  klass = plan.class_for(allocation.initializer.not_nil!.klass.type_key)
+  klass = plan.class_for(local.method.owner)
   header = native_instance_stack_trial_header(plan, local)
   ir = replace_native_instance_ir_line(ir, header, header.sub(", ptr %result_root", ""))
   scope = symbol.sub("instance_", "")
   raw = "%value_#{allocation.result_id}"
   checked_request = <<-LLVM
-    #{native_instance_allocation_call(plan, allocation)}
+    #{native_instance_allocation_call(plan, local)}
       %allocation_is_null_#{scope} = icmp eq ptr #{raw}, null
       br i1 %allocation_is_null_#{scope}, label %allocation_failed_#{scope}, label %allocation_ready_#{scope}
     allocation_failed_#{scope}:
@@ -349,7 +350,7 @@ private def redirect_native_local_allocation(
 ) : String
   plan = projection.plan
   local = projection.method_ir
-  allocation = native_instance_allocation_call(plan, local.allocation.not_nil!)
+  allocation = native_instance_allocation_call(plan, local)
   entry = "#{native_instance_stack_trial_header(plan, local)}\nentry:\n#{allocation.sub("@GC_malloc(", "@adamas_spec_allocate(")}\n"
   ir.includes?(entry).should be_true, "expected the emitted local heap allocation"
   ir.sub(entry, entry.sub("@adamas_spec_allocate(", "@#{symbol}(")) + "\ndeclare ptr @#{symbol}(i64)\n"
@@ -365,7 +366,7 @@ private def instrument_native_stack_copy(
   plan = projection.plan
   local = projection.method_ir
   allocation = local.allocation.not_nil!
-  klass = plan.class_for(allocation.initializer.not_nil!.klass.type_key)
+  klass = plan.class_for(local.method.owner)
   copy_type = "%instance_class_#{klass.class_id}"
   alignment = klass.layout.alignment_bytes
   heap = "%value_#{allocation.result_id}"
@@ -401,15 +402,35 @@ private def instrument_native_stack_copy(
   ir + "\ndeclare void @adamas_spec_check_local_receiver(ptr)\n"
 end
 
+private def check_native_method_allocation_order(ir : String, local : Bool) : Nil
+  start = ir.index!(" @instance_method_0(")
+  body = ir[start...ir.index!("\n}", start)]
+  steps = [
+    "%value_2 = call ptr @GC_malloc(",
+    "%allocation_is_null_method_0 = icmp eq ptr %value_2, null",
+    "br i1 %allocation_is_null_method_0, label %allocation_failed_method_0, label %allocation_ready_method_0",
+    "allocation_failed_method_0:",
+    "call void @llvm.trap()",
+    "unreachable",
+    "allocation_ready_method_0:",
+    "store volatile ptr %value_2, ptr %result_root",
+    "store i32 0, ptr %header_method_0,",
+    "store i32 %argument, ptr %constructor_field_method_0_0,",
+    local ? "%value_3 = call i32 @instance_method_1(ptr %value_2, i32 1)" : "ret void",
+  ]
+  positions = steps.map { |step| body.index!(step) }
+  positions.should eq(positions.sort), body
+end
+
 private def check_native_method_field_effects(report : AdamasV2::SpecSupport::NativeInstanceReceiverReport, local : Bool) : Nil
   method = report.program.invocations.first.method_ir
   allocation = method.allocation.not_nil!
-  initializer = allocation.initializer.not_nil!
+  initializer = method.field_initialization.not_nil!.initializer.not_nil!
   write = initializer.field_writes.first
   construction = AdamasV2::ProjectNativeInstanceFieldWitness.new(allocation.source, write.field.declaration, write.source)
   build = report.method_taints.find! { |summary| summary.scope == method.method.declaration }
   leaf_ir = if local
-              method.operations[1].scalar_call.not_nil!.target
+              method.operations.find!(&.kind.call_int32?).scalar_call.not_nil!.target
             else
               report.program.invocations.find! { |invocation| invocation.method_ir.method.name == "bump" }.method_ir
             end
@@ -428,8 +449,23 @@ private def check_native_method_field_effects(report : AdamasV2::SpecSupport::Na
   build.evidence.first(2).should eq([allocation.source, write.source])
 
   analysis = AdamasV2::ProjectNativeInstanceTaintAnalysis
+  before_write = analysis.query(method, max_operations: 1)
+  before_write.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+  before_write.field_initialization_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::Unknown)
+  before_write.field_initialization.should be_nil
+  before_write.evidence.should eq([allocation.source])
+  before_write.dependencies.should be_empty
+
+  after_write = analysis.query(method, max_operations: 2)
+  after_write.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+  after_write.field_initialization.should eq(construction)
+  after_write.field_initialization_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+  after_write.field_read_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::Unknown)
+  after_write.evidence.should eq([allocation.source, write.source])
+  after_write.dependencies.should eq([initializer.method.declaration])
+
   if local
-    call = method.operations[1]
+    call = method.operations.find!(&.kind.call_int32?)
     build.field_read_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
     read = AdamasV2::ProjectNativeInstanceFieldWitness.new(allocation.source, write.field.declaration, field_read.source)
     build.field_read.should eq(read)
@@ -453,16 +489,6 @@ private def check_native_method_field_effects(report : AdamasV2::SpecSupport::Na
     build.field_read.should be_nil
     build.dependencies.should eq([initializer.method.declaration])
     build.evidence.should eq([allocation.source, write.source, method.operations.last.source])
-
-    before_write = analysis.query(method, max_operations: 1)
-    before_write.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
-    before_write.field_initialization_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::Unknown)
-    before_write.evidence.should eq([allocation.source])
-    before_write.dependencies.should eq(build.dependencies)
-
-    before_return = analysis.query(method, max_operations: 2)
-    before_return.field_initialization_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
-    before_return.field_read_state.should eq(AdamasV2::ProjectNativeInstanceEffectState::Unknown)
   end
 end
 
@@ -705,21 +731,20 @@ describe "ProductCompiler native instance integration" do
           snapshot.resolve(fact.scope).name.should eq("build")
           snapshot.resolve(fact.allocation.not_nil!).name.should eq("new")
           fact.evidence.first.should eq(fact.allocation)
+          fact.evidence[1].should eq(assessment.field_effects.field_initialization.not_nil!.source)
           report.escape_by_allocation.should eq({0 => :unknown})
           ir = observation.assembler_input.not_nil!
           ir.should contain("@instance_roots = internal global [3 x ptr] zeroinitializer")
 
+          check_native_method_allocation_order(ir, local: kind == :local)
           if kind == :local
             fact.dependencies.map { |source| snapshot.resolve(source).name }.should eq(["bump"])
-            fact.evidence.map { |source| snapshot.resolve(source).name }.should eq(["new", "bump", "@value", "+", nil, "bump"])
-            local_call = "  %value_3 = call i32 @instance_method_1(ptr %value_2, i32 1)"
-            root_store = "  store volatile ptr %value_2, ptr %result_root"
-            ir.index(root_store).not_nil!.should be < ir.index(local_call).not_nil!
+            fact.evidence[2..].map { |source| snapshot.resolve(source).name }.should eq(["bump", "@value", "+", nil, "bump"])
             ir.should contain("call i32 @instance_method_0(ptr %receiver_0, i32 11, ptr %root_slot_1)")
             ir.should contain("call i32 @instance_method_0(ptr %receiver_1, i32 37, ptr %root_slot_2)")
           else
             fact.dependencies.should be_empty
-            fact.evidence.map { |source| snapshot.resolve(source).name }.should eq(["new", "fresh"])
+            fact.evidence[2..].map { |source| snapshot.resolve(source).name }.should eq(["fresh"])
           end
 
           if mode == "debug"
@@ -738,7 +763,7 @@ describe "ProductCompiler native instance integration" do
               short_escape.escape.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceEscapeUnknown::BudgetExhausted)
               short_escape.field_effects.coverage_gap.should be_nil
               short_escape.root_projection.should be_nil
-              short_fields = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 6, max_field_operations: 3).first
+              short_fields = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 7, max_field_operations: 3).first
               short_fields.stack_proof_gaps.should eq(uncovered_observability | AdamasV2::ProjectNativeInstanceStackProofGap::FieldEffects)
               short_fields.escape.should eq(fact)
               short_fields.field_effects.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
@@ -752,20 +777,21 @@ describe "ProductCompiler native instance integration" do
             plain.assembler_input.should eq(ir)
 
             method = report.program.invocations.first.method_ir
-            expect_raises(ArgumentError, "construction must use the sealed Int32 initializer and its exact source call") do
+            expect_raises(ArgumentError, "field initialization must write the exact sealed initializer field to the allocated receiver using the source argument") do
               method.with_forged_constructor_argument_for_spec
             end
             if kind == :local
               expect_raises(ArgumentError, "local allocation call must use the exact constructed receiver") do
                 method.with_forged_local_receiver_for_spec
               end
-              short = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query(method, max_operations: 3)
-              short.escape.should eq(AdamasV2::ProjectNativeInstanceEscape::Unknown)
-              short.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceEscapeUnknown::BudgetExhausted)
-              short.evidence.should eq(fact.evidence.first(3))
-              short.dependencies.should eq(fact.dependencies)
-              AdamasV2::ProjectNativeInstanceEscapeAnalysis.query(method, max_operations: 6).should eq(fact)
             end
+            budget = kind == :local ? 7 : 3
+            short = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query(method, max_operations: budget - 1)
+            short.escape.should eq(AdamasV2::ProjectNativeInstanceEscape::Unknown)
+            short.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceEscapeUnknown::BudgetExhausted)
+            short.evidence.should eq(fact.evidence.first(budget - 1))
+            short.dependencies.should eq(fact.dependencies)
+            AdamasV2::ProjectNativeInstanceEscapeAnalysis.query(method, max_operations: budget).should eq(fact)
           end
 
           stdout = IO::Memory.new
@@ -1187,7 +1213,7 @@ describe "ProductCompiler native instance integration" do
         failure = ->(ir : String) do
           entry = "#{native_instance_stack_trial_header(plan, local)}\nentry:\n"
           allocation = local.allocation.not_nil!
-          before = entry + native_instance_allocation_call(plan, allocation) + "\n"
+          before = entry + native_instance_allocation_call(plan, local) + "\n"
           ir.includes?(before).should be_true
           ir.sub(before, "#{entry}  %value_#{allocation.result_id} = inttoptr i64 0 to ptr\n")
         end

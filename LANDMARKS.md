@@ -181,21 +181,28 @@ derives `NoEscape(method scope)` from the receiver use in the sealed
 scalar leaf and `Escapes(caller)` from the reference return. Both emitted
 programs match pinned Crystal in debug and release. Enabling the report
 preserves the assembler input. The query exposes the callee dependency
-and returns `Unknown` if its operation budget runs out inside the leaf.
+and returns `Unknown` if its operation budget runs out before the return.
 Replay both decisions and the budget check when the admitted operations
 or the seal change.
 
-The same sealed method IR supplies shadow facts for field initialization
-and reads. The allocating method observes its initializer write. The
-local form also observes the nested leaf's read on the fresh receiver.
+The [sealed method IR](src/adamas_v2/semantic/project_native_instance_ir.cr)
+separates `Allocate` from `InitializeField`. The first operation retains
+the checked heap request, caller root and class header. Only the second
+supplies the initializer dependency and the source field-write witness.
+Escape coverage takes seven operations in the local form and three in
+the returned form. The [IR tests](spec/native/project_native_instance_program_spec.cr)
+reject missing, reordered or misdirected stores. The local form also
+observes the nested leaf's read on the fresh receiver.
 The returned form can prove absence of a read within its own scope. A
 budget cut preserves observed witnesses and leaves unvisited effects
 unknown. The report carries source handles for the field and receiver
 and dependencies on the exact initializer and leaf. The observed
-debug assembler input is identical with reporting on and off. Replay these
-checks when the method seal, field operations, or budget accounting
-change. Allocation and reclamation decisions remain behind the memory
-publication contract.
+debug assembler input is identical with reporting on and off. Across
+the split, the input to `llvm-as` matched `cbc5bfe` byte for byte on the
+stack trial, interleaved locals, method allocation and retention fixtures.
+Replay these checks when the method seal, field operations, budget
+accounting or emitter changes. The memory publication contract still
+governs allocation and reclamation.
 [Collector spec](spec/native/native_instance_gc_roots_spec.cr),
 [product control](spec/native/native_instance_product_integration_spec.cr),
 [method allocation contract](docs/MEMORY_SDD.md#first-returned-method-allocation),

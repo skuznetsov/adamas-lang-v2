@@ -48,8 +48,15 @@ module AdamasV2
       ir.operations.each do |operation|
         return unknown(ProjectNativeInstanceEscapeUnknown::BudgetExhausted) unless cover(operation)
         case operation.kind
-        when .construct?
+        when .allocate?
           return unknown(ProjectNativeInstanceEscapeUnknown::UncoveredUse) unless operation.same?(allocation)
+        when .initialize_field?
+          # Using the new object as the destination of an Int32 store
+          # does not publish it. Storing its address would be a new use.
+          unless operation.receiver_id == allocation_id && operation.left_id != allocation_id &&
+                 operation.field.try(&.value_type.kind.int32?)
+            return unknown(ProjectNativeInstanceEscapeUnknown::UncoveredUse)
+          end
         when .call_int32?
           call = operation.scalar_call
           unless call && operation.receiver_id == allocation_id

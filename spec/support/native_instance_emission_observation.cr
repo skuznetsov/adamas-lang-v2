@@ -50,7 +50,7 @@ module AdamasV2
         @escape_by_allocation = @program.constructions.to_h do |allocation|
           {allocation.logical_object_id, :unknown}
         end
-        @method_placements = ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 6, max_field_operations: 7)
+        @method_placements = ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 7, max_field_operations: 7)
         @method_taints = plan.method_irs.map do |ir|
           ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 7)
         end
@@ -121,22 +121,21 @@ module AdamasV2
   class ProjectNativeInstanceMethodIR
     def with_forged_constructor_argument_for_spec : ProjectNativeInstanceMethodIR
       operations = @operations.dup
-      construction = operations.first
-      operations[0] = ProjectNativeInstanceIROperation.construct(2, 0, construction.initializer.not_nil!, construction.source)
+      operations[1] = ProjectNativeInstanceIROperation.initialize_field(2, 0, field_initialization.not_nil!.initializer.not_nil!)
       self.class.issue(@inventory, @method, @formals, operations)
     end
 
     def with_forged_local_receiver_for_spec : ProjectNativeInstanceMethodIR
       operations = @operations.dup
-      call = operations[1]
-      operations[1] = ProjectNativeInstanceIROperation.call_int32(3, 0, call.scalar_call.not_nil!, call.source)
+      call = operations[2]
+      operations[2] = ProjectNativeInstanceIROperation.call_int32(3, 0, call.scalar_call.not_nil!, call.source)
       self.class.issue(@inventory, @method, @formals, operations)
     end
 
     def with_forged_allocated_return_for_spec : ProjectNativeInstanceMethodIR
-      construction, returned = @operations
-      wrong_return = ProjectNativeInstanceIROperation.return_value(0, returned.source)
-      self.class.issue(@inventory, @method, @formals, [construction, wrong_return])
+      operations = @operations.dup
+      operations[-1] = ProjectNativeInstanceIROperation.return_value(0, operations.last.source)
+      self.class.issue(@inventory, @method, @formals, operations)
     end
 
     def with_swapped_reference_return_for_spec : ProjectNativeInstanceMethodIR

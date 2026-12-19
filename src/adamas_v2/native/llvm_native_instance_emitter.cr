@@ -147,15 +147,18 @@ module AdamasV2
             result = value_name(result_id)
             @lines << "  #{result} = sub i32 #{left}, #{right}"
             values[result_id] = result
-          when .construct?
-            initializer = operation.initializer || raise NativeInstanceEmissionError.new("UnsupportedInitializer", "method allocation has no sealed initializer")
+          when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
             raw = value_name(result_id)
             suffix = "method_#{method_index}"
             emit_allocation(planned.layout, raw, suffix)
             @lines << "  store volatile ptr #{raw}, ptr %result_root"
-            emit_object_fields(planned, initializer, raw, value(values, operation.left_id), suffix)
+            emit_object_header(planned, raw, suffix)
             values[result_id] = raw
+          when .initialize_field?
+            field = operation.field || raise NativeInstanceEmissionError.new("UnsupportedInitializer", "field initialization has no source-owned field")
+            receiver = value(values, operation.receiver_id)
+            emit_field_initialization(planned, field, receiver, value(values, operation.left_id), "method_#{method_index}")
           when .call_int32?
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
@@ -453,7 +456,8 @@ module AdamasV2
                 else
                   argument.to_s
                 end
-      emit_object_fields(planned, instruction.initializer, raw, operand, suffix)
+      emit_object_header(planned, raw, suffix)
+      emit_field_initialization(planned, instruction.initializer.field_writes.first.field, raw, operand, suffix)
     end
 
     private def emit_prior_root_stores(count : Int32, suffix : String) : Nil
@@ -483,23 +487,24 @@ module AdamasV2
       @lines << "#{ready}:"
     end
 
-    private def emit_object_fields(
+    private def emit_object_header(planned : ProjectNativeInstancePlannedClass, raw : String, suffix : String) : Nil
+      header_pointer = "%header_#{suffix}"
+      @lines << "  #{header_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr #{raw}, i32 0, i32 0"
+      @lines << "  store i32 #{planned.class_id}, ptr #{header_pointer}, align #{planned.layout.header_alignment_bytes}"
+    end
+
+    private def emit_field_initialization(
       planned : ProjectNativeInstancePlannedClass,
-      initializer : ProjectNativeInstanceInitializerIR,
+      field : ProjectNativeInstanceField,
       raw : String,
       initial_value : String,
       suffix : String,
     ) : Nil
-      layout = planned.layout
-      header_pointer = "%header_#{suffix}"
-      @lines << "  #{header_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr #{raw}, i32 0, i32 0"
-      @lines << "  store i32 #{planned.class_id}, ptr #{header_pointer}, align #{layout.header_alignment_bytes}"
-      write = initializer.field_writes.first
-      field_pointer = "%constructor_field_#{suffix}_#{write.field.index}"
-      field_alignment = layout.field_alignment_bytes[write.field.index]? ||
+      field_pointer = "%constructor_field_#{suffix}_#{field.index}"
+      field_alignment = planned.layout.field_alignment_bytes[field.index]? ||
                         raise NativeInstanceEmissionError.new("InvalidFieldLayout", "initializer field has no target alignment")
-      @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr #{raw}, i32 0, i32 #{write.field.index + 1}"
-      @lines << "  store #{llvm_type(write.field.value_type)} #{initial_value}, ptr #{field_pointer}, align #{field_alignment}"
+      @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr #{raw}, i32 0, i32 #{field.index + 1}"
+      @lines << "  store #{llvm_type(field.value_type)} #{initial_value}, ptr #{field_pointer}, align #{field_alignment}"
     end
 
     private def emit_checked_add(left : String, right : String, result_id : Int32, scope : String) : Nil

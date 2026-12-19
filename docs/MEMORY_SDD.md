@@ -291,9 +291,25 @@ Admit a two-statement instance method with one non-ivar `::Int32`
 parameter and the exact absolute owner as its result. It binds a fresh
 local to `::Owner.new(parameter)`, then returns that local. Resolve the
 absolute constructor to the same inventoried class and reuse its sealed
-one-field Int32 initializer. The method IR carries one construction and
-one terminal reference return. The scalar-result form below admits
-one further body shape.
+one-field Int32 initializer. The [method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
+requires `Allocate`, `InitializeField`, then `ReturnValue`. The scalar
+form below inserts `CallInt32` immediately before the return.
+
+`Allocate` owns the source `new` call and produces a fresh reference
+(value 2). It has no field, initializer or value operand. Its lowering
+requests the owner's measured size from the collector, traps on null,
+installs the volatile caller root and writes the class header.
+`InitializeField` then stores the method argument (value 1) into that
+reference. It has no result. The method validator checks the receiver,
+value, field identity and write source against the sealed initializer
+whose own receiver is value 0. It rejects missing, reordered and
+cross-owner writes before emission. The existing `FieldRead` in a scalar
+leaf remains a separate access.
+
+The top-level program keeps its construction instruction with its own
+initializer IR. Both paths use the same header and field emitters.
+Separating the store grants no authority to elide a heap request, move
+the null trap, or shorten a root's lifetime.
 
 The native plan gives each allocating main invocation a distinct
 caller-owned slot in the existing process-rooted table. Constructors
@@ -324,9 +340,10 @@ Admit the same construction assignment followed by a call on that exact
 local, with a decimal Int32 literal as argument and an Int32 result.
 The same-owner call must resolve to a sealed scalar leaf that reads its
 receiver field, applies pinned Int32 arithmetic, and returns an Int32.
-The method IR records the allocation, call receiver and target, and
-terminal scalar result. Reentry, additional allocations, reference
-stores, and calls with incomplete bindings remain outside the slice.
+The method IR records the allocation and field write, the call receiver
+and target, and the terminal scalar result. Reentry, additional
+allocations, reference stores, and calls with incomplete bindings
+remain outside the slice.
 
 Give the invocation its own caller slot using the same allocation order
 as a returned allocation. The method installs the new reference before
@@ -346,29 +363,34 @@ cross-snapshot cache and carry no authority to choose storage or edit roots.
 
 The [product spec](../spec/native/native_instance_product_integration_spec.cr)
 compares the local and returned forms against pinned Crystal in debug and
-release and compares the actual assembler input with the report enabled
-and disabled. The local query visits three method operations and three
-leaf operations. A budget of three stops inside the leaf and returns
-`Unknown(BudgetExhausted)` with the evidence traversed. The spec checks
-both escape decisions and rejects forged constructor and call operands.
+release. It compares debug assembler input with the report enabled and
+disabled. The local escape query visits four method operations and
+three leaf operations. The returned form visits three operations. Both
+charge the scalar store as a use of its destination. A budget of six
+for the local form or two for the returned form stops before the terminal
+return and yields `Unknown(BudgetExhausted)`. In both modes the spec
+checks the branch to the null trap and the order of the volatile root
+store, header, field write and first use in the actual assembler input.
 
 ### Shadow field effects from method IR
 
 [`ProjectNativeInstanceTaintAnalysis`](../src/adamas_v2/semantic/project_native_instance_taint_analysis.cr)
 queries the sealed native instance method IR for two source effects:
-instance-field initialization and instance-field reads. A construction
-visits the implicit field write from its sealed initializer. A nested
-scalar call visits the sealed leaf on the constructed receiver. The
-witness records the access source, field declaration, and receiver origin.
+instance-field initialization and instance-field reads. With a budget
+of one, only `Allocate` has been visited. The initialization remains
+`Unknown` and there is no initializer dependency. A budget of two
+reaches `InitializeField` and records both the write witness and the
+initializer declaration. A nested scalar call visits the sealed leaf
+on the constructed receiver. Each witness records the access source,
+field declaration and receiver origin.
 In a query of the leaf itself, its declaration identifies the symbolic
 receiver. The enclosing method, covered operations, and initializer and
 callee declarations bind the result to the captured source. Execution may
 terminate before a covered access.
 
-Charge each visited operation, including the implicit initializer write,
-to the request budget. Preserve an observed effect as `KnownPresent`
-even when a later operation is uncovered or the budget runs out. An
-unobserved effect is `Unknown` in that case. Only complete coverage of
+Charge each visited operation once. Preserve an observed effect as
+`KnownPresent` even when a later operation is uncovered or the budget
+runs out. An unobserved effect is `Unknown` in that case. Only complete coverage of
 the two modeled field effects yields `KnownAbsent` for either one. A
 local construction followed by a scalar call has both effects. A method
 that returns the constructed reference initializes the field, and any

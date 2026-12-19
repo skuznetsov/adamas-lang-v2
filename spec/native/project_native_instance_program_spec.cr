@@ -3,11 +3,37 @@ require "../../src/adamas_v2"
 require "../support/native_instance_bridge"
 require "../support/toolchain_manifest"
 
+alias SpecInstanceOpKind = AdamasV2::ProjectNativeInstanceIROperationKind
+
 # Expose the actual plan tables only in this spec to exercise validation after
 # corruption. No production accessor permits mutation of the tables.
 class AdamasV2::ProjectNativeInstanceEmissionPlan
   def root_tables_for_spec : Tuple(Hash(Int32, Int32), Hash(Int32, Int32))
     {@construction_slots, @invocation_slots}
+  end
+end
+
+class AdamasV2::ProjectNativeInstanceMethodIR
+  def self.issue_for_spec(ir : self, operations : Array(AdamasV2::ProjectNativeInstanceIROperation))
+    issue(ir.inventory, ir.method, ir.formals, operations, ir.reference_tail)
+  end
+end
+
+class AdamasV2::ProjectNativeInstanceInitializerIR
+  def self.issue_for_spec(ir : self, writes : Array(AdamasV2::ProjectNativeInstanceFieldWrite))
+    issue(ir.inventory, ir.klass, ir.method, ir.formals, writes)
+  end
+end
+
+class AdamasV2::ProjectNativeInstanceFieldWrite
+  def self.issue_for_spec(receiver_id : Int32, value_id : Int32, field : AdamasV2::ProjectNativeInstanceField, source : AdamasV2::ProjectHirNodeHandle)
+    issue(receiver_id, value_id, field, source)
+  end
+end
+
+class AdamasV2::ProjectNativeInstanceIROperation
+  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil)
+    new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call)
   end
 end
 
@@ -128,6 +154,108 @@ describe "whole-source native instance program IR" do
 end
 
 describe "whole-source native instance emission" do
+  it "separates allocation and field initialization in method IR" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-stack-trial", __DIR__))
+    _, program = build_instance_program(project, "native-instance-field-effects")
+    local = program.invocations.find! { |call| call.method_ir.method.name == "local" }.method_ir
+    fresh = program.invocations.find! { |call| call.method_ir.method.name == "fresh" }.method_ir
+    local.operations.map(&.kind.to_s).should eq(["Allocate", "InitializeField", "CallInt32", "ReturnValue"])
+    fresh.operations.map(&.kind.to_s).should eq(["Allocate", "InitializeField", "ReturnValue"])
+    local.operations.map(&.result_id).should eq([2, nil, 3, nil])
+    local.operations.last.left_id.should eq(3)
+    fresh.operations.map(&.result_id).should eq([2, nil, nil])
+    fresh.operations.last.left_id.should eq(2)
+  end
+
+  it "rejects forged allocation, initialization, and return contracts" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-interleaved-locals", __DIR__))
+    _, program = build_instance_program(project, "native-instance-forged-effects")
+    alpha = program.invocations.find! { |call| call.method_ir.method.owner.qualified_name == "Alpha" && call.method_ir.method.name == "local" }.method_ir
+    beta = program.invocations.find! { |call| call.method_ir.method.owner.qualified_name == "Beta" && call.method_ir.method.name == "local" }.method_ir
+    allocation, initialization, call, returned = alpha.operations
+    initializer = initialization.initializer.not_nil!
+    write = initializer.field_writes.first
+    other = beta.field_initialization.not_nil!
+    other_initializer = other.initializer.not_nil!
+    other_write = other_initializer.field_writes.first
+    allocation.result_id.should eq(2)
+    initialization.receiver_id.should eq(2)
+    initialization.left_id.should eq(1)
+    call.result_id.should eq(3)
+    call.receiver_id.should eq(2)
+    returned.left_id.should eq(3)
+
+    # Every operation is required in its original position.
+    operations = alpha.operations
+    [operations[1..], operations[0, 1] + operations[2..],
+     [initialization, allocation, call, returned], [allocation, call, initialization, returned],
+     [allocation, allocation, call, returned], [allocation, initialization, call],
+     [allocation, initialization, call, returned, returned]].each do |forged|
+      expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(alpha, forged) }
+    end
+
+    op = AdamasV2::ProjectNativeInstanceIROperation
+    # An allocation cannot absorb any initializer operands or effects.
+    [
+      op.forge_for_spec(SpecInstanceOpKind::Allocate, 9, nil, nil, nil, nil, nil, allocation.source),
+      op.forge_for_spec(SpecInstanceOpKind::Allocate, 2, 0, nil, nil, nil, nil, allocation.source),
+      op.forge_for_spec(SpecInstanceOpKind::Allocate, 2, nil, 1, nil, nil, nil, allocation.source),
+      op.forge_for_spec(SpecInstanceOpKind::Allocate, 2, nil, nil, 1, nil, nil, allocation.source),
+      op.forge_for_spec(SpecInstanceOpKind::Allocate, 2, nil, nil, nil, write.field, nil, allocation.source),
+      op.forge_for_spec(SpecInstanceOpKind::Allocate, 2, nil, nil, nil, nil, nil, allocation.source, initializer),
+      op.forge_for_spec(SpecInstanceOpKind::Allocate, 2, nil, nil, nil, nil, nil, write.source),
+    ].each do |forged|
+      error = expect_raises(ArgumentError) do
+        AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(alpha, [forged, initialization, call, returned])
+      end
+      error.message.should eq("allocation must use its exact source constructor call")
+    end
+
+    # Same-named fields from another owner and unrelated source handles cannot
+    # authorize a write, even when the receiver and operand IDs look valid.
+    [
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 0, 1, nil, write.field, nil, write.source, initializer),
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 2, 0, nil, write.field, nil, write.source, initializer),
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, 3, 2, 1, nil, write.field, nil, write.source, initializer),
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 2, 1, nil, other_write.field, nil, write.source, initializer),
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 2, 1, nil, write.field, nil, other_write.source, initializer),
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 2, 1, nil, other_write.field, nil, other_write.source, other_initializer),
+    ].each do |forged|
+      error = expect_raises(ArgumentError) do
+        AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(alpha, [allocation, forged, call, returned])
+      end
+      error.message.should eq("field initialization must write the exact sealed initializer field to the allocated receiver using the source argument")
+    end
+
+    [
+      AdamasV2::ProjectNativeInstanceFieldWrite.issue_for_spec(2, 1, write.field, write.source),
+      AdamasV2::ProjectNativeInstanceFieldWrite.issue_for_spec(0, 0, write.field, write.source),
+      AdamasV2::ProjectNativeInstanceFieldWrite.issue_for_spec(0, 1, other_write.field, write.source),
+      AdamasV2::ProjectNativeInstanceFieldWrite.issue_for_spec(0, 1, write.field, other_write.source),
+    ].each do |forged|
+      error = expect_raises(ArgumentError) do
+        AdamasV2::ProjectNativeInstanceInitializerIR.issue_for_spec(initializer, [forged])
+      end
+      error.message.should eq("initializer write does not bind the exact field, receiver, parameter, and source")
+    end
+
+    wrong_return = op.forge_for_spec(SpecInstanceOpKind::ReturnValue, nil, nil, 2, nil, nil, nil, returned.source)
+    expect_raises(ArgumentError) do
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(alpha, [allocation, initialization, call, wrong_return])
+    end
+    scalar_call = call.scalar_call.not_nil!
+    [
+      op.forge_for_spec(SpecInstanceOpKind::CallInt32, 3, 0, nil, nil, nil, nil, call.source, call: scalar_call),
+      op.forge_for_spec(SpecInstanceOpKind::CallInt32, 2, 2, nil, nil, nil, nil, call.source, call: scalar_call),
+      op.forge_for_spec(SpecInstanceOpKind::CallInt32, 3, 2, nil, nil, nil, nil, call.source,
+        call: AdamasV2::ProjectNativeInstanceIRCall.new(scalar_call.target, scalar_call.argument + 1)),
+    ].each do |forged|
+      expect_raises(ArgumentError) do
+        AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(alpha, [allocation, initialization, forged, returned])
+      end
+    end
+  end
+
   it "projects same-named allocating methods by owner and preserves interleaved roots" do
     project = File.realpath(File.expand_path("fixtures/instance-bridge-interleaved-locals", __DIR__))
     _, program = build_instance_program(project, "native-instance-interleaved-locals")
@@ -139,7 +267,7 @@ describe "whole-source native instance emission" do
       {"Alpha", "local", 5}, {"Beta", "local", 6}, {"Alpha", "bump", nil},
     ])
 
-    assessments = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 6, max_field_operations: 7)
+    assessments = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan, max_escape_operations: 7, max_field_operations: 7)
     projections = assessments.compact_map(&.root_projection)
     projections.size.should eq(2)
     alpha, beta = projections

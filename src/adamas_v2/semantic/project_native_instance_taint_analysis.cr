@@ -86,16 +86,16 @@ module AdamasV2
       ir.operations.each do |operation|
         return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(operation.source)
         case operation.kind
-        when .construct?
+        when .allocate?
+          return ProjectNativeInstanceTaintGap::UncoveredOperation unless operation.same?(allocation)
+        when .initialize_field?
           initializer = operation.initializer
-          unless operation.same?(allocation) && initializer
+          field = operation.field
+          unless allocation && operation.receiver_id == allocation.result_id && initializer && field
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
           @dependencies << initializer.method.declaration
-          initializer.field_writes.each do |write|
-            return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(write.source)
-            @field_initialization ||= ProjectNativeInstanceFieldWitness.new(operation.source, write.field.declaration, write.source)
-          end
+          @field_initialization ||= ProjectNativeInstanceFieldWitness.new(allocation.source, field.declaration, operation.source)
         when .call_int32?
           call = operation.scalar_call
           unless allocation && operation.receiver_id == allocation.result_id && call && call.target.allocation.nil?

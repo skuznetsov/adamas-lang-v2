@@ -9,7 +9,8 @@ module AdamasV2
     WrappingAddInt32
     ReturnValue
     WrappingSubtractInt32
-    Construct
+    Allocate
+    InitializeField
     CallInt32
   end
 
@@ -98,8 +99,15 @@ module AdamasV2
       new(ProjectNativeInstanceIROperationKind::ReturnValue, nil, nil, value_id, nil, nil, nil, source)
     end
 
-    protected def self.construct(result_id : Int32, argument_id : Int32, initializer : ProjectNativeInstanceInitializerIR, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
-      new(ProjectNativeInstanceIROperationKind::Construct, result_id, nil, argument_id, nil, nil, nil, source, initializer)
+    protected def self.allocate_instance(result_id : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::Allocate, result_id, nil, nil, nil, nil, nil, source)
+    end
+
+    protected def self.initialize_field(receiver_id : Int32, value_id : Int32, initializer : ProjectNativeInstanceInitializerIR) : ProjectNativeInstanceIROperation
+      writes = initializer.field_writes
+      raise ArgumentError.new("field initialization requires one sealed initializer write") unless writes.size == 1
+      write = writes.first
+      new(ProjectNativeInstanceIROperationKind::InitializeField, nil, receiver_id, value_id, nil, write.field, nil, write.source, initializer)
     end
 
     protected def self.call_int32(result_id : Int32, receiver_id : Int32, call : ProjectNativeInstanceIRCall, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
@@ -146,7 +154,12 @@ module AdamasV2
 
     def allocation : ProjectNativeInstanceIROperation?
       operation = @operations.first?
-      operation if operation && operation.kind.construct?
+      operation if operation && operation.kind.allocate?
+    end
+
+    def field_initialization : ProjectNativeInstanceIROperation?
+      operation = @operations[1]?
+      operation if operation && operation.kind.initialize_field?
     end
 
     protected def self.reference_forwarding_signature?(method : ProjectNativeInstanceMethod) : Bool
@@ -377,7 +390,7 @@ module AdamasV2
       parameter : ProjectNativeInstanceParameter,
       returns_reference : Bool,
     ) : Nil
-      operation_count = returns_reference ? 2 : 3
+      operation_count = returns_reference ? 3 : 4
       unless expression.kind.expressions? && expression.children.size == 2 && @operations.size == operation_count
         raise ArgumentError.new("method allocation requires a construction assignment and a terminal local expression")
       end
@@ -401,17 +414,30 @@ module AdamasV2
         raise ArgumentError.new("construction must select the exact owner using the source Int32 parameter")
       end
 
-      construction = @operations.first
-      initializer = construction.initializer
+      allocation = @operations.first
       snapshot = @inventory.bridge.hir_snapshot
-      unless construction.kind.construct? && construction.result_id == 2 && construction.left_id == 1 &&
-             construction.receiver_id.nil? && construction.right_id.nil? && construction.field.nil? &&
-             construction.core_binding.nil? && construction.scalar_call.nil? &&
+      unless allocation.kind.allocate? && allocation.result_id == 2 &&
+             allocation.receiver_id.nil? && allocation.left_id.nil? && allocation.right_id.nil? &&
+             allocation.field.nil? && allocation.core_binding.nil? && allocation.initializer.nil? &&
+             allocation.scalar_call.nil? && snapshot.resolve(allocation.source).same?(call)
+        raise ArgumentError.new("allocation must use its exact source constructor call")
+      end
+
+      initialization = @operations[1]
+      initializer = initialization.initializer
+      unless initialization.kind.initialize_field? && initialization.result_id.nil? &&
+             initialization.receiver_id == 2 && initialization.left_id == 1 && initialization.right_id.nil? &&
+             initialization.core_binding.nil? && initialization.scalar_call.nil? &&
              initializer && initializer.class == ProjectNativeInstanceInitializerIR && initializer.inventory.same?(@inventory) &&
-             initializer.klass.type_key.same_type?(@method.owner) && initializer.field_writes.size == 1 &&
-             initializer.field_writes.first.field.value_type.kind.int32? &&
-             snapshot.resolve(construction.source).same?(call)
-        raise ArgumentError.new("construction must use the sealed Int32 initializer and its exact source call")
+             initializer.klass.type_key.same_type?(@method.owner) && initializer.field_writes.size == 1
+        raise ArgumentError.new("field initialization must write the exact sealed initializer field to the allocated receiver using the source argument")
+      end
+      write = initializer.field_writes.first
+      selected_field = @inventory.resolve_field(@method.owner, write.field.name)
+      unless write.receiver_id == 0 && write.value_id == 1 && write.field.owner.same_type?(@method.owner) &&
+             write.field.value_type.kind.int32? && selected_field.try(&.same?(write.field)) &&
+             initialization.field.try(&.same?(write.field)) && snapshot.resolve(initialization.source).same?(snapshot.resolve(write.source))
+        raise ArgumentError.new("field initialization must write the exact sealed initializer field to the allocated receiver using the source argument")
       end
       expected_return_id = if returns_reference
                              unless result.kind.var? && result.name == target.name
@@ -440,7 +466,7 @@ module AdamasV2
       receiver = origin.tree.resolve(expression.children.first)
       literal = origin.tree.resolve(expression.children.last)
       payload = literal.integer_literal
-      operation = @operations[1]
+      operation = @operations[2]
       call = operation.scalar_call
       target = @inventory.resolve_method(@method.owner, name, 1)
       unless receiver.kind.var? && receiver.name == local_name &&
@@ -815,7 +841,10 @@ module AdamasV2
       initializer = ProjectNativeInstanceInitializerLowerer.lower(@inventory, klass)
       case initializer
       when ProjectNativeInstanceInitializerBuilt
-        operations = [ProjectNativeInstanceIROperation.construct(2, 1, initializer.ir, call_handle)]
+        operations = [
+          ProjectNativeInstanceIROperation.allocate_instance(2, call_handle),
+          ProjectNativeInstanceIROperation.initialize_field(2, 1, initializer.ir),
+        ]
         if returns_reference
           operations << ProjectNativeInstanceIROperation.return_value(2, result_handle)
         else

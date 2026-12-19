@@ -93,7 +93,7 @@ module AdamasV2
 
       blocker = observability_blocker(plan)
       methods.map do |ir|
-        allocated = plan.class_for(ir.allocation.not_nil!.initializer.not_nil!.klass.type_key)
+        allocated = plan.class_for(ir.method.owner)
         escape = ProjectNativeInstanceEscapeAnalysis.query(ir, max_escape_operations)
         fields = ProjectNativeInstanceTaintAnalysis.query(ir, max_field_operations)
 

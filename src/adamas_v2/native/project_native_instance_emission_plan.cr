@@ -241,10 +241,10 @@ module AdamasV2
           validate_reference_tail!(ir, tail)
           next
         end
-        expected_operations = if allocation = ir.allocation
-                                initializer = allocation.initializer || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocation has no sealed initializer")
+        expected_operations = if ir.allocation
+                                initializer = ir.field_initialization.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
                                 validate_initializer!(initializer, class_for(ir.method.owner))
-                                ir.method.result_type.kind.reference? ? 2 : 3
+                                ir.method.result_type.kind.reference? ? 3 : 4
                               elsif ProjectNativeInstanceMethodIR.reference_field_result_signature?(ir.method)
                                 2
                               else
