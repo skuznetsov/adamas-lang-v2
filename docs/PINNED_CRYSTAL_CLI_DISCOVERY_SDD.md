@@ -84,7 +84,16 @@ native compile; that is a separate existing check inside that method.
 | Complete tuple, missing or malformed authority | The production binary reports a typed pinned-profile refusal, exit 1, with no fallback and no executable output. The malformed-native-manifest control does not mask the refusal. |
 | Complete tuple, target differs from the profile lock | The loader returns a typed target refusal; the product binary exits 1 with no executable output and does not enter native compile. |
 | Complete valid tuple, no pinned require selected | The same local scalar fixture compiles and runs silently as it does with no tuple. Profile availability alone is not participation or readiness credit. |
-| Complete valid tuple, require sync/mutex selected | The selected absolute pinned source path is reported at ParseFailure range [544,551); the run does not report UnknownExternalDependency and publishes no executable. Lower-level session/product guards show actual pinned participation is NotReady and native is skipped. No pinned-body semantics or native support is established. |
+| Complete valid tuple, require sync/mutex selected | The historical product run reported ParseFailure at the pinned source range [544,551). In the current focused product run, the captured profile is refused with PinnedSourcesUnsupported at the project require [0,20), with no output directory. Native compilation remains gated. |
+| Complete valid tuple, require sanitize/policy/html_sanitizer/safelist selected | The focused product run refused with PinnedSourcesUnsupported at the project require [0,49), with no output directory. Existing session diagnostics retain precedence when present. |
+
+The focused product run built `bin/adamas-v2.cr` with pinned Crystal 1.21.1
+and used the canonical oracle source and library roots with the locked authority.
+The valid unused profile compiled the local scalar source. These observations
+cover the tested inputs and source state only. They establish no pinned-body
+native lowering. The CLI reports the first resolved pinned require only when
+capture is stable, all captured units parse completely, and session diagnostics
+are empty.
 
 The wrong target here means a mismatch against the product-locked pinned
 profile target. It does not broaden or reorder the native-toolchain manifest
@@ -146,7 +155,7 @@ authority refusal; malformed authority refusal; partial tuple usage error;
 wrong profile target refusal; selected sync/mutex parse refusal; and default
 and valid-unused-profile native executions. The two successful programs
 exited 0 with empty stdout/stderr. Refusal cases had no executable output
-directory. The selected pinned-source case returned ParseFailure at the
+directory. In that historical package the selected pinned-source case returned ParseFailure at the
 absolute pinned path/range and not UnknownExternalDependency. All ten
 terminal process groups had audited streams, no reader/cap errors, and were
 absent after cleanup. The #01/#02 generated product binaries and other product

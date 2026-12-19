@@ -180,7 +180,34 @@ module AdamasV2
         )
       end
 
+      if diagnostics.empty? && !result.native_result
+        if diagnostic = pinned_source_refusal(result.snapshot)
+          diagnostics << diagnostic
+        end
+      end
+
       emit_response(stdout, "refused", nil, diagnostics)
+    end
+
+    private def pinned_source_refusal(snapshot : ParsedSourceSnapshot) : CompileCommandDiagnostic?
+      sources = snapshot.sources
+      return nil unless sources.closure_status.captured_with_pinned_sources? && sources.capture_status.stable?
+      parses = snapshot.parses
+      return nil unless parses.size == sources.unit_count && parses.values.all?(&.status.complete?)
+
+      edge = sources.pinned_requires.select(&.resolution.resolved?).min_by?(&.ordinal)
+      return nil unless edge
+      captured = sources.units[edge.consumer]?
+      return nil unless captured && captured.revision.id == edge.consumer_revision.id
+      return nil unless valid_for_revision?(edge.source_range, captured.revision)
+
+      location = {path: captured.canonical_absolute_path, start_byte: edge.source_range.start_byte, end_byte: edge.source_range.end_byte}
+      CompileCommandDiagnostic.new(
+        "compilation",
+        "PinnedSourcesUnsupported",
+        "captured pinned sources cannot enter the native compilation path",
+        location
+      )
     end
 
     private def emit_response(

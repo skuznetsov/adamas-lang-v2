@@ -1,4 +1,6 @@
 require "spec"
+require "json"
+require "../../src/adamas_v2/cli/compile_command"
 require "../support/pinned_crystal_source_workspace"
 require "../../src/adamas_v2/cli/pinned_crystal_profile_paths"
 
@@ -248,6 +250,76 @@ describe AdamasV2::PinnedCrystalProfilePaths do
       source_provider.capture_count.should eq(1)
       parser.parse_count.should be > 1
       native.compile_count.should eq(0)
+    ensure
+      workspace.remove
+    end
+  end
+  it "reports the first pinned require when a complete captured profile cannot enter native compilation" do
+    workspace = PinnedCrystalSourceWorkspace.new
+    begin
+      source = "require \"sanitize/policy/html_sanitizer/safelist\"\n42\n"
+      project_root = pinned_profile_cli_project(workspace, "selected-safelist", source)
+      configuration = workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      source_provider = PinnedProfileCountingSourceProvider.new(project_root)
+      parser = PinnedProfileCountingParser.new
+      native = PinnedProfileCountingNativeCompiler.new
+      result = pinned_profile_cli_compile(project_root, source_provider, parser, native, configuration)
+      result.snapshot.sources.contains_pinned_sources?.should be_true
+      result.snapshot.sources.capture_status.stable?.should be_true
+      result.snapshot.diagnostics.should be_empty
+      result.native_result.should be_nil
+      native.compile_count.should eq(0)
+
+      probe_command = AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) { result })
+      stdout = IO::Memory.new
+      stderr = IO::Memory.new
+      arguments = [
+        "--project-root", project_root, "--source", "main.cr",
+        "--output-dir", File.join(project_root, "out"),
+        "--toolchain-manifest", "/unused", "--target", PINNED_CRYSTAL_TARGET,
+      ]
+      probe_command.run(arguments, stdout, stderr).should eq(1)
+      response = JSON.parse(stdout.to_s)
+      response["status"].as_s.should eq("refused")
+      response["executable_path"].as_nil.should be_nil
+      diagnostic = response["diagnostics"].as_a.first
+      diagnostic["code"].as_s.should eq("PinnedSourcesUnsupported")
+      diagnostic["message"].as_s.should_not be_empty
+      diagnostic["location"]["path"].as_s.should eq(File.join(project_root, "main.cr"))
+      diagnostic["location"]["start_byte"].as_i64.should eq(0_i64)
+      diagnostic["location"]["end_byte"].as_i64.should eq(source.index('\n').not_nil!.to_i64)
+      stderr.to_s.should eq("")
+      File.exists?(File.join(project_root, "out")).should be_false
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "preserves a session diagnostic when a pinned source and an unresolved require coexist" do
+    workspace = PinnedCrystalSourceWorkspace.new
+    begin
+      project_root = pinned_profile_cli_project(workspace, "pinned-and-missing",
+        "require \"sanitize/policy/html_sanitizer/safelist\"\nrequire \"unknown_external_dependency\"\n42\n")
+      configuration = workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      native = PinnedProfileCountingNativeCompiler.new
+      result = pinned_profile_cli_compile(project_root, PinnedProfileCountingSourceProvider.new(project_root),
+        PinnedProfileCountingParser.new, native, configuration)
+      result.snapshot.sources.contains_pinned_sources?.should be_true
+      result.snapshot.diagnostics.should_not be_empty
+      native.compile_count.should eq(0)
+      command = AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) { result })
+      stdout = IO::Memory.new
+      stderr = IO::Memory.new
+      command.run([
+        "--project-root", project_root, "--source", "main.cr",
+        "--output-dir", File.join(project_root, "out"),
+        "--toolchain-manifest", "/unused", "--target", PINNED_CRYSTAL_TARGET,
+      ], stdout, stderr).should eq(1)
+      response = JSON.parse(stdout.to_s)
+      response["diagnostics"].as_a.map { |diagnostic| diagnostic["code"].as_s }.should eq(
+        result.snapshot.diagnostics.map { |diagnostic| diagnostic.code.to_s }
+      )
+      File.exists?(File.join(project_root, "out")).should be_false
     ensure
       workspace.remove
     end
