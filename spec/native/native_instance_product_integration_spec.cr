@@ -235,6 +235,8 @@ end
 private def project_native_instance_stack_trial(
   ir : String,
   projection : AdamasV2::ProjectNativeInstanceStackRootProjection,
+  *,
+  keep_checked_request : Bool = false,
 ) : String
   plan = projection.plan
   local = projection.method_ir
@@ -253,7 +255,7 @@ private def project_native_instance_stack_trial(
   ir = replace_native_instance_ir_line(ir, header, header.sub(", ptr %result_root", ""))
   scope = symbol.sub("instance_", "")
   raw = "%value_#{allocation.result_id}"
-  heap_allocation = <<-LLVM
+  checked_request = <<-LLVM
     #{native_instance_allocation_call(plan, allocation)}
       %allocation_is_null_#{scope} = icmp eq ptr #{raw}, null
       br i1 %allocation_is_null_#{scope}, label %allocation_failed_#{scope}, label %allocation_ready_#{scope}
@@ -261,10 +263,13 @@ private def project_native_instance_stack_trial(
       call void @llvm.trap()
       unreachable
     allocation_ready_#{scope}:
-      store volatile ptr #{raw}, ptr %result_root
     LLVM
+  heap_allocation = "#{checked_request}\n  store volatile ptr #{raw}, ptr %result_root"
   ir.includes?(heap_allocation + "\n").should be_true, "expected the emitted heap allocation in #{symbol}"
-  ir = ir.sub(heap_allocation, "  #{raw} = alloca %instance_class_#{klass.class_id}, align #{klass.layout.alignment_bytes}")
+  stack = "  #{raw} = alloca %instance_class_#{klass.class_id}, align #{klass.layout.alignment_bytes}"
+  # Negative control: keep the checked request but still read the stack record.
+  stack = checked_request.gsub(raw, "%unused_heap") + "\n" + stack if keep_checked_request
+  ir = ir.sub(heap_allocation, stack)
 
   old_count = plan.root_slot_count
   new_count = projection.root_slot_count
@@ -1171,6 +1176,60 @@ describe "ProductCompiler native instance integration" do
         status.exit_signal?.should eq(Signal::TRAP), "#{mode} local allocation failure #{status}: #{stderr}"
         stdout.to_s.should be_empty
         stderr.to_s.should be_empty
+      end
+    end
+  end
+
+  it "counts projected heap requests and traps at surviving allocations" do
+    source_root = NATIVE_INSTANCE_STACK_TRIAL
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("14\n18\n12\n38\n24\n")
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-heap-requests") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(source_root, "heap_request_count.c"))
+      {"debug", "release"}.each do |mode|
+        {:ordinary, :projected, :kept_request}.each do |placement|
+          output = File.join(scratch, "#{mode}-#{placement}")
+          transform = ->(ir : String) do
+            report = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!
+            projection = report.method_placements.find!(&.escape.escape.no_escape?).root_projection.not_nil!
+            projection.plan.same?(report.instance_plan).should be_true
+            unless placement == :ordinary
+              ir = project_native_instance_stack_trial(ir, projection, keep_checked_request: placement == :kept_request)
+            end
+            ir = replace_native_instance_ir_line(ir, "define i32 @main() {", "define i32 @adamas_spec_program() {")
+            ir.gsub("@GC_malloc(", "@adamas_spec_counted_allocate(")
+          end
+          observe_native_instance_emission(source_root, output, mode: mode, report_enabled: true, transform_ir: transform, link_object: host)
+          executable = File.join(output, "bundle", "bin", "program")
+
+          # Refusing request six traps in the ordinary program. A projected
+          # program without the two local requests never reaches it.
+          projected = placement == :projected
+          successes = projected ? [0, 6] : [0]
+          successes.each do |request|
+            stdout = IO::Memory.new
+            stderr = IO::Memory.new
+            status = Process.run(executable, [request.to_s], clear_env: true, output: stdout, error: stderr)
+            status.success?.should be_true, "#{mode} #{placement} request #{request} #{status}: #{stderr}"
+            stdout.to_s.should eq(oracle[:stdout])
+            stderr.to_s.should eq("heap requests #{projected ? 4 : 6}\n")
+          end
+
+          # The bridge constructor moves from request 4 to 3. The second
+          # returned object moves from 6 to 4. Keep the host independent
+          # of the plan's slot numbers and identify progress by actual IO.
+          failures = projected ? {3 => "14\n", 4 => "14\n18\n"} : {4 => "14\n", 6 => "14\n18\n"}
+          failures.each do |request, prefix|
+            stdout = IO::Memory.new
+            stderr = IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [request.to_s], output: stdout, error: stderr)
+            status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{placement} request #{request} #{status}: #{stderr}"
+            stdout.to_s.should eq(prefix)
+            stderr.to_s.should eq("refusing heap request #{request}\n")
+          end
+        end
       end
     end
   end

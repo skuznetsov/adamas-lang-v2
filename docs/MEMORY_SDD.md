@@ -489,6 +489,27 @@ The product control forces null at the exact local heap allocation and
 observes the trap before the first scalar is printed. The stack trial
 omits that call and its failure path.
 
+Also check failures at later, retained allocations. At the product
+assembler handoff route the generated allocation calls through a
+counter. Forward each request to the pinned collector except for one
+chosen ordinal, which returns null. Use unbuffered output in the test
+host to observe completed prints before a trap. Count only generated
+requests, independently of the root table.
+
+| Mixed program in debug and release | Requests on success | Refuse request 4 | Refuse request 6 |
+| --- | --- | --- | --- |
+| Ordinary heap | 6 | Trap after 14 | Trap after 14 and 18 |
+| Stack trial with the checked requests retained | 6 | Trap after 14 | Trap after 14 and 18 |
+| Stack trial without the two local requests | 4 | Trap after 14 and 18 | Complete normally |
+
+The bridge constructor moves from request 4 to 3 and the second
+returned object from 6 to 4. Refusing each at its new ordinal recovers
+the corresponding output prefix. Every successful run must match Pin.
+The retained-request control still uses the projected root table and
+leaves the unused heap results unrooted. It isolates the effect of the
+request sequence under injection. It provides no equivalence guarantee
+for collection, heap pressure, or the point of natural exhaustion.
+
 The pinned collector probe uses the same eight-byte record in a
 standalone process on Darwin arm64. It retains the returned pointers
 in static roots, caps the heap at 2 MiB, and uses the default failure

@@ -335,6 +335,17 @@ leaf ABI, field layout, root policy or runtime effects.
 [Product probe](spec/native/native_instance_product_integration_spec.cr)
 and [scope](docs/MEMORY_SDD.md#allocation-effects-before-stack-placement).
 
+The same mixed program issues six checked heap requests. Projecting
+both local records onto the stack and omitting their requests leaves
+four. All successful runs match pinned Crystal, but refusing request
+four traps after one printed result in the original and two in the
+projection. Request six can no longer fail. Retaining both checked
+requests alongside the stack records restores both failure prefixes.
+The [counting host](spec/native/fixtures/instance-bridge-stack-trial/heap_request_count.c)
+injects failures by ordinal in debug and release. It does not predict
+natural exhaustion or establish GC equivalence. Recheck when changing
+allocation order, the null trap, or the placement contract.
+
 A top-level native construction can store an earlier object in an
 immutable nominal reference field. The sealed field write and a direct
 field-return call let the shadow query recover the retained allocation.
