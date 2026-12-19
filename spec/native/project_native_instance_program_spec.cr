@@ -128,6 +128,126 @@ private def build_instance_program(project_root : String, workspace_id : String)
   end
 end
 
+private FOREIGN_GRAPH_PROJECT = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-foreign-graph"))
+
+private def build_foreign_graph_variant(source : String)
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("foreign-graph") do |scratch|
+    File.write(File.join(scratch, "main.cr"), source)
+    build_instance_program(scratch, "foreign-graph-variant").last
+  end
+end
+
+describe "strong reference escape through a foreign slot" do
+  it "charges each reachable construction once and never infers absence from a partial walk" do
+    _, program = build_instance_program(FOREIGN_GRAPH_PROJECT, "foreign-graph-budget")
+    analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+    first, second, _, holder, _, envelope, _ = program.constructions
+    expect_raises(ArgumentError) { analysis.foreign_retention(program, max_operations: -1) }
+    chain = [envelope, holder, second]
+    (0..chain.size).each do |limit|
+      closure = analysis.foreign_retention(program, max_operations: limit)
+      # Query in reverse to catch traversal state accidentally left in the index.
+      chain.reverse_each do |allocation|
+        depth = chain.index!(allocation)
+        fact = closure.query(allocation)
+        if depth < limit
+          fact.escape.escapes_to_foreign_slot?.should be_true
+          fact.path.size.should eq(depth)
+          fact.unknown_reason.should be_nil
+        else
+          fact.escape.unknown?.should be_true
+          fact.unknown_reason.try(&.budget_exhausted?).should be_true
+          fact.path.should be_empty
+        end
+      end
+      absent = closure.query(first)
+      if limit < chain.size
+        absent.escape.unknown?.should be_true
+        absent.unknown_reason.try(&.budget_exhausted?).should be_true
+      else
+        absent.escape.no_escape?.should be_true
+        absent.unknown_reason.should be_nil
+      end
+    end
+
+    fact = analysis.foreign_retention(program, max_operations: 3).query(second)
+    fact.path.clear
+    fact.path.map(&.call_source).should eq([envelope.call_source, program.invocations.first.source])
+    fact.path.last.call_source.should_not eq(program.invocations.select(&.method_ir.method.name.==("replace")).last.source)
+    _, recaptured = build_instance_program(FOREIGN_GRAPH_PROJECT, "foreign-graph-recapture")
+    other = analysis.foreign_retention(recaptured, max_operations: 3)
+    other.query(second).escape.unknown?.should be_true
+    other.query(recaptured.constructions[1]).escape.escapes_to_foreign_slot?.should be_true
+  end
+
+  it "follows a longer chain to a shared child without escaping its other owners" do
+    source = File.read(File.join(FOREIGN_GRAPH_PROJECT, "main.cr"))
+    outer = <<-CRYSTAL
+      class Package
+        def initialize(@inner : ::Envelope)
+        end
+      end
+      CRYSTAL
+    source = source.sub("first = Payload", "#{outer}\nfirst = Payload")
+      .sub("other_holder = Holder.new(third)", "other_holder = Holder.new(second)")
+      .sub("selected = envelope", "selected = other_envelope\nouter = Package.new(selected)")
+      .gsub("selected.as(::Void*)", "outer.as(::Void*)")
+    program = build_foreign_graph_variant(source)
+    _, shared, _, left, right, left_outer, right_outer, root = program.constructions
+    closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.foreign_retention(program, max_operations: 4)
+    closure.query(shared).path.map(&.holder).should eq([root, right_outer, right])
+    closure.query(left).escape.no_escape?.should be_true
+    closure.query(left_outer).escape.no_escape?.should be_true
+  end
+
+  it "does not use a missing foreign destination to certify non-escape" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-field-flow"))
+    _, program = build_instance_program(project, "foreign-graph-no-slot")
+    query = AdamasV2::ProjectNativeInstanceEscapeAnalysis.foreign_retention(program, max_operations: 64)
+    fact = query.query(program.constructions.first)
+    fact.escape.unknown?.should be_true
+    fact.retained_at.should be_nil
+    fact.released_at.should be_nil
+  end
+
+  it "keeps the proven prefix but widens a reachable unknown field until a definite store" do
+    source = File.read(File.join(FOREIGN_GRAPH_PROJECT, "main.cr"))
+    guarded = <<-CRYSTAL
+      def maybe(item : ::Payload, depth : ::Int32) : ::Int32
+        if depth > 0
+          self.replace(item, depth &- 1)
+        else
+          0
+        end
+      end
+    CRYSTAL
+    source = source.sub("class Holder\n", "class Holder\n#{guarded}\n")
+    variants = {
+      "puts(alias_holder.maybe(first, 1))"                                  => false,
+      "puts(other_holder.maybe(first, 1))"                                  => true,
+      "puts(alias_holder.maybe(first, 1))\nputs(holder.replace(second, 0))" => true,
+    }
+    variants.each do |calls, covered|
+      program = build_foreign_graph_variant(source.sub("selected = envelope", "#{calls}\nselected = envelope"))
+      first, second, _, holder, _, envelope, _ = program.constructions
+      closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.foreign_retention(program, max_operations: 3)
+      closure.query(envelope).escape.escapes_to_foreign_slot?.should be_true
+      closure.query(holder).escape.escapes_to_foreign_slot?.should be_true
+      if covered
+        closure.query(second).escape.escapes_to_foreign_slot?.should be_true
+        closure.query(first).escape.no_escape?.should be_true
+      else
+        [first, second].each do |child|
+          unresolved = closure.query(child)
+          unresolved.escape.unknown?.should be_true
+          unresolved.unknown_reason.try(&.uncovered_use?).should be_true
+          unresolved.path.should be_empty
+        end
+      end
+    end
+  end
+end
+
 describe "ordered reference field origins" do
   it "preserves getter snapshots and isolates holders across direct stores and aliases" do
     project = File.realpath(File.expand_path("fixtures/instance-bridge-field-flow", __DIR__))

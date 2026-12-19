@@ -1,6 +1,6 @@
 # Effects, Escape, and Hybrid Memory SDD
 
-**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded escape query distinguishes the two source lifetimes. Queries record sealed field effects, strong-field retention, the origin of a reference at each supported getter call, publication to one joined source thread, and foreign exposure and retention. A shadow placement query combines escape and field-effect facts with measured layout and reports outstanding proofs. An internal optimization can forward scalar and strong reference fields without changing placement. One pinned FFI boundary checks a private TLS key's lifecycle. Hybrid placement and reclamation, general ownership analysis, and general concurrency contracts remain open.
+**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded escape query distinguishes the two source lifetimes. Queries record sealed field effects, strong-field retention, the origin of a reference at each supported getter call, publication to one joined source thread, and foreign exposure and retention. A shadow escape query follows strong fields from the object retained in a private TLS key. A shadow placement query combines escape and field-effect facts with measured layout and reports outstanding proofs. An internal optimization can forward scalar and strong reference fields without changing placement. One pinned FFI boundary checks a private TLS key's lifecycle. Hybrid placement and reclamation, general ownership analysis, and general concurrency contracts remain open.
 **Purpose:** Specify the fact boundary for automating lifetime/storage decisions while preserving pinned Crystal behavior. This is an architecture contract, not an allocator implementation plan.
 **Compatibility:** Full Crystal 1.21.1 plus its standard library at commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive gated extensions, as pinned in [FRONTIER_SDD.md](FRONTIER_SDD.md). Supported platform C/FFI contracts are required; cross-compiler Crystal binary interoperability remains a separate open contract.
 
@@ -173,8 +173,10 @@ The [test-only receiver report](../spec/support/native_instance_emission_observa
 requests those facts at the native backend handoff. It records the source
 snapshot, ordered unit keys, toolchain manifest digest, and invocation and
 method sources. The default compiler emits the program without starting
-an analysis session. Main-program allocations carry `Unknown` escape
-facts in the report. Allocating methods use the bounded query below.
+an analysis session. General escape from the main program remains
+`Unknown`. The report separately asks which constructions
+[escape through the private TLS key](#escape-through-strong-fields).
+Allocating methods use the bounded query below.
 Storage selection and root edits require the publication checks above.
 
 The [handoff spec](../spec/native/native_instance_product_integration_spec.cr)
@@ -825,6 +827,42 @@ must fail the address comparison at runtime. Exercise source refusal and
 forge a same-type retained operand to test the seal. Compiling with a
 shadow observer must preserve the assembler input. This change can be
 reverted as a single native instance corridor.
+
+### Escape through strong fields
+
+On the successful path through the sealed region, the private TLS key
+keeps the stored address until deletion. Ask which main-program objects
+are reachable through that address. The
+[escape query](../src/adamas_v2/semantic/project_native_instance_escape_analysis.cr)
+seeds `EscapesToForeignSlot` only at the construction passed to
+`pthread_setspecific`. The `GC_base` borrow supplies no seed. The
+direct FFI effects above still describe only the addresses passed to C.
+
+Use the [ordered field state](../src/adamas_v2/semantic/project_native_instance_reference_flow.cr)
+at the store. The sealed region admits no intervening source mutation.
+An exact write through an alias replaces the old edge. A later write
+after key deletion cannot change the snapshot. Follow strong edges from
+each holder to its current child. Another holder of the same child gains
+no escape fact from that incoming edge. Each positive path records the
+holder, child, initializer or store source, and call site for every hop.
+The root has an empty path. The store and deletion delimit the interval.
+
+After source replay the iterative walk charges one unit per distinct
+reachable construction. A partial walk preserves its proven prefix.
+Budget exhaustion or an unresolved reachable field leaves all unproven
+objects `Unknown`. An absent region or a construction from another
+capture also yields `Unknown`. Only a complete walk can issue `NoEscape`,
+scoped to this key and interval. The current constructor profile permits
+one strong field per holder or scalar fields. Method-local allocations,
+other sinks, storage placement, and root removal need separate proofs.
+
+The [product fixture](../spec/native/fixtures/instance-bridge-foreign-graph/main.cr)
+distinguishes the constructor child, its replacement before the store,
+and the replacement after deletion. Compare both native modes to pinned
+Crystal and compare assembler input with the observer disabled. The
+[semantic tests](../spec/native/project_native_instance_program_spec.cr)
+also switch the root to a longer chain with a shared child, exhaust the
+budget at each depth, and invalidate a field through a guarded call.
 
 ### First recursive reference-retention query
 

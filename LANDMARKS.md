@@ -500,6 +500,21 @@ Replay the controls after changes to source binding, the runtime ABI,
 the root policy, or the collector.
 [Foreign reference contract](docs/MEMORY_SDD.md#first-foreign-reference-boundary).
 
+The native instance [escape query](src/adamas_v2/semantic/project_native_instance_escape_analysis.cr)
+follows the strong fields reachable from the stored address in that
+private TLS key. The [product fixture](spec/native/fixtures/instance-bridge-foreign-graph/main.cr)
+selects `Envelope → Holder → second` after an alias store. The original
+child and the one written after deletion stay outside this path.
+Only the envelope's address is stored in C. The product matches pinned
+Crystal in debug and release and observing the facts preserves the
+assembler input. The [semantic controls](spec/native/project_native_instance_program_spec.cr)
+catch dropping transitive edges, using the final field state, accepting
+a different capture, and inferring absence after invalidation or budget
+exhaustion. Recheck after changes to field effects or the sealed region.
+`NoEscape` here covers only this destination. General main-program escape
+and storage placement stay open.
+[Strong-field escape contract](docs/MEMORY_SDD.md#escape-through-strong-fields).
+
 The Darwin arm64 native instance compiler admits a sealed
 `(Reference, Int32) -> Int32` method with an optional strong field store
 and either a literal result or a guarded same-receiver tail call. The

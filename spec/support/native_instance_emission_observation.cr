@@ -21,6 +21,7 @@ module AdamasV2
       getter field_retentions : Array(ProjectNativeInstanceRetentionFact)
       getter thread_publications : Array(ProjectNativeInstancePublicationFact)
       getter foreign_effects : Array(ProjectNativeInstanceForeignEffects)
+      getter foreign_escapes : Array(ProjectNativeInstanceForeignEscapeFact)
       getter program : ProjectNativeInstanceProgram
       getter source_snapshot : ProjectHirSourceSnapshot
       getter source_units : Array(SourceUnitKey)
@@ -46,6 +47,12 @@ module AdamasV2
         end
         @foreign_effects = @program.constructions.map do |allocation|
           flow.foreign_effects(allocation, max_operations: 1)
+        end
+        @foreign_escapes = [] of ProjectNativeInstanceForeignEscapeFact
+        if @program.foreign_retention
+          allocations = @program.constructions
+          closure = ProjectNativeInstanceEscapeAnalysis.foreign_retention(@program, max_operations: allocations.size)
+          @foreign_escapes = allocations.map { |allocation| closure.query(allocation) }
         end
         @escape_by_allocation = @program.constructions.to_h do |allocation|
           {allocation.logical_object_id, :unknown}

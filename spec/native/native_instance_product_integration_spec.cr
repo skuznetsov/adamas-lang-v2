@@ -2004,6 +2004,58 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
+  it "preserves the graph at the foreign retention boundary" do
+    source_root = File.join(__DIR__, "fixtures/instance-bridge-foreign-graph")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-foreign-graph") do |scratch|
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("17\n38\n17\n72\n")
+      baseline = observe_native_instance_emission(source_root, File.join(scratch, "baseline"))
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observation = observe_native_instance_emission(source_root, output, mode, report_enabled: true)
+        observation.assembler_input.should eq(baseline.assembler_input)
+        native_reference_program_output(output).should eq(oracle[:stdout])
+        report = observation.report.not_nil!
+        allocations = report.program.constructions
+        allocations.size.should eq(7)
+        facts = report.foreign_escapes
+        facts.map(&.escape).should eq([
+          AdamasV2::ProjectNativeInstanceEscape::NoEscape,             # GC_base borrows the first payload.
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot, # The second payload is in the holder at the boundary.
+          AdamasV2::ProjectNativeInstanceEscape::NoEscape,             # The third payload is stored after release.
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot,
+          AdamasV2::ProjectNativeInstanceEscape::NoEscape,
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot,
+          AdamasV2::ProjectNativeInstanceEscape::NoEscape,
+        ])
+        facts.each { |fact| fact.unknown_reason.should be_nil }
+        report.escape_by_allocation.values.should eq(Array.new(7, :unknown))
+        {0, 2, 4, 6}.each { |index| facts[index].path.should be_empty }
+        facts[5].path.should be_empty
+        facts[1].path.map(&.holder).should eq([allocations[5], allocations[3]])
+        facts[1].path.map(&.retained).should eq([allocations[3], allocations[1]])
+        facts[3].path.map(&.holder).should eq([allocations[5]])
+        facts[3].path.map(&.retained).should eq([allocations[3]])
+        facts[1].path.first.source.should eq(allocations[5].initializer.field_writes.first.source)
+        replace = report.instance_plan.method_irs.find! { |ir| ir.method.name == "replace" }
+        facts[1].path.last.source.should eq(replace.reference_tail.not_nil!.store.not_nil!.source)
+        first_replace = report.program.invocations.find! { |call| call.method_ir.method.name == "replace" }
+        facts[1].path.last.call_source.should eq(first_replace.source)
+        facts[1].retained_at.should eq(report.foreign_effects[5].retained_at)
+        facts[1].released_at.should eq(report.foreign_effects[5].released_at)
+        facts[1].retained_at.should_not be_nil
+        facts[1].released_at.should_not be_nil
+        report.foreign_effects[0].ffi_exposed.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+        report.foreign_effects[0].foreign_retained.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownAbsent)
+        {1, 3}.each do |index|
+          report.foreign_effects[index].foreign_retained.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownAbsent)
+        end
+        report.foreign_effects[5].foreign_retained.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+      end
+    end
+  end
+
   it "leaves local observability open across thread and foreign boundaries" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-observer-boundary") do |scratch|
       {

@@ -1,9 +1,12 @@
 require "./project_native_instance_ir"
+require "./project_native_instance_reference_flow"
+require "set"
 
 module AdamasV2
   enum ProjectNativeInstanceEscape
     NoEscape
     EscapesToCaller
+    EscapesToForeignSlot
     Unknown
   end
 
@@ -30,9 +33,104 @@ module AdamasV2
     end
   end
 
+  record ProjectNativeInstanceForeignEscapeFact,
+    escape : ProjectNativeInstanceEscape,
+    unknown_reason : ProjectNativeInstanceEscapeUnknown?,
+    retained_at : ProjectHirNodeHandle?,
+    released_at : ProjectHirNodeHandle?,
+    path : Array(ProjectNativeInstanceStrongEdge) do
+    def path : Array(ProjectNativeInstanceStrongEdge)
+      @path.dup
+    end
+  end
+
+  # A reusable, source-scoped index of the foreign slot's strong closure.
+  class ProjectNativeInstanceForeignEscapeAnalysis
+    @allocations : Hash(Int32, ProjectNativeInstanceConstructInstruction)
+    @retained_at : ProjectHirNodeHandle?
+    @released_at : ProjectHirNodeHandle?
+    @seen : Set(Int32)
+    @parents : Hash(Int32, ProjectNativeInstanceStrongEdge)
+    @reason : ProjectNativeInstanceEscapeUnknown?
+
+    def initialize(program : ProjectNativeInstanceProgram, max_operations : Int32)
+      raise ArgumentError.new("foreign escape query requires a sealed instance program") unless program.class == ProjectNativeInstanceProgram
+      raise ArgumentError.new("escape operation budget must be nonnegative") if max_operations < 0
+      @allocations = program.constructions.to_h { |allocation| {allocation.logical_object_id, allocation} }
+      region = program.foreign_retention
+      @retained_at = region.try(&.retained_at)
+      @released_at = region.try(&.released_at)
+      @seen = Set(Int32).new
+      @parents = {} of Int32 => ProjectNativeInstanceStrongEdge
+      @reason = nil
+      unless region && (seed = @allocations[region.retained.slot]?)
+        @reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
+        return
+      end
+      if max_operations.zero?
+        @reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
+        return
+      end
+      # The budget covers distinct reachable allocations after source replay.
+      flow = ProjectNativeInstanceReferenceFlow.new(program)
+      pending = [seed]
+      index = 0
+      while index < pending.size
+        holder = pending[index]
+        index += 1
+        next if @seen.includes?(holder.logical_object_id)
+        if @seen.size == max_operations
+          @reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
+          return
+        end
+        @seen.add(holder.logical_object_id)
+        edges, unresolved = flow.foreign_strong_edges(holder)
+        @reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse if unresolved
+        edges.each do |edge|
+          child_id = edge.retained.logical_object_id
+          next if edge.retained.same?(seed) || @parents.has_key?(child_id)
+          @parents[child_id] = edge
+          pending << edge.retained
+        end
+      end
+    end
+
+    def query(allocation : ProjectNativeInstanceConstructInstruction) : ProjectNativeInstanceForeignEscapeFact
+      unless @allocations[allocation.logical_object_id]?.try(&.same?(allocation))
+        return fact(:unknown, :uncovered_use, [] of ProjectNativeInstanceStrongEdge)
+      end
+      if @seen.includes?(allocation.logical_object_id)
+        path = [] of ProjectNativeInstanceStrongEdge
+        current = allocation.logical_object_id
+        while edge = @parents[current]?
+          path << edge
+          current = edge.holder.logical_object_id
+        end
+        return fact(:escapes_to_foreign_slot, nil, path.reverse)
+      end
+      if reason = @reason
+        return fact(:unknown, reason, [] of ProjectNativeInstanceStrongEdge)
+      end
+      fact(:no_escape, nil, [] of ProjectNativeInstanceStrongEdge)
+    end
+
+    private def fact(escape : ProjectNativeInstanceEscape, reason : ProjectNativeInstanceEscapeUnknown?, path : Array(ProjectNativeInstanceStrongEdge)) : ProjectNativeInstanceForeignEscapeFact
+      ProjectNativeInstanceForeignEscapeFact.new(escape, reason, @retained_at, @released_at, path)
+    end
+  end
+
   # Cover the method once and issue one fact per allocation only after the
   # complete use trace has been checked. The budget includes each leaf invocation.
   class ProjectNativeInstanceEscapeAnalysis
+    # This query covers only the private foreign slot's retention interval.
+    # It makes no claim about general escape or the lifetime of the objects.
+    def self.foreign_retention(
+      program : ProjectNativeInstanceProgram,
+      max_operations : Int32,
+    ) : ProjectNativeInstanceForeignEscapeAnalysis
+      ProjectNativeInstanceForeignEscapeAnalysis.new(program, max_operations)
+    end
+
     def self.query(ir : ProjectNativeInstanceMethodIR, max_operations : Int32) : ProjectNativeInstanceEscapeFact
       facts = query_all(ir, max_operations)
       return facts.first if facts.size == 1

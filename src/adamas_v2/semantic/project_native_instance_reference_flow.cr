@@ -49,6 +49,12 @@ module AdamasV2
     transfers : Array(ProjectNativeInstanceReferenceTransfer),
     unknown_reason : ProjectNativeInstanceReferenceUnknown?
 
+  record ProjectNativeInstanceStrongEdge,
+    holder : ProjectNativeInstanceConstructInstruction,
+    retained : ProjectNativeInstanceConstructInstruction,
+    source : ProjectHirNodeHandle,
+    call_source : ProjectHirNodeHandle
+
   # Source-ordered facts over one sealed program. Queries charge the same
   # provenance edges on every access.
   class ProjectNativeInstanceReferenceFlow
@@ -69,7 +75,17 @@ module AdamasV2
 
     private record Slot,
       value : Value,
-      constructor : ProjectNativeInstanceFieldRetention? = nil
+      constructor : ProjectNativeInstanceFieldRetention? = nil do
+      def strong_edge(holder : ProjectNativeInstanceConstructInstruction) : ProjectNativeInstanceStrongEdge?
+        return unless child = value.allocation
+        if initializer = constructor
+          return ProjectNativeInstanceStrongEdge.new(holder, child, initializer.write.source, holder.call_source)
+        end
+        return unless transfer = value.link.try(&.edge)
+        return unless store = transfer.field_store
+        ProjectNativeInstanceStrongEdge.new(holder, child, store.source, transfer.call_source)
+      end
+    end
 
     private alias FieldSlots = Hash(Tuple(Int32, ProjectNominalNodeRef), Slot)
 
@@ -79,6 +95,7 @@ module AdamasV2
     @results : Hash(Int32, Value)
     @joined_thread : ProjectNativeInstanceJoinedThreadInstruction?
     @foreign_retention : ProjectNativeInstanceForeignRetentionInstruction?
+    @foreign_fields : FieldSlots? = nil
 
     def initialize(program : ProjectNativeInstanceProgram)
       @allocations = program.constructions.to_h { |allocation| {allocation.logical_object_id, allocation} }
@@ -152,6 +169,25 @@ module AdamasV2
         end
       end
       ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)
+    end
+
+    # Missing slots in the pre-retention snapshot are unknown. Return only
+    # exact current edges, together with whether any field was unresolved.
+    def foreign_strong_edges(holder : ProjectNativeInstanceConstructInstruction) : Tuple(Array(ProjectNativeInstanceStrongEdge), Bool)
+      edges = [] of ProjectNativeInstanceStrongEdge
+      fields = @foreign_fields
+      return {edges, true} unless fields && @allocations[holder.logical_object_id]?.try(&.same?(holder))
+      unresolved = false
+      holder.klass.fields.each do |field|
+        next unless field.value_type.kind.reference?
+        slot = fields[{holder.logical_object_id, field.declaration.source_ref}]?
+        if edge = slot.try(&.strong_edge(holder))
+          edges << edge
+        else
+          unresolved = true
+        end
+      end
+      {edges, unresolved}
     end
 
     # Results and receivers are captured at the source call, before subsequent
@@ -236,7 +272,10 @@ module AdamasV2
           if operations.any? { |op| op.scalar_call || op.kind.allocate? || (op.kind.field_write? && !op.field.try(&.value_type.kind.int32?)) }
             fields.clear
           end
-        when ProjectNativeInstanceJoinedThreadInstruction, ProjectNativeInstanceForeignRetentionInstruction
+        when ProjectNativeInstanceForeignRetentionInstruction
+          @foreign_fields = fields
+          fields = FieldSlots.new
+        when ProjectNativeInstanceJoinedThreadInstruction
           fields.clear
         end
       end
