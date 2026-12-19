@@ -1,6 +1,6 @@
 # Effects, Escape, and Hybrid Memory SDD
 
-**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded escape query distinguishes the two source lifetimes. Queries record sealed field effects, strong-field retention, the origin of a reference returned from a construction-bound holder, publication to one joined source thread, and foreign exposure and retention. A shadow placement query combines escape and field-effect facts with measured layout and reports outstanding proofs. An internal optimization can forward a local field without changing placement. One pinned FFI boundary checks a private TLS key's lifecycle. Hybrid placement and reclamation, general ownership analysis, and general concurrency contracts remain open.
+**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded escape query distinguishes the two source lifetimes. Queries record sealed field effects, strong-field retention, the origin of a reference at each supported getter call, publication to one joined source thread, and foreign exposure and retention. A shadow placement query combines escape and field-effect facts with measured layout and reports outstanding proofs. An internal optimization can forward scalar and strong reference fields without changing placement. One pinned FFI boundary checks a private TLS key's lifecycle. Hybrid placement and reclamation, general ownership analysis, and general concurrency contracts remain open.
 **Purpose:** Specify the fact boundary for automating lifetime/storage decisions while preserving pinned Crystal behavior. This is an architecture contract, not an allocator implementation plan.
 **Compatibility:** Full Crystal 1.21.1 plus its standard library at commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive gated extensions, as pinned in [FRONTIER_SDD.md](FRONTIER_SDD.md). Supported platform C/FFI contracts are required; cross-compiler Crystal binary interoperability remains a separate open contract.
 
@@ -695,8 +695,9 @@ inventory. Its constructor takes a previously constructed object local
 of that class, including a local alias. An invocation-result reference
 is outside the accepted constructor operands. A method with one Int32
 parameter may return the exact field directly with its declared nominal
-result when the field type differs from the receiver class. The field
-is immutable after construction in this slice.
+result when the field type differs from the receiver class. A sealed
+[reference store](#first-recursive-reference-retention-query) may replace
+the constructor value.
 
 Measure the pointer field through pinned LLVM TargetData and use the
 existing scanned Boehm allocation and process-lifetime root table.
@@ -704,12 +705,35 @@ The constructor seal checks both the source local and its nominal type.
 The field-load seal checks the source field, physical receiver, and
 terminal result. A shadow query witnesses the retained allocation,
 the retaining allocation, and their sealed initializer write. A scalar
-field write contributes no reference retention edge. The origin query
-follows a direct field return from a construction-bound holder to its
-retained allocation. A field read on a result-bound holder has unknown
-origin within this slice. An insufficient budget yields `Unknown`.
-Retention alone supplies neither an escape decision nor authority to
-change placement or roots.
+field write contributes no reference retention edge. This constructor
+witness records history even if a later store changes the field.
+
+The [origin query](../src/adamas_v2/semantic/project_native_instance_reference_flow.cr)
+replays the sealed program in source order. Key each field by the holder's
+logical construction ID and the exact field declaration. Resolve aliases
+and known call results to that identity. A getter captures the current
+child at its call site. Overwriting the field changes future reads while
+earlier results still denote the original child. This also applies when
+the holder itself came from another getter.
+
+An unconditional store with a literal return installs its reference
+argument if both identities are known. An unknown argument invalidates
+that slot. An unknown receiver invalidates the matching declaration on
+every possible holder. For a guarded tail call, visit each reachable
+method once and invalidate every possible store on the same receiver.
+An incomplete tail graph, other calls inside a method, method allocations
+and foreign or thread boundaries conservatively clear current field facts.
+A later exact store can establish a new fact.
+
+Proof links share earlier results. A query walks them iteratively, charging
+the selected formal for a direct return and both the receiver and value
+paths for a field transfer. Count each sealed invocation once per query,
+even when the two paths share a getter. A store carries its own source
+witness. The transfer limit bounds proof expansion per query. The initial replay and
+finite tail walk are separate. A short budget or missing origin supplies
+no allocation certificate, even on a repeated query. Neither retention
+nor field identity authorizes a placement change, a root removal or
+an escape decision.
 
 Compare two source aliases against pinned Crystal, then compare the
 actual assembler input with and without observation. A separate runtime
@@ -820,9 +844,8 @@ discovery includes identifying a recursive component and its unresolved
 edges. A store gives a positive may-retain witness. A covered acyclic caller
 can inherit that witness. Retention through an unresolved recursive edge
 remains `Unknown` and blocks `NoEscape`. A previously observed direct store
-remains a witness after a budget cutoff. If an emitted method may write a
-field, the provenance query conservatively withholds the constructor
-origin for reads of that field. The initialization witness remains valid.
+remains a witness after a budget cutoff. The [ordered field query](#strong-reference-fields-and-shadow-retention)
+separately determines which value a later getter can observe.
 
 Compare a mutually recursive pair with a store in one body, the same cycle
 without a store, and acyclic calls with and without retention. Repeat fresh

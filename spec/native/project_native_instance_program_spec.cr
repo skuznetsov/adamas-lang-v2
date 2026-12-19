@@ -5,6 +5,13 @@ require "../support/toolchain_manifest"
 
 alias SpecInstanceOpKind = AdamasV2::ProjectNativeInstanceIROperationKind
 
+class AdamasV2::ProjectNativeInstanceInvocation
+  def self.copy_for_spec(invocation : self)
+    issue(invocation.result_id, invocation.receiver, invocation.method_ir, invocation.argument,
+      invocation.argument_source, invocation.source, invocation.counter)
+  end
+end
+
 # Expose the actual plan tables only in this spec to exercise validation after
 # corruption. No production accessor permits mutation of the tables.
 class AdamasV2::ProjectNativeInstanceEmissionPlan
@@ -118,6 +125,65 @@ private def build_instance_program(project_root : String, workspace_id : String)
     raise "program rejected: #{result.code}: #{result.message}"
   else
     raise "program builder returned an unknown result"
+  end
+end
+
+describe "ordered reference field origins" do
+  it "preserves getter snapshots and isolates holders across direct stores and aliases" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-field-flow", __DIR__))
+    _, program = build_instance_program(project, "native-ordered-reference-fields")
+    first, second, left, right = program.constructions
+    calls = program.invocations
+    calls.map(&.method_ir.method.name).should eq([
+      "local", "item", "replace", "item", "item", "bump", "bump", "bump", "replace", "item", "bump", "bump",
+    ])
+    saved, current, untouched, again = [calls[1], calls[3], calls[4], calls[9]]
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    expected = [first, second, first, first]
+    [saved, current, untouched, again].zip(expected).each do |call, allocation|
+      origin = flow.origin_of_result(call, max_transfers: 64)
+      origin.unknown_reason.should be_nil
+      origin.allocation.not_nil!.same?(allocation).should be_true
+    end
+    # A restored field must carry the restoring store and the earlier getter
+    # provenance, even though its value equals the constructor's operand.
+    restored = flow.origin_of_result(again, max_transfers: 64)
+    restore = calls[8]
+    store = restore.method_ir.reference_tail.not_nil!.store.not_nil!
+    restored.transfers.any? { |edge| edge.call_source == restore.source && edge.field_store.try(&.source) == store.source }.should be_true
+    restored.transfers.any? { |edge| edge.call_source == saved.source }.should be_true
+    restored.transfers.first.field_retention.should be_nil
+    # The earlier getter remains the original payload after the holder changes.
+    [calls[5], calls[6], calls[7], calls[10], calls[11]].zip([first, second, first, first, second]).each do |call, allocation|
+      flow.origin_of_receiver(call, max_transfers: 64).allocation.not_nil!.same?(allocation).should be_true
+    end
+    flow.origin_of_receiver(calls[2], max_transfers: 0).allocation.not_nil!.same?(left).should be_true
+    flow.origin_of_receiver(calls[8], max_transfers: 0).allocation.not_nil!.same?(left).should be_true
+    flow.origin_of_receiver(calls[4], max_transfers: 0).allocation.not_nil!.same?(right).should be_true
+
+    # Constructor retention remains a historical fact after mutation.
+    flow.field_retention(left, max_operations: 1).witness.not_nil!.retained.same?(first).should be_true
+    flow.field_retention(right, max_operations: 1).witness.not_nil!.retained.same?(first).should be_true
+  end
+
+  it "rejects forged invocations and charges the same provenance budget on warm queries" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-field-flow", __DIR__))
+    _, program = build_instance_program(project, "native-reference-field-budget")
+    call = program.invocations[3]
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    complete = flow.origin_of_result(call, max_transfers: 64)
+    complete.unknown_reason.should be_nil
+    complete.transfers.size.should be > 0
+    budget = complete.transfers.size
+    short = flow.origin_of_result(call, max_transfers: budget - 1)
+    short.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
+    cold = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    cold.origin_of_result(call, max_transfers: budget - 1).should eq(short)
+    cold.origin_of_result(call, max_transfers: budget).should eq(complete)
+    forged = AdamasV2::ProjectNativeInstanceInvocation.copy_for_spec(call)
+    flow.origin_of_result(forged, max_transfers: 64).unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::UnresolvedReference)
+    flow.origin_of_receiver(forged, max_transfers: 64).unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::UnresolvedReference)
+    expect_raises(ArgumentError) { flow.origin_of_result(call, max_transfers: -1) }
   end
 end
 

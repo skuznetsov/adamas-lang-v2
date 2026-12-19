@@ -290,8 +290,8 @@ The [instance schedule](../src/adamas_v2/native/native_instance_optimization.cr)
 is selected by the internal `instance_optimization` argument to
 `NativeSliceCompiler`. The CLI keeps `Direct`, which bypasses the schedule.
 `EmptySchedule` runs without substitutions. `ForwardLocalFields` computes
-a read-only map for one validated emission plan. Each key is the exact
-call operation in the allocating method. For each read in the emitted
+read-only maps for one validated emission plan. For scalar reads each key
+is the exact call operation in the allocating method. For each read in the emitted
 leaf, the map identifies the reaching definition of that receiver field
 on each path. Each allocation starts with a fresh table keyed by field
 declaration.
@@ -496,6 +496,44 @@ changed under forwarding. The three release objects were byte-identical
 calls and stored the two local payloads with their class headers.
 This example demonstrates the transformation before LLVM. It provides
 no evidence of a release speedup.
+
+### Strong reference field forwarding
+
+For a root-level invocation the same opt-in schedule can replace an
+exact getter consisting solely of a reference field read on `self` and
+a return of that read. The [ordered origin query](MEMORY_SDD.md#strong-reference-fields-and-shadow-retention)
+must prove a previously constructed child within 64 transfers. Key the
+replacement by invocation, since calls to one getter can observe different
+objects. The emitter takes a volatile load through the child's existing
+construction root at the point of the call. The plan maps logical IDs to
+physical slots. All allocations, strong stores, root publications and
+other invocations remain. Unknown results retain the getter call. Programs
+with a joined thread or foreign retention bypass reference forwarding.
+
+The [two-holder fixture](../spec/native/fixtures/instance-bridge-field-flow/main.cr)
+starts both fields at object 0, saves a getter result, overwrites one
+field through an alias and restores it from the saved result. The four
+getter results refer to objects 0, 1, 0, 0. A preceding method allocation
+makes their physical slots 0, 2, 0, 0. Compare the three schedules against
+pinned Crystal in debug and release and inspect the actual assembler input.
+Also check a holder reached through another field, an untracked method
+result stored into a known holder, and a recursive call that can write
+only one of two holders. A store through an unresolved receiver must
+invalidate both potential holders.
+
+In a separate Darwin arm64 probe with LLVM 22.1.8, capture the two-holder
+fixture's `module.o` after `llc` and before linking. Direct and empty
+release objects matched byte for byte (2,352 bytes). Enabling scalar
+forwarding alone by bypassing the reference substitutions in the emitter
+produced the same release object. With both enabled the object was 2,288
+bytes. Disassembly of `__text` showed 149 instructions instead of 154,
+with four fewer `ldr` and one fewer `adrp`. This measures code size only.
+Repeat after changes to this fixture, lowering, roots or the LLVM pipeline.
+
+With the [counting host](../spec/native/fixtures/instance-bridge-stack-trial/heap_request_count.c),
+the forwarded build requested all five allocations in debug and release.
+Refusing request two trapped before any output. Refusing request five
+trapped after printing only 91.
 
 ### LLVM argument-memory attributes
 

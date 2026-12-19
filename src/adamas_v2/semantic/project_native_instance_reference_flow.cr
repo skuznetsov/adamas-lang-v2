@@ -41,36 +41,53 @@ module AdamasV2
     result_id : Int32,
     call_source : ProjectHirNodeHandle,
     return_source : ProjectHirNodeHandle,
-    field_retention : ProjectNativeInstanceFieldRetention? = nil
+    field_retention : ProjectNativeInstanceFieldRetention? = nil,
+    field_store : ProjectNativeInstanceReferenceStore? = nil
 
   record ProjectNativeInstanceReferenceOrigin,
     allocation : ProjectNativeInstanceConstructInstruction?,
     transfers : Array(ProjectNativeInstanceReferenceTransfer),
     unknown_reason : ProjectNativeInstanceReferenceUnknown?
 
-  # A demand-scoped query over one sealed program. The cache stores transfer
-  # edges, so a warm query accounts for the same edges as a cold query.
+  # Source-ordered facts over one sealed program. Queries charge the same
+  # provenance edges on every access.
   class ProjectNativeInstanceReferenceFlow
-    private alias TransferEdge = Tuple(ProjectNativeInstanceReference, ProjectNativeInstanceReferenceTransfer)
+    # A transfer can depend on both the receiver and the stored value. Links
+    # share earlier evidence without copying complete paths at every call.
+    private class Link
+      getter edge : ProjectNativeInstanceReferenceTransfer
+      getter receiver : Link?
+      getter value : Link?
+
+      def initialize(@edge : ProjectNativeInstanceReferenceTransfer, @receiver : Link?, @value : Link?)
+      end
+    end
+
+    private record Value,
+      allocation : ProjectNativeInstanceConstructInstruction?,
+      link : Link? = nil
+
+    private record Slot,
+      value : Value,
+      constructor : ProjectNativeInstanceFieldRetention? = nil
+
+    private alias FieldSlots = Hash(Tuple(Int32, ProjectNominalNodeRef), Slot)
 
     @allocations : Hash(Int32, ProjectNativeInstanceConstructInstruction)
     @invocations : Hash(Int32, ProjectNativeInstanceInvocation)
-    @edges : Hash(Int32, TransferEdge)
+    @receivers : Hash(Int32, Value)
+    @results : Hash(Int32, Value)
     @joined_thread : ProjectNativeInstanceJoinedThreadInstruction?
     @foreign_retention : ProjectNativeInstanceForeignRetentionInstruction?
-    @potentially_mutated_reference_fields : Set(ProjectNominalNodeRef)
 
     def initialize(program : ProjectNativeInstanceProgram)
       @allocations = program.constructions.to_h { |allocation| {allocation.logical_object_id, allocation} }
       @invocations = program.invocations.to_h { |invocation| {invocation.result_id, invocation} }
-      @edges = {} of Int32 => TransferEdge
+      @receivers = {} of Int32 => Value
+      @results = {} of Int32 => Value
       @joined_thread = program.joined_thread
       @foreign_retention = program.foreign_retention
-      @potentially_mutated_reference_fields = Set(ProjectNominalNodeRef).new
-      program.method_irs.each do |method_ir|
-        store = method_ir.reference_tail.try(&.store)
-        @potentially_mutated_reference_fields.add(store.field.declaration.source_ref) if store
-      end
+      replay(program)
     end
 
     # ThreadShared evidence is scoped to this program's sealed handoff.
@@ -137,70 +154,180 @@ module AdamasV2
       ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)
     end
 
+    # Results and receivers are captured at the source call, before subsequent
+    # stores. A query cannot borrow a later field value for an earlier read.
     def origin_of_receiver(invocation : ProjectNativeInstanceInvocation, max_transfers : Int32) : ProjectNativeInstanceReferenceOrigin
-      raise ArgumentError.new("reference transfer budget must be nonnegative") if max_transfers < 0
+      query_origin(invocation, max_transfers, @receivers)
+    end
+
+    def origin_of_result(invocation : ProjectNativeInstanceInvocation, max_transfers : Int32) : ProjectNativeInstanceReferenceOrigin
+      query_origin(invocation, max_transfers, @results)
+    end
+
+    private def unknown_value : Value
+      Value.new(nil)
+    end
+
+    private def query_origin(invocation : ProjectNativeInstanceInvocation, budget : Int32,
+                             facts : Hash(Int32, Value)) : ProjectNativeInstanceReferenceOrigin
+      raise ArgumentError.new("reference transfer budget must be nonnegative") if budget < 0
+      value = if @invocations[invocation.result_id]?.try(&.same?(invocation))
+                facts[invocation.result_id]? || unknown_value
+              else
+                unknown_value
+              end
       transfers = [] of ProjectNativeInstanceReferenceTransfer
-      unless @invocations[invocation.result_id]?.same?(invocation)
-        return ProjectNativeInstanceReferenceOrigin.new(nil, transfers, ProjectNativeInstanceReferenceUnknown::UnresolvedReference)
-      end
-
-      reference = invocation.receiver
-      while reference.is_a?(ProjectNativeInstanceResultRef)
-        if transfers.size == max_transfers
-          return ProjectNativeInstanceReferenceOrigin.new(nil, transfers, ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
+      seen = Set(Int32).new
+      pending = [] of Link
+      pending << value.link.not_nil! if value.link
+      until pending.empty?
+        # A receiver and a stored value can share the same earlier getter.
+        link = pending.pop
+        next unless seen.add?(link.edge.result_id)
+        if transfers.size == budget
+          return ProjectNativeInstanceReferenceOrigin.new(nil, transfers, :budget_exhausted)
         end
-        edge = transfer_edge(reference.value_id)
-        unless edge
-          return ProjectNativeInstanceReferenceOrigin.new(nil, transfers, ProjectNativeInstanceReferenceUnknown::UnresolvedReference)
-        end
-        reference, transfer = edge
-        transfers << transfer
+        transfers << link.edge
+        pending << link.value.not_nil! if link.value
+        pending << link.receiver.not_nil! if link.receiver
       end
-
-      allocation = @allocations[reference.as(ProjectNativeInstanceRootRef).slot]?
-      reason = ProjectNativeInstanceReferenceUnknown::UnresolvedReference unless allocation
-      ProjectNativeInstanceReferenceOrigin.new(allocation, transfers, reason)
+      reason = ProjectNativeInstanceReferenceUnknown::UnresolvedReference unless value.allocation
+      ProjectNativeInstanceReferenceOrigin.new(value.allocation, transfers, reason)
     end
 
-    private def transfer_edge(result_id : Int32) : TransferEdge?
-      cached = @edges[result_id]?
-      return cached if cached
-      invocation = @invocations[result_id]?
-      return unless invocation && invocation.method_ir.method.result_type.kind.reference?
-      operations = invocation.method_ir.operations
-      returned = operations.last
-      if operations.size == 1 && returned.kind.return_value?
-        reference = case returned.left_id
-                    when 0
-                      invocation.receiver
-                    when 1
-                      argument = invocation.argument
-                      argument unless argument.is_a?(Int32)
-                    end
-        return unless reference
-        transfer = ProjectNativeInstanceReferenceTransfer.new(result_id, invocation.source, returned.source)
-        return @edges[result_id] = {reference, transfer}
-      end
-      read = operations.first
-      receiver = invocation.receiver
-      if operations.size == 2 && read.kind.field_read? && receiver.is_a?(ProjectNativeInstanceRootRef)
-        holder = @allocations[receiver.slot]?
-        return unless holder
-        field = read.field
-        return unless field
-        # A sealed reachable tail body may overwrite the constructor's field.
-        # In that case the old constructor operand is not a sound origin for a
-        # later getter, even though the initialization witness remains valid.
-        return if potentially_mutated_reference_field?(field)
-        witness = field_retention(holder, max_operations: 1).witness
-        return unless witness && witness.write.field.same?(field)
-        transfer = ProjectNativeInstanceReferenceTransfer.new(result_id, invocation.source, returned.source, witness)
-        @edges[result_id] = {ProjectNativeInstanceRootRef.new(witness.retained.logical_object_id), transfer}
+    private def transferred(value : Value, edge : ProjectNativeInstanceReferenceTransfer, receiver : Value? = nil) : Value
+      return unknown_value unless value.allocation
+      Value.new(value.allocation, Link.new(edge, receiver.try(&.link), value.link))
+    end
+
+    private def resolve(reference : ProjectNativeInstanceReference) : Value
+      case reference
+      when ProjectNativeInstanceRootRef
+        Value.new(@allocations[reference.slot]?)
+      when ProjectNativeInstanceResultRef
+        @results[reference.value_id]? || unknown_value
+      else
+        unknown_value
       end
     end
 
-    private def potentially_mutated_reference_field?(field : ProjectNativeInstanceField) : Bool
-      @potentially_mutated_reference_fields.includes?(field.declaration.source_ref)
+    private def replay(program : ProjectNativeInstanceProgram) : Nil
+      fields = FieldSlots.new
+      methods = program.method_irs.to_h { |ir| {ir.method, ir} }
+      program.instructions.each do |instruction|
+        case instruction
+        when ProjectNativeInstanceConstructInstruction
+          initialize_fields(instruction, fields)
+        when ProjectNativeInstanceInvocation
+          receiver = resolve(instruction.receiver)
+          @receivers[instruction.result_id] = receiver
+          argument = instruction.argument
+          argument_value = argument.is_a?(Int32) ? unknown_value : resolve(argument)
+          ir = instruction.method_ir
+          if ir.reference_tail
+            apply_tail(instruction, receiver, argument_value, fields, methods)
+            next
+          end
+          operations = ir.operations
+          if ir.method.result_type.kind.reference?
+            @results[instruction.result_id] = reference_result(instruction, receiver, argument_value, fields)
+          end
+          # Calls and allocations may enter code outside this field corridor.
+          if operations.any? { |op| op.scalar_call || op.kind.allocate? || (op.kind.field_write? && !op.field.try(&.value_type.kind.int32?)) }
+            fields.clear
+          end
+        when ProjectNativeInstanceJoinedThreadInstruction, ProjectNativeInstanceForeignRetentionInstruction
+          fields.clear
+        end
+      end
+    end
+
+    private def initialize_fields(instruction : ProjectNativeInstanceConstructInstruction,
+                                  fields : FieldSlots) : Nil
+      return unless witness = field_retention(instruction, max_operations: 1).witness
+      key = {instruction.logical_object_id, witness.write.field.declaration.source_ref}
+      fields[key] = Slot.new(Value.new(witness.retained), witness)
+    end
+
+    private def invalidate_field(fields : FieldSlots,
+                                 receiver : Value, field : ProjectNominalNodeRef) : Nil
+      if holder = receiver.allocation
+        fields.delete({holder.logical_object_id, field})
+      else
+        fields.reject! { |key, _| key[1] == field }
+      end
+    end
+
+    private def apply_tail(instruction : ProjectNativeInstanceInvocation, receiver : Value,
+                           argument : Value,
+                           fields : FieldSlots,
+                           methods : Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR)) : Nil
+      ir = instruction.method_ir
+      tail = ir.reference_tail.not_nil!
+      if !tail.call && (store = tail.store)
+        field = store.field.declaration.source_ref
+        if holder = receiver.allocation
+          key = {holder.logical_object_id, field}
+          edge = ProjectNativeInstanceReferenceTransfer.new(instruction.result_id, instruction.source,
+            tail.base_source, field_store: store)
+          value = transferred(argument, edge, receiver)
+          if value.allocation
+            fields[key] = Slot.new(value)
+          else
+            fields.delete(key)
+          end
+        else
+          invalidate_field(fields, receiver, field)
+        end
+      elsif tail.call
+        # The sealed graph is finite. A repeated method cannot introduce a
+        # new field, and every reachable store is a possible write.
+        current = ir
+        visited = Set(ProjectNativeInstanceMethod).new
+        while visited.add?(current.method)
+          if store = current.reference_tail.try(&.store)
+            invalidate_field(fields, receiver, store.field.declaration.source_ref)
+          end
+          call = current.reference_tail.try(&.call)
+          break unless call
+          target = methods[call.target]?
+          unless target && target.reference_tail
+            fields.clear
+            break
+          end
+          current = target
+        end
+      end
+    end
+
+    private def reference_result(instruction : ProjectNativeInstanceInvocation, receiver : Value,
+                                 argument : Value,
+                                 fields : FieldSlots) : Value
+      operations = instruction.method_ir.operations
+      returned = operations.last?
+      return unknown_value unless returned && returned.kind.return_value?
+      if operations.size == 1
+        value = case returned.left_id
+                when 0 then receiver
+                when 1 then argument
+                else        unknown_value
+                end
+        edge = ProjectNativeInstanceReferenceTransfer.new(instruction.result_id, instruction.source, returned.source)
+        return transferred(value, edge)
+      end
+      if operations.size == 2
+        read = operations.first
+        if read.kind.field_read? && read.receiver_id == 0 && returned.left_id == read.result_id &&
+           (field = read.field) && field.value_type.kind.reference? && (holder = receiver.allocation)
+          slot = fields[{holder.logical_object_id, field.declaration.source_ref}]?
+          if slot
+            edge = ProjectNativeInstanceReferenceTransfer.new(instruction.result_id, instruction.source,
+              returned.source, slot.constructor)
+            return transferred(slot.value, edge, receiver)
+          end
+        end
+      end
+      unknown_value
     end
   end
 end

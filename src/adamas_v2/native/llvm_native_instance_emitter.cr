@@ -40,7 +40,8 @@ module AdamasV2
       end
       plan.validate!
       fields = NativeInstanceOptimizationSchedule.run(plan, optimization) unless optimization.direct?
-      new(plan, fields).emit
+      references = NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization) if optimization.forward_local_fields?
+      new(plan, fields, references).emit
     rescue error : ProjectNativeInstanceEmissionPlanError
       raise NativeInstanceEmissionError.new(error.code, error.message.not_nil!)
     end
@@ -48,6 +49,7 @@ module AdamasV2
     private def initialize(
       @plan : ProjectNativeInstanceEmissionPlan,
       @forwarded_fields : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?,
+      @forwarded_references : Hash(ProjectNativeInstanceInvocation, Int32)?,
     )
       @program = @plan.program
       @lines = [] of String
@@ -568,6 +570,13 @@ module AdamasV2
 
     private def emit_invocation(instruction : ProjectNativeInstanceInvocation) : Nil
       result_id = instruction.result_id
+      if logical_id = @forwarded_references.try { |references| references[instruction]? }
+        # Snapshot the original getter result at the call site. The child root
+        # remains live even if a later call overwrites the holder's field.
+        reference = ProjectNativeInstanceRootRef.new(logical_id)
+        @main_values[result_id] = reference_operand(reference, value_name(result_id))
+        return
+      end
       receiver = reference_operand(instruction.receiver, "%receiver_#{result_id}")
       method_symbol = @plan.method_symbol(instruction.method_ir)
       if instruction.method_ir.reference_tail

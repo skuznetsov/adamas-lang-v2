@@ -1,4 +1,5 @@
 require "./project_native_instance_placement_analysis"
+require "../semantic/project_native_instance_reference_flow"
 
 module AdamasV2
   enum NativeInstanceOptimizationMode
@@ -67,6 +68,40 @@ module AdamasV2
   # Substitutions are keyed by caller operation.
   module NativeInstanceOptimizationSchedule
     private alias FieldState = Hash(ProjectNativeInstanceField, NativeInstanceFieldSource)
+
+    # Only replace a pure getter. The flow witness identifies the construction
+    # whose root contains the value at this invocation, including after writes.
+    def self.reference_forwards(plan : ProjectNativeInstanceEmissionPlan, mode : NativeInstanceOptimizationMode, *, max_transfers : Int32 = 64) : Hash(ProjectNativeInstanceInvocation, Int32)
+      raise ArgumentError.new("reference transfer budget must be nonnegative") if max_transfers < 0
+      forwards = {} of ProjectNativeInstanceInvocation => Int32
+      return forwards unless mode.forward_local_fields?
+      program = plan.program
+      return forwards if program.joined_thread || program.foreign_retention
+      flow = nil
+      constructed = Set(Int32).new
+      program.instructions.each do |instruction|
+        if instruction.is_a?(ProjectNativeInstanceConstructInstruction)
+          constructed.add(instruction.logical_object_id)
+          next
+        end
+        next unless call = instruction.as?(ProjectNativeInstanceInvocation)
+        ir = call.method_ir
+        next unless ir.method.result_type.kind.reference? && !ir.reference_tail && ir.allocation_count == 0
+        next if plan.invocation_root_slot(call.result_id)
+        ops = ir.operations
+        next unless ops.size == 2
+        read, ret = ops
+        field = read.field
+        next unless read.kind.field_read? && read.receiver_id == 0 && read.result_id && field &&
+                    field.value_type.kind.reference? && field.value_type.same_type?(ir.method.result_type) &&
+                    ret.kind.return_value? && ret.left_id == read.result_id
+        flow ||= ProjectNativeInstanceReferenceFlow.new(program)
+        origin = flow.origin_of_result(call, max_transfers: max_transfers)
+        next unless (allocation = origin.allocation) && origin.unknown_reason.nil? && constructed.includes?(allocation.logical_object_id)
+        forwards[call] = allocation.logical_object_id
+      end
+      forwards
+    end
 
     def self.run(
       plan : ProjectNativeInstanceEmissionPlan,

@@ -1417,6 +1417,222 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
+  it "forwards reference field snapshots across stores without changing writes, allocations or roots" do
+    fixture = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-field-flow"))
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("91\n17\n12\n38\n12\n17\n13\n39\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-snapshots") do |scratch|
+      %w(debug release).each do |mode|
+        original = nil
+        AdamasV2::NativeInstanceOptimizationMode.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
+            instance_optimization: optimization)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          ir = observed.assembler_input.not_nil!
+          plan = observed.report.not_nil!.instance_plan
+          getter = plan.method_symbol(plan.method_irs.find!(&.method.name.==("item")))
+          writer = plan.method_symbol(plan.method_irs.find!(&.method.name.==("replace")))
+          ir.scan(/call i32 @#{writer}\(/).size.should eq(2)
+          native_instance_function(ir, writer).should contain("store ptr %argument, ptr")
+          ir.scan(/call ptr @GC_malloc\(/).size.should eq(5)
+          ir.should contain("@instance_roots = internal global [5 x ptr]")
+          ir.scan(/call void @GC_add_roots\(/).size.should eq(1)
+
+          schedule = AdamasV2::NativeInstanceOptimizationSchedule
+          forwards = schedule.reference_forwards(plan, optimization)
+          getters = plan.program.invocations.select(&.method_ir.method.name.==("item"))
+          if optimization.forward_local_fields?
+            getters.map { |call| forwards[call] }.should eq([0, 1, 0, 0])
+            schedule.reference_forwards(plan, optimization, max_transfers: 0).should be_empty
+            limited = schedule.reference_forwards(plan, optimization, max_transfers: 1)
+            limited.keys.should eq([getters[0], getters[2]])
+            ir.scan(/call ptr @#{getter}\(/).size.should eq(0)
+            # The temporary in first.local occupies slot 1 before the second
+            # payload is constructed. Logical object 1 therefore lives in slot 2.
+            getters.zip([0, 2, 0, 0]).each do |call, slot|
+              ir.lines.should contain("  %value_#{call.result_id} = load volatile ptr, ptr %root_slot_#{slot}")
+            end
+          else
+            forwards.should be_empty
+            ir.scan(/call ptr @#{getter}\(/).size.should eq(4)
+            original ||= ir
+            ir.should eq(original)
+          end
+        end
+      end
+    end
+  end
+
+  it "follows a holder reached through another reference field and charges both reads" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-field-flow/main.cr"))
+    envelope = <<-CRYSTAL
+      class Envelope
+        def initialize(@owner : ::Holder)
+        end
+
+        def holder(unused : ::Int32) : ::Holder
+          @owner
+        end
+      end
+
+      CRYSTAL
+    source = source.sub("first = Payload", envelope + "\nfirst = Payload")
+    source = source.sub("copy = left", "envelope = Envelope.new(left)\ncopy = envelope.holder(0)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-chain") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("91\n17\n12\n38\n12\n17\n13\n39\n")
+      optimization = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+      output = File.join(scratch, "output")
+      observed = observe_native_instance_emission(project, output, "release", report_enabled: true,
+        instance_optimization: optimization)
+      native_reference_program_output(output).should eq(oracle[:stdout])
+      plan = observed.report.not_nil!.instance_plan
+      reads = plan.program.invocations.select(&.method_ir.method.result_type.kind.reference?)
+      schedule = AdamasV2::NativeInstanceOptimizationSchedule
+      complete = schedule.reference_forwards(plan, optimization)
+      reads.map { |read| complete[read] }.should eq([2, 0, 1, 0, 0])
+      limited = schedule.reference_forwards(plan, optimization, max_transfers: 1)
+      limited.keys.should eq([reads[0], reads[3]])
+      # The store through copy depends on the outer getter, even though the
+      # following read uses the original name of the holder.
+      schedule.reference_forwards(plan, optimization, max_transfers: 2).has_key?(reads[2]).should be_false
+      # Both the receiver and the restored value depend on the same outer
+      # getter. Count the shared invocation only once, even at the limit.
+      flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(plan.program)
+      final = reads.last
+      flow.origin_of_result(final, max_transfers: 3).unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
+      exact = flow.origin_of_result(final, max_transfers: 4)
+      exact.allocation.try(&.logical_object_id).should eq(0)
+      restore = plan.program.invocations.select(&.method_ir.method.name.==("replace")).last
+      exact.transfers.map(&.result_id).should eq([final, reads[0], restore, reads[1]].map(&.result_id))
+      flow.origin_of_result(final, max_transfers: 64).should eq(exact)
+      ir = observed.assembler_input.not_nil!
+      reads.each do |read|
+        ir.should_not contain("call ptr @#{plan.method_symbol(read.method_ir)}(")
+      end
+    end
+  end
+
+  it "keeps an unknown stored reference dynamic until a known write restores the field" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-field-flow/main.cr"))
+    fresh = <<-CRYSTAL
+        def fresh(value : ::Int32) : ::Payload
+          result = ::Payload.new(value)
+          result
+        end
+      CRYSTAL
+    source = source.sub("  def local", fresh + "\n\n  def local")
+    source = source.sub("second = Payload.new(37)", "second = first.fresh(37)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-unknown") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("91\n17\n12\n38\n12\n17\n13\n39\n")
+      output = File.join(scratch, "output")
+      observed = observe_native_instance_emission(project, output, "release", report_enabled: true,
+        instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+      native_reference_program_output(output).should eq(oracle[:stdout])
+      plan = observed.report.not_nil!.instance_plan
+      reads = plan.program.invocations.select(&.method_ir.method.name.==("item"))
+      getter = plan.method_symbol(reads.first.method_ir)
+      ir = observed.assembler_input.not_nil!
+      ir.scan(/call ptr @#{getter}\(/).size.should eq(1)
+      ir.should contain("%value_#{reads[1].result_id} = call ptr @#{getter}(")
+      [reads[0], reads[2], reads[3]].each do |call|
+        ir.lines.should contain("  %value_#{call.result_id} = load volatile ptr, ptr %root_slot_0")
+      end
+    end
+  end
+
+  it "invalidates only the possibly mutated holder after a recursive field store" do
+    source = File.read(File.join(NATIVE_INSTANCE_RECURSIVE_FIXTURE, "main.cr"))
+    source = source.sub("puts(holder.left", "peer = RecursionHolder.new(initial)\nbefore = holder.item(0)\nputs(holder.left")
+    source += "\nuntouched = peer.item(0)\nputs(untouched.bump(2))\nputs(before.bump(3))\n"
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-invalidation") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("37\n72\n5\n6\n")
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+        native_reference_program_output(output).should eq(oracle[:stdout])
+        plan = observed.report.not_nil!.instance_plan
+        getter = plan.method_symbol(plan.method_irs.find!(&.method.name.==("item")))
+        reads = plan.program.invocations.select(&.method_ir.method.name.==("item"))
+        ir = observed.assembler_input.not_nil!
+        ir.scan(/call ptr @#{getter}\(/).size.should eq(1)
+        ir.should contain("%value_#{reads[1].result_id} = call ptr @#{getter}(")
+        [reads[0], reads[2]].each do |call|
+          ir.lines.should contain("  %value_#{call.result_id} = load volatile ptr, ptr %root_slot_0")
+        end
+      end
+    end
+  end
+
+  it "invalidates all possible holders on a write through an unresolved receiver" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-field-flow/main.cr"))
+    route = <<-CRYSTAL
+      class Route
+        def initialize(@owner : ::Holder)
+        end
+
+        def redirect(owner : ::Holder, depth : ::Int32) : ::Int32
+          @owner = owner
+          if depth > 0
+            self.redirect(owner, depth &- 1)
+          else
+            23
+          end
+        end
+
+        def holder(unused : ::Int32) : ::Holder
+          @owner
+        end
+      end
+      CRYSTAL
+    source = source.split("copy = left").first.sub("first = Payload", route + "\n\nfirst = Payload")
+    source += <<-CRYSTAL
+      route = Route.new(right)
+      puts(route.redirect(left, 0))
+      unknown = route.holder(0)
+      puts(unknown.replace(second, 0))
+      a = left.item(0)
+      b = right.item(0)
+      puts(a.bump(1))
+      puts(b.bump(1))
+      CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-unresolved-receiver") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("91\n23\n17\n38\n12\n")
+      output = File.join(scratch, "output")
+      optimization = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+      observed = observe_native_instance_emission(project, output, "release", report_enabled: true,
+        instance_optimization: optimization)
+      native_reference_program_output(output).should eq(oracle[:stdout])
+      plan = observed.report.not_nil!.instance_plan
+      AdamasV2::NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization).should be_empty
+      ir = observed.assembler_input.not_nil!
+      getter = plan.method_symbol(plan.method_irs.find!(&.method.name.==("item")))
+      ir.scan(/call ptr @#{getter}\(/).size.should eq(2)
+    end
+  end
+
   it "runs recursive reference calls and distinguishes a direct store from the recursive edge" do
     fixture = NATIVE_INSTANCE_RECURSIVE_FIXTURE
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-recursive-retention") do |scratch|

@@ -296,6 +296,19 @@ definition maps instead gave 27 and 16 in place of 15 and -6. Recheck
 after changes to source binding, allocation order, field witnesses,
 branch merging, budgets or root emission.
 
+For [strong reference fields](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
+replay the sealed invocations in order and snapshot each getter at its
+call site. The constructor witness stays historical. In the
+[two-holder fixture](spec/native/fixtures/instance-bridge-field-flow/main.cr),
+the four getters select logical children 0, 1, 0, 0 in physical slots
+0, 2, 0, 0. Keeping the old child after the first store gave 12 and 13
+instead of 38 and 39. Bypassing the construction slot map gave 91 and 92.
+Count shared getter evidence once per query. Recheck the
+[product controls](spec/native/native_instance_product_integration_spec.cr)
+after changes to call effects, alias resolution, proof budgets, root
+lifetime or slot mapping. Forwarding remains opt-in and preserves writes,
+allocations and roots.
+
 The shadow stack-placement query combines the sealed method allocation's
 escape and field effects with exact measured layout. The fully covered
 local Int32 leaf closes source observability and typed pointer edges.
