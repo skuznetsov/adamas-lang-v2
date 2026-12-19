@@ -47,6 +47,18 @@ private def native_instance_product_compiler(
   )
 end
 
+private def native_instance_failure_detail(result : AdamasV2::ProductCompileResult) : String
+  if diagnostic = result.native_result.try(&.diagnostic)
+    return diagnostic.message
+  end
+  snapshot = result.snapshot
+  issues = snapshot.diagnostics
+  unless issues.empty?
+    return issues.map { |entry| "#{entry.phase}/#{entry.code}: #{entry.message}" }.join("; ")
+  end
+  "No diagnostic (readiness=#{snapshot.readiness}, pinned_sources=#{snapshot.sources.contains_pinned_sources?})"
+end
+
 private def observe_native_instance_emission(
   source_root : String,
   output : String,
@@ -67,7 +79,7 @@ private def observe_native_instance_emission(
     )
   end
   unless result.compiled?
-    diagnostic = result.native_result.try(&.diagnostic).try(&.message) || "product compiler did not enter native compilation"
+    diagnostic = native_instance_failure_detail(result)
     raise "ProductCompiler declined emission observation for #{source_root}: #{diagnostic}"
   end
   observation.assembler_input.should_not be_nil
@@ -463,6 +475,18 @@ private def native_reference_program_output(output : String) : String
 end
 
 describe "ProductCompiler native instance integration" do
+  it "preserves the source diagnostic when observation stops before native compilation" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-early-refusal") do |scratch|
+      File.write(File.join(scratch, "main.cr"), "def (\n")
+      output = File.join(scratch, "output")
+      error = expect_raises(Exception, /ProductCompiler declined emission observation/) do
+        observe_native_instance_emission(scratch, output)
+      end
+      error.message.not_nil!.should match(/Parse\/ParseFailure: \S+/)
+      File.exists?(output).should be_false
+    end
+  end
+
   it "runs recursive reference calls and distinguishes a direct store from the recursive edge" do
     fixture = NATIVE_INSTANCE_RECURSIVE_FIXTURE
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-recursive-retention") do |scratch|
@@ -1001,8 +1025,7 @@ describe "ProductCompiler native instance integration" do
           mode: "debug",
         )
         result.compiled?.should be_false, "admitted #{name}"
-        diagnostic = result.native_result.try(&.diagnostic).try(&.message) ||
-                     result.snapshot.diagnostics.map { |entry| "#{entry.phase}/#{entry.code}: #{entry.message}" }.join("; ")
+        diagnostic = native_instance_failure_detail(result)
         diagnostic.should contain(message), "#{name}: #{diagnostic}"
         File.exists?(output).should be_false
       end
@@ -1416,7 +1439,7 @@ describe "ProductCompiler native instance integration" do
         mode: "debug",
       )
       unless result.compiled?
-        diagnostic = result.native_result.try(&.diagnostic).try(&.message) || "product compiler did not enter native compilation"
+        diagnostic = native_instance_failure_detail(result)
         raise "ProductCompiler declined the pinned instance fixture: #{diagnostic}"
       end
       native = result.native_result.not_nil!
@@ -1457,7 +1480,7 @@ describe "ProductCompiler native instance integration" do
         mode: "debug",
       )
       unless result.compiled?
-        diagnostic = result.native_result.try(&.diagnostic).try(&.message) || "product compiler did not enter native compilation"
+        diagnostic = native_instance_failure_detail(result)
         raise "ProductCompiler declined the symlink-parent instance fixture: #{diagnostic}"
       end
       executable = result.native_result.not_nil!.executable_path.not_nil!
@@ -1487,7 +1510,7 @@ describe "ProductCompiler native instance integration" do
             mode: mode,
           )
           unless result.compiled?
-            diagnostic = result.native_result.try(&.diagnostic).try(&.message) || "product compiler did not enter native compilation"
+            diagnostic = native_instance_failure_detail(result)
             raise "ProductCompiler declined discriminator fixture #{label}: #{diagnostic}"
           end
           executable = result.native_result.not_nil!.executable_path.not_nil!
@@ -1733,9 +1756,7 @@ describe "ProductCompiler native instance integration" do
         mode: "debug",
       )
       unless wrapping.compiled?
-        diagnostic = wrapping.native_result.try(&.diagnostic).try(&.message) ||
-                     wrapping.snapshot.diagnostics.map { |entry| "#{entry.phase}/#{entry.code}: #{entry.message}" }.join("; ")
-        diagnostic = "ProductCompiler returned no native result" if diagnostic.empty?
+        diagnostic = native_instance_failure_detail(wrapping)
         raise "ProductCompiler refused wrapping instance program: #{diagnostic}"
       end
       wrapping_executable = wrapping.native_result.not_nil!.executable_path.not_nil!
@@ -1783,8 +1804,7 @@ describe "ProductCompiler native instance integration" do
           mode: mode,
         )
         unless result.compiled?
-          diagnostic = result.native_result.try(&.diagnostic).try(&.message) ||
-                       result.snapshot.diagnostics.map { |entry| "#{entry.phase}/#{entry.code}: #{entry.message}" }.join("; ")
+          diagnostic = native_instance_failure_detail(result)
           raise "ProductCompiler refused binary wrapping subtraction in #{mode}: #{diagnostic}"
         end
 
