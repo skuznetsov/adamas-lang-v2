@@ -56,15 +56,35 @@ module AdamasV2
       new(create, invocation, output_argument)
     end
 
+    def self.getter_compatible?(invocation : ProjectNativeInstanceInvocation) : Bool
+      ir = invocation.method_ir
+      ops = ir.operations
+      return false unless invocation.class == ProjectNativeInstanceInvocation &&
+                          ir.class == ProjectNativeInstanceMethodIR &&
+                          invocation.receiver.is_a?(ProjectNativeInstanceRootRef) &&
+                          invocation.argument.is_a?(Int32) && invocation.counter.nil? &&
+                          ir.allocation_count == 0 && ir.reference_tail.nil? &&
+                          ir.method.result_type.kind.reference? && ops.size == 2
+      read, returned = ops
+      field = read.field
+      return false unless field
+      read.kind.field_read? && read.receiver_id == 0 &&
+        field.owner.same_type?(ir.method.owner) && field.value_type.kind.reference? &&
+        field.value_type.same_type?(ir.method.result_type) &&
+        returned.kind.return_value? && returned.left_id == read.result_id
+    end
+
     def self.worker_compatible?(invocation : ProjectNativeInstanceInvocation, klass : ProjectNativeInstanceClass) : Bool
       ir = invocation.method_ir
-      invocation.receiver.is_a?(ProjectNativeInstanceRootRef) && invocation.argument.is_a?(Int32) &&
+      invocation.class == ProjectNativeInstanceInvocation && ir.class == ProjectNativeInstanceMethodIR &&
+        invocation.argument.is_a?(Int32) && invocation.counter.nil? &&
+        ir.allocation_count == 0 && ir.reference_tail.nil? &&
         klass.fields.size == 1 && klass.fields.first.value_type.kind.int32? &&
         ir.method.result_type.kind.int32? && ir.method.parameters.first.value_type.kind.int32? &&
         ir.operations.all? do |operation|
           case operation.kind
           when .field_read?
-            operation.receiver_id == 0 && operation.field.try(&.value_type.kind.int32?) == true
+            operation.receiver_id == 0 && operation.field.try { |field| field.owner.same_type?(ir.method.owner) && field.value_type.kind.int32? } == true
           when .wrapping_add_int32?, .wrapping_subtract_int32?, .return_value?
             true
           else

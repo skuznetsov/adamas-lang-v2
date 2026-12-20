@@ -218,9 +218,20 @@ end
 
 private NATIVE_INSTANCE_THREAD_PUBLICATION = File.join(__DIR__, "fixtures", "instance-bridge-thread-publication")
 
-private def instrument_native_joined_thread(ir : String, variant : Symbol) : String
-  receiver = "  %worker_context_receiver_slot = getelementptr inbounds %thread_context, ptr %opaque_context, i32 0, i32 0"
-  ir = replace_native_instance_ir_line(ir, receiver, "  call void @adamas_spec_check_worker()\n#{receiver}")
+private NATIVE_INSTANCE_THREAD_GRAPH = File.join(__DIR__, "fixtures", "instance-bridge-thread-graph")
+
+private def instrument_native_joined_thread(ir : String, variant : Symbol, *, probe_getter : Bool = false) : String
+  if probe_getter
+    start = ir.index("define internal ptr @adamas_thread_entry(") || raise "missing thread entry"
+    finish = ir.index("\n}", start) || raise "unterminated thread entry"
+    worker = ir[start...finish]
+    anchor = worker.lines.find! { |line| line.includes?("%worker_getter_result = call ptr @") }
+    anchor.should contain("(ptr %worker_receiver, i32 7)")
+    worker.should contain("(ptr %worker_getter_result, i32 1)")
+  else
+    anchor = "  %worker_context_receiver_slot = getelementptr inbounds %thread_context, ptr %opaque_context, i32 0, i32 0"
+  end
+  ir = replace_native_instance_ir_line(ir, anchor, "  call void @adamas_spec_check_worker()\n#{anchor}")
   if variant == :early_read
     result = "  %worker_joined_result = load i32, ptr %worker_context_result_slot, align 4"
     join = "  %thread_join_status = call i32 @GC_pthread_join(ptr %worker_handle_value, ptr null)"
@@ -2275,6 +2286,9 @@ describe "ProductCompiler native instance integration" do
           witness = AdamasV2::ProjectNativeInstanceThreadPublication.new(allocations[slot], join.source, join.invocation.source)
           report.thread_publications[slot].should eq(AdamasV2::ProjectNativeInstancePublicationFact.new(:known_present, witness, nil))
           report.thread_publications[1 - slot].should eq(AdamasV2::ProjectNativeInstancePublicationFact.new(:known_absent, nil, nil))
+          report.thread_escapes[slot].escape.escapes_to_thread?.should be_true
+          report.thread_escapes[slot].path.should be_empty
+          report.thread_escapes[1 - slot].escape.no_escape?.should be_true
           flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
           flow.thread_publication(allocations[slot], max_operations: 0).should eq(
             AdamasV2::ProjectNativeInstancePublicationFact.new(:unknown, nil, :budget_exhausted),
@@ -2297,6 +2311,140 @@ describe "ProductCompiler native instance integration" do
           stdout.to_s.should eq(oracle[:stdout])
           stderr.to_s.should be_empty
         end
+      end
+    end
+  end
+
+  it "traces the joined thread graph through the worker getter" do
+    source_root = NATIVE_INSTANCE_THREAD_GRAPH
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("17\n17\n38\n72\n")
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-joined-thread-graph") do |scratch|
+      baseline = observe_native_instance_emission(source_root, File.join(scratch, "baseline"))
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(source_root, output, mode, report_enabled: true)
+        observed.assembler_input.should eq(baseline.assembler_input)
+        report = observed.report.not_nil!
+        program = report.program
+        join = program.joined_thread.not_nil!
+        getter = join.getter_call.not_nil!
+        getter.method_ir.method.name.should eq("item")
+        join.invocation.method_ir.method.name.should eq("bump")
+        allocations = program.constructions
+        allocations.size.should eq(6)
+        first, second, third, a, b, c = allocations
+        report.thread_publications.each_with_index do |publication, index|
+          if index == b.logical_object_id
+            witness = AdamasV2::ProjectNativeInstanceThreadPublication.new(b, join.source, getter.source)
+            publication.should eq(AdamasV2::ProjectNativeInstancePublicationFact.new(:known_present, witness, nil))
+          else
+            publication.should eq(AdamasV2::ProjectNativeInstancePublicationFact.new(:known_absent, nil, nil))
+          end
+        end
+        report.foreign_escapes.should be_empty
+        facts = report.thread_escapes
+        facts.map(&.escape.escapes_to_thread?).should eq([true, true, false, true, true, false])
+        facts[0].path.map(&.holder).should eq([b, a])
+        facts[0].path.map(&.retained).should eq([a, first])
+        facts[1].path.map(&.holder).should eq([b])
+        facts[1].path.map(&.retained).should eq([second])
+        facts[3].path.map(&.retained).should eq([a])
+        facts[4].path.should be_empty
+        {2, 5}.each { |index| facts[index].path.should be_empty }
+        {0, 1, 3, 4}.each do |index|
+          facts[index].published_at.should eq(join.published_at)
+          facts[index].joined_at.should eq(join.source)
+        end
+        expect_raises(ArgumentError, "receiver call differs from exact source local") { program.with_thread_capture_for_spec(3) }
+        # Another valid getter in this same source has the right return type,
+        # but it is not the receiver of the worker's scalar call.
+        decoy = program.invocations.find! { |call| call.method_ir.method.name == "item" }
+        expect_raises(ArgumentError, "receiver call differs from exact source local") do
+          program.with_thread_binding_for_spec(decoy, join.published_at)
+        end
+        expect_raises(ArgumentError, "joined thread differs from the exact source region") do
+          program.with_thread_binding_for_spec(getter, getter.source)
+        end
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        executable = File.join(output, "bundle", "bin", "program")
+        status = Process.run(executable, clear_env: true, output: stdout, error: stderr)
+        status.exit_code?.should eq(oracle[:exit_code]), "#{mode}: #{stderr}"
+        stdout.to_s.should eq(oracle[:stdout])
+        stderr.to_s.should be_empty
+      end
+    end
+  end
+
+  it "executes the joined thread graph getter on the worker" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-thread-graph-worker") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(NATIVE_INSTANCE_THREAD_PUBLICATION, "compiled_worker.c"))
+      # Neither worker method is otherwise needed in this variant.
+      source_root = File.join(scratch, "self-cycle")
+      Dir.mkdir(source_root)
+      source = File.read(File.join(NATIVE_INSTANCE_THREAD_GRAPH, "main.cr"))
+        .sub("selected = b", "selected = c").split("c_item =").first
+      File.write(File.join(source_root, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("17\n17\n72\n")
+      %w(debug release).each do |mode|
+        {:intact, :synchronous}.each do |variant|
+          output = File.join(scratch, "#{mode}-#{variant}")
+          transform = ->(ir : String) { instrument_native_joined_thread(ir, variant, probe_getter: true) }
+          observe_native_instance_emission(source_root, output, mode: mode, transform_ir: transform, link_object: host)
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(variant == :synchronous ? 23 : 0), "#{mode}: #{stderr}"
+          if variant == :synchronous
+            stderr.to_s.should eq("joined worker ran on the main thread\n")
+          else
+            stdout.to_s.should eq(oracle[:stdout])
+            stderr.to_s.should be_empty
+          end
+        end
+      end
+    end
+  end
+
+  it "refuses incompatible joined thread graph workers" do
+    original = File.read(File.join(NATIVE_INSTANCE_THREAD_GRAPH, "main.cr"))
+    factory = <<-CRYSTAL
+      def fresh(value : ::Int32) : ::Payload
+        child = ::Payload.new(value)
+        child
+      end
+    CRYSTAL
+    allocates = original.sub("class Payload\n", "class Payload\n#{factory}\n")
+      .sub("selected.item(7)", "second.fresh(7)")
+    variants = {
+      checked:    {original.sub("@value &+ delta", "@value + delta"), "worker method limited to a field read and wrapping Int32 arithmetic"},
+      nested:     {original.sub("selected.item(7)", "selected.link(0).item(7)"), "receiver call must use a local object binding"},
+      indirect:   {original.sub("selected = b", "selected = b.item(0)").sub("selected.item(7)", "selected"), "worker requires a captured construction receiver"},
+      allocating: {allocates, "worker getter must directly read one reference field"},
+      argument:   {original.sub("selected.item(7)", "selected.item(first)"), "unsuffixed decimal Int32 literals"},
+      detached:   {original.sub(" }.join", " }"), "object construction requires"},
+    }
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-thread-graph-refusal") do |scratch|
+      variants.each do |name, (content, message)|
+        project = File.join(scratch, name.to_s)
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), content)
+        output = File.join(project, "output")
+        result = native_instance_product_compiler(project).compile(
+          root_path: File.join(project, "main.cr"),
+          output_directory: output,
+          target: NATIVE_INSTANCE_PRODUCT_TARGET,
+          mode: "debug",
+        )
+        result.compiled?.should be_false, "admitted #{name}"
+        diagnostic = native_instance_failure_detail(result)
+        diagnostic.should contain(message), "#{name}: #{diagnostic}"
+        File.exists?(output).should be_false
       end
     end
   end

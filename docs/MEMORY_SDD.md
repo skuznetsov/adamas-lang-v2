@@ -769,17 +769,30 @@ puts(result)
 ```
 
 The region has three consecutive statements and an otherwise unused
-result local. The block captures a previously constructed object local
-or its alias. Its exact `Int32` field is initialized before publication
-and immutable afterward. The worker body writes one scalar result from
-one instance call with a literal `Int32` argument. The method may read
-the receiver and perform wrapping arithmetic. Checked arithmetic,
-reference-valued fields and results, nested calls, worker allocation,
-detached workers, and multiple handoffs are outside this corridor. A
-project declaration that can replace or reopen `::Thread` closes it.
-The program seal authenticates the locked Crystal thread and pthread
-sources, and ordinary macro call admission still applies to the worker
-method and output call.
+result local. The block captures one previously constructed object or
+its local alias. A worker can read its scalar receiver directly as above
+or obtain it through one reference field, as in the
+[graph fixture](../spec/native/fixtures/instance-bridge-thread-graph/main.cr).
+
+```crystal
+result = 0
+::Thread.new { result = selected.item(7).bump(1) }.join
+puts(result)
+```
+
+The context carries `selected`. The worker evaluates the getter once and
+passes its result directly to the scalar call. The getter must read and
+return a single reference field on its receiver. The scalar method has a
+receiver with one `Int32` field and may read it and perform wrapping
+arithmetic. Both calls take one literal `Int32` each. Worker result IDs
+are local to this region. A reference result from main, another nested
+getter, checked arithmetic, worker allocation, object mutation in the
+worker, detached execution and multiple handoffs remain outside scope.
+The program seal checks the exact receiver expression, creation site,
+join and output. A project declaration that can replace or reopen
+`::Thread` closes this path. The seal authenticates the locked Crystal
+thread and pthread sources. Ordinary macro admission applies to both
+worker calls and the output.
 
 Use the verified collector's pthread create and join entry points on the
 pinned Darwin arm64 target, with a stack context owned by main. The
@@ -789,13 +802,24 @@ scalar write only after successful join. A create or join error terminates
 the process before the continuation or the context's lifetime can end.
 The worker does not use Crystal's event loop or standard output.
 
-For the shadow query, the worker receiver contributes a known publication
-edge with exact allocation, call, and join sources. With closed coverage
-of this sealed program's handoffs, the unselected allocation has no such
-edge. An insufficient operation budget or a foreign allocation handle
-yields `Unknown`. Publication grants no placement, ownership, or
-reclamation authority. Preserve the emitted IR byte for byte when observing
-the query.
+The direct `ThreadShared` query identifies only the captured construction
+and records the call on it and the join. The separate shadow escape query
+takes the last known field bindings at `::Thread.new`, including writes
+through aliases. Later writes after `join` cannot change that snapshot.
+Starting at the capture, follow every strong field, even on branches the
+worker never reads. The walk shares the [strong field traversal](#escape-through-strong-fields)
+with foreign retention. Each boundary supplies its own root and snapshot.
+`EscapesToThread` records the creation and join sites and the first
+breadth-first path to each visited object. The capture has an empty path.
+Mark objects on discovery to terminate self-links and mutual cycles.
+
+Charge the traversal budget once per expanded construction after reference
+replay. Keep proven paths when a sibling edge is unresolved. An incomplete
+walk yields `Unknown` for unproven objects. A missing region or an object
+from another capture also yields `Unknown`. Only complete coverage permits
+`NoEscape`, scoped to this handoff alone. These facts grant no placement,
+ownership or reclamation authority. Observing them must preserve the input
+to `llvm-as` byte for byte.
 
 Verify at the ProductCompiler boundary against pinned Crystal in debug
 and release, using two captures of the same nominal type with distinct

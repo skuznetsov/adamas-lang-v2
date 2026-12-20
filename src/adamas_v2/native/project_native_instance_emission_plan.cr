@@ -383,10 +383,24 @@ module AdamasV2
 
       invocation = instruction.invocation
       receiver = invocation.receiver
-      unless invocation.class == ProjectNativeInstanceInvocation && invocation.result_id == 0 &&
-             receiver.is_a?(ProjectNativeInstanceRootRef) && invocation.argument.is_a?(Int32) &&
-             invocation.method_ir.inventory.same?(@program.inventory)
-        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedJoinedThreadCall", "worker requires a captured construction receiver, Int32 literal argument, and exact source method")
+      capture = instruction.capture
+      unless invocation.class == ProjectNativeInstanceInvocation &&
+             invocation.argument.is_a?(Int32) && invocation.method_ir.inventory.same?(@program.inventory) &&
+             capture.receiver.is_a?(ProjectNativeInstanceRootRef) &&
+             capture.method_ir.inventory.same?(@program.inventory)
+        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedJoinedThreadCall", "worker requires a captured construction receiver and exact source methods")
+      end
+      if getter_call = instruction.getter_call
+        unless getter_call.result_id == 0 && invocation.result_id == 1 &&
+               receiver == ProjectNativeInstanceResultRef.new(0) &&
+               ProjectNativeInstanceJoinedThreadSource.getter_compatible?(getter_call)
+          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedJoinedThreadGetter", "worker requires one direct read-only reference getter")
+        end
+        class_for(getter_call.method_ir.method.owner)
+      else
+        unless invocation.result_id == 0 && receiver.is_a?(ProjectNativeInstanceRootRef)
+          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedJoinedThreadCall", "scalar worker requires a captured construction receiver")
+        end
       end
       class_for(invocation.method_ir.method.owner)
       nil

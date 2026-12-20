@@ -482,6 +482,21 @@ binding, the pthread ABI, root policy, or the collector. Placement and
 reclamation remain behind the memory publication contract.
 [Publication contract](docs/MEMORY_SDD.md#joined-thread-publication).
 
+The [joined graph fixture](spec/native/fixtures/instance-bridge-thread-graph/main.cr)
+publishes a node and evaluates a reference getter on the worker. The
+[shadow escape query](src/adamas_v2/semantic/project_native_instance_escape_analysis.cr)
+uses the field snapshot at creation. Only `b` is captured directly,
+while `b`, `a` and both of their payloads escape to that worker. An alias
+store before creation redirects the reachable cycle. The same store after
+join leaves the result unchanged. The worker reads 37 and returns 38,
+or reads 71 and returns 72 when capturing the self-linked node instead.
+Both outputs match pinned Crystal in debug and release. A synchronous
+replacement trips the C thread check at the getter. The analysis leaves
+assembler input and GC placement unchanged. Recheck the
+[graph and budget cases](spec/native/project_native_instance_program_spec.cr)
+and [worker controls](spec/native/native_instance_product_integration_spec.cr)
+when reference replay, worker admission or method emission changes.
+
 The Darwin arm64 native instance compiler lowers one source-owned
 `ForeignSlot` region. Its shadow report traces both objects exposed to
 foreign calls and the exact object retained in a private pthread key

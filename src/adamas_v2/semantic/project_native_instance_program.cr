@@ -171,25 +171,35 @@ module AdamasV2
 
   class ProjectNativeInstanceJoinedThreadInstruction < ProjectNativeInstanceProgramInstruction
     getter initialization_source : ProjectHirNodeHandle
+    getter published_at : ProjectHirNodeHandle
     getter invocation : ProjectNativeInstanceInvocation
+    getter getter_call : ProjectNativeInstanceInvocation?
     getter output_binding : ProjectNativeRootPutsInt32CallSiteBinding
 
     protected def initialize(
       @initialization_source : ProjectHirNodeHandle,
+      @published_at : ProjectHirNodeHandle,
       @invocation : ProjectNativeInstanceInvocation,
       @output_binding : ProjectNativeRootPutsInt32CallSiteBinding,
       source : ProjectHirNodeHandle,
+      @getter_call : ProjectNativeInstanceInvocation? = nil,
     )
       super(source)
     end
 
     protected def self.issue(
       initialization_source : ProjectHirNodeHandle,
+      published_at : ProjectHirNodeHandle,
       invocation : ProjectNativeInstanceInvocation,
       output_binding : ProjectNativeRootPutsInt32CallSiteBinding,
       source : ProjectHirNodeHandle,
+      getter_call : ProjectNativeInstanceInvocation? = nil,
     ) : ProjectNativeInstanceJoinedThreadInstruction
-      new(initialization_source, invocation, output_binding, source)
+      new(initialization_source, published_at, invocation, output_binding, source, getter_call)
+    end
+
+    def capture : ProjectNativeInstanceInvocation
+      getter_call || invocation
     end
   end
 
@@ -506,10 +516,24 @@ module AdamasV2
         when ProjectNativeInstanceJoinedThreadInstruction
           raise ArgumentError.new("program admits one joined thread") if thread_seen
           invocation = instruction.invocation
-          validate_invocation!(invocation, objects, locals, reference_results)
+          # Worker SSA IDs have no relationship to main's reference results.
+          worker_results = {} of Int32 => ProjectNativeInstanceInvocation
+          if getter_call = instruction.getter_call
+            validate_invocation!(getter_call, objects, locals, reference_results)
+            unless getter_call.result_id == 0 && ProjectNativeInstanceJoinedThreadSource.getter_compatible?(getter_call) &&
+                   invocation.result_id == 1 && invocation.receiver == ProjectNativeInstanceResultRef.new(0)
+              raise ArgumentError.new("joined thread requires one direct read-only reference getter")
+            end
+            worker_results[0] = getter_call
+            validate_invocation!(invocation, objects, locals, worker_results, getter_call)
+          else
+            validate_invocation!(invocation, objects, locals, reference_results)
+          end
           receiver = invocation.receiver
-          klass = objects[receiver.slot]? if receiver.is_a?(ProjectNativeInstanceRootRef)
-          unless klass && invocation.result_id == 0 && ProjectNativeInstanceJoinedThreadSource.worker_compatible?(invocation, klass)
+          owner = reference_owner(receiver, objects, worker_results)
+          klass = owner && @inventory.class_for_path(owner.qualified_path, owner.kind)
+          unless klass && (instruction.getter_call || invocation.result_id == 0 && receiver.is_a?(ProjectNativeInstanceRootRef)) &&
+                 ProjectNativeInstanceJoinedThreadSource.worker_compatible?(invocation, klass)
             raise ArgumentError.new("joined thread requires an immutable scalar instance call")
           end
           validate_joined_thread_source!(instruction, index)
@@ -562,6 +586,7 @@ module AdamasV2
       objects : Hash(Int32, ProjectNativeInstanceClass),
       locals : Hash(String, ProjectNativeInstanceReference),
       reference_results : Hash(Int32, ProjectNativeInstanceInvocation),
+      receiver_call : ProjectNativeInstanceInvocation? = nil,
     ) : Nil
       method = instruction.method_ir.method
       arity = method.parameters.size
@@ -582,7 +607,14 @@ module AdamasV2
         raise ArgumentError.new("receiver call differs from exact source call")
       end
       receiver_node = native.origin.tree.resolve(call.children.first)
-      unless receiver_node.kind.var? && receiver_node.name && locals[receiver_node.name]? == instruction.receiver
+      receiver_matches = if receiver_call
+                           receiver_handle = @inventory.bridge.to_hir(native.origin.ref(receiver_node.ref))
+                           receiver_handle.source_ref == receiver_call.source.source_ref &&
+                             instruction.receiver == ProjectNativeInstanceResultRef.new(receiver_call.result_id)
+                         else
+                           receiver_node.kind.var? && receiver_node.name && locals[receiver_node.name]? == instruction.receiver
+                         end
+      unless receiver_matches
         raise ArgumentError.new("receiver call differs from exact source local")
       end
       argument_node = unwrap_source_node(instruction.argument_source)
@@ -609,6 +641,9 @@ module AdamasV2
       calls = invocations
       if thread = joined_thread
         calls << thread.invocation
+        if getter_call = thread.getter_call
+          calls << getter_call
+        end
       end
       roots = calls.flat_map do |call|
         [call.method_ir] + call.method_ir.operations.compact_map(&.scalar_call.try(&.target))
@@ -656,7 +691,9 @@ module AdamasV2
       join = bridge.hir_snapshot.resolve(instruction.source)
       output = bridge.hir_snapshot.resolve(binding.source)
       source = ProjectNativeInstanceJoinedThreadSource.resolve(tree, initialization, join, output)
-      unless source && source.invocation.ref == instruction.invocation.source.source_ref.node_ref &&
+      unless source && root_source?(instruction.published_at) &&
+             source.create.ref == bridge.hir_snapshot.resolve(instruction.published_at).ref &&
+             source.invocation.ref == instruction.invocation.source.source_ref.node_ref &&
              source.output_argument.ref == binding.argument_source.source_ref.node_ref
         raise ArgumentError.new("joined thread differs from the exact source region")
       end
@@ -1155,15 +1192,30 @@ module AdamasV2
       # The sealed region binds these two calls to the pinned Thread sources.
       # General macro lookup cannot resolve block applicability on ::Thread.
       refuse_if_macro_call!(origin, output)
-      invocation = resolve_receiver_call!(origin, source.invocation, ProjectNativeInstanceTypeKind::Int32, 0)
+      outer = source.invocation
+      receiver = origin.tree.resolve(outer.children.first)
+      getter_call : ProjectNativeInstanceInvocation? = nil
+      if receiver.kind.call?
+        unless receiver.call_form.try(&.receiver_parenthesized?) == true && receiver.children.size == 2
+          raise refusal("UnsupportedJoinedThreadWorker", "worker admits one direct reference getter", handle(origin, receiver.ref))
+        end
+        getter_call = resolve_receiver_call!(origin, receiver, ProjectNativeInstanceTypeKind::Reference, 0)
+        unless ProjectNativeInstanceJoinedThreadSource.getter_compatible?(getter_call)
+          raise refusal("UnsupportedJoinedThreadWorker", "worker getter must directly read one reference field", getter_call.source)
+        end
+      end
+      invocation = resolve_receiver_call!(origin, outer, ProjectNativeInstanceTypeKind::Int32, getter_call ? 1 : 0, getter_call)
+      unless getter_call || invocation.receiver.is_a?(ProjectNativeInstanceRootRef)
+        raise refusal("UnsupportedJoinedThreadWorker", "worker requires a captured construction receiver", invocation.source)
+      end
       owner = invocation.method_ir.method.owner
       klass = @inventory.class_for_path(owner.qualified_path, owner.kind).not_nil!
       unless ProjectNativeInstanceJoinedThreadSource.worker_compatible?(invocation, klass)
-        raise refusal("UnsupportedJoinedThreadWorker", "joined thread requires a captured construction with one Int32 field and a worker method limited to a field read and wrapping Int32 arithmetic", invocation.source)
+        raise refusal("UnsupportedJoinedThreadWorker", "joined thread requires a scalar receiver with one Int32 field and a worker method limited to a field read and wrapping Int32 arithmetic", invocation.source)
       end
       binding = root_output_binding!(origin, output, source.output_argument)
       @instructions << ProjectNativeInstanceJoinedThreadInstruction.issue(
-        handle(origin, initialization.ref), invocation, binding, handle(origin, join.ref),
+        handle(origin, initialization.ref), handle(origin, source.create.ref), invocation, binding, handle(origin, join.ref), getter_call,
       )
     end
 
@@ -1209,14 +1261,20 @@ module AdamasV2
       call : SyntaxNode,
       result_kind : ProjectNativeInstanceTypeKind,
       result_id : Int32,
+      receiver_call : ProjectNativeInstanceInvocation? = nil,
     ) : ProjectNativeInstanceInvocation
       refuse_if_macro_call!(origin, call)
-      receiver = origin.tree.resolve(call.children.first)
-      unless receiver.kind.var? && receiver.name
-        raise refusal("UnsupportedReceiverExpression", "receiver call must use a local object binding", handle(origin, receiver.ref))
+      if receiver_call
+        receiver_ref = ProjectNativeInstanceResultRef.new(receiver_call.result_id)
+        owner = receiver_call.method_ir.method.result_type.nominal_key.not_nil!
+      else
+        receiver = origin.tree.resolve(call.children.first)
+        unless receiver.kind.var? && receiver.name
+          raise refusal("UnsupportedReceiverExpression", "receiver call must use a local object binding", handle(origin, receiver.ref))
+        end
+        receiver_ref, owner = @locals[receiver.name.not_nil!]? ||
+                              raise refusal("UnboundReceiverLocal", "receiver local does not name a previously bound object", handle(origin, receiver.ref))
       end
-      receiver_ref, owner = @locals[receiver.name.not_nil!]? ||
-                            raise refusal("UnboundReceiverLocal", "receiver local does not name a previously bound object", handle(origin, receiver.ref))
       name = call.name || raise refusal("UnnamedInstanceCall", "receiver call has no method name", handle(origin, call.ref))
       method = @inventory.resolve_method(owner, name, call.children.size - 1) ||
                raise refusal("UnresolvedInstanceMethod", "receiver name and arity do not resolve on the exact object's class", handle(origin, call.ref))

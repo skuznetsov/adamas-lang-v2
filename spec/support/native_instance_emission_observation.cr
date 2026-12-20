@@ -20,6 +20,7 @@ module AdamasV2
       getter method_retentions : Array(ProjectNativeInstanceRetentionSummary)
       getter field_retentions : Array(Array(ProjectNativeInstanceRetentionFact))
       getter thread_publications : Array(ProjectNativeInstancePublicationFact)
+      getter thread_escapes : Array(ProjectNativeInstanceThreadEscapeFact)
       getter foreign_effects : Array(ProjectNativeInstanceForeignEffects)
       getter foreign_escapes : Array(ProjectNativeInstanceForeignEscapeFact)
       getter program : ProjectNativeInstanceProgram
@@ -44,6 +45,12 @@ module AdamasV2
         end
         @thread_publications = @program.constructions.map do |allocation|
           flow.thread_publication(allocation, max_operations: 1)
+        end
+        @thread_escapes = [] of ProjectNativeInstanceThreadEscapeFact
+        if @program.joined_thread
+          allocations = @program.constructions
+          thread_closure = ProjectNativeInstanceEscapeAnalysis.thread_publication(@program, max_operations: allocations.size)
+          @thread_escapes = allocations.map { |allocation| thread_closure.query(allocation) }
         end
         @foreign_effects = @program.constructions.map do |allocation|
           flow.foreign_effects(allocation, max_operations: 1)
@@ -168,13 +175,21 @@ module AdamasV2
 
   class ProjectNativeInstanceProgram
     def with_thread_capture_for_spec(slot : Int32) : ProjectNativeInstanceProgram
+      thread = joined_thread.not_nil!
+      with_thread_binding_for_spec(thread.capture, thread.published_at, ProjectNativeInstanceRootRef.new(slot))
+    end
+
+    def with_thread_binding_for_spec(call : ProjectNativeInstanceInvocation, published_at : ProjectHirNodeHandle,
+                                     receiver : ProjectNativeInstanceReference = call.receiver) : ProjectNativeInstanceProgram
       instructions = @instructions.map do |instruction|
         next instruction unless instruction.is_a?(ProjectNativeInstanceJoinedThreadInstruction)
-        call = instruction.invocation
         forged = ProjectNativeInstanceInvocation.issue(
-          call.result_id, ProjectNativeInstanceRootRef.new(slot), call.method_ir, call.argument, call.argument_source, call.source,
+          0, receiver, call.method_ir, call.argument, call.argument_source, call.source,
         )
-        ProjectNativeInstanceJoinedThreadInstruction.issue(instruction.initialization_source, forged, instruction.output_binding, instruction.source)
+        ProjectNativeInstanceJoinedThreadInstruction.issue(
+          instruction.initialization_source, published_at, instruction.getter_call ? instruction.invocation : forged,
+          instruction.output_binding, instruction.source, instruction.getter_call ? forged : nil,
+        )
       end
       self.class.issue(@inventory, @core_bindings, instructions, @require_order)
     end

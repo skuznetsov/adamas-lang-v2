@@ -137,6 +137,148 @@ private def build_foreign_graph_variant(source : String)
   end
 end
 
+private THREAD_GRAPH_PROJECT = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-thread-graph"))
+
+describe "joined thread graph publication" do
+  it "publishes the captured receiver and its strong graph with a bounded walk" do
+    _, program = build_instance_program(THREAD_GRAPH_PROJECT, "thread-graph-budget")
+    first, second, third, a, b, c = program.constructions
+    thread = program.joined_thread.not_nil!
+    analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    snapshot = program.inventory.bridge.hir_snapshot
+    snapshot.resolve(thread.published_at).name.should eq("new")
+    snapshot.resolve(thread.source).name.should eq("join")
+    snapshot.resolve(thread.capture.source).name.should eq("item")
+    flow.thread_publication(b, max_operations: 1).state.known_present?.should be_true
+    flow.thread_publication(a, max_operations: 1).state.known_absent?.should be_true
+    expect_raises(ArgumentError) { analysis.thread_publication(program, max_operations: -1) }
+    order = [b, second, a, first]
+    (0..order.size).each do |budget|
+      closure = analysis.thread_publication(program, max_operations: budget)
+      order.reverse_each do |allocation|
+        fact = closure.query(allocation)
+        if order.index!(allocation) < budget
+          fact.escape.escapes_to_thread?.should be_true
+          fact.published_at.should eq(thread.published_at)
+          fact.joined_at.should eq(thread.source)
+          fact.unknown_reason.should be_nil
+        else
+          fact.escape.unknown?.should be_true
+          fact.unknown_reason.try(&.budget_exhausted?).should be_true
+          fact.path.should be_empty
+        end
+      end
+      [third, c].each do |outside|
+        fact = closure.query(outside)
+        fact.escape.no_escape?.should eq(budget == order.size)
+        fact.unknown_reason.try(&.budget_exhausted?).should be_true if budget < order.size
+      end
+    end
+    closure = analysis.thread_publication(program, max_operations: order.size)
+    closure.query(b).path.should be_empty
+    closure.query(second).path.map(&.holder).should eq([b])
+    closure.query(a).path.map(&.holder).should eq([b])
+    closure.query(first).path.map(&.holder).should eq([b, a])
+    store = program.invocations.select(&.method_ir.method.name.==("replace")).last
+    edge = closure.query(a).path.first
+    edge.call_source.should eq(store.source)
+    edge.argument_source.should eq(store.argument_source)
+    edge.source.should eq(store.method_ir.reference_tail.not_nil!.store.not_nil!.source)
+    closure.query(first).path.clear
+    closure.query(first).path.map(&.holder).should eq([b, a])
+    edges, unresolved = flow.thread_strong_edges(b)
+    unresolved.should be_false
+    edges.map(&.retained).should eq([second, a])
+    _, other = build_instance_program(THREAD_GRAPH_PROJECT, "thread-graph-recapture")
+    foreign = analysis.thread_publication(other, max_operations: order.size).query(b)
+    foreign.escape.unknown?.should be_true
+    foreign.published_at.should be_nil
+    foreign.joined_at.should be_nil
+    foreign.path.should be_empty
+  end
+
+  it "uses alias stores before publication and ignores rewiring after join" do
+    source = File.read(File.join(THREAD_GRAPH_PROJECT, "main.cr"))
+    analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+    before = source.sub("selected = b", "puts(got.replace(c, 0))\nselected = b")
+    after = source.sub("puts(result)", "puts(result)\nputs(got.replace(c, 0))")
+    {before => true, after => false}.each do |variant, rewired|
+      program = build_foreign_graph_variant(variant)
+      first, second, third, a, b, c = program.constructions
+      closure = analysis.thread_publication(program, max_operations: 4)
+      [b, second].each { |allocation| closure.query(allocation).escape.escapes_to_thread?.should be_true }
+      [a, first].each do |allocation|
+        fact = closure.query(allocation)
+        (rewired ? fact.escape.no_escape? : fact.escape.escapes_to_thread?).should be_true
+      end
+      [c, third].each do |allocation|
+        fact = closure.query(allocation)
+        (rewired ? fact.escape.escapes_to_thread? : fact.escape.no_escape?).should be_true
+      end
+      target = rewired ? c : a
+      closure.query(target).path.map(&.holder).should eq([b])
+      edges, unresolved = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program).thread_strong_edges(b)
+      unresolved.should be_false
+      edges.map(&.retained).should eq([second, target])
+    end
+  end
+
+  it "terminates a self cycle and excludes disconnected mutual cycles" do
+    source = File.read(File.join(THREAD_GRAPH_PROJECT, "main.cr")).sub("selected = b", "selected = c")
+    program = build_foreign_graph_variant(source)
+    first, second, third, a, b, c = program.constructions
+    analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+    closure = analysis.thread_publication(program, max_operations: 2)
+    closure.query(c).escape.escapes_to_thread?.should be_true
+    closure.query(third).path.map(&.holder).should eq([c])
+    [first, second, a, b].each { |outside| closure.query(outside).escape.no_escape?.should be_true }
+    partial = analysis.thread_publication(program, max_operations: 1)
+    partial.query(c).escape.escapes_to_thread?.should be_true
+    partial.query(third).unknown_reason.try(&.budget_exhausted?).should be_true
+  end
+
+  it "preserves a known sibling when a guarded store leaves a missing edge" do
+    method = <<-CRYSTAL
+      def maybe(other : ::Node, depth : ::Int32) : ::Int32
+        if depth > 0
+          self.replace(other, depth &- 1)
+        else
+          0
+        end
+      end
+    CRYSTAL
+    source = File.read(File.join(THREAD_GRAPH_PROJECT, "main.cr"))
+      .sub("class Node\n", "class Node\n#{method}\n")
+      .sub("selected = b", "puts(got.maybe(c, 1))\nselected = b")
+    program = build_foreign_graph_variant(source)
+    first, second, third, a, b, c = program.constructions
+    closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 6)
+    closure.query(b).escape.escapes_to_thread?.should be_true
+    closure.query(second).path.map(&.holder).should eq([b])
+    [first, third, a, c].each do |allocation|
+      fact = closure.query(allocation)
+      fact.escape.unknown?.should be_true
+      fact.unknown_reason.try(&.uncovered_use?).should be_true
+      fact.path.should be_empty
+    end
+    edges, unresolved = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program).thread_strong_edges(b)
+    unresolved.should be_true
+    edges.map(&.retained).should eq([second])
+  end
+
+  it "does not certify absence without a joined handoff" do
+    _, program = build_instance_program(INSTANCE_PROGRAM_PROJECT, "thread-graph-no-join")
+    program.joined_thread.should be_nil
+    closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 64)
+    fact = closure.query(program.constructions.first)
+    fact.escape.unknown?.should be_true
+    fact.unknown_reason.try(&.uncovered_use?).should be_true
+    fact.published_at.should be_nil
+    fact.joined_at.should be_nil
+  end
+end
+
 describe "strong reference escape through a foreign slot" do
   it "charges each reachable construction once and never infers absence from a partial walk" do
     _, program = build_instance_program(FOREIGN_GRAPH_PROJECT, "foreign-graph-budget")

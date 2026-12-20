@@ -488,7 +488,13 @@ module AdamasV2
       @lines << "entry:"
       @lines << "  %worker_context_receiver_slot = getelementptr inbounds %thread_context, ptr %opaque_context, i32 0, i32 0"
       @lines << "  %worker_receiver = load ptr, ptr %worker_context_receiver_slot, align 8"
-      @lines << "  %worker_call_result = call i32 @#{method_symbol}(ptr %worker_receiver, i32 #{invocation.argument.as(Int32)})"
+      receiver = "%worker_receiver"
+      if getter_call = instruction.getter_call
+        getter_symbol = @plan.method_symbol(getter_call.method_ir)
+        @lines << "  %worker_getter_result = call ptr @#{getter_symbol}(ptr %worker_receiver, i32 #{getter_call.argument.as(Int32)})"
+        receiver = "%worker_getter_result"
+      end
+      @lines << "  %worker_call_result = call i32 @#{method_symbol}(ptr #{receiver}, i32 #{invocation.argument.as(Int32)})"
       @lines << "  %worker_context_result_slot = getelementptr inbounds %thread_context, ptr %opaque_context, i32 0, i32 1"
       @lines << "  store i32 %worker_call_result, ptr %worker_context_result_slot, align 4"
       @lines << "  ret ptr null"
@@ -497,13 +503,12 @@ module AdamasV2
     end
 
     private def emit_joined_thread(instruction : ProjectNativeInstanceJoinedThreadInstruction) : Nil
-      invocation = instruction.invocation
       binding = instruction.output_binding
       unless binding.authorized_for?(@program.inventory, @program.core_bindings, binding.source, binding.argument_source)
         raise NativeInstanceEmissionError.new("UnresolvedOutput", "joined-thread result has no exact source-authorized one-Int32 output binding")
       end
 
-      receiver = reference_operand(invocation.receiver, "%joined_thread_receiver")
+      receiver = reference_operand(instruction.capture.receiver, "%joined_thread_receiver")
       @lines << "  %joined_thread_context = alloca %thread_context, align 8"
       @lines << "  %worker_context_receiver_slot = getelementptr inbounds %thread_context, ptr %joined_thread_context, i32 0, i32 0"
       @lines << "  %worker_context_result_slot = getelementptr inbounds %thread_context, ptr %joined_thread_context, i32 0, i32 1"

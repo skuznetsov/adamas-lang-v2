@@ -7,6 +7,7 @@ module AdamasV2
     NoEscape
     EscapesToCaller
     EscapesToForeignSlot
+    EscapesToThread
     Unknown
   end
 
@@ -44,26 +45,32 @@ module AdamasV2
     end
   end
 
-  # A reusable, source-scoped index of the foreign slot's strong closure.
-  class ProjectNativeInstanceForeignEscapeAnalysis
+  record ProjectNativeInstanceThreadEscapeFact,
+    escape : ProjectNativeInstanceEscape,
+    unknown_reason : ProjectNativeInstanceEscapeUnknown?,
+    published_at : ProjectHirNodeHandle?,
+    joined_at : ProjectHirNodeHandle?,
+    path : Array(ProjectNativeInstanceStrongEdge) do
+    def path : Array(ProjectNativeInstanceStrongEdge)
+      @path.dup
+    end
+  end
+
+  # Index a single handoff. Each caller supplies its own root and snapshot.
+  # Only the graph walk and its coverage rules are shared.
+  private class ProjectNativeInstanceStrongClosure
     @allocations : Hash(Int32, ProjectNativeInstanceConstructInstruction)
-    @retained_at : ProjectHirNodeHandle?
-    @released_at : ProjectHirNodeHandle?
     @seen : Set(Int32)
     @parents : Hash(Int32, ProjectNativeInstanceStrongEdge?)
     @reason : ProjectNativeInstanceEscapeUnknown?
 
-    def initialize(program : ProjectNativeInstanceProgram, max_operations : Int32)
-      raise ArgumentError.new("foreign escape query requires a sealed instance program") unless program.class == ProjectNativeInstanceProgram
+    def initialize(program : ProjectNativeInstanceProgram, root : ProjectNativeInstanceRootRef?, max_operations : Int32, &)
       raise ArgumentError.new("escape operation budget must be nonnegative") if max_operations < 0
       @allocations = program.constructions.to_h { |allocation| {allocation.logical_object_id, allocation} }
-      region = program.foreign_retention
-      @retained_at = region.try(&.retained_at)
-      @released_at = region.try(&.released_at)
       @seen = Set(Int32).new
       @parents = {} of Int32 => ProjectNativeInstanceStrongEdge?
       @reason = nil
-      unless region && (seed = @allocations[region.retained.slot]?)
+      unless root && (seed = @allocations[root.slot]?)
         @reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
         return
       end
@@ -86,7 +93,7 @@ module AdamasV2
           return
         end
         @seen.add(holder.logical_object_id)
-        edges, unresolved = flow.foreign_strong_edges(holder)
+        edges, unresolved = yield flow, holder
         # Keep the first incomplete cause in breadth-first field order.
         @reason ||= ProjectNativeInstanceEscapeUnknown::UncoveredUse if unresolved
         edges.each do |edge|
@@ -99,31 +106,71 @@ module AdamasV2
       end
     end
 
-    def query(allocation : ProjectNativeInstanceConstructInstruction) : ProjectNativeInstanceForeignEscapeFact
+    # An empty path proves the root itself. A missing path proves absence
+    # only if coverage is complete.
+    def path_to(allocation : ProjectNativeInstanceConstructInstruction) : Tuple(Array(ProjectNativeInstanceStrongEdge)?, ProjectNativeInstanceEscapeUnknown?)
       unless @allocations[allocation.logical_object_id]?.try(&.same?(allocation))
-        return fact(:unknown, :uncovered_use, [] of ProjectNativeInstanceStrongEdge)
+        return {nil, ProjectNativeInstanceEscapeUnknown::UncoveredUse}
       end
-      if @seen.includes?(allocation.logical_object_id)
-        path = [] of ProjectNativeInstanceStrongEdge
-        current = allocation.logical_object_id
-        while edge = @parents[current]?
-          path << edge
-          current = edge.holder.logical_object_id
-        end
-        return fact(:escapes_to_foreign_slot, nil, path.reverse)
+      current = allocation.logical_object_id
+      return {nil, @reason} unless @seen.includes?(current)
+      path = [] of ProjectNativeInstanceStrongEdge
+      while edge = @parents[current]?
+        path << edge
+        current = edge.holder.logical_object_id
       end
-      if reason = @reason
-        return fact(:unknown, reason, [] of ProjectNativeInstanceStrongEdge)
+      {path.reverse!, nil}
+    end
+  end
+
+  class ProjectNativeInstanceForeignEscapeAnalysis
+    @closure : ProjectNativeInstanceStrongClosure
+    @retained_at : ProjectHirNodeHandle?
+    @released_at : ProjectHirNodeHandle?
+
+    def initialize(program : ProjectNativeInstanceProgram, max_operations : Int32)
+      raise ArgumentError.new("foreign escape query requires a sealed instance program") unless program.class == ProjectNativeInstanceProgram
+      region = program.foreign_retention
+      @retained_at = region.try(&.retained_at)
+      @released_at = region.try(&.released_at)
+      @closure = ProjectNativeInstanceStrongClosure.new(program, region.try(&.retained), max_operations) do |flow, holder|
+        flow.foreign_strong_edges(holder)
       end
-      fact(:no_escape, nil, [] of ProjectNativeInstanceStrongEdge)
     end
 
-    private def fact(escape : ProjectNativeInstanceEscape, reason : ProjectNativeInstanceEscapeUnknown?, path : Array(ProjectNativeInstanceStrongEdge)) : ProjectNativeInstanceForeignEscapeFact
-      # The interval is a witness for this allocation only when a path proves
-      # membership in this capture's retained closure.
-      retained = escape.escapes_to_foreign_slot? ? @retained_at : nil
-      released = escape.escapes_to_foreign_slot? ? @released_at : nil
-      ProjectNativeInstanceForeignEscapeFact.new(escape, reason, retained, released, path)
+    def query(allocation : ProjectNativeInstanceConstructInstruction) : ProjectNativeInstanceForeignEscapeFact
+      path, reason = @closure.path_to(allocation)
+      if path
+        return ProjectNativeInstanceForeignEscapeFact.new(:escapes_to_foreign_slot, nil, @retained_at, @released_at, path)
+      end
+      escape = reason ? ProjectNativeInstanceEscape::Unknown : ProjectNativeInstanceEscape::NoEscape
+      ProjectNativeInstanceForeignEscapeFact.new(escape, reason, nil, nil, [] of ProjectNativeInstanceStrongEdge)
+    end
+  end
+
+  class ProjectNativeInstanceThreadEscapeAnalysis
+    @closure : ProjectNativeInstanceStrongClosure
+    @published_at : ProjectHirNodeHandle?
+    @joined_at : ProjectHirNodeHandle?
+
+    def initialize(program : ProjectNativeInstanceProgram, max_operations : Int32)
+      raise ArgumentError.new("thread escape query requires a sealed instance program") unless program.class == ProjectNativeInstanceProgram
+      thread = program.joined_thread
+      @published_at = thread.try(&.published_at)
+      @joined_at = thread.try(&.source)
+      root = thread.try(&.capture.receiver).as?(ProjectNativeInstanceRootRef)
+      @closure = ProjectNativeInstanceStrongClosure.new(program, root, max_operations) do |flow, holder|
+        flow.thread_strong_edges(holder)
+      end
+    end
+
+    def query(allocation : ProjectNativeInstanceConstructInstruction) : ProjectNativeInstanceThreadEscapeFact
+      path, reason = @closure.path_to(allocation)
+      if path
+        return ProjectNativeInstanceThreadEscapeFact.new(:escapes_to_thread, nil, @published_at, @joined_at, path)
+      end
+      escape = reason ? ProjectNativeInstanceEscape::Unknown : ProjectNativeInstanceEscape::NoEscape
+      ProjectNativeInstanceThreadEscapeFact.new(escape, reason, nil, nil, [] of ProjectNativeInstanceStrongEdge)
     end
   end
 
@@ -137,6 +184,14 @@ module AdamasV2
       max_operations : Int32,
     ) : ProjectNativeInstanceForeignEscapeAnalysis
       ProjectNativeInstanceForeignEscapeAnalysis.new(program, max_operations)
+    end
+
+    # Reachability from the captured local during the joined worker only.
+    def self.thread_publication(
+      program : ProjectNativeInstanceProgram,
+      max_operations : Int32,
+    ) : ProjectNativeInstanceThreadEscapeAnalysis
+      ProjectNativeInstanceThreadEscapeAnalysis.new(program, max_operations)
     end
 
     def self.query(ir : ProjectNativeInstanceMethodIR, max_operations : Int32) : ProjectNativeInstanceEscapeFact

@@ -109,6 +109,7 @@ module AdamasV2
     @joined_thread : ProjectNativeInstanceJoinedThreadInstruction?
     @foreign_retention : ProjectNativeInstanceForeignRetentionInstruction?
     @foreign_fields : FieldSlots? = nil
+    @thread_fields : FieldSlots? = nil
 
     def initialize(program : ProjectNativeInstanceProgram)
       @allocations = program.constructions.to_h { |allocation| {allocation.logical_object_id, allocation} }
@@ -130,8 +131,8 @@ module AdamasV2
         return ProjectNativeInstancePublicationFact.new(:unknown, nil, :budget_exhausted)
       end
       thread = @joined_thread
-      if thread && thread.invocation.receiver == ProjectNativeInstanceRootRef.new(allocation.logical_object_id)
-        witness = ProjectNativeInstanceThreadPublication.new(allocation, thread.source, thread.invocation.source)
+      if thread && thread.capture.receiver == ProjectNativeInstanceRootRef.new(allocation.logical_object_id)
+        witness = ProjectNativeInstanceThreadPublication.new(allocation, thread.source, thread.capture.source)
         return ProjectNativeInstancePublicationFact.new(:known_present, witness, nil)
       end
       ProjectNativeInstancePublicationFact.new(:known_absent, nil, nil)
@@ -197,11 +198,18 @@ module AdamasV2
       ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)
     end
 
-    # Missing slots in the pre-retention snapshot are unknown. Return only
-    # exact current edges, together with whether any field was unresolved.
     def foreign_strong_edges(holder : ProjectNativeInstanceConstructInstruction) : Tuple(Array(ProjectNativeInstanceStrongEdge), Bool)
+      strong_edges(holder, @foreign_fields)
+    end
+
+    def thread_strong_edges(holder : ProjectNativeInstanceConstructInstruction) : Tuple(Array(ProjectNativeInstanceStrongEdge), Bool)
+      strong_edges(holder, @thread_fields)
+    end
+
+    # Missing slots in a boundary snapshot are unknown. Preserve exact
+    # siblings even when another field could not be resolved.
+    private def strong_edges(holder : ProjectNativeInstanceConstructInstruction, fields : FieldSlots?) : Tuple(Array(ProjectNativeInstanceStrongEdge), Bool)
       edges = [] of ProjectNativeInstanceStrongEdge
-      fields = @foreign_fields
       return {edges, true} unless fields && @allocations[holder.logical_object_id]?.try(&.same?(holder))
       unresolved = false
       holder.klass.fields.each do |field|
@@ -302,7 +310,8 @@ module AdamasV2
           @foreign_fields = fields
           fields = FieldSlots.new
         when ProjectNativeInstanceJoinedThreadInstruction
-          fields.clear
+          @thread_fields = fields
+          fields = FieldSlots.new
         end
       end
     end
