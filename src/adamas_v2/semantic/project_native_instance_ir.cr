@@ -186,15 +186,16 @@ module AdamasV2
       operation if operation && operation.kind.initialize_field?
     end
 
-    # validate_allocation! seals the constructor, its sole scalar write
-    # and the terminal local. No other object can be touched by this body.
+    # The sealed allocation may initialize several fields, including self.
     def returned_allocation : ProjectNativeInstanceIROperation?
-      return unless @operations.size == 3 && (object = allocation) &&
+      return unless @operations.size >= 3 && (object = allocation) &&
                     self.class.allocated_reference_signature?(@method)
-      init, returned = @operations[1], @operations[2]
-      return unless init.kind.initialize_field? && init.receiver_id == object.result_id &&
-                    init.field.try(&.value_type.kind.int32?) &&
-                    returned.kind.return_value? && returned.left_id == object.result_id
+      returned = @operations.last
+      return unless returned.kind.return_value? && returned.left_id == object.result_id
+      (1...(@operations.size - 1)).each do |index|
+        op = @operations[index]
+        return unless op.kind.initialize_field? && op.receiver_id == object.result_id
+      end
       object
     end
 
@@ -215,8 +216,9 @@ module AdamasV2
 
     protected def self.allocated_reference_signature?(method : ProjectNativeInstanceMethod) : Bool
       parameters = method.parameters
-      method.result_type.nominal_key.try(&.same_type?(method.owner)) == true && parameters.size == 1 &&
-        !parameters.first.instance_variable && parameters.first.value_type.kind.int32?
+      return false unless parameters.size == 1 && method.result_type.nominal_key.try(&.same_type?(method.owner))
+      parameter = parameters.first
+      !parameter.instance_variable && (parameter.value_type.kind.int32? || parameter.value_type.kind.reference?)
     end
 
     protected def self.reference_field_result_signature?(method : ProjectNativeInstanceMethod) : Bool
@@ -286,7 +288,7 @@ module AdamasV2
         validate_reference_tail!(origin, expression, tail)
         return
       end
-      if reference_forwarding
+      if reference_forwarding && expression.kind.var?
         validate_reference_return!(origin, expression, parameter)
         return
       end
@@ -670,29 +672,42 @@ module AdamasV2
         raise ArgumentError.new("field initialization must write the exact sealed initializer field to the allocated receiver using the source argument")
       end
       writes = initializer.field_writes
-      unless !writes.empty? && arguments.size == writes.size && (!returns_reference || writes.size == 1)
+      initializer_formals = initializer.formals
+      unless !writes.empty? && arguments.size == initializer_formals.size - 1
         raise ArgumentError.new("constructor arguments and initialization count differ")
       end
       writes.each_with_index do |write, index|
         op = @operations[cursor + index + 1]? || raise ArgumentError.new("missing field initialization")
-        argument = arguments[index]
         selected = @inventory.resolve_field(@method.owner, write.field.name)
         value_id : Int32? = nil
         literal : Int32? = nil
-        if argument.kind.var? && argument.children.empty? && argument.name == parameter.name
-          value_id = 1
-        elsif writes.size > 1 && argument.kind.number_literal? && (payload = argument.integer_literal) &&
-              (payload.kind.decimal? || payload.kind.decimal_int32?)
-          literal = payload.int32_value || raise ArgumentError.new("constructor literal must fit Int32")
+        if write.value_id == 0
+          # A sealed initializer self-write refers to the newly allocated object.
+          value_id = result_id
+          unless returns_reference && index == writes.size - 1 && write.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
+            raise ArgumentError.new("invalid initializer self write")
+          end
         else
-          raise ArgumentError.new("constructor argument must be the exact scalar parameter or a decimal Int32 literal")
+          argument = arguments[write.value_id - 1]? || raise ArgumentError.new("missing constructor argument")
+          if argument.kind.var? && argument.children.empty? && argument.name == parameter.name &&
+             parameter.value_type.same_type?(write.field.value_type)
+            value_id = 1
+          elsif writes.size > 1 && write.field.value_type.kind.int32? && argument.kind.number_literal? &&
+                (payload = argument.integer_literal) && (payload.kind.decimal? || payload.kind.decimal_int32?)
+            literal = payload.int32_value || raise ArgumentError.new("constructor literal must fit Int32")
+          else
+            raise ArgumentError.new("constructor argument must be the exact typed parameter or a decimal Int32 literal")
+          end
+          unless initializer_formals[write.value_id]?.try(&.value_type.same_type?(write.field.value_type))
+            raise ArgumentError.new("constructor argument differs from initializer formal type")
+          end
         end
         unless op.kind.initialize_field? && op.result_id.nil? && op.receiver_id == result_id &&
                op.left_id == value_id && op.initializer_literal == literal && op.right_id.nil? &&
                op.core_binding.nil? && op.scalar_call.nil? && op.initializer.try(&.same?(initializer)) &&
-               write.receiver_id == 0 && write.value_id == index + 1 && write.field.owner.same_type?(@method.owner) &&
-               write.field.value_type.kind.int32? && selected.try(&.same?(write.field)) &&
-               op.field.try(&.same?(write.field)) && snapshot.resolve(op.source).same?(snapshot.resolve(write.source))
+               write.receiver_id == 0 && write.field.owner.same_type?(@method.owner) &&
+               selected.try(&.same?(write.field)) && op.field.try(&.same?(write.field)) &&
+               snapshot.resolve(op.source).same?(snapshot.resolve(write.source))
           raise ArgumentError.new("field initialization must write the exact sealed initializer field to the allocated receiver using the source argument")
         end
       end
@@ -975,14 +990,12 @@ module AdamasV2
         expression = snapshot.resolve(@inventory.bridge.to_hir(origin.ref(expression.children.first)))
       end
       parameter = @method.parameters.first
-      formals = [
-        ProjectNativeInstanceIRFormal.issue(0, ProjectNativeInstanceValueType.reference(@method.owner), nil),
-        ProjectNativeInstanceIRFormal.issue(1, parameter.value_type, parameter),
-      ]
+      formals = [ProjectNativeInstanceIRFormal.issue(0, ProjectNativeInstanceValueType.reference(@method.owner), nil)]
+      @method.parameters.each_with_index do |formal, index|
+        formals << ProjectNativeInstanceIRFormal.issue(index + 1, formal.value_type, formal)
+      end
       expression_handle = @inventory.bridge.to_hir(origin.ref(expression.ref))
       if reference_tail
-        counter = @method.parameters[1]
-        formals << ProjectNativeInstanceIRFormal.issue(2, counter.value_type, counter)
         tail = lower_reference_tail!(origin, expression, expression_handle)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, [] of ProjectNativeInstanceIROperation, tail)
       end
@@ -1001,7 +1014,8 @@ module AdamasV2
         ]
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
-      if allow_allocation && (allocated_reference || (scalar && expression.kind.expressions? &&
+      if allow_allocation && ((allocated_reference && (!reference_forwarding || expression.kind.expressions?)) ||
+         (scalar && expression.kind.expressions? &&
          expression.children.size >= 2 && local_assignment?(origin, origin.tree.resolve(expression.children.first))))
         operations = lower_allocation(origin, expression, parameter, allocated_reference)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
@@ -1018,7 +1032,7 @@ module AdamasV2
         operations = [ProjectNativeInstanceIROperation.return_value(returned_id, expression_handle)]
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
-      unless expression.kind.call? && {"+", "&+", "&-"}.includes?(expression.name) && expression.call_form.try(&.operator?) == true && expression.children.size == 2
+      unless scalar && expression.kind.call? && {"+", "&+", "&-"}.includes?(expression.name) && expression.call_form.try(&.operator?) == true && expression.children.size == 2
         raise refusal("UnsupportedInstanceMethodExpression", "method expression must be an exact supported binary Int32 operator", expression_handle)
       end
       left = origin.tree.resolve(expression.children.first)
@@ -1290,25 +1304,36 @@ module AdamasV2
       when ProjectNativeInstanceInitializerBuilt
         writes = initializer.ir.field_writes
         arguments = call.children.skip(1).map { |ref| origin.tree.resolve(ref) }
-        unless !writes.empty? && writes.size == arguments.size && writes.all? { |write| write.value_id > 0 } &&
-               (writes.size == 1 || (!returns_reference && writes.all? { |write| write.field.value_type.kind.int32? }))
-          message = writes.size == 1 ? constructor_message : "constructor requires matching Int32 fields and scalar forwarding"
+        unless !writes.empty? && initializer.ir.formals.size == arguments.size + 1 &&
+               (returns_reference || writes.none? { |write| write.value_id == 0 })
+          message = if writes.size == 1
+                      constructor_message
+                    elsif returns_reference
+                      "constructor arguments must match the sealed initializer formals"
+                    else
+                      "constructor requires matching Int32 fields and scalar forwarding"
+                    end
           raise refusal("UnsupportedMethodConstruction", message, call_handle)
         end
         operations = [ProjectNativeInstanceIROperation.allocate_instance(result_id, call_handle)]
         writes.each_with_index do |write, index|
-          argument = arguments[index]
           value_id : Int32? = nil
           literal : Int32? = nil
-          if argument.kind.var? && argument.children.empty? && argument.name == parameter.name
-            value_id = 1
-          elsif writes.size == 1
-            raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
-          elsif argument.kind.number_literal? && (payload = argument.integer_literal) &&
-                (payload.kind.decimal? || payload.kind.decimal_int32?)
-            literal = payload.int32_value || raise refusal("NonInt32Literal", "constructor literal must fit Int32", @inventory.bridge.to_hir(origin.ref(argument.ref)))
+          if write.value_id == 0
+            value_id = result_id
           else
-            raise refusal("UnsupportedMethodConstruction", "constructor argument requires the scalar parameter or a decimal Int32 literal", @inventory.bridge.to_hir(origin.ref(argument.ref)))
+            argument = arguments[write.value_id - 1]? || raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
+            if argument.kind.var? && argument.children.empty? && argument.name == parameter.name &&
+               parameter.value_type.same_type?(write.field.value_type)
+              value_id = 1
+            elsif writes.size == 1
+              raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
+            elsif write.field.value_type.kind.int32? && argument.kind.number_literal? &&
+                  (payload = argument.integer_literal) && (payload.kind.decimal? || payload.kind.decimal_int32?)
+              literal = payload.int32_value || raise refusal("NonInt32Literal", "constructor literal must fit Int32", @inventory.bridge.to_hir(origin.ref(argument.ref)))
+            else
+              raise refusal("UnsupportedMethodConstruction", "constructor argument requires the exact typed parameter or a decimal Int32 literal", @inventory.bridge.to_hir(origin.ref(argument.ref)))
+            end
           end
           operations << ProjectNativeInstanceIROperation.initialize_field(result_id, value_id, initializer.ir, write, literal)
         end

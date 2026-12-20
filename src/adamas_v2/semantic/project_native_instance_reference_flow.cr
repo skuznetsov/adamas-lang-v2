@@ -9,15 +9,19 @@ module AdamasV2
   end
 
   record ProjectNativeInstanceFieldRetention,
-    holder : ProjectNativeInstanceConstructInstruction,
-    retained : ProjectNativeInstanceConstructInstruction,
+    holder : ProjectNativeInstanceReferenceAllocation,
+    retained : ProjectNativeInstanceReferenceAllocation,
     write : ProjectNativeInstanceFieldWrite do
     def argument_source : ProjectHirNodeHandle
-      return holder.argument_source(write.value_id - 1) unless write.value_id == 0
+      object = holder
+      unless write.value_id == 0
+        return object.invocation.argument_source if object.is_a?(ProjectNativeInstanceReturnedAllocation)
+        return object.argument_source(write.value_id - 1)
+      end
 
       # A receiver write has no call argument. Its value comes from the
       # explicit self expression in the sealed initializer assignment.
-      bridge = holder.initializer.inventory.bridge
+      bridge = object.initializer.inventory.bridge
       assignment = bridge.source_origins.resolve(bridge.to_native(write.source))
       bridge.to_hir(assignment.origin.ref(assignment.node.children.last))
     end
@@ -179,7 +183,7 @@ module AdamasV2
 
     # One fact per strong initializer write, in execution order.
     # The budget covers the allocation lookup, as in the singular query.
-    def field_retentions(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : Array(ProjectNativeInstanceRetentionFact)
+    def field_retentions(allocation : ProjectNativeInstanceReferenceAllocation, max_operations : Int32) : Array(ProjectNativeInstanceRetentionFact)
       raise ArgumentError.new("retention operation budget must be nonnegative") if max_operations < 0
       unless @allocations[allocation.logical_object_id]?.try(&.same?(allocation))
         return [ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)]
@@ -187,18 +191,11 @@ module AdamasV2
       if max_operations == 0
         return [ProjectNativeInstanceRetentionFact.new(:unknown, nil, :budget_exhausted)]
       end
-      arguments = allocation.initial_values
       facts = [] of ProjectNativeInstanceRetentionFact
-      allocation.initializer.field_writes.each do |write|
-        next unless write.field.value_type.kind.reference?
-        retained = if write.value_id == 0
-                     allocation
-                   elsif write.value_id > 0 && (argument = arguments[write.value_id - 1]?).is_a?(ProjectNativeInstanceRootRef)
-                     @allocations[argument.slot]?.as?(ProjectNativeInstanceConstructInstruction)
-                   end
-        if retained
-          facts << ProjectNativeInstanceRetentionFact.new(:known_present,
-            ProjectNativeInstanceFieldRetention.new(allocation, retained, write), nil)
+      each_initial_reference(allocation) do |write, value|
+        if retained = value.allocation
+          witness = ProjectNativeInstanceFieldRetention.new(allocation, retained, write)
+          facts << ProjectNativeInstanceRetentionFact.new(:known_present, witness, nil)
         else
           facts << ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)
         end
@@ -208,7 +205,7 @@ module AdamasV2
 
     # A singular answer cannot represent multiple strong fields, even when
     # their values alias. Callers needing the full layout use field_retentions.
-    def field_retention(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : ProjectNativeInstanceRetentionFact
+    def field_retention(allocation : ProjectNativeInstanceReferenceAllocation, max_operations : Int32) : ProjectNativeInstanceRetentionFact
       facts = field_retentions(allocation, max_operations)
       return ProjectNativeInstanceRetentionFact.new(:known_absent, nil, nil) if facts.empty?
       return facts.first if facts.size == 1
@@ -321,11 +318,11 @@ module AdamasV2
             next
           end
           if object = returned[instruction]?
-            # This sealed body only initializes its own new scalar field.
-            # Preserve existing slots, and start a new history at this call.
+            # Preserve existing slots and initialize only this sealed allocation.
             edge = ProjectNativeInstanceReferenceTransfer.new(instruction.result_id, instruction.source,
               ir.operations.last.source, argument_source: instruction.argument_source)
             @results[instruction.result_id] = transferred(Value.new(object), edge)
+            initialize_fields(object, fields)
             next
           end
           operations = ir.operations
@@ -347,12 +344,31 @@ module AdamasV2
       end
     end
 
-    private def initialize_fields(instruction : ProjectNativeInstanceConstructInstruction,
-                                  fields : FieldSlots) : Nil
-      field_retentions(instruction, max_operations: 1).each do |fact|
-        next unless witness = fact.witness
-        key = {instruction.logical_object_id, witness.write.field.declaration.source_ref}
-        fields[key] = Slot.new(Value.new(witness.retained), witness)
+    # A root construction binds by initializer position. A factory can
+    # forward its one reference argument to several fields, including an
+    # earlier getter result. Keep the value's transfer history in each slot.
+    private def each_initial_reference(allocation : ProjectNativeInstanceReferenceAllocation, &) : Nil
+      arguments = allocation.initial_values if allocation.is_a?(ProjectNativeInstanceConstructInstruction)
+      allocation.initializer.field_writes.each do |write|
+        next unless write.field.value_type.kind.reference?
+        if write.value_id == 0
+          yield write, Value.new(allocation)
+        else
+          argument = if allocation.is_a?(ProjectNativeInstanceReturnedAllocation)
+                       allocation.invocation.argument
+                     else
+                       arguments.not_nil![write.value_id - 1]
+                     end
+          yield write, argument.is_a?(Int32) ? unknown_value : resolve(argument)
+        end
+      end
+    end
+
+    private def initialize_fields(allocation : ProjectNativeInstanceReferenceAllocation, fields : FieldSlots) : Nil
+      each_initial_reference(allocation) do |write, value|
+        next unless retained = value.allocation
+        witness = ProjectNativeInstanceFieldRetention.new(allocation, retained, write)
+        fields[{allocation.logical_object_id, write.field.declaration.source_ref}] = Slot.new(value, witness)
       end
     end
 

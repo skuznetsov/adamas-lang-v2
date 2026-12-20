@@ -823,7 +823,7 @@ describe "ProductCompiler native instance integration" do
         "overflow"    => {template.sub("value, 40", "value, 2147483648"), "constructor literal must fit Int32"},
         "wide"        => {template.sub("value, 40", "value, 40_i64"), "constructor literal must fit Int32"},
         "expression"  => {template.sub("value, 40", "value, value + 1"), "constructor argument requires"},
-        "mixed"       => {template.sub("@right : ::Int32", "@right : ::Counter"), "class must initialize every field once"},
+        "mixed"       => {template.sub("@right : ::Int32", "@right : ::Counter"), "reference initializer argument must name a previously constructed ::Counter local"},
       }.each do |label, pair|
         project = File.join(scratch, label)
         Dir.mkdir(project)
@@ -3979,6 +3979,235 @@ describe "ProductCompiler native instance integration" do
       status = AdamasV2::SpecSupport::NativeCrashReport.run(executable)
       status.success?.should be_false
       status.exit_code?.should_not eq(0)
+    end
+  end
+end
+
+describe "ProductCompiler factory field forwarding" do
+  it "rejects mismatched factory arguments and writes before publication" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-factory-fields/main.cr"))
+    {
+      {"factory.fresh(first_payload)", "factory.fresh(factory)", "reference argument must name an object of ::Payload"},
+      {"::Holder.new(other, 17)", "::Holder.new(17, 17)", "constructor argument requires"},
+      {"::Holder.new(other, 17)", "::Holder.new(other, other)", "constructor argument requires"},
+      {"::Holder.new(other, 17)", "::Holder.new(other)", "constructor arguments must match the sealed initializer formals"},
+      {"::Holder.new(other, 17)", "::Holder.new(other, 2147483648)", "constructor literal must fit Int32"},
+      {"::Holder.new(other, 17)", "::Payload.new(other, 17)", "requires an exact same-owner constructor"},
+    }.each do |original, replacement, diagnostic|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-factory-refusal") do |scratch|
+        root = File.join(scratch, "main.cr")
+        File.write(root, template.sub(original, replacement))
+        output = File.join(scratch, "out")
+        result = native_instance_product_compiler(scratch).compile(
+          root_path: root, output_directory: output, target: NATIVE_INSTANCE_PRODUCT_TARGET, mode: "debug",
+        )
+        result.compiled?.should be_false, replacement
+        result.native_result.not_nil!.diagnostic.not_nil!.message.should contain(diagnostic)
+        File.exists?(output).should be_false
+      end
+    end
+  end
+
+  it "compares multi-field factory results, self links and saved references with Pin" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-factory-fields")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("17\n17\n12\n72\n23\n13\n74\n")
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-factory-fields") do |scratch|
+      %w(debug release).each do |mode|
+        original = nil
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(fixture, output, mode,
+            report_enabled: true, instance_optimization: optimization)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          ir = observed.assembler_input.not_nil!
+          plan = observed.report.not_nil!.instance_plan
+          reads = plan.program.invocations.select { |call| {"item", "link", "tag"}.includes?(call.method_ir.method.name) }
+          items = reads.select(&.method_ir.method.name.==("item"))
+          items.size.should eq(4)
+          report = observed.report.not_nil!
+          placement = report.method_placements.first
+          placement.escape.escape.escapes_to_caller?.should be_true
+          placement.stack_proof_gaps.pointer_edges?.should be_true
+          placement.root_projection.should be_nil
+          retentions = report.field_retentions
+          retentions.size.should eq(5)
+          plan.program.returned_allocations.each_with_index do |made, index|
+            item, link = retentions[made.logical_object_id].map(&.witness.not_nil!)
+            item.retained.same?(plan.program.constructions[index]).should be_true
+            link.retained.same?(made).should be_true
+          end
+          forwards = AdamasV2::NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization)
+          unless optimization.forward_local_fields?
+            forwards.should be_empty
+            original ||= ir
+            ir.should eq(original)
+            next
+          end
+
+          # The saved second payload survives replacement through the alias.
+          forwards.size.should eq(6)
+          items.each { |read| forwards.has_key?(read).should be_true }
+          forwards[items[0]].should_not eq(forwards[items[1]])
+          forwards[items[0]].should eq(forwards[items[2]])
+          forwards[items[1]].should eq(forwards[items[3]])
+          links = reads.select(&.method_ir.method.name.==("link"))
+          links.size.should eq(2)
+          returned = plan.program.returned_allocations
+          returned.size.should eq(2)
+          links.zip(returned).each do |link, allocation|
+            forwards[link].should eq(AdamasV2::ProjectNativeInstanceResultRef.new(allocation.invocation.result_id))
+          end
+          expected = original.not_nil!
+          forwards.each do |read, reference|
+            slot = case reference
+                   when AdamasV2::ProjectNativeInstanceRootRef
+                     plan.construction_root_slot(reference.slot)
+                   when AdamasV2::ProjectNativeInstanceResultRef
+                     plan.invocation_root_slot(reference.value_id).not_nil!
+                   else
+                     raise "Unexpected forwarded reference"
+                   end
+            id = read.result_id
+            getter = plan.method_symbol(read.method_ir)
+            pair = /  %receiver_#{id} = load volatile ptr, ptr %root_slot_[0-9]+\n  %value_#{id} = call ptr @#{getter}\(ptr %receiver_#{id}, i32 0\)\n/
+            expected.scan(pair).size.should eq(1)
+            expected = expected.sub(pair, "  %value_#{id} = load volatile ptr, ptr %root_slot_#{slot}\n")
+          end
+          # This preserves factory calls, allocation, stores, roots and all
+          # non-forwarded getters, including the scalar tag.
+          ir.should eq(expected)
+          factory = plan.method_symbol(plan.method_irs.find!(&.method.name.==("fresh")))
+          ir.scan(/call void @#{factory}\(/).size.should eq(2)
+          ir.scan(/call ptr @GC_malloc\(/).size.should eq(4)
+          ir.should contain("@instance_roots = internal global [#{plan.root_slot_count} x ptr] zeroinitializer")
+          plan.root_slot_count.should eq(5)
+          ir.scan(/call void @GC_add_roots\(/).size.should eq(1)
+        end
+      end
+    end
+  end
+
+  it "forwards an earlier factory result through two fields until one is replaced" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-factory-chain")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("23\n72\n74\n13\n17\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("nested-factory") do |scratch|
+      %w(debug release).each do |mode|
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |opt|
+          output = File.join(scratch, "#{mode}-#{opt}")
+          observed = observe_native_instance_emission(fixture, output, mode,
+            report_enabled: true, instance_optimization: opt)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          plan = observed.report.not_nil!.instance_plan
+          plan.root_slot_count.should eq(4)
+          next unless opt.forward_local_fields?
+          forwards = AdamasV2::NativeInstanceOptimizationSchedule.reference_forwards(plan, opt)
+          forwards.size.should eq(4)
+          child, made = plan.program.returned_allocations
+          forwards.values.count(AdamasV2::ProjectNativeInstanceResultRef.new(child.invocation.result_id)).should eq(2)
+          forwards.values.count(AdamasV2::ProjectNativeInstanceResultRef.new(made.invocation.result_id)).should eq(1)
+          forwards.values.count(AdamasV2::ProjectNativeInstanceRootRef.new(0)).should eq(1)
+        end
+      end
+    end
+  end
+end
+
+describe "ProductCompiler factory heap refusal" do
+  it "requests both returned objects and traps when either allocation is refused" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-factory-fields")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-factory-heap-requests") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(NATIVE_INSTANCE_STACK_TRIAL, "heap_request_count.c"))
+      counted = ->(ir : String) do
+        ir = replace_native_instance_ir_line(ir, "define i32 @main() {", "define i32 @adamas_spec_program() {")
+        ir.gsub("@GC_malloc(", "@adamas_spec_counted_allocate(")
+      end
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observe_native_instance_emission(fixture, output, mode, transform_ir: counted, link_object: host,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+        executable = File.join(output, "bundle", "bin", "program")
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        Process.run(executable, ["0"], clear_env: true, output: stdout, error: stderr).success?.should be_true
+        stdout.to_s.should eq("17\n17\n12\n72\n23\n13\n74\n")
+        stderr.to_s.should eq("heap requests 5\n")
+        {4, 5}.each do |request|
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [request.to_s], output: stdout, error: stderr)
+          status.exit_signal?.should eq(Signal::TRAP)
+          stdout.to_s.should be_empty
+          stderr.to_s.should eq("refusing heap request #{request}\n")
+        end
+      end
+    end
+  end
+end
+
+describe "ProductCompiler scalar factory results" do
+  it "preserves both scalar fields on distinct returned objects" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-scalar-factory") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), <<-CRYSTAL)
+        class Pair
+          def initialize(@left : ::Int32, @right : ::Int32)
+          end
+
+          def fresh(value : ::Int32) : ::Pair
+            made = ::Pair.new(value, 29)
+            made
+          end
+
+          def left(unused : ::Int32) : ::Int32
+            @left &+ unused
+          end
+
+          def right(unused : ::Int32) : ::Int32
+            @right &+ unused
+          end
+        end
+
+        factory = Pair.new(99, 101)
+        first = factory.fresh(7)
+        second = factory.fresh(13)
+        puts(first.left(0))
+        puts(first.right(0))
+        puts(second.left(0))
+        puts(second.right(0))
+        CRYSTAL
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("7\n29\n13\n29\n")
+      %w(debug release).each do |mode|
+        direct = nil
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(project, output, mode,
+            report_enabled: true, instance_optimization: optimization)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          ir = observed.assembler_input.not_nil!
+          plan = observed.report.not_nil!.instance_plan
+          factory = plan.method_symbol(plan.method_irs.find!(&.method.name.==("fresh")))
+          ir.scan(/call void @#{factory}\(/).size.should eq(2)
+          ir.scan(/call ptr @GC_malloc\(/).size.should eq(2)
+          ir.should contain("@instance_roots = internal global [#{plan.root_slot_count} x ptr] zeroinitializer")
+          plan.root_slot_count.should eq(3)
+          ir.scan(/call void @GC_add_roots\(/).size.should eq(1)
+          unless optimization.forward_local_fields?
+            direct ||= ir
+            ir.should eq(direct)
+          end
+        end
+      end
     end
   end
 end

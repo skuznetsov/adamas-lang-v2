@@ -252,8 +252,20 @@ module AdamasV2
         when .initialize_field?
           receiver = operation.receiver_id
           value = operation.left_id
-          unless receiver && by_id.has_key?(receiver) && (!value || !by_id.has_key?(value)) &&
-                 operation.field.try(&.value_type.kind.int32?)
+          field = operation.field
+          initializer = operation.initializer
+          # A sealed initializer may store its newly allocated receiver in
+          # itself. Storing a different fresh allocation would require an
+          # escape graph, so keep that case uncovered.
+          scalar = field.try(&.value_type.kind.int32?) && (!value || !by_id.has_key?(value))
+          reference = if field && field.value_type.kind.reference? && value && initializer
+                        if value == receiver
+                          field.value_type.nominal_key.try(&.same_type?(initializer.klass.type_key))
+                        elsif value > 0 && !by_id.has_key?(value)
+                          ir.formals[value]?.try { |formal| formal.value_type.same_type?(field.value_type) }
+                        end
+                      end
+          unless receiver && by_id.has_key?(receiver) && (scalar || reference) && initializer
             reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
             break
           end

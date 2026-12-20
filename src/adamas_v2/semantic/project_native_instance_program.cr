@@ -84,16 +84,15 @@ module AdamasV2
           (node.children.size == 1 && node.call_form.try(&.receiver?) == true))
     end
 
-    # Each declared field must be initialized exactly once. Admit homogeneous
-    # Int32 or strong-reference records, preserving source parameter positions.
+    # Check each carrier independently. Writes must cover the exact layout
+    # once and preserve source parameter positions, including in mixed records.
     def self.supported_initializer?(klass : ProjectNativeInstanceClass, ir : ProjectNativeInstanceInitializerIR) : Bool
       fields = klass.fields
       writes = ir.field_writes
       parameters = ir.method.parameters
       return false if fields.empty? || writes.size != fields.size || parameters.size > writes.size
       return false unless ir.klass.type_key.same_type?(klass.type_key)
-      return false unless fields.all? { |field| field.value_type.kind.int32? } ||
-                          fields.all? { |field| field.value_type.kind.reference? }
+      return false unless fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? }
       return false unless writes.map(&.field.index).uniq.size == fields.size
       writes.each_with_index.all? do |write, index|
         field = write.field
@@ -179,8 +178,12 @@ module AdamasV2
     protected def initialize(@logical_object_id, @invocation, @operation)
     end
 
+    def initializer : ProjectNativeInstanceInitializerIR
+      @invocation.method_ir.field_initialization.not_nil!.initializer.not_nil!
+    end
+
     def klass : ProjectNativeInstanceClass
-      @invocation.method_ir.field_initialization.not_nil!.initializer.not_nil!.klass
+      initializer.klass
     end
 
     def call_source : ProjectHirNodeHandle

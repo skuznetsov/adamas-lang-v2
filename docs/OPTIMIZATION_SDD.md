@@ -545,6 +545,31 @@ after O2 by loading the child directly from its root. Recheck with the
 same source, target and disassembler after any change to root layout,
 lowering or the toolchain. Runtime was not measured.
 
+The [mixed factory fixture](../spec/native/fixtures/instance-bridge-factory-fields/main.cr)
+returns two holders, each with a payload reference, an Int32 tag and a
+self link. Resolve the four payload getters to the corresponding main
+roots and the two self getters to the producing calls' result slots.
+The second holder's saved child still yields 74 after replacement through
+an alias. Reading the new child yields 13. Both self links lead to tag
+17 while the factory receiver has tag 99. Preserve both factory calls,
+all scalar reads, every field store and all five root slots. Check the
+complete assembler input against the direct baseline with only the six
+getter substitutions. Count five heap requests and refuse requests
+four and five in separate runs. Both failures must trap before output.
+The [chained factory](../spec/native/fixtures/instance-bridge-factory-chain/main.cr)
+stores one earlier result in two fields. Replacing one must leave the
+other and the saved getter result bound to the child's caller root.
+The scalar-pair control keeps both Int32 values and all allocation effects.
+A separate Darwin arm64 probe on the mixed fixture copied `module.opt.bc`
+and `module.o` after `llc` and before linking. With LLVM 22.1.8 at O2,
+direct and empty schedules produced identical objects. Forwarding removed
+six nonvolatile pointer loads from the optimized IR. Both variants kept
+38 volatile root loads, 15 volatile root stores and five `GC_malloc` calls.
+Disassembly showed 52 to 46 `ldr` instructions and 149 to 143 instructions
+in total. The object shrank from 2,088 to 2,064 bytes. Recheck these counts
+after changes to the fixture, root policy, target or toolchain. Runtime
+was not measured.
+
 In a separate Darwin arm64 probe with LLVM 22.1.8, capture the two-holder
 fixture's `module.o` after `llc` and before linking. Direct and empty
 release objects matched byte for byte (2,352 bytes). Enabling scalar

@@ -530,6 +530,14 @@ second, first and restored second results from slots 2, 1 and 2.
 The input to `llvm-as` in debug and release differs from direct emission
 only at those three receiver loads and getter calls. Joined threads and
 foreign retention still disable reference forwarding.
+The [mixed factory](spec/native/fixtures/instance-bridge-factory-fields/main.cr)
+adds one reference parameter, a literal tag and an initializer self link.
+Each call owns a distinct slot. The six forwarded reference getters keep
+the saved child and distinguish the new object from its factory receiver.
+The [product test](spec/native/native_instance_product_integration_spec.cr)
+counts five heap requests and refuses each factory request separately.
+The [memory contract](docs/MEMORY_SDD.md#first-returned-method-allocation)
+keeps scalar field reads, allocation effects and GC roots explicit.
 Recheck the [identity and budget cases](spec/native/project_native_instance_program_spec.cr)
 and [product comparisons](spec/native/native_instance_product_integration_spec.cr)
 after changes to the method seal, invocation order, field history,

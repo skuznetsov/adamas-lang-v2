@@ -291,23 +291,26 @@ The source profile still refuses explicit collection calls.
 
 ### First returned method allocation
 
-Admit a two-statement instance method with one non-ivar `::Int32`
-parameter and the exact absolute owner as its result. It binds a fresh
-local to `::Owner.new(parameter)`, then returns that local. Resolve the
-absolute constructor to the same inventoried class and reuse its sealed
-one-field Int32 initializer. The [method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
-requires `Allocate`, `InitializeField`, then `ReturnValue`. The scalar
-form below can initialize several fields and inserts one or more
-`CallInt32` operations before the return.
+Admit a two-statement instance method with one ordinary parameter of type
+`::Int32` or a captured class and the exact absolute owner as its result.
+It binds a fresh local to `::Owner.new(...)`, then returns that local.
+Resolve the constructor to the same inventoried class and reuse its sealed
+initializer. The [method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
+requires one `Allocate`, one ordered `InitializeField` per write and a
+terminal `ReturnValue` of that allocation. The scalar form below inserts
+one or more `CallInt32` operations before the return.
 
 `Allocate` owns the source `new` call and produces a fresh reference
 (value 2). It has no field, initializer or value operand. Its lowering
 requests the owner's measured size from the collector, traps on null,
 installs the volatile caller root and writes the class header.
-`InitializeField` then stores the method argument (value 1) into that
-reference. It has no result. The method validator checks the receiver,
-value, field identity and write source against the sealed initializer
-whose own receiver is value 0. It rejects missing, reordered and
+Each `InitializeField` stores the exact typed parameter (value 1), a
+decimal Int32 literal in a multi-field initializer, or the new object
+(value 2) for the initializer's final `@link = self`. The initializer's
+formal zero denotes the new object, whereas method formal zero denotes
+the factory receiver. The operation has no result. The method validator
+checks the receiver, value, field identity and write source against the
+sealed initializer and the constructor arguments. It rejects missing, reordered and
 cross-owner writes before emission. The existing `FieldRead` in a scalar
 leaf remains a separate access.
 
@@ -338,6 +341,14 @@ a temporarily wrong pointer with the expected field value. Clear the
 first result slot after its last source use to check that the weak-link
 control detects actual loss. The collector profile and shipped
 process-lifetime policy remain the same.
+
+A separate Darwin arm64 probe ran the emitted [chained factory](../spec/native/fixtures/instance-bridge-factory-chain/main.cr)
+on a GC-managed worker. After the last read the host cleared the child's
+direct root. The worker exited before forced collection. Keeping the
+holder's `@backup` edge preserved payload 71. Clearing that edge too
+cleared the child's disappearing link. Repeat with the pinned collector
+in debug and release under direct emission and `ForwardLocalFields`
+after layout or rooting changes. Production keeps the direct root.
 
 ### First method-local allocation and shadow escape facts
 
@@ -530,10 +541,11 @@ requires its own parity checks.
 
 Trace the exact emitted record through the sealed class and measured field
 offsets. Its header is an `i32`. Every admitted reference carrier denotes a
-strong field edge, and scalar carriers add none. Method-local allocations
-in the current slice have only Int32 fields. A constructed holder has a
-strong field edge to its counter. Keep the pointer-edge proof obligation
-open for a record with edges until their stack tracing is accounted for.
+strong field edge, and scalar carriers add none. Scalar-returning local
+methods currently allocate Int32-only records. A returned mixed record
+has both an escape to the caller and strong field edges. Either blocks
+a stack root projection. Keep the pointer-edge proof obligation open
+until stack tracing accounts for every edge.
 
 Each assessment derives its open `RootTransitions`, `AllocationFailure`,
 and `CollectorEntry` proof obligations from the plan's issued runtime
@@ -693,12 +705,12 @@ distinguishing negative controls on the emitted path.
 
 ### Strong reference fields and shadow retention
 
-A main-program construction may initialize one or more strong reference
-fields. Each ivar parameter names an exact absolute class in the captured
-inventory. Different fields may name different classes. Each argument
-must name a previously constructed local of its declared class, including
-a local alias. Two arguments may denote the same object. Following the
-implicit parameter writes, an initializer may end with a single
+A main-program construction may combine Int32 and strong reference
+fields. Each reference parameter names an exact absolute class in the
+captured inventory. Different fields may name different classes. Each
+reference argument must name a previously constructed local of its
+declared class, including a local alias. Two arguments may denote the
+same object. Following the implicit parameter writes, an initializer may end with a single
 assignment of the form `@link = self` to a fresh field of the receiver
 class. The assignment binds formal zero, the newly allocated receiver,
 without consuming a call argument. With no parameters, both `Node.new`
@@ -706,10 +718,10 @@ and `Node.new()` construct a self-linked object. All fields must be
 initialized once. Keep the single assignment limit. With consecutive
 `@first = self` and `@second = self` writes, pinned Crystal can infer a
 nilable second field because the first write already uses `self`.
-Mixed Int32 and reference records, invocation-result arguments, arbitrary
-initializer bodies and method-local construction with self writes remain
-outside the profile. A method with one Int32 parameter may return an
-exact field directly, including a field of its own receiver class. A sealed
+Main constructors still exclude invocation-result arguments. Arbitrary
+initializer bodies and scalar-returning local constructions with self
+writes remain outside the profile. A method with one Int32 parameter
+may return an exact field directly, including a field of its own receiver class. A sealed
 [reference store](#first-recursive-reference-retention-query) may replace
 the constructor value.
 
@@ -737,8 +749,15 @@ argument if both identities are known. An unknown argument invalidates
 that slot. An unknown receiver invalidates the matching declaration on
 every possible holder. For a guarded tail call, visit each reachable
 method once and invalidate every possible store on the same receiver.
-A sealed factory that only constructs an object, initializes its sole
-`Int32` field and returns that object preserves existing field facts.
+A sealed factory preserves existing field facts and initializes slots
+keyed by the new invocation's identity. A reference parameter carries
+the actual argument's saved transfer history, even after its original
+holder changes. A self write creates a cycle on the new object. A
+getter through that cycle visits the producing invocation once.
+An unresolved argument leaves the affected slot unknown. The same
+ordered initializer writes supply historical retention witnesses.
+Publication follows the current slots, including the self edge, and
+charges each distinct object once after tracing the capture.
 Other allocating bodies, incomplete tail graphs, other calls inside a
 method and foreign or thread boundaries clear current field facts.
 A later exact store can establish a new fact.

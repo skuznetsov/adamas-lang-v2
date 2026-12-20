@@ -40,10 +40,10 @@ module AdamasV2
           origin = flow.origin_of_receiver(invocation, max_transfers: invocations.size)
           Receiver.new(origin, invocation.source, invocation.method_ir.method.declaration)
         end
-        @field_retentions = @program.constructions.map do |allocation|
+        allocations = @program.reference_allocations
+        @field_retentions = allocations.map do |allocation|
           flow.field_retentions(allocation, max_operations: 1)
         end
-        allocations = @program.reference_allocations
         @thread_publications = allocations.map do |allocation|
           flow.thread_publication(allocation, max_operations: 1 + invocations.size)
         end

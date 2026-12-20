@@ -892,7 +892,7 @@ describe "cyclic foreign escape" do
     expect_raises(Exception, /EmptyInitializerRequired/) do
       build_foreign_graph_variant(source.sub("@link = self", "@link = self\n    @next_link = self"))
     end
-    expect_raises(Exception, /UnsupportedInstanceClassProfile/) do
+    expect_raises(Exception, /NonInt32Literal/) do
       build_foreign_graph_variant(source.sub("@item : ::Payload", "@item : ::Int32").sub(") : ::Payload", ") : ::Int32"))
     end
   end
@@ -970,9 +970,13 @@ describe "branching foreign escape" do
     expect_raises(Exception, /InvalidConstructorReferenceArgument/) do
       build_foreign_graph_variant(source.sub("right, first)", "right, left)"))
     end
-    expect_raises(Exception, /UnsupportedInstanceClassProfile/) do
-      build_foreign_graph_variant(source.sub("@direct : ::Payload", "@direct : ::Int32").sub("right, first)", "right, 1)"))
-    end
+    mixed = build_foreign_graph_variant(source.sub("@direct : ::Payload", "@direct : ::Int32").sub("right, first)", "right, 1)"))
+    payload, _, _, left_holder, _, _, mixed_pair, _ = mixed.constructions
+    # A scalar in the third slot cannot provide a shortcut to the payload.
+    mixed_closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.foreign_retention(mixed, max_operations: 5)
+    mixed_closure.query(payload).path.map(&.holder).should eq([mixed_pair, left_holder])
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(mixed)
+    flow.field_retentions(mixed_pair, max_operations: 1).map(&.witness.not_nil!.write.field.index).should eq([0, 1])
   end
 
   it "updates only the written field and preserves a proven sibling across a guarded store" do
@@ -1996,5 +2000,108 @@ describe "invocation-specific returned allocations" do
     [first, third, other_holder].each { |outside| closure.query(outside).escape.no_escape?.should be_true }
     partial = AdamasV2::ProjectNativeInstanceEscapeAnalysis.foreign_retention(program, max_operations: 2)
     partial.query(second).unknown_reason.try(&.budget_exhausted?).should be_true
+  end
+end
+
+describe "multi-field returned factory IR seal" do
+  it "tracks a saved getter argument through the factory and the published self cycle" do
+    fixture = File.read(File.join(__DIR__, "fixtures/instance-bridge-factory-fields/main.cr"))
+    program = build_foreign_graph_variant(fixture.split("first = factory.fresh", 2).first + <<-CRYSTAL)
+      saved = factory.item(0)
+      puts(factory.replace(second_payload, 0))
+      made = factory.fresh(saved)
+      snapshot = made.item(0)
+      result = 0
+      ::Thread.new { result = made.item(0).bump(1) }.join
+      puts(result)
+      CRYSTAL
+    first, second, factory = program.constructions
+    made = program.returned_allocations.first
+    saved, _, fresh, snapshot = program.invocations
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    origin = flow.origin_of_result(snapshot, max_transfers: 3)
+    origin.allocation.try(&.same?(first)).should be_true
+    origin.transfers.map(&.call_source).should eq([snapshot.source, fresh.source, saved.source])
+    flow.origin_of_result(snapshot, max_transfers: 2).unknown_reason.try(&.budget_exhausted?).should be_true
+
+    item, link = flow.field_retentions(made, max_operations: 1).map(&.witness.not_nil!)
+    item.retained.same?(first).should be_true
+    item.argument_source.should eq(fresh.argument_source)
+    link.retained.same?(made).should be_true
+    link.argument_source.should_not eq(fresh.argument_source)
+    flow.field_retention(made, max_operations: 1).witness.should be_nil
+    flow.field_retentions(made, max_operations: 0).first.witness.should be_nil
+    edges, unresolved = flow.thread_strong_edges(made)
+    unresolved.should be_false
+    edges.map(&.retained.logical_object_id).should eq([first.logical_object_id, made.logical_object_id])
+    closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 3)
+    closure.query(made).escape.escapes_to_thread?.should be_true
+    closure.query(first).path.map(&.holder.logical_object_id).should eq([made.logical_object_id])
+    [second, factory].each { |other| closure.query(other).escape.no_escape?.should be_true }
+    partial = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 2)
+    partial.query(first).escape.unknown?.should be_true
+  end
+
+  it "rejects receiver substitution, literal changes, and reordered or forged writes" do
+    project = File.realpath(File.expand_path("fixtures/instance-bridge-factory-fields", __DIR__))
+    _, program = build_instance_program(project, "native-instance-factory-fields-seal")
+    ir = program.invocations.find! { |call| call.method_ir.method.name == "fresh" }.method_ir
+    ops = ir.operations
+    ops.map(&.kind.to_s).should eq(["Allocate", "InitializeField", "InitializeField", "InitializeField", "ReturnValue"])
+    allocation, item, tag, link, returned = ops
+    item.left_id.should eq(1)
+    tag.initializer_literal.should eq(17)
+    link.left_id.should eq(2)
+    link.receiver_id.should eq(2)
+    returned.left_id.should eq(2)
+    ir.returned_allocation.not_nil!.same?(allocation).should be_true
+    initializer = link.initializer.not_nil!
+    writes = initializer.field_writes
+    effects = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 5)
+    effects.coverage_gap.should be_nil
+    effects.dependencies.should eq([initializer.method.declaration])
+    effects.field_accesses.map(&.witness.source).should eq(writes.map(&.source))
+    effects.field_accesses.map(&.witness.receiver_origin).uniq.should eq([allocation.source])
+    escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+    escape.query(ir, max_operations: 5).escape.escapes_to_caller?.should be_true
+    escape.query(ir, max_operations: 4).escape.unknown?.should be_true
+
+    op = AdamasV2::ProjectNativeInstanceIROperation
+    [
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 2, 0, nil, link.field, nil, link.source, initializer),
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 2, 1, nil, link.field, nil, link.source, initializer),
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 0, 2, nil, link.field, nil, link.source, initializer),
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 2, 2, nil, item.field, nil, link.source, initializer),
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 2, 2, nil, link.field, nil, item.source, initializer),
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 2, 2, nil, link.field, nil, link.source, initializer, literal: 17),
+    ].each do |forged|
+      changed = ops.dup
+      changed[3] = forged
+      expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+    end
+    [
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 2, nil, nil, tag.field, nil, tag.source, initializer, literal: 18),
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 2, 1, nil, tag.field, nil, tag.source, initializer),
+      op.forge_for_spec(SpecInstanceOpKind::InitializeField, nil, 2, nil, nil, tag.field, nil, tag.source, initializer),
+    ].each do |forged|
+      changed = ops.dup
+      changed[2] = forged
+      expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+    end
+    [ops.dup.swap(1, 2), ops.dup.swap(2, 3), ops[0...3] + [returned],
+     ops[0...-1] + [link, returned]].each do |changed|
+      expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+    end
+    self_write = writes.last
+    [
+      AdamasV2::ProjectNativeInstanceFieldWrite.issue_for_spec(0, 1, self_write.field, self_write.source),
+      AdamasV2::ProjectNativeInstanceFieldWrite.issue_for_spec(1, 0, self_write.field, self_write.source),
+      AdamasV2::ProjectNativeInstanceFieldWrite.issue_for_spec(0, 0, writes.first.field, self_write.source),
+      AdamasV2::ProjectNativeInstanceFieldWrite.issue_for_spec(0, 0, self_write.field, writes.first.source),
+    ].each do |forged|
+      changed = writes.dup
+      changed[-1] = forged
+      expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceInitializerIR.issue_for_spec(initializer, changed) }
+    end
   end
 end

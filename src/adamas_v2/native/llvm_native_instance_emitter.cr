@@ -67,7 +67,7 @@ module AdamasV2
       @lines << ""
       @plan.planned_classes.each do |planned|
         fields = planned.klass.fields
-        unless !fields.empty? && (fields.all?(&.value_type.kind.int32?) || fields.all?(&.value_type.kind.reference?))
+        unless !fields.empty? && fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? }
           raise NativeInstanceEmissionError.new("UnsupportedRecordShape", "instance emitter requires Int32 fields or strong-reference fields")
         end
         carriers = fields.join(", ") { |field| llvm_type(field.value_type) }

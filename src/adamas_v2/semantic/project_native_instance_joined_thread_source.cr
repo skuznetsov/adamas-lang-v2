@@ -93,11 +93,11 @@ module AdamasV2
         return false unless call && call.result_id == id &&
                             call.method_ir.method.result_type.nominal_key.try(&.same_type?(expected))
         expected = call.method_ir.method.owner
+        # A factory starts a new origin even when it receives a reference.
+        return true if call.class == ProjectNativeInstanceInvocation && call.counter.nil? &&
+                       call.method_ir.class == ProjectNativeInstanceMethodIR && call.method_ir.returned_allocation
         argument = call.argument
         if argument.is_a?(Int32)
-          # A factory is a new origin. Its receiver is not the result.
-          return true if call.class == ProjectNativeInstanceInvocation && call.counter.nil? &&
-                         call.method_ir.class == ProjectNativeInstanceMethodIR && call.method_ir.returned_allocation
           return false unless getter_compatible?(call)
           current = call.receiver
         else

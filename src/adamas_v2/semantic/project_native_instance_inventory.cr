@@ -419,9 +419,13 @@ module AdamasV2
               unless parameter.instance_variable && field && field.value_type.same_type?(parameter.value_type)
                 raise ArgumentError.new("reference initializer parameter must bind its exact instance field")
               end
-            elsif !target.same_type?(key) &&
-                  !(index == 0 && parameters.size == 2 && parameters[1].value_type.kind.int32? && method.result_type.kind.int32?)
-              raise ArgumentError.new("reference method parameter must name its exact owner or use the reference and Int32 signature")
+            elsif !target.same_type?(key)
+              factory = parameters.size == 1 && method.result_type.nominal_key.try(&.same_type?(key)) &&
+                        klass.fields.any? { |field| field.value_type.same_type?(parameter.value_type) }
+              tail = index == 0 && parameters.size == 2 && parameters[1].value_type.kind.int32? && method.result_type.kind.int32?
+              unless factory || tail
+                raise ArgumentError.new("reference parameter must match its owner, a factory field or a reference tail signature")
+              end
             end
           end
           if target = method.result_type.nominal_key
@@ -630,7 +634,9 @@ module AdamasV2
     ) : Tuple(Array(ProjectNativeInstanceParameter), ProjectNativeInstanceValueType)
       children = signature.children
       parameters = [] of ProjectNativeInstanceParameter
-      reference_pair = !reference_owner.nil? && children.count { |ref| origin.tree.resolve(ref).kind.method_parameter? } == 2
+      # A factory can receive a different inventoried class as its first
+      # parameter. Method IR seals the constructor and nominal field types.
+      reference_argument = !reference_owner.nil? && (1..2).includes?(children.count { |ref| origin.tree.resolve(ref).kind.method_parameter? })
       result_ref = nil.as(NodeRef?)
       saw_result = false
       parameter_names = Set(String).new
@@ -645,7 +651,7 @@ module AdamasV2
           raise refusal("DuplicateParameter", "instance parameter name is duplicated", @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref)) unless parameter_names.add?(name)
           value_type = parse_method_type(origin, node.children.first, reference_owner,
             allow_class_reference: (reference_owner.nil? && node.kind.instance_variable_parameter?) ||
-                                   (reference_pair && parameters.empty? && node.kind.method_parameter?))
+                                   (reference_argument && parameters.empty? && node.kind.method_parameter?))
           parameters << ProjectNativeInstanceParameter.issue(
             @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref),
             name,

@@ -290,13 +290,15 @@ module AdamasV2
           current_initializer = operations[index + 1]?.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
           validate_initializer!(current_initializer, planned)
           current_initializer.field_writes.each do |write|
-            # Method-local construction has a separate SSA and root policy.
-            # Receiver-valued initialization is currently admitted only in main.
-            return false if write.value_id == 0
             index += 1
             init = operations[index]?
             return false unless init && init.kind.initialize_field? && init.receiver_id == id &&
                                 init.field.try(&.same?(write.field)) && init.initializer.try(&.same?(current_initializer))
+            if write.field.value_type.kind.reference?
+              # Initializer self is the fresh allocation, never the factory receiver.
+              return false unless ir.method.result_type.kind.reference? && init.initializer_literal.nil? &&
+                                  init.left_id == (write.value_id == 0 ? id : 1)
+            end
           end
         elsif op.kind.call_int32?
           call = op.scalar_call
