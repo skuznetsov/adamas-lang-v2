@@ -69,14 +69,26 @@ module AdamasV2
   module NativeInstanceOptimizationSchedule
     private alias FieldState = Hash(ProjectNativeInstanceField, NativeInstanceFieldSource)
 
+    private def self.forward_references?(plan : ProjectNativeInstanceEmissionPlan, mode : NativeInstanceOptimizationMode) : Bool
+      mode.forward_local_fields? && !plan.program.joined_thread && !plan.program.foreign_retention
+    end
+
+    # The sealed IR identifies the returned formal, including when the actual
+    # receiver and argument alias. Do not infer forwarding from a method name.
+    def self.forwarded_formal(plan : ProjectNativeInstanceEmissionPlan, mode : NativeInstanceOptimizationMode, call : ProjectNativeInstanceInvocation) : ProjectNativeInstanceIRFormal?
+      return unless forward_references?(plan, mode)
+      return unless formal = call.method_ir.forwarded_reference_formal
+      return if call.counter || call.argument_count != 1 || plan.invocation_root_slot(call.result_id)
+      formal if call.argument.is_a?(ProjectNativeInstanceReference)
+    end
+
     # Only replace a pure getter. Bind the exact allocation to its live root
     # as the producer executes. The emission plan owns the physical slots.
     def self.reference_forwards(plan : ProjectNativeInstanceEmissionPlan, mode : NativeInstanceOptimizationMode, *, max_transfers : Int32 = 64) : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceReference)
       raise ArgumentError.new("reference transfer budget must be nonnegative") if max_transfers < 0
       forwards = {} of ProjectNativeInstanceInvocation => ProjectNativeInstanceReference
-      return forwards unless mode.forward_local_fields?
+      return forwards unless forward_references?(plan, mode)
       program = plan.program
-      return forwards if program.joined_thread || program.foreign_retention
       flow = nil
       available = {} of ProjectNativeInstanceReferenceAllocation => ProjectNativeInstanceReference
       returned = program.returned_allocations.to_h { |allocation| {allocation.invocation, allocation} }

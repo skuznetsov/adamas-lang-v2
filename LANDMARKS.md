@@ -527,8 +527,8 @@ records the factory call as a new origin. Strong edges at the joined
 worker and foreign slot boundaries can also reach such an origin.
 In the main-only variant the opt-in getter optimizer snapshots the
 second, first and restored second results from slots 2, 1 and 2.
-The input to `llvm-as` in debug and release differs from direct emission
-only at those three receiver loads and getter calls. Joined threads and
+Here `pick` returns `self`. In debug and release the opt-in schedule
+reuses its receiver after evaluating both operands. Joined threads and
 foreign retention still disable reference forwarding.
 The [mixed factory](spec/native/fixtures/instance-bridge-factory-fields/main.cr)
 adds one reference parameter, a literal tag and an initializer self link.
@@ -587,6 +587,12 @@ same-class argument](spec/native/fixtures/instance-bridge-forwarded-receivers/ma
 Both operands run even when only one supplies the result. The reference
 flow follows the selected operand through the return to its origin.
 Every fresh object keeps its own root, including a discarded argument.
+Here `pick` returns the argument. The [opt-in schedule](src/adamas_v2/native/native_instance_optimization.cr)
+reads the formal selected by the validated method body. The
+[emitter](src/adamas_v2/native/llvm_native_instance_emitter.cr) removes
+four `keep` and five `pick` calls from this fixture, retaining both
+operands' evaluation and all nine roots. The [product tests](spec/native/native_instance_product_integration_spec.cr)
+check the exact assembler input and overflow in either discarded operand.
 The [program validator](src/adamas_v2/semantic/project_native_instance_program.cr)
 binds each receiver to its exact earlier source call. A stale result of
 the same type must fail validation even when the last argument is correct.

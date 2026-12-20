@@ -243,6 +243,9 @@ private def check_native_thread_forwarding(source : String, expected : String, *
       baseline = observe_native_instance_emission(project, File.join(scratch, "baseline-#{mode}"), mode: mode)
       observed.assembler_input.should eq(baseline.assembler_input)
       report = observed.report.not_nil!
+      # Joined programs must keep both getter and formal-return calls.
+      AdamasV2::LLVMNativeInstanceEmitter.emit(report.instance_plan,
+        AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields).should eq(observed.assembler_input)
       # The fresh allocation needs its own caller root even when unselected.
       report.program.root_slot_count.should eq(roots)
       report.thread_publications.size.should eq(roots)
@@ -1658,8 +1661,8 @@ describe "ProductCompiler native instance integration" do
           schedule.reference_forwards(plan, optimization, max_transfers: 5).keys.should eq(reads.first(2))
           schedule.reference_forwards(plan, optimization, max_transfers: 6).should eq(forwards)
 
-          # Only the receiver load and getter call may change. This also
-          # checks every factory call, root spill/reload, store and failure edge.
+          # Here pick returns self, unlike pick in the chained receiver fixture.
+          # Keep every factory call, root spill/reload, store and failure edge.
           expected = original.not_nil!
           reads.zip([2, 1, 2]).each do |read, slot|
             id = read.result_id
@@ -1667,7 +1670,7 @@ describe "ProductCompiler native instance integration" do
                    "  %value_#{id} = call ptr @#{getter}(ptr %receiver_#{id}, i32 0)\n"
             expected = expected.sub(pair, "  %value_#{id} = load volatile ptr, ptr %root_slot_#{slot}\n")
           end
-          ir.should eq(expected)
+          ir.should eq(expected_projected_calls(expected, plan, {"pick" => :self}))
         end
       end
     end
@@ -3984,7 +3987,7 @@ describe "ProductCompiler native instance integration" do
   end
 end
 
-private def assert_factory_getter_ir_delta(original : String, ir : String, plan, forwards)
+private def expected_factory_getter_ir(original : String, plan, forwards) : String
   expected = original
   forwards.each do |read, reference|
     slot = case reference
@@ -4001,8 +4004,31 @@ private def assert_factory_getter_ir_delta(original : String, ir : String, plan,
     expected.scan(pair).size.should eq(1)
     expected = expected.sub(pair, "  %value_#{id} = load volatile ptr, ptr %root_slot_#{slot}\n")
   end
+  expected
+end
+
+private def assert_factory_getter_ir_delta(original : String, ir : String, plan, forwards)
   # All remaining calls, stores, roots and failure edges must be unchanged.
-  ir.should eq(expected)
+  ir.should eq(expected_factory_getter_ir(original, plan, forwards))
+end
+
+# Select from the fixture's source contract independently of the emitted IR.
+private def expected_projected_calls(expected : String, plan, returns : Hash(String, Symbol)) : String
+  start = expected.index("define i32 @main() {").not_nil!
+  finish = expected.index("\n}", start).not_nil! + 2
+  main = expected.byte_slice(start, finish - start)
+  plan.program.invocations.each do |call|
+    next unless operand = returns[call.method_ir.method.name]?
+    id = call.result_id
+    symbol = plan.method_symbol(call.method_ir)
+    # Preserve both operand loads, including the discarded operand's root.
+    invocation = /  %value_#{id} = call ptr @#{symbol}\(ptr (%\w+), ptr (%\w+)\)\n/
+    main.scan(invocation).size.should eq(1)
+    match = main.match(invocation).not_nil!
+    selected = operand == :self ? match[1] : match[2]
+    main = main.sub(invocation, "").gsub(/%value_#{id}\b/, selected)
+  end
+  expected.byte_slice(0, start) + main + expected.byte_slice(finish, expected.bytesize - finish)
 end
 
 describe "ProductCompiler factory field forwarding" do
@@ -4736,7 +4762,8 @@ describe "ProductCompiler chained receivers" do
             ir.scan(/call void @GC_add_roots\(/).size.should eq(1)
             chain[:calls].each do |name, count|
               symbol = plan.method_symbol(plan.method_irs.find!(&.method.name.==(name)))
-              ir.scan(/call (?:void|i32|ptr) @#{symbol}\(/).size.should eq(count), name
+              expected_count = optimization.forward_local_fields? && {"keep", "pick"}.includes?(name) ? 0 : count
+              ir.scan(/call (?:void|i32|ptr) @#{symbol}\(/).size.should eq(expected_count), name
             end
             unless optimization.forward_local_fields?
               original ||= ir
@@ -4745,7 +4772,13 @@ describe "ProductCompiler chained receivers" do
             end
             forwards = AdamasV2::NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization)
             forwards.size.should eq(chain[:getters])
-            assert_factory_getter_ir_delta(original.not_nil!, ir, plan, forwards)
+            if chain[:name] == "forwarded"
+              forwards.keys.each { |call| call.direct_reference_getter?.should be_true }
+              expected = expected_factory_getter_ir(original.not_nil!, plan, forwards)
+              ir.should eq(expected_projected_calls(expected, plan, {"keep" => :self, "pick" => :argument}))
+            else
+              assert_factory_getter_ir_delta(original.not_nil!, ir, plan, forwards)
+            end
           end
         end
       end
@@ -4819,6 +4852,65 @@ describe "ProductCompiler chained receivers" do
         observe_native_instance_emission(scratch, output, "release",
           report_enabled: true, instance_optimization: schedule)
         native_reference_program_output(output).should eq(oracle[:stdout])
+      end
+    end
+  end
+
+  it "selects by the returned formal even when the argument replaces the receiver's source field" do
+    declarations = File.read(File.join(__DIR__, "fixtures/instance-bridge-forwarded-receivers/main.cr")).split("saved = ", 2).first
+    # Give the effectful Int32 update the old name of the self projection.
+    source = declarations.sub("def keep(", "def left(").sub("def pick(", "def right(").sub("def add(", "def keep(") + <<-CRYSTAL
+    puts(factory.item(0).left(second.create(factory.replace(second, 0))).keep(1))
+    puts(factory.item(0).keep(0))
+    puts(first.keep(0))
+    puts(first.left(second).right(factory.item(0)).left(first).keep(1))
+    CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("forwarded-snapshot") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(scratch)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("12\n37\n12\n38\n")
+      {AdamasV2::NativeInstanceOptimizationMode::Direct,
+       AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |schedule|
+        output = File.join(scratch, schedule.to_s)
+        observed = observe_native_instance_emission(scratch, output, "release",
+          report_enabled: true, instance_optimization: schedule)
+        native_reference_program_output(output).should eq(oracle[:stdout])
+        plan = observed.report.not_nil!.instance_plan
+        ir = observed.assembler_input.not_nil!
+        {"left" => 3, "right" => 1, "keep" => 4}.each do |name, count|
+          symbol = plan.method_symbol(plan.method_irs.find!(&.method.name.==(name)))
+          expected = schedule.forward_local_fields? && name != "keep" ? 0 : count
+          ir.scan(/call (?:ptr|i32) @#{symbol}\(/).size.should eq(expected), name
+        end
+      end
+    end
+  end
+
+  it "traps on overflow in either discarded operand before the factory can allocate" do
+    declarations = File.read(File.join(__DIR__, "fixtures/instance-bridge-forwarded-receivers/main.cr")).split("saved = ", 2).first
+    overflow = "second.create(state.mark(1) + 2147483647)"
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("forwarded-overflow") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-live-groups/root_order.c"))
+      {"keep" => "first.keep(#{overflow})", "pick" => "#{overflow}.pick(first)"}.each do |name, expression|
+        project = File.join(scratch, name)
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), declarations + "puts(#{expression}.add(0))\n")
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_false
+        oracle[:stderr].should contain("OverflowError")
+        %w(debug release).each do |mode|
+          output = File.join(scratch, "#{name}-#{mode}")
+          observe_native_instance_emission(project, output, mode, transform_ir: ->(ir : String) { expose_native_root_slots(ir) },
+            link_object: host, instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+          executable = File.join(output, "bundle", "bin", "program")
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          # Request five would also trap, but the refusal probe would print a diagnostic.
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: ["5", "5"], output: stdout, error: stderr)
+          status.exit_signal?.should eq(Signal::TRAP)
+          stdout.to_s.should be_empty
+          stderr.to_s.should be_empty
+        end
       end
     end
   end

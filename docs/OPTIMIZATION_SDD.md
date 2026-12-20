@@ -4,7 +4,9 @@
 **Current frontier:** The scalar export path can fold exact union tests.
 The instance path can forward successive values of several local fields
 across sealed scalar method calls, including joins after explicit
-`if/else`. It retains allocation effects. Both optimizations are opt-in.
+`if/else`. In native main it can also replace reference getters and
+calls that return `self` or their sole parameter. Both pilots are opt-in
+and preserve allocation effects.
 A runtime benefit after LLVM optimization remains open.
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.
@@ -530,10 +532,12 @@ Two calls to the same factory create children 2 and 3 in slots 1 and 2.
 After saving the second child, replacing it with the first and restoring
 the saved reference, the three reads must load slots 2, 1 and 2.
 Compare the complete input to `llvm-as` with the direct baseline after
-substituting only the three receiver loads and getter calls. Compare
-stdout with pinned Crystal in both modes. With a budget of two transfers
-all calls remain. A budget of three permits the first two substitutions
-and six permits all three.
+substituting the three getter pairs and replacing `got.pick(first)` by
+its receiver. In this fixture `pick` returns `self`. Compare stdout with
+pinned Crystal in both modes. A getter budget of two transfers proves
+none of the three reads. Three permits the first two substitutions and
+six permits all three. Selecting a returned formal is independent of
+that budget.
 These checks establish the rewrite before LLVM.
 
 For this factory example on Darwin arm64, a separate probe copied
@@ -626,13 +630,36 @@ factory argument. Compare both paths with pinned Crystal and recheck
 [root publication order](MEMORY_SDD.md#first-returned-method-allocation)
 after changes to receiver lowering, storage or forwarding.
 
-The [forwarded receiver fixture](../spec/native/fixtures/instance-bridge-forwarded-receivers/main.cr)
-passes getter and factory results through methods returning `self` or
-their argument. Only three getter calls change into root loads. All four
-`keep` calls, five `pick` calls, five factory calls and four argument
-markers remain. In particular, a discarded argument can allocate or
-trap. Compare the assembler input, output and allocation trace again
-when changing reference provenance or call scheduling.
+For native main, `ForwardLocalFields` can also remove a call whose
+[validated method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
+consists solely of returning `self` or the sole same-class parameter.
+The [schedule](../src/adamas_v2/native/native_instance_optimization.cr)
+requires a reference argument, no counter and no result slot. The same
+joined-thread and foreign-retention exclusions apply as for getters.
+Keep the invocation in the semantic program for reference flow and
+publication analysis. At emission, evaluate the receiver and argument
+in order, including both operands' volatile loads where required. Bind
+the call result to the selected LLVM value. Reusing the original value
+preserves getter snapshots even if the argument changes the field.
+
+In the [forwarded receiver fixture](../spec/native/fixtures/instance-bridge-forwarded-receivers/main.cr),
+`keep` returns the receiver and `pick` returns the argument. The assembler
+input must match direct emission after exactly three getter substitutions,
+removal of four `keep` and five `pick` calls and replacement of their uses.
+All five factory calls and four markers remain. A renamed variant gives
+`keep` to an effectful integer update and requires all four updates to
+remain. Compare output with pinned Crystal and repeat the [root and
+trap checks](MEMORY_SDD.md#first-returned-method-allocation) after
+changes to method validation, reference provenance or call scheduling.
+
+For the forwarded receiver fixture, a Darwin arm64 probe compared
+`ForwardLocalFields` with the getter-only schedule at `07cfdee` using
+LLVM 22.1.8. Capturing the product files before linking showed that
+`module.ll` shrank from 19,908 to 19,242 bytes. The 111 volatile pointer
+loads and 42 volatile pointer stores were identical in order and operands.
+The debug object shrank from 3,728 to 3,608 bytes. Release objects were
+byte-identical at 3,000 bytes after O2. This comparison measures code
+size only. Recheck after fixture, pipeline, target or toolchain changes.
 
 For the mixed-argument fixture, a Darwin arm64 probe captured
 `module.opt.bc` and `module.o` after LLVM 22.1.8 `llc`. Direct and empty

@@ -41,7 +41,7 @@ module AdamasV2
       plan.validate!
       fields = NativeInstanceOptimizationSchedule.run(plan, optimization) unless optimization.direct?
       references = NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization) if optimization.forward_local_fields?
-      new(plan, fields, references).emit
+      new(plan, fields, references, optimization).emit
     rescue error : ProjectNativeInstanceEmissionPlanError
       raise NativeInstanceEmissionError.new(error.code, error.message.not_nil!)
     end
@@ -50,6 +50,7 @@ module AdamasV2
       @plan : ProjectNativeInstanceEmissionPlan,
       @forwarded_fields : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?,
       @forwarded_references : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceReference)?,
+      @optimization : NativeInstanceOptimizationMode,
     )
       @program = @plan.program
       @lines = [] of String
@@ -589,6 +590,15 @@ module AdamasV2
         return
       end
       receiver = reference_operand(instruction.receiver, "%receiver_#{result_id}")
+      if formal = NativeInstanceOptimizationSchedule.forwarded_formal(@plan, @optimization, instruction)
+        argument = instruction.argument.as(ProjectNativeInstanceReference)
+        # Preserve both operand loads in their original order even when the
+        # returned formal selects only one. The result may itself be an SSA
+        # reference from a getter or an earlier forwarded call.
+        argument_value = reference_operand(argument, "%argument_#{result_id}")
+        @main_values[result_id] = formal.value_id == 0 ? receiver : argument_value
+        return
+      end
       method_symbol = @plan.method_symbol(instruction.method_ir)
       if instruction.method_ir.reference_tail
         counter = instruction.counter || raise NativeInstanceEmissionError.new("MissingCounter", "reference tail invocation has no exact source Int32 counter")

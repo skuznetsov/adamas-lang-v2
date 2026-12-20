@@ -425,11 +425,19 @@ The [forwarded receiver fixture](../spec/native/fixtures/instance-bridge-forward
 distinguishes evaluation from identity. Both operands run, receiver first.
 The returned reference follows only the selected operand and uses its
 existing root. Even the fresh argument discarded by `keep` occupies its
-own slot. The host checks all nine roots, forces collections between
-requests and refuses requests 5 through 9 one at a time. Four markers
-and the output prefix at each trap check ordering. In the paired thread
-publication tests, only the selected fresh object reaches the joined
-worker. Exhausting the traversal budget leaves publication unknown.
+own slot. With [call elimination](OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
+the result aliases the already evaluated receiver or argument. Neither
+operand loses its producer, publication, reload or overflow check.
+Reusing that pointer across later calls relies on stable addresses in
+the current Boehm profile. A moving collector would require a fresh
+proof of pointer validity at each use.
+The host checks all nine roots, forces collections between requests and
+refuses requests 5 through 9 one at a time. Four markers and the output
+prefix at each trap check ordering. Overflow inside a discarded argument
+or receiver must trap before request 5 reaches the allocator. In the
+paired thread publication tests, only the selected fresh object reaches
+the joined worker. Exhausting the traversal budget leaves publication
+unknown.
 
 Compare two calls to the same method on the emitted product path with
 pinned Crystal in debug and release. Interleave a main construction
