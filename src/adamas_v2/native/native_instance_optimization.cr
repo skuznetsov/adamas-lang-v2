@@ -92,16 +92,8 @@ module AdamasV2
           end
           next
         end
-        ir = call.method_ir
-        next unless ir.method.result_type.kind.reference? && !ir.reference_tail && ir.allocation_count == 0
+        next unless call.direct_reference_getter?
         next if plan.invocation_root_slot(call.result_id)
-        ops = ir.operations
-        next unless ops.size == 2
-        read, ret = ops
-        field = read.field
-        next unless read.kind.field_read? && read.receiver_id == 0 && read.result_id && field &&
-                    field.value_type.kind.reference? && field.value_type.same_type?(ir.method.result_type) &&
-                    ret.kind.return_value? && ret.left_id == read.result_id
         flow ||= ProjectNativeInstanceReferenceFlow.new(program)
         origin = flow.origin_of_result(call, max_transfers: max_transfers)
         next unless (allocation = origin.allocation) && origin.unknown_reason.nil?

@@ -295,18 +295,25 @@ A two-statement factory returns its exact absolute owner type. It takes
 one `::Int32` or a positional list containing at least one reference.
 In a list, references and `::Int32` parameters can appear in any order.
 Each reference in a multi-parameter signature must name the exact class
-of a declared strong field. Reference arguments name local aliases,
-earlier factory results or saved getter results. In main, an Int32
-argument can be an unsuffixed decimal literal, an admitted Int32 receiver
-call on a local or a checked sum of these expressions. Parentheses group
-operands. Ordinary calls, counters, worker calls and direct constructors
-keep their existing argument restrictions.
+of a declared strong field. Reference arguments can name local aliases,
+earlier factory results or saved getter results. In main they can also
+call a direct reference field getter or another fresh factory on a local
+receiver. The getter takes one Int32 literal and reads its receiver's
+field. Each producer must return the exact nominal type. A method that
+simply returns a reference parameter stays outside this inline form.
+An Int32 factory argument can be an unsuffixed decimal literal, an admitted
+Int32 receiver call on a local or a checked sum of these expressions.
+Parentheses group operands. Ordinary calls, counters, worker calls and
+direct constructors keep their existing argument restrictions.
 
 Lower computed arguments once, left to right, before assigning the
 factory's result ID. The [program validator](../src/adamas_v2/semantic/project_native_instance_program.cr)
-checks each scalar SSA use against an earlier Int32 definition and its
-exact source operand, looking through grouping. Main instructions follow
-source order, with each enclosing expression completed after its children.
+checks computed scalar and reference operands against earlier definitions
+of the right type and the exact source occurrences, looking through
+grouping. A saved local can reuse an old result ID. A nested producer
+takes its own place in the ordered sequence of computed arguments.
+Main instructions follow source order, with each enclosing expression
+completed after its children.
 A trap in a producer or addition stops before later arguments and before
 the factory's allocation. The constructor may consume a parameter several
 times without reevaluating its producer.
@@ -380,6 +387,18 @@ inside a producer, before either factory. A separate
 records the effects before the first and middle overflow. Refusal of
 the factory request would produce its own marker even if both failures
 end in the same trap.
+
+The [inline reference fixture](../spec/native/fixtures/instance-bridge-factory-inline-references/main.cr)
+places four main objects in slots 0 through 3. An early getter snapshots
+the original child before a later argument replaces the field through an
+alias. Its existing root stays live. A nested factory publishes the next
+child in slot 4 before the outer call installs the holder in slot 5.
+Two sibling calls publish distinct children in slots 6 and 7, followed by
+their holder in slot 8. In direct and forwarding builds the instrumented
+host checks previous slot identities and forces collections between
+requests. Entry markers distinguish the mutation and the three child
+calls even when reordering would produce identical output. Refuse each
+request from 5 through 9 separately and check the trace ends at that trap.
 
 Compare two calls to the same method on the emitted product path with
 pinned Crystal in debug and release. Interleave a main construction

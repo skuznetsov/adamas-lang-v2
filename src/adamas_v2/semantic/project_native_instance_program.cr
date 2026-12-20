@@ -175,6 +175,24 @@ module AdamasV2
       new(result_id, receiver, method_ir, argument, argument_source, source, counter, additional_arguments)
     end
 
+    def direct_reference_getter? : Bool
+      ir = @method_ir
+      return false unless self.class == ProjectNativeInstanceInvocation &&
+                          ir.class == ProjectNativeInstanceMethodIR &&
+                          @argument.is_a?(Int32) && @counter.nil? &&
+                          ir.allocation_count == 0 && ir.reference_tail.nil? &&
+                          ir.method.result_type.kind.reference?
+      ops = ir.operations
+      return false unless ops.size == 2
+      read, returned = ops
+      field = read.field
+      return false unless field
+      read.kind.field_read? && read.receiver_id == 0 && !read.result_id.nil? &&
+        field.owner.same_type?(ir.method.owner) && field.value_type.kind.reference? &&
+        field.value_type.same_type?(ir.method.result_type) &&
+        returned.kind.return_value? && returned.left_id == read.result_id
+    end
+
     # Preserve the single-operand fast path. Tail counters have a separate
     # literal-only contract separate from ordinary factory arguments.
     def argument_count : Int32
@@ -608,7 +626,7 @@ module AdamasV2
           worker_results = {} of Int32 => ProjectNativeInstanceInvocation
           if getter_call = instruction.getter_call
             validate_invocation!(getter_call, objects, locals, reference_results)
-            unless getter_call.result_id == 0 && ProjectNativeInstanceJoinedThreadSource.getter_compatible?(getter_call) &&
+            unless getter_call.result_id == 0 && getter_call.direct_reference_getter? &&
                    invocation.result_id == 1 && invocation.receiver == ProjectNativeInstanceResultRef.new(0)
               raise ArgumentError.new("joined thread requires one direct read-only reference getter")
             end
@@ -714,7 +732,7 @@ module AdamasV2
       unless receiver_matches
         raise ArgumentError.new("receiver call differs from exact source local")
       end
-      previous_scalar_id : Int32? = nil
+      previous_computed_id : Int32? = nil
       instruction.argument_count.times do |index|
         source = instruction.argument_source_at(index)
         native_argument = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(source))
@@ -730,24 +748,32 @@ module AdamasV2
                              argument_type.kind.int32? && argument_node.kind.number_literal? && payload &&
                                payload.kind.decimal? && !payload.raw_spelling.ends_with?("_i64") &&
                                argument_node.value.try(&.to_i32?) == argument
-                           elsif argument.is_a?(ProjectNativeInstanceScalarRef)
-                             id = argument.value_id
-                             scalar_source = id >= 0 && id < instruction.result_id ? value_sources.try(&.[id]?) : nil
-                             ordered = previous_scalar_id.nil? || id > previous_scalar_id.not_nil!
-                             previous_scalar_id = id
-                             !instruction.method_ir.returned_allocation.nil? && argument_type.kind.int32? &&
-                               scalar_source && ordered &&
-                               transparent_ref(native_argument.origin.tree, source.source_ref.node_ref) == scalar_source.source_ref.node_ref
-                           else
+                           elsif argument.is_a?(ProjectNativeInstanceReference) && argument_node.kind.var?
+                             # A saved result can be reused long after its producer ran.
                              owner = reference_owner(argument, objects, reference_results)
                              expected = argument_type.nominal_key
-                             owner && expected && owner.same_type?(expected) && argument_node.kind.var? &&
+                             owner && expected && owner.same_type?(expected) &&
                                argument_node.name && locals[argument_node.name]? == argument
+                           elsif argument.is_a?(ProjectNativeInstanceScalarRef) || argument.is_a?(ProjectNativeInstanceResultRef)
+                             id = argument.value_id
+                             ordered = id >= 0 && id < instruction.result_id &&
+                                       (previous_computed_id.nil? || id > previous_computed_id.not_nil!)
+                             previous_computed_id = id
+                             producer_source = if argument.is_a?(ProjectNativeInstanceScalarRef)
+                                                 value_sources.try(&.[id]?) if argument_type.kind.int32?
+                                               elsif producer = reference_results[id]?
+                                                 if producer.method_ir.method.result_type.same_type?(argument_type) &&
+                                                    (producer.method_ir.returned_allocation || producer.direct_reference_getter?)
+                                                   producer.source
+                                                 end
+                                               end
+                             value_sources && instruction.method_ir.returned_allocation && ordered &&
+                               producer_source && argument_node.ref == producer_source.source_ref.node_ref
                            end
         raise ArgumentError.new("receiver call differs from exact source argument") unless argument_matches
       end
-      if previous_scalar_id && previous_scalar_id != instruction.result_id - 1
-        raise ArgumentError.new("factory scalar arguments must be evaluated once in source order")
+      if previous_computed_id && previous_computed_id != instruction.result_id - 1
+        raise ArgumentError.new("factory computed arguments must be evaluated once in source order")
       end
       if counter
         unless root_source?(counter.source) && call.children[2] == counter.source.source_ref.node_ref &&
@@ -1320,7 +1346,7 @@ module AdamasV2
           raise refusal("UnsupportedJoinedThreadWorker", "worker admits one direct reference getter", handle(origin, receiver.ref))
         end
         getter_call = resolve_receiver_call!(origin, receiver, ProjectNativeInstanceTypeKind::Reference, 0)
-        unless ProjectNativeInstanceJoinedThreadSource.getter_compatible?(getter_call)
+        unless getter_call.direct_reference_getter?
           raise refusal("UnsupportedJoinedThreadWorker", "worker getter must directly read one reference field", getter_call.source)
         end
       end
@@ -1408,7 +1434,7 @@ module AdamasV2
       parameters = method.parameters
       argument_node = origin.tree.resolve(call.children[1])
       # Workers supply their own IDs. Main assigns the call's ID only after
-      # every scalar argument has emitted its own instructions, left to right.
+      # every computed argument has emitted its own instructions, left to right.
       computed = result_id.nil? && !method_ir.returned_allocation.nil?
       argument_value = instance_argument!(origin, argument_node, parameters.first.value_type, computed)
       if parameters.size > 1 && method_ir.returned_allocation
@@ -1447,8 +1473,18 @@ module AdamasV2
         return ProjectNativeInstanceScalarRef.new(lower_expression!(origin, node))
       end
       return int32_literal!(origin, operand) if type.kind.int32?
-      binding = @locals[operand.name]? if operand.kind.var? && operand.name
       expected_owner = type.nominal_key.not_nil!
+      if computed && operand.kind.call? && operand.call_form.try(&.receiver_parenthesized?) == true && operand.children.size >= 2
+        invocation = lower_receiver_call!(origin, operand, ProjectNativeInstanceTypeKind::Reference)
+        unless invocation.method_ir.returned_allocation || invocation.direct_reference_getter?
+          raise refusal("UnsupportedFactoryReferenceArgument", "factory reference arguments require a direct field getter or fresh factory", handle(origin, operand.ref))
+        end
+        unless invocation.method_ir.method.result_type.same_type?(type)
+          raise refusal("InvalidInstanceReferenceArgument", "reference argument must produce ::#{expected_owner.qualified_name}", handle(origin, operand.ref))
+        end
+        return ProjectNativeInstanceResultRef.new(invocation.result_id)
+      end
+      binding = @locals[operand.name]? if operand.kind.var? && operand.name
       unless binding && binding[1].same_type?(expected_owner)
         raise refusal("InvalidInstanceReferenceArgument", "reference argument must name an object of ::#{expected_owner.qualified_name}", handle(origin, operand.ref))
       end

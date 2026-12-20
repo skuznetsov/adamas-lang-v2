@@ -407,7 +407,7 @@ module AdamasV2
       if getter_call = instruction.getter_call
         unless getter_call.result_id == 0 && invocation.result_id == 1 &&
                receiver == ProjectNativeInstanceResultRef.new(0) &&
-               ProjectNativeInstanceJoinedThreadSource.getter_compatible?(getter_call)
+               getter_call.direct_reference_getter?
           raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedJoinedThreadGetter", "worker requires one direct read-only reference getter")
         end
         class_for(getter_call.method_ir.method.owner)

@@ -116,8 +116,8 @@ private def replace_native_instance_ir_line(ir : String, line : String, replacem
   ir.sub("#{line}\n", "#{replacement}\n")
 end
 
-private def native_instance_function(ir : String, symbol : String) : String
-  start = ir.index("define internal i32 @#{symbol}(") || raise "missing function #{symbol}"
+private def native_instance_function(ir : String, symbol : String, result_type : String = "i32") : String
+  start = ir.index("define internal #{result_type} @#{symbol}(") || raise "missing function #{symbol}"
   finish = ir.index("\n}", start) || raise "unterminated function #{symbol}"
   ir.byte_slice(start, finish + 2 - start)
 end
@@ -4582,6 +4582,114 @@ describe "ProductCompiler computed factory arguments" do
             stdout.to_s.should eq("0\n")
           end
           stderr.to_s.should eq(trace)
+        end
+      end
+    end
+  end
+end
+
+describe "ProductCompiler inline factory references" do
+  it "retains getter and sibling factory results in source order across mutation and collection" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-factory-inline-references")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("12\n39\n23\n44\n51\n43\n36\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("inline-factory-references") do |scratch|
+      %w(debug release).each do |mode|
+        original = nil
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(fixture, output, mode,
+            report_enabled: true, instance_optimization: optimization)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          ir = observed.assembler_input.not_nil!
+          plan = observed.report.not_nil!.instance_plan
+          plan.root_slot_count.should eq(9)
+          # Four main sites and two shared factory bodies serve nine requests.
+          ir.scan(/call ptr @GC_malloc\(/).size.should eq(6)
+          ir.scan(/call void @GC_add_roots\(/).size.should eq(1)
+          {"create" => 3, "fresh" => 2, "replace" => 1}.each do |name, count|
+            symbol = plan.method_symbol(plan.method_irs.find!(&.method.name.==(name)))
+            ir.scan(/call (?:void|i32) @#{symbol}\(/).size.should eq(count)
+          end
+          unless optimization.forward_local_fields?
+            original ||= ir
+            ir.should eq(original)
+            next
+          end
+          forwards = AdamasV2::NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization)
+          forwards.size.should eq(6)
+          assert_factory_getter_ir_delta(original.not_nil!, ir, plan, forwards)
+        end
+      end
+    end
+  end
+
+  it "rejects wrong result types and calls outside inline factory arguments before publication" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-factory-inline-references/main.cr"))
+    template = template.sub("class Payload", "class Payload\n  def forward(other : ::Payload) : ::Payload\n    other\n  end")
+    {
+      {"(factory.left(0))", "factory.fresh(first, 5, second)", "reference argument must produce ::Payload"},
+      {"(factory.left(0))", "first.bump(0)", "instance call must produce a reference"},
+      {"(factory.left(0))", "first.forward(second)", "require a direct field getter or fresh factory"},
+      {"alias_factory.replace(replacement, 0)", "alias_factory.replace(factory.right(0), 0)", "reference argument must name an object of ::Payload"},
+    }.each do |original, replacement, diagnostic|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("inline-factory-refusal") do |scratch|
+        root = File.join(scratch, "main.cr")
+        File.write(root, template.sub(original, replacement))
+        output = File.join(scratch, "out")
+        result = native_instance_product_compiler(scratch).compile(
+          root_path: root, output_directory: output, target: NATIVE_INSTANCE_PRODUCT_TARGET, mode: "debug",
+        )
+        result.compiled?.should be_false, replacement
+        result.native_result.not_nil!.diagnostic.not_nil!.message.should contain(diagnostic)
+        File.exists?(output).should be_false
+      end
+    end
+  end
+
+  it "checks inline call order and each root before collection and on allocation refusal" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-factory-inline-references")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("inline-factory-roots") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-factory-computed-arguments/mark_order.c"))
+      opt = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+      %w(debug release).each do |mode|
+        observed = observe_native_instance_emission(fixture, File.join(scratch, "base-#{mode}"), mode,
+          report_enabled: true, instance_optimization: opt)
+        plan = observed.report.not_nil!.instance_plan
+        transform = ->(ir : String) do
+          # The setter's counter and each child factory's input are distinct.
+          {"replace" => "%counter", "create" => "%argument"}.each do |name, value|
+            symbol = plan.method_symbol(plan.method_irs.find!(&.method.name.==(name)))
+            body = native_instance_function(ir, symbol, name == "create" ? "void" : "i32")
+            ir = ir.sub(body, body.sub("entry:\n", "entry:\n  call void @adamas_spec_mark(i32 #{value})\n"))
+          end
+          expose_native_root_slots(ir) + "\ndeclare void @adamas_spec_mark(i32)\n"
+        end
+        {AdamasV2::NativeInstanceOptimizationMode::Direct, opt}.each do |schedule|
+          output = File.join(scratch, "probe-#{mode}-#{schedule}")
+          observe_native_instance_emission(fixture, output, mode, transform_ir: transform, link_object: host,
+            instance_optimization: schedule)
+          executable = File.join(output, "bundle", "bin", "program")
+          # Four constructions precede the mutation. Child requests 5, 7 and 8
+          # precede their respective enclosing factory requests 6 and 9.
+          marks = [{0, 4}, {37, 4}, {41, 6}, {47, 7}]
+          [0, 5, 6, 7, 8, 9].each do |refuse|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [refuse.to_s, "9"], output: stdout, error: stderr)
+            trace = marks.select { |_, count| refuse == 0 || count < refuse }.join { |value, count| "mark #{value} after request #{count}\n" }
+            if refuse == 0
+              status.success?.should be_true, stderr.to_s
+              stdout.to_s.should eq("12\n39\n23\n44\n51\n43\n36\n")
+            else
+              status.exit_signal?.should eq(Signal::TRAP)
+              stdout.to_s.should be_empty
+              trace += "refusing heap request #{refuse}\n"
+            end
+            stderr.to_s.should eq(trace)
+          end
         end
       end
     end

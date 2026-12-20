@@ -770,7 +770,7 @@ class AdamasV2::ProjectNativeInstanceProgram
     self.class.issue(@inventory, @core_bindings, instructions, @require_order, @method_irs.select(&.reference_tail))
   end
 
-  # Reissue a trailing argument with a chosen value and source position.
+  # Reissue an argument with a chosen value and source position.
   def with_factory_operand_for_spec(call : ProjectNativeInstanceInvocation, *, value_index : Int32, source_index : Int32, target_index : Int32? = nil, replacement : ProjectNativeInstanceOperand? = nil)
     target = target_index || call.argument_count - 1
     trailing = (1...call.argument_count).map do |index|
@@ -780,8 +780,10 @@ class AdamasV2::ProjectNativeInstanceProgram
         ProjectNativeInstanceArgument.new(call.argument_at(index), call.argument_source_at(index))
       end
     end
+    first_value = target == 0 ? (replacement || call.argument_at(value_index)) : call.argument
+    first_source = target == 0 ? call.argument_source_at(source_index) : call.argument_source
     forged = ProjectNativeInstanceInvocation.issue(call.result_id, call.receiver, call.method_ir,
-      call.argument, call.argument_source, call.source, call.counter, trailing)
+      first_value, first_source, call.source, call.counter, trailing)
     instructions = @instructions.map { |instruction| instruction.same?(call) ? forged : instruction }
     self.class.issue(@inventory, @core_bindings, instructions, @require_order, @method_irs.select(&.reference_tail))
   end
@@ -2462,5 +2464,101 @@ describe "mixed scalar and reference fresh factories" do
     analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 64)
     [made, second, replacement].each { |allocation| analysis.query(allocation).escape.escapes_to_thread?.should be_true }
     [first, factory, duplicate, ref_first, number_first].each { |allocation| analysis.query(allocation).escape.no_escape?.should be_true }
+  end
+end
+
+private def inline_reference_factory_program
+  root = File.realpath(File.join(__DIR__, "fixtures", "instance-bridge-factory-inline-references"))
+  build_instance_program(root, "factory-inline-references").last
+end
+
+describe "inline reference fresh factory arguments" do
+  it "captures each reference at its evaluation point with distinct transfer and field witnesses" do
+    program = inline_reference_factory_program
+    first, second, replacement, factory = program.constructions
+    created, made, sibling_left, sibling_right, siblings = program.returned_allocations
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    call = made.invocation
+    left_read = program.invocations.find { |inv| inv.method_ir.method.name == "left" }.not_nil!
+    mutation = program.invocations.find { |inv| inv.method_ir.method.name == "replace" }.not_nil!
+    current = program.invocations.select { |inv| inv.method_ir.method.name == "left" }.last
+    instructions = program.instructions
+    [left_read, mutation, created.invocation, call, sibling_left.invocation, sibling_right.invocation, siblings.invocation]
+      .each_cons_pair { |a, b| instructions.index!(a).should be < instructions.index!(b) }
+    call.argument_at(0).should eq(AdamasV2::ProjectNativeInstanceResultRef.new(left_read.result_id))
+    call.argument_at(1).should eq(AdamasV2::ProjectNativeInstanceScalarRef.new(mutation.result_id))
+    call.argument_at(2).should eq(AdamasV2::ProjectNativeInstanceResultRef.new(created.invocation.result_id))
+    flow.origin_of_result(left_read, max_transfers: 64).allocation.not_nil!.same?(first).should be_true
+    flow.origin_of_result(current, max_transfers: 64).allocation.not_nil!.same?(replacement).should be_true
+    fields = flow.field_retentions(made, max_operations: 1).map(&.witness.not_nil!)
+    fields.map(&.retained.logical_object_id).should eq([first, created].map(&.logical_object_id))
+    fields.map(&.argument_source).should eq([call.argument_source_at(0), call.argument_source_at(2)])
+    sibling_fields = flow.field_retentions(siblings, max_operations: 1).map(&.witness.not_nil!)
+    sibling_fields.map(&.retained.logical_object_id).should eq([sibling_left, sibling_right].map(&.logical_object_id))
+    sibling_fields.map(&.argument_source).should eq([siblings.invocation.argument_source_at(0), siblings.invocation.argument_source_at(2)])
+    reads = program.invocations.select { |inv| ["left", "right"].includes?(inv.method_ir.method.name) }
+    saved_left, saved_right = reads[1], reads[2]
+    left_origin = flow.origin_of_result(saved_left, max_transfers: 64)
+    right_origin = flow.origin_of_result(saved_right, max_transfers: 64)
+    left_origin.allocation.not_nil!.same?(first).should be_true
+    right_origin.allocation.not_nil!.same?(created).should be_true
+    left_origin.transfers.map(&.call_source).should eq([saved_left.source, call.source, left_read.source])
+    right_origin.transfers.map(&.call_source).should eq([saved_right.source, call.source, created.invocation.source])
+    [left_origin, right_origin].each_with_index do |origin, index|
+      read = index == 0 ? saved_left : saved_right
+      (0...origin.transfers.size).each do |budget|
+        partial = flow.origin_of_result(read, max_transfers: budget)
+        partial.allocation.should be_nil
+        partial.unknown_reason.try(&.budget_exhausted?).should be_true
+        partial.transfers.should eq(origin.transfers.first(budget))
+      end
+    end
+    flow.field_retentions(factory, max_operations: 1).map { |fact| fact.witness.not_nil!.retained.logical_object_id }
+      .should eq([first, second].map(&.logical_object_id))
+  end
+
+  it "rejects stale and forged reference operands even for same-typed results" do
+    program = inline_reference_factory_program
+    created, made, sibling_left, sibling_right, siblings = program.returned_allocations
+    call = made.invocation
+    program.with_factory_operand_for_spec(call, value_index: 0, source_index: 0, target_index: 0)
+    expect_raises(ArgumentError) { program.with_factory_operand_for_spec(call, value_index: 2, source_index: 0, target_index: 0) }
+    expect_raises(ArgumentError) { program.with_factory_operand_for_spec(call, value_index: 0, source_index: 2, target_index: 0) }
+    expect_raises(ArgumentError) do
+      program.with_factory_operand_for_spec(call, value_index: 0, source_index: 0, target_index: 0,
+        replacement: AdamasV2::ProjectNativeInstanceResultRef.new(sibling_left.invocation.result_id))
+    end
+    sibling_call = siblings.invocation
+    # This older create result satisfies both type and SSA order. Only the
+    # exact argument occurrence distinguishes it from the first sibling.
+    expect_raises(ArgumentError, "receiver call differs from exact source argument") do
+      program.with_factory_operand_for_spec(sibling_call, value_index: 0, source_index: 0, target_index: 0,
+        replacement: AdamasV2::ProjectNativeInstanceResultRef.new(created.invocation.result_id))
+    end
+    expect_raises(ArgumentError) { program.with_factory_operand_for_spec(sibling_call, value_index: 2, source_index: 0, target_index: 0) }
+  end
+
+  it "publishes the captured field values through the returned holder across the thread boundary" do
+    source = File.read(File.join(__DIR__, "fixtures", "instance-bridge-factory-inline-references", "main.cr"))
+      .split("saved = made.left", 2).first
+    source += <<-CRYSTAL
+    result = 0
+    ::Thread.new { result = made.left(0).bump(1) }.join
+    puts(result)
+    CRYSTAL
+    program = AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("inline-reference-thread") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      build_instance_program(scratch, "inline-reference-thread").last
+    end
+    first, second, replacement, factory = program.constructions
+    created, made, sibling_left, sibling_right, siblings = program.returned_allocations
+    analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 64)
+    [first, created, made].each { |allocation| analysis.query(allocation).escape.escapes_to_thread?.should be_true }
+    [second, replacement, factory, sibling_left, sibling_right, siblings].each do |allocation|
+      analysis.query(allocation).escape.no_escape?.should be_true
+    end
+    short = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 0)
+    short.query(created).escape.unknown?.should be_true
+    short.query(created).unknown_reason.try(&.budget_exhausted?).should be_true
   end
 end

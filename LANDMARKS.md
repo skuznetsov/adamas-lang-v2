@@ -570,6 +570,16 @@ from allocation refusal. Recheck the [root sequence](docs/MEMORY_SDD.md#first-re
 and [getter substitutions](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
 after changes to main instruction ordering, operand types or GC policy.
 
+Fresh factories in main accept [inline reference arguments](spec/native/fixtures/instance-bridge-factory-inline-references/main.cr)
+from direct field getters and other fresh factories on local receivers.
+A nested result must match the exact source call even when an earlier
+result satisfies the type and ordering constraints. The [product tests](spec/native/native_instance_product_integration_spec.cr)
+check the getter snapshot across an aliased write, two sibling results,
+[all nine GC slots](docs/MEMORY_SDD.md#first-returned-method-allocation)
+and the call trace on allocation refusal. Recheck these and the
+[shadow publication facts](spec/native/project_native_instance_program_spec.cr)
+after changes to operand validation, getter forwarding or root lifetimes.
+
 The Darwin arm64 native instance compiler lowers one source-owned
 `ForeignSlot` region. Its shadow report traces both objects exposed to
 foreign calls and the exact object retained in a private pthread key

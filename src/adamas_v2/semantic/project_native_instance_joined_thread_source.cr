@@ -58,23 +58,6 @@ module AdamasV2
       new(create, invocation, output_argument)
     end
 
-    def self.getter_compatible?(invocation : ProjectNativeInstanceInvocation) : Bool
-      ir = invocation.method_ir
-      ops = ir.operations
-      return false unless invocation.class == ProjectNativeInstanceInvocation &&
-                          ir.class == ProjectNativeInstanceMethodIR &&
-                          invocation.argument.is_a?(Int32) && invocation.counter.nil? &&
-                          ir.allocation_count == 0 && ir.reference_tail.nil? &&
-                          ir.method.result_type.kind.reference? && ops.size == 2
-      read, returned = ops
-      field = read.field
-      return false unless field
-      read.kind.field_read? && read.receiver_id == 0 &&
-        field.owner.same_type?(ir.method.owner) && field.value_type.kind.reference? &&
-        field.value_type.same_type?(ir.method.result_type) &&
-        returned.kind.return_value? && returned.left_id == read.result_id
-    end
-
     # Trace the saved value through earlier calls in main. A getter reads
     # its receiver. A forwarding method selects exactly one of its inputs.
     def self.capture_compatible?(
@@ -99,7 +82,7 @@ module AdamasV2
         argument = call.argument
         case argument
         when Int32
-          return false unless getter_compatible?(call)
+          return false unless call.direct_reference_getter?
           current = call.receiver
         when ProjectNativeInstanceReference
           return false unless call.class == ProjectNativeInstanceInvocation && call.counter.nil? &&

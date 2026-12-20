@@ -601,7 +601,20 @@ assembler input across schedules with only those getter substitutions
 and check [allocation order and traps](MEMORY_SDD.md#first-returned-method-allocation)
 in debug and release.
 
-For this mixed-argument fixture, a Darwin arm64 probe captured
+The [inline reference fixture](../spec/native/fixtures/instance-bridge-factory-inline-references/main.cr)
+passes a getter, a field mutation and a fresh child directly to another
+factory. Follow each argument's producer at its own call site. The
+getter and the read through the new holder both select the original
+child. A later read through the original receiver selects the replacement.
+The remaining three getters select the individual nested factory results.
+Check all six substitutions against the direct assembler input and
+preserve the [order of heap requests](MEMORY_SDD.md#first-returned-method-allocation).
+The [semantic tests](../spec/native/project_native_instance_program_spec.cr)
+also publish the first holder to a joined thread. Its strong edges reach
+the original child and the nested child. The replacement and the second
+holder's children stay local. This publication check uses shadow analysis.
+
+For the mixed-argument fixture, a Darwin arm64 probe captured
 `module.opt.bc` and `module.o` after LLVM 22.1.8 `llc`. Direct and empty
 objects were byte-identical in each mode. At O2, forwarding reduced
 ordinary pointer loads from eight to zero. Both versions retained
