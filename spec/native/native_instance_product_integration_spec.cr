@@ -1213,7 +1213,7 @@ describe "ProductCompiler native instance integration" do
             instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
           executable = File.join(output, "bundle", "bin", "program")
           stdout, stderr = IO::Memory.new, IO::Memory.new
-          status = Process.run(executable, ["0"], clear_env: true, output: stdout, error: stderr)
+          status = Process.run(executable, ["0", "6"], clear_env: true, output: stdout, error: stderr)
           if overlap
             status.exit_code?.should eq(9)
             stderr.to_s.should eq("invalid root 1 after request 3\n")
@@ -1224,7 +1224,7 @@ describe "ProductCompiler native instance integration" do
           stderr.to_s.should be_empty
           {3 => "", 5 => "15\n"}.each do |request, prefix|
             stdout, stderr = IO::Memory.new, IO::Memory.new
-            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [request.to_s], output: stdout, error: stderr)
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [request.to_s, "6"], output: stdout, error: stderr)
             status.exit_signal?.should eq(Signal::TRAP)
             stdout.to_s.should eq(prefix)
             stderr.to_s.should eq("refusing heap request #{request}\n")
@@ -4311,6 +4311,121 @@ describe "ProductCompiler factory reference arguments" do
         result.compiled?.should be_false, replacement
         result.native_result.not_nil!.diagnostic.not_nil!.message.should contain(diagnostic)
         File.exists?(output).should be_false
+      end
+    end
+  end
+end
+
+describe "ProductCompiler mixed factory arguments" do
+  it "preserves reordered scalar and reference arguments across fresh allocations" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-factory-mixed-arguments")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("23\n12\n33\n74\n17\n13\n75\n16\n29\n19\n17\n37\n43\n78\n47\n41\n")
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("factory-mixed") do |scratch|
+      %w(debug release).each do |mode|
+        original = nil
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(fixture, output, mode,
+            report_enabled: true, instance_optimization: optimization)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          ir = observed.assembler_input.not_nil!
+          plan = observed.report.not_nil!.instance_plan
+          plan.root_slot_count.should eq(8)
+          ir.scan(/call ptr @GC_malloc\(/).size.should eq(7)
+          ir.scan(/call void @GC_add_roots\(/).size.should eq(1)
+          ir.should contain("@instance_roots = internal global [8 x ptr] zeroinitializer")
+          {"fresh" => 2, "from_ref" => 1, "from_number" => 1}.each do |name, count|
+            factory = plan.method_symbol(plan.method_irs.find!(&.method.name.==(name)))
+            ir.scan(/call void @#{factory}\(/).size.should eq(count)
+          end
+          forwards = AdamasV2::NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization)
+          unless optimization.forward_local_fields?
+            forwards.should be_empty
+            original ||= ir
+            ir.should eq(original)
+            next
+          end
+
+          made = plan.program.returned_allocations.first
+          made_ref = AdamasV2::ProjectNativeInstanceResultRef.new(made.invocation.result_id)
+          first_ref = AdamasV2::ProjectNativeInstanceRootRef.new(0)
+          second_ref = AdamasV2::ProjectNativeInstanceRootRef.new(1)
+          replacement_ref = AdamasV2::ProjectNativeInstanceRootRef.new(2)
+          reads = plan.program.invocations.select { |call| {"left", "right", "link"}.includes?(call.method_ir.method.name) }
+          expected = [first_ref, replacement_ref, second_ref, made_ref, second_ref, first_ref, first_ref, second_ref]
+          reads.size.should eq(expected.size)
+          forwards.size.should eq(expected.size)
+          reads.zip(expected).each { |read, reference| forwards[read].should eq(reference) }
+          assert_factory_getter_ir_delta(original.not_nil!, ir, plan, forwards)
+        end
+      end
+    end
+  end
+
+  it "refuses invalid mixed argument kinds and missing arguments before creating artifacts" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-factory-mixed-arguments/main.cr"))
+    {
+      {"factory.fresh(first, 13, second, 17)", "factory.fresh(first, second, second, 17)", "unsuffixed decimal Int32 literals"},
+      {"factory.fresh(first, 13, second, 17)", "factory.fresh(first, 13, 7, 17)", "reference argument must name an object of ::Payload"},
+      {"factory.fresh(first, 13, second, 17)", "factory.fresh(first, 13, second)", "receiver name and arity do not resolve on the exact object"},
+      {"::Holder.new(second, right, first, left)", "::Holder.new(second, first, left, right)", "constructor argument requires"},
+      {"::Holder.new(second, right, first, left)", "::Holder.new(second, right, first)", "constructor arguments must match the sealed initializer formals"},
+    }.each do |original, replacement, diagnostic|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("factory-mixed-refusal") do |scratch|
+        root = File.join(scratch, "main.cr")
+        File.write(root, template.sub(original, replacement))
+        output = File.join(scratch, "out")
+        result = native_instance_product_compiler(scratch).compile(
+          root_path: root, output_directory: output, target: NATIVE_INSTANCE_PRODUCT_TARGET, mode: "debug",
+        )
+        result.compiled?.should be_false, replacement
+        result.native_result.not_nil!.diagnostic.not_nil!.message.should contain(diagnostic)
+        File.exists?(output).should be_false
+      end
+    end
+  end
+
+  it "publishes each mixed result in its own root before collection and traps on refusal" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-factory-mixed-arguments")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("factory-mixed-heap") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-live-groups/root_order.c"))
+      %w(debug release).each do |mode|
+        {false, true}.each do |wrong_slot|
+          observe = ->(ir : String) do
+            ir.should contain("@instance_roots = internal global [8 x ptr]")
+            if wrong_slot
+              call = ir.lines.find! { |line| line.includes?("call void @instance_method_") && line.ends_with?(", ptr %root_slot_4)") }
+              ir = replace_native_instance_ir_line(ir, call, call.sub("%root_slot_4", "%root_slot_5"))
+            end
+            expose_native_root_slots(ir)
+          end
+          output = File.join(scratch, "#{mode}-#{wrong_slot}")
+          observe_native_instance_emission(fixture, output, mode, transform_ir: observe, link_object: host,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+          executable = File.join(output, "bundle", "bin", "program")
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = Process.run(executable, ["0", "8"], clear_env: true, output: stdout, error: stderr)
+          if wrong_slot
+            status.exit_code?.should eq(9)
+            stderr.to_s.should eq("invalid root 4 after request 5\n")
+            next
+          end
+          status.success?.should be_true, stderr.to_s
+          stdout.to_s.should eq("23\n12\n33\n74\n17\n13\n75\n16\n29\n19\n17\n37\n43\n78\n47\n41\n")
+          stderr.to_s.should be_empty
+          (5..8).each do |request|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [request.to_s, "8"], output: stdout, error: stderr)
+            status.exit_signal?.should eq(Signal::TRAP)
+            stdout.to_s.should be_empty
+            stderr.to_s.should eq("refusing heap request #{request}\n")
+          end
+        end
       end
     end
   end

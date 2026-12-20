@@ -189,7 +189,7 @@ module AdamasV2
     # The sealed allocation may initialize several fields, including self.
     def returned_allocation : ProjectNativeInstanceIROperation?
       return unless @operations.size >= 3 && (object = allocation) &&
-                    self.class.allocated_reference_signature?(@method)
+                    @method.allocated_reference_signature?
       returned = @operations.last
       return unless returned.kind.return_value? && returned.left_id == object.result_id
       (1...(@operations.size - 1)).each do |index|
@@ -212,15 +212,6 @@ module AdamasV2
       parameters = method.parameters
       method.result_type.same_type?(owner_type) && parameters.size == 1 &&
         !parameters.first.instance_variable && parameters.first.value_type.same_type?(owner_type)
-    end
-
-    protected def self.allocated_reference_signature?(method : ProjectNativeInstanceMethod) : Bool
-      parameters = method.parameters
-      return false unless method.result_type.nominal_key.try(&.same_type?(method.owner))
-      return false if parameters.empty? || parameters.any?(&.instance_variable)
-      return parameters.all?(&.value_type.kind.reference?) if parameters.size > 1
-      parameter = parameters.first
-      parameter.value_type.kind.int32? || parameter.value_type.kind.reference?
     end
 
     protected def self.reference_field_result_signature?(method : ProjectNativeInstanceMethod) : Bool
@@ -247,7 +238,7 @@ module AdamasV2
         raise ArgumentError.new("initializer literal is only permitted on field initialization")
       end
       reference_forwarding = self.class.reference_forwarding_signature?(@method)
-      allocated_reference = self.class.allocated_reference_signature?(@method)
+      allocated_reference = @method.allocated_reference_signature?
       reference_field_result = self.class.reference_field_result_signature?(@method)
       reference_tail = self.class.reference_tail_signature?(@method)
       unless reference_forwarding || allocated_reference || reference_field_result || reference_tail ||
@@ -690,7 +681,10 @@ module AdamasV2
             raise ArgumentError.new("invalid initializer self write")
           end
         else
-          argument = arguments[write.value_id - 1]? || raise ArgumentError.new("missing constructor argument")
+          unless write.value_id > 0 && write.value_id <= arguments.size
+            raise ArgumentError.new("missing constructor argument")
+          end
+          argument = arguments[write.value_id - 1]
           # Validate the operand against the source independently of lowering's name lookup.
           operand = op.left_id
           if argument.kind.var? && argument.children.empty? && operand && operand > 0 &&
@@ -974,7 +968,7 @@ module AdamasV2
 
     def build(allow_allocation : Bool = true) : ProjectNativeInstanceMethodIR
       reference_forwarding = ProjectNativeInstanceMethodIR.reference_forwarding_signature?(@method)
-      allocated_reference = ProjectNativeInstanceMethodIR.allocated_reference_signature?(@method)
+      allocated_reference = @method.allocated_reference_signature?
       reference_field_result = ProjectNativeInstanceMethodIR.reference_field_result_signature?(@method)
       reference_tail = ProjectNativeInstanceMethodIR.reference_tail_signature?(@method)
       scalar = @method.result_type.kind.int32? && @method.parameters.size == 1 &&
@@ -1314,7 +1308,8 @@ module AdamasV2
       when ProjectNativeInstanceInitializerBuilt
         writes = initializer.ir.field_writes
         arguments = call.children.skip(1).map { |ref| origin.tree.resolve(ref) }
-        unless !writes.empty? && initializer.ir.formals.size == arguments.size + 1 &&
+        initializer_formals = initializer.ir.formals
+        unless !writes.empty? && initializer_formals.size == arguments.size + 1 &&
                (returns_reference || writes.none? { |write| write.value_id == 0 })
           message = if writes.size == 1
                       constructor_message
@@ -1332,7 +1327,11 @@ module AdamasV2
           if write.value_id == 0
             value_id = result_id
           else
-            argument = arguments[write.value_id - 1]? || raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
+            unless write.value_id > 0 && write.value_id <= arguments.size &&
+                   initializer_formals[write.value_id].value_type.same_type?(write.field.value_type)
+              raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
+            end
+            argument = arguments[write.value_id - 1]
             if argument.kind.var? && argument.children.empty? && (name = argument.name) &&
                (formal = parameters[name]?) && formal.value_type.same_type?(write.field.value_type)
               value_id = formal.value_id

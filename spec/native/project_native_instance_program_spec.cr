@@ -761,13 +761,15 @@ describe "ordered reference field origins" do
 end
 
 class AdamasV2::ProjectNativeInstanceProgram
-  # Reissue the last argument with a chosen value and source position.
-  def with_factory_operand_for_spec(call : ProjectNativeInstanceInvocation, *, value_index : Int32, source_index : Int32)
+  # Reissue a trailing argument with a chosen value and source position.
+  def with_factory_operand_for_spec(call : ProjectNativeInstanceInvocation, *, value_index : Int32, source_index : Int32, target_index : Int32? = nil, replacement : (Int32 | ProjectNativeInstanceReference)? = nil)
+    target = target_index || call.argument_count - 1
     trailing = (1...call.argument_count).map do |index|
-      last = index == call.argument_count - 1
-      value = call.argument_at(last ? value_index : index).as(ProjectNativeInstanceReference)
-      source = call.argument_source_at(last ? source_index : index)
-      ProjectNativeInstanceReferenceArgument.new(value, source)
+      if index == target
+        ProjectNativeInstanceArgument.new(replacement || call.argument_at(value_index), call.argument_source_at(source_index))
+      else
+        ProjectNativeInstanceArgument.new(call.argument_at(index), call.argument_source_at(index))
+      end
     end
     forged = ProjectNativeInstanceInvocation.issue(call.result_id, call.receiver, call.method_ir,
       call.argument, call.argument_source, call.source, call.counter, trailing)
@@ -2271,5 +2273,105 @@ describe "multi-argument fresh factory reference flow" do
     short = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 0)
     short.query(child).escape.unknown?.should be_true
     short.query(child).unknown_reason.try(&.budget_exhausted?).should be_true
+  end
+end
+
+private def mixed_factory_program
+  root = File.realpath(File.join(__DIR__, "fixtures", "instance-bridge-factory-mixed-arguments"))
+  build_instance_program(root, "factory-mixed-arguments").last
+end
+
+describe "mixed scalar and reference fresh factories" do
+  it "preserves typed operand order and exact reference provenance" do
+    program = mixed_factory_program
+    first, second, replacement = program.constructions
+    made, duplicate, ref_first, number_first = program.returned_allocations
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    call = made.invocation
+    call.argument_at(1).should eq(13)
+    call.argument_at(3).should eq(17)
+    ops = call.method_ir.operations
+    ops.map(&.kind.to_s).should eq(["Allocate", "InitializeField", "InitializeField", "InitializeField", "InitializeField", "InitializeField", "ReturnValue"])
+    # Constructor self denotes the new result, not the method receiver (formal 0).
+    ops.first.result_id.should eq(5)
+    ops[1...6].map(&.left_id).should eq([4, 3, 2, 1, 5])
+    ops[1...6].map { |op| op.field.not_nil!.name }.should eq(["tag", "right", "count", "left", "link"])
+    fields = flow.field_retentions(made, max_operations: 1).map(&.witness.not_nil!)
+    fields.map(&.retained.logical_object_id).should eq([second, first, made].map(&.logical_object_id))
+    fields[0].argument_source.should eq(call.argument_source_at(2))
+    fields[1].argument_source.should eq(call.argument_source_at(0))
+    duplicate_fields = flow.field_retentions(duplicate, max_operations: 1).map(&.witness.not_nil!)
+    duplicate_fields.map(&.retained.logical_object_id).should eq([first, second, duplicate].map(&.logical_object_id))
+    [ref_first, number_first].each_with_index do |allocation, index|
+      witnesses = flow.field_retentions(allocation, max_operations: 1).map(&.witness.not_nil!)
+      expected = index == 0 ? first : second
+      witnesses.first(2).map(&.retained.logical_object_id).should eq([expected, expected].map(&.logical_object_id))
+      source = allocation.invocation.argument_source_at(index)
+      witnesses.first(2).map(&.argument_source).should eq([source, source])
+    end
+    reads = program.invocations.select { |invocation| ["left", "right", "link"].includes?(invocation.method_ir.method.name) }
+    expected = [first, replacement, second, made, second, first, first, second]
+    reads.zip(expected).each do |read, allocation|
+      flow.origin_of_result(read, max_transfers: 64).allocation.not_nil!.same?(allocation).should be_true
+    end
+  end
+
+  it "rejects forged scalar sources, values, nominal receivers and typed initializer operands" do
+    program = mixed_factory_program
+    factory = program.constructions.last
+    call = program.returned_allocations.first.invocation
+    program.with_factory_operand_for_spec(call, value_index: 3, source_index: 3)
+    expect_raises(ArgumentError) { program.with_factory_operand_for_spec(call, value_index: 1, source_index: 3) }
+    expect_raises(ArgumentError) { program.with_factory_operand_for_spec(call, value_index: 3, source_index: 1) }
+    expect_raises(ArgumentError) { program.with_factory_operand_for_spec(call, value_index: 0, source_index: 2, target_index: 2) }
+    expect_raises(ArgumentError) do
+      program.with_factory_operand_for_spec(call, value_index: 2, source_index: 2, target_index: 2,
+        replacement: AdamasV2::ProjectNativeInstanceRootRef.new(factory.logical_object_id))
+    end
+    ir = call.method_ir
+    ops = ir.operations
+    [1, 2, 3, 4].each do |index|
+      op = ops[index]
+      wrong = index == 1 ? 1 : 4
+      forged = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+        SpecInstanceOpKind::InitializeField, nil, op.receiver_id, wrong, nil, op.field, nil, op.source, op.initializer)
+      changed = ops.dup
+      changed[index] = forged
+      expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+    end
+    expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops.dup.swap(1, 2)) }
+  end
+
+  it "covers scalar and reference writes in shadow analyses" do
+    program = mixed_factory_program
+    program.returned_allocations.each do |made|
+      ir = made.invocation.method_ir
+      escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 64)
+      escape.size.should eq(1)
+      escape.first.escape.escapes_to_caller?.should be_true
+      taint = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 64)
+      taint.coverage_gap.should be_nil
+      taint.field_accesses.count(&.kind.initialize_field?).should eq(5)
+    end
+  end
+
+  it "publishes current reference fields after replacement without retaining scalar values" do
+    source = File.read(File.join(__DIR__, "fixtures", "instance-bridge-factory-mixed-arguments", "main.cr"))
+      .split("saved = made.left", 2).first
+    source += <<-CRYSTAL
+    puts(made.replace(replacement, 0))
+    result = 0
+    ::Thread.new { result = made.left(0).bump(1) }.join
+    puts(result)
+    CRYSTAL
+    program = AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("factory-mixed-thread") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      build_instance_program(scratch, "factory-mixed-thread").last
+    end
+    first, second, replacement, factory = program.constructions
+    made, duplicate, ref_first, number_first = program.returned_allocations
+    analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 64)
+    [made, second, replacement].each { |allocation| analysis.query(allocation).escape.escapes_to_thread?.should be_true }
+    [first, factory, duplicate, ref_first, number_first].each { |allocation| analysis.query(allocation).escape.no_escape?.should be_true }
   end
 end

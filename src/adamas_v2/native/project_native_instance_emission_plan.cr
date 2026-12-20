@@ -262,7 +262,9 @@ module AdamasV2
                       end
                     end
         types = ir.method.physical_parameter_types
-        valid_arity = formals.size == 2 || (formals.size > 2 && ir.returned_allocation && types.all?(&.kind.reference?))
+        valid_arity = formals.size == 2 ||
+                      (formals.size > 2 && ir.returned_allocation &&
+                       types.all? { |type| type.kind.reference? || type.kind.int32? })
         unless valid_arity && formals.size == types.size && supported && operations.last.kind.return_value? &&
                formals.each_with_index.all? { |formal, i| formal.value_id == i && formal.value_type.same_type?(types[i]) }
           raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedMethodABI", "emission requires exact receiver-first formals and a supported instance method body")
@@ -296,16 +298,17 @@ module AdamasV2
             init = operations[index]?
             return false unless init && init.kind.initialize_field? && init.receiver_id == id &&
                                 init.field.try(&.same?(write.field)) && init.initializer.try(&.same?(current_initializer))
-            if write.field.value_type.kind.reference?
+            type = write.field.value_type
+            source_id = init.left_id
+            return false if type.kind.reference? && !ir.method.result_type.kind.reference?
+            if write.value_id == 0
               # Initializer self is the fresh allocation, never the factory receiver.
-              source_id = init.left_id
-              return false unless ir.method.result_type.kind.reference? && init.initializer_literal.nil? && source_id
-              if write.value_id == 0
-                return false unless source_id == id
-              else
-                return false unless source_id > 0 && source_id < formals.size &&
-                                    formals[source_id].value_type.same_type?(write.field.value_type)
-              end
+              return false unless type.kind.reference? && init.initializer_literal.nil? && source_id == id
+            elsif init.initializer_literal
+              return false unless type.kind.int32? && source_id.nil?
+            else
+              return false unless source_id && source_id > 0 && source_id < formals.size &&
+                                  formals[source_id].value_type.same_type?(type)
             end
           end
         elsif op.kind.call_int32?

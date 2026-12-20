@@ -291,15 +291,21 @@ The source profile still refuses explicit collection calls.
 
 ### First returned method allocation
 
-A two-statement factory takes either a single `::Int32` or a nonempty
-list of positional references and returns its exact absolute owner type.
-For a multi-parameter factory each parameter names the exact class of a
-declared strong field. A caller may pass local aliases, earlier factory
-results and saved getter results. Validate each local and its source
-position independently, including repeated arguments. Mixed scalar and
-reference parameter lists remain outside this factory profile. The
-separate reference and Int32 counter signature still describes a
-reference store or a guarded tail call.
+A two-statement factory returns its exact absolute owner type. It takes
+one `::Int32` or a positional list containing at least one reference.
+In a list, references and `::Int32` parameters can appear in any order.
+Each reference in a multi-parameter signature must name the exact class
+of a declared strong field. Callers can supply local aliases, earlier
+factory results or saved getter results for references and unsuffixed
+decimal Int32 literals for scalars. Check each argument against its own
+source position and formal, including repeated values.
+
+The receiver stays first. Emit ordinary arguments in source order as
+`ptr` or `i32`, followed by the hidden output root. A factory taking
+`(reference, ::Int32)` uses both values as ordinary operands. The
+separate counter convention requires an Int32 result and applies to
+reference stores and guarded tail calls. Scalar operands occupy formal
+positions but introduce no edges into the reference graph.
 
 The factory binds a fresh local to `::Owner.new(...)`, then returns that local.
 Resolve the constructor to the same inventoried class and reuse its sealed
@@ -339,6 +345,18 @@ slot address as a hidden output argument and installs the new object
 there before returning. In this leaf body the allocation is the only
 collecting operation. The result uses its caller slot as protection as
 soon as it exists, without a callee-local slot or a second handoff copy.
+
+The [mixed-argument fixture](../spec/native/fixtures/instance-bridge-factory-mixed-arguments/main.cr)
+creates four main objects and four factory results. The instrumented
+[host](../spec/native/fixtures/instance-bridge-live-groups/root_order.c)
+compares every previously installed slot with its allocation address
+before each request and checks the full table on return. It records
+complemented addresses and forces a collection between requests,
+checking the collector's cycle count. Redirecting the first result
+from slot 4 to slot 5 must fail the address check before request 6.
+Conservative stack roots can preserve an object despite a missing store,
+so observing a collection alone cannot establish root order. Refusing
+any one of requests 5 through 8 must trap before output.
 
 Compare two calls to the same method on the emitted product path with
 pinned Crystal in debug and release. Interleave a main construction

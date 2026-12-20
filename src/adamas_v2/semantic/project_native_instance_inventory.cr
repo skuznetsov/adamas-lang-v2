@@ -223,6 +223,15 @@ module AdamasV2
       [ProjectNativeInstanceValueType.reference(@owner)] + @parameters.map(&.value_type)
     end
 
+    # Multi-argument factories need at least one reference. Int32 arguments
+    # may occur anywhere. Scalar-only multi-argument forms remain unsupported.
+    def allocated_reference_signature? : Bool
+      return false unless @result_type.nominal_key.try(&.same_type?(@owner))
+      return false if @parameters.empty? || @parameters.any?(&.instance_variable)
+      (@parameters.size == 1 || @parameters.any?(&.value_type.kind.reference?)) &&
+        @parameters.all? { |p| p.value_type.kind.reference? || p.value_type.kind.int32? }
+    end
+
     protected def self.issue(
       owner : ProjectNativeInstanceTypeKey,
       name : String,
@@ -413,8 +422,7 @@ module AdamasV2
           physical = method.physical_parameter_types
           raise ArgumentError.new("instance method receiver must be physical parameter zero") unless physical.first?.try { |type| type.kind.reference? && type.nominal_key.try(&.same_type?(key)) } == true
           raise ArgumentError.new("instance method physical ABI lost explicit parameters") unless physical.size == parameters.size + 1
-          factory = method.result_type.nominal_key.try(&.same_type?(key)) &&
-                    parameters.all? { |p| !p.instance_variable && p.value_type.kind.reference? }
+          factory = method.allocated_reference_signature?
           parameters.each_with_index do |parameter, index|
             target = parameter.value_type.nominal_key || next
             authenticate_type!(target)

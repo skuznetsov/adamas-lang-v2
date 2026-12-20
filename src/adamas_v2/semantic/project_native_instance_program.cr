@@ -11,7 +11,7 @@ module AdamasV2
   record ProjectNativeInstanceCounterArgument, value : Int32, source : ProjectHirNodeHandle
   alias ProjectNativeInstanceReference = ProjectNativeInstanceRootRef | ProjectNativeInstanceResultRef
 
-  record ProjectNativeInstanceReferenceArgument, value : ProjectNativeInstanceReference, source : ProjectHirNodeHandle
+  record ProjectNativeInstanceArgument, value : Int32 | ProjectNativeInstanceReference, source : ProjectHirNodeHandle
 
   abstract class ProjectNativeInstanceProgramInstruction
     getter source : ProjectHirNodeHandle
@@ -144,7 +144,7 @@ module AdamasV2
     getter argument : Int32 | ProjectNativeInstanceReference
     getter argument_source : ProjectHirNodeHandle
     getter counter : ProjectNativeInstanceCounterArgument?
-    @additional_arguments : Array(ProjectNativeInstanceReferenceArgument)?
+    @additional_arguments : Array(ProjectNativeInstanceArgument)?
 
     protected def initialize(
       @result_id : Int32,
@@ -154,7 +154,7 @@ module AdamasV2
       @argument_source : ProjectHirNodeHandle,
       source : ProjectHirNodeHandle,
       @counter : ProjectNativeInstanceCounterArgument? = nil,
-      additional_arguments : Array(ProjectNativeInstanceReferenceArgument)? = nil,
+      additional_arguments : Array(ProjectNativeInstanceArgument)? = nil,
     )
       super(source)
       @additional_arguments = additional_arguments.try(&.dup)
@@ -168,13 +168,13 @@ module AdamasV2
       argument_source : ProjectHirNodeHandle,
       source : ProjectHirNodeHandle,
       counter : ProjectNativeInstanceCounterArgument? = nil,
-      additional_arguments : Array(ProjectNativeInstanceReferenceArgument)? = nil,
+      additional_arguments : Array(ProjectNativeInstanceArgument)? = nil,
     ) : ProjectNativeInstanceInvocation
       new(result_id, receiver, method_ir, argument, argument_source, source, counter, additional_arguments)
     end
 
     # Preserve the single-operand fast path. Tail counters have a separate
-    # literal-only contract and are never passed as factory references.
+    # literal-only contract separate from ordinary factory arguments.
     def argument_count : Int32
       1 + (@additional_arguments.try(&.size) || 0)
     end
@@ -187,7 +187,7 @@ module AdamasV2
       index == 0 ? @argument_source : additional_argument(index).source
     end
 
-    private def additional_argument(index : Int32) : ProjectNativeInstanceReferenceArgument
+    private def additional_argument(index : Int32) : ProjectNativeInstanceArgument
       raise IndexError.new unless index > 0 && (arguments = @additional_arguments)
       arguments[index - 1]
     end
@@ -706,7 +706,10 @@ module AdamasV2
         argument_type = parameters[index].value_type
         argument = instruction.argument_at(index)
         argument_matches = if argument.is_a?(Int32)
-                             argument_type.kind.int32? && argument_node.kind.number_literal? && argument_node.value.try(&.to_i32?) == argument
+                             payload = argument_node.integer_literal
+                             argument_type.kind.int32? && argument_node.kind.number_literal? && payload &&
+                               payload.kind.decimal? && !payload.raw_spelling.ends_with?("_i64") &&
+                               argument_node.value.try(&.to_i32?) == argument
                            else
                              owner = reference_owner(argument, objects, reference_results)
                              expected = argument_type.nominal_key
@@ -1372,19 +1375,13 @@ module AdamasV2
         raise refusal("InvalidInstanceCallResult", "instance call must produce #{expected} here", handle(origin, call.ref))
       end
       argument_node = origin.tree.resolve(call.children[1])
-      operand = unwrap_node(origin.tree, argument_node)
       parameters = method.parameters
-      parameter_type = parameters.first.value_type
-      argument_value = if parameter_type.kind.reference?
-                         reference_argument!(origin, operand, parameter_type)
-                       else
-                         int32_literal!(origin, operand)
-                       end
+      argument_value = instance_argument!(origin, argument_node, parameters.first.value_type)
       if parameters.size > 1 && method_ir.returned_allocation
-        additional = Array(ProjectNativeInstanceReferenceArgument).new(parameters.size - 1) do |offset|
+        additional = Array(ProjectNativeInstanceArgument).new(parameters.size - 1) do |offset|
           node = origin.tree.resolve(call.children[offset + 2])
-          value = reference_argument!(origin, unwrap_node(origin.tree, node), parameters[offset + 1].value_type)
-          ProjectNativeInstanceReferenceArgument.new(value, handle(origin, node.ref))
+          value = instance_argument!(origin, node, parameters[offset + 1].value_type)
+          ProjectNativeInstanceArgument.new(value, handle(origin, node.ref))
         end
       end
       counter = if method_ir.reference_tail
@@ -1406,8 +1403,10 @@ module AdamasV2
       )
     end
 
-    private def reference_argument!(origin : ProjectSourceOrigin, operand : SyntaxNode,
-                                    type : ProjectNativeInstanceValueType) : ProjectNativeInstanceReference
+    private def instance_argument!(origin : ProjectSourceOrigin, node : SyntaxNode,
+                                   type : ProjectNativeInstanceValueType) : Int32 | ProjectNativeInstanceReference
+      operand = unwrap_node(origin.tree, node)
+      return int32_literal!(origin, operand) if type.kind.int32?
       binding = @locals[operand.name]? if operand.kind.var? && operand.name
       expected_owner = type.nominal_key.not_nil!
       unless binding && binding[1].same_type?(expected_owner)

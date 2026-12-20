@@ -551,6 +551,16 @@ and [product comparisons](spec/native/native_instance_product_integration_spec.c
 after changes to the method seal, invocation order, field history,
 publication analysis or root mapping.
 
+The [mixed-argument fixture](spec/native/fixtures/instance-bridge-factory-mixed-arguments/main.cr)
+interleaves `::Int32` and reference parameters. Keep every source
+position when resolving a field, even though only references contribute
+retention edges. The result type distinguishes a fresh factory from a
+reference store with a trailing counter. The [GC control](docs/MEMORY_SDD.md#first-returned-method-allocation)
+checks eight root identities across collections and rejects a misplaced
+result slot before the next allocation. The opt-in [forwarding pass](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
+eliminates eight getter loads at O2 on Darwin arm64. Recheck after
+changes to argument ordering, reference flow, emission or the toolchain.
+
 The Darwin arm64 native instance compiler lowers one source-owned
 `ForeignSlot` region. Its shadow report traces both objects exposed to
 foreign calls and the exact object retained in a private pthread key

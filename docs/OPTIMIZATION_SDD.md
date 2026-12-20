@@ -575,6 +575,30 @@ The [publication control](../spec/native/project_native_instance_program_spec.cr
 follows the replacement, the token and the right payload through the
 returned object. The old left payload remains outside the published graph.
 
+The [mixed-argument factory](../spec/native/fixtures/instance-bridge-factory-mixed-arguments/main.cr)
+takes `(left, first, right, second)` and writes
+`(second, right, first, left)` plus a self link. Use the original
+formal index for each reference, counting scalar positions too.
+The two shorter signatures place the Int32 first and last.
+In debug and release, compare all three schedules with pinned Crystal.
+Only `ForwardLocalFields` replaces the eight reference getter calls with
+root loads. The complete IR comparison preserves scalar reads, all
+four factory calls and their [root obligations](MEMORY_SDD.md#first-returned-method-allocation).
+After replacing the left field, the saved getter result still names the
+original child. A separate [thread publication test](../spec/native/project_native_instance_program_spec.cr)
+uses the fixture's setup and publishes the holder after replacement.
+Shadow analysis follows the new child and the untouched right child.
+
+For this mixed-argument fixture, a Darwin arm64 probe captured
+`module.opt.bc` and `module.o` after LLVM 22.1.8 `llc`. Direct and empty
+objects were byte-identical in each mode. At O2, forwarding reduced
+ordinary pointer loads from eight to zero. Both versions retained
+92 volatile pointer loads, 36 volatile pointer stores and eight
+`GC_malloc` calls. Disassembly showed 123 to 115 `ldr` instructions and
+302 to 294 total instructions. Object size fell from 3,120 to 3,088
+bytes. Recheck after fixture, emitter, root policy, target or toolchain
+changes. These measurements cover static code only.
+
 On the independent-argument fixture, a Darwin arm64 probe copied
 `module.opt.bc` and `module.o` after `llc` and before linking. With LLVM
 22.1.8 at O2, the direct and empty schedules produced identical objects.
