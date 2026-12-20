@@ -246,6 +246,8 @@ private def check_native_thread_forwarding(source : String, expected : String, *
       # Joined programs must keep both getter and formal-return calls.
       AdamasV2::LLVMNativeInstanceEmitter.emit(report.instance_plan,
         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields).should eq(observed.assembler_input)
+      AdamasV2::LLVMNativeInstanceEmitter.emit(report.instance_plan,
+        AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores).should eq(observed.assembler_input)
       # The fresh allocation needs its own caller root even when unselected.
       report.program.root_slot_count.should eq(roots)
       report.thread_publications.size.should eq(roots)
@@ -582,7 +584,8 @@ private def check_native_scalar_local_calls(fixture : String, expected : String,
       symbols = nil.as(Tuple(String, String, String, String)?)
       {AdamasV2::NativeInstanceOptimizationMode::Direct,
        AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
-       AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+       AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields,
+       AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores}.each do |optimization|
         output = File.join(scratch, "#{mode}-#{optimization}")
         observed = observe_native_instance_emission(fixture, output, mode,
           report_enabled: true, instance_optimization: optimization)
@@ -626,6 +629,13 @@ private def check_native_scalar_local_calls(fixture : String, expected : String,
       forwarded_local.scan(/load i32, ptr /).size.should eq(0)
       # Header, two initializers and one shift per object, plus both arms of two steps.
       forwarded_local.scan(/store i32 /).size.should eq(4 * object_count + 4)
+      # Each extra allocation protects both arms of the preceding step.
+      # Later shifts consume the SSA values even for the omitted stores.
+      writes = forwarded_local.lines.select { |line| line.includes?("store i32 %forward_") }
+      writes.size.should eq(4 + object_count)
+      expected = forwarded_local
+      writes[(object_count - 1) * 2...4].each { |line| expected = expected.sub("#{line}\n", "") }
+      inputs[AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores].should eq(forwarded.sub(forwarded_local, expected))
       if object_count == 2
         # SSA can produce the right stdout even when a write uses the other object's address.
         receivers = forwarded_local.scan(/(%\w+) = call ptr @GC_malloc\(/).map(&.[1])
@@ -648,6 +658,78 @@ private def check_native_scalar_local_calls(fixture : String, expected : String,
 end
 
 describe "ProductCompiler native instance integration" do
+  it "elides overwritten local stores across calls and preserves checked traps" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-field-sequence/main.cr"))
+    source = template.sub("@value + delta\n    @value = @value &+ delta\n    @value = @value + delta\n    @value &- delta",
+      "@value = @value + delta\n    @value")
+    source.should_not eq(template)
+    source = source.sub("result.bump(3)", "result.bump(3)\n    result.bump(4)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-elide-local") do |scratch|
+      {"normal" => 13, "overflow" => 2147483647, "allocation" => 13}.each do |label, initial|
+        project = File.join(scratch, label)
+        Dir.mkdir(project)
+        variant = source.sub("owner.local(13)", "owner.local(#{initial})")
+        if label == "allocation"
+          variant = variant.sub("result.bump(3)\n    result.bump(4)",
+            "result.bump(3)\n    unused = ::Counter.new(value)\n    result.bump(4)")
+        elsif label == "overflow"
+          # The checked result has no remaining consumer. Its trap is the
+          # only observable effect before a completely independent overwrite.
+          variant = variant.sub("result.bump(4)", "result.replace(4)").sub("end\n\nowner",
+            "\n  def replace(delta : ::Int32) : ::Int32\n    @value = delta\n    @value\n  end\nend\n\nowner")
+        end
+        File.write(File.join(project, "main.cr"), variant)
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        if label != "overflow"
+          oracle[:success].should be_true, oracle[:stderr]
+        else
+          oracle[:success].should be_false
+          oracle[:stderr].should contain("OverflowError")
+        end
+        %w(debug release).each do |mode|
+          inputs = {} of AdamasV2::NativeInstanceOptimizationMode => String
+          local = ""
+          {AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields,
+           AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores}.each do |optimization|
+            output = File.join(scratch, "#{label}-#{mode}-#{optimization}")
+            observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+              instance_optimization: optimization)
+            plan = observed.report.not_nil!.instance_plan
+            local = plan.method_symbol(plan.method_irs.find!(&.method.name.==("local")))
+            inputs[optimization] = observed.assembler_input.not_nil!
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            executable = File.join(output, "bundle", "bin", "program")
+            if label == "overflow"
+              status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, output: stdout, error: stderr)
+              status.exit_signal?.should eq(Signal::TRAP)
+              stdout.to_s.should be_empty
+            else
+              status = Process.run(executable, clear_env: true, output: stdout, error: stderr)
+              status.exit_code?.should eq(oracle[:exit_code])
+              stdout.to_s.should eq(oracle[:stdout])
+              stderr.to_s.should be_empty
+            end
+          end
+          forwarded = inputs[AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields]
+          elided = inputs[AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores]
+          before = native_instance_function(forwarded, local)
+          after = native_instance_function(elided, local)
+          stores = before.lines.select { |line| line.includes?("store i32 ") && line.includes?("ptr %constructor_field_") }
+          if label == "allocation"
+            stores.size.should eq(4)
+            after.should eq(before)
+          else
+            stores.size.should eq(3)
+            after.scan(/store i32 .*ptr %constructor_field_/).size.should eq(2)
+            after.should eq(before.sub("#{stores[1]}\n", ""))
+          end
+          after.scan(/call \{ i32, i1 \} @llvm\.sadd\.with\.overflow\.i32/).size.should eq(label == "overflow" ? 1 : 2)
+          elided.should eq(forwarded.sub(before, after))
+        end
+      end
+    end
+  end
+
   it "forwards a field sequence that stores the argument and returns the field" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-field-sequence")
     source = File.read(File.join(fixture, "main.cr"))
@@ -1495,7 +1577,7 @@ describe "ProductCompiler native instance integration" do
           schedule = AdamasV2::NativeInstanceOptimizationSchedule
           forwards = schedule.reference_forwards(plan, optimization)
           getters = plan.program.invocations.select(&.method_ir.method.name.==("item"))
-          if optimization.forward_local_fields?
+          if optimization.field_forwarding_enabled?
             getters.map { |call| forwards[call] }.should eq([0, 1, 0, 0].map { |id| AdamasV2::ProjectNativeInstanceRootRef.new(id) })
             schedule.reference_forwards(plan, optimization, max_transfers: 0).should be_empty
             limited = schedule.reference_forwards(plan, optimization, max_transfers: 1)
@@ -1638,7 +1720,7 @@ describe "ProductCompiler native instance integration" do
           getter = plan.method_symbol(reads.first.method_ir)
           schedule = AdamasV2::NativeInstanceOptimizationSchedule
           forwards = schedule.reference_forwards(plan, optimization)
-          unless optimization.forward_local_fields?
+          unless optimization.field_forwarding_enabled?
             forwards.should be_empty
             ir.scan(/call ptr @#{getter}\(/).size.should eq(3)
             original ||= ir
@@ -2124,6 +2206,8 @@ describe "ProductCompiler native instance integration" do
         assessment.root_projection.should be_nil, owner
         AdamasV2::LLVMNativeInstanceEmitter.emit(report.instance_plan,
           AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields).should eq(observation.assembler_input), owner
+        AdamasV2::LLVMNativeInstanceEmitter.emit(report.instance_plan,
+          AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores).should eq(observation.assembler_input), owner
       end
     end
   end
@@ -2339,6 +2423,8 @@ describe "ProductCompiler native instance integration" do
         assessment.root_projection.should be_nil, fixture
         AdamasV2::LLVMNativeInstanceEmitter.emit(report.instance_plan,
           AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields).should eq(observation.assembler_input), fixture
+        AdamasV2::LLVMNativeInstanceEmitter.emit(report.instance_plan,
+          AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores).should eq(observation.assembler_input), fixture
       end
     end
   end

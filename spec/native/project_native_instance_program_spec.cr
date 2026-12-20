@@ -1630,6 +1630,18 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       forward.merges_at(inner_end).should eq([inner])
       forward.merges_at(outer_end).should eq([outer])
 
+      # The first b store still reaches the exit through the inner else.
+      # Only the inner c store is unconditionally overwritten after the join.
+      elide = AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores
+      reduced = schedule.run(plan, elide)[call]
+      writes.map { |op| reduced.store_required?(op) }.should eq([true, true, false, true, true])
+      writes.all? { |op| forward.store_required?(op) }.should be_true
+      emitter = AdamasV2::LLVMNativeInstanceEmitter
+      original = emitter.emit(plan, mode)
+      dead = /  store i32 %forward_\d+, ptr %constructor_field_method_\d+_2, align 4\n/
+      original.scan(dead).size.should eq(1)
+      emitter.emit(plan, elide).should eq(original.sub(dead, ""))
+
       forge = AdamasV2::ProjectNativeInstanceIROperation
       seal = AdamasV2::ProjectNativeInstanceMethodIR
       marker = ops.find!(&.kind.field_else?)
@@ -1731,13 +1743,24 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
 
     schedule = AdamasV2::NativeInstanceOptimizationSchedule
     mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+    elide = AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores
     {budget - 1, 4}.each do |limit|
       short = escape.query_all(caller, limit)
       short.size.should eq(2)
       short.all? { |fact| fact.escape.unknown? && fact.unknown_reason.try(&.budget_exhausted?) }.should be_true
-      schedule.run(plan, mode, max_escape_operations: limit).should be_empty
-      schedule.run(plan, mode, max_field_operations: limit).should be_empty
+      {mode, elide}.each do |variant|
+        schedule.run(plan, variant, max_escape_operations: limit).should be_empty
+        schedule.run(plan, variant, max_field_operations: limit).should be_empty
+      end
     end
+    # Both calls use the same leaf and both values feed later reads. Only
+    # the first object's branch stores must survive the intervening allocation.
+    reduced = schedule.run(plan, elide, max_escape_operations: budget, max_field_operations: budget)
+    reduced.keys.should eq(calls)
+    writes = reduced[step_a].leaf.operations.select(&.kind.field_write?)
+    writes.size.should eq(2)
+    writes.map { |op| reduced[step_a].store_required?(op) }.should eq([true, true])
+    writes.map { |op| reduced[step_b].store_required?(op) }.should eq([false, false])
     forwards = schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget)
     forwards.keys.should eq(calls)
     { {step_a, value_a, other_a, shift_a}, {step_b, value_b, other_b, shift_b} }.each do |step, value, other, shift|
@@ -1896,11 +1919,17 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
         emitter = AdamasV2::LLVMNativeInstanceEmitter
         direct = emitter.emit(plan)
         optimized = emitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+        reduced = emitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores)
         if count == 58
           optimized.should_not eq(direct)
-          optimized.scan(/store i32 3, ptr %constructor_field_method_/).size.should eq(count)
+          store = /  store i32 3, ptr %constructor_field_method_\d+_0, align 4\n/
+          optimized.scan(store).size.should eq(count)
+          line = optimized.match(store).not_nil![0]
+          reduced.should eq(optimized.sub(line * count, line))
+          reduced.scan(store).size.should eq(1)
         else
           optimized.should eq(direct)
+          reduced.should eq(direct)
         end
       end
     end

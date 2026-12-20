@@ -40,7 +40,7 @@ module AdamasV2
       end
       plan.validate!
       fields = NativeInstanceOptimizationSchedule.run(plan, optimization) unless optimization.direct?
-      references = NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization) if optimization.forward_local_fields?
+      references = NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization) if optimization.field_forwarding_enabled?
       new(plan, fields, references, optimization).emit
     rescue error : ProjectNativeInstanceEmissionPlanError
       raise NativeInstanceEmissionError.new(error.code, error.message.not_nil!)
@@ -282,7 +282,7 @@ module AdamasV2
         when .field_write?
           field = op.field.not_nil!
           stored = value(values, op.left_id)
-          emit_field_store(planned, field, field_pointers[field], stored)
+          emit_field_store(planned, field, field_pointers[field], stored) if forwarded.store_required?(op)
           writes[{call_operation, op}] = stored
         when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
           id = op.result_id.not_nil!

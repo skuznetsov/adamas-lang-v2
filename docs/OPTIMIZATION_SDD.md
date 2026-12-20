@@ -292,11 +292,14 @@ The [instance schedule](../src/adamas_v2/native/native_instance_optimization.cr)
 is selected by the internal `instance_optimization` argument to
 `NativeSliceCompiler`. The CLI keeps `Direct`, which bypasses the schedule.
 `EmptySchedule` runs without substitutions. `ForwardLocalFields` computes
-read-only maps for one validated emission plan. For scalar reads each key
-is the exact call operation in the allocating method. For each read in the emitted
-leaf, the map identifies the reaching definition of that receiver field
-on each path. Each allocation starts with a fresh table keyed by field
-declaration.
+read-only maps for one validated emission plan. These three baseline
+paths keep all stores. [`ElideLocalStores`](#redundant-local-field-stores)
+extends forwarding with a separate decision about physical writes.
+
+For scalar reads each key is the exact call operation in the allocating
+method. For each read in the emitted leaf, the map identifies the
+reaching definition of that receiver field on each path. Each
+allocation starts with a fresh table keyed by field declaration.
 The caller's ordered initializer writes seed the table. An assignment
 changes only the destination field and only after evaluating its
 right-hand side. A read of a different field keeps its own definition.
@@ -428,12 +431,13 @@ protocol or LLVM pipeline.
 The [call sequence](../spec/native/fixtures/instance-bridge-field-calls/main.cr)
 invokes `step(3)`, `step(-2)`, `shift(4)` and `read(1)` on one fresh
 receiver. The first three calls change `@value` and return `@other`.
-Only the next call consumes each changed value. All three schedules
+Only the next call consumes each changed value. All four schedules
 agree with pinned Crystal in debug and release on 13, -4, 40, 40, 6
 and 42. Starting at `Int32::MAX` traps in the first discarded call.
-Before LLVM optimization the forwarded caller has two live scalar phis,
-no field loads and all eight stores including the header. The shared
-methods still operate on their receiver.
+Before LLVM optimization both forwarding modes have two live scalar
+phis and no field loads. `ForwardLocalFields` keeps all eight stores
+including the header. `ElideLocalStores` keeps four. The shared methods
+still operate on their receiver.
 
 In a separate allocation probe, reuse the
 [counting host](../spec/native/fixtures/instance-bridge-stack-trial/heap_request_count.c)
@@ -442,7 +446,8 @@ debug and release. Refusing request two trapped before any output.
 Refusing request three trapped after printing only 13.
 
 With LLVM 22.1.8 on Darwin arm64 the debug object went from 2,304 to
-2,296 bytes. All three release objects were byte-identical (2,056 bytes).
+2,296 bytes. The three baseline release objects were byte-identical
+(2,056 bytes).
 The O2 bitcode retained three heap requests, three null checks and six
 volatile pointer stores in each schedule. Recheck these observations
 after changes to this source, call lowering, root policy or LLVM pipeline.
@@ -453,14 +458,15 @@ writes through `first`, updates through `obj`, overwrites through
 return 13 and -4. The original owner starts with the same fields as the
 first fresh object and still produces 6 after its own updates. Reading a
 separate counter gives 21, then reading the owner again gives 6.
-Compare all three schedules with pinned Crystal in debug and release.
-The forwarded caller keeps its allocation, null check, root store, two
-scalar phis and eight integer stores. It has no field loads.
+Compare all four schedules with pinned Crystal in debug and release.
+Both forwarding modes keep the allocation, null check, root store
+and two scalar phis. Neither loads a field. Store elimination reduces
+the eight integer stores to four.
 
 In a separate Darwin arm64 probe with LLVM 22.1.8, replace the aliases
 with direct calls on `obj`, then try a chain from `hop0 = obj` through
 `hop79 = hop78`. Call `step`, `step`, `shift` and `read` on `hop79`,
-`obj`, `hop44` and `obj` respectively. For each schedule and mode, all
+`obj`, `hop44` and `obj` respectively. For each baseline mode, all
 three spellings produced byte-identical assembler inputs and objects.
 Forwarding changed the debug object from 2,352 to 2,344 bytes. All
 release objects matched at 2,264 bytes. This gives no evidence of a
@@ -478,7 +484,7 @@ those fields independently. Reading the first object yields 15 and -6
 across the two invocations. Changing just the final receiver yields 23
 and 12. A third group with its own overwrite yields 1 and -14.
 
-Compare the three schedules in debug and release against the pinned
+Compare the four schedules in debug and release against the pinned
 outputs. Check both the SSA sources of forwarded reads and the addresses
 of emitted stores. The latter detects a wrong destination even if the
 SSA result still agrees. The [allocation probe](../spec/native/fixtures/instance-bridge-live-groups/root_order.c)
@@ -499,9 +505,66 @@ calls and stored the two local payloads with their class headers.
 This example demonstrates the transformation before LLVM. It provides
 no evidence of a release speedup.
 
+### Redundant local field stores
+
+Select `ElideLocalStores` internally to omit overwritten Int32 writes in
+a fully forwarded local call chain. Apply the same [escape, access and
+observability checks](MEMORY_SDD.md#local-field-forwarding-proof) to
+the complete method. Keep constructor writes, shared methods, strong
+reference stores and the allocation protocol unchanged.
+
+Before each allocation and at the allocating method's return, walk every
+live object's field definitions backwards through both arms of each
+merge. Mark each reaching write by its call and leaf operation. A write
+that reaches even one boundary on one path must stay at its original
+position. The same leaf operation can be required on one invocation and
+redundant on another. A merge visited for this purpose need not generate
+a phi. Reads determine phi liveness separately.
+
+The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
+can skip only the physical store. It still records the computed SSA
+value for later reads and phis. Evaluate checked arithmetic in place
+even when a later overwrite makes its result entirely unused. A trap
+terminates execution before subsequent operations. Revisit this rule
+before admitting recoverable arithmetic failures, new observers or
+additional collector entry points in the chain.
+
+The [product checks](../spec/native/native_instance_product_integration_spec.cr)
+compare the entire assembler input with forwarding alone. In the
+[call sequence](../spec/native/fixtures/instance-bridge-field-calls/main.cr)
+the first `step` feeds the second and the second feeds `shift`.
+Each call overwrites the preceding value. Four physical writes
+disappear and both phis remain.
+In the [two-object variant](../spec/native/fixtures/instance-bridge-live-groups/main.cr)
+the second allocation protects the first pair of writes. Inserting a
+third allocation after the second step protects both pairs. Also run
+the discarded checked result followed by an independent overwrite.
+Pinned Crystal raises `OverflowError` and the native executable must trap
+before output in both debug and release.
+
+In a separate probe, extend the two-object fixture's
+[root-order host](../spec/native/fixtures/instance-bridge-live-groups/root_order.c)
+to read each published counter after checking its address, before the
+next request and after program return. On Darwin arm64 the first local
+counter held 10 before request three and 14 before request four.
+The second invocation gave -11 and -7 at the corresponding boundaries.
+Both debug and release agreed. Omitting the allocation boundary left
+7 instead of 10. Omitting the exit boundary left 10 instead of 14.
+The committed tests check the corresponding physical stores in the
+assembler input. The host shared with other layouts checks addresses.
+
+A Darwin arm64 probe captured the call sequence's object after
+`llc` and before linking with LLVM 22.1.8. The debug objects with
+forwarding alone and with store elimination differed. All four release
+objects were byte-identical (2,056 bytes). Each release module retained
+three heap requests, six volatile pointer stores and six trap sites.
+This fixture checks the transformation before LLVM. It shows no
+release speedup. Recheck after changes to the calls, root protocol
+or LLVM pipeline.
+
 ### Strong reference field forwarding
 
-For a root-level invocation the same opt-in schedule can replace an
+For a root-level invocation either forwarding schedule can replace an
 exact getter consisting solely of a reference field read on `self` and
 a return of that read. The [ordered origin query](MEMORY_SDD.md#strong-reference-fields-and-shadow-retention)
 must prove the exact allocation within 64 transfers. In program order,
@@ -585,8 +648,8 @@ takes `(left, first, right, second)` and writes
 formal index for each reference, counting scalar positions too.
 The two shorter signatures place the Int32 first and last.
 In debug and release, compare all three schedules with pinned Crystal.
-Only `ForwardLocalFields` replaces the eight reference getter calls with
-root loads. The complete IR comparison preserves scalar reads, all
+Of those three, only `ForwardLocalFields` replaces the eight reference
+getter calls with root loads. The complete IR comparison preserves scalar reads, all
 four factory calls and their [root obligations](MEMORY_SDD.md#first-returned-method-allocation).
 After replacing the left field, the saved getter result still names the
 original child. A separate [thread publication test](../spec/native/project_native_instance_program_spec.cr)
@@ -777,7 +840,7 @@ Establish a cold baseline after the relevant full mandatory pipeline exists. Run
 
 **Rejected shortcuts:** Treating IR size as the objective; running Crystal-specific specialization without comparison to existing upstream specialization; using unknown facts as legality proof; adding LLVM poison/fast-math promises without proof; deleting work before compile-time macro, diagnostic, identity, and effect obligations complete; or reporting a moved timing bucket as a reduction.
 
-**Guard-only:** Exact union-tag folding and local field forwarding have internal opt-in paths. Default promotion requires their semantic, layout/ABI, invalidation and matched-measurement checks.
+**Guard-only:** Exact union-tag folding, local field forwarding and redundant local store elimination have internal opt-in paths. Default promotion requires their semantic, layout/ABI, invalidation and matched-measurement checks.
 
 **Open inputs:** Target triples/data layouts, LLVM/backend artifact, runtime/collector artifacts, pass corpus/workload, compile and optimization budgets, extension inventory, and numeric performance promotion rules. Cross-compiler private Crystal binary interoperability remains separate from supported platform C/FFI contracts.
 

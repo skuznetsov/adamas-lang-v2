@@ -615,6 +615,16 @@ and never consumes a projected root table. Placement decisions remain
 shadow-only. All three runtime
 obligations for root lifetime, allocation failure and collection stand.
 
+[Local store elimination](OPTIMIZATION_SDD.md#redundant-local-field-stores)
+uses this same proof. A forwarded read consumes an SSA definition.
+A collector entry can observe physical storage. Preserve the last
+definition of every Int32 field on every incoming path before each
+`Allocate` and at the caller's normal exit, even when no later source
+read uses that value. Retain all initializer writes, allocation failure
+checks and root publications. These facts grant no permission to remove
+a reference store, write barrier or root. If the proof is incomplete,
+publish no substitutions for the allocating method.
+
 ### Shadow check for stack placement
 
 The placement report exposes `escapes` in allocation order. The legacy

@@ -6,9 +6,15 @@ module AdamasV2
     Direct
     EmptySchedule
     ForwardLocalFields
+    ElideLocalStores
+
+    def field_forwarding_enabled? : Bool
+      forward_local_fields? || elide_local_stores?
+    end
   end
 
   alias NativeInstanceFieldSource = ProjectNativeInstanceIROperation | NativeInstanceFieldWrite | NativeInstanceFieldMerge
+  alias NativeInstanceRequiredStores = Set(Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation))
   alias NativeInstanceLiveMerges = Hash(Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation), Array(NativeInstanceFieldMerge))
 
   # Two calls can share every operation of the same catalogued method.
@@ -42,6 +48,7 @@ module AdamasV2
       @leaf : ProjectNativeInstanceMethodIR,
       @sources : Hash(ProjectNativeInstanceIROperation, NativeInstanceFieldSource),
       @merges : NativeInstanceLiveMerges,
+      @required_stores : NativeInstanceRequiredStores?,
     )
       # A later read can make an earlier call's merge live. Record it at
       # its producer, including nested merges needed only by another phi.
@@ -59,6 +66,14 @@ module AdamasV2
       @sources[read]
     end
 
+    def store_required?(write : ProjectNativeInstanceIROperation) : Bool
+      if required = @required_stores
+        required.includes?({@call, write})
+      else
+        true
+      end
+    end
+
     def merges_at(join : ProjectNativeInstanceIROperation) : Array(NativeInstanceFieldMerge)
       @merges[{@call, join}]?.try(&.dup) || [] of NativeInstanceFieldMerge
     end
@@ -70,7 +85,7 @@ module AdamasV2
     private alias FieldState = Hash(ProjectNativeInstanceField, NativeInstanceFieldSource)
 
     private def self.forward_references?(plan : ProjectNativeInstanceEmissionPlan, mode : NativeInstanceOptimizationMode) : Bool
-      mode.forward_local_fields? && !plan.program.joined_thread && !plan.program.foreign_retention
+      mode.field_forwarding_enabled? && !plan.program.joined_thread && !plan.program.foreign_retention
     end
 
     # The sealed IR identifies the returned formal, including when the actual
@@ -124,7 +139,7 @@ module AdamasV2
       max_field_operations : Int32 = 64,
     ) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)
       forwards = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
-      return forwards unless mode.forward_local_fields?
+      return forwards unless mode.field_forwarding_enabled?
 
       assessments = ProjectNativeInstancePlacementAnalysis.query(
         plan,
@@ -142,7 +157,7 @@ module AdamasV2
                       fact.escape.no_escape? && fact.scope == ir.method.declaration && fact.allocation == object.source
                     end
         fields = plan.class_for(ir.method.owner).klass.fields
-        tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses)
+        tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode.elide_local_stores?)
         if chain = tracker.track(plan, ir.operations, fields.size)
           forwards.merge!(chain)
         end
@@ -156,8 +171,10 @@ module AdamasV2
       @current = FieldState.new
       @cursor = 0
       @merges = NativeInstanceLiveMerges.new
+      @required_stores : NativeInstanceRequiredStores?
 
-      def initialize(@allocation : ProjectNativeInstanceIROperation, @accesses : Array(ProjectNativeInstanceFieldAccess))
+      def initialize(@allocation : ProjectNativeInstanceIROperation, @accesses : Array(ProjectNativeInstanceFieldAccess), elide_stores : Bool)
+        @required_stores = NativeInstanceRequiredStores.new if elide_stores
       end
 
       def track(plan, operations, field_count) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?
@@ -167,6 +184,7 @@ module AdamasV2
         operations.each_with_index do |op, index|
           case op.kind
           when .allocate?
+            mark_boundary(states)
             id = op.result_id
             return unless id && !states.has_key?(id)
             states[id] = {op, FieldState.new}
@@ -195,12 +213,32 @@ module AdamasV2
             last_call = op
           when .return_value?
             return unless index == operations.size - 1 && last_call && op.left_id == last_call.result_id
+            mark_boundary(states)
           else
             return
           end
         end
         return unless last_call && @cursor == @accesses.size && states.values.all? { |state| state[1].size == field_count }
         chain
+      end
+
+      # Every allocation can request GC. Preserve each object's last field
+      # definitions there and at exit, including definitions on either arm.
+      private def mark_boundary(states : Hash(Int32, Tuple(ProjectNativeInstanceIROperation, FieldState))) : Nil
+        required = @required_stores
+        return unless required && !states.empty?
+        pending = [] of NativeInstanceFieldSource
+        states.each_value { |_, fields| fields.each_value { |source| pending << source } }
+        visited = Set(NativeInstanceFieldMerge).new
+        while source = pending.pop?
+          case source
+          when NativeInstanceFieldWrite
+            required << {source.call, source.write}
+          when NativeInstanceFieldMerge
+            next unless visited.add?(source)
+            pending << source.then_source << source.else_source
+          end
+        end
       end
 
       private def track_call(call, target, leaf) : NativeInstanceForwardedField?
@@ -256,7 +294,7 @@ module AdamasV2
           end
         end
         return unless branches.empty? && !sources.empty?
-        NativeInstanceForwardedField.new(call, leaf, sources, @merges)
+        NativeInstanceForwardedField.new(call, leaf, sources, @merges, @required_stores)
       end
 
       private def matches?(field, operation) : Bool

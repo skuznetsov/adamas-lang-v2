@@ -296,6 +296,20 @@ definition maps instead gave 27 and 16 in place of 15 and -6. Recheck
 after changes to source binding, allocation order, field witnesses,
 branch merging, budgets or root emission.
 
+For [redundant local stores](docs/OPTIMIZATION_SDD.md#redundant-local-field-stores),
+select `ElideLocalStores` internally. The [schedule](src/adamas_v2/native/native_instance_optimization.cr)
+tracks which writes reach each allocation or normal exit separately
+from which values feed reads. Key a write by call and leaf operation.
+Follow both arms of a join even when it needs no phi. Keep scalar
+evaluation in place. An independent overwrite after a checked sum
+leaves the overflow trap as the only observable use of that sum.
+The [product checks](spec/native/native_instance_product_integration_spec.cr)
+remove four, two and zero branch stores as allocation boundaries
+separate the two steps from their overwrites. The single-object
+release code matched direct emission on LLVM 22.1.8. Recheck after
+changes to escape or effect proofs, allocation boundaries, branch
+merges, checked arithmetic or the backend.
+
 For [strong reference fields](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
 replay the sealed invocations in order and snapshot each getter at its
 call site. The constructor witness stays historical. In the
