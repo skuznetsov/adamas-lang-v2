@@ -13,7 +13,13 @@ module AdamasV2
     retained : ProjectNativeInstanceConstructInstruction,
     write : ProjectNativeInstanceFieldWrite do
     def argument_source : ProjectHirNodeHandle
-      holder.argument_source(write.value_id - 1)
+      return holder.argument_source(write.value_id - 1) unless write.value_id == 0
+
+      # A receiver write has no call argument. Its value comes from the
+      # explicit self expression in the sealed initializer assignment.
+      bridge = holder.initializer.inventory.bridge
+      assignment = bridge.source_origins.resolve(bridge.to_native(write.source))
+      bridge.to_hir(assignment.origin.ref(assignment.node.children.last))
     end
   end
 
@@ -153,7 +159,7 @@ module AdamasV2
       ProjectNativeInstanceForeignEffects.new(exposed, :known_absent, borrowed, nil, nil, nil, nil)
     end
 
-    # One fact per strong initializer write, in source parameter order.
+    # One fact per strong initializer write, in execution order.
     # The budget covers the allocation lookup, as in the singular query.
     def field_retentions(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : Array(ProjectNativeInstanceRetentionFact)
       raise ArgumentError.new("retention operation budget must be nonnegative") if max_operations < 0
@@ -167,8 +173,12 @@ module AdamasV2
       facts = [] of ProjectNativeInstanceRetentionFact
       allocation.initializer.field_writes.each do |write|
         next unless write.field.value_type.kind.reference?
-        argument = write.value_id > 0 ? arguments[write.value_id - 1]? : nil
-        if argument.is_a?(ProjectNativeInstanceRootRef) && (retained = @allocations[argument.slot]?)
+        retained = if write.value_id == 0
+                     allocation
+                   elsif write.value_id > 0 && (argument = arguments[write.value_id - 1]?).is_a?(ProjectNativeInstanceRootRef)
+                     @allocations[argument.slot]?
+                   end
+        if retained
           facts << ProjectNativeInstanceRetentionFact.new(:known_present,
             ProjectNativeInstanceFieldRetention.new(allocation, retained, write), nil)
         else

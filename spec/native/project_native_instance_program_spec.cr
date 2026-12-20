@@ -330,6 +330,124 @@ class AdamasV2::ProjectNativeInstanceProgram
   end
 end
 
+private FOREIGN_CYCLE_PROJECT = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-foreign-cycle"))
+
+describe "cyclic foreign escape" do
+  it "retains a self cycle once and excludes a disconnected mutual cycle" do
+    source = File.read(File.join(FOREIGN_CYCLE_PROJECT, "main.cr")).gsub("a.as(::Void*)", "c.as(::Void*)")
+    program = build_foreign_graph_variant(source)
+    first, second, payload, borrowed, a, b, c = program.constructions
+    analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+    complete = analysis.foreign_retention(program, max_operations: 2)
+    [a, b, first, second, borrowed].each { |outside| complete.query(outside).escape.no_escape?.should be_true }
+    complete.query(c).escape.escapes_to_foreign_slot?.should be_true
+    complete.query(c).path.should be_empty
+    complete.query(payload).path.map(&.holder).should eq([c])
+    partial = analysis.foreign_retention(program, max_operations: 1)
+    partial.query(c).escape.escapes_to_foreign_slot?.should be_true
+    [payload, a].each do |allocation|
+      partial.query(allocation).unknown_reason.try(&.budget_exhausted?).should be_true
+    end
+
+    # No caller argument supplied this edge. Preserve the RHS, even for a
+    # constructor that also takes an ordinary reference argument.
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    edge = flow.field_retentions(c, max_operations: 1).last.witness.not_nil!
+    edge.retained.same?(c).should be_true
+    edge.write.value_id.should eq(0)
+    tree = program.inventory.bridge.hir_snapshot
+    assignment = tree.resolve(edge.write.source)
+    assignment.kind.assign?.should be_true
+    assignment.children.last.should eq(edge.argument_source.source_ref.node_ref)
+    tree.resolve(edge.argument_source).name.should eq("self")
+  end
+
+  it "keeps the first path into a non-root cycle and freezes the graph at publication" do
+    source = File.read(File.join(FOREIGN_CYCLE_PROJECT, "main.cr"))
+      .sub("puts(a.replace(b, 0))", "selected = c\nputs(selected.replace(a, 0))\nputs(a.replace(b, 0))")
+      .gsub("a.as(::Void*)", "c.as(::Void*)")
+    program = build_foreign_graph_variant(source + "\nputs(selected.replace(c, 0))\n")
+    first, second, payload, borrowed, a, b, c = program.constructions
+    order = [c, payload, a, first, b, second]
+    (0..order.size).each do |budget|
+      index = AdamasV2::ProjectNativeInstanceEscapeAnalysis.foreign_retention(program, max_operations: budget)
+      index.query(borrowed).escape.no_escape?.should eq(budget == order.size)
+      order.reverse_each do |allocation|
+        fact = index.query(allocation)
+        if order.index!(allocation) < budget
+          fact.escape.escapes_to_foreign_slot?.should be_true
+          fact.path.map(&.holder).uniq.size.should eq(fact.path.size)
+        else
+          fact.unknown_reason.try(&.budget_exhausted?).should be_true
+          fact.path.should be_empty
+        end
+      end
+    end
+    complete = AdamasV2::ProjectNativeInstanceEscapeAnalysis.foreign_retention(program, max_operations: order.size)
+    complete.query(second).path.map(&.holder).should eq([c, a, b])
+    complete.query(a).path.map(&.holder).should eq([c])
+    edges, unresolved = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program).foreign_strong_edges(b)
+    unresolved.should be_false
+    targets = edges.map(&.retained)
+    targets.should eq([second, a]), "expected b to retain [second, a], got #{targets.map(&.local_name)}"
+  end
+
+  it "initializes a self edge without consuming a constructor argument" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-foreign-self"))
+    _, program = build_instance_program(project, "foreign-self")
+    source = File.read(File.join(project, "main.cr"))
+    explicit = build_foreign_graph_variant(source.gsub("Node.new", "Node.new()"))
+    explicit.constructions.map(&.initial_values.size).should eq([0, 0, 0])
+    expect_raises(Exception, /InvalidConstructorArity/) do
+      build_foreign_graph_variant(source.sub("Node.new", "Node.new(1)"))
+    end
+    borrowed, a, b = program.constructions
+    a.initial_values.should be_empty
+    a.initializer.field_writes.map(&.value_id).should eq([0])
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    [a, b].each do |holder|
+      targets = flow.foreign_strong_edges(holder).first.map(&.retained)
+      targets.should eq([b]), "expected #{holder.local_name} to retain [b], got #{targets.map(&.local_name)}"
+    end
+    complete = AdamasV2::ProjectNativeInstanceEscapeAnalysis.foreign_retention(program, max_operations: 2)
+    complete.query(borrowed).escape.no_escape?.should be_true
+    complete.query(b).path.map(&.holder).should eq([a])
+  end
+
+  it "rejects forged receiver writes, extra constructor operands and broader initializer bodies" do
+    source = File.read(File.join(FOREIGN_CYCLE_PROJECT, "main.cr"))
+    program = build_foreign_graph_variant(source)
+    a = program.constructions[4]
+    initializer = a.initializer
+    item, link = initializer.field_writes
+    [
+      AdamasV2::ProjectNativeInstanceFieldWrite.issue_for_spec(0, 1, link.field, link.source),
+      AdamasV2::ProjectNativeInstanceFieldWrite.issue_for_spec(1, 0, link.field, link.source),
+      AdamasV2::ProjectNativeInstanceFieldWrite.issue_for_spec(0, 0, item.field, link.source),
+      AdamasV2::ProjectNativeInstanceFieldWrite.issue_for_spec(0, 0, link.field, item.source),
+    ].each do |forged|
+      expect_raises(ArgumentError, /initializer self write/) do
+        AdamasV2::ProjectNativeInstanceInitializerIR.issue_for_spec(initializer, [item, forged])
+      end
+    end
+    expect_raises(ArgumentError, /constructor operands/) do
+      program.with_construction_for_spec(a.logical_object_id, a.initial_values * 2, a.argument_sources * 2)
+    end
+    expect_raises(Exception, /EmptyInitializerRequired/) do
+      build_foreign_graph_variant(source.sub("@link = self", "@link = @item"))
+    end
+    expect_raises(Exception, /DuplicateInstanceField/) do
+      build_foreign_graph_variant(source.sub("@link = self", "@item = self"))
+    end
+    expect_raises(Exception, /EmptyInitializerRequired/) do
+      build_foreign_graph_variant(source.sub("@link = self", "@link = self\n    @next_link = self"))
+    end
+    expect_raises(Exception, /UnsupportedInstanceClassProfile/) do
+      build_foreign_graph_variant(source.sub("@item : ::Payload", "@item : ::Int32").sub(") : ::Payload", ") : ::Int32"))
+    end
+  end
+end
+
 private FOREIGN_BRANCH_PROJECT = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-foreign-branch"))
 
 describe "branching foreign escape" do

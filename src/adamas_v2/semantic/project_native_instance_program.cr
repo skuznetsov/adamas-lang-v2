@@ -69,13 +69,19 @@ module AdamasV2
     end
 
     def initial_value : Int32 | ProjectNativeInstanceRootRef
-      raise ArgumentError.new("constructor has more than one argument") unless @initial_values.size == 1
+      raise ArgumentError.new("constructor requires exactly one argument for this query") unless @initial_values.size == 1
       @initial_values.first
     end
 
     def argument_source : ProjectHirNodeHandle
-      raise ArgumentError.new("constructor has more than one argument") unless @argument_sources.size == 1
+      raise ArgumentError.new("constructor requires exactly one argument for this query") unless @argument_sources.size == 1
       @argument_sources.first
+    end
+
+    def self.constructor_call?(node : SyntaxNode) : Bool
+      node.kind.call? && node.name == "new" && !node.children.empty? &&
+        (node.call_form.try(&.receiver_parenthesized?) == true ||
+          (node.children.size == 1 && node.call_form.try(&.receiver?) == true))
     end
 
     # Each declared field must be initialized exactly once. Admit homogeneous
@@ -83,18 +89,22 @@ module AdamasV2
     def self.supported_initializer?(klass : ProjectNativeInstanceClass, ir : ProjectNativeInstanceInitializerIR) : Bool
       fields = klass.fields
       writes = ir.field_writes
-      return false if fields.empty? || writes.size != fields.size || ir.method.parameters.size != fields.size
+      parameters = ir.method.parameters
+      return false if fields.empty? || writes.size != fields.size || parameters.size > writes.size
       return false unless ir.klass.type_key.same_type?(klass.type_key)
       return false unless fields.all? { |field| field.value_type.kind.int32? } ||
                           fields.all? { |field| field.value_type.kind.reference? }
       return false unless writes.map(&.field.index).uniq.size == fields.size
       writes.each_with_index.all? do |write, index|
         field = write.field
-        parameter = ir.method.parameters[index]
-        field.index >= 0 && fields[field.index]?.try(&.same?(field)) &&
-          field.owner.same_type?(klass.type_key) && write.receiver_id == 0 &&
+        next false unless field.index >= 0 && fields[field.index]?.try(&.same?(field)) &&
+                          field.owner.same_type?(klass.type_key) && write.receiver_id == 0
+        if parameter = parameters[index]?
           write.value_id == index + 1 && parameter.instance_variable &&
-          parameter.name == field.name && parameter.value_type.same_type?(field.value_type)
+            parameter.name == field.name && parameter.value_type.same_type?(field.value_type)
+        else
+          write.value_id == 0 && field.value_type.nominal_key.try(&.same_type?(klass.type_key)) == true
+        end
       end
     end
   end
@@ -409,7 +419,7 @@ module AdamasV2
           values = instruction.initial_values
           sources = instruction.argument_sources
           writes = instruction.initializer.field_writes
-          unless values.size == writes.size && sources.size == writes.size
+          unless values.size == instruction.initializer.method.parameters.size && sources.size == values.size
             raise ArgumentError.new("constructor operands must match initializer arity")
           end
           assignment = @inventory.bridge.hir_snapshot.resolve(instruction.source)
@@ -422,10 +432,9 @@ module AdamasV2
                  native_assignment.node.ref == instruction.source.source_ref.node_ref &&
                  native_call.node.ref == instruction.call_source.source_ref.node_ref &&
                  native_assignment.origin.unit_key == native_call.origin.unit_key &&
-                 call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true &&
+                 ProjectNativeInstanceConstructInstruction.constructor_call?(call) &&
                  call.children.size == sources.size + 1 &&
-                 native_call.node.kind.call? && native_call.node.name == "new" &&
-                 native_call.node.call_form.try(&.receiver_parenthesized?) == true &&
+                 ProjectNativeInstanceConstructInstruction.constructor_call?(native_call.node) &&
                  native_call.node.children.size == sources.size + 1 &&
                  constructor_path_matches?(native_call.origin, native_call.node, instruction.klass) &&
                  inventory_class_is_exact?(instruction.klass)
@@ -767,7 +776,7 @@ module AdamasV2
       call : SyntaxNode,
       klass : ProjectNativeInstanceClass,
     ) : Bool
-      return false unless call.children.size >= 2
+      return false if call.children.empty?
       receiver = origin.tree.resolve(call.children.first)
       return false unless receiver.kind.path? && !receiver.children.empty?
       path = receiver.children.map do |ref|
@@ -1055,15 +1064,15 @@ module AdamasV2
         @locals[local_name] = binding
         return
       end
-      receiver_call = value.kind.call? && value.call_form.try(&.receiver_parenthesized?) == true && value.children.size >= 2
-      if receiver_call && value.children.size == 2 && origin.tree.resolve(value.children.first).kind.var?
+      if value.kind.call? && value.call_form.try(&.receiver_parenthesized?) == true &&
+         value.children.size == 2 && origin.tree.resolve(value.children.first).kind.var?
         invocation = lower_receiver_call!(origin, value, ProjectNativeInstanceTypeKind::Reference)
         reference = ProjectNativeInstanceResultRef.new(invocation.result_id)
         @instructions << ProjectNativeInstanceAliasInstruction.issue(local_name, reference, handle(origin, assignment.ref))
         @locals[local_name] = {reference, invocation.method_ir.method.result_type.nominal_key.not_nil!}
         return
       end
-      unless receiver_call && value.name == "new"
+      unless ProjectNativeInstanceConstructInstruction.constructor_call?(value)
         raise refusal("UnsupportedConstructorDispatch", "object construction requires a source class .new(...) call", handle(origin, value.ref))
       end
       refuse_if_macro_call!(origin, value)
@@ -1270,7 +1279,7 @@ module AdamasV2
              raise refusal("InitializerRejected", "initializer lowering returned an unsupported result")
            end
       unless ProjectNativeInstanceConstructInstruction.supported_initializer?(klass, ir)
-        raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using ordered Int32 or strong-reference ivar parameters")
+        raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using Int32 parameters or strong references from parameters and self")
       end
       @initializers << {klass, ir}
       ir

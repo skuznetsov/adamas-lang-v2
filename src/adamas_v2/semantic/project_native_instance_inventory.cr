@@ -4,6 +4,24 @@ require "../native/project_source_origin"
 require "../native/project_hir_native_source_bridge"
 
 module AdamasV2
+  # The narrow source form that initializes a strong reference to the receiver.
+  class ProjectNativeInstanceInitializerSource
+    # Crystal can infer a later field as nilable after self has been used.
+    # Only a single final assignment follows the implicit parameter writes.
+    def self.self_write(origin : ProjectSourceOrigin, body : SyntaxNode) : Tuple(SyntaxNode, SyntaxNode)?
+      return nil unless body.kind.method_body? && body.children.size == 1
+      statement = origin.tree.resolve(body.children.first)
+      return nil unless statement.kind.assign? && statement.children.size == 2
+      target = origin.tree.resolve(statement.children.first)
+      value = origin.tree.resolve(statement.children.last)
+      name = target.name
+      return nil unless target.kind.instance_variable? && target.children.empty? &&
+                        name && name.starts_with?('@') && name.size > 1 &&
+                        value.kind.var? && value.name == "self" && value.children.empty?
+      {statement, target}
+    end
+  end
+
   enum ProjectNativeInstanceTypeKind
     NoValue
     Int32
@@ -577,6 +595,15 @@ module AdamasV2
             raise refusal("DuplicateInstanceField", "initializer declares the same instance field twice", parameter.syntax)
           end
           fields << ProjectNativeInstanceField.issue(key, name, parameter.syntax, fields.size, parameter.value_type)
+        end
+        if member.name == "initialize" && (write = ProjectNativeInstanceInitializerSource.self_write(origin, method_body))
+          target = write.last
+          name = target.name.not_nil![1..]
+          field_declaration = @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, target.ref)
+          if fields.any? { |field| field.name == name }
+            raise refusal("DuplicateInstanceField", "initializer writes the same instance field twice", field_declaration)
+          end
+          fields << ProjectNativeInstanceField.issue(key, name, field_declaration, fields.size, ProjectNativeInstanceValueType.reference(key))
         end
         methods << ProjectNativeInstanceMethod.issue(
           key,

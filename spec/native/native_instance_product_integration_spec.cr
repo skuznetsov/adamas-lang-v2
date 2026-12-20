@@ -2060,6 +2060,80 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
+  it "roots each zero-argument receiver before its self write in cyclic foreign escape" do
+    project = File.join(__DIR__, "fixtures", "instance-bridge-foreign-self")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-foreign-self") do |scratch|
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("17\n")
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observation = observe_native_instance_emission(project, output, mode, report_enabled: true)
+        native_reference_program_output(output).should eq(oracle[:stdout])
+        ir = observation.assembler_input.not_nil!
+        3.times do |id|
+          rooted = ir.index!("store volatile ptr %allocated_#{id}, ptr %root_slot_#{id}")
+          pointer = "%constructor_field_#{id}_0"
+          ir.should match(/#{pointer} = getelementptr inbounds [^,]+, ptr %allocated_#{id}, i32 0, i32 1/)
+          ir.index!("store ptr %allocated_#{id}, ptr #{pointer},").should be > rooted
+        end
+        facts = observation.report.not_nil!.foreign_escapes
+        facts.map(&.escape).should eq([
+          AdamasV2::ProjectNativeInstanceEscape::NoEscape,
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot,
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot,
+        ])
+      end
+    end
+  end
+
+  it "traces mutual and self cycles through cyclic foreign escape" do
+    source_root = File.join(__DIR__, "fixtures", "instance-bridge-foreign-cycle")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-foreign-cycle") do |scratch|
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("17\n17\n38\n12\n72\n12\n38\n72\n")
+      baseline = observe_native_instance_emission(source_root, File.join(scratch, "baseline"))
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observation = observe_native_instance_emission(source_root, output, mode, report_enabled: true)
+        observation.assembler_input.should eq(baseline.assembler_input)
+        native_reference_program_output(output).should eq(oracle[:stdout])
+        report = observation.report.not_nil!
+        allocations = report.program.constructions
+        allocations.size.should eq(7)
+        first, second, self_payload, borrowed, a, b, c = allocations
+        flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(report.program)
+        [{a, [first, b]}, {b, [second, a]}, {c, [self_payload, c]}].each do |holder, expected|
+          edges, unresolved = flow.foreign_strong_edges(holder)
+          unresolved.should be_false
+          targets = edges.map(&.retained)
+          targets.should eq(expected), "expected #{holder.local_name} to retain #{expected.map(&.local_name)}, got #{targets.map(&.local_name)}"
+        end
+        facts = report.foreign_escapes
+        facts.map(&.escape).should eq([
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot,
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot,
+          AdamasV2::ProjectNativeInstanceEscape::NoEscape,
+          AdamasV2::ProjectNativeInstanceEscape::NoEscape,
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot,
+          AdamasV2::ProjectNativeInstanceEscape::EscapesToForeignSlot,
+          AdamasV2::ProjectNativeInstanceEscape::NoEscape,
+        ])
+        facts.each { |fact| fact.unknown_reason.should be_nil }
+        facts[0].path.map(&.holder).should eq([a])
+        facts[0].path.map(&.retained).should eq([first])
+        facts[1].path.map(&.holder).should eq([a, b])
+        facts[1].path.map(&.retained).should eq([b, second])
+        facts[4].path.should be_empty
+        facts[5].path.map(&.retained).should eq([b])
+        {2, 3, 6}.each { |index| facts[index].path.should be_empty }
+        report.foreign_effects[3].ffi_exposed.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownPresent)
+        report.foreign_effects[3].foreign_retained.should eq(AdamasV2::ProjectNativeInstanceEffectState::KnownAbsent)
+      end
+    end
+  end
+
   it "preserves the graph at the foreign retention boundary" do
     source_root = File.join(__DIR__, "fixtures/instance-bridge-foreign-graph")
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-foreign-graph") do |scratch|

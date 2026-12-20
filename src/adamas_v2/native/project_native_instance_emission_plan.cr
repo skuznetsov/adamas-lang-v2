@@ -290,6 +290,9 @@ module AdamasV2
           current_initializer = operations[index + 1]?.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
           validate_initializer!(current_initializer, planned)
           current_initializer.field_writes.each do |write|
+            # Method-local construction has a separate SSA and root policy.
+            # Receiver-valued initialization is currently admitted only in main.
+            return false if write.value_id == 0
             index += 1
             init = operations[index]?
             return false unless init && init.kind.initialize_field? && init.receiver_id == id &&
@@ -324,9 +327,9 @@ module AdamasV2
       unless initializer.class == ProjectNativeInstanceInitializerIR &&
              initializer.inventory.same?(@program.inventory) &&
              ProjectNativeInstanceConstructInstruction.supported_initializer?(planned.klass, initializer) &&
-             formals.size == writes.size + 1 && writes.each_with_index.all? do |write, index|
-               formal = formals[index + 1]
-               formal.value_id == write.value_id && formal.value_type.same_type?(write.field.value_type)
+             formals.size == initializer.method.parameters.size + 1 && writes.all? do |write|
+               formal = write.value_id >= 0 ? formals[write.value_id]? : nil
+               formal && formal.value_id == write.value_id && formal.value_type.same_type?(write.field.value_type)
              end
         raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "emission requires one exact ivar initializer per measured field")
       end

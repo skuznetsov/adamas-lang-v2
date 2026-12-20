@@ -200,9 +200,8 @@ module AdamasV2
     end
 
     protected def self.reference_field_result_signature?(method : ProjectNativeInstanceMethod) : Bool
-      target = method.result_type.nominal_key
       parameters = method.parameters
-      !target.nil? && !target.same_type?(method.owner) && parameters.size == 1 &&
+      method.result_type.kind.reference? && parameters.size == 1 &&
         !parameters.first.instance_variable && parameters.first.value_type.kind.int32?
     end
 
@@ -271,7 +270,7 @@ module AdamasV2
         validate_reference_return!(origin, expression, parameter)
         return
       end
-      if reference_field_result
+      if reference_field_result && (!allocated_reference || expression.kind.instance_variable?)
         validate_reference_field_return!(origin, expression)
         return
       end
@@ -967,7 +966,7 @@ module AdamasV2
         tail = lower_reference_tail!(origin, expression, expression_handle)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, [] of ProjectNativeInstanceIROperation, tail)
       end
-      if reference_field_result
+      if reference_field_result && (!allocated_reference || expression.kind.instance_variable?)
         field_name = expression.name
         unless expression.kind.instance_variable? && expression.children.empty? && field_name && field_name.starts_with?('@')
           raise refusal("UnsupportedReferenceFieldReturn", "reference field result requires a direct read of the exact instance field", expression_handle)
@@ -1271,7 +1270,7 @@ module AdamasV2
       when ProjectNativeInstanceInitializerBuilt
         writes = initializer.ir.field_writes
         arguments = call.children.skip(1).map { |ref| origin.tree.resolve(ref) }
-        unless !writes.empty? && writes.size == arguments.size &&
+        unless !writes.empty? && writes.size == arguments.size && writes.all? { |write| write.value_id > 0 } &&
                (writes.size == 1 || (!returns_reference && writes.all? { |write| write.field.value_type.kind.int32? }))
           message = writes.size == 1 ? constructor_message : "constructor requires matching Int32 fields and scalar forwarding"
           raise refusal("UnsupportedMethodConstruction", message, call_handle)

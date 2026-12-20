@@ -1,6 +1,6 @@
 # Effects, Escape, and Hybrid Memory SDD
 
-**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded escape query distinguishes the two source lifetimes. Queries record sealed field effects, strong-field retention, the origin of a reference at each supported getter call, publication to one joined source thread, and foreign exposure and retention. A shadow escape query follows strong fields from the object retained in a private TLS key. A shadow placement query combines escape and field-effect facts with measured layout and reports outstanding proofs. An internal optimization can forward scalar and strong reference fields without changing placement. One pinned FFI boundary checks a private TLS key's lifecycle. Hybrid placement and reclamation, general ownership analysis, and general concurrency contracts remain open.
+**Status:** PROPOSED. The native instance path supplies a GC baseline for method allocations with scalar or reference results. A bounded escape query distinguishes the two source lifetimes. Queries record sealed field effects, strong-field retention, the origin of a reference at each supported getter call, publication to one joined source thread, and foreign exposure and retention. A shadow escape query follows strong fields from the object retained in a private TLS key, including self-links and mutual cycles. A shadow placement query combines escape and field-effect facts with measured layout and reports outstanding proofs. An internal optimization can forward scalar and strong reference fields without changing placement. One pinned FFI boundary checks a private TLS key's lifecycle. Hybrid placement and reclamation, general ownership analysis, and general concurrency contracts remain open.
 **Purpose:** Specify the fact boundary for automating lifetime/storage decisions while preserving pinned Crystal behavior. This is an architecture contract, not an allocator implementation plan.
 **Compatibility:** Full Crystal 1.21.1 plus its standard library at commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive gated extensions, as pinned in [FRONTIER_SDD.md](FRONTIER_SDD.md). Supported platform C/FFI contracts are required; cross-compiler Crystal binary interoperability remains a separate open contract.
 
@@ -695,11 +695,19 @@ A main-program construction may initialize one or more strong reference
 fields. Each ivar parameter names an exact absolute class in the captured
 inventory. Different fields may name different classes. Each argument
 must name a previously constructed local of its declared class, including
-a local alias. Two arguments may denote the same object. Mixed Int32 and
-reference records and invocation-result arguments remain outside this
-constructor profile. A method with one Int32 parameter may return an
-exact field directly with its declared nominal result when the field
-type differs from the receiver class. A sealed
+a local alias. Two arguments may denote the same object. Following the
+implicit parameter writes, an initializer may end with a single
+assignment of the form `@link = self` to a fresh field of the receiver
+class. The assignment binds formal zero, the newly allocated receiver,
+without consuming a call argument. With no parameters, both `Node.new`
+and `Node.new()` construct a self-linked object. All fields must be
+initialized once. Keep the single assignment limit. With consecutive
+`@first = self` and `@second = self` writes, pinned Crystal can infer a
+nilable second field because the first write already uses `self`.
+Mixed Int32 and reference records, invocation-result arguments, arbitrary
+initializer bodies and method-local construction with self writes remain
+outside the profile. A method with one Int32 parameter may return an
+exact field directly, including a field of its own receiver class. A sealed
 [reference store](#first-recursive-reference-retention-query) may replace
 the constructor value.
 
@@ -708,7 +716,8 @@ scanned Boehm allocation and process-lifetime root table. The constructor
 seal checks the local and nominal type at each argument position. The
 field-load seal checks the source field, physical receiver and terminal
 result. The shadow query `field_retentions` records one witness per strong
-initializer write in parameter order, including the exact source argument.
+initializer write in execution order. The value witness identifies the
+source argument or the initializer's explicit `self` expression.
 This history survives subsequent overwrites. Scalar records have no such
 edges. The one-field query returns `Unknown` on a multi-reference record,
 even when all arguments denote the same object.
@@ -847,7 +856,8 @@ An exact write through an alias replaces the old edge. A later write
 after key deletion cannot change the snapshot. Follow every resolved
 strong field from its holder to its current child. Other holders of that
 child gain no fact from the incoming edge. For each hop record the holder,
-child, initializer or store source, call site and source argument.
+child, initializer or store source, call site and the expression that
+supplied the value, including an initializer's `self`.
 Only positive facts carry the store and deletion witnesses. The retained
 root has an empty path.
 
@@ -857,7 +867,12 @@ path, with field declaration order breaking ties. Charge one unit per
 expanded construction, including the root. Two fields that reach the same
 object still have distinct initializer witnesses. They share one expansion.
 The budget bounds expansions, while the cost of each expansion depends
-on the number of fields.
+on the number of fields. A self edge or a back edge to a discovered
+object remains visible in the field snapshot. Neither can replace a
+predecessor, including the root's empty path. The traversal still explores
+the other fields. A disconnected cycle gains no reachability from its
+own links. Test the edges themselves as well as reachability, since
+deleting a back edge can leave the same set reachable.
 
 An unresolved field leaves resolved siblings available for traversal.
 Keep proven paths and the first cause of incompleteness in traversal
@@ -877,6 +892,18 @@ compare assembler input with the observer disabled. The
 [semantic tests](../spec/native/project_native_instance_program_spec.cr)
 cover shared children, duplicate siblings, a shorter third edge, nominal
 mismatches, field-specific invalidation and exact budget boundaries.
+
+The [cycle fixture](../spec/native/fixtures/instance-bridge-foreign-cycle/main.cr)
+reads distinct payloads one and two hops away, before publication and
+after deletion. A mutual pair returns to its starting objects and a
+disconnected self-link stays on its own object. Check both the observed
+values against pinned Crystal and the field edges against the source.
+Move the TLS seed to that self-link, then connect it to the pair via
+an alias. Query every budget in reverse object order and keep the path
+to the cycle entry unchanged. The [zero-argument fixture](../spec/native/fixtures/instance-bridge-foreign-self/main.cr)
+also checks the emitted root store precedes each self write. These
+controls establish reachability for this key. They supply no evidence
+of cycle reclamation.
 
 ### First recursive reference-retention query
 

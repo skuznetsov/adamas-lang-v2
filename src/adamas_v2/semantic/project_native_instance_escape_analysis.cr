@@ -50,7 +50,7 @@ module AdamasV2
     @retained_at : ProjectHirNodeHandle?
     @released_at : ProjectHirNodeHandle?
     @seen : Set(Int32)
-    @parents : Hash(Int32, ProjectNativeInstanceStrongEdge)
+    @parents : Hash(Int32, ProjectNativeInstanceStrongEdge?)
     @reason : ProjectNativeInstanceEscapeUnknown?
 
     def initialize(program : ProjectNativeInstanceProgram, max_operations : Int32)
@@ -61,7 +61,7 @@ module AdamasV2
       @retained_at = region.try(&.retained_at)
       @released_at = region.try(&.released_at)
       @seen = Set(Int32).new
-      @parents = {} of Int32 => ProjectNativeInstanceStrongEdge
+      @parents = {} of Int32 => ProjectNativeInstanceStrongEdge?
       @reason = nil
       unless region && (seed = @allocations[region.retained.slot]?)
         @reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
@@ -73,6 +73,9 @@ module AdamasV2
       end
       # The budget covers distinct reachable allocations after source replay.
       flow = ProjectNativeInstanceReferenceFlow.new(program)
+      # Discover the root before traversing any edge. Its empty path
+      # must survive both a self link and a return from another object.
+      @parents[seed.logical_object_id] = nil
       pending = [seed]
       index = 0
       while index < pending.size
@@ -88,9 +91,8 @@ module AdamasV2
         @reason ||= ProjectNativeInstanceEscapeUnknown::UncoveredUse if unresolved
         edges.each do |edge|
           child_id = edge.retained.logical_object_id
-          # The parent table doubles as the discovery set for every non-root
-          # vertex. The first edge wins ties in declaration order.
-          next if edge.retained.same?(seed) || @parents.has_key?(child_id)
+          # Mark on enqueue, including siblings sharing a cyclic component.
+          next if @parents.has_key?(child_id)
           @parents[child_id] = edge
           pending << edge.retained
         end

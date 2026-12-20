@@ -14,9 +14,7 @@ module AdamasV2
     end
   end
 
-  # One source-authorized ivar-parameter assignment performed by Crystal at
-  # initializer entry. The operation records the physical receiver, exact
-  # field, source parameter value, and the parameter declaration as origin.
+  # A source-authorized field initialization from an ivar parameter or self.
   class ProjectNativeInstanceFieldWrite
     getter receiver_id : Int32
     getter value_id : Int32
@@ -76,9 +74,17 @@ module AdamasV2
                                                                                       selected.not_nil!.signature.source_ref == @method.signature.source_ref &&
                                                                                       selected.not_nil!.body.source_ref == @method.body.source_ref
       raise ArgumentError.new("initializer must return NoValue") unless @method.name == "initialize" && @method.result_type.kind.no_value?
-      raise ArgumentError.new("initializer profile requires at least one ivar parameter") if @method.parameters.empty?
       raise ArgumentError.new("initializer IR requires receiver and every source parameter") unless @formals.size == @method.parameters.size + 1
-      raise ArgumentError.new("initializer field-write count differs from source parameters") unless @field_writes.size == @method.parameters.size
+      origin = @inventory.bridge.source_origins.origin_for(@method.body.source_ref.unit_key) ||
+               raise ArgumentError.new("initializer source is outside the sealed closure")
+      body = @inventory.bridge.hir_snapshot.resolve(@method.body)
+      self_write = ProjectNativeInstanceInitializerSource.self_write(origin, body)
+      unless body.kind.method_body? && (body.children.empty? || self_write)
+        raise ArgumentError.new("initializer body permits only a single direct self write")
+      end
+      raise ArgumentError.new("initializer requires at least one field write") if @field_writes.empty?
+      expected_count = @method.parameters.size + (self_write ? 1 : 0)
+      raise ArgumentError.new("initializer field-write count differs from source") unless @field_writes.size == expected_count
 
       receiver = @formals.first
       raise ArgumentError.new("initializer receiver formal id must be zero") unless receiver.value_id == 0
@@ -120,8 +126,23 @@ module AdamasV2
         @inventory.bridge.hir_snapshot.resolve(write.source)
       end
 
-      body = @inventory.bridge.hir_snapshot.resolve(@method.body)
-      raise ArgumentError.new("initializer body must be empty after implicit ivar parameter writes") unless body.kind.method_body? && body.children.empty?
+      if self_write
+        statement, target = self_write
+        write = @field_writes.last
+        field = write.field
+        name = target.name.not_nil![1..]
+        selected = @inventory.resolve_field(@klass.type_key, name)
+        source = @inventory.bridge.hir_snapshot.handle(origin.unit_key, origin.tree, statement.ref)
+        declaration = @inventory.bridge.hir_snapshot.handle(origin.unit_key, origin.tree, target.ref)
+        unless write.receiver_id == 0 && write.value_id == 0 &&
+               write.source.source_ref == source.source_ref &&
+               field.owner.same_type?(@klass.type_key) && field.name == name &&
+               field.declaration.source_ref == declaration.source_ref &&
+               field.value_type.same_type?(receiver_type) && selected && field.same?(selected)
+          raise ArgumentError.new("initializer self write differs from exact source field and receiver")
+        end
+        @inventory.bridge.hir_snapshot.resolve(write.source)
+      end
       raise ArgumentError.new("initializer receiver lost its reference type") unless receiver_type.kind.reference?
     end
   end
@@ -183,7 +204,16 @@ module AdamasV2
       unless initializer.not_nil!.parameters.all?(&.instance_variable)
         raise ProjectNativeInstanceInitializerRefusal.new("UnsupportedInitializerParameters", "initializer requires only ivar parameters in this profile", initializer.not_nil!.declaration)
       end
-      raise ProjectNativeInstanceInitializerRefusal.new("EmptyInitializerRequired", "initializer must have an empty body after implicit ivar writes", initializer.not_nil!.body) unless inventory.bridge.hir_snapshot.resolve(initializer.not_nil!.body).children.empty?
+      origin = inventory.bridge.source_origins.origin_for(initializer.not_nil!.body.source_ref.unit_key) ||
+               raise ProjectNativeInstanceInitializerRefusal.new("MissingInitializerOrigin", "initializer source is outside the sealed closure", initializer.not_nil!.body)
+      body = inventory.bridge.hir_snapshot.resolve(initializer.not_nil!.body)
+      self_write = ProjectNativeInstanceInitializerSource.self_write(origin, body)
+      unless body.children.empty? || self_write
+        raise ProjectNativeInstanceInitializerRefusal.new("EmptyInitializerRequired", "initializer body permits only a single direct self write", initializer.not_nil!.body)
+      end
+      if initializer.not_nil!.parameters.empty? && !self_write
+        raise ProjectNativeInstanceInitializerRefusal.new("UnsupportedInitializerParameters", "initializer must initialize at least one field", initializer.not_nil!.body)
+      end
 
       formals = [ProjectNativeInstanceInitializerFormal.issue(0, ProjectNativeInstanceValueType.reference(klass.type_key), nil)]
       writes = [] of ProjectNativeInstanceFieldWrite
@@ -194,6 +224,17 @@ module AdamasV2
         value_id = index + 1
         formals << ProjectNativeInstanceInitializerFormal.issue(value_id, parameter.value_type, parameter)
         writes << ProjectNativeInstanceFieldWrite.issue(0, value_id, field, parameter.syntax)
+      end
+      if self_write
+        statement, target = self_write
+        name = target.name.not_nil![1..]
+        field = inventory.resolve_field(klass.type_key, name) ||
+                raise ProjectNativeInstanceInitializerRefusal.new("UnknownInitializerField", "self write has no exact field", initializer.not_nil!.body)
+        unless field.value_type.same_type?(ProjectNativeInstanceValueType.reference(klass.type_key))
+          raise ProjectNativeInstanceInitializerRefusal.new("InitializerFieldTypeMismatch", "self write type differs from its exact field", initializer.not_nil!.body)
+        end
+        source = inventory.bridge.hir_snapshot.handle(origin.unit_key, origin.tree, statement.ref)
+        writes << ProjectNativeInstanceFieldWrite.issue(0, 0, field, source)
       end
       ir = ProjectNativeInstanceInitializerIR.issue(inventory, klass, initializer.not_nil!, formals, writes)
       ProjectNativeInstanceInitializerBuilt.new(ir)

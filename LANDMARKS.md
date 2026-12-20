@@ -528,6 +528,19 @@ while another still has a proven path. Recheck after changes to field
 order, nominal layout, replay or the TLS lifetime. Mixed scalar and
 reference records and general heap placement remain outside this scope.
 
+A main-program constructor can end with one fresh `@link = self` field.
+It records the receiver as formal zero, after any reference arguments.
+The [cycle fixture](spec/native/fixtures/instance-bridge-foreign-cycle/main.cr)
+uses later stores to form a mutual pair alongside a separate self-link.
+The [foreign escape query](src/adamas_v2/semantic/project_native_instance_escape_analysis.cr)
+marks the TLS seed on enqueue and keeps its path empty. Each reachable
+object costs one expansion. Recheck the source edges and the one-hop
+and two-hop reads after changes to constructors, field replay or graph
+traversal. Losing a back edge can preserve the entire reachable set.
+The [zero-argument case](spec/native/fixtures/instance-bridge-foreign-self/main.cr)
+checks that each receiver is rooted before its self write. Reclamation
+of cycles and placement changes remain open.
+
 The Darwin arm64 native instance compiler admits a sealed
 `(Reference, Int32) -> Int32` method with an optional strong field store
 and either a literal result or a guarded same-receiver tail call. The

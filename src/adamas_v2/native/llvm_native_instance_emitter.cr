@@ -662,8 +662,15 @@ module AdamasV2
         end
       end
       emit_object_header(planned, raw, suffix)
-      instruction.initializer.field_writes.each_with_index do |write, index|
-        emit_field_initialization(planned, write.field, raw, operands[index], suffix)
+      instruction.initializer.field_writes.each do |write|
+        # Formal zero is the newly allocated receiver. Other formals are
+        # source arguments, whose positions need not match field writes.
+        initial_value = if write.value_id == 0
+                          raw
+                        else
+                          operands[write.value_id - 1]? || raise NativeInstanceEmissionError.new("MissingOperand", "initializer has no matching constructor argument")
+                        end
+        emit_field_initialization(planned, write.field, raw, initial_value, suffix)
       end
     end
 
