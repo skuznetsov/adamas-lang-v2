@@ -166,15 +166,17 @@ each transfer. A query follows the returned formal through the actual
 receiver or argument of its defining call. The session caches transfer
 edges, and every query counts its traversed edges against its own budget,
 including cached edges. Incomplete queries return `Unknown` with their
-reason and the evidence already traversed. Newly allocated returns are
-`Unknown` in this query until it can trace allocation provenance.
+reason and the evidence already traversed. For a sealed factory, the
+[origin of its result](#strong-reference-fields-and-shadow-retention)
+is the allocation at that invocation. A second call creates another
+origin even when the factory and argument are identical.
 
 The [test-only receiver report](../spec/support/native_instance_emission_observation.cr)
 requests those facts at the native backend handoff. It records the source
 snapshot, ordered unit keys, toolchain manifest digest, and invocation and
 method sources. The default compiler emits the program without starting
 an analysis session. General escape from the main program remains
-`Unknown`. The report separately asks which constructions
+`Unknown`. The report separately asks which allocations
 [escape through the private TLS key](#escape-through-strong-fields).
 Allocating methods use the bounded query below.
 Storage selection and root edits require the publication checks above.
@@ -735,9 +737,27 @@ argument if both identities are known. An unknown argument invalidates
 that slot. An unknown receiver invalidates the matching declaration on
 every possible holder. For a guarded tail call, visit each reachable
 method once and invalidate every possible store on the same receiver.
-An incomplete tail graph, other calls inside a method, method allocations
-and foreign or thread boundaries conservatively clear current field facts.
+A sealed factory that only constructs an object, initializes its sole
+`Int32` field and returns that object preserves existing field facts.
+Other allocating bodies, incomplete tail graphs, other calls inside a
+method and foreign or thread boundaries clear current field facts.
 A later exact store can establish a new fact.
+
+A [returned allocation](../src/adamas_v2/semantic/project_native_instance_program.cr)
+pairs an invocation in the sealed main program with the method's exact
+allocation operation. Calls to the same factory have distinct identities
+even with identical arguments. A factory result starts a new origin
+with its call, argument and return sites. The factory receiver contributes
+no earlier history to that result. Main construction IDs come first,
+followed by returned allocations in invocation order. These IDs are local
+to the sealed program. The emission plan assigns physical root slots in
+execution order. Only a main construction can supply a construction root
+to the getter optimizer.
+
+Both publication walks can reach returned objects through field stores.
+Direct foreign slot arguments still require main construction roots.
+A return escapes the method to its caller even if the object never reaches
+a joined worker or foreign slot. None of these facts changes GC placement.
 
 Proof links share earlier results. A query walks them iteratively, charging
 the selected formal for a direct return and both the receiver and value
@@ -793,10 +813,10 @@ result ID as a main call. The two values belong to separate scopes.
 
 The program seal checks both operands against the source. To check the
 capture, follow the receiver of each getter and only the returned operand
-of each forwarding call back to a construction in main. The sealed method
-IR identifies that operand from the return expression. Reject the result
-of an allocating method when captured directly or passed through these
-returns. The other operand keeps its evaluation and rooting effects.
+of each forwarding call back to a main construction or the result of
+a sealed factory invocation in main. The sealed method IR identifies
+the returned formal or the exact returned allocation. The other operand
+keeps its evaluation and rooting effects.
 The seal checks getter receivers. Resolving the value stored in the field
 is a separate shadow query that may yield `Unknown`. A second getter
 inside the worker, checked worker arithmetic, worker allocation, worker
@@ -815,7 +835,7 @@ scalar write only after successful join. A create or join error terminates
 the process before the continuation or the context's lifetime can end.
 The worker does not use Crystal's event loop or standard output.
 
-The direct `ThreadShared` query identifies the captured construction
+The direct `ThreadShared` query identifies the captured allocation
 and records the call on it and the join. Resolve the captured value from
 the result saved when main executed the call. Its `transfers` preserve the
 getter calls, initializer bindings and intervening reference stores with
@@ -841,7 +861,7 @@ self-links and mutual cycles.
 
 After reference replay, charge one operation per distinct transfer to
 resolve the capture. The direct query also charges one publication lookup.
-The escape query instead charges one operation per expanded construction,
+The escape query instead charges one operation per expanded allocation,
 including the capture. An unresolved capture or incomplete origin yields
 `Unknown` for every candidate. Keep proven paths when a sibling edge is
 unresolved. An incomplete walk yields `Unknown` for unproven objects.
@@ -874,14 +894,18 @@ changes only the body of `pick`. Returning `self` publishes the first saved
 payload and yields 12. Returning the argument publishes the second and
 yields 38. Each history includes two selected calls to `pick` and one
 getter. Both programs evaluate `fresh(71)` into a separate caller root.
-Reverse one inner call to select that allocation and require refusal
-without artifacts for each choice of return operand.
+Reversing one inner call selects the factory result and yields 72
+for each choice of return operand.
 
-If main stores the fresh result into a field and reads it back before
-forwarding, the getter is admissible. The worker observes 71 and returns
-72. The shadow query indexes constructions in main only. Without an
-identity for the method allocation it must return `Unknown` for every
-candidate, even after another store replaces the field.
+The [invocation fixture](../spec/native/fixtures/instance-bridge-invocation-identity/main.cr)
+calls one factory twice, then stores the second result in a holder. Main
+saves that object through a getter and a forwarding call before replacing
+the field with the first result. The worker observes 72. Main still
+observes 12 from the first object. Check the history in order from
+`pick` through `item` and `replace` to the second `fresh`. Capturing
+the second result directly requires only its own call. One operation
+short of the required budget must leave the origin or publication unknown.
+Use equal factory arguments as a separate identity check.
 
 ### First foreign reference boundary
 
@@ -919,8 +943,8 @@ reverted as a single native instance corridor.
 ### Escape through strong fields
 
 On the successful path through the sealed region, the private TLS key
-keeps the stored address until deletion. Ask which main-program objects
-are reachable through that address. The
+keeps the stored address until deletion. Ask which allocations visible
+to main are reachable through that address. The
 [escape query](../src/adamas_v2/semantic/project_native_instance_escape_analysis.cr)
 seeds `EscapesToForeignSlot` only at the construction passed to
 `pthread_setspecific`. The `GC_base` borrow supplies no seed. The
@@ -938,9 +962,9 @@ Only positive facts carry the store and deletion witnesses. The retained
 root has an empty path.
 
 After source replay, traverse in breadth-first order. Enqueue each
-construction once and keep its first predecessor. This selects a shortest
+allocation once and keep its first predecessor. This selects a shortest
 path, with field declaration order breaking ties. Charge one unit per
-expanded construction, including the root. Two fields that reach the same
+expanded allocation, including the root. Two fields that reach the same
 object still have distinct initializer witnesses. They share one expansion.
 The budget bounds expansions, while the cost of each expansion depends
 on the number of fields. A self edge or a back edge to a discovered
@@ -955,9 +979,9 @@ Keep proven paths and the first cause of incompleteness in traversal
 order. A later budget stop cannot erase an earlier missing field. Unproven
 objects remain `Unknown` on an incomplete walk. An absent region or an
 allocation from another capture also yields `Unknown`. Only a complete
-walk can issue `NoEscape`, scoped to this key and interval. Method-local
-allocations, other sinks, storage placement and root removal need separate
-proofs.
+walk can issue `NoEscape`, scoped to this key and interval. Allocations that
+remain inside a method, other sinks, storage placement and root removal
+need separate proofs.
 
 The [chain fixture](../spec/native/fixtures/instance-bridge-foreign-graph/main.cr)
 distinguishes the constructor child, its replacement before the store,

@@ -516,9 +516,11 @@ field through an alias and restores it from the saved result. The four
 getter results refer to objects 0, 1, 0, 0. A preceding method allocation
 makes their physical slots 0, 2, 0, 0. Compare the three schedules against
 pinned Crystal in debug and release and inspect the actual assembler input.
-Also check a holder reached through another field, an untracked method
-result stored into a known holder, and a recursive call that can write
-only one of two holders. A store through an unresolved receiver must
+Also check a holder reached through another field, a returned allocation
+stored into a known holder, and a recursive call that can write only one
+of two holders. The origin query identifies the returned allocation,
+but the getter must remain a call until the optimizer supports its
+invocation root. A store through an unresolved receiver must
 invalidate both potential holders.
 
 In a separate Darwin arm64 probe with LLVM 22.1.8, capture the two-holder

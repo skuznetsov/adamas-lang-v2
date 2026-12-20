@@ -95,6 +95,9 @@ module AdamasV2
         expected = call.method_ir.method.owner
         argument = call.argument
         if argument.is_a?(Int32)
+          # A factory is a new origin. Its receiver is not the result.
+          return true if call.class == ProjectNativeInstanceInvocation && call.counter.nil? &&
+                         call.method_ir.class == ProjectNativeInstanceMethodIR && call.method_ir.returned_allocation
           return false unless getter_compatible?(call)
           current = call.receiver
         else

@@ -514,11 +514,22 @@ keeps the same two getters and three calls to `pick`. Changing its return
 from `self` to the argument changes the worker result from 12 to 38 in
 pinned Crystal and ProductCompiler debug and release. Only two calls to
 `pick` and one getter contribute to each history. The unselected result of
-`fresh(71)` keeps its caller root. Selecting that result directly through
-`pick` is refused. Loading it back through a field is admissible and leaves
-the capture origin unknown. Recheck both operand choices and the
-[same-object alias case](spec/native/project_native_instance_program_spec.cr)
-when method IR, source binding, publication replay or root assignment changes.
+`fresh(71)` keeps its caller root. Selecting it through either operand of
+`pick` or through a stored field yields 72.
+
+The [invocation fixture](spec/native/fixtures/instance-bridge-invocation-identity/main.cr)
+calls the same factory twice. The two results have logical IDs 2 and 3
+but physical root slots 1 and 2. The worker gets the second result,
+directly or through `pick`, `item` and the earlier `replace`. A subsequent
+store of the first result cannot redirect the saved reference.
+[Reference replay](src/adamas_v2/semantic/project_native_instance_reference_flow.cr)
+records the factory call as a new origin. Strong edges at the joined
+worker and foreign slot boundaries can also reach such an origin.
+Only main construction roots are eligible for getter substitution.
+Recheck the [identity and budget cases](spec/native/project_native_instance_program_spec.cr)
+and [product comparisons](spec/native/native_instance_product_integration_spec.cr)
+after changes to the method seal, invocation order, field history,
+publication analysis or root mapping.
 
 The Darwin arm64 native instance compiler lowers one source-owned
 `ForeignSlot` region. Its shadow report traces both objects exposed to

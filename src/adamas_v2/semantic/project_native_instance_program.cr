@@ -169,6 +169,27 @@ module AdamasV2
     end
   end
 
+  # One sealed call to a factory creates one object. Calls share the IR
+  # operation, but never the identity of the reference returned to main.
+  class ProjectNativeInstanceReturnedAllocation
+    getter logical_object_id : Int32
+    getter invocation : ProjectNativeInstanceInvocation
+    getter operation : ProjectNativeInstanceIROperation
+
+    protected def initialize(@logical_object_id, @invocation, @operation)
+    end
+
+    def klass : ProjectNativeInstanceClass
+      @invocation.method_ir.field_initialization.not_nil!.initializer.not_nil!.klass
+    end
+
+    def call_source : ProjectHirNodeHandle
+      @operation.source
+    end
+  end
+
+  alias ProjectNativeInstanceReferenceAllocation = ProjectNativeInstanceConstructInstruction | ProjectNativeInstanceReturnedAllocation
+
   class ProjectNativeInstanceJoinedThreadInstruction < ProjectNativeInstanceProgramInstruction
     getter initialization_source : ProjectHirNodeHandle
     getter published_at : ProjectHirNodeHandle
@@ -301,6 +322,7 @@ module AdamasV2
     @require_order : Array(SourceUnitKey)
     @method_irs : Array(ProjectNativeInstanceMethodIR)
     @method_indices : Hash(ProjectNativeInstanceMethod, Int32)
+    @returned_allocations : Array(ProjectNativeInstanceReturnedAllocation)
 
     private def initialize(
       @inventory : ProjectNativeInstanceInventory,
@@ -316,6 +338,16 @@ module AdamasV2
       @method_irs = seal_method_graph!(reference_methods)
       @method_indices = {} of ProjectNativeInstanceMethod => Int32
       @method_irs.each_with_index { |ir, index| @method_indices[ir.method] = index }
+
+      # Dense logical IDs extend the main construction namespace. Root
+      # slots follow execution order and are assigned separately by the plan.
+      @returned_allocations = [] of ProjectNativeInstanceReturnedAllocation
+      first_id = @instructions.count(&.is_a?(ProjectNativeInstanceConstructInstruction))
+      @instructions.each do |call|
+        next unless call.is_a?(ProjectNativeInstanceInvocation)
+        next unless object = call.method_ir.returned_allocation
+        @returned_allocations << ProjectNativeInstanceReturnedAllocation.new(first_id + @returned_allocations.size, call, object)
+      end
     end
 
     protected def self.issue(
@@ -350,6 +382,14 @@ module AdamasV2
 
     def constructions : Array(ProjectNativeInstanceConstructInstruction)
       @instructions.compact_map { |item| item.as?(ProjectNativeInstanceConstructInstruction) }
+    end
+
+    def returned_allocations : Array(ProjectNativeInstanceReturnedAllocation)
+      @returned_allocations.dup
+    end
+
+    def reference_allocations : Array(ProjectNativeInstanceReferenceAllocation)
+      Array(ProjectNativeInstanceReferenceAllocation).new.concat(constructions).concat(@returned_allocations)
     end
 
     def aliases : Array(ProjectNativeInstanceAliasInstruction)
@@ -519,7 +559,7 @@ module AdamasV2
           capture = instruction.capture
           unless ProjectNativeInstanceJoinedThreadSource.capture_compatible?(
                    capture.receiver, capture.method_ir.method.owner, objects, reference_results)
-            raise ArgumentError.new("joined thread capture requires a construction, direct getter or reference forwarding chain")
+            raise ArgumentError.new("joined thread capture requires a main construction or returned allocation, optionally through getters or forwarding")
           end
           # Worker SSA IDs have no relationship to main's reference results.
           worker_results = {} of Int32 => ProjectNativeInstanceInvocation
@@ -1213,7 +1253,7 @@ module AdamasV2
       capture = getter_call || invocation
       roots, results = ProjectNativeInstanceJoinedThreadSource.capture_prefix(@instructions)
       unless ProjectNativeInstanceJoinedThreadSource.capture_compatible?(capture.receiver, capture.method_ir.method.owner, roots, results)
-        raise refusal("UnsupportedJoinedThreadWorker", "worker capture requires a construction, direct getter or reference forwarding chain", capture.source)
+        raise refusal("UnsupportedJoinedThreadWorker", "worker capture requires a main construction or returned allocation, optionally through getters or forwarding", capture.source)
       end
       owner = invocation.method_ir.method.owner
       klass = @inventory.class_for_path(owner.qualified_path, owner.kind).not_nil!

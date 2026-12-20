@@ -29,7 +29,7 @@ module AdamasV2
     unknown_reason : ProjectNativeInstanceReferenceUnknown?
 
   record ProjectNativeInstanceThreadPublication,
-    allocation : ProjectNativeInstanceConstructInstruction,
+    allocation : ProjectNativeInstanceReferenceAllocation,
     join_source : ProjectHirNodeHandle,
     call_source : ProjectHirNodeHandle,
     transfers : Array(ProjectNativeInstanceReferenceTransfer) = [] of ProjectNativeInstanceReferenceTransfer do
@@ -61,13 +61,13 @@ module AdamasV2
     argument_source : ProjectHirNodeHandle? = nil
 
   record ProjectNativeInstanceReferenceOrigin,
-    allocation : ProjectNativeInstanceConstructInstruction?,
+    allocation : ProjectNativeInstanceReferenceAllocation?,
     transfers : Array(ProjectNativeInstanceReferenceTransfer),
     unknown_reason : ProjectNativeInstanceReferenceUnknown?
 
   record ProjectNativeInstanceStrongEdge,
-    holder : ProjectNativeInstanceConstructInstruction,
-    retained : ProjectNativeInstanceConstructInstruction,
+    holder : ProjectNativeInstanceReferenceAllocation,
+    retained : ProjectNativeInstanceReferenceAllocation,
     source : ProjectHirNodeHandle,
     call_source : ProjectHirNodeHandle,
     argument_source : ProjectHirNodeHandle
@@ -87,13 +87,13 @@ module AdamasV2
     end
 
     private record Value,
-      allocation : ProjectNativeInstanceConstructInstruction?,
+      allocation : ProjectNativeInstanceReferenceAllocation?,
       link : Link? = nil
 
     private record Slot,
       value : Value,
       constructor : ProjectNativeInstanceFieldRetention? = nil do
-      def strong_edge(holder : ProjectNativeInstanceConstructInstruction) : ProjectNativeInstanceStrongEdge?
+      def strong_edge(holder : ProjectNativeInstanceReferenceAllocation) : ProjectNativeInstanceStrongEdge?
         return unless child = value.allocation
         if initializer = constructor
           return ProjectNativeInstanceStrongEdge.new(holder, child, initializer.write.source, holder.call_source, initializer.argument_source)
@@ -107,7 +107,7 @@ module AdamasV2
 
     private alias FieldSlots = Hash(Tuple(Int32, ProjectNominalNodeRef), Slot)
 
-    @allocations : Hash(Int32, ProjectNativeInstanceConstructInstruction)
+    @allocations : Hash(Int32, ProjectNativeInstanceReferenceAllocation)
     @invocations : Hash(Int32, ProjectNativeInstanceInvocation)
     @receivers : Hash(Int32, Value)
     @results : Hash(Int32, Value)
@@ -118,7 +118,7 @@ module AdamasV2
     @thread_capture : Value? = nil
 
     def initialize(program : ProjectNativeInstanceProgram)
-      @allocations = program.constructions.to_h { |allocation| {allocation.logical_object_id, allocation} }
+      @allocations = program.reference_allocations.to_h { |allocation| {allocation.logical_object_id, allocation} }
       @invocations = program.invocations.to_h { |invocation| {invocation.result_id, invocation} }
       @receivers = {} of Int32 => Value
       @results = {} of Int32 => Value
@@ -134,7 +134,7 @@ module AdamasV2
     end
 
     # ThreadShared evidence is scoped to this program's sealed handoff.
-    def thread_publication(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : ProjectNativeInstancePublicationFact
+    def thread_publication(allocation : ProjectNativeInstanceReferenceAllocation, max_operations : Int32) : ProjectNativeInstancePublicationFact
       raise ArgumentError.new("thread publication operation budget must be nonnegative") if max_operations < 0
       unless @allocations[allocation.logical_object_id]?.try(&.same?(allocation))
         return ProjectNativeInstancePublicationFact.new(:unknown, nil, :unresolved_reference)
@@ -194,7 +194,7 @@ module AdamasV2
         retained = if write.value_id == 0
                      allocation
                    elsif write.value_id > 0 && (argument = arguments[write.value_id - 1]?).is_a?(ProjectNativeInstanceRootRef)
-                     @allocations[argument.slot]?
+                     @allocations[argument.slot]?.as?(ProjectNativeInstanceConstructInstruction)
                    end
         if retained
           facts << ProjectNativeInstanceRetentionFact.new(:known_present,
@@ -215,17 +215,17 @@ module AdamasV2
       ProjectNativeInstanceRetentionFact.new(:unknown, nil, :unresolved_reference)
     end
 
-    def foreign_strong_edges(holder : ProjectNativeInstanceConstructInstruction) : Tuple(Array(ProjectNativeInstanceStrongEdge), Bool)
+    def foreign_strong_edges(holder : ProjectNativeInstanceReferenceAllocation) : Tuple(Array(ProjectNativeInstanceStrongEdge), Bool)
       strong_edges(holder, @foreign_fields)
     end
 
-    def thread_strong_edges(holder : ProjectNativeInstanceConstructInstruction) : Tuple(Array(ProjectNativeInstanceStrongEdge), Bool)
+    def thread_strong_edges(holder : ProjectNativeInstanceReferenceAllocation) : Tuple(Array(ProjectNativeInstanceStrongEdge), Bool)
       strong_edges(holder, @thread_fields)
     end
 
     # Missing slots in a boundary snapshot are unknown. Preserve exact
     # siblings even when another field could not be resolved.
-    private def strong_edges(holder : ProjectNativeInstanceConstructInstruction, fields : FieldSlots?) : Tuple(Array(ProjectNativeInstanceStrongEdge), Bool)
+    private def strong_edges(holder : ProjectNativeInstanceReferenceAllocation, fields : FieldSlots?) : Tuple(Array(ProjectNativeInstanceStrongEdge), Bool)
       edges = [] of ProjectNativeInstanceStrongEdge
       return {edges, true} unless fields && @allocations[holder.logical_object_id]?.try(&.same?(holder))
       unresolved = false
@@ -294,7 +294,7 @@ module AdamasV2
     private def resolve(reference : ProjectNativeInstanceReference) : Value
       case reference
       when ProjectNativeInstanceRootRef
-        Value.new(@allocations[reference.slot]?)
+        Value.new(@allocations[reference.slot]?.as?(ProjectNativeInstanceConstructInstruction))
       when ProjectNativeInstanceResultRef
         @results[reference.value_id]? || unknown_value
       else
@@ -304,6 +304,7 @@ module AdamasV2
 
     private def replay(program : ProjectNativeInstanceProgram) : Nil
       fields = FieldSlots.new
+      returned = program.returned_allocations.to_h { |object| {object.invocation, object} }
       methods = program.method_irs.to_h { |ir| {ir.method, ir} }
       program.instructions.each do |instruction|
         case instruction
@@ -317,6 +318,14 @@ module AdamasV2
           ir = instruction.method_ir
           if ir.reference_tail
             apply_tail(instruction, receiver, argument_value, fields, methods)
+            next
+          end
+          if object = returned[instruction]?
+            # This sealed body only initializes its own new scalar field.
+            # Preserve existing slots, and start a new history at this call.
+            edge = ProjectNativeInstanceReferenceTransfer.new(instruction.result_id, instruction.source,
+              ir.operations.last.source, argument_source: instruction.argument_source)
+            @results[instruction.result_id] = transferred(Value.new(object), edge)
             next
           end
           operations = ir.operations

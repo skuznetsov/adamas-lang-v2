@@ -97,7 +97,9 @@ module AdamasV2
                     ret.kind.return_value? && ret.left_id == read.result_id
         flow ||= ProjectNativeInstanceReferenceFlow.new(program)
         origin = flow.origin_of_result(call, max_transfers: max_transfers)
-        next unless (allocation = origin.allocation) && origin.unknown_reason.nil? && constructed.includes?(allocation.logical_object_id)
+        # A returned allocation is not addressable by a construction ID.
+        allocation = origin.allocation.as?(ProjectNativeInstanceConstructInstruction)
+        next unless allocation && origin.unknown_reason.nil? && constructed.includes?(allocation.logical_object_id)
         forwards[call] = allocation.logical_object_id
       end
       forwards

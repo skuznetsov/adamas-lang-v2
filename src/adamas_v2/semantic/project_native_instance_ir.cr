@@ -186,6 +186,18 @@ module AdamasV2
       operation if operation && operation.kind.initialize_field?
     end
 
+    # validate_allocation! seals the constructor, its sole scalar write
+    # and the terminal local. No other object can be touched by this body.
+    def returned_allocation : ProjectNativeInstanceIROperation?
+      return unless @operations.size == 3 && (object = allocation) &&
+                    self.class.allocated_reference_signature?(@method)
+      init, returned = @operations[1], @operations[2]
+      return unless init.kind.initialize_field? && init.receiver_id == object.result_id &&
+                    init.field.try(&.value_type.kind.int32?) &&
+                    returned.kind.return_value? && returned.left_id == object.result_id
+      object
+    end
+
     # validate_reference_return! binds the sole return operand to the exact
     # source formal. Keep that distinction even if both inputs alias.
     def forwarded_reference_formal : ProjectNativeInstanceIRFormal?

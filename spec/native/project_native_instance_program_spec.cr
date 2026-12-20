@@ -416,6 +416,38 @@ describe "joined thread getter capture provenance" do
 end
 
 describe "joined thread graph publication" do
+  it "publishes the first fresh field value across a later identical factory call" do
+    source = File.read(File.join(THREAD_CAPTURE_PROJECT, "main.cr"))
+    fresh = <<-CRYSTAL
+      def fresh(value : ::Int32) : ::Payload
+        child = ::Payload.new(value)
+        child
+      end
+    CRYSTAL
+    source = source.sub("class Payload\n", "class Payload\n#{fresh}\n")
+    source = source.split("first = Payload.new", 2).first + <<-CRYSTAL
+      factory = Payload.new(0)
+      a = Node.new(factory)
+      first = factory.fresh(11)
+      puts(a.replace_item(first, 0))
+      second = factory.fresh(11)
+      result = 0
+      ::Thread.new { result = a.item(0).bump(1) }.join
+      puts(result)
+      CRYSTAL
+    program = build_foreign_graph_variant(source)
+    factory, node = program.constructions
+    first, second = program.returned_allocations
+    closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 2)
+    fact = closure.query(first)
+    fact.escape.escapes_to_thread?.should be_true
+    fact.path.map(&.holder).should eq([node])
+    fact.path.first.retained.same?(first).should be_true
+    [factory, second].each { |outside| closure.query(outside).escape.no_escape?.should be_true }
+    partial = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 1)
+    partial.query(first).unknown_reason.try(&.budget_exhausted?).should be_true
+  end
+
   it "publishes the captured receiver and its strong graph with a bounded walk" do
     _, program = build_instance_program(THREAD_GRAPH_PROJECT, "thread-graph-budget")
     first, second, third, a, b, c = program.constructions
@@ -807,7 +839,7 @@ describe "cyclic foreign escape" do
     edges, unresolved = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program).foreign_strong_edges(b)
     unresolved.should be_false
     targets = edges.map(&.retained)
-    targets.should eq([second, a]), "expected b to retain [second, a], got #{targets.map(&.local_name)}"
+    targets.should eq([second, a]), "expected b to retain [second, a], got #{targets.map(&.logical_object_id)}"
   end
 
   it "initializes a self edge without consuming a constructor argument" do
@@ -825,7 +857,7 @@ describe "cyclic foreign escape" do
     flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
     [a, b].each do |holder|
       targets = flow.foreign_strong_edges(holder).first.map(&.retained)
-      targets.should eq([b]), "expected #{holder.local_name} to retain [b], got #{targets.map(&.local_name)}"
+      targets.should eq([b]), "expected #{holder.local_name} to retain [b], got #{targets.map(&.logical_object_id)}"
     end
     complete = AdamasV2::ProjectNativeInstanceEscapeAnalysis.foreign_retention(program, max_operations: 2)
     complete.query(borrowed).escape.no_escape?.should be_true
@@ -1857,5 +1889,112 @@ describe "local receiver alias IR seal" do
       forged[4] = forge.forge_for_spec(ops[4].kind, nil, nil, 3, nil, nil, nil, call_source)
       expect_raises(ArgumentError, "invalid local allocation alias") { seal.issue_for_spec(inventory, bad, forged) }
     end
+  end
+end
+
+private def invocation_identity_source : String
+  File.read(File.join(__DIR__, "fixtures", "instance-bridge-invocation-identity", "main.cr"))
+end
+
+describe "invocation-specific returned allocations" do
+  it "preserves a stored result across an intervening factory call" do
+    source = invocation_identity_source
+      .sub("got = holder.item(0)", "extra = factory.fresh(99)\ngot = holder.item(0)")
+    program = build_foreign_graph_variant(source)
+    first, second, extra = program.returned_allocations
+    pick = program.invocations.find! { |call| call.method_ir.method.name == "pick" }
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    flow.origin_of_result(pick, max_transfers: 64).allocation.not_nil!.same?(second).should be_true
+    flow.thread_publication(second, max_operations: 5).state.known_present?.should be_true
+    [first, extra].each { |outside| flow.thread_publication(outside, max_operations: 5).state.known_absent?.should be_true }
+  end
+
+  it "keeps a direct fresh capture distinct after another call to the same factory" do
+    source = invocation_identity_source
+      .sub("saved = got.pick(first)", "saved = second")
+      .sub("factory.fresh(71)", "factory.fresh(11)")
+    program = build_foreign_graph_variant(source)
+    first, second = program.returned_allocations
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    origin = flow.thread_capture_origin(max_transfers: 1)
+    origin.allocation.not_nil!.same?(second).should be_true
+    origin.transfers.size.should eq(1)
+    origin.transfers.first.call_source.should eq(second.invocation.source)
+    flow.thread_publication(second, max_operations: 2).state.known_present?.should be_true
+    flow.thread_publication(first, max_operations: 2).state.known_absent?.should be_true
+    flow.thread_publication(second, max_operations: 1).unknown_reason.try(&.budget_exhausted?).should be_true
+  end
+
+  it "keeps repeated fresh results distinct through getters, forwarding and publication" do
+    program = build_foreign_graph_variant(invocation_identity_source)
+    factory, holder = program.constructions
+    first, second = program.returned_allocations
+    first.same?(second).should be_false
+    first.logical_object_id.should_not eq(second.logical_object_id)
+    program.reference_allocations.should eq([factory, holder, first, second])
+    fresh = program.invocations.select(&.method_ir.method.name.==("fresh"))
+    fresh.size.should eq(2)
+    [first, second].zip(fresh).each do |allocation, call|
+      allocation.invocation.same?(call).should be_true
+      allocation.operation.same?(call.method_ir.allocation.not_nil!).should be_true
+      allocation.klass.should eq(factory.klass)
+    end
+    item = program.invocations.find! { |call| call.method_ir.method.name == "item" }
+    pick = program.invocations.find! { |call| call.method_ir.method.name == "pick" }
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    origin = flow.origin_of_result(pick, max_transfers: 64)
+    origin.allocation.not_nil!.same?(second).should be_true
+    store = program.invocations.find! { |call| call.method_ir.method.name == "replace" }
+    origin.transfers.map(&.call_source).should eq([pick.source, item.source, store.source, fresh.last.source])
+    terminal = origin.transfers.last
+    terminal.result_id.should eq(fresh.last.result_id)
+    terminal.return_source.should eq(fresh.last.method_ir.operations.last.source)
+    terminal.argument_source.should eq(fresh.last.argument_source)
+    flow.origin_of_result(fresh.first, max_transfers: 1).allocation.not_nil!.same?(first).should be_true
+    (0...origin.transfers.size).each do |budget|
+      partial = flow.origin_of_result(pick, max_transfers: budget)
+      partial.allocation.should be_nil
+      partial.unknown_reason.try(&.budget_exhausted?).should be_true
+      partial.transfers.should eq(origin.transfers.first(budget))
+    end
+    cost = origin.transfers.size + 1
+    flow.thread_publication(second, max_operations: cost).state.known_present?.should be_true
+    flow.thread_publication(first, max_operations: cost).state.known_absent?.should be_true
+    flow.thread_publication(second, max_operations: cost - 1).state.unknown?.should be_true
+    closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: cost)
+    closure.query(second).transfers.should eq(origin.transfers)
+    closure.query(first).escape.no_escape?.should be_true
+    other = build_foreign_graph_variant(invocation_identity_source)
+    foreign = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(other, max_operations: cost).query(second)
+    foreign.escape.unknown?.should be_true
+    foreign.transfers.should be_empty
+    AdamasV2::ProjectNativeInstanceReferenceFlow.new(other).thread_publication(second, max_operations: cost).state.unknown?.should be_true
+  end
+
+  it "follows a fresh object stored in a foreign-published holder by identity" do
+    source = File.read(File.join(FOREIGN_GRAPH_PROJECT, "main.cr"))
+    method = <<-CRYSTAL
+      def fresh(value : ::Int32) : ::Payload
+        child = ::Payload.new(value)
+        child
+      end
+    CRYSTAL
+    source = source.sub("class Payload\n", "class Payload\n#{method}\n")
+      .sub("second = Payload.new(37)", "second = first.fresh(37)")
+    program = build_foreign_graph_variant(source)
+    first, third, holder, other_holder, envelope, _ = program.constructions
+    second = program.returned_allocations.first
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    edges, unresolved = flow.foreign_strong_edges(holder)
+    unresolved.should be_false
+    edges.first.retained.same?(second).should be_true
+    closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.foreign_retention(program, max_operations: 3)
+    fact = closure.query(second)
+    fact.escape.escapes_to_foreign_slot?.should be_true
+    fact.path.map(&.holder).should eq([envelope, holder])
+    fact.path.last.retained.same?(second).should be_true
+    [first, third, other_holder].each { |outside| closure.query(outside).escape.no_escape?.should be_true }
+    partial = AdamasV2::ProjectNativeInstanceEscapeAnalysis.foreign_retention(program, max_operations: 2)
+    partial.query(second).unknown_reason.try(&.budget_exhausted?).should be_true
   end
 end

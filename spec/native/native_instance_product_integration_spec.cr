@@ -229,7 +229,7 @@ private def native_thread_forward_source(returned : String) : String
   source
 end
 
-private def check_native_thread_forwarding(source : String, expected : String, &)
+private def check_native_thread_forwarding(source : String, expected : String, *, roots : Int32 = 5, &)
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-thread-forward") do |scratch|
     project = File.join(scratch, "source")
     Dir.mkdir(project)
@@ -244,11 +244,10 @@ private def check_native_thread_forwarding(source : String, expected : String, &
       observed.assembler_input.should eq(baseline.assembler_input)
       report = observed.report.not_nil!
       # The fresh allocation needs its own caller root even when unselected.
-      report.program.root_slot_count.should eq(5)
-      report.thread_publications.size.should eq(4)
-      report.thread_escapes.size.should eq(4)
-      observed.assembler_input.not_nil!.should match(/call void @instance_method_\d+\(ptr %receiver_2, i32 71, ptr %root_slot_4\)/)
-      yield report
+      report.program.root_slot_count.should eq(roots)
+      report.thread_publications.size.should eq(roots)
+      report.thread_escapes.size.should eq(roots)
+      yield report, observed.assembler_input.not_nil!
       stdout = IO::Memory.new
       stderr = IO::Memory.new
       status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout, error: stderr)
@@ -1569,7 +1568,7 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
-  it "keeps an unknown stored reference dynamic until a known write restores the field" do
+  it "keeps a returned allocation dynamic until a main construction replaces it" do
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-field-flow/main.cr"))
     fresh = <<-CRYSTAL
         def fresh(value : ::Int32) : ::Payload
@@ -1592,6 +1591,9 @@ describe "ProductCompiler native instance integration" do
       native_reference_program_output(output).should eq(oracle[:stdout])
       plan = observed.report.not_nil!.instance_plan
       reads = plan.program.invocations.select(&.method_ir.method.name.==("item"))
+      flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(plan.program)
+      origin = flow.origin_of_result(reads[1], max_transfers: plan.program.invocations.size)
+      origin.allocation.should eq(plan.program.returned_allocations.first)
       getter = plan.method_symbol(reads.first.method_ir)
       ir = observed.assembler_input.not_nil!
       ir.scan(/call ptr @#{getter}\(/).size.should eq(1)
@@ -2158,7 +2160,7 @@ describe "ProductCompiler native instance integration" do
           edges, unresolved = flow.foreign_strong_edges(holder)
           unresolved.should be_false
           targets = edges.map(&.retained)
-          targets.should eq(expected), "expected #{holder.local_name} to retain #{expected.map(&.local_name)}, got #{targets.map(&.local_name)}"
+          targets.should eq(expected), "expected #{holder.local_name} to retain #{expected.map(&.logical_object_id)}, got #{targets.map(&.logical_object_id)}"
         end
         facts = report.foreign_escapes
         facts.map(&.escape).should eq([
@@ -2548,7 +2550,8 @@ describe "ProductCompiler native instance integration" do
 
   {"self" => {0, "12"}, "other" => {1, "38"}}.each do |returned, (selected_link, expected)|
     it "publishes only the #{returned} reference forwarding path to a joined worker" do
-      check_native_thread_forwarding(native_thread_forward_source(returned), "17\n#{expected}\n") do |report|
+      check_native_thread_forwarding(native_thread_forward_source(returned), "17\n#{expected}\n") do |report, ir|
+        ir.should match(/call void @instance_method_\d+\(ptr %receiver_2, i32 71, ptr %root_slot_4\)/)
         program = report.program
         join = program.joined_thread.not_nil!
         ref = join.capture.receiver.as(AdamasV2::ProjectNativeInstanceResultRef)
@@ -2589,17 +2592,76 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
-  it "keeps joined worker provenance unknown when main forwards a fresh result through a field" do
-    source = native_thread_forward_source("self").sub("from_left = left.pick(extra)",
-      "puts(first_holder.replace(extra, 0))\nreread = first_holder.item(0)\nfrom_left = reread.pick(right)")
-    check_native_thread_forwarding(source, "17\n17\n72\n") do |report|
-      report.thread_publications.each do |fact|
-        fact.state.unknown?.should be_true
-        fact.unknown_reason.try(&.unresolved_reference?).should be_true
+  {"direct" => false, "forwarded" => true}.each do |variant, forwarded|
+    it "publishes the exact invocation allocation through a #{variant} path" do
+      fixture = File.realpath(File.join(__DIR__, "fixtures", "instance-bridge-invocation-identity"))
+      source = File.read(File.join(fixture, "main.cr"))
+      source = source.sub("saved = got.pick(first)", "saved = second") unless forwarded
+      check_native_thread_forwarding(source, "17\n17\n72\n12\n", roots: 4) do |report|
+        program = report.program
+        returned = program.returned_allocations
+        returned.size.should eq(2)
+        first, second = returned
+        first.call_source.should eq(second.call_source)
+        first.invocation.result_id.should_not eq(second.invocation.result_id)
+        first.logical_object_id.should eq(2)
+        second.logical_object_id.should eq(3)
+        report.instance_plan.invocation_root_slot(first.invocation.result_id).should eq(1)
+        report.instance_plan.invocation_root_slot(second.invocation.result_id).should eq(2)
+        join = program.joined_thread.not_nil!
+        ref = join.capture.receiver.as(AdamasV2::ProjectNativeInstanceResultRef)
+        call = program.invocations.find! { |invocation| invocation.result_id == ref.value_id }
+        flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+        origin = flow.origin_of_result(call, max_transfers: program.invocations.size)
+        origin.allocation.should eq(second)
+        origin.transfers.map { |transfer| report.source_snapshot.resolve(transfer.call_source).name }
+          .should eq(forwarded ? ["pick", "item", "replace", "fresh"] : ["fresh"])
+        terminal = origin.transfers.last
+        terminal.result_id.should eq(second.invocation.result_id)
+        terminal.call_source.should eq(second.invocation.source)
+        terminal.argument_source.should eq(second.invocation.argument_source)
+        report.thread_publications.each_with_index do |publication, index|
+          if index == second.logical_object_id
+            publication.state.known_present?.should be_true
+            publication.witness.not_nil!.allocation.should eq(second)
+            publication.witness.not_nil!.transfers.should eq(origin.transfers)
+          else
+            publication.state.known_absent?.should be_true
+          end
+        end
+        report.thread_escapes.each_with_index do |escape, index|
+          if index == second.logical_object_id
+            escape.escape.escapes_to_thread?.should be_true
+            escape.transfers.should eq(origin.transfers)
+          else
+            escape.escape.no_escape?.should be_true
+          end
+        end
       end
-      report.thread_escapes.each do |fact|
-        fact.escape.unknown?.should be_true
-        fact.unknown_reason.try(&.uncovered_use?).should be_true
+    end
+  end
+
+  {
+    "field" => {native_thread_forward_source("self").sub("from_left = left.pick(extra)",
+      "puts(first_holder.replace(extra, 0))\nreread = first_holder.item(0)\nfrom_left = reread.pick(right)"), "17\n17\n72\n"},
+    "receiver" => {native_thread_forward_source("self").sub("left.pick(extra)", "extra.pick(left)"), "17\n72\n"},
+    "argument" => {native_thread_forward_source("other").sub("extra.pick(right)", "right.pick(extra)"), "17\n72\n"},
+  }.each do |variant, (source, expected)|
+    it "publishes a fresh result through the #{variant} forwarding path" do
+      check_native_thread_forwarding(source, expected) do |report|
+        program = report.program
+        allocation = program.returned_allocations.first
+        origin = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program).thread_capture_origin(max_transfers: program.invocations.size)
+        origin.allocation.should eq(allocation)
+        origin.transfers.last.result_id.should eq(allocation.invocation.result_id)
+        report.thread_publications.each_with_index do |fact, index|
+          fact.state.known_present?.should eq(index == allocation.logical_object_id)
+          fact.state.known_absent?.should eq(index != allocation.logical_object_id)
+        end
+        report.thread_escapes.each_with_index do |fact, index|
+          fact.escape.escapes_to_thread?.should eq(index == allocation.logical_object_id)
+          fact.escape.no_escape?.should eq(index != allocation.logical_object_id)
+        end
       end
     end
   end
@@ -2614,23 +2676,12 @@ describe "ProductCompiler native instance integration" do
     CRYSTAL
     allocates = original.sub("class Payload\n", "class Payload\n#{factory}\n")
       .sub("selected.item(7)", "second.fresh(7)")
-    capture = File.read(File.join(NATIVE_INSTANCE_THREAD_CAPTURE, "main.cr"))
-    fresh = capture.sub("class Payload\n", "class Payload\n#{factory}\n")
-      .sub("payload = saved.item(0)", "payload = first.fresh(0)")
-    # Reverse one inner call. Always tracing the receiver or always tracing
-    # the argument would admit one of these two fresh captures.
-    fresh_self = native_thread_forward_source("self").sub("left.pick(extra)", "extra.pick(left)")
-    fresh_argument = native_thread_forward_source("other").sub("extra.pick(right)", "right.pick(extra)")
-    capture_error = "worker capture requires a construction, direct getter or reference forwarding chain"
     variants = {
-      fresh:          {fresh, capture_error},
-      fresh_self:     {fresh_self, capture_error},
-      fresh_argument: {fresh_argument, capture_error},
-      checked:        {original.sub("@value &+ delta", "@value + delta"), "worker method limited to a field read and wrapping Int32 arithmetic"},
-      nested:         {original.sub("selected.item(7)", "selected.link(0).item(7)"), "receiver call must use a local object binding"},
-      allocating:     {allocates, "worker getter must directly read one reference field"},
-      argument:       {original.sub("selected.item(7)", "selected.item(first)"), "unsuffixed decimal Int32 literals"},
-      detached:       {original.sub(" }.join", " }"), "object construction requires"},
+      checked:    {original.sub("@value &+ delta", "@value + delta"), "worker method limited to a field read and wrapping Int32 arithmetic"},
+      nested:     {original.sub("selected.item(7)", "selected.link(0).item(7)"), "receiver call must use a local object binding"},
+      allocating: {allocates, "worker getter must directly read one reference field"},
+      argument:   {original.sub("selected.item(7)", "selected.item(first)"), "unsuffixed decimal Int32 literals"},
+      detached:   {original.sub(" }.join", " }"), "object construction requires"},
     }
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-thread-graph-refusal") do |scratch|
       variants.each do |name, (content, message)|
@@ -2729,7 +2780,7 @@ describe "ProductCompiler native instance integration" do
         expect_raises(ArgumentError, "allocated return must use the exact constructed reference") do
           allocation.with_forged_allocated_return_for_spec
         end
-        report.receivers.map(&.receiver_object_id).should eq([0, 0, nil, nil, 1])
+        report.receivers.map(&.receiver_object_id).should eq([0, 0, 2, 3, 1])
 
         stdout = IO::Memory.new
         stderr = IO::Memory.new
@@ -3283,7 +3334,7 @@ describe "ProductCompiler native instance integration" do
           predicted_stdout = String.build do |stdout|
             report.program.invocations.zip(report.receivers).each do |invocation, receiver|
               if invocation.method_ir.method.result_type.kind.int32?
-                stdout.puts(receiver.origin.allocation.not_nil!.initial_value.as(Int32) + invocation.argument.as(Int32))
+                stdout.puts(receiver.origin.allocation.not_nil!.as(AdamasV2::ProjectNativeInstanceConstructInstruction).initial_value.as(Int32) + invocation.argument.as(Int32))
               end
             end
           end
