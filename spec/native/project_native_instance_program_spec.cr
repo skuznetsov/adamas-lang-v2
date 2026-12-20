@@ -2648,3 +2648,136 @@ describe "chained local receiver provenance" do
     end
   end
 end
+
+private def forwarded_receiver_program(main = "saved = a.keep(b).pick(c.fresh(83))\nputs(saved.value(1))")
+  source = <<-CRYSTAL
+  class Node
+    def initialize(@value : ::Int32)
+    end
+
+    def keep(other : ::Node) : ::Node
+      self
+    end
+
+    def pick(other : ::Node) : ::Node
+      other
+    end
+
+    def fresh(value : ::Int32) : ::Node
+      made = ::Node.new(value)
+      made
+    end
+
+    def value(delta : ::Int32) : ::Int32
+      @value &+ delta
+    end
+  end
+
+  a = Node.new(11)
+  b = Node.new(37)
+  c = Node.new(71)
+  #{main}
+  CRYSTAL
+  build_foreign_graph_variant(source)
+end
+
+describe "forwarded receiver provenance" do
+  it "tracks self and computed arguments through mixed receiver chains" do
+    program = forwarded_receiver_program
+    a, b, c = program.constructions
+    keep, fresh, pick, value = program.invocations
+    keep.method_ir.method.name.should eq("keep")
+    fresh.method_ir.method.name.should eq("fresh")
+    pick.method_ir.method.name.should eq("pick")
+    value.receiver.should eq(AdamasV2::ProjectNativeInstanceResultRef.new(pick.result_id))
+    pick.receiver.should eq(AdamasV2::ProjectNativeInstanceResultRef.new(keep.result_id))
+    pick.argument.should eq(AdamasV2::ProjectNativeInstanceResultRef.new(fresh.result_id))
+    created = program.returned_allocations.first
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    kept = flow.origin_of_result(keep, max_transfers: 8)
+    kept.allocation.not_nil!.same?(a).should be_true
+    kept.transfers.size.should eq(1)
+    # The argument b is evaluated but is discarded by keep.
+    kept.transfers.first.argument_source.should be_nil
+    picked = flow.origin_of_result(pick, max_transfers: 8)
+    picked.allocation.not_nil!.same?(created).should be_true
+    picked.transfers.map(&.call_source).should eq([pick.source, fresh.source])
+    picked.transfers.first.argument_source.should eq(pick.argument_source)
+    picked.transfers.first.return_source.should eq(pick.method_ir.operations.last.source)
+    flow.origin_of_receiver(value, max_transfers: 8).allocation.not_nil!.same?(created).should be_true
+    [b, c].each { |decoy| picked.allocation.not_nil!.same?(decoy).should be_false }
+    (0...picked.transfers.size).each do |budget|
+      partial = flow.origin_of_result(pick, max_transfers: budget)
+      partial.unknown_reason.try(&.budget_exhausted?).should be_true
+      partial.transfers.should eq(picked.transfers.first(budget))
+    end
+  end
+
+  {"keep" => 0, "pick" => 1}.each do |method, index|
+    it "publishes only the fresh object selected by #{method} from two inline factories" do
+      program = forwarded_receiver_program(<<-CRYSTAL)
+        saved = a.fresh(11).#{method}(b.fresh(37))
+        result = 0
+        ::Thread.new { result = saved.value(1) }.join
+        puts(result)
+        CRYSTAL
+      flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+      selected = program.returned_allocations[index]
+      origin = flow.thread_capture_origin(max_transfers: 2)
+      origin.allocation.not_nil!.same?(selected).should be_true
+      origin.transfers.map(&.call_source).should eq([program.invocations.last.source, selected.invocation.source])
+      flow.thread_publication(selected, max_operations: 2).unknown_reason.try(&.budget_exhausted?).should be_true
+      program.reference_allocations.each do |allocation|
+        fact = flow.thread_publication(allocation, max_operations: 3)
+        if allocation.same?(selected)
+          fact.state.known_present?.should be_true
+        else
+          fact.state.known_absent?.should be_true
+        end
+      end
+    end
+  end
+
+  it "rejects a prior same-typed receiver substituted for a computed argument" do
+    program = forwarded_receiver_program
+    keep, fresh, pick, _ = program.invocations
+    program.with_factory_operand_for_spec(pick, value_index: 0, source_index: 0)
+    # keep is already available and has the same nominal type as fresh.
+    expect_raises(ArgumentError, "receiver call differs from exact source argument") do
+      program.with_factory_operand_for_spec(pick, value_index: 0, source_index: 0,
+        replacement: AdamasV2::ProjectNativeInstanceResultRef.new(keep.result_id))
+    end
+  end
+end
+
+describe "forwarded receiver fixture provenance" do
+  it "preserves getter and factory identities across self and argument returns" do
+    root = File.realpath(File.join(__DIR__, "fixtures", "instance-bridge-forwarded-receivers"))
+    program = build_instance_program(root, "forwarded-fixture").last
+    first, second, _, holder = program.constructions
+    calls = program.invocations
+    keeps = calls.select { |call| call.method_ir.method.name == "keep" }
+    picks = calls.select { |call| call.method_ir.method.name == "pick" }
+    creates = calls.select { |call| call.method_ir.method.name == "create" }
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    kept = flow.origin_of_result(keeps.first, max_transfers: 64)
+    kept.allocation.not_nil!.same?(first).should be_true
+    kept.transfers.first.argument_source.should be_nil
+    kept.transfers.map(&.call_source).should_not contain(creates.first.source)
+    selected = flow.origin_of_result(picks.first, max_transfers: 64)
+    selected.allocation.not_nil!.same?(second).should be_true
+    selected.transfers.first.argument_source.should eq(picks.first.argument_source)
+    selected.transfers.map(&.call_source).should_not contain(keeps.first.source)
+
+    # The second pick selects a getter on holder, whose field still contains
+    # first when the expression is evaluated.
+    selected = flow.origin_of_result(picks[1], max_transfers: 64)
+    selected.allocation.not_nil!.same?(first).should be_true
+    selected.transfers.first.argument_source.should eq(picks[1].argument_source)
+    selected.transfers.last.field_retention.not_nil!.holder.same?(holder).should be_true
+    creates.each do |call|
+      created = program.returned_allocations.find! { |allocation| allocation.invocation.same?(call) }
+      flow.origin_of_result(call, max_transfers: 1).allocation.not_nil!.same?(created).should be_true
+    end
+  end
+end

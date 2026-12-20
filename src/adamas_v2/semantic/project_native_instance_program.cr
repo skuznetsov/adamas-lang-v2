@@ -194,7 +194,7 @@ module AdamasV2
     end
 
     def inline_reference_producer? : Bool
-      !@method_ir.returned_allocation.nil? || direct_reference_getter?
+      !@method_ir.returned_allocation.nil? || !@method_ir.forwarded_reference_formal.nil? || direct_reference_getter?
     end
 
     # Preserve the single-operand fast path. Tail counters have a separate
@@ -786,7 +786,7 @@ module AdamasV2
                                                    producer.source
                                                  end
                                                end
-                             value_sources && instruction.method_ir.returned_allocation && ordered &&
+                             value_sources && instruction.method_ir.accepts_computed_arguments? && ordered &&
                                producer_source && argument_node.ref == producer_source.source_ref.node_ref
                            end
         raise ArgumentError.new("receiver call differs from exact source argument") unless argument_matches
@@ -1440,7 +1440,7 @@ module AdamasV2
         required = outer ? ProjectNativeInstanceTypeKind::Reference : result_kind
         invocation = resolve_receiver_call!(origin, current, required, receiver_call: producer)
         if outer && !invocation.inline_reference_producer?
-          raise refusal("UnsupportedReceiverExpression", "receiver call result must be a direct field getter or fresh factory", handle(origin, current.ref))
+          raise refusal("UnsupportedReceiverExpression", "a chained receiver requires a reference getter, a fresh factory, or a method returning self or its reference parameter", handle(origin, current.ref))
         end
         @next_value_id += 1
         @instructions << invocation
@@ -1465,7 +1465,7 @@ module AdamasV2
         receiver = origin.tree.resolve(call.children.first)
         receiver = unwrap_node(origin.tree, receiver) if result_id.nil?
         unless receiver.kind.var? && receiver.name
-          message = result_id ? "receiver call must use a local object binding" : "receiver call must use a local object binding or direct field getter or fresh factory result"
+          message = result_id ? "receiver call must use a local object binding" : "receiver call must use a local object binding or a chain starting at one"
           raise refusal("UnsupportedReceiverExpression", message, handle(origin, receiver.ref))
         end
         receiver_ref, owner = @locals[receiver.name.not_nil!]? ||
@@ -1483,7 +1483,7 @@ module AdamasV2
       argument_node = origin.tree.resolve(call.children[1])
       # Workers supply their own IDs. Main assigns the call's ID only after
       # every computed argument has emitted its own instructions, left to right.
-      computed = result_id.nil? && !method_ir.returned_allocation.nil?
+      computed = result_id.nil? && method_ir.accepts_computed_arguments?
       argument_value = instance_argument!(origin, argument_node, parameters.first.value_type, computed)
       if parameters.size > 1 && method_ir.returned_allocation
         additional = Array(ProjectNativeInstanceArgument).new(parameters.size - 1) do |offset|
@@ -1525,7 +1525,7 @@ module AdamasV2
       if computed && operand.kind.call? && operand.call_form.try(&.receiver_parenthesized?) == true && operand.children.size >= 2
         invocation = lower_receiver_call!(origin, operand, ProjectNativeInstanceTypeKind::Reference)
         unless invocation.inline_reference_producer?
-          raise refusal("UnsupportedFactoryReferenceArgument", "factory reference arguments require a direct field getter or fresh factory", handle(origin, operand.ref))
+          raise refusal("UnsupportedFactoryReferenceArgument", "reference arguments require a reference getter, a fresh factory, or a method returning self or its reference parameter", handle(origin, operand.ref))
         end
         unless invocation.method_ir.method.result_type.same_type?(type)
           raise refusal("InvalidInstanceReferenceArgument", "reference argument must produce ::#{expected_owner.qualified_name}", handle(origin, operand.ref))

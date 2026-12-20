@@ -581,8 +581,13 @@ and the call trace on allocation refusal. Recheck these and the
 after changes to operand validation, getter forwarding or root lifetimes.
 
 Native main [receiver chains](spec/native/fixtures/instance-bridge-chained-receivers/main.cr)
-start at a local and can continue through fresh factory results and
-direct reference getters. The [program validator](src/adamas_v2/semantic/project_native_instance_program.cr)
+start at a local and can continue through fresh factories, direct
+reference getters and [methods that return the receiver or its sole
+same-class argument](spec/native/fixtures/instance-bridge-forwarded-receivers/main.cr).
+Both operands run even when only one supplies the result. The reference
+flow follows the selected operand through the return to its origin.
+Every fresh object keeps its own root, including a discarded argument.
+The [program validator](src/adamas_v2/semantic/project_native_instance_program.cr)
 binds each receiver to its exact earlier source call. A stale result of
 the same type must fail validation even when the last argument is correct.
 Recheck [getter snapshots](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding)

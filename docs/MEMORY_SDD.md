@@ -296,12 +296,14 @@ one `::Int32` or a positional list containing at least one reference.
 In a list, references and `::Int32` parameters can appear in any order.
 Each reference in a multi-parameter signature must name the exact class
 of a declared strong field. Reference arguments can name local aliases,
-earlier factory results or saved getter results. In main they can also
-call a direct reference field getter or another fresh factory. Either
-result can itself receive the next call in a chain rooted at a local.
+earlier factory results or saved getter results. In main a chain rooted
+at a local can continue through a fresh factory, a direct reference field
+getter or a method returning `self` or its sole reference parameter.
 The getter takes one Int32 literal and reads its receiver's field.
-Each producer must return the exact nominal type. A method that simply
-returns a reference parameter stays outside this inline form.
+The forwarding method takes and returns the exact receiver class and
+its body consists of the selected formal alone. Factories and forwarding
+methods can also take these chains as reference arguments. Each argument
+must match the exact nominal type, even if the method returns `self`.
 An Int32 factory argument can be an unsuffixed decimal literal, an admitted
 Int32 call on a local or chained receiver, or a checked sum of these expressions.
 Parentheses group operands. Ordinary calls, counters, worker calls and
@@ -418,6 +420,16 @@ refuses requests 5 through 11 individually. The
 passes the final child to a joined worker. Its provenance includes the
 intermediate calls, while only the captured child escapes to that thread.
 Worker receiver syntax and the process-lifetime root policy stay unchanged.
+
+The [forwarded receiver fixture](../spec/native/fixtures/instance-bridge-forwarded-receivers/main.cr)
+distinguishes evaluation from identity. Both operands run, receiver first.
+The returned reference follows only the selected operand and uses its
+existing root. Even the fresh argument discarded by `keep` occupies its
+own slot. The host checks all nine roots, forces collections between
+requests and refuses requests 5 through 9 one at a time. Four markers
+and the output prefix at each trap check ordering. In the paired thread
+publication tests, only the selected fresh object reaches the joined
+worker. Exhausting the traversal budget leaves publication unknown.
 
 Compare two calls to the same method on the emitted product path with
 pinned Crystal in debug and release. Interleave a main construction

@@ -626,6 +626,14 @@ factory argument. Compare both paths with pinned Crystal and recheck
 [root publication order](MEMORY_SDD.md#first-returned-method-allocation)
 after changes to receiver lowering, storage or forwarding.
 
+The [forwarded receiver fixture](../spec/native/fixtures/instance-bridge-forwarded-receivers/main.cr)
+passes getter and factory results through methods returning `self` or
+their argument. Only three getter calls change into root loads. All four
+`keep` calls, five `pick` calls, five factory calls and four argument
+markers remain. In particular, a discarded argument can allocate or
+trap. Compare the assembler input, output and allocation trace again
+when changing reference provenance or call scheduling.
+
 For the mixed-argument fixture, a Darwin arm64 probe captured
 `module.opt.bc` and `module.o` after LLVM 22.1.8 `llc`. Direct and empty
 objects were byte-identical in each mode. At O2, forwarding reduced

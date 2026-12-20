@@ -207,6 +207,10 @@ module AdamasV2
       @formals[@operations.first.left_id.not_nil!]
     end
 
+    def accepts_computed_arguments? : Bool
+      !returned_allocation.nil? || !forwarded_reference_formal.nil?
+    end
+
     protected def self.reference_forwarding_signature?(method : ProjectNativeInstanceMethod) : Bool
       owner_type = ProjectNativeInstanceValueType.reference(method.owner)
       parameters = method.parameters

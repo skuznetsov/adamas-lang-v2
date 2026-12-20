@@ -4629,11 +4629,9 @@ describe "ProductCompiler inline factory references" do
 
   it "rejects wrong result types and calls outside inline factory arguments before publication" do
     template = File.read(File.join(__DIR__, "fixtures/instance-bridge-factory-inline-references/main.cr"))
-    template = template.sub("class Payload", "class Payload\n  def forward(other : ::Payload) : ::Payload\n    other\n  end")
     {
       {"(factory.left(0))", "factory.fresh(first, 5, second)", "reference argument must produce ::Payload"},
       {"(factory.left(0))", "first.bump(0)", "instance call must produce a reference"},
-      {"(factory.left(0))", "first.forward(second)", "require a direct field getter or fresh factory"},
       {"alias_factory.replace(replacement, 0)", "alias_factory.replace(factory.right(0), 0)", "reference argument must name an object of ::Payload"},
     }.each do |original, replacement, diagnostic|
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("inline-factory-refusal") do |scratch|
@@ -4697,39 +4695,97 @@ describe "ProductCompiler inline factory references" do
 end
 
 describe "ProductCompiler chained receivers" do
-  it "preserves receiver provenance, snapshots and evaluation across schedules" do
-    fixture = File.join(__DIR__, "fixtures/instance-bridge-chained-receivers")
-    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
-    oracle[:success].should be_true, oracle[:stderr]
-    oracle[:stdout].should eq("23\n11\n1\n3\n17\n11\n3\n")
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("chained-receivers") do |scratch|
-      %w(debug release).each do |mode|
-        original = nil
-        {AdamasV2::NativeInstanceOptimizationMode::Direct,
-         AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
-         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
-          output = File.join(scratch, "#{mode}-#{optimization}")
-          observed = observe_native_instance_emission(fixture, output, mode,
-            report_enabled: true, instance_optimization: optimization)
-          native_reference_program_output(output).should eq(oracle[:stdout])
-          ir = observed.assembler_input.not_nil!
-          plan = observed.report.not_nil!.instance_plan
-          plan.root_slot_count.should eq(11)
-          # Four main constructions and two shared factory bodies.
-          ir.scan(/call ptr @GC_malloc\(/).size.should eq(6)
-          ir.scan(/call void @GC_add_roots\(/).size.should eq(1)
-          {"fresh" => 5, "create" => 2, "mark" => 2, "replace" => 1}.each do |name, count|
-            symbol = plan.method_symbol(plan.method_irs.find!(&.method.name.==(name)))
-            ir.scan(/call (?:void|i32) @#{symbol}\(/).size.should eq(count), name
+  # Each fixture has four main roots. Refuse every subsequent allocation
+  # separately and check how much output preceded that particular trap.
+  [
+    {
+      name: "chained", slots: 11, getters: 5,
+      calls: {"fresh" => 5, "create" => 2, "mark" => 2, "replace" => 1},
+      marks: [{1, 5}, {2, 7}],
+      stdout: "23\n11\n1\n3\n17\n11\n3\n",
+      lines_before_trap: [1, 1, 1, 1, 1, 4, 5],
+    },
+    {
+      name: "forwarded", slots: 9, getters: 3,
+      calls: {"keep" => 4, "pick" => 5, "create" => 4, "mark" => 4, "fresh" => 1, "replace" => 1},
+      marks: [{1, 4}, {2, 5}, {4, 7}, {8, 8}],
+      stdout: "39\n14\n23\n18\n44\n24\n3\n16\n15\n",
+      lines_before_trap: [0, 2, 2, 7, 7],
+    },
+  ].each do |chain|
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-#{chain[:name]}-receivers")
+    it "preserves #{chain[:name]} receiver provenance, snapshots and evaluation across schedules" do
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq(chain[:stdout])
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("chained-receivers") do |scratch|
+        %w(debug release).each do |mode|
+          original = nil
+          {AdamasV2::NativeInstanceOptimizationMode::Direct,
+           AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
+           AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+            output = File.join(scratch, "#{mode}-#{optimization}")
+            observed = observe_native_instance_emission(fixture, output, mode,
+              report_enabled: true, instance_optimization: optimization)
+            native_reference_program_output(output).should eq(oracle[:stdout])
+            ir = observed.assembler_input.not_nil!
+            plan = observed.report.not_nil!.instance_plan
+            plan.root_slot_count.should eq(chain[:slots])
+            # Four main constructions and two shared factory bodies.
+            ir.scan(/call ptr @GC_malloc\(/).size.should eq(6)
+            ir.scan(/call void @GC_add_roots\(/).size.should eq(1)
+            chain[:calls].each do |name, count|
+              symbol = plan.method_symbol(plan.method_irs.find!(&.method.name.==(name)))
+              ir.scan(/call (?:void|i32|ptr) @#{symbol}\(/).size.should eq(count), name
+            end
+            unless optimization.forward_local_fields?
+              original ||= ir
+              ir.should eq(original)
+              next
+            end
+            forwards = AdamasV2::NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization)
+            forwards.size.should eq(chain[:getters])
+            assert_factory_getter_ir_delta(original.not_nil!, ir, plan, forwards)
           end
-          unless optimization.forward_local_fields?
-            original ||= ir
-            ir.should eq(original)
-            next
+        end
+      end
+    end
+
+    it "publishes #{chain[:name]} results before collection and evaluates the receiver before its arguments" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("chained-receiver-roots") do |scratch|
+        host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-factory-computed-arguments/mark_order.c"))
+        %w(debug release).each do |mode|
+          opt = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+          baseline = observe_native_instance_emission(fixture, File.join(scratch, "base-#{mode}"), mode,
+            report_enabled: true, instance_optimization: opt)
+          plan = baseline.report.not_nil!.instance_plan
+          symbol = plan.method_symbol(plan.method_irs.find!(&.method.name.==("mark")))
+          transform = ->(ir : String) do
+            body = native_instance_function(ir, symbol)
+            instrumented = body.sub("entry:\n", "entry:\n  call void @adamas_spec_mark(i32 %argument)\n")
+            expose_native_root_slots(ir.sub(body, instrumented)) + "\ndeclare void @adamas_spec_mark(i32)\n"
           end
-          forwards = AdamasV2::NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization)
-          forwards.size.should eq(5)
-          assert_factory_getter_ir_delta(original.not_nil!, ir, plan, forwards)
+          {AdamasV2::NativeInstanceOptimizationMode::Direct, opt}.each do |schedule|
+            output = File.join(scratch, "probe-#{mode}-#{schedule}")
+            observe_native_instance_emission(fixture, output, mode, transform_ir: transform, link_object: host,
+              instance_optimization: schedule)
+            executable = File.join(output, "bundle", "bin", "program")
+            ([0] + (5..chain[:slots]).to_a).each do |refuse|
+              stdout, stderr = IO::Memory.new, IO::Memory.new
+              status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [refuse.to_s, chain[:slots].to_s], output: stdout, error: stderr)
+              trace = chain[:marks].select { |_, count| refuse == 0 || count < refuse }.join { |value, count| "mark #{value} after request #{count}\n" }
+              if refuse == 0
+                status.success?.should be_true, stderr.to_s
+                stdout.to_s.should eq(chain[:stdout])
+              else
+                status.exit_signal?.should eq(Signal::TRAP)
+                lines = chain[:lines_before_trap][refuse - 5]
+                stdout.to_s.should eq(chain[:stdout].lines(chomp: false).first(lines).join)
+                trace += "refusing heap request #{refuse}\n"
+              end
+              stderr.to_s.should eq(trace)
+            end
+          end
         end
       end
     end
@@ -4767,11 +4823,24 @@ describe "ProductCompiler chained receivers" do
     end
   end
 
+  it "rejects a computed argument of the wrong class even when the method returns self" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-forwarded-receivers/main.cr"))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("forwarded-receiver-refusal") do |scratch|
+      root = File.join(scratch, "main.cr")
+      File.write(root, source.sub("first.keep(second.create(state.mark(1)))", "first.keep(factory.fresh(first))"))
+      output = File.join(scratch, "out")
+      result = native_instance_product_compiler(scratch).compile(
+        root_path: root, output_directory: output, target: NATIVE_INSTANCE_PRODUCT_TARGET, mode: "debug",
+      )
+      result.compiled?.should be_false
+      native_instance_failure_detail(result).should contain("reference argument must produce ::Payload")
+      File.exists?(output).should be_false
+    end
+  end
+
   it "rejects unsupported receiver producers before publishing output" do
     template = File.read(File.join(__DIR__, "fixtures/instance-bridge-chained-receivers/main.cr"))
-    template = template.sub("class Payload\n", "class Payload\n  def forward(other : ::Payload) : ::Payload\n    other\n  end\n")
     {
-      "forward"     => {"first.forward(second)", ["receiver call result must be a direct field getter or fresh factory", "reference-tail body requires"]},
       "constructor" => {"Payload.new(7)", ["receiver local does not name a previously bound object", "receiver call must use a local object binding"]},
       "scalar"      => {"state.value(0)", ["instance call must produce a reference"]},
     }.each do |name, (producer, diagnostics)|
@@ -4786,51 +4855,6 @@ describe "ProductCompiler chained receivers" do
         diagnostic = native_instance_failure_detail(result)
         diagnostics.any? { |message| diagnostic.includes?(message) }.should be_true, "#{name}: #{diagnostic}"
         File.exists?(output).should be_false
-      end
-    end
-  end
-
-  it "publishes each chained result before collection and evaluates the receiver before its arguments" do
-    fixture = File.join(__DIR__, "fixtures/instance-bridge-chained-receivers")
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("chained-receiver-roots") do |scratch|
-      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-factory-computed-arguments/mark_order.c"))
-      %w(debug release).each do |mode|
-        opt = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
-        baseline = observe_native_instance_emission(fixture, File.join(scratch, "base-#{mode}"), mode,
-          report_enabled: true, instance_optimization: opt)
-        plan = baseline.report.not_nil!.instance_plan
-        symbol = plan.method_symbol(plan.method_irs.find!(&.method.name.==("mark")))
-        transform = ->(ir : String) do
-          body = native_instance_function(ir, symbol)
-          instrumented = body.sub("entry:\n", "entry:\n  call void @adamas_spec_mark(i32 %argument)\n")
-          expose_native_root_slots(ir.sub(body, instrumented)) + "\ndeclare void @adamas_spec_mark(i32)\n"
-        end
-        {AdamasV2::NativeInstanceOptimizationMode::Direct, opt}.each do |schedule|
-          output = File.join(scratch, "probe-#{mode}-#{schedule}")
-          observe_native_instance_emission(fixture, output, mode, transform_ir: transform, link_object: host,
-            instance_optimization: schedule)
-          executable = File.join(output, "bundle", "bin", "program")
-          [0, 5, 6, 7, 8, 9, 10, 11].each do |refuse|
-            stdout, stderr = IO::Memory.new, IO::Memory.new
-            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [refuse.to_s, "11"], output: stdout, error: stderr)
-            marks = [{1, 5}, {2, 7}]
-            trace = marks.select { |_, count| refuse == 0 || count < refuse }.join { |value, count| "mark #{value} after request #{count}\n" }
-            if refuse == 0
-              status.success?.should be_true, stderr.to_s
-              stdout.to_s.should eq("23\n11\n1\n3\n17\n11\n3\n")
-            else
-              status.exit_signal?.should eq(Signal::TRAP)
-              expected = case refuse
-                         when 10 then "23\n11\n1\n3\n"
-                         when 11 then "23\n11\n1\n3\n17\n"
-                         else         "23\n"
-                         end
-              stdout.to_s.should eq(expected)
-              trace += "refusing heap request #{refuse}\n"
-            end
-            stderr.to_s.should eq(trace)
-          end
-        end
       end
     end
   end
