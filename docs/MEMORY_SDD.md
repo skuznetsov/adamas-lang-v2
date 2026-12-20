@@ -291,9 +291,17 @@ The source profile still refuses explicit collection calls.
 
 ### First returned method allocation
 
-Admit a two-statement instance method with one ordinary parameter of type
-`::Int32` or a captured class and the exact absolute owner as its result.
-It binds a fresh local to `::Owner.new(...)`, then returns that local.
+A two-statement factory takes either a single `::Int32` or a nonempty
+list of positional references and returns its exact absolute owner type.
+For a multi-parameter factory each parameter names the exact class of a
+declared strong field. A caller may pass local aliases, earlier factory
+results and saved getter results. Validate each local and its source
+position independently, including repeated arguments. Mixed scalar and
+reference parameter lists remain outside this factory profile. The
+separate reference and Int32 counter signature still describes a
+reference store or a guarded tail call.
+
+The factory binds a fresh local to `::Owner.new(...)`, then returns that local.
 Resolve the constructor to the same inventoried class and reuse its sealed
 initializer. The [method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
 requires one `Allocate`, one ordered `InitializeField` per write and a
@@ -301,14 +309,16 @@ terminal `ReturnValue` of that allocation. The scalar form below inserts
 one or more `CallInt32` operations before the return.
 
 `Allocate` owns the source `new` call and produces a fresh reference
-(value 2). It has no field, initializer or value operand. Its lowering
-requests the owner's measured size from the collector, traps on null,
-installs the volatile caller root and writes the class header.
-Each `InitializeField` stores the exact typed parameter (value 1), a
+(value `N + 1` after the receiver and `N` parameters). It has no field,
+initializer or value operand. Its lowering requests the owner's measured
+size from the collector, traps on null, installs the volatile caller root
+and writes the class header.
+Each `InitializeField` stores a typed parameter (values `1..N`), a
 decimal Int32 literal in a multi-field initializer, or the new object
-(value 2) for the initializer's final `@link = self`. The initializer's
-formal zero denotes the new object, whereas method formal zero denotes
-the factory receiver. The operation has no result. The method validator
+for the initializer's final `@link = self`. The constructor may reorder
+or repeat any compatible parameter. The initializer's formal zero denotes
+the new object, whereas method formal zero denotes the factory receiver.
+The operation has no result. The method validator
 checks the receiver, value, field identity and write source against the
 sealed initializer and the constructor arguments. It rejects missing, reordered and
 cross-owner writes before emission. The existing `FieldRead` in a scalar
@@ -750,10 +760,13 @@ that slot. An unknown receiver invalidates the matching declaration on
 every possible holder. For a guarded tail call, visit each reachable
 method once and invalidate every possible store on the same receiver.
 A sealed factory preserves existing field facts and initializes slots
-keyed by the new invocation's identity. A reference parameter carries
-the actual argument's saved transfer history, even after its original
-holder changes. A self write creates a cycle on the new object. A
-getter through that cycle visits the producing invocation once.
+keyed by the new invocation's identity. The initializer write identifies
+a constructor position. The corresponding method IR operand identifies
+the factory parameter, which selects the actual value and its precise
+source occurrence. Each field carries that argument's saved transfer
+history, even after its original holder changes. A self write creates a
+cycle on the new object. A getter through that cycle visits the producing
+invocation once.
 An unresolved argument leaves the affected slot unknown. The same
 ordered initializer writes supply historical retention witnesses.
 Publication follows the current slots, including the self edge, and
@@ -766,8 +779,10 @@ A [returned allocation](../src/adamas_v2/semantic/project_native_instance_progra
 pairs an invocation in the sealed main program with the method's exact
 allocation operation. Calls to the same factory have distinct identities
 even with identical arguments. A factory result starts a new origin
-with its call, argument and return sites. The factory receiver contributes
-no earlier history to that result. Main construction IDs come first,
+at its call and return sites. A single argument may annotate this
+transfer. With several arguments only the individual field witnesses
+select argument sites. The factory receiver contributes no earlier
+history to that result. Main construction IDs come first,
 followed by returned allocations in invocation order. These IDs are local
 to the sealed program. The emission plan assigns physical root slots in
 execution order. For a proven getter the optimizer retains the kind of

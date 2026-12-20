@@ -246,7 +246,7 @@ module AdamasV2
           next
         end
         supported = if ir.allocation
-                      validate_allocation_operations?(ir, operations)
+                      validate_allocation_operations?(ir, operations, formals)
                     elsif ProjectNativeInstanceMethodIR.reference_field_result_signature?(ir.method)
                       operations.size == 2
                     elsif ir.method.result_type.kind.reference?
@@ -261,10 +261,11 @@ module AdamasV2
                           kind.wrapping_add_int32? || kind.wrapping_subtract_int32? || kind.return_value?
                       end
                     end
-        unless formals.size == 2 && formals[0].value_id == 0 && formals[1].value_id == 1 &&
-               ir.method.physical_parameter_types.size == 2 && supported &&
-               operations.last.kind.return_value?
-          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedMethodABI", "emission requires a receiver-first instance method with one argument")
+        types = ir.method.physical_parameter_types
+        valid_arity = formals.size == 2 || (formals.size > 2 && ir.returned_allocation && types.all?(&.kind.reference?))
+        unless valid_arity && formals.size == types.size && supported && operations.last.kind.return_value? &&
+               formals.each_with_index.all? { |formal, i| formal.value_id == i && formal.value_type.same_type?(types[i]) }
+          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedMethodABI", "emission requires exact receiver-first formals and a supported instance method body")
         end
       end
     rescue error : NativeInstanceRuntimeFactsError
@@ -274,9 +275,10 @@ module AdamasV2
     private def validate_allocation_operations?(
       ir : ProjectNativeInstanceMethodIR,
       operations : Array(ProjectNativeInstanceIROperation),
+      formals : Array(ProjectNativeInstanceIRFormal),
     ) : Bool
       planned = class_for(ir.method.owner)
-      next_id = 2
+      next_id = formals.size
       receivers = Set(Int32).new
       index = 0
       calls = 0
@@ -296,8 +298,14 @@ module AdamasV2
                                 init.field.try(&.same?(write.field)) && init.initializer.try(&.same?(current_initializer))
             if write.field.value_type.kind.reference?
               # Initializer self is the fresh allocation, never the factory receiver.
-              return false unless ir.method.result_type.kind.reference? && init.initializer_literal.nil? &&
-                                  init.left_id == (write.value_id == 0 ? id : 1)
+              source_id = init.left_id
+              return false unless ir.method.result_type.kind.reference? && init.initializer_literal.nil? && source_id
+              if write.value_id == 0
+                return false unless source_id == id
+              else
+                return false unless source_id > 0 && source_id < formals.size &&
+                                    formals[source_id].value_type.same_type?(write.field.value_type)
+              end
             end
           end
         elsif op.kind.call_int32?
@@ -317,7 +325,7 @@ module AdamasV2
       returned = operations.last
       return false unless returned.kind.return_value? && !receivers.empty? && receivers.size == ir.allocation_count
       if ir.method.result_type.kind.reference?
-        receivers.size == 1 && calls == 0 && returned.left_id == 2
+        receivers.size == 1 && calls == 0 && returned.left_id == formals.size
       else
         calls > 0 && operations[-2].kind.call_int32? && returned.left_id == next_id - 1
       end

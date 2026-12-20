@@ -3862,7 +3862,8 @@ describe "ProductCompiler native instance integration" do
             AdamasV2::ProjectNativeInstanceReferenceField.new(holder.klass.fields.first, 8_u64),
           ])
           witness = report.field_retentions.last.first.witness.not_nil!
-          witness.should eq(AdamasV2::ProjectNativeInstanceFieldRetention.new(holder, retained, holder.initializer.field_writes.first))
+          write = holder.initializer.field_writes.first
+          witness.should eq(AdamasV2::ProjectNativeInstanceFieldRetention.new(holder, retained, write, write.value_id))
           report.source_snapshot.resolve(holder.argument_source).name.should eq("selected")
           report.source_snapshot.resolve(witness.write.field.declaration).name.should eq("item")
           report.receivers.map(&.receiver_object_id).should eq([2, selected_id])
@@ -3983,6 +3984,27 @@ describe "ProductCompiler native instance integration" do
   end
 end
 
+private def assert_factory_getter_ir_delta(original : String, ir : String, plan, forwards)
+  expected = original
+  forwards.each do |read, reference|
+    slot = case reference
+           when AdamasV2::ProjectNativeInstanceRootRef
+             plan.construction_root_slot(reference.slot)
+           when AdamasV2::ProjectNativeInstanceResultRef
+             plan.invocation_root_slot(reference.value_id).not_nil!
+           else
+             raise "Unexpected forwarded reference"
+           end
+    id = read.result_id
+    getter = plan.method_symbol(read.method_ir)
+    pair = /  %receiver_#{id} = load volatile ptr, ptr %root_slot_[0-9]+\n  %value_#{id} = call ptr @#{getter}\(ptr %receiver_#{id}, i32 0\)\n/
+    expected.scan(pair).size.should eq(1)
+    expected = expected.sub(pair, "  %value_#{id} = load volatile ptr, ptr %root_slot_#{slot}\n")
+  end
+  # All remaining calls, stores, roots and failure edges must be unchanged.
+  ir.should eq(expected)
+end
+
 describe "ProductCompiler factory field forwarding" do
   it "rejects mismatched factory arguments and writes before publication" do
     template = File.read(File.join(__DIR__, "fixtures/instance-bridge-factory-fields/main.cr"))
@@ -4062,25 +4084,7 @@ describe "ProductCompiler factory field forwarding" do
           links.zip(returned).each do |link, allocation|
             forwards[link].should eq(AdamasV2::ProjectNativeInstanceResultRef.new(allocation.invocation.result_id))
           end
-          expected = original.not_nil!
-          forwards.each do |read, reference|
-            slot = case reference
-                   when AdamasV2::ProjectNativeInstanceRootRef
-                     plan.construction_root_slot(reference.slot)
-                   when AdamasV2::ProjectNativeInstanceResultRef
-                     plan.invocation_root_slot(reference.value_id).not_nil!
-                   else
-                     raise "Unexpected forwarded reference"
-                   end
-            id = read.result_id
-            getter = plan.method_symbol(read.method_ir)
-            pair = /  %receiver_#{id} = load volatile ptr, ptr %root_slot_[0-9]+\n  %value_#{id} = call ptr @#{getter}\(ptr %receiver_#{id}, i32 0\)\n/
-            expected.scan(pair).size.should eq(1)
-            expected = expected.sub(pair, "  %value_#{id} = load volatile ptr, ptr %root_slot_#{slot}\n")
-          end
-          # This preserves factory calls, allocation, stores, roots and all
-          # non-forwarded getters, including the scalar tag.
-          ir.should eq(expected)
+          assert_factory_getter_ir_delta(original.not_nil!, ir, plan, forwards)
           factory = plan.method_symbol(plan.method_irs.find!(&.method.name.==("fresh")))
           ir.scan(/call void @#{factory}\(/).size.should eq(2)
           ir.scan(/call ptr @GC_malloc\(/).size.should eq(4)
@@ -4207,6 +4211,106 @@ describe "ProductCompiler scalar factory results" do
             ir.should eq(direct)
           end
         end
+      end
+    end
+  end
+end
+
+describe "ProductCompiler factory reference arguments" do
+  it "distinguishes two reference operands from a reference and an Int32 tail counter" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-factory-chain/main.cr"))
+      .sub("fresh(other : ::Payload)", "fresh(other : ::Payload, saved : ::Payload)")
+      .sub("::Holder.new(17, other, other)", "::Holder.new(17, other, saved)")
+      .sub("factory.fresh(child)", "factory.fresh(child, first_payload)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("two-reference-factory") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(scratch)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("23\n72\n14\n13\n17\n")
+      output = File.join(scratch, "out")
+      opt = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+      observed = observe_native_instance_emission(scratch, output, "release",
+        report_enabled: true, instance_optimization: opt)
+      native_reference_program_output(output).should eq(oracle[:stdout])
+      plan = observed.report.not_nil!.instance_plan
+      forwards = AdamasV2::NativeInstanceOptimizationSchedule.reference_forwards(plan, opt)
+      backup = plan.program.invocations.find!(&.method_ir.method.name.==("backup"))
+      forwards[backup].should eq(AdamasV2::ProjectNativeInstanceRootRef.new(0))
+    end
+  end
+
+  it "forwards distinct, repeated and previously returned arguments in constructor order" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-factory-arguments")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("23\n12\n33\n74\n105\n17\n16\n17\n")
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("factory-reference-arguments") do |scratch|
+      %w(debug release).each do |mode|
+        original = nil
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(fixture, output, mode,
+            report_enabled: true, instance_optimization: optimization)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          ir = observed.assembler_input.not_nil!
+          plan = observed.report.not_nil!.instance_plan
+          forwards = AdamasV2::NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization)
+          plan.root_slot_count.should eq(7)
+          # Four direct constructions and two factory allocation sites.
+          ir.scan(/call ptr @GC_malloc\(/).size.should eq(6)
+          ir.scan(/call void @GC_add_roots\(/).size.should eq(1)
+          factory = plan.method_symbol(plan.method_irs.find!(&.method.name.==("fresh")))
+          ir.scan(/call void @#{factory}\(/).size.should eq(2)
+          unless optimization.forward_local_fields?
+            forwards.should be_empty
+            original ||= ir
+            ir.should eq(original)
+            next
+          end
+
+          child, made, duplicate = plan.program.returned_allocations
+          child_ref = AdamasV2::ProjectNativeInstanceResultRef.new(child.invocation.result_id)
+          made_ref = AdamasV2::ProjectNativeInstanceResultRef.new(made.invocation.result_id)
+          first_ref = AdamasV2::ProjectNativeInstanceRootRef.new(0)
+          token_ref = AdamasV2::ProjectNativeInstanceRootRef.new(1)
+          replacement_ref = AdamasV2::ProjectNativeInstanceRootRef.new(3)
+          reads = plan.program.invocations.select { |call| {"left", "right", "token", "link"}.includes?(call.method_ir.method.name) }
+          reads.size.should eq(9)
+          expected_refs = [token_ref, first_ref, first_ref, replacement_ref, child_ref, token_ref, made_ref, first_ref, first_ref]
+          forwards.size.should eq(reads.size)
+          reads.zip(expected_refs).each do |read, reference|
+            forwards[read].should eq(reference)
+          end
+
+          assert_factory_getter_ir_delta(original.not_nil!, ir, plan, forwards)
+        end
+      end
+    end
+  end
+
+  it "rejects wrong middle and later argument types and constructor arity" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-factory-arguments/main.cr"))
+    {
+      {"factory.fresh(saved_right, saved_token, child)", "factory.fresh(saved_right, saved_token, 7)", "reference argument must name an object of ::Payload"},
+      {"factory.fresh(saved_right, saved_token, child)", "factory.fresh(saved_right, child, child)", "reference argument must name an object of ::Token"},
+      {"factory.fresh(saved_right, saved_token, child)", "factory.fresh(saved_right, saved_token, token)", "reference argument must name an object of ::Payload"},
+      {"factory.fresh(saved_right, saved_token, child)", "factory.fresh(saved_right, saved_token)", "receiver name and arity do not resolve on the exact object"},
+      {"::Holder.new(right, token, left, 17)", "::Holder.new(right, token, 17)", "constructor arguments must match the sealed initializer formals"},
+      {"::Holder.new(right, token, left, 17)", "::Holder.new(right, left, left, 17)", "constructor argument requires"},
+    }.each do |original, replacement, diagnostic|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("factory-argument-refusal") do |scratch|
+        root = File.join(scratch, "main.cr")
+        File.write(root, template.sub(original, replacement))
+        output = File.join(scratch, "out")
+        result = native_instance_product_compiler(scratch).compile(
+          root_path: root, output_directory: output, target: NATIVE_INSTANCE_PRODUCT_TARGET, mode: "debug",
+        )
+        result.compiled?.should be_false, replacement
+        result.native_result.not_nil!.diagnostic.not_nil!.message.should contain(diagnostic)
+        File.exists?(output).should be_false
       end
     end
   end

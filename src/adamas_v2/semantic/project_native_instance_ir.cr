@@ -216,9 +216,11 @@ module AdamasV2
 
     protected def self.allocated_reference_signature?(method : ProjectNativeInstanceMethod) : Bool
       parameters = method.parameters
-      return false unless parameters.size == 1 && method.result_type.nominal_key.try(&.same_type?(method.owner))
+      return false unless method.result_type.nominal_key.try(&.same_type?(method.owner))
+      return false if parameters.empty? || parameters.any?(&.instance_variable)
+      return parameters.all?(&.value_type.kind.reference?) if parameters.size > 1
       parameter = parameters.first
-      !parameter.instance_variable && (parameter.value_type.kind.int32? || parameter.value_type.kind.reference?)
+      parameter.value_type.kind.int32? || parameter.value_type.kind.reference?
     end
 
     protected def self.reference_field_result_signature?(method : ProjectNativeInstanceMethod) : Bool
@@ -297,7 +299,7 @@ module AdamasV2
         return
       end
       if allocated_reference || allocation
-        validate_allocation!(origin, expression, parameter, allocated_reference)
+        validate_allocation!(origin, expression, allocated_reference)
         return
       end
 
@@ -584,7 +586,6 @@ module AdamasV2
     private def validate_allocation!(
       origin : ProjectSourceOrigin,
       expression : SyntaxNode,
-      parameter : ProjectNativeInstanceParameter,
       returns_reference : Bool,
     ) : Nil
       unless expression.kind.expressions? && (returns_reference ? expression.children.size == 2 : expression.children.size >= 2)
@@ -592,7 +593,7 @@ module AdamasV2
       end
       locals = {} of String => Int32
       cursor = 0
-      next_id = 2
+      next_id = @formals.size
       terminal = origin.tree.resolve(expression.children.last)
       last_call : Int32? = nil
       expression.children.each do |ref|
@@ -603,7 +604,7 @@ module AdamasV2
           destination = origin.tree.resolve(statement.children.first)
           value = origin.tree.resolve(statement.children.last)
           unless destination.kind.var? && destination.children.empty? && (name = destination.name) &&
-                 name != "_" && name != "self" && name != parameter.name && !locals.has_key?(name)
+                 name != "_" && name != "self" && !@formals.any? { |formal| formal.parameter.try(&.name) == name } && !locals.has_key?(name)
             raise ArgumentError.new("invalid local allocation alias")
           end
           if value.kind.var? && value.children.empty? && (source_name = value.name) && locals.has_key?(source_name)
@@ -612,7 +613,7 @@ module AdamasV2
             unless locals.empty? || (value.kind.call? && value.name == "new")
               raise ArgumentError.new("invalid local allocation alias")
             end
-            validate_constructor!(origin, value, parameter, cursor, next_id, returns_reference)
+            validate_constructor!(origin, value, cursor, next_id, returns_reference)
             init = @operations[cursor + 1]?.try(&.initializer) || raise ArgumentError.new("missing field initialization")
             cursor += 1 + init.field_writes.size
             locals[name] = next_id
@@ -646,7 +647,7 @@ module AdamasV2
       end
     end
 
-    private def validate_constructor!(origin : ProjectSourceOrigin, call : SyntaxNode, parameter : ProjectNativeInstanceParameter, cursor : Int32, result_id : Int32, returns_reference : Bool) : Nil
+    private def validate_constructor!(origin : ProjectSourceOrigin, call : SyntaxNode, cursor : Int32, result_id : Int32, returns_reference : Bool) : Nil
       unless call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
         raise ArgumentError.new("method allocation does not match its source binding and constructor")
       end
@@ -667,9 +668,10 @@ module AdamasV2
       end
       initialization = @operations[cursor + 1]? || raise ArgumentError.new("missing field initialization")
       initializer = initialization.initializer
+      invalid_write = "field initialization must write the exact sealed initializer field to the allocated receiver using the source argument"
       unless initializer && initializer.class == ProjectNativeInstanceInitializerIR && initializer.inventory.same?(@inventory) &&
              initializer.klass.type_key.same_type?(@method.owner)
-        raise ArgumentError.new("field initialization must write the exact sealed initializer field to the allocated receiver using the source argument")
+        raise ArgumentError.new(invalid_write)
       end
       writes = initializer.field_writes
       initializer_formals = initializer.formals
@@ -689,14 +691,17 @@ module AdamasV2
           end
         else
           argument = arguments[write.value_id - 1]? || raise ArgumentError.new("missing constructor argument")
-          if argument.kind.var? && argument.children.empty? && argument.name == parameter.name &&
-             parameter.value_type.same_type?(write.field.value_type)
-            value_id = 1
+          # Validate the operand against the source independently of lowering's name lookup.
+          operand = op.left_id
+          if argument.kind.var? && argument.children.empty? && operand && operand > 0 &&
+             (formal = @formals[operand]?) && formal.parameter.try(&.name) == argument.name &&
+             formal.value_type.same_type?(write.field.value_type)
+            value_id = operand
           elsif writes.size > 1 && write.field.value_type.kind.int32? && argument.kind.number_literal? &&
                 (payload = argument.integer_literal) && (payload.kind.decimal? || payload.kind.decimal_int32?)
             literal = payload.int32_value || raise ArgumentError.new("constructor literal must fit Int32")
           else
-            raise ArgumentError.new("constructor argument must be the exact typed parameter or a decimal Int32 literal")
+            raise ArgumentError.new(invalid_write)
           end
           unless initializer_formals[write.value_id]?.try(&.value_type.same_type?(write.field.value_type))
             raise ArgumentError.new("constructor argument differs from initializer formal type")
@@ -708,7 +713,7 @@ module AdamasV2
                write.receiver_id == 0 && write.field.owner.same_type?(@method.owner) &&
                selected.try(&.same?(write.field)) && op.field.try(&.same?(write.field)) &&
                snapshot.resolve(op.source).same?(snapshot.resolve(write.source))
-          raise ArgumentError.new("field initialization must write the exact sealed initializer field to the allocated receiver using the source argument")
+          raise ArgumentError.new(invalid_write)
         end
       end
     end
@@ -1017,7 +1022,7 @@ module AdamasV2
       if allow_allocation && ((allocated_reference && (!reference_forwarding || expression.kind.expressions?)) ||
          (scalar && expression.kind.expressions? &&
          expression.children.size >= 2 && local_assignment?(origin, origin.tree.resolve(expression.children.first))))
-        operations = lower_allocation(origin, expression, parameter, allocated_reference)
+        operations = lower_allocation(origin, expression, formals, allocated_reference)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
       if scalar && expression.kind.expressions?
@@ -1208,7 +1213,7 @@ module AdamasV2
     private def lower_allocation(
       origin : ProjectSourceOrigin,
       expression : SyntaxNode,
-      parameter : ProjectNativeInstanceParameter,
+      formals : Array(ProjectNativeInstanceIRFormal),
       returns_reference : Bool,
     ) : Array(ProjectNativeInstanceIROperation)
       unless expression.kind.expressions? && (returns_reference ? expression.children.size == 2 : expression.children.size >= 2)
@@ -1221,7 +1226,12 @@ module AdamasV2
       operations = [] of ProjectNativeInstanceIROperation
       locals = {} of String => Int32
       targets = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR
-      next_id = 2
+      parameters = {} of String => ProjectNativeInstanceIRFormal
+      formals.each do |formal|
+        next unless parameter = formal.parameter
+        parameters[parameter.name] = formal
+      end
+      next_id = formals.size
       result = origin.tree.resolve(expression.children.last)
       result_handle = @inventory.bridge.to_hir(origin.ref(result.ref))
       last_call : Int32? = nil
@@ -1239,7 +1249,7 @@ module AdamasV2
           destination = origin.tree.resolve(statement.children.first)
           value = origin.tree.resolve(statement.children.last)
           unless destination.kind.var? && destination.children.empty? && (name = destination.name) &&
-                 name != "_" && name != "self" && name != parameter.name && !locals.has_key?(name)
+                 name != "_" && name != "self" && !parameters.has_key?(name) && !locals.has_key?(name)
             if locals.empty?
               raise refusal("UnsupportedMethodConstruction", "bind the constructed object to a fresh local", @inventory.bridge.to_hir(origin.ref(destination.ref)))
             end
@@ -1251,7 +1261,7 @@ module AdamasV2
             unless locals.empty? || (value.kind.call? && value.name == "new")
               raise refusal("UnsupportedLocalAllocationAlias", "bind a fresh local to an already constructed local or alias", source)
             end
-            operations.concat(lower_constructor(origin, value, parameter, next_id, returns_reference))
+            operations.concat(lower_constructor(origin, value, parameters, next_id, returns_reference))
             locals[name] = next_id
             next_id += 1
           end
@@ -1276,13 +1286,13 @@ module AdamasV2
       operations
     end
 
-    private def lower_constructor(origin : ProjectSourceOrigin, call : SyntaxNode, parameter : ProjectNativeInstanceParameter, result_id : Int32, returns_reference : Bool) : Array(ProjectNativeInstanceIROperation)
+    private def lower_constructor(origin : ProjectSourceOrigin, call : SyntaxNode, parameters : Hash(String, ProjectNativeInstanceIRFormal), result_id : Int32, returns_reference : Bool) : Array(ProjectNativeInstanceIROperation)
       call_handle = @inventory.bridge.to_hir(origin.ref(call.ref))
       klass = @inventory.class_for_path(@method.owner.qualified_path) ||
               raise refusal("UnknownConstructorOwner", "constructor does not resolve on the exact inventory owner", call_handle)
       context = returns_reference ? "allocated return" : "method allocation"
-      constructor_message = if klass.fields.size == 1
-                              "#{context} requires ::#{@method.owner.qualified_name}.new(#{parameter.name})"
+      constructor_message = if klass.fields.size == 1 && parameters.size == 1
+                              "#{context} requires ::#{@method.owner.qualified_name}.new(#{parameters.first_key})"
                             else
                               "#{context} requires an exact same-owner constructor"
                             end
@@ -1323,9 +1333,9 @@ module AdamasV2
             value_id = result_id
           else
             argument = arguments[write.value_id - 1]? || raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
-            if argument.kind.var? && argument.children.empty? && argument.name == parameter.name &&
-               parameter.value_type.same_type?(write.field.value_type)
-              value_id = 1
+            if argument.kind.var? && argument.children.empty? && (name = argument.name) &&
+               (formal = parameters[name]?) && formal.value_type.same_type?(write.field.value_type)
+              value_id = formal.value_id
             elsif writes.size == 1
               raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
             elsif write.field.value_type.kind.int32? && argument.kind.number_literal? &&

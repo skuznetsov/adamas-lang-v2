@@ -536,6 +536,14 @@ Each call owns a distinct slot. The six forwarded reference getters keep
 the saved child and distinguish the new object from its factory receiver.
 The [product test](spec/native/native_instance_product_integration_spec.cr)
 counts five heap requests and refuses each factory request separately.
+The [independent arguments](spec/native/fixtures/instance-bridge-factory-arguments/main.cr)
+extend returned factories to multiple reference parameters. Preserve
+three distinct positions when following a field through construction.
+The initializer selects a constructor argument, its sealed operand selects
+a factory formal, and the invocation supplies the actual reference.
+Two arguments of the same class may swap positions or share an object.
+The [forwarding control](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
+checks nine substitutions and preserves all seven caller roots.
 The [memory contract](docs/MEMORY_SDD.md#first-returned-method-allocation)
 keeps scalar field reads, allocation effects and GC roots explicit.
 Recheck the [identity and budget cases](spec/native/project_native_instance_program_spec.cr)

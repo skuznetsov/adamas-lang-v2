@@ -560,6 +560,31 @@ The [chained factory](../spec/native/fixtures/instance-bridge-factory-chain/main
 stores one earlier result in two fields. Replacing one must leave the
 other and the saved getter result bound to the child's caller root.
 The scalar-pair control keeps both Int32 values and all allocation effects.
+
+The [independent-argument factory](../spec/native/fixtures/instance-bridge-factory-arguments/main.cr)
+passes two payloads and a token as `(left, token, right)` and initializes
+`(right, token, left, 17)` plus a self link. Another call aliases both
+payloads. Forward nine getters using each actual argument's own history.
+An alias replaces only the first result's left field. The saved left,
+new left and untouched right produce 12, 33 and 74 respectively.
+[Product tests](../spec/native/native_instance_product_integration_spec.cr)
+compare with pinned Crystal in debug and release, check direct and empty
+IR equality, and allow only those nine substitutions. Preserve seven
+caller roots, both invocations of the factory and all allocation effects.
+The [publication control](../spec/native/project_native_instance_program_spec.cr)
+follows the replacement, the token and the right payload through the
+returned object. The old left payload remains outside the published graph.
+
+On the independent-argument fixture, a Darwin arm64 probe copied
+`module.opt.bc` and `module.o` after `llc` and before linking. With LLVM
+22.1.8 at O2, the direct and empty schedules produced identical objects.
+Forwarding removed all nine nonvolatile pointer loads. Both versions kept
+70 volatile root loads, 28 volatile root stores and seven `GC_malloc` calls.
+Disassembly showed 90 to 81 `ldr` instructions and 222 to 213 instructions
+in total. The object shrank from 2,520 to 2,488 bytes. These are static
+counts. Recheck them after changes to the fixture, emitter, root policy,
+target or toolchain.
+
 A separate Darwin arm64 probe on the mixed fixture copied `module.opt.bc`
 and `module.o` after `llc` and before linking. With LLVM 22.1.8 at O2,
 direct and empty schedules produced identical objects. Forwarding removed

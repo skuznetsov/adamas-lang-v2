@@ -118,18 +118,25 @@ module AdamasV2
           next
         end
         formals = ir.formals
-        unless ir.method.physical_parameter_types.size == 2 && formals.map(&.value_id) == [0, 1]
-          raise NativeInstanceEmissionError.new("UnsupportedMethodABI", "instance method ABI is receiver-first followed by one source parameter")
-        end
         allocation = ir.allocation
         result_type = allocation && ir.method.result_type.kind.reference? ? "void" : llvm_type(ir.method.result_type)
-        argument_type = llvm_type(formals[1].value_type)
-        root_parameter = allocation ? ", ptr %result_root" : ""
-        @lines << "define internal #{result_type} @#{@plan.method_symbol(ir)}(ptr %receiver, #{argument_type} %argument#{root_parameter}) {"
+        # The plan seals the receiver at zero and each source formal in order.
+        values = {0 => "%receiver"} of Int32 => String
+        @lines << String.build do |line|
+          line << "define internal #{result_type} @#{@plan.method_symbol(ir)}(ptr %receiver"
+          formals.each do |formal|
+            id = formal.value_id
+            next if id == 0
+            name = id == 1 ? "%argument" : "%argument_#{id}"
+            values[id] = name
+            line << ", " << llvm_type(formal.value_type) << ' ' << name
+          end
+          line << ", ptr %result_root" if allocation
+          line << ") {"
+        end
         @lines << "entry:"
         @current_block = "entry"
         @next_field_branch = 0
-        values = {0 => "%receiver", 1 => "%argument"} of Int32 => String
         field_pointers = {} of ProjectNativeInstanceField => String
         allocated_pointers = {} of Int32 => Hash(ProjectNativeInstanceField, String)
         allocation_index = 0
@@ -188,7 +195,7 @@ module AdamasV2
             field = operation.field || raise NativeInstanceEmissionError.new("UnsupportedInitializer", "field initialization has no source-owned field")
             receiver = value(values, operation.receiver_id)
             receiver_id = operation.receiver_id || raise NativeInstanceEmissionError.new("MissingReceiver", "initializer has no receiver")
-            suffix = receiver_id == 2 ? "method_#{method_index}" : "method_#{method_index}_alloc_#{receiver_id}"
+            suffix = receiver_id == formals.size ? "method_#{method_index}" : "method_#{method_index}_alloc_#{receiver_id}"
             pointers = allocated_pointers[receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "initializer receiver is not allocated")
             pointers[field] = emit_field_initialization(planned, field, receiver, initializer_value(operation, values), suffix)
           when .call_int32?
@@ -599,17 +606,22 @@ module AdamasV2
         @main_values[result_id] = result
         return
       end
-      argument = instruction.argument
-      emitted_argument = if argument.is_a?(Int32)
-                           "i32 #{argument}"
-                         else
-                           "ptr #{reference_operand(argument, "%argument_#{result_id}")}"
-                         end
       slot = @plan.invocation_root_slot(result_id)
+      arguments = String.build do |args|
+        args << "ptr " << receiver
+        instruction.argument_count.times do |index|
+          argument = instruction.argument_at(index)
+          if argument.is_a?(Int32)
+            args << ", i32 " << argument
+          else
+            name = index == 0 ? "%argument_#{result_id}" : "%argument_#{result_id}_#{index}"
+            args << ", ptr " << reference_operand(argument, name)
+          end
+        end
+        args << ", ptr %root_slot_#{slot}" if slot
+      end
       suffix = "call_#{result_id}"
       emit_prior_root_stores(slot, suffix) if slot
-      arguments = "ptr #{receiver}, #{emitted_argument}"
-      arguments += ", ptr %root_slot_#{slot}" if slot
       result_type = llvm_type(instruction.method_ir.method.result_type)
       if slot && result_type == "ptr"
         @lines << "  call void @#{method_symbol}(#{arguments})"

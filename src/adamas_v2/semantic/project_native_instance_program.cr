@@ -11,6 +11,8 @@ module AdamasV2
   record ProjectNativeInstanceCounterArgument, value : Int32, source : ProjectHirNodeHandle
   alias ProjectNativeInstanceReference = ProjectNativeInstanceRootRef | ProjectNativeInstanceResultRef
 
+  record ProjectNativeInstanceReferenceArgument, value : ProjectNativeInstanceReference, source : ProjectHirNodeHandle
+
   abstract class ProjectNativeInstanceProgramInstruction
     getter source : ProjectHirNodeHandle
 
@@ -142,6 +144,7 @@ module AdamasV2
     getter argument : Int32 | ProjectNativeInstanceReference
     getter argument_source : ProjectHirNodeHandle
     getter counter : ProjectNativeInstanceCounterArgument?
+    @additional_arguments : Array(ProjectNativeInstanceReferenceArgument)?
 
     protected def initialize(
       @result_id : Int32,
@@ -151,8 +154,10 @@ module AdamasV2
       @argument_source : ProjectHirNodeHandle,
       source : ProjectHirNodeHandle,
       @counter : ProjectNativeInstanceCounterArgument? = nil,
+      additional_arguments : Array(ProjectNativeInstanceReferenceArgument)? = nil,
     )
       super(source)
+      @additional_arguments = additional_arguments.try(&.dup)
     end
 
     protected def self.issue(
@@ -163,8 +168,28 @@ module AdamasV2
       argument_source : ProjectHirNodeHandle,
       source : ProjectHirNodeHandle,
       counter : ProjectNativeInstanceCounterArgument? = nil,
+      additional_arguments : Array(ProjectNativeInstanceReferenceArgument)? = nil,
     ) : ProjectNativeInstanceInvocation
-      new(result_id, receiver, method_ir, argument, argument_source, source, counter)
+      new(result_id, receiver, method_ir, argument, argument_source, source, counter, additional_arguments)
+    end
+
+    # Preserve the single-operand fast path. Tail counters have a separate
+    # literal-only contract and are never passed as factory references.
+    def argument_count : Int32
+      1 + (@additional_arguments.try(&.size) || 0)
+    end
+
+    def argument_at(index : Int32) : Int32 | ProjectNativeInstanceReference
+      index == 0 ? @argument : additional_argument(index).value
+    end
+
+    def argument_source_at(index : Int32) : ProjectHirNodeHandle
+      index == 0 ? @argument_source : additional_argument(index).source
+    end
+
+    private def additional_argument(index : Int32) : ProjectNativeInstanceReferenceArgument
+      raise IndexError.new unless index > 0 && (arguments = @additional_arguments)
+      arguments[index - 1]
     end
   end
 
@@ -637,21 +662,26 @@ module AdamasV2
       receiver_call : ProjectNativeInstanceInvocation? = nil,
     ) : Nil
       method = instruction.method_ir.method
-      arity = method.parameters.size
+      parameters = method.parameters
+      arity = parameters.size
       counter = instruction.counter
+      operands_match = if instruction.method_ir.reference_tail
+                         !counter.nil? && arity == 2 && instruction.argument_count == 1
+                       else
+                         counter.nil? && arity == instruction.argument_count &&
+                           (arity == 1 || !instruction.method_ir.returned_allocation.nil?)
+                       end
       receiver_owner = reference_owner(instruction.receiver, objects, reference_results)
       unless receiver_owner && method.owner.same_type?(receiver_owner) && instruction.method_ir.inventory.same?(@inventory) &&
              @inventory.resolve_method(method.owner, method.name, arity).try(&.same?(method)) &&
-             (counter.nil? ? arity == 1 : arity == 2 && !instruction.method_ir.reference_tail.nil?)
+             operands_match
         raise ArgumentError.new("receiver call must use exact owner and method IR from this inventory")
       end
       call = @inventory.bridge.hir_snapshot.resolve(instruction.source)
       native = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.source))
-      native_argument = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.argument_source))
-      unless root_source?(instruction.source) && root_source?(instruction.argument_source) &&
+      unless root_source?(instruction.source) &&
              call.kind.call? && call.name == method.name && call.call_form.try(&.receiver_parenthesized?) == true &&
-             call.children.size == arity + 1 && native.origin.tree.same?(native_argument.origin.tree) &&
-             call.children[1] == native_argument.node.ref
+             call.children.size == arity + 1
         raise ArgumentError.new("receiver call differs from exact source call")
       end
       receiver_node = native.origin.tree.resolve(call.children.first)
@@ -665,18 +695,26 @@ module AdamasV2
       unless receiver_matches
         raise ArgumentError.new("receiver call differs from exact source local")
       end
-      argument_node = unwrap_source_node(instruction.argument_source)
-      argument_type = method.parameters.first.value_type
-      argument = instruction.argument
-      argument_matches = if argument.is_a?(Int32)
-                           argument_type.kind.int32? && argument_node.kind.number_literal? && argument_node.value.try(&.to_i32?) == argument
-                         else
-                           owner = reference_owner(argument, objects, reference_results)
-                           expected = argument_type.nominal_key
-                           owner && expected && owner.same_type?(expected) && argument_node.kind.var? &&
-                             argument_node.name && locals[argument_node.name]? == argument
-                         end
-      raise ArgumentError.new("receiver call differs from exact source argument") unless argument_matches
+      instruction.argument_count.times do |index|
+        source = instruction.argument_source_at(index)
+        native_argument = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(source))
+        unless root_source?(source) && native.origin.tree.same?(native_argument.origin.tree) &&
+               call.children[index + 1] == native_argument.node.ref
+          raise ArgumentError.new("receiver call differs from exact source call")
+        end
+        argument_node = unwrap_source_node(source)
+        argument_type = parameters[index].value_type
+        argument = instruction.argument_at(index)
+        argument_matches = if argument.is_a?(Int32)
+                             argument_type.kind.int32? && argument_node.kind.number_literal? && argument_node.value.try(&.to_i32?) == argument
+                           else
+                             owner = reference_owner(argument, objects, reference_results)
+                             expected = argument_type.nominal_key
+                             owner && expected && owner.same_type?(expected) && argument_node.kind.var? &&
+                               argument_node.name && locals[argument_node.name]? == argument
+                           end
+        raise ArgumentError.new("receiver call differs from exact source argument") unless argument_matches
+      end
       if counter
         unless root_source?(counter.source) && call.children[2] == counter.source.source_ref.node_ref &&
                ProjectNativeInstanceReferenceTailSource.literal(unwrap_source_node(counter.source)) == counter.value
@@ -1150,7 +1188,7 @@ module AdamasV2
         return
       end
       if value.kind.call? && value.call_form.try(&.receiver_parenthesized?) == true &&
-         value.children.size == 2 && origin.tree.resolve(value.children.first).kind.var?
+         value.children.size >= 2 && origin.tree.resolve(value.children.first).kind.var?
         invocation = lower_receiver_call!(origin, value, ProjectNativeInstanceTypeKind::Reference)
         reference = ProjectNativeInstanceResultRef.new(invocation.result_id)
         @instructions << ProjectNativeInstanceAliasInstruction.issue(local_name, reference, handle(origin, assignment.ref))
@@ -1335,17 +1373,20 @@ module AdamasV2
       end
       argument_node = origin.tree.resolve(call.children[1])
       operand = unwrap_node(origin.tree, argument_node)
-      parameter_type = method.parameters.first.value_type
+      parameters = method.parameters
+      parameter_type = parameters.first.value_type
       argument_value = if parameter_type.kind.reference?
-                         binding = @locals[operand.name]? if operand.kind.var? && operand.name
-                         expected_owner = parameter_type.nominal_key.not_nil!
-                         unless binding && binding[1].same_type?(expected_owner)
-                           raise refusal("InvalidInstanceReferenceArgument", "reference argument must name an object of ::#{expected_owner.qualified_name}", handle(origin, operand.ref))
-                         end
-                         binding[0]
+                         reference_argument!(origin, operand, parameter_type)
                        else
                          int32_literal!(origin, operand)
                        end
+      if parameters.size > 1 && method_ir.returned_allocation
+        additional = Array(ProjectNativeInstanceReferenceArgument).new(parameters.size - 1) do |offset|
+          node = origin.tree.resolve(call.children[offset + 2])
+          value = reference_argument!(origin, unwrap_node(origin.tree, node), parameters[offset + 1].value_type)
+          ProjectNativeInstanceReferenceArgument.new(value, handle(origin, node.ref))
+        end
+      end
       counter = if method_ir.reference_tail
                   counter_source = origin.tree.resolve(call.children[2])
                   counter_handle = handle(origin, counter_source.ref)
@@ -1361,7 +1402,18 @@ module AdamasV2
         handle(origin, argument_node.ref),
         handle(origin, call.ref),
         counter,
+        additional,
       )
+    end
+
+    private def reference_argument!(origin : ProjectSourceOrigin, operand : SyntaxNode,
+                                    type : ProjectNativeInstanceValueType) : ProjectNativeInstanceReference
+      binding = @locals[operand.name]? if operand.kind.var? && operand.name
+      expected_owner = type.nominal_key.not_nil!
+      unless binding && binding[1].same_type?(expected_owner)
+        raise refusal("InvalidInstanceReferenceArgument", "reference argument must name an object of ::#{expected_owner.qualified_name}", handle(origin, operand.ref))
+      end
+      binding[0]
     end
 
     private def refuse_if_macro_call!(origin : ProjectSourceOrigin, call : SyntaxNode) : Nil
