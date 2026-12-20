@@ -155,8 +155,7 @@ module AdamasV2
           end
         end
         operations.each do |operation|
-          # Only a completely scalarized caller can defer its constructor stores.
-          # Publish dirty fields before the next GC request or normal return.
+          # Publish dirty scalar fields before the next GC request or normal return.
           if scalar_fields && (operation.kind.allocate? || operation.kind.return_value?)
             scalar_fields.materializations_before(operation).each do |entry|
               stored = forwarded_source_value(entry.source, values, forwarded_writes, forwarded_merges)
@@ -202,8 +201,10 @@ module AdamasV2
             values[result_id] = raw
             allocation_index += 1
           when .initialize_field?
-            next if scalar_fields
             field = operation.field || raise NativeInstanceEmissionError.new("UnsupportedInitializer", "field initialization has no source-owned field")
+            # Keep reference initialization at its original point, including
+            # self edges. Only Int32 stores have a deferred materialization.
+            next if scalar_fields && field.value_type.kind.int32?
             receiver_id = operation.receiver_id || raise NativeInstanceEmissionError.new("MissingReceiver", "initializer has no receiver")
             emit_local_field_store(planned, allocated_pointers, values, method_index, formals.size, receiver_id, field, initializer_value(operation, values))
           when .call_int32?

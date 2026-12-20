@@ -571,14 +571,19 @@ or LLVM pipeline.
 ### Scalar replacement of local fields
 
 Select `ScalarReplaceLocalFields` internally for scalar replacement of
-aggregates (SROA) on fresh method-local objects with only Int32 fields.
+aggregates (SROA) on the Int32 fields of fresh method-local objects.
+For a mixed layout, match every initializer against the access trace.
+Emit a strong reference store at its original position, including a
+self link to the fresh allocation. Only the Int32 definitions enter the
+field map, joins and deferred stores. The earlier forwarding and store
+elimination schedules keep these mixed local calls intact.
 Keep the allocation, its null check, volatile root publication and class
 header in their original order. Apply the [whole-method proof](MEMORY_SDD.md#local-field-forwarding-proof)
 before deferring even one constructor store. The schedule returns the
 forwarded calls and materializations together. A gap in either analysis
 or an unmatched access leaves the entire allocating method unchanged.
 
-Track one SSA definition per allocation ID and field declaration.
+Track one SSA definition per allocation ID and Int32 field declaration.
 Constructor inputs in this profile are literals or already evaluated
 formals. Each write updates a definition only after computing its value.
 Keep arithmetic and traps at the original evaluation point. At a join,
@@ -607,7 +612,44 @@ The [schedule tests](../spec/native/project_native_instance_program_spec.cr)
 also cover an object used only for its allocation, nested joins live
 only at return, and complete fallback when either budget runs out.
 
-A compatibility probe built the 34 `instance-bridge-*/main.cr`
+The [mixed example](../spec/native/fixtures/instance-bridge-mixed-locals/main.cr)
+allocates two objects per call. One method initializes a self edge and
+the other stores a reference parameter. In each first allocation the
+pointer store precedes the branch merge and the updated scalar reaches
+memory after the merge, before the second allocation. The
+[C observer](../spec/native/fixtures/instance-bridge-mixed-locals/root_order.c)
+checks payloads, exact links and root membership at allocation boundaries
+and on return from the generated program. It forces a collection before
+each request after the first. Removing the first local link or replacing
+it with the enclosing receiver in either method must fail with exit 13.
+The same four debug variants still print the expected numbers when the
+observer skips field and root checks.
+
+With mixed layouts enabled, all five schedules for the 34 existing
+fixtures matched `feb7524` byte for byte at LLVM input. Only scalar
+replacement changed the mixed example relative to direct emission.
+LLVM verified all 175 modules. On Darwin arm64 with LLVM 22.1.8,
+running the uninstrumented mixed modules through `default<O2>,verify`
+and `llc` retained seven `GC_malloc` calls and 18 volatile root stores
+in both modes. Direct emission reloaded the first local's Int32 after
+each intervening allocation. Scalar replacement let LLVM fold both
+checked increments to the known results 10 and 16. The Mach-O text
+section shrank from 548 to 508 bytes. This comparison measures code
+size only. Repeat after changes to the fixture, layout, emitter,
+toolchain or field proof.
+
+A separate Darwin arm64 probe interleaved two Int32 fields with a
+reference argument and a final self link. Two calls took opposite arms
+and passed different objects, one via an alias. Direct and scalar
+replacement builds matched pinned Crystal output (42 and 28) in debug
+and release. A C probe checked the two fields (53 and 41, then 15 and
+27), reference identities and root membership at the next allocations
+and after program return. With an initial value of `Int32::MAX`, the
+first checked update trapped after request four, before request five
+or any output, in all four builds. Repeat this probe on changes to
+mixed field indexing, initialization order or pointer layout.
+
+An earlier compatibility probe built the 34 `instance-bridge-*/main.cr`
 fixtures in [the native suite](../spec/native/fixtures) with the
 program builder and emitted all five schedules. LLVM verified all
 170 modules. IR for the four earlier schedules matched `5c33125`

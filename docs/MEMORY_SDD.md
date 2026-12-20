@@ -465,12 +465,18 @@ In a scalar method, admit one or more same-owner constructions interleaved
 with fresh alias bindings and calls on previously constructed objects.
 Each call takes a decimal Int32 literal and returns an Int32. The last
 statement must be a call and supplies the result of the allocating method.
-The scalar constructor can bind several `::Int32` instance variables.
-Top-level construction supplies decimal literals. Inside the allocating
-method, each argument of a multi-field constructor is the method's scalar
-parameter or a decimal Int32 literal. Validate each argument against its
-own source position even when values coincide. Mixed scalar and reference
-initializers remain outside this form.
+In a multi-field constructor, an Int32 operand can be a decimal literal
+or the method's scalar parameter. A strong reference operand must be
+an exact nominal reference parameter. A final initializer assignment
+such as `@link = self` binds the fresh allocation's ID. The enclosing
+method receiver cannot stand in for either source. Check each write
+against its own declaration and source even when values coincide.
+
+A scalar-returning allocating method may also take a reference followed
+by an Int32. At the main call site supply a local of the declared class
+and a decimal literal. The sealed body distinguishes this form from
+a reference-tail method with the same signature. Only the tail form
+carries a recursion counter. See the [mixed local fixture](../spec/native/fixtures/instance-bridge-mixed-locals/main.cr).
 
 Each call must resolve to a sealed scalar leaf that reads Int32 receiver
 fields and returns an Int32. It can overwrite a field with its argument
@@ -599,10 +605,12 @@ complete access trace through the last return before replacing any call.
 The nested target and the emitted catalog entry must have the same
 inventory, method and source operations. The IR validator replays
 the field, operand IDs, operator bindings and return against the source.
-Start a fresh map for each allocation. Seed one definition per field
-from the ordered initializer writes. A read must find its exact field
-in this map. Only a validated scalar write to that declaration changes
-its definition along an arm. Fork the map at the branch and join the
+Start a fresh map for each allocation. Seed one definition per Int32
+field from the ordered initializer writes. In partial scalar replacement
+every reference initializer consumes its own trace entry and stays in
+memory. A scalar read must find its exact field in the map. Only a
+validated scalar write to that declaration changes its definition
+along an arm. Fork the map at the branch and join the
 two normal exits by field identity. A later read can depend on several
 definitions. It cannot see a write from a sibling arm. Carry each field's
 exit definition into the next call on that same allocation, including a
@@ -626,19 +634,20 @@ a reference store, write barrier or root. If the proof is incomplete,
 publish no substitutions for the allocating method.
 
 [Scalar replacement](OPTIMIZATION_SDD.md#scalar-replacement-of-local-fields)
-uses the same whole-method proof for all-Int32 objects. The runtime
-still receives every allocation request with its original size. Keep the
-null trap, caller root slot, header and root lifetime unchanged. Only
-the payload stores can move. All reachable local objects must contain
+uses the same whole-method proof for scalar and mixed layouts. The
+runtime still receives every allocation request with its original size.
+Keep the null trap, caller root slot, header and root lifetime unchanged.
+Retain each strong edge in the original object at its initializer operation.
+Only Int32 stores can move. All reachable local objects must contain
 their current scalar values at every subsequent allocator entry and at
 normal method return. A checked trap terminates before any later observer.
 
 This permission depends on the closed set of operations between those
 points. A new collector entry, recoverable exit or observable use needs
 an explicit materialization rule before it can be admitted. Keep direct
-field storage for escaping allocations and for classes containing
-references. A scalar replacement proof grants no authority to remove
-a GC root, change a write barrier, or choose stack placement.
+field storage for escaping allocations. Pointer edges still block stack
+placement. A scalar replacement proof grants no authority to remove
+a GC root or change a write barrier.
 
 ### Shadow check for stack placement
 
@@ -657,8 +666,9 @@ blocks the non-escape requirement. An incomplete escape or field-effect
 query blocks its respective requirement even when the other query closes.
 
 For sealed local allocations with Int32 receiver calls, the
-initializer and leaves restrict source uses to scalar field reads, writes
-and arithmetic. Require complete operation coverage and non-escape
+initializer may install the sealed strong edges described above. Later
+leaf operations are limited to scalar field reads, writes and arithmetic.
+Require complete operation coverage and non-escape
 to close this local observability check. Keep it open and report the source
 witness when an allocated class declares `finalize`, the project contributes
 to an implicit `Object` or `Reference` base, or the program has a joined
@@ -675,11 +685,18 @@ requires its own parity checks.
 
 Trace the exact emitted record through the sealed class and measured field
 offsets. Its header is an `i32`. Every admitted reference carrier denotes a
-strong field edge, and scalar carriers add none. Scalar-returning local
-methods currently allocate Int32-only records. A returned mixed record
-has both an escape to the caller and strong field edges. Either blocks
-a stack root projection. Keep the pointer-edge proof obligation open
-until stack tracing accounts for every edge.
+strong field edge, and scalar carriers add none. A local mixed record
+can have a complete non-escape proof and still carry strong edges.
+A returned mixed record also escapes to the caller. Either strong edges
+or an escape blocks a stack root projection. Keep the pointer-edge
+proof obligation open until stack tracing accounts for every edge.
+
+To isolate this check, run the mixed fixture's `SelfMixed` class with
+only `owner.local(7)` and remove the second construction and its call.
+The single allocation has `NoEscape` and permits scalar replacement.
+Its self edge withholds the shadow root projection. Removing the self
+edge permits the projection. Adding a `finalize` method to the mixed
+class instead blocks scalar replacement and restores direct IR.
 
 Each assessment derives its open `RootTransitions`, `AllocationFailure`,
 and `CollectorEntry` proof obligations from the plan's issued runtime
@@ -852,10 +869,11 @@ and `Node.new()` construct a self-linked object. All fields must be
 initialized once. Keep the single assignment limit. With consecutive
 `@first = self` and `@second = self` writes, pinned Crystal can infer a
 nilable second field because the first write already uses `self`.
-Main constructors still exclude invocation-result arguments. Arbitrary
-initializer bodies and scalar-returning local constructions with self
-writes remain outside the profile. A method with one Int32 parameter
-may return an exact field directly, including a field of its own receiver class. A sealed
+Main constructors still exclude invocation-result arguments.
+[Method-local objects](#first-method-local-allocation-and-shadow-escape-facts)
+also admit the final self edge. Arbitrary initializer bodies remain
+outside the profile. A method with one Int32 parameter may return an
+exact field directly, including a field of its own receiver class. A sealed
 [reference store](#first-recursive-reference-retention-query) may replace
 the constructor value.
 

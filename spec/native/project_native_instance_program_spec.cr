@@ -1926,6 +1926,77 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     end
   end
 
+  it "checks every mixed edge but materializes only the corresponding scalar definitions" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-mixed-locals"))
+    _, program = build_instance_program(project, "native-mixed-local-proof")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+    emitter = AdamasV2::LLVMNativeInstanceEmitter
+    direct = emitter.emit(plan)
+    {AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields,
+     AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores}.each do |prior|
+      emitter.emit(plan, prior).should eq(direct)
+    end
+
+    locals = plan.method_irs.select(&.method.name.==("local"))
+    locals.size.should eq(2)
+    locals.each do |ir|
+      ops = ir.operations
+      a, b = ir.allocations
+      calls = ops.select(&.kind.call_int32?)
+      cost = ops.size + calls.sum { |call| call.scalar_call.not_nil!.target.operations.size }
+      report = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan,
+        max_escape_operations: cost, max_field_operations: cost).find! { |entry| entry.escape.scope == ir.method.declaration }
+      report.escapes.all?(&.escape.no_escape?).should be_true
+      report.stack_proof_gaps.pointer_edges?.should be_true
+      report.root_projection.should be_nil
+      edges = ops.select { |op| op.kind.initialize_field? && op.field.not_nil!.value_type.kind.reference? }
+      edges.size.should eq(2)
+      edges.each do |edge|
+        # The field either points back at the fresh allocation or at the
+        # exact first argument. The allocating method's receiver is neither.
+        edge.left_id.should eq(ir.formals.size == 2 ? edge.receiver_id : 1)
+        forged = ops.dup
+        forged[ops.index!(edge)] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+          edge.kind, nil, edge.receiver_id, 0, nil, edge.field, nil, edge.source, edge.initializer)
+        expect_raises(ArgumentError, /exact sealed initializer field/) do
+          AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, forged)
+        end
+      end
+
+      proof = schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost)
+      proof.scalarized?(ir).should be_true
+      calls.all? { |op| proof.forwards.has_key?(op) }.should be_true
+      { {b, a}, {ops.last, b} }.each do |boundary, object|
+        writes = proof.materializations_before(boundary)
+        writes.map { |w| {w.receiver_id, w.field.index} }.should eq([{object.result_id, 0}])
+      end
+      {schedule.run(plan, mode, max_escape_operations: cost - 1),
+       schedule.run(plan, mode, max_field_operations: cost - 1)}.each do |short|
+        short.scalarized?(ir).should be_false
+        calls.any? { |op| short.forwards.has_key?(op) }.should be_false
+        short.materializations_before(b).should be_empty
+        short.materializations_before(ops.last).should be_empty
+      end
+    end
+  end
+
+  it "rejects mismatched mixed call operands and unproven local reference edges" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-mixed-locals/main.cr"))
+    {
+      {"other.local(payload, 13)", "other.local(owner, 13)", /InvalidInstanceReferenceArgument/},
+      {"other.local(payload, 13)", "other.local(payload, payload)", /NonInt32Literal/},
+      {"::Mixed.new(99, link)", "::Mixed.new(99, item)", /UnsupportedMethodConstruction/},
+    }.each do |original, replacement, reason|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-mixed-refusal") do |scratch|
+        File.write(File.join(scratch, "main.cr"), source.sub(original, replacement))
+        expect_raises(Exception, reason) { build_instance_program(File.realpath(scratch), "native-mixed-refusal") }
+      end
+    end
+  end
+
   it "materializes initializer-only objects and nested joins with no later scalar read" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-sroa-joins") do |scratch|
       File.write(File.join(scratch, "main.cr"), <<-CRYSTAL)

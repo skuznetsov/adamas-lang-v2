@@ -660,6 +660,83 @@ private def check_native_scalar_local_calls(fixture : String, expected : String,
 end
 
 describe "ProductCompiler native instance integration" do
+  it "preserves mixed local reference identities across allocation and return" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-mixed-locals")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("10\n16\n")
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-mixed-local-fields") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "root_order.c"))
+      %w(debug release).each do |mode|
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+          output = File.join(scratch, "#{mode}-#{schedule}")
+          observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
+            transform_ir: ->(ir : String) { expose_native_root_slots(ir) }, link_object: host,
+            instance_optimization: schedule)
+          ir = observed.assembler_input.not_nil!
+          plan = observed.report.not_nil!.instance_plan
+          plan.root_slot_count.should eq(7)
+          executable = File.join(output, "bundle", "bin", "program")
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = Process.run(executable, clear_env: true, output: stdout, error: stderr)
+          status.success?.should be_true, "#{mode} #{schedule}: #{stderr}"
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should be_empty
+          {"SelfMixed", "Mixed"}.each do |owner|
+            method = plan.method_irs.find! { |entry| entry.method.name == "local" && entry.method.owner.qualified_name == owner }
+            symbol = plan.method_symbol(method)
+            body = native_instance_function(ir, symbol)
+            step = plan.method_irs.find! { |entry| entry.method.name == "step" && entry.method.owner.qualified_name == owner }
+            step_symbol = plan.method_symbol(step)
+            body.scan(/store ptr .*ptr %constructor_field_/).size.should eq(2)
+            body.scan(/store volatile ptr %\w+, ptr %\w+/).size.should eq(2)
+            body.scan(/icmp eq ptr /).size.should eq(2)
+            body.scan(/call ptr @adamas_spec_allocate\(/).size.should eq(2)
+            if schedule.scalar_replace_local_fields?
+              body.should_not contain("call i32 @#{step_symbol}(")
+              body.should contain("phi i32")
+              first_allocation = body.split("call ptr @adamas_spec_allocate(")[1]
+              scalar_store = first_allocation.match(/store i32 [^\n]*ptr %constructor_field_[^\n]*_0,/).not_nil!
+              ref_store = first_allocation.match(/store ptr [^\n]*ptr %constructor_field_[^\n]*_1,/).not_nil!
+              ref_store.begin(0).should be < first_allocation.index("phi i32").not_nil!
+              first_allocation.index("phi i32").not_nil!.should be < scalar_store.begin(0)
+            else
+              body.should contain("call i32 @#{step_symbol}(")
+              first_allocation = body.split("call ptr @adamas_spec_allocate(")[1]
+              scalar_store = first_allocation.match(/store i32 [^\n]*ptr %constructor_field_[^\n]*_0,/).not_nil!
+              scalar_store.begin(0).should be < first_allocation.index("call i32 @#{step_symbol}(").not_nil!
+            end
+            if mode == "debug" && schedule.scalar_replace_local_fields?
+              reference_store = body.lines.find! { |line| !!(line =~ /store ptr [^,]+, ptr %constructor_field_.*_1,/) }
+              {:drop, :wrong}.each do |mutation|
+                replacement = mutation == :drop ? "" : reference_store.sub(/store ptr [^,]+,/, "store ptr %receiver,")
+                transform = ->(ir : String) do
+                  exposed = expose_native_root_slots(ir)
+                  replace_native_instance_ir_line(exposed, reference_store, replacement)
+                end
+                mutant = File.join(scratch, "#{owner}-#{mutation}")
+                observe_native_instance_emission(fixture, mutant, mode, transform_ir: transform, link_object: host,
+                  instance_optimization: schedule)
+                executable = File.join(mutant, "bundle", "bin", "program")
+                stdout, stderr = IO::Memory.new, IO::Memory.new
+                status = Process.run(executable, clear_env: true, output: stdout, error: stderr)
+                status.exit_code?.should eq(13)
+                stderr.to_s.should contain("invalid mixed object")
+                stdout, stderr = IO::Memory.new, IO::Memory.new
+                status = Process.run(executable, ["unchecked"], clear_env: true, output: stdout, error: stderr)
+                status.success?.should be_true, stderr.to_s
+                stdout.to_s.should eq(oracle[:stdout])
+                stderr.to_s.should be_empty
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
   it "materializes scalar-replaced local fields at allocation and return boundaries" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-live-groups")
     oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)

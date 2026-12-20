@@ -224,7 +224,7 @@ module AdamasV2
         !parameters.first.instance_variable && parameters.first.value_type.kind.int32?
     end
 
-    protected def self.reference_tail_signature?(method : ProjectNativeInstanceMethod) : Bool
+    protected def self.reference_int32_signature?(method : ProjectNativeInstanceMethod) : Bool
       parameters = method.parameters
       method.name != "initialize" && method.result_type.kind.int32? && parameters.size == 2 &&
         parameters[0].value_type.kind.reference? && parameters[1].value_type.kind.int32? &&
@@ -244,14 +244,16 @@ module AdamasV2
       reference_forwarding = self.class.reference_forwarding_signature?(@method)
       allocated_reference = @method.allocated_reference_signature?
       reference_field_result = self.class.reference_field_result_signature?(@method)
-      reference_tail = self.class.reference_tail_signature?(@method)
-      unless reference_forwarding || allocated_reference || reference_field_result || reference_tail ||
+      reference_int32 = self.class.reference_int32_signature?(@method)
+      unless reference_forwarding || allocated_reference || reference_field_result || reference_int32 ||
              (@method.result_type.kind.int32? && @method.parameters.size == 1 &&
              @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable)
         raise ArgumentError.new("instance IR requires a supported scalar, reference, or reference-tail signature")
       end
       parameters = @method.parameters
-      unless @formals.size == parameters.size + 1 && reference_tail == !@reference_tail.nil?
+      # A reference and an Int32 can feed either a tail counter or a local constructor.
+      valid_profile = @reference_tail ? reference_int32 : (!reference_int32 || !allocation.nil?)
+      unless @formals.size == parameters.size + 1 && valid_profile
         raise ArgumentError.new("instance IR formals or operation profile differ from its method signature")
       end
 
@@ -608,7 +610,7 @@ module AdamasV2
             unless locals.empty? || (value.kind.call? && value.name == "new")
               raise ArgumentError.new("invalid local allocation alias")
             end
-            validate_constructor!(origin, value, cursor, next_id, returns_reference)
+            validate_constructor!(origin, value, cursor, next_id)
             init = @operations[cursor + 1]?.try(&.initializer) || raise ArgumentError.new("missing field initialization")
             cursor += 1 + init.field_writes.size
             locals[name] = next_id
@@ -642,7 +644,7 @@ module AdamasV2
       end
     end
 
-    private def validate_constructor!(origin : ProjectSourceOrigin, call : SyntaxNode, cursor : Int32, result_id : Int32, returns_reference : Bool) : Nil
+    private def validate_constructor!(origin : ProjectSourceOrigin, call : SyntaxNode, cursor : Int32, result_id : Int32) : Nil
       unless call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
         raise ArgumentError.new("method allocation does not match its source binding and constructor")
       end
@@ -681,7 +683,7 @@ module AdamasV2
         if write.value_id == 0
           # A sealed initializer self-write refers to the newly allocated object.
           value_id = result_id
-          unless returns_reference && index == writes.size - 1 && write.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
+          unless index == writes.size - 1 && write.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
             raise ArgumentError.new("invalid initializer self write")
           end
         else
@@ -859,7 +861,7 @@ module AdamasV2
       return nil unless named_local?(receiver, "self") && named_local?(argument, reference.name) &&
                         counter_operator?(tree, decrement, counter.name, "&-", 1)
       target = inventory.resolve_method(method.owner, name, 2)
-      return nil unless target && ProjectNativeInstanceMethodIR.reference_tail_signature?(target) &&
+      return nil unless target && ProjectNativeInstanceMethodIR.reference_int32_signature?(target) &&
                         target.parameters.first.value_type.same_type?(reference.value_type)
       ProjectNativeInstanceReferenceTailShape.new(base_value, base, field, assignment, target, call, condition, decrement)
     end
@@ -974,10 +976,10 @@ module AdamasV2
       reference_forwarding = ProjectNativeInstanceMethodIR.reference_forwarding_signature?(@method)
       allocated_reference = @method.allocated_reference_signature?
       reference_field_result = ProjectNativeInstanceMethodIR.reference_field_result_signature?(@method)
-      reference_tail = ProjectNativeInstanceMethodIR.reference_tail_signature?(@method)
+      reference_int32 = ProjectNativeInstanceMethodIR.reference_int32_signature?(@method)
       scalar = @method.result_type.kind.int32? && @method.parameters.size == 1 &&
                @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable
-      unless @method.name != "initialize" && (reference_forwarding || allocated_reference || reference_field_result || scalar || reference_tail)
+      unless @method.name != "initialize" && (reference_forwarding || allocated_reference || reference_field_result || scalar || reference_int32)
         raise refusal("UnsupportedInstanceMethodSignature", "instance methods require a supported scalar, reference, or reference-tail signature", @method.declaration)
       end
       snapshot = @inventory.bridge.hir_snapshot
@@ -998,7 +1000,9 @@ module AdamasV2
         formals << ProjectNativeInstanceIRFormal.issue(index + 1, formal.value_type, formal)
       end
       expression_handle = @inventory.bridge.to_hir(origin.ref(expression.ref))
-      if reference_tail
+      local_allocation = expression.kind.expressions? && expression.children.size >= 2 &&
+                         local_assignment?(origin, origin.tree.resolve(expression.children.first))
+      if reference_int32 && !(allow_allocation && local_allocation)
         tail = lower_reference_tail!(origin, expression, expression_handle)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, [] of ProjectNativeInstanceIROperation, tail)
       end
@@ -1018,8 +1022,7 @@ module AdamasV2
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
       if allow_allocation && ((allocated_reference && (!reference_forwarding || expression.kind.expressions?)) ||
-         (scalar && expression.kind.expressions? &&
-         expression.children.size >= 2 && local_assignment?(origin, origin.tree.resolve(expression.children.first))))
+         ((scalar || reference_int32) && local_allocation))
         operations = lower_allocation(origin, expression, formals, allocated_reference)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
@@ -1313,11 +1316,10 @@ module AdamasV2
         writes = initializer.ir.field_writes
         arguments = call.children.skip(1).map { |ref| origin.tree.resolve(ref) }
         initializer_formals = initializer.ir.formals
-        unless !writes.empty? && initializer_formals.size == arguments.size + 1 &&
-               (returns_reference || writes.none? { |write| write.value_id == 0 })
+        unless !writes.empty? && initializer_formals.size == arguments.size + 1
           message = if writes.size == 1
                       constructor_message
-                    elsif returns_reference
+                    elsif returns_reference || writes.any?(&.field.value_type.kind.reference?)
                       "constructor arguments must match the sealed initializer formals"
                     else
                       "constructor requires matching Int32 fields and scalar forwarding"
@@ -1329,6 +1331,9 @@ module AdamasV2
           value_id : Int32? = nil
           literal : Int32? = nil
           if write.value_id == 0
+            unless index == writes.size - 1 && write.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
+              raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
+            end
             value_id = result_id
           else
             unless write.value_id > 0 && write.value_id <= arguments.size &&

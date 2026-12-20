@@ -322,8 +322,18 @@ The [C observer](spec/native/fixtures/instance-bridge-live-groups/root_order.c)
 checks the fields directly. Dropping either update of the first counter
 failed before request three or four, even though later reads use SSA.
 Recheck the [product controls](spec/native/native_instance_product_integration_spec.cr)
-before adding observers, reference fields, GC points or recoverable exits.
+before adding observers, GC points or recoverable exits.
 Keep direct emission as the default.
+
+For [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
+consume the entire field trace, including each strong edge. Keep pointer
+stores eager and defer only Int32 stores. The final initializer self
+edge names the new object. An external edge names the exact typed
+argument. Substituting the method receiver or dropping either edge
+still printed the right numbers but the [physical observer](spec/native/fixtures/instance-bridge-mixed-locals/root_order.c)
+rejected all four debug mutations. Recheck both modes on changes to
+initializer binding, reference handling or root layout. Pointer edges
+still preclude stack placement.
 
 For [strong reference fields](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
 replay the sealed invocations in order and snapshot each getter at its

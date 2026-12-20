@@ -263,7 +263,7 @@ module AdamasV2
                     end
         types = ir.method.physical_parameter_types
         valid_arity = formals.size == 2 ||
-                      (formals.size > 2 && ir.returned_allocation &&
+                      (formals.size > 2 && ir.allocation &&
                        types.all? { |type| type.kind.reference? || type.kind.int32? })
         unless valid_arity && formals.size == types.size && supported && operations.last.kind.return_value? &&
                formals.each_with_index.all? { |formal, i| formal.value_id == i && formal.value_type.same_type?(types[i]) }
@@ -300,9 +300,8 @@ module AdamasV2
                                 init.field.try(&.same?(write.field)) && init.initializer.try(&.same?(current_initializer))
             type = write.field.value_type
             source_id = init.left_id
-            return false if type.kind.reference? && !ir.method.result_type.kind.reference?
             if write.value_id == 0
-              # Initializer self is the fresh allocation, never the factory receiver.
+              # Initializer self is the fresh allocation, never the method receiver.
               return false unless type.kind.reference? && init.initializer_literal.nil? && source_id == id
             elsif init.initializer_literal
               return false unless type.kind.int32? && source_id.nil?

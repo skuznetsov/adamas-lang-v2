@@ -194,8 +194,10 @@ module AdamasV2
                       fact.escape.no_escape? && fact.scope == ir.method.declaration && fact.allocation == object.source
                     end
         fields = plan.class_for(ir.method.owner).klass.fields
+        scalar_count = fields.count(&.value_type.kind.int32?)
+        next if scalar_count == 0 || (scalar_count != fields.size && !mode.scalar_replace_local_fields?)
         tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode)
-        if chain = tracker.track(plan, ir.operations, fields.size)
+        if chain = tracker.track(plan, ir.operations, scalar_count)
           forwards.merge!(chain)
           if scalarized && materializations
             scalarized << ir
@@ -226,7 +228,7 @@ module AdamasV2
         end
       end
 
-      def track(plan, operations, field_count) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?
+      def track(plan, operations, scalar_count) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?
         states = {} of Int32 => Tuple(ProjectNativeInstanceIROperation, FieldState)
         chain = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
         last_call : ProjectNativeInstanceIROperation? = nil
@@ -243,15 +245,19 @@ module AdamasV2
             return unless state
             @allocation, @current = state
             field = op.field
-            return unless field && field.value_type.kind.int32? && !@current.has_key?(field) && matches?(field, op)
-            @current[field] = op
+            return unless field && matches?(field, op)
             @cursor += 1
+            # A strong edge consumes its exact trace entry but stays in the
+            # object. It can never become a forwarded value or an i32 phi.
+            next if field.value_type.kind.reference?
+            return unless field.value_type.kind.int32? && !@current.has_key?(field)
+            @current[field] = op
           when .call_int32?
             id = op.receiver_id
             state = id ? states[id]? : nil
             return unless state
             @allocation, @current = state
-            return unless @current.size == field_count
+            return unless @current.size == scalar_count
             target = op.scalar_call.try(&.target)
             return unless target && (method_index = plan.program.method_index?(target.method))
             leaf = plan.program.method_ir_at(method_index)
@@ -267,7 +273,7 @@ module AdamasV2
             return
           end
         end
-        return unless last_call && @cursor == @accesses.size && states.values.all? { |state| state[1].size == field_count }
+        return unless last_call && @cursor == @accesses.size && states.values.all? { |state| state[1].size == scalar_count }
         chain
       end
 
