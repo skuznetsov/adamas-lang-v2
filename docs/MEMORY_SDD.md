@@ -295,10 +295,21 @@ A two-statement factory returns its exact absolute owner type. It takes
 one `::Int32` or a positional list containing at least one reference.
 In a list, references and `::Int32` parameters can appear in any order.
 Each reference in a multi-parameter signature must name the exact class
-of a declared strong field. Callers can supply local aliases, earlier
-factory results or saved getter results for references and unsuffixed
-decimal Int32 literals for scalars. Check each argument against its own
-source position and formal, including repeated values.
+of a declared strong field. Reference arguments name local aliases,
+earlier factory results or saved getter results. In main, an Int32
+argument can be an unsuffixed decimal literal, an admitted Int32 receiver
+call on a local or a checked sum of these expressions. Parentheses group
+operands. Ordinary calls, counters, worker calls and direct constructors
+keep their existing argument restrictions.
+
+Lower computed arguments once, left to right, before assigning the
+factory's result ID. The [program validator](../src/adamas_v2/semantic/project_native_instance_program.cr)
+checks each scalar SSA use against an earlier Int32 definition and its
+exact source operand, looking through grouping. Main instructions follow
+source order, with each enclosing expression completed after its children.
+A trap in a producer or addition stops before later arguments and before
+the factory's allocation. The constructor may consume a parameter several
+times without reevaluating its producer.
 
 The receiver stays first. Emit ordinary arguments in source order as
 `ptr` or `i32`, followed by the hidden output root. A factory taking
@@ -357,6 +368,18 @@ from slot 4 to slot 5 must fail the address check before request 6.
 Conservative stack roots can preserve an object despite a missing store,
 so observing a collection alone cannot establish root order. Refusing
 any one of requests 5 through 8 must trap before output.
+
+A computed argument may itself call an allocating scalar method.
+The [product tests](../spec/native/native_instance_product_integration_spec.cr)
+interleave three such calls with two factories. The initial owner,
+two producers, first result, third producer and second result occupy
+slots 0 through 5 in that order. Check each previous slot before every
+request, including the two factory requests. Refusing request 3 traps
+inside a producer, before either factory. A separate
+[trace](../spec/native/fixtures/instance-bridge-factory-computed-arguments/mark_order.c)
+records the effects before the first and middle overflow. Refusal of
+the factory request would produce its own marker even if both failures
+end in the same trap.
 
 Compare two calls to the same method on the emitted product path with
 pinned Crystal in debug and release. Interleave a main construction

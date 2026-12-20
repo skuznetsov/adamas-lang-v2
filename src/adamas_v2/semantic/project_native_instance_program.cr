@@ -8,10 +8,12 @@ require "../native/project_native_core_bindings"
 module AdamasV2
   record ProjectNativeInstanceRootRef, slot : Int32
   record ProjectNativeInstanceResultRef, value_id : Int32
+  record ProjectNativeInstanceScalarRef, value_id : Int32
   record ProjectNativeInstanceCounterArgument, value : Int32, source : ProjectHirNodeHandle
   alias ProjectNativeInstanceReference = ProjectNativeInstanceRootRef | ProjectNativeInstanceResultRef
 
-  record ProjectNativeInstanceArgument, value : Int32 | ProjectNativeInstanceReference, source : ProjectHirNodeHandle
+  alias ProjectNativeInstanceOperand = Int32 | ProjectNativeInstanceReference | ProjectNativeInstanceScalarRef
+  record ProjectNativeInstanceArgument, value : ProjectNativeInstanceOperand, source : ProjectHirNodeHandle
 
   abstract class ProjectNativeInstanceProgramInstruction
     getter source : ProjectHirNodeHandle
@@ -141,7 +143,7 @@ module AdamasV2
     getter result_id : Int32
     getter receiver : ProjectNativeInstanceReference
     getter method_ir : ProjectNativeInstanceMethodIR
-    getter argument : Int32 | ProjectNativeInstanceReference
+    getter argument : ProjectNativeInstanceOperand
     getter argument_source : ProjectHirNodeHandle
     getter counter : ProjectNativeInstanceCounterArgument?
     @additional_arguments : Array(ProjectNativeInstanceArgument)?
@@ -150,7 +152,7 @@ module AdamasV2
       @result_id : Int32,
       @receiver : ProjectNativeInstanceReference,
       @method_ir : ProjectNativeInstanceMethodIR,
-      @argument : Int32 | ProjectNativeInstanceReference,
+      @argument : ProjectNativeInstanceOperand,
       @argument_source : ProjectHirNodeHandle,
       source : ProjectHirNodeHandle,
       @counter : ProjectNativeInstanceCounterArgument? = nil,
@@ -164,7 +166,7 @@ module AdamasV2
       result_id : Int32,
       receiver : ProjectNativeInstanceReference,
       method_ir : ProjectNativeInstanceMethodIR,
-      argument : Int32 | ProjectNativeInstanceReference,
+      argument : ProjectNativeInstanceOperand,
       argument_source : ProjectHirNodeHandle,
       source : ProjectHirNodeHandle,
       counter : ProjectNativeInstanceCounterArgument? = nil,
@@ -179,7 +181,7 @@ module AdamasV2
       1 + (@additional_arguments.try(&.size) || 0)
     end
 
-    def argument_at(index : Int32) : Int32 | ProjectNativeInstanceReference
+    def argument_at(index : Int32) : ProjectNativeInstanceOperand
       index == 0 ? @argument : additional_argument(index).value
     end
 
@@ -472,6 +474,7 @@ module AdamasV2
       locals = {} of String => ProjectNativeInstanceReference
       reference_results = {} of Int32 => ProjectNativeInstanceInvocation
       value_sources = {} of Int32 => ProjectHirNodeHandle
+      previous_span : SourceSpan? = nil
       next_value_id = 0
       next_object_id = 0
       output_count = 0
@@ -479,6 +482,18 @@ module AdamasV2
       foreign_library = ProjectNativeInstanceForeignRetentionSource.root_library(origins.root_origin.tree)
 
       @instructions.each_with_index do |instruction, index|
+        # Main is straight-line. The next instruction either follows its
+        # predecessor or completes a strictly enclosing call, add or binding.
+        # Include allocations and output so neither can cross argument effects.
+        raise ArgumentError.new("instruction must belong to the root source") unless root_source?(instruction.source)
+        current = @inventory.bridge.hir_snapshot.resolve(instruction.source).span
+        if previous = previous_span
+          follows = previous.end_byte <= current.start_byte
+          encloses = current.start_byte <= previous.start_byte && current.end_byte >= previous.end_byte &&
+                     (current.start_byte < previous.start_byte || current.end_byte > previous.end_byte)
+          raise ArgumentError.new("instructions must be evaluated in source order") unless follows || encloses
+        end
+        previous_span = current
         case instruction
         when ProjectNativeInstanceConstructInstruction
           raise ArgumentError.new("constructed object ids must be dense source-order ids") unless instruction.logical_object_id == next_object_id
@@ -574,7 +589,7 @@ module AdamasV2
           next_value_id += 1
         when ProjectNativeInstanceInvocation
           raise ArgumentError.new("receiver call result id must match its nonnegative SSA position") unless instruction.result_id >= 0 && instruction.result_id == next_value_id
-          validate_invocation!(instruction, objects, locals, reference_results)
+          validate_invocation!(instruction, objects, locals, reference_results, value_sources: value_sources)
           if instruction.method_ir.method.result_type.kind.reference?
             reference_results[instruction.result_id] = instruction
           else
@@ -623,6 +638,9 @@ module AdamasV2
           left = value_sources[instruction.left_value_id]? if instruction.left_value_id >= 0
           right = value_sources[instruction.right_value_id]? if instruction.right_value_id >= 0
           raise ArgumentError.new("checked-add operands must be previously defined") unless left && right
+          unless instruction.left_value_id < instruction.right_value_id && instruction.right_value_id == instruction.result_id - 1
+            raise ArgumentError.new("checked-add operands must be evaluated once in source order")
+          end
           raise ArgumentError.new("checked-add requires the exact checked Int32 core authority") unless instruction.binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
           node = @inventory.bridge.hir_snapshot.resolve(instruction.source)
           native = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.source))
@@ -660,6 +678,7 @@ module AdamasV2
       locals : Hash(String, ProjectNativeInstanceReference),
       reference_results : Hash(Int32, ProjectNativeInstanceInvocation),
       receiver_call : ProjectNativeInstanceInvocation? = nil,
+      value_sources : Hash(Int32, ProjectHirNodeHandle)? = nil,
     ) : Nil
       method = instruction.method_ir.method
       parameters = method.parameters
@@ -695,6 +714,7 @@ module AdamasV2
       unless receiver_matches
         raise ArgumentError.new("receiver call differs from exact source local")
       end
+      previous_scalar_id : Int32? = nil
       instruction.argument_count.times do |index|
         source = instruction.argument_source_at(index)
         native_argument = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(source))
@@ -710,6 +730,14 @@ module AdamasV2
                              argument_type.kind.int32? && argument_node.kind.number_literal? && payload &&
                                payload.kind.decimal? && !payload.raw_spelling.ends_with?("_i64") &&
                                argument_node.value.try(&.to_i32?) == argument
+                           elsif argument.is_a?(ProjectNativeInstanceScalarRef)
+                             id = argument.value_id
+                             scalar_source = id >= 0 && id < instruction.result_id ? value_sources.try(&.[id]?) : nil
+                             ordered = previous_scalar_id.nil? || id > previous_scalar_id.not_nil!
+                             previous_scalar_id = id
+                             !instruction.method_ir.returned_allocation.nil? && argument_type.kind.int32? &&
+                               scalar_source && ordered &&
+                               transparent_ref(native_argument.origin.tree, source.source_ref.node_ref) == scalar_source.source_ref.node_ref
                            else
                              owner = reference_owner(argument, objects, reference_results)
                              expected = argument_type.nominal_key
@@ -717,6 +745,9 @@ module AdamasV2
                                argument_node.name && locals[argument_node.name]? == argument
                            end
         raise ArgumentError.new("receiver call differs from exact source argument") unless argument_matches
+      end
+      if previous_scalar_id && previous_scalar_id != instruction.result_id - 1
+        raise ArgumentError.new("factory scalar arguments must be evaluated once in source order")
       end
       if counter
         unless root_source?(counter.source) && call.children[2] == counter.source.source_ref.node_ref &&
@@ -1333,7 +1364,7 @@ module AdamasV2
       if node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true && node.children.size.in?(2, 3)
         return lower_receiver_call!(origin, node, ProjectNativeInstanceTypeKind::Int32).result_id
       end
-      raise refusal("UnsupportedInt32Expression", "output expressions admit only Int32 literals, checked addition, and resolved instance calls", handle(origin, node.ref))
+      raise refusal("UnsupportedInt32Expression", "Int32 expressions admit only literals, checked addition, and resolved instance calls", handle(origin, node.ref))
     end
 
     private def lower_receiver_call!(
@@ -1341,7 +1372,7 @@ module AdamasV2
       call : SyntaxNode,
       result_kind : ProjectNativeInstanceTypeKind,
     ) : ProjectNativeInstanceInvocation
-      invocation = resolve_receiver_call!(origin, call, result_kind, @next_value_id)
+      invocation = resolve_receiver_call!(origin, call, result_kind)
       @next_value_id += 1
       @instructions << invocation
       invocation
@@ -1351,7 +1382,7 @@ module AdamasV2
       origin : ProjectSourceOrigin,
       call : SyntaxNode,
       result_kind : ProjectNativeInstanceTypeKind,
-      result_id : Int32,
+      result_id : Int32? = nil,
       receiver_call : ProjectNativeInstanceInvocation? = nil,
     ) : ProjectNativeInstanceInvocation
       refuse_if_macro_call!(origin, call)
@@ -1374,13 +1405,16 @@ module AdamasV2
         expected = result_kind.int32? ? "Int32" : "a reference"
         raise refusal("InvalidInstanceCallResult", "instance call must produce #{expected} here", handle(origin, call.ref))
       end
-      argument_node = origin.tree.resolve(call.children[1])
       parameters = method.parameters
-      argument_value = instance_argument!(origin, argument_node, parameters.first.value_type)
+      argument_node = origin.tree.resolve(call.children[1])
+      # Workers supply their own IDs. Main assigns the call's ID only after
+      # every scalar argument has emitted its own instructions, left to right.
+      computed = result_id.nil? && !method_ir.returned_allocation.nil?
+      argument_value = instance_argument!(origin, argument_node, parameters.first.value_type, computed)
       if parameters.size > 1 && method_ir.returned_allocation
         additional = Array(ProjectNativeInstanceArgument).new(parameters.size - 1) do |offset|
           node = origin.tree.resolve(call.children[offset + 2])
-          value = instance_argument!(origin, node, parameters[offset + 1].value_type)
+          value = instance_argument!(origin, node, parameters[offset + 1].value_type, computed)
           ProjectNativeInstanceArgument.new(value, handle(origin, node.ref))
         end
       end
@@ -1392,7 +1426,7 @@ module AdamasV2
                   ProjectNativeInstanceCounterArgument.new(value, counter_handle)
                 end
       ProjectNativeInstanceInvocation.issue(
-        result_id,
+        result_id || @next_value_id,
         receiver_ref,
         method_ir,
         argument_value,
@@ -1404,8 +1438,14 @@ module AdamasV2
     end
 
     private def instance_argument!(origin : ProjectSourceOrigin, node : SyntaxNode,
-                                   type : ProjectNativeInstanceValueType) : Int32 | ProjectNativeInstanceReference
+                                   type : ProjectNativeInstanceValueType, computed : Bool = false) : ProjectNativeInstanceOperand
       operand = unwrap_node(origin.tree, node)
+      if computed && type.kind.int32? && !operand.kind.number_literal?
+        if operand.kind.var?
+          raise refusal("UnsupportedInt32Expression", "factory Int32 arguments require unsuffixed decimal Int32 literals or supported Int32 expressions", handle(origin, operand.ref))
+        end
+        return ProjectNativeInstanceScalarRef.new(lower_expression!(origin, node))
+      end
       return int32_literal!(origin, operand) if type.kind.int32?
       binding = @locals[operand.name]? if operand.kind.var? && operand.name
       expected_owner = type.nominal_key.not_nil!

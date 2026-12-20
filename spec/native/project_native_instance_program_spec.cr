@@ -6,6 +6,11 @@ require "../support/toolchain_manifest"
 alias SpecInstanceOpKind = AdamasV2::ProjectNativeInstanceIROperationKind
 
 class AdamasV2::ProjectNativeInstanceInvocation
+  def self.reidentify_for_spec(invocation : self, result_id : Int32)
+    issue(result_id, invocation.receiver, invocation.method_ir, invocation.argument,
+      invocation.argument_source, invocation.source, invocation.counter)
+  end
+
   def self.copy_for_spec(invocation : self)
     issue(invocation.result_id, invocation.receiver, invocation.method_ir, invocation.argument,
       invocation.argument_source, invocation.source, invocation.counter)
@@ -761,8 +766,12 @@ describe "ordered reference field origins" do
 end
 
 class AdamasV2::ProjectNativeInstanceProgram
+  def with_instructions_for_spec(instructions : Array(ProjectNativeInstanceProgramInstruction))
+    self.class.issue(@inventory, @core_bindings, instructions, @require_order, @method_irs.select(&.reference_tail))
+  end
+
   # Reissue a trailing argument with a chosen value and source position.
-  def with_factory_operand_for_spec(call : ProjectNativeInstanceInvocation, *, value_index : Int32, source_index : Int32, target_index : Int32? = nil, replacement : (Int32 | ProjectNativeInstanceReference)? = nil)
+  def with_factory_operand_for_spec(call : ProjectNativeInstanceInvocation, *, value_index : Int32, source_index : Int32, target_index : Int32? = nil, replacement : ProjectNativeInstanceOperand? = nil)
     target = target_index || call.argument_count - 1
     trailing = (1...call.argument_count).map do |index|
       if index == target
@@ -793,6 +802,86 @@ class AdamasV2::ProjectNativeInstanceProgram
       end
     end
     self.class.issue(@inventory, @core_bindings, instructions, @require_order, @method_irs)
+  end
+end
+
+private def computed_factory_program
+  source = File.read(File.join(__DIR__, "fixtures", "instance-bridge-factory-computed-arguments", "main.cr"))
+    .sub("  def read", "  def fresh(number : ::Int32) : ::Payload\n    made = ::Payload.new(number)\n    made\n  end\n\n  def read")
+    .sub("left = made.left(0)", "later = Payload.new(4)\nsolo = original.fresh(state.mark(3))\nleft = made.left(0)")
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("computed-factory") do |scratch|
+    File.write(File.join(scratch, "main.cr"), source)
+    build_instance_program(scratch, "computed-factory").last
+  end
+end
+
+describe "computed scalar fresh factory arguments" do
+  it "keeps scalar SSA values distinct from references and binds each to its source" do
+    program = computed_factory_program
+    calls = program.invocations
+    marks = calls.select { |call| call.method_ir.method.name == "mark" }
+    marks.size.should eq(4)
+    fresh = program.returned_allocations.find { |allocation| allocation.invocation.method_ir.method.name == "fresh" && allocation.invocation.argument_count == 5 }.not_nil!.invocation
+    solo = program.returned_allocations.find { |allocation| allocation.invocation.argument_count == 1 }.not_nil!.invocation
+    adds = program.additions
+    adds.size.should eq(3)
+    fresh.argument_at(1).should be_a(AdamasV2::ProjectNativeInstanceResultRef)
+    fresh.argument_at(3).should be_a(AdamasV2::ProjectNativeInstanceResultRef)
+    [0, 2, 4].each_with_index do |index, i|
+      scalar = fresh.argument_at(index).as(AdamasV2::ProjectNativeInstanceScalarRef)
+      scalar.value_id.should eq(adds[i].result_id)
+      adds[i].left_value_id.should eq(marks[i].result_id)
+      source = program.inventory.bridge.hir_snapshot.resolve(fresh.argument_source_at(index))
+      source.span.start_byte.should be <= program.inventory.bridge.hir_snapshot.resolve(adds[i].source).span.start_byte
+      source.span.end_byte.should be >= program.inventory.bridge.hir_snapshot.resolve(adds[i].source).span.end_byte
+    end
+    fresh.argument_source_at(0).source_ref.should eq(adds[0].source.source_ref)
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    allocation = program.returned_allocations.find { |item| item.invocation.same?(fresh) }.not_nil!
+    retained = flow.field_retentions(allocation, max_operations: 1).map(&.witness.not_nil!)
+    retained.map(&.argument_source).should eq([fresh.argument_source_at(3), fresh.argument_source_at(1)])
+    taint = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(fresh.method_ir, max_operations: 64)
+    taint.coverage_gap.should be_nil
+    taint.field_accesses.count(&.kind.initialize_field?).should eq(5)
+    solo.argument_at(0).as(AdamasV2::ProjectNativeInstanceScalarRef).value_id.should eq(marks[3].result_id)
+    instructions = program.instructions
+    [marks[0], adds[0], marks[1], adds[1], marks[2], adds[2], fresh, marks[3], solo].each_cons_pair do |a, b|
+      instructions.index!(a).should be < instructions.index!(b)
+    end
+    # Ordinary receiver calls retain their literal argument form.
+    marks.each { |mark| mark.argument_at(0).should be_a(Int32) }
+  end
+
+  it "rejects substituted scalar results, sources and reordered effects" do
+    program = computed_factory_program
+    fresh = program.returned_allocations.find { |allocation| allocation.invocation.argument_count == 5 }.not_nil!.invocation
+    program.with_factory_operand_for_spec(fresh, value_index: 2, source_index: 2, target_index: 2)
+    expect_raises(ArgumentError) do
+      program.with_factory_operand_for_spec(fresh, value_index: 4, source_index: 2, target_index: 2)
+    end
+    expect_raises(ArgumentError) do
+      program.with_factory_operand_for_spec(fresh, value_index: 2, source_index: 4, target_index: 2)
+    end
+    expect_raises(ArgumentError) do
+      program.with_factory_operand_for_spec(fresh, value_index: 2, source_index: 2, target_index: 2,
+        replacement: AdamasV2::ProjectNativeInstanceScalarRef.new(999_999))
+    end
+    instructions = program.instructions
+    marks = program.invocations.select { |call| call.method_ir.method.name == "mark" }
+    # Keep result IDs dense and all consumers unchanged while exchanging the
+    # two effectful calls. Source provenance must still reject the program.
+    instructions[instructions.index!(marks[0])] = AdamasV2::ProjectNativeInstanceInvocation.reidentify_for_spec(marks[1], marks[0].result_id)
+    instructions[instructions.index!(marks[1])] = AdamasV2::ProjectNativeInstanceInvocation.reidentify_for_spec(marks[0], marks[1].result_id)
+    expect_raises(ArgumentError) { program.with_instructions_for_spec(instructions) }
+
+    # A later independent allocation still has a dense object ID if moved
+    # before the first argument. Only the source order distinguishes it.
+    instructions = program.instructions
+    program.with_instructions_for_spec(instructions)
+    later = program.constructions.last
+    instructions.delete_at(instructions.index!(later))
+    instructions.insert(instructions.index!(marks[0]), later)
+    expect_raises(ArgumentError, /evaluated in source order/) { program.with_instructions_for_spec(instructions) }
   end
 end
 

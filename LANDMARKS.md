@@ -561,6 +561,15 @@ result slot before the next allocation. The opt-in [forwarding pass](docs/OPTIMI
 eliminates eight getter loads at O2 on Darwin arm64. Recheck after
 changes to argument ordering, reference flow, emission or the toolchain.
 
+Main can supply [computed Int32 arguments](spec/native/fixtures/instance-bridge-factory-computed-arguments/main.cr)
+to fresh factories. Emit the existing receiver calls and checked sums
+once in source order and consume their scalar SSA IDs at the call.
+The [product tests](spec/native/native_instance_product_integration_spec.cr)
+distinguish argument order from constructor order and arithmetic traps
+from allocation refusal. Recheck the [root sequence](docs/MEMORY_SDD.md#first-returned-method-allocation)
+and [getter substitutions](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
+after changes to main instruction ordering, operand types or GC policy.
+
 The Darwin arm64 native instance compiler lowers one source-owned
 `ForeignSlot` region. Its shadow report traces both objects exposed to
 foreign calls and the exact object retained in a private pthread key

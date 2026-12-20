@@ -97,14 +97,17 @@ module AdamasV2
         return true if call.class == ProjectNativeInstanceInvocation && call.counter.nil? &&
                        call.method_ir.class == ProjectNativeInstanceMethodIR && call.method_ir.returned_allocation
         argument = call.argument
-        if argument.is_a?(Int32)
+        case argument
+        when Int32
           return false unless getter_compatible?(call)
           current = call.receiver
-        else
+        when ProjectNativeInstanceReference
           return false unless call.class == ProjectNativeInstanceInvocation && call.counter.nil? &&
                               call.method_ir.class == ProjectNativeInstanceMethodIR &&
                               (formal = call.method_ir.forwarded_reference_formal)
           current = formal.parameter ? argument : call.receiver
+        else
+          return false
         end
       end
       current.is_a?(ProjectNativeInstanceRootRef) &&

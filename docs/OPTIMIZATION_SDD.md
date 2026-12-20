@@ -589,6 +589,18 @@ original child. A separate [thread publication test](../spec/native/project_nati
 uses the fixture's setup and publishes the holder after replacement.
 Shadow analysis follows the new child and the untouched right child.
 
+The [computed-argument fixture](../spec/native/fixtures/instance-bridge-factory-computed-arguments/main.cr)
+interleaves three checked sums with two uses of a saved reference.
+The producers mutate one counter by 1, 2 and 4. Their values after
+addition are 13, 16 and 22. The constructor stores them in reverse order.
+Process each producer at its own instruction before analyzing the
+factory. Scalar SSA operands have no reference edges. Forward the three
+getters to the original payload root, including both reads from the
+new holder after the old holder's field changes. Compare the entire
+assembler input across schedules with only those getter substitutions
+and check [allocation order and traps](MEMORY_SDD.md#first-returned-method-allocation)
+in debug and release.
+
 For this mixed-argument fixture, a Darwin arm64 probe captured
 `module.opt.bc` and `module.o` after LLVM 22.1.8 `llc`. Direct and empty
 objects were byte-identical in each mode. At O2, forwarding reduced

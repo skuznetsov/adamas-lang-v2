@@ -4316,6 +4316,50 @@ describe "ProductCompiler factory reference arguments" do
   end
 end
 
+describe "ProductCompiler computed factory allocation order" do
+  it "roots the local allocations of scalar producers before their consuming factories" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-stack-trial/main.cr"))
+    source = template.partition("owner = Counter.new(7)")[0] + <<-CRYSTAL
+      owner = Counter.new(7)
+      first = owner.fresh(owner.local(1) + (owner.local(2) + owner.bump(0)))
+      second = first.fresh(first.local(5) + first.bump(0))
+      puts(first.bump(0))
+      puts(second.bump(0))
+      CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("computed-factory-producers") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("12\n18\n")
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-live-groups/root_order.c"))
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+          transform_ir: ->(ir : String) { expose_native_root_slots(ir) }, link_object: host,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+        plan = observed.report.not_nil!.instance_plan
+        plan.root_slot_count.should eq(6)
+        plan.program.returned_allocations.map { |a| plan.invocation_root_slot(a.invocation.result_id) }.should eq([3, 5])
+        executable = File.join(output, "bundle", "bin", "program")
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = Process.run(executable, ["0", "6"], clear_env: true, output: stdout, error: stderr)
+        status.success?.should be_true, stderr.to_s
+        stdout.to_s.should eq(oracle[:stdout])
+        stderr.to_s.should be_empty
+
+        # Refuse the second producer's allocation, before the first factory can run.
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: ["3", "6"], output: stdout, error: stderr)
+        status.exit_signal?.should eq(Signal::TRAP)
+        stdout.to_s.should be_empty
+        stderr.to_s.should eq("refusing heap request 3\n")
+      end
+    end
+  end
+end
+
 describe "ProductCompiler mixed factory arguments" do
   it "preserves reordered scalar and reference arguments across fresh allocations" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-factory-mixed-arguments")
@@ -4425,6 +4469,119 @@ describe "ProductCompiler mixed factory arguments" do
             stdout.to_s.should be_empty
             stderr.to_s.should eq("refusing heap request #{request}\n")
           end
+        end
+      end
+    end
+  end
+end
+
+describe "ProductCompiler computed factory arguments" do
+  it "evaluates scalar expressions once in source order and preserves aliased saved references" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-factory-computed-arguments")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("0\n22\n16\n13\n12\n13\n17\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("computed-factory") do |scratch|
+      %w(debug release).each do |mode|
+        original = nil
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::EmptySchedule,
+         AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(fixture, output, mode,
+            report_enabled: true, instance_optimization: optimization)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          ir = observed.assembler_input.not_nil!
+          plan = observed.report.not_nil!.instance_plan
+          factory = plan.method_symbol(plan.method_irs.find!(&.method.name.==("fresh")))
+          ir.scan(/call void @#{factory}\(/).size.should eq(1)
+          ir.scan(/call ptr @GC_malloc\(/).size.should eq(5)
+          ir.scan(/call void @GC_add_roots\(/).size.should eq(1)
+          unless optimization.forward_local_fields?
+            original ||= ir
+            ir.should eq(original)
+            next
+          end
+          forwards = AdamasV2::NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization)
+          reads = plan.program.invocations.select { |call| {"left", "right"}.includes?(call.method_ir.method.name) }
+          reads.size.should eq(3)
+          forwards.size.should eq(3)
+          reads.each { |read| forwards[read].should eq(AdamasV2::ProjectNativeInstanceRootRef.new(0)) }
+          assert_factory_getter_ir_delta(original.not_nil!, ir, plan, forwards)
+        end
+      end
+    end
+  end
+
+  it "checks publication and traps on factory refusal after evaluating arguments" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-factory-computed-arguments")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("computed-factory-roots") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-live-groups/root_order.c"))
+      transform = ->(ir : String) { expose_native_root_slots(ir) }
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observe_native_instance_emission(fixture, output, mode, transform_ir: transform, link_object: host,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+        executable = File.join(output, "bundle", "bin", "program")
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = Process.run(executable, ["0", "5"], clear_env: true, output: stdout, error: stderr)
+        status.success?.should be_true, stderr.to_s
+        stdout.to_s.should eq("0\n22\n16\n13\n12\n13\n17\n")
+        stderr.to_s.should be_empty
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: ["5", "5"], output: stdout, error: stderr)
+        status.exit_signal?.should eq(Signal::TRAP)
+        stdout.to_s.should eq("0\n")
+        stderr.to_s.should eq("refusing heap request 5\n")
+      end
+    end
+  end
+
+  it "traps on first or middle overflow before later effects or factory allocation" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-factory-computed-arguments")
+    template = File.read(File.join(fixture, "main.cr"))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("computed-factory-overflow") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "mark_order.c"))
+      {
+        "success" => {template, "mark 1 after request 4\nmark 2 after request 4\nmark 4 after request 4\n"},
+        "first"   => {template.sub("state.mark(1) + 2", "state.read(0) + 2147483647"), ""},
+        "middle"  => {template.sub("(state.mark(2) + 3)", "(state.read(0) + 2147483647)"), "mark 1 after request 4\n"},
+      }.each do |name, (source, trace)|
+        project = File.join(scratch, "source-#{name}")
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), source)
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should eq(name == "success"), oracle[:stderr]
+        oracle[:stderr].should contain("OverflowError") unless name == "success"
+        %w(debug release).each do |mode|
+          baseline = observe_native_instance_emission(project, File.join(scratch, "base-#{name}-#{mode}"), mode,
+            report_enabled: true, instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+          plan = baseline.report.not_nil!.instance_plan
+          symbol = plan.method_symbol(plan.method_irs.find!(&.method.name.==("mark")))
+          transform = ->(ir : String) do
+            body = native_instance_function(ir, symbol)
+            body.includes?("entry:\n").should be_true
+            instrumented = body.sub("entry:\n", "entry:\n  call void @adamas_spec_mark(i32 %argument)\n")
+            ir = ir.sub(body, instrumented)
+            ir = expose_native_root_slots(ir)
+            ir + "\ndeclare void @adamas_spec_mark(i32)\n"
+          end
+          output = File.join(scratch, "probe-#{name}-#{mode}")
+          observe_native_instance_emission(project, output, mode, transform_ir: transform, link_object: host,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+          executable = File.join(output, "bundle", "bin", "program")
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          # Refuse request five to expose any allocation before an overflow.
+          fail_at = name == "success" ? "0" : "5"
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [fail_at, "5"], output: stdout, error: stderr)
+          if name == "success"
+            status.success?.should be_true, stderr.to_s
+            stdout.to_s.should eq(oracle[:stdout])
+          else
+            status.exit_signal?.should eq(Signal::TRAP)
+            stdout.to_s.should eq("0\n")
+          end
+          stderr.to_s.should eq(trace)
         end
       end
     end

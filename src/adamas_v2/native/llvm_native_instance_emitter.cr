@@ -611,8 +611,12 @@ module AdamasV2
         args << "ptr " << receiver
         instruction.argument_count.times do |index|
           argument = instruction.argument_at(index)
-          if argument.is_a?(Int32)
+          case argument
+          when Int32
             args << ", i32 " << argument
+          when ProjectNativeInstanceScalarRef
+            # The argument already ran in source order, including its overflow edge.
+            args << ", i32 " << value(@main_values, argument.value_id)
           else
             name = index == 0 ? "%argument_#{result_id}" : "%argument_#{result_id}_#{index}"
             args << ", ptr " << reference_operand(argument, name)

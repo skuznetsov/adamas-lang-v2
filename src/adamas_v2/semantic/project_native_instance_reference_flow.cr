@@ -314,7 +314,7 @@ module AdamasV2
           receiver = resolve(instruction.receiver)
           @receivers[instruction.result_id] = receiver
           argument = instruction.argument
-          argument_value = argument.is_a?(Int32) ? unknown_value : resolve(argument)
+          argument_value = argument.is_a?(ProjectNativeInstanceReference) ? resolve(argument) : unknown_value
           ir = instruction.method_ir
           if ir.reference_tail
             apply_tail(instruction, receiver, argument_value, fields, methods)
@@ -365,7 +365,7 @@ module AdamasV2
             operand = write.value_id
             argument = arguments.not_nil![operand - 1]
           end
-          yield write, argument.is_a?(Int32) ? unknown_value : resolve(argument), operand
+          yield write, argument.is_a?(ProjectNativeInstanceReference) ? resolve(argument) : unknown_value, operand
         end
       end
     end
