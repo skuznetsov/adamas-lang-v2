@@ -1493,7 +1493,7 @@ describe "ProductCompiler native instance integration" do
           forwards = schedule.reference_forwards(plan, optimization)
           getters = plan.program.invocations.select(&.method_ir.method.name.==("item"))
           if optimization.forward_local_fields?
-            getters.map { |call| forwards[call] }.should eq([0, 1, 0, 0])
+            getters.map { |call| forwards[call] }.should eq([0, 1, 0, 0].map { |id| AdamasV2::ProjectNativeInstanceRootRef.new(id) })
             schedule.reference_forwards(plan, optimization, max_transfers: 0).should be_empty
             limited = schedule.reference_forwards(plan, optimization, max_transfers: 1)
             limited.keys.should eq([getters[0], getters[2]])
@@ -1545,7 +1545,7 @@ describe "ProductCompiler native instance integration" do
       reads = plan.program.invocations.select(&.method_ir.method.result_type.kind.reference?)
       schedule = AdamasV2::NativeInstanceOptimizationSchedule
       complete = schedule.reference_forwards(plan, optimization)
-      reads.map { |read| complete[read] }.should eq([2, 0, 1, 0, 0])
+      reads.map { |read| complete[read] }.should eq([2, 0, 1, 0, 0].map { |id| AdamasV2::ProjectNativeInstanceRootRef.new(id) })
       limited = schedule.reference_forwards(plan, optimization, max_transfers: 1)
       limited.keys.should eq([reads[0], reads[3]])
       # The store through copy depends on the outer getter, even though the
@@ -1568,7 +1568,7 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
-  it "keeps a returned allocation dynamic until a main construction replaces it" do
+  it "forwards a factory result stored through an alias after a scalar method allocation" do
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-field-flow/main.cr"))
     fresh = <<-CRYSTAL
         def fresh(value : ::Int32) : ::Payload
@@ -1578,7 +1578,7 @@ describe "ProductCompiler native instance integration" do
       CRYSTAL
     source = source.sub("  def local", fresh + "\n\n  def local")
     source = source.sub("second = Payload.new(37)", "second = first.fresh(37)")
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-unknown") do |scratch|
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-factory-alias") do |scratch|
       project = File.join(scratch, "project")
       Dir.mkdir(project)
       File.write(File.join(project, "main.cr"), source)
@@ -1596,10 +1596,79 @@ describe "ProductCompiler native instance integration" do
       origin.allocation.should eq(plan.program.returned_allocations.first)
       getter = plan.method_symbol(reads.first.method_ir)
       ir = observed.assembler_input.not_nil!
-      ir.scan(/call ptr @#{getter}\(/).size.should eq(1)
-      ir.should contain("%value_#{reads[1].result_id} = call ptr @#{getter}(")
-      [reads[0], reads[2], reads[3]].each do |call|
-        ir.lines.should contain("  %value_#{call.result_id} = load volatile ptr, ptr %root_slot_0")
+      ir.scan(/call ptr @#{getter}\(/).size.should eq(0)
+      # Slot 1 belongs to the allocation inside first.local.
+      reads.zip([0, 2, 0, 0]).each do |call, slot|
+        ir.lines.should contain("  %value_#{call.result_id} = load volatile ptr, ptr %root_slot_#{slot}")
+      end
+    end
+  end
+
+  it "forwards getters of distinct factory results while retaining their roots and snapshots" do
+    # Reuse the two factory calls and both stores, without the joined worker.
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-invocation-identity/main.cr")
+    source = File.read(fixture).split("result = 0", 2).first + <<-CRYSTAL
+      current = holder.item(0)
+      puts(holder.replace(saved, 0))
+      restored = holder.item(0)
+      puts(got.bump(1))
+      puts(current.bump(1))
+      puts(restored.bump(2))
+      CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-factory-field-forward") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("17\n17\n17\n72\n12\n73\n")
+      %w(debug release).each do |mode|
+        original = nil
+        AdamasV2::NativeInstanceOptimizationMode.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: optimization)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          ir = observed.assembler_input.not_nil!
+          plan = observed.report.not_nil!.instance_plan
+          reads = plan.program.invocations.select(&.method_ir.method.name.==("item"))
+          getter = plan.method_symbol(reads.first.method_ir)
+          schedule = AdamasV2::NativeInstanceOptimizationSchedule
+          forwards = schedule.reference_forwards(plan, optimization)
+          unless optimization.forward_local_fields?
+            forwards.should be_empty
+            ir.scan(/call ptr @#{getter}\(/).size.should eq(3)
+            original ||= ir
+            ir.should eq(original)
+            next
+          end
+
+          ir.scan(/call ptr @#{getter}\(/).size.should eq(0)
+          first, second = plan.program.returned_allocations
+          first.operation.same?(second.operation).should be_true
+          [first, second].map(&.logical_object_id).should eq([2, 3])
+          [first, second].map { |obj| plan.invocation_root_slot(obj.invocation.result_id) }.should eq([1, 2])
+          forwards.keys.should eq(reads)
+          expected_refs = [second, first, second].map { |obj| AdamasV2::ProjectNativeInstanceResultRef.new(obj.invocation.result_id) }
+          reads.map { |read| forwards[read] }.should eq(expected_refs)
+          # A read after a store costs three transfers including the factory.
+          # Restoring the saved result adds the forwarding call, store and read.
+          schedule.reference_forwards(plan, optimization, max_transfers: 2).should be_empty
+          schedule.reference_forwards(plan, optimization, max_transfers: 3).keys.should eq(reads.first(2))
+          schedule.reference_forwards(plan, optimization, max_transfers: 5).keys.should eq(reads.first(2))
+          schedule.reference_forwards(plan, optimization, max_transfers: 6).should eq(forwards)
+
+          # Only the receiver load and getter call may change. This also
+          # checks every factory call, root spill/reload, store and failure edge.
+          expected = original.not_nil!
+          reads.zip([2, 1, 2]).each do |read, slot|
+            id = read.result_id
+            pair = "  %receiver_#{id} = load volatile ptr, ptr %root_slot_3\n" +
+                   "  %value_#{id} = call ptr @#{getter}(ptr %receiver_#{id}, i32 0)\n"
+            expected = expected.sub(pair, "  %value_#{id} = load volatile ptr, ptr %root_slot_#{slot}\n")
+          end
+          ir.should eq(expected)
+        end
       end
     end
   end

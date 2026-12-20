@@ -751,8 +751,21 @@ with its call, argument and return sites. The factory receiver contributes
 no earlier history to that result. Main construction IDs come first,
 followed by returned allocations in invocation order. These IDs are local
 to the sealed program. The emission plan assigns physical root slots in
-execution order. Only a main construction can supply a construction root
-to the getter optimizer.
+execution order. For a proven getter the optimizer retains the kind of
+root together with its owner. A construction uses its logical ID and a
+returned allocation uses its producing invocation's result ID. The plan
+resolves each through its own slot map. Loading at the getter preserves
+the reference across later field writes. The load uses an existing GC
+root without shortening its lifetime or changing placement.
+
+A separate Darwin arm64 probe adapted the [caller root host](../spec/native/fixtures/instance-bridge-method-allocation/compiled_roots.c)
+to the [two factory calls](OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
+in slots 1 and 2, with the holder in slot 3. After worker exit and forced
+collection, both returned objects survived in debug and release. Clearing
+slot 1 before exit lost the first object. Clearing slot 2 alone failed
+the slot check even though the holder kept the second object alive.
+Clearing slots 2 and 3 lost that object. Recheck both slot identity and
+weak links if the collector, holder layout or root lifetime changes.
 
 Both publication walks can reach returned objects through field stores.
 Direct foreign slot arguments still require main construction roots.

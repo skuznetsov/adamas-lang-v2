@@ -502,13 +502,16 @@ no evidence of a release speedup.
 For a root-level invocation the same opt-in schedule can replace an
 exact getter consisting solely of a reference field read on `self` and
 a return of that read. The [ordered origin query](MEMORY_SDD.md#strong-reference-fields-and-shadow-retention)
-must prove a previously constructed child within 64 transfers. Key the
-replacement by invocation, since calls to one getter can observe different
-objects. The emitter takes a volatile load through the child's existing
-construction root at the point of the call. The plan maps logical IDs to
-physical slots. All allocations, strong stores, root publications and
-other invocations remain. Unknown results retain the getter call. Programs
-with a joined thread or foreign retention bypass reference forwarding.
+must prove the exact allocation within 64 transfers. In program order,
+record each construction as a root reference and each rooted factory
+result as a reference to its producing invocation. Key the replacement
+by getter invocation, since calls to one getter can observe different
+objects. At that call site the emitter snapshots the child with a volatile
+load. The emission plan maps the construction ID or producer result ID
+to the existing physical slot. Keep the getter if the proof is incomplete
+or the root is unavailable. Keep every allocation, failure edge, strong
+store, root publication and reload. Programs with a joined thread or
+foreign retention bypass reference forwarding.
 
 The [two-holder fixture](../spec/native/fixtures/instance-bridge-field-flow/main.cr)
 starts both fields at object 0, saves a getter result, overwrites one
@@ -518,10 +521,29 @@ makes their physical slots 0, 2, 0, 0. Compare the three schedules against
 pinned Crystal in debug and release and inspect the actual assembler input.
 Also check a holder reached through another field, a returned allocation
 stored into a known holder, and a recursive call that can write only one
-of two holders. The origin query identifies the returned allocation,
-but the getter must remain a call until the optimizer supports its
-invocation root. A store through an unresolved receiver must
-invalidate both potential holders.
+of two holders. A store through an unresolved receiver must invalidate
+both potential holders.
+
+The [product test](../spec/native/native_instance_product_integration_spec.cr)
+uses the main-thread prefix of the [invocation fixture](../spec/native/fixtures/instance-bridge-invocation-identity/main.cr).
+Two calls to the same factory create children 2 and 3 in slots 1 and 2.
+After saving the second child, replacing it with the first and restoring
+the saved reference, the three reads must load slots 2, 1 and 2.
+Compare the complete input to `llvm-as` with the direct baseline after
+substituting only the three receiver loads and getter calls. Compare
+stdout with pinned Crystal in both modes. With a budget of two transfers
+all calls remain. A budget of three permits the first two substitutions
+and six permits all three.
+These checks establish the rewrite before LLVM.
+
+For this factory example on Darwin arm64, a separate probe copied
+`module.o` immediately after the backend ran LLVM 22.1.8 `llc`. Direct
+and empty schedules produced identical objects in each mode. In release
+the forwarded object shrank from 1,936 to 1,920 bytes. Its `__text` had
+110 instructions instead of 113. The three reads each saved one `ldr`
+after O2 by loading the child directly from its root. Recheck with the
+same source, target and disassembler after any change to root layout,
+lowering or the toolchain. Runtime was not measured.
 
 In a separate Darwin arm64 probe with LLVM 22.1.8, capture the two-holder
 fixture's `module.o` after `llc` and before linking. Direct and empty

@@ -69,22 +69,29 @@ module AdamasV2
   module NativeInstanceOptimizationSchedule
     private alias FieldState = Hash(ProjectNativeInstanceField, NativeInstanceFieldSource)
 
-    # Only replace a pure getter. The flow witness identifies the construction
-    # whose root contains the value at this invocation, including after writes.
-    def self.reference_forwards(plan : ProjectNativeInstanceEmissionPlan, mode : NativeInstanceOptimizationMode, *, max_transfers : Int32 = 64) : Hash(ProjectNativeInstanceInvocation, Int32)
+    # Only replace a pure getter. Bind the exact allocation to its live root
+    # as the producer executes. The emission plan owns the physical slots.
+    def self.reference_forwards(plan : ProjectNativeInstanceEmissionPlan, mode : NativeInstanceOptimizationMode, *, max_transfers : Int32 = 64) : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceReference)
       raise ArgumentError.new("reference transfer budget must be nonnegative") if max_transfers < 0
-      forwards = {} of ProjectNativeInstanceInvocation => Int32
+      forwards = {} of ProjectNativeInstanceInvocation => ProjectNativeInstanceReference
       return forwards unless mode.forward_local_fields?
       program = plan.program
       return forwards if program.joined_thread || program.foreign_retention
       flow = nil
-      constructed = Set(Int32).new
+      available = {} of ProjectNativeInstanceReferenceAllocation => ProjectNativeInstanceReference
+      returned = program.returned_allocations.to_h { |allocation| {allocation.invocation, allocation} }
       program.instructions.each do |instruction|
         if instruction.is_a?(ProjectNativeInstanceConstructInstruction)
-          constructed.add(instruction.logical_object_id)
+          available[instruction] = ProjectNativeInstanceRootRef.new(instruction.logical_object_id)
           next
         end
         next unless call = instruction.as?(ProjectNativeInstanceInvocation)
+        if allocation = returned[call]?
+          if plan.invocation_root_slot(call.result_id)
+            available[allocation] = ProjectNativeInstanceResultRef.new(call.result_id)
+          end
+          next
+        end
         ir = call.method_ir
         next unless ir.method.result_type.kind.reference? && !ir.reference_tail && ir.allocation_count == 0
         next if plan.invocation_root_slot(call.result_id)
@@ -97,10 +104,10 @@ module AdamasV2
                     ret.kind.return_value? && ret.left_id == read.result_id
         flow ||= ProjectNativeInstanceReferenceFlow.new(program)
         origin = flow.origin_of_result(call, max_transfers: max_transfers)
-        # A returned allocation is not addressable by a construction ID.
-        allocation = origin.allocation.as?(ProjectNativeInstanceConstructInstruction)
-        next unless allocation && origin.unknown_reason.nil? && constructed.includes?(allocation.logical_object_id)
-        forwards[call] = allocation.logical_object_id
+        next unless (allocation = origin.allocation) && origin.unknown_reason.nil?
+        if reference = available[allocation]?
+          forwards[call] = reference
+        end
       end
       forwards
     end

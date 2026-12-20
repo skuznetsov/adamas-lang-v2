@@ -49,7 +49,7 @@ module AdamasV2
     private def initialize(
       @plan : ProjectNativeInstanceEmissionPlan,
       @forwarded_fields : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?,
-      @forwarded_references : Hash(ProjectNativeInstanceInvocation, Int32)?,
+      @forwarded_references : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceReference)?,
     )
       @program = @plan.program
       @lines = [] of String
@@ -575,10 +575,9 @@ module AdamasV2
 
     private def emit_invocation(instruction : ProjectNativeInstanceInvocation) : Nil
       result_id = instruction.result_id
-      if logical_id = @forwarded_references.try { |references| references[instruction]? }
+      if reference = @forwarded_references.try { |references| references[instruction]? }
         # Snapshot the original getter result at the call site. The child root
         # remains live even if a later call overwrites the holder's field.
-        reference = ProjectNativeInstanceRootRef.new(logical_id)
         @main_values[result_id] = reference_operand(reference, value_name(result_id))
         return
       end

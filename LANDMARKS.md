@@ -525,7 +525,11 @@ store of the first result cannot redirect the saved reference.
 [Reference replay](src/adamas_v2/semantic/project_native_instance_reference_flow.cr)
 records the factory call as a new origin. Strong edges at the joined
 worker and foreign slot boundaries can also reach such an origin.
-Only main construction roots are eligible for getter substitution.
+In the main-only variant the opt-in getter optimizer snapshots the
+second, first and restored second results from slots 2, 1 and 2.
+The input to `llvm-as` in debug and release differs from direct emission
+only at those three receiver loads and getter calls. Joined threads and
+foreign retention still disable reference forwarding.
 Recheck the [identity and budget cases](spec/native/project_native_instance_program_spec.cr)
 and [product comparisons](spec/native/native_instance_product_integration_spec.cr)
 after changes to the method seal, invocation order, field history,
