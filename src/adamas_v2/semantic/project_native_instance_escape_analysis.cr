@@ -50,7 +50,12 @@ module AdamasV2
     unknown_reason : ProjectNativeInstanceEscapeUnknown?,
     published_at : ProjectHirNodeHandle?,
     joined_at : ProjectHirNodeHandle?,
-    path : Array(ProjectNativeInstanceStrongEdge) do
+    path : Array(ProjectNativeInstanceStrongEdge),
+    transfers : Array(ProjectNativeInstanceReferenceTransfer) = [] of ProjectNativeInstanceReferenceTransfer do
+    def transfers : Array(ProjectNativeInstanceReferenceTransfer)
+      @transfers.dup
+    end
+
     def path : Array(ProjectNativeInstanceStrongEdge)
       @path.dup
     end
@@ -64,14 +69,15 @@ module AdamasV2
     @parents : Hash(Int32, ProjectNativeInstanceStrongEdge?)
     @reason : ProjectNativeInstanceEscapeUnknown?
 
-    def initialize(program : ProjectNativeInstanceProgram, root : ProjectNativeInstanceRootRef?, max_operations : Int32, &)
+    def initialize(program : ProjectNativeInstanceProgram, root : ProjectNativeInstanceRootRef?, max_operations : Int32,
+                   missing_root : ProjectNativeInstanceEscapeUnknown = ProjectNativeInstanceEscapeUnknown::UncoveredUse, &)
       raise ArgumentError.new("escape operation budget must be nonnegative") if max_operations < 0
       @allocations = program.constructions.to_h { |allocation| {allocation.logical_object_id, allocation} }
       @seen = Set(Int32).new
       @parents = {} of Int32 => ProjectNativeInstanceStrongEdge?
       @reason = nil
       unless root && (seed = @allocations[root.slot]?)
-        @reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
+        @reason = missing_root
         return
       end
       if max_operations.zero?
@@ -79,7 +85,6 @@ module AdamasV2
         return
       end
       # The budget covers distinct reachable allocations after source replay.
-      flow = ProjectNativeInstanceReferenceFlow.new(program)
       # Discover the root before traversing any edge. Its empty path
       # must survive both a self link and a return from another object.
       @parents[seed.logical_object_id] = nil
@@ -93,7 +98,7 @@ module AdamasV2
           return
         end
         @seen.add(holder.logical_object_id)
-        edges, unresolved = yield flow, holder
+        edges, unresolved = yield holder
         # Keep the first incomplete cause in breadth-first field order.
         @reason ||= ProjectNativeInstanceEscapeUnknown::UncoveredUse if unresolved
         edges.each do |edge|
@@ -133,8 +138,9 @@ module AdamasV2
       region = program.foreign_retention
       @retained_at = region.try(&.retained_at)
       @released_at = region.try(&.released_at)
-      @closure = ProjectNativeInstanceStrongClosure.new(program, region.try(&.retained), max_operations) do |flow, holder|
-        flow.foreign_strong_edges(holder)
+      flow : ProjectNativeInstanceReferenceFlow? = nil
+      @closure = ProjectNativeInstanceStrongClosure.new(program, region.try(&.retained), max_operations) do |holder|
+        (flow ||= ProjectNativeInstanceReferenceFlow.new(program)).foreign_strong_edges(holder)
       end
     end
 
@@ -152,14 +158,25 @@ module AdamasV2
     @closure : ProjectNativeInstanceStrongClosure
     @published_at : ProjectHirNodeHandle?
     @joined_at : ProjectHirNodeHandle?
+    @transfers : Array(ProjectNativeInstanceReferenceTransfer)
 
     def initialize(program : ProjectNativeInstanceProgram, max_operations : Int32)
       raise ArgumentError.new("thread escape query requires a sealed instance program") unless program.class == ProjectNativeInstanceProgram
       thread = program.joined_thread
       @published_at = thread.try(&.published_at)
       @joined_at = thread.try(&.source)
-      root = thread.try(&.capture.receiver).as?(ProjectNativeInstanceRootRef)
-      @closure = ProjectNativeInstanceStrongClosure.new(program, root, max_operations) do |flow, holder|
+      raise ArgumentError.new("escape operation budget must be nonnegative") if max_operations < 0
+      flow = ProjectNativeInstanceReferenceFlow.new(program)
+      origin = flow.thread_capture_origin(max_transfers: max_operations)
+      @transfers = origin.transfers
+      root = origin.allocation.try { |allocation| ProjectNativeInstanceRootRef.new(allocation.logical_object_id) }
+      reason = if origin.unknown_reason.try(&.budget_exhausted?)
+                 ProjectNativeInstanceEscapeUnknown::BudgetExhausted
+               else
+                 ProjectNativeInstanceEscapeUnknown::UncoveredUse
+               end
+      # Charge historical transfers once, then walk only outgoing live fields.
+      @closure = ProjectNativeInstanceStrongClosure.new(program, root, max_operations - @transfers.size, reason) do |holder|
         flow.thread_strong_edges(holder)
       end
     end
@@ -167,7 +184,7 @@ module AdamasV2
     def query(allocation : ProjectNativeInstanceConstructInstruction) : ProjectNativeInstanceThreadEscapeFact
       path, reason = @closure.path_to(allocation)
       if path
-        return ProjectNativeInstanceThreadEscapeFact.new(:escapes_to_thread, nil, @published_at, @joined_at, path)
+        return ProjectNativeInstanceThreadEscapeFact.new(:escapes_to_thread, nil, @published_at, @joined_at, path, @transfers)
       end
       escape = reason ? ProjectNativeInstanceEscape::Unknown : ProjectNativeInstanceEscape::NoEscape
       ProjectNativeInstanceThreadEscapeFact.new(escape, reason, nil, nil, [] of ProjectNativeInstanceStrongEdge)

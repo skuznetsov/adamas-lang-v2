@@ -769,9 +769,10 @@ puts(result)
 ```
 
 The region has three consecutive statements and an otherwise unused
-result local. The block captures one previously constructed object or
-its local alias. A worker can read its scalar receiver directly as above
-or obtain it through one reference field, as in the
+result local. The block captures one local bound to a construction or
+to the saved result of a chain of direct reference getters in main.
+Local aliases preserve the same binding. A worker can read its scalar
+receiver directly as above or obtain it through one reference field, as in the
 [graph fixture](../spec/native/fixtures/instance-bridge-thread-graph/main.cr).
 
 ```crystal
@@ -785,9 +786,13 @@ passes its result directly to the scalar call. The getter must read and
 return a single reference field on its receiver. The scalar method has a
 receiver with one `Int32` field and may read it and perform wrapping
 arithmetic. Both calls take one literal `Int32` each. Worker result IDs
-are local to this region. A reference result from main, another nested
-getter, checked arithmetic, worker allocation, object mutation in the
-worker, detached execution and multiple handoffs remain outside scope.
+are local to this region. The seal traces each captured main result
+through earlier getter calls to an existing construction, checking the
+exact local and nominal types. A worker getter can have the same numeric
+result ID as a main getter. The two values belong to separate scopes.
+Allocating and forwarding methods in the capture chain, a second getter
+inside the worker, checked worker arithmetic, worker allocation, worker
+mutation, detached execution and multiple handoffs remain outside scope.
 The program seal checks the exact receiver expression, creation site,
 join and output. A project declaration that can replace or reopen
 `::Thread` closes this path. The seal authenticates the locked Crystal
@@ -802,21 +807,36 @@ scalar write only after successful join. A create or join error terminates
 the process before the continuation or the context's lifetime can end.
 The worker does not use Crystal's event loop or standard output.
 
-The direct `ThreadShared` query identifies only the captured construction
-and records the call on it and the join. The separate shadow escape query
-takes the last known field bindings at `::Thread.new`, including writes
-through aliases. Later writes after `join` cannot change that snapshot.
+The direct `ThreadShared` query identifies the captured construction
+and records the call on it and the join. Resolve the captured value from
+the result saved when main executed the getter. Its `transfers` preserve
+the getter calls, initializer bindings and intervening reference stores
+with their source handles. Walk back from the last read, visiting the
+receiver before the stored value and counting shared calls once.
+An alias adds no invocation. A later replacement of the same field cannot
+change this history.
+
+The separate shadow escape query takes the last known field bindings at
+`::Thread.new`, including writes through aliases. Later writes after
+`join` cannot change that snapshot.
 Starting at the capture, follow every strong field, even on branches the
 worker never reads. The walk shares the [strong field traversal](#escape-through-strong-fields)
 with foreign retention. Each boundary supplies its own root and snapshot.
 `EscapesToThread` records the creation and join sites and the first
-breadth-first path to each visited object. The capture has an empty path.
-Mark objects on discovery to terminate self-links and mutual cycles.
+breadth-first path to each visited object. Each positive fact carries
+the capture's historical `transfers` and its own forward `path`. The
+capture has an empty path. A holder in the history escapes only if it is
+also reachable at publication. Mark objects on discovery to terminate
+self-links and mutual cycles.
 
-Charge the traversal budget once per expanded construction after reference
-replay. Keep proven paths when a sibling edge is unresolved. An incomplete
-walk yields `Unknown` for unproven objects. A missing region or an object
-from another capture also yields `Unknown`. Only complete coverage permits
+After reference replay, charge one operation per distinct transfer to
+resolve the capture. The direct query also charges one publication lookup.
+The escape query instead charges one operation per expanded construction,
+including the capture. An unresolved capture or incomplete origin yields
+`Unknown` for every candidate. Keep proven paths when a sibling edge is
+unresolved. An incomplete walk yields `Unknown` for unproven objects.
+A missing region or an object from another capture also yields
+`Unknown` in the escape query. Only complete coverage permits
 `NoEscape`, scoped to this handoff alone. These facts grant no placement,
 ownership or reclamation authority. Observing them must preserve the input
 to `llvm-as` byte for byte.
@@ -828,8 +848,16 @@ thread. A synchronous replacement must fail that probe, and a forged
 same-type capture must fail the program seal. Deferred execution makes a
 load moved before join observe the initial zero. Forced pthread create
 and join failures prevent the continuation. Refusals leave no native
-artifact. The feature is a reversible change to this one native instance
-corridor.
+artifact.
+
+The [main getter fixture](../spec/native/fixtures/instance-bridge-thread-capture/main.cr)
+saves a node through `a.link(0)` and its payload through `saved.item(0)`.
+Main then replaces both fields. Publishing the saved payload yields 38.
+Publishing the saved node and reading its current payload on the worker
+yields 12. Following the replacement link from `a` would yield 72.
+Check these distinct outcomes against pinned Crystal and verify that
+losing an earlier store witness or charging a shared transfer twice
+breaks the evidence or budget assertions.
 
 ### First foreign reference boundary
 

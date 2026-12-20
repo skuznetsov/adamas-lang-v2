@@ -137,7 +137,157 @@ private def build_foreign_graph_variant(source : String)
   end
 end
 
-private THREAD_GRAPH_PROJECT = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-thread-graph"))
+private THREAD_GRAPH_PROJECT   = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-thread-graph"))
+private THREAD_CAPTURE_PROJECT = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-thread-capture"))
+
+describe "joined thread getter capture provenance" do
+  it "charges the complete main getter chain and retains its exact witnesses" do
+    _, program = build_instance_program(THREAD_CAPTURE_PROJECT, "thread-getter-capture")
+    first, second, third, a, b, c = program.constructions
+    replace, link, item, _, _, rewire, change_item = program.invocations
+    thread = program.joined_thread.not_nil!
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    origin = flow.origin_of_result(item, max_transfers: 64)
+    origin.allocation.not_nil!.same?(second).should be_true
+    origin.transfers.map(&.call_source).should eq([item.source, link.source, replace.source])
+    origin.transfers.last.field_store.not_nil!.source.should eq(replace.method_ir.reference_tail.not_nil!.store.not_nil!.source)
+    origin.transfers.last.argument_source.should eq(replace.argument_source)
+    origin.transfers.first.field_retention.not_nil!.holder.should eq(b)
+    origin.transfers.first.field_retention.not_nil!.retained.should eq(second)
+    origin.transfers.map(&.call_source).should_not contain(rewire.source)
+    edges, unresolved = flow.thread_strong_edges(b)
+    unresolved.should be_false
+    edges.first.retained.should eq(first)
+    edges.first.call_source.should eq(change_item.source)
+    (0...origin.transfers.size).each do |budget|
+      partial = flow.origin_of_result(item, max_transfers: budget)
+      partial.allocation.should be_nil
+      partial.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
+      partial.transfers.should eq(origin.transfers.first(budget))
+    end
+    origin.transfers.clear
+    origin = flow.origin_of_result(item, max_transfers: 64)
+
+    cost = origin.transfers.size + 1
+    (0..cost).each do |budget|
+      fact = flow.thread_publication(second, max_operations: budget)
+      if budget == cost
+        fact.state.known_present?.should be_true
+        fact.witness.not_nil!.transfers.should eq(origin.transfers)
+        fact.witness.not_nil!.call_source.should eq(thread.capture.source)
+        fact.witness.not_nil!.join_source.should eq(thread.source)
+      else
+        fact.state.unknown?.should be_true
+        fact.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
+      end
+    end
+    absent = flow.thread_publication(b, max_operations: cost)
+    absent.state.known_absent?.should be_true
+    closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: cost)
+    closure.query(second).escape.escapes_to_thread?.should be_true
+    [first, third, a, b, c].each { |allocation| closure.query(allocation).escape.no_escape?.should be_true }
+    (0...cost).each do |budget|
+      short = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: budget)
+      program.constructions.each do |allocation|
+        fact = short.query(allocation)
+        fact.escape.unknown?.should be_true
+        fact.unknown_reason.try(&.budget_exhausted?).should be_true
+        fact.transfers.should be_empty
+      end
+    end
+    positive = closure.query(second)
+    positive.transfers.should eq(origin.transfers)
+    positive.transfers.clear
+    closure.query(second).transfers.should eq(origin.transfers)
+    witness = flow.thread_publication(second, max_operations: cost).witness.not_nil!
+    witness.transfers.clear
+    witness.transfers.should eq(origin.transfers)
+  end
+
+  it "deduplicates shared getter evidence for a store receiver and its value" do
+    source = File.read(File.join(THREAD_CAPTURE_PROJECT, "main.cr"))
+      .sub("payload = saved.item(0)", "puts(saved.replace(saved, 0))\nagain = saved.link(0)\npayload = again.item(0)")
+    program = build_foreign_graph_variant(source)
+    second = program.constructions[1]
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    calls = program.invocations
+    item = calls.find!(&.method_ir.method.name.==("item"))
+    origin = flow.origin_of_result(item, max_transfers: 64)
+    origin.allocation.not_nil!.same?(second).should be_true
+    ids = origin.transfers.map(&.result_id)
+    ids.uniq.should eq(ids)
+    # The two paths to saved share both its getter and the original store.
+    ids.should eq([4, 3, 1, 0, 2])
+    store = origin.transfers.last
+    store.field_store.should_not be_nil
+    replacement = calls[2]
+    store.call_source.should eq(replacement.source)
+    store.argument_source.should eq(replacement.argument_source)
+    short = flow.origin_of_result(item, max_transfers: 3)
+    short.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
+    short.transfers.should eq(origin.transfers.first(3))
+    closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 6)
+    closure.query(second).transfers.should eq(origin.transfers)
+    closure.query(second).escape.escapes_to_thread?.should be_true
+  end
+
+  it "reads the captured node at handoff and follows its current strong fields" do
+    source = File.read(File.join(THREAD_CAPTURE_PROJECT, "main.cr"))
+      .sub("result = 0", "puts(b.replace(c, 0))\nresult = 0")
+      .sub("payload.bump(1)", "saved.item(7).bump(1)")
+    program = build_foreign_graph_variant(source)
+    first, second, third, a, b, c = program.constructions
+    thread = program.joined_thread.not_nil!
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    thread.getter_call.should_not be_nil
+    link = program.invocations.find!(&.method_ir.method.name.==("link"))
+    origin = flow.origin_of_result(link, max_transfers: 64)
+    origin.allocation.not_nil!.same?(b).should be_true
+    cost = origin.transfers.size + 3
+    closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: cost)
+    closure.query(b).transfers.should eq(origin.transfers)
+    closure.query(b).path.should be_empty
+    closure.query(first).path.map(&.holder).should eq([b])
+    closure.query(c).path.map(&.holder).should eq([b])
+    closure.query(third).unknown_reason.try(&.budget_exhausted?).should be_true
+    # Expanding c requires one more operation to certify its payload.
+    full = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: cost + 1)
+    full.query(third).path.map(&.holder).should eq([b, c])
+    full.query(third).transfers.should eq(origin.transfers)
+    [second, a].each { |allocation| full.query(allocation).escape.no_escape?.should be_true }
+    edges, unresolved = flow.thread_strong_edges(b)
+    unresolved.should be_false
+    edges.map(&.retained).should eq([first, c])
+  end
+
+  it "leaves an unresolved getter capture unknown after a guarded store" do
+    guarded = <<-CRYSTAL
+      def maybe(other : ::Node, depth : ::Int32) : ::Int32
+        if depth > 0
+          self.replace(other, depth &- 1)
+        else
+          0
+        end
+      end
+    CRYSTAL
+    source = File.read(File.join(THREAD_CAPTURE_PROJECT, "main.cr"))
+      .sub("class Node\n", "class Node\n#{guarded}\n")
+      .sub("got = a.link(0)", "puts(a.maybe(c, 1))\ngot = a.link(0)")
+    program = build_foreign_graph_variant(source)
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    closure = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 64)
+    program.constructions.each do |allocation|
+      publication = flow.thread_publication(allocation, max_operations: 64)
+      publication.state.unknown?.should be_true
+      publication.unknown_reason.try(&.unresolved_reference?).should be_true
+      fact = closure.query(allocation)
+      fact.escape.unknown?.should be_true
+      fact.unknown_reason.try(&.uncovered_use?).should be_true
+      fact.transfers.should be_empty
+      fact.path.should be_empty
+    end
+  end
+end
 
 describe "joined thread graph publication" do
   it "publishes the captured receiver and its strong graph with a bounded walk" do

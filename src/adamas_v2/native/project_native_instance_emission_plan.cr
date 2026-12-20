@@ -384,11 +384,12 @@ module AdamasV2
       invocation = instruction.invocation
       receiver = invocation.receiver
       capture = instruction.capture
+      roots, results = ProjectNativeInstanceJoinedThreadSource.capture_prefix(@program.instructions)
       unless invocation.class == ProjectNativeInstanceInvocation &&
              invocation.argument.is_a?(Int32) && invocation.method_ir.inventory.same?(@program.inventory) &&
-             capture.receiver.is_a?(ProjectNativeInstanceRootRef) &&
+             ProjectNativeInstanceJoinedThreadSource.capture_compatible?(capture.receiver, capture.method_ir.method.owner, roots, results) &&
              capture.method_ir.inventory.same?(@program.inventory)
-        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedJoinedThreadCall", "worker requires a captured construction receiver and exact source methods")
+        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedJoinedThreadCall", "worker requires a validated main receiver and exact source methods")
       end
       if getter_call = instruction.getter_call
         unless getter_call.result_id == 0 && invocation.result_id == 1 &&
@@ -397,12 +398,13 @@ module AdamasV2
           raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedJoinedThreadGetter", "worker requires one direct read-only reference getter")
         end
         class_for(getter_call.method_ir.method.owner)
-      else
-        unless invocation.result_id == 0 && receiver.is_a?(ProjectNativeInstanceRootRef)
-          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedJoinedThreadCall", "scalar worker requires a captured construction receiver")
-        end
+      elsif invocation.result_id != 0
+        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedJoinedThreadCall", "scalar worker requires result ID zero")
       end
-      class_for(invocation.method_ir.method.owner)
+      klass = class_for(invocation.method_ir.method.owner).klass
+      unless ProjectNativeInstanceJoinedThreadSource.worker_compatible?(invocation, klass)
+        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedJoinedThreadCall", "worker requires an immutable scalar method")
+      end
       nil
     end
 

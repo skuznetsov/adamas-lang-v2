@@ -516,6 +516,11 @@ module AdamasV2
         when ProjectNativeInstanceJoinedThreadInstruction
           raise ArgumentError.new("program admits one joined thread") if thread_seen
           invocation = instruction.invocation
+          capture = instruction.capture
+          unless ProjectNativeInstanceJoinedThreadSource.capture_compatible?(
+                   capture.receiver, capture.method_ir.method.owner, objects, reference_results)
+            raise ArgumentError.new("joined thread capture requires a construction or prior direct reference getters")
+          end
           # Worker SSA IDs have no relationship to main's reference results.
           worker_results = {} of Int32 => ProjectNativeInstanceInvocation
           if getter_call = instruction.getter_call
@@ -530,9 +535,9 @@ module AdamasV2
             validate_invocation!(invocation, objects, locals, reference_results)
           end
           receiver = invocation.receiver
-          owner = reference_owner(receiver, objects, worker_results)
+          owner = reference_owner(receiver, objects, instruction.getter_call ? worker_results : reference_results)
           klass = owner && @inventory.class_for_path(owner.qualified_path, owner.kind)
-          unless klass && (instruction.getter_call || invocation.result_id == 0 && receiver.is_a?(ProjectNativeInstanceRootRef)) &&
+          unless klass && (instruction.getter_call || invocation.result_id == 0) &&
                  ProjectNativeInstanceJoinedThreadSource.worker_compatible?(invocation, klass)
             raise ArgumentError.new("joined thread requires an immutable scalar instance call")
           end
@@ -1205,8 +1210,10 @@ module AdamasV2
         end
       end
       invocation = resolve_receiver_call!(origin, outer, ProjectNativeInstanceTypeKind::Int32, getter_call ? 1 : 0, getter_call)
-      unless getter_call || invocation.receiver.is_a?(ProjectNativeInstanceRootRef)
-        raise refusal("UnsupportedJoinedThreadWorker", "worker requires a captured construction receiver", invocation.source)
+      capture = getter_call || invocation
+      roots, results = ProjectNativeInstanceJoinedThreadSource.capture_prefix(@instructions)
+      unless ProjectNativeInstanceJoinedThreadSource.capture_compatible?(capture.receiver, capture.method_ir.method.owner, roots, results)
+        raise refusal("UnsupportedJoinedThreadWorker", "worker capture requires a construction or prior direct reference getters", capture.source)
       end
       owner = invocation.method_ir.method.owner
       klass = @inventory.class_for_path(owner.qualified_path, owner.kind).not_nil!

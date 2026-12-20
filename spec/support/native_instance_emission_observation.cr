@@ -44,12 +44,12 @@ module AdamasV2
           flow.field_retentions(allocation, max_operations: 1)
         end
         @thread_publications = @program.constructions.map do |allocation|
-          flow.thread_publication(allocation, max_operations: 1)
+          flow.thread_publication(allocation, max_operations: 1 + invocations.size)
         end
         @thread_escapes = [] of ProjectNativeInstanceThreadEscapeFact
         if @program.joined_thread
           allocations = @program.constructions
-          thread_closure = ProjectNativeInstanceEscapeAnalysis.thread_publication(@program, max_operations: allocations.size)
+          thread_closure = ProjectNativeInstanceEscapeAnalysis.thread_publication(@program, max_operations: allocations.size + invocations.size)
           @thread_escapes = allocations.map { |allocation| thread_closure.query(allocation) }
         end
         @foreign_effects = @program.constructions.map do |allocation|

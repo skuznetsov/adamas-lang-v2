@@ -1,3 +1,5 @@
+require "set"
+
 module AdamasV2
   # The frontend already owns this syntax. Extract only the three statements
   # whose execution can be represented by the native joined-thread instruction.
@@ -61,7 +63,6 @@ module AdamasV2
       ops = ir.operations
       return false unless invocation.class == ProjectNativeInstanceInvocation &&
                           ir.class == ProjectNativeInstanceMethodIR &&
-                          invocation.receiver.is_a?(ProjectNativeInstanceRootRef) &&
                           invocation.argument.is_a?(Int32) && invocation.counter.nil? &&
                           ir.allocation_count == 0 && ir.reference_tail.nil? &&
                           ir.method.result_type.kind.reference? && ops.size == 2
@@ -72,6 +73,48 @@ module AdamasV2
         field.owner.same_type?(ir.method.owner) && field.value_type.kind.reference? &&
         field.value_type.same_type?(ir.method.result_type) &&
         returned.kind.return_value? && returned.left_id == read.result_id
+    end
+
+    # Follow only previously issued main calls. Each edge must be a direct
+    # field getter, and its result and receiver must match the exact owner.
+    def self.capture_compatible?(
+      reference : ProjectNativeInstanceReference,
+      owner : ProjectNativeInstanceTypeKey,
+      roots : Hash(Int32, ProjectNativeInstanceClass),
+      results : Hash(Int32, ProjectNativeInstanceInvocation),
+    ) : Bool
+      seen = Set(Int32).new
+      current = reference
+      expected = owner
+      while current.is_a?(ProjectNativeInstanceResultRef)
+        id = current.value_id
+        return false unless seen.add?(id)
+        call = results[id]?
+        return false unless call && call.result_id == id && getter_compatible?(call) &&
+                            call.method_ir.method.result_type.nominal_key.try(&.same_type?(expected))
+        expected = call.method_ir.method.owner
+        current = call.receiver
+      end
+      current.is_a?(ProjectNativeInstanceRootRef) &&
+        roots[current.slot]?.try(&.type_key.same_type?(expected)) == true
+    end
+
+    # Collect the main namespace only. Stop before the joined instruction so
+    # its worker-local result IDs cannot shadow main results.
+    def self.capture_prefix(instructions : Array(ProjectNativeInstanceProgramInstruction)) : Tuple(Hash(Int32, ProjectNativeInstanceClass), Hash(Int32, ProjectNativeInstanceInvocation))
+      roots = {} of Int32 => ProjectNativeInstanceClass
+      results = {} of Int32 => ProjectNativeInstanceInvocation
+      instructions.each do |instruction|
+        case instruction
+        when ProjectNativeInstanceConstructInstruction
+          roots[instruction.logical_object_id] = instruction.klass
+        when ProjectNativeInstanceInvocation
+          results[instruction.result_id] = instruction if instruction.method_ir.method.result_type.kind.reference?
+        when ProjectNativeInstanceJoinedThreadInstruction
+          break
+        end
+      end
+      {roots, results}
     end
 
     def self.worker_compatible?(invocation : ProjectNativeInstanceInvocation, klass : ProjectNativeInstanceClass) : Bool

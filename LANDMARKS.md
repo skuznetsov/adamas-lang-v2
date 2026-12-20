@@ -497,6 +497,18 @@ assembler input and GC placement unchanged. Recheck the
 and [worker controls](spec/native/native_instance_product_integration_spec.cr)
 when reference replay, worker admission or method emission changes.
 
+The [main getter fixture](spec/native/fixtures/instance-bridge-thread-capture/main.cr)
+overwrites both the original node link and the final payload field
+before starting a worker. Publishing the saved payload yields 38.
+Publishing the saved node instead yields 12 through the worker getter.
+Both match pinned Crystal in debug and release. Substituting a different
+same-type payload at emission yields 72 and fails the output comparison.
+The [escape facts](docs/MEMORY_SDD.md#joined-thread-publication) keep
+the capture's getter and store evidence separate from the live field path.
+Missing evidence blocks negative conclusions. Recheck the capture and
+budget specs after changes to reference replay, main and worker value
+IDs, source binding or context emission. Roots and placement are unchanged.
+
 The Darwin arm64 native instance compiler lowers one source-owned
 `ForeignSlot` region. Its shadow report traces both objects exposed to
 foreign calls and the exact object retained in a private pthread key

@@ -31,7 +31,12 @@ module AdamasV2
   record ProjectNativeInstanceThreadPublication,
     allocation : ProjectNativeInstanceConstructInstruction,
     join_source : ProjectHirNodeHandle,
-    call_source : ProjectHirNodeHandle
+    call_source : ProjectHirNodeHandle,
+    transfers : Array(ProjectNativeInstanceReferenceTransfer) = [] of ProjectNativeInstanceReferenceTransfer do
+    def transfers : Array(ProjectNativeInstanceReferenceTransfer)
+      @transfers.dup
+    end
+  end
 
   record ProjectNativeInstancePublicationFact,
     state : ProjectNativeInstanceEffectState,
@@ -110,6 +115,7 @@ module AdamasV2
     @foreign_retention : ProjectNativeInstanceForeignRetentionInstruction?
     @foreign_fields : FieldSlots? = nil
     @thread_fields : FieldSlots? = nil
+    @thread_capture : Value? = nil
 
     def initialize(program : ProjectNativeInstanceProgram)
       @allocations = program.constructions.to_h { |allocation| {allocation.logical_object_id, allocation} }
@@ -121,6 +127,12 @@ module AdamasV2
       replay(program)
     end
 
+    # Follow the value saved by main. Re-reading the getter at handoff could
+    # follow a replacement that was never captured by the worker.
+    def thread_capture_origin(max_transfers : Int32) : ProjectNativeInstanceReferenceOrigin
+      trace_origin(@thread_capture || unknown_value, max_transfers)
+    end
+
     # ThreadShared evidence is scoped to this program's sealed handoff.
     def thread_publication(allocation : ProjectNativeInstanceConstructInstruction, max_operations : Int32) : ProjectNativeInstancePublicationFact
       raise ArgumentError.new("thread publication operation budget must be nonnegative") if max_operations < 0
@@ -130,10 +142,15 @@ module AdamasV2
       if max_operations == 0
         return ProjectNativeInstancePublicationFact.new(:unknown, nil, :budget_exhausted)
       end
-      thread = @joined_thread
-      if thread && thread.capture.receiver == ProjectNativeInstanceRootRef.new(allocation.logical_object_id)
-        witness = ProjectNativeInstanceThreadPublication.new(allocation, thread.source, thread.capture.source)
-        return ProjectNativeInstancePublicationFact.new(:known_present, witness, nil)
+      if thread = @joined_thread
+        origin = thread_capture_origin(max_transfers: max_operations - 1)
+        unless root = origin.allocation
+          return ProjectNativeInstancePublicationFact.new(:unknown, nil, origin.unknown_reason)
+        end
+        if root.same?(allocation)
+          witness = ProjectNativeInstanceThreadPublication.new(allocation, thread.source, thread.capture.source, origin.transfers)
+          return ProjectNativeInstancePublicationFact.new(:known_present, witness, nil)
+        end
       end
       ProjectNativeInstancePublicationFact.new(:known_absent, nil, nil)
     end
@@ -240,12 +257,16 @@ module AdamasV2
 
     private def query_origin(invocation : ProjectNativeInstanceInvocation, budget : Int32,
                              facts : Hash(Int32, Value)) : ProjectNativeInstanceReferenceOrigin
-      raise ArgumentError.new("reference transfer budget must be nonnegative") if budget < 0
       value = if @invocations[invocation.result_id]?.try(&.same?(invocation))
                 facts[invocation.result_id]? || unknown_value
               else
                 unknown_value
               end
+      trace_origin(value, budget)
+    end
+
+    private def trace_origin(value : Value, budget : Int32) : ProjectNativeInstanceReferenceOrigin
+      raise ArgumentError.new("reference transfer budget must be nonnegative") if budget < 0
       transfers = [] of ProjectNativeInstanceReferenceTransfer
       seen = Set(Int32).new
       pending = [] of Link
@@ -310,6 +331,7 @@ module AdamasV2
           @foreign_fields = fields
           fields = FieldSlots.new
         when ProjectNativeInstanceJoinedThreadInstruction
+          @thread_capture = resolve(instruction.capture.receiver)
           @thread_fields = fields
           fields = FieldSlots.new
         end

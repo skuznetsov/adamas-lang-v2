@@ -218,7 +218,8 @@ end
 
 private NATIVE_INSTANCE_THREAD_PUBLICATION = File.join(__DIR__, "fixtures", "instance-bridge-thread-publication")
 
-private NATIVE_INSTANCE_THREAD_GRAPH = File.join(__DIR__, "fixtures", "instance-bridge-thread-graph")
+private NATIVE_INSTANCE_THREAD_GRAPH   = File.join(__DIR__, "fixtures", "instance-bridge-thread-graph")
+private NATIVE_INSTANCE_THREAD_CAPTURE = File.join(__DIR__, "fixtures", "instance-bridge-thread-capture")
 
 private def instrument_native_joined_thread(ir : String, variant : Symbol, *, probe_getter : Bool = false) : String
   if probe_getter
@@ -2411,6 +2412,102 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
+  it "publishes the captured main getter result to a joined thread without reloading the original holder" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-thread-capture") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(NATIVE_INSTANCE_THREAD_PUBLICATION, "compiled_worker.c"))
+      original = File.read(File.join(NATIVE_INSTANCE_THREAD_CAPTURE, "main.cr"))
+      # Both programs overwrite the holder and the final getter's field.
+      # A saved payload stays at 37. Reading through the saved node sees 11.
+      node = original.sub("payload.bump(1)", "saved.item(7).bump(1)")
+      collision = node.sub("puts(a.replace(b, 0))\ngot = a.link(0)", "got = b.link(0)\nputs(a.replace(b, 0))")
+      variants = {
+        scalar:    {original, [2, 1, 0], 38},
+        node:      {node, [1, 0], 12},
+        collision: {collision, [0], 12},
+      }
+      variants.each do |variant, (source, ids, result)|
+        worker_reads_field = variant != :scalar
+        source_root = File.join(scratch, variant.to_s)
+        Dir.mkdir(source_root)
+        File.write(File.join(source_root, "main.cr"), source)
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq("17\n17\n17\n#{result}\n")
+        %w(debug release).each do |mode|
+          output = File.join(source_root, mode)
+          transform = ->(ir : String) { instrument_native_joined_thread(ir, :intact, probe_getter: worker_reads_field) }
+          observed = observe_native_instance_emission(source_root, output, mode: mode, report_enabled: true,
+            transform_ir: transform, link_object: host)
+          # Instrumentation changes assembler input, so compare against the same probe without reporting.
+          probed = observe_native_instance_emission(source_root, File.join(source_root, "baseline-#{mode}"), mode: mode,
+            transform_ir: transform, link_object: host)
+          observed.assembler_input.should eq(probed.assembler_input)
+          report = observed.report.not_nil!
+          program = report.program
+          join = program.joined_thread.not_nil!
+          allocations = program.constructions
+          allocations.size.should eq(6)
+          first, second, _, _, b, _ = allocations
+          capture = join.capture
+          ref = capture.receiver.as(AdamasV2::ProjectNativeInstanceResultRef)
+          main_call = program.invocations.find! { |call| call.result_id == ref.value_id }
+          flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+          origin = flow.origin_of_result(main_call, max_transfers: program.invocations.size)
+          expected = worker_reads_field ? b : second
+          origin.allocation.should eq(expected)
+          origin.transfers.map(&.result_id).should eq(ids)
+          origin.transfers.first.call_source.should eq(main_call.source)
+          if worker_getter = join.getter_call
+            worker_getter.result_id.should eq(0)
+            join.invocation.receiver.should eq(AdamasV2::ProjectNativeInstanceResultRef.new(0))
+            (main_call.result_id == worker_getter.result_id).should eq(variant == :collision)
+            foreign_result = flow.origin_of_result(worker_getter, max_transfers: program.invocations.size)
+            foreign_result.allocation.should be_nil
+            foreign_result.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::UnresolvedReference)
+          end
+          report.thread_publications.each_with_index do |publication, index|
+            if index == expected.logical_object_id
+              publication.state.known_present?.should be_true
+              witness = publication.witness.not_nil!
+              witness.allocation.should eq(expected)
+              witness.call_source.should eq(capture.source)
+              witness.join_source.should eq(join.source)
+              witness.transfers.should eq(origin.transfers)
+            else
+              publication.state.known_absent?.should be_true
+            end
+          end
+          report.thread_escapes.each_with_index do |fact, index|
+            reachable = index == expected.logical_object_id || (worker_reads_field && index == first.logical_object_id)
+            fact.escape.escapes_to_thread?.should eq(reachable)
+            if reachable
+              fact.transfers.should eq(origin.transfers)
+            else
+              fact.escape.no_escape?.should be_true
+              fact.path.should be_empty
+            end
+          end
+          if worker_reads_field
+            report.thread_escapes[first.logical_object_id].path.map(&.holder).should eq([b])
+          end
+          # A different getter result of the same nominal type cannot replace the captured local.
+          decoy_id = worker_reads_field ? 3 : 4
+          decoy = program.invocations.find! { |call| call.result_id == decoy_id }
+          decoy.method_ir.method.result_type.nominal_key.should eq(main_call.method_ir.method.result_type.nominal_key)
+          expect_raises(ArgumentError, "receiver call differs from exact source local") do
+            program.with_thread_binding_for_spec(capture, join.published_at, AdamasV2::ProjectNativeInstanceResultRef.new(decoy_id))
+          end
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(File.join(output, "bundle", "bin", "program"), clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(oracle[:exit_code]), "#{variant} #{mode}: #{stderr}"
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should be_empty
+        end
+      end
+    end
+  end
+
   it "refuses incompatible joined thread graph workers" do
     original = File.read(File.join(NATIVE_INSTANCE_THREAD_GRAPH, "main.cr"))
     factory = <<-CRYSTAL
@@ -2421,10 +2518,21 @@ describe "ProductCompiler native instance integration" do
     CRYSTAL
     allocates = original.sub("class Payload\n", "class Payload\n#{factory}\n")
       .sub("selected.item(7)", "second.fresh(7)")
+    capture = File.read(File.join(NATIVE_INSTANCE_THREAD_CAPTURE, "main.cr"))
+    fresh = capture.sub("class Payload\n", "class Payload\n#{factory}\n")
+      .sub("payload = saved.item(0)", "payload = first.fresh(0)")
+    forward = <<-CRYSTAL
+      def pick(other : ::Node) : ::Node
+        other
+      end
+    CRYSTAL
+    indirect = capture.sub("class Node\n", "class Node\n#{forward}\n").sub("got = a.link(0)", "got = a.pick(b)")
+    capture_error = "worker capture requires a construction or prior direct reference getters"
     variants = {
+      fresh:      {fresh, capture_error},
+      indirect:   {indirect, capture_error},
       checked:    {original.sub("@value &+ delta", "@value + delta"), "worker method limited to a field read and wrapping Int32 arithmetic"},
       nested:     {original.sub("selected.item(7)", "selected.link(0).item(7)"), "receiver call must use a local object binding"},
-      indirect:   {original.sub("selected = b", "selected = b.item(0)").sub("selected.item(7)", "selected"), "worker requires a captured construction receiver"},
       allocating: {allocates, "worker getter must directly read one reference field"},
       argument:   {original.sub("selected.item(7)", "selected.item(first)"), "unsuffixed decimal Int32 literals"},
       detached:   {original.sub(" }.join", " }"), "object construction requires"},
