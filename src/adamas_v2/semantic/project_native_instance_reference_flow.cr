@@ -404,14 +404,11 @@ module AdamasV2
       operations = instruction.method_ir.operations
       returned = operations.last?
       return unknown_value unless returned && returned.kind.return_value?
-      if operations.size == 1
-        value = case returned.left_id
-                when 0 then receiver
-                when 1 then argument
-                else        unknown_value
-                end
-        edge = ProjectNativeInstanceReferenceTransfer.new(instruction.result_id, instruction.source, returned.source)
-        return transferred(value, edge)
+      if formal = instruction.method_ir.forwarded_reference_formal
+        argument_source = instruction.argument_source if formal.parameter
+        edge = ProjectNativeInstanceReferenceTransfer.new(instruction.result_id, instruction.source,
+          returned.source, argument_source: argument_source)
+        return transferred(formal.parameter ? argument : receiver, edge)
       end
       if operations.size == 2
         read = operations.first

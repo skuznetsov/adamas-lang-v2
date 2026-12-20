@@ -141,6 +141,132 @@ private THREAD_GRAPH_PROJECT   = File.realpath(File.join(__DIR__, "fixtures/inst
 private THREAD_CAPTURE_PROJECT = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-thread-capture"))
 
 describe "joined thread getter capture provenance" do
+  it "follows the returned argument and self through historical getters" do
+    forwarding = <<-CRYSTAL
+      def choose(other : ::Node) : ::Node
+        other
+      end
+
+      def itself(other : ::Node) : ::Node
+        self
+      end
+    CRYSTAL
+    source = File.read(File.join(THREAD_CAPTURE_PROJECT, "main.cr"))
+      .sub("class Node\n", "class Node\n#{forwarding}\n")
+      .split("puts(a.replace(b, 0))").first + <<-CRYSTAL
+      chosen = a.choose(b)
+      saved = chosen.itself(c)
+      payload = saved.item(0)
+      puts(saved.replace_item(first, 0))
+      result = 0
+      ::Thread.new { result = payload.bump(1) }.join
+      puts(result)
+      CRYSTAL
+    program = build_foreign_graph_variant(source)
+    first, second, third, a, b, c = program.constructions
+    choose, itself, item, replace = program.invocations
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    origin = flow.origin_of_result(item, max_transfers: 3)
+    origin.allocation.not_nil!.same?(second).should be_true
+    origin.transfers.map(&.call_source).should eq([item.source, itself.source, choose.source])
+    origin.transfers[1].argument_source.should be_nil
+    origin.transfers[2].argument_source.should eq(choose.argument_source)
+    origin.transfers.first.field_retention.not_nil!.holder.should eq(b)
+    origin.transfers.map(&.call_source).should_not contain(replace.source)
+    (0...3).each do |budget|
+      partial = flow.origin_of_result(item, max_transfers: budget)
+      partial.allocation.should be_nil
+      partial.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
+      partial.transfers.should eq(origin.transfers.first(budget))
+    end
+    (0..4).each do |budget|
+      publication = flow.thread_publication(second, max_operations: budget)
+      if budget == 4
+        publication.state.known_present?.should be_true
+        publication.witness.not_nil!.transfers.should eq(origin.transfers)
+      else
+        publication.state.unknown?.should be_true
+        publication.unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::BudgetExhausted)
+      end
+    end
+    [first, third, a, b, c].each do |decoy|
+      flow.thread_publication(decoy, max_operations: 4).state.known_absent?.should be_true
+    end
+  end
+
+  it "keeps a forwarded getter unknown when its selected field was invalidated" do
+    methods = <<-CRYSTAL
+      def choose(other : ::Node) : ::Node
+        other
+      end
+
+      def maybe(other : ::Node, depth : ::Int32) : ::Int32
+        if depth > 0
+          self.replace(other, depth &- 1)
+        else
+          0
+        end
+      end
+    CRYSTAL
+    source = File.read(File.join(THREAD_CAPTURE_PROJECT, "main.cr"))
+      .sub("class Node\n", "class Node\n#{methods}\n")
+      .split("puts(a.replace(b, 0))").first + <<-CRYSTAL
+      puts(b.maybe(c, 1))
+      linked = b.link(0)
+      chosen = a.choose(linked)
+      payload = chosen.item(0)
+      result = 0
+      ::Thread.new { result = payload.bump(1) }.join
+      puts(result)
+      CRYSTAL
+    program = build_foreign_graph_variant(source)
+    item = program.invocations.last
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    origin = flow.origin_of_result(item, max_transfers: 64)
+    origin.allocation.should be_nil
+    origin.unknown_reason.try(&.unresolved_reference?).should be_true
+    analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+    closure = analysis.thread_publication(program, max_operations: 64)
+    program.constructions.each do |allocation|
+      publication = flow.thread_publication(allocation, max_operations: 64)
+      publication.state.unknown?.should be_true
+      publication.unknown_reason.try(&.unresolved_reference?).should be_true
+      closure.query(allocation).escape.unknown?.should be_true
+    end
+
+    # The same unknown receiver does not invalidate the returned argument.
+    other = build_foreign_graph_variant(source.sub("a.choose(linked)", "linked.choose(a)"))
+    known = analysis.thread_publication(other, max_operations: 3).query(other.constructions.first)
+    known.escape.escapes_to_thread?.should be_true
+    known.transfers.map(&.result_id).should eq([3, 2])
+  end
+
+  it "distinguishes histories of aliases even when the worker sees the same object" do
+    {"self" => 0, "other" => 1}.each do |returned, selected|
+      source = File.read(File.join(THREAD_CAPTURE_PROJECT, "main.cr"))
+        .sub("class Node\n", "class Node\n  def choose(other : ::Node) : ::Node\n    #{returned}\n  end\n")
+        .split("puts(a.replace(b, 0))").first + <<-CRYSTAL
+        left = a.link(0)
+        right = a.link(1)
+        chosen = left.choose(right)
+        result = 0
+        ::Thread.new { result = chosen.item(0).bump(1) }.join
+        puts(result)
+        CRYSTAL
+      program = build_foreign_graph_variant(source)
+      first, _, _, a = program.constructions
+      analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+      closure = analysis.thread_publication(program, max_operations: 4)
+      child = closure.query(first)
+      child.escape.escapes_to_thread?.should be_true
+      child.path.map(&.holder).should eq([a])
+      child.transfers.map(&.result_id).should eq([2, selected])
+      child.transfers.should eq(closure.query(a).transfers)
+      short = analysis.thread_publication(program, max_operations: 3)
+      short.query(first).escape.unknown?.should be_true
+    end
+  end
+
   it "charges the complete main getter chain and retains its exact witnesses" do
     _, program = build_instance_program(THREAD_CAPTURE_PROJECT, "thread-getter-capture")
     first, second, third, a, b, c = program.constructions

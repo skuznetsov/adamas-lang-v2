@@ -75,8 +75,8 @@ module AdamasV2
         returned.kind.return_value? && returned.left_id == read.result_id
     end
 
-    # Follow only previously issued main calls. Each edge must be a direct
-    # field getter, and its result and receiver must match the exact owner.
+    # Trace the saved value through earlier calls in main. A getter reads
+    # its receiver. A forwarding method selects exactly one of its inputs.
     def self.capture_compatible?(
       reference : ProjectNativeInstanceReference,
       owner : ProjectNativeInstanceTypeKey,
@@ -90,10 +90,19 @@ module AdamasV2
         id = current.value_id
         return false unless seen.add?(id)
         call = results[id]?
-        return false unless call && call.result_id == id && getter_compatible?(call) &&
+        return false unless call && call.result_id == id &&
                             call.method_ir.method.result_type.nominal_key.try(&.same_type?(expected))
         expected = call.method_ir.method.owner
-        current = call.receiver
+        argument = call.argument
+        if argument.is_a?(Int32)
+          return false unless getter_compatible?(call)
+          current = call.receiver
+        else
+          return false unless call.class == ProjectNativeInstanceInvocation && call.counter.nil? &&
+                              call.method_ir.class == ProjectNativeInstanceMethodIR &&
+                              (formal = call.method_ir.forwarded_reference_formal)
+          current = formal.parameter ? argument : call.receiver
+        end
       end
       current.is_a?(ProjectNativeInstanceRootRef) &&
         roots[current.slot]?.try(&.type_key.same_type?(expected)) == true

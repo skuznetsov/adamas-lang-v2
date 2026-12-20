@@ -519,7 +519,7 @@ module AdamasV2
           capture = instruction.capture
           unless ProjectNativeInstanceJoinedThreadSource.capture_compatible?(
                    capture.receiver, capture.method_ir.method.owner, objects, reference_results)
-            raise ArgumentError.new("joined thread capture requires a construction or prior direct reference getters")
+            raise ArgumentError.new("joined thread capture requires a construction, direct getter or reference forwarding chain")
           end
           # Worker SSA IDs have no relationship to main's reference results.
           worker_results = {} of Int32 => ProjectNativeInstanceInvocation
@@ -1213,7 +1213,7 @@ module AdamasV2
       capture = getter_call || invocation
       roots, results = ProjectNativeInstanceJoinedThreadSource.capture_prefix(@instructions)
       unless ProjectNativeInstanceJoinedThreadSource.capture_compatible?(capture.receiver, capture.method_ir.method.owner, roots, results)
-        raise refusal("UnsupportedJoinedThreadWorker", "worker capture requires a construction or prior direct reference getters", capture.source)
+        raise refusal("UnsupportedJoinedThreadWorker", "worker capture requires a construction, direct getter or reference forwarding chain", capture.source)
       end
       owner = invocation.method_ir.method.owner
       klass = @inventory.class_for_path(owner.qualified_path, owner.kind).not_nil!

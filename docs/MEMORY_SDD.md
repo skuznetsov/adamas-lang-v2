@@ -769,9 +769,11 @@ puts(result)
 ```
 
 The region has three consecutive statements and an otherwise unused
-result local. The block captures one local bound to a construction or
-to the saved result of a chain of direct reference getters in main.
-Local aliases preserve the same binding. A worker can read its scalar
+result local. The block captures one local bound to a construction in
+main or to a saved reference. Main may compose direct field getters with
+methods that return exactly `self` or their sole reference parameter.
+The receiver, parameter and result of such a method have the same
+nominal type. Local aliases preserve the same binding. A worker can read its scalar
 receiver directly as above or obtain it through one reference field, as in the
 [graph fixture](../spec/native/fixtures/instance-bridge-thread-graph/main.cr).
 
@@ -786,11 +788,17 @@ passes its result directly to the scalar call. The getter must read and
 return a single reference field on its receiver. The scalar method has a
 receiver with one `Int32` field and may read it and perform wrapping
 arithmetic. Both calls take one literal `Int32` each. Worker result IDs
-are local to this region. The seal traces each captured main result
-through earlier getter calls to an existing construction, checking the
-exact local and nominal types. A worker getter can have the same numeric
-result ID as a main getter. The two values belong to separate scopes.
-Allocating and forwarding methods in the capture chain, a second getter
+are local to this region. A worker getter can have the same numeric
+result ID as a main call. The two values belong to separate scopes.
+
+The program seal checks both operands against the source. To check the
+capture, follow the receiver of each getter and only the returned operand
+of each forwarding call back to a construction in main. The sealed method
+IR identifies that operand from the return expression. Reject the result
+of an allocating method when captured directly or passed through these
+returns. The other operand keeps its evaluation and rooting effects.
+The seal checks getter receivers. Resolving the value stored in the field
+is a separate shadow query that may yield `Unknown`. A second getter
 inside the worker, checked worker arithmetic, worker allocation, worker
 mutation, detached execution and multiple handoffs remain outside scope.
 The program seal checks the exact receiver expression, creation site,
@@ -809,12 +817,14 @@ The worker does not use Crystal's event loop or standard output.
 
 The direct `ThreadShared` query identifies the captured construction
 and records the call on it and the join. Resolve the captured value from
-the result saved when main executed the getter. Its `transfers` preserve
-the getter calls, initializer bindings and intervening reference stores
-with their source handles. Walk back from the last read, visiting the
-receiver before the stored value and counting shared calls once.
-An alias adds no invocation. A later replacement of the same field cannot
-change this history.
+the result saved when main executed the call. Its `transfers` preserve the
+getter calls, initializer bindings and intervening reference stores with
+their source handles. For a field read, visit the receiver before the
+stored value. For a forwarding call, record the call and exact return
+expression, plus the argument source only when the parameter is returned.
+Follow only that operand's history, even if both operands denote the same
+object. Count shared calls once. An alias adds no invocation. A later
+replacement of the same field cannot change this history.
 
 The separate shadow escape query takes the last known field bindings at
 `::Thread.new`, including writes through aliases. Later writes after
@@ -858,6 +868,20 @@ yields 12. Following the replacement link from `a` would yield 72.
 Check these distinct outcomes against pinned Crystal and verify that
 losing an earlier store witness or charging a shared transfer twice
 breaks the evidence or budget assertions.
+
+The [forwarding fixture](../spec/native/fixtures/instance-bridge-thread-forward/main.cr)
+changes only the body of `pick`. Returning `self` publishes the first saved
+payload and yields 12. Returning the argument publishes the second and
+yields 38. Each history includes two selected calls to `pick` and one
+getter. Both programs evaluate `fresh(71)` into a separate caller root.
+Reverse one inner call to select that allocation and require refusal
+without artifacts for each choice of return operand.
+
+If main stores the fresh result into a field and reads it back before
+forwarding, the getter is admissible. The worker observes 71 and returns
+72. The shadow query indexes constructions in main only. Without an
+identity for the method allocation it must return `Unknown` for every
+candidate, even after another store replaces the field.
 
 ### First foreign reference boundary
 

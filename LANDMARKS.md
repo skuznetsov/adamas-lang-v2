@@ -509,6 +509,17 @@ Missing evidence blocks negative conclusions. Recheck the capture and
 budget specs after changes to reference replay, main and worker value
 IDs, source binding or context emission. Roots and placement are unchanged.
 
+The [forwarding fixture](spec/native/fixtures/instance-bridge-thread-forward/main.cr)
+keeps the same two getters and three calls to `pick`. Changing its return
+from `self` to the argument changes the worker result from 12 to 38 in
+pinned Crystal and ProductCompiler debug and release. Only two calls to
+`pick` and one getter contribute to each history. The unselected result of
+`fresh(71)` keeps its caller root. Selecting that result directly through
+`pick` is refused. Loading it back through a field is admissible and leaves
+the capture origin unknown. Recheck both operand choices and the
+[same-object alias case](spec/native/project_native_instance_program_spec.cr)
+when method IR, source binding, publication replay or root assignment changes.
+
 The Darwin arm64 native instance compiler lowers one source-owned
 `ForeignSlot` region. Its shadow report traces both objects exposed to
 foreign calls and the exact object retained in a private pthread key

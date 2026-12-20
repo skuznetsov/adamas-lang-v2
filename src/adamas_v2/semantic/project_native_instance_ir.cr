@@ -186,6 +186,14 @@ module AdamasV2
       operation if operation && operation.kind.initialize_field?
     end
 
+    # validate_reference_return! binds the sole return operand to the exact
+    # source formal. Keep that distinction even if both inputs alias.
+    def forwarded_reference_formal : ProjectNativeInstanceIRFormal?
+      return unless @operations.size == 1 && @operations.first.kind.return_value? &&
+                    self.class.reference_forwarding_signature?(@method)
+      @formals[@operations.first.left_id.not_nil!]
+    end
+
     protected def self.reference_forwarding_signature?(method : ProjectNativeInstanceMethod) : Bool
       owner_type = ProjectNativeInstanceValueType.reference(method.owner)
       parameters = method.parameters
