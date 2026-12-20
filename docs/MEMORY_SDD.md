@@ -297,17 +297,20 @@ In a list, references and `::Int32` parameters can appear in any order.
 Each reference in a multi-parameter signature must name the exact class
 of a declared strong field. Reference arguments can name local aliases,
 earlier factory results or saved getter results. In main they can also
-call a direct reference field getter or another fresh factory on a local
-receiver. The getter takes one Int32 literal and reads its receiver's
-field. Each producer must return the exact nominal type. A method that
-simply returns a reference parameter stays outside this inline form.
+call a direct reference field getter or another fresh factory. Either
+result can itself receive the next call in a chain rooted at a local.
+The getter takes one Int32 literal and reads its receiver's field.
+Each producer must return the exact nominal type. A method that simply
+returns a reference parameter stays outside this inline form.
 An Int32 factory argument can be an unsuffixed decimal literal, an admitted
-Int32 receiver call on a local or a checked sum of these expressions.
+Int32 call on a local or chained receiver, or a checked sum of these expressions.
 Parentheses group operands. Ordinary calls, counters, worker calls and
 direct constructors keep their existing argument restrictions.
 
-Lower computed arguments once, left to right, before assigning the
-factory's result ID. The [program validator](../src/adamas_v2/semantic/project_native_instance_program.cr)
+Evaluate a chain from the innermost receiver out. Bind the receiver
+to the preceding call's exact result ID, evaluate computed arguments
+once from left to right, then assign the enclosing call's result ID.
+The [program validator](../src/adamas_v2/semantic/project_native_instance_program.cr)
 checks computed scalar and reference operands against earlier definitions
 of the right type and the exact source occurrences, looking through
 grouping. A saved local can reuse an old result ID. A nested producer
@@ -399,6 +402,22 @@ host checks previous slot identities and forces collections between
 requests. Entry markers distinguish the mutation and the three child
 calls even when reordering would produce identical output. Refuse each
 request from 5 through 9 separately and check the trace ends at that trap.
+
+The [chained receiver fixture](../spec/native/fixtures/instance-bridge-chained-receivers/main.cr)
+starts with four main roots. The first two factories publish a holder
+in slot 4 and a child in slot 5. In
+`factory.fresh(first).fresh(second.create(state.mark(2)))` the receiver
+allocation precedes `mark(2)`. Its result must occupy slot 6 before the
+argument allocates the child in slot 7. The outer call publishes in slot 8.
+Two further receivers use slots 9 and 10. A getter preserves the identity
+of the object it read and consumes no new slot.
+The [product test](../spec/native/native_instance_product_integration_spec.cr)
+checks each prior slot before collection, records both markers and
+refuses requests 5 through 11 individually. The
+[publication test](../spec/native/project_native_instance_program_spec.cr)
+passes the final child to a joined worker. Its provenance includes the
+intermediate calls, while only the captured child escapes to that thread.
+Worker receiver syntax and the process-lifetime root policy stay unchanged.
 
 Compare two calls to the same method on the emitted product path with
 pinned Crystal in debug and release. Interleave a main construction

@@ -15,6 +15,14 @@ class AdamasV2::ProjectNativeInstanceInvocation
     issue(invocation.result_id, invocation.receiver, invocation.method_ir, invocation.argument,
       invocation.argument_source, invocation.source, invocation.counter)
   end
+
+  def self.with_receiver_for_spec(invocation : self, receiver : AdamasV2::ProjectNativeInstanceReference)
+    trailing = (1...invocation.argument_count).map do |index|
+      AdamasV2::ProjectNativeInstanceArgument.new(invocation.argument_at(index), invocation.argument_source_at(index))
+    end
+    issue(invocation.result_id, receiver, invocation.method_ir, invocation.argument,
+      invocation.argument_source, invocation.source, invocation.counter, trailing)
+  end
 end
 
 # Expose the actual plan tables only in this spec to exercise validation after
@@ -2560,5 +2568,83 @@ describe "inline reference fresh factory arguments" do
     short = AdamasV2::ProjectNativeInstanceEscapeAnalysis.thread_publication(program, max_operations: 0)
     short.query(created).escape.unknown?.should be_true
     short.query(created).unknown_reason.try(&.budget_exhausted?).should be_true
+  end
+end
+
+private def chained_receiver_program
+  root = File.realpath(File.join(__DIR__, "fixtures", "instance-bridge-chained-receivers"))
+  build_instance_program(root, "chained-receivers").last
+end
+
+describe "chained local receiver provenance" do
+  it "links each receiver to its exact earlier source occurrence in evaluation order" do
+    program = chained_receiver_program
+    calls = program.invocations
+    calls.map(&.method_ir.method.name).should eq(%w(item replace fresh item item mark create fresh mark create fresh item value value value fresh tag fresh item value value))
+    {3 => 2, 6 => 4, 10 => 7, 16 => 15, 18 => 17, 19 => 18}.each do |consumer, producer|
+      calls[consumer].receiver.should eq(AdamasV2::ProjectNativeInstanceResultRef.new(calls[producer].result_id))
+      program.instructions.index!(calls[producer]).should be < program.instructions.index!(calls[consumer])
+    end
+    # The receiver of fresh is evaluated before the nested argument's effects.
+    [7, 8, 9, 10].each_cons_pair do |a, b|
+      program.instructions.index!(calls[a]).should be < program.instructions.index!(calls[b])
+    end
+    calls[10].argument.should eq(AdamasV2::ProjectNativeInstanceResultRef.new(calls[9].result_id))
+
+    first, second, _, _ = program.constructions
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    flow.origin_of_receiver(calls[6], max_transfers: 64).allocation.not_nil!.same?(second).should be_true
+    flow.origin_of_result(calls[3], max_transfers: 64).allocation.not_nil!.same?(first).should be_true
+    created = program.returned_allocations.find! { |allocation| allocation.invocation.same?(calls[9]) }
+    origin = flow.origin_of_result(calls[11], max_transfers: 64)
+    origin.allocation.not_nil!.same?(created).should be_true
+    origin.transfers.map(&.call_source).should contain(calls[9].source)
+    origin.transfers.map(&.call_source).should contain(calls[10].source)
+    (0...origin.transfers.size).each do |budget|
+      partial = flow.origin_of_result(calls[11], max_transfers: budget)
+      partial.allocation.should be_nil
+      partial.unknown_reason.try(&.budget_exhausted?).should be_true
+      partial.transfers.should eq(origin.transfers.first(budget))
+    end
+    flow.origin_of_result(calls[4], max_transfers: 64).allocation.not_nil!.same?(second).should be_true
+  end
+
+  it "rejects a stale same-typed receiver even when its producer precedes the call" do
+    program = chained_receiver_program
+    calls = program.invocations
+    # Both fresh calls return Holder. The earlier result is a valid SSA value
+    # and has the right type, but it belongs to a different source expression.
+    forged = AdamasV2::ProjectNativeInstanceInvocation.with_receiver_for_spec(
+      calls[10], AdamasV2::ProjectNativeInstanceResultRef.new(calls[2].result_id))
+    instructions = program.instructions.map { |instruction| instruction.same?(calls[10]) ? forged : instruction }
+    expect_raises(ArgumentError, "chained receiver differs from its exact source call") do
+      program.with_instructions_for_spec(instructions)
+    end
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    flow.origin_of_result(forged, max_transfers: 64).unknown_reason.should eq(AdamasV2::ProjectNativeInstanceReferenceUnknown::UnresolvedReference)
+  end
+
+  it "publishes a saved chained result without publishing its former receivers" do
+    source = File.read(File.join(__DIR__, "fixtures", "instance-bridge-chained-receivers", "main.cr"))
+    source += <<-CRYSTAL
+
+    result = 0
+    ::Thread.new { result = last.value(1) }.join
+    puts(result)
+    CRYSTAL
+    program = AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("chained-publication") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      build_instance_program(scratch, "chained-publication").last
+    end
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    origin = flow.thread_capture_origin(max_transfers: 64)
+    captured = origin.allocation.not_nil!
+    captured.as(AdamasV2::ProjectNativeInstanceReturnedAllocation).invocation.method_ir.method.name.should eq("create")
+    cost = origin.transfers.size + 1
+    flow.thread_publication(captured, max_operations: cost).state.known_present?.should be_true
+    flow.thread_publication(captured, max_operations: cost - 1).unknown_reason.try(&.budget_exhausted?).should be_true
+    program.reference_allocations.reject { |allocation| allocation.same?(captured) }.each do |outside|
+      flow.thread_publication(outside, max_operations: cost).state.known_absent?.should be_true
+    end
   end
 end

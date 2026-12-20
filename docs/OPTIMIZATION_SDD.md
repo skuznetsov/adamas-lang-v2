@@ -614,6 +614,18 @@ also publish the first holder to a joined thread. Its strong edges reach
 the original child and the nested child. The replacement and the second
 holder's children stay local. This publication check uses shadow analysis.
 
+The [chained receiver fixture](../spec/native/fixtures/instance-bridge-chained-receivers/main.cr)
+uses factory and getter results directly as receivers. The
+[product tests](../spec/native/native_instance_product_integration_spec.cr)
+compare direct and empty schedules byte for byte at the assembler input.
+Forwarding replaces five getter calls with loads from the existing roots.
+Every other instruction must match, including the seven factory calls
+and the calls that mark argument evaluation. A second case writes
+through a getter and reuses a previously saved child inside a nested
+factory argument. Compare both paths with pinned Crystal and recheck
+[root publication order](MEMORY_SDD.md#first-returned-method-allocation)
+after changes to receiver lowering, storage or forwarding.
+
 For the mixed-argument fixture, a Darwin arm64 probe captured
 `module.opt.bc` and `module.o` after LLVM 22.1.8 `llc`. Direct and empty
 objects were byte-identical in each mode. At O2, forwarding reduced

@@ -571,7 +571,7 @@ and [getter substitutions](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwa
 after changes to main instruction ordering, operand types or GC policy.
 
 Fresh factories in main accept [inline reference arguments](spec/native/fixtures/instance-bridge-factory-inline-references/main.cr)
-from direct field getters and other fresh factories on local receivers.
+from direct field getters and other fresh factories.
 A nested result must match the exact source call even when an earlier
 result satisfies the type and ordering constraints. The [product tests](spec/native/native_instance_product_integration_spec.cr)
 check the getter snapshot across an aliased write, two sibling results,
@@ -579,6 +579,16 @@ check the getter snapshot across an aliased write, two sibling results,
 and the call trace on allocation refusal. Recheck these and the
 [shadow publication facts](spec/native/project_native_instance_program_spec.cr)
 after changes to operand validation, getter forwarding or root lifetimes.
+
+Native main [receiver chains](spec/native/fixtures/instance-bridge-chained-receivers/main.cr)
+start at a local and can continue through fresh factory results and
+direct reference getters. The [program validator](src/adamas_v2/semantic/project_native_instance_program.cr)
+binds each receiver to its exact earlier source call. A stale result of
+the same type must fail validation even when the last argument is correct.
+Recheck [getter snapshots](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
+and [root publication](docs/MEMORY_SDD.md#first-returned-method-allocation)
+when changing the call order, reference flow or root policy. The receiver
+allocation must precede effects in the next call's arguments.
 
 The Darwin arm64 native instance compiler lowers one source-owned
 `ForeignSlot` region. Its shadow report traces both objects exposed to

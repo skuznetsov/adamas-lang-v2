@@ -193,6 +193,10 @@ module AdamasV2
         returned.kind.return_value? && returned.left_id == read.result_id
     end
 
+    def inline_reference_producer? : Bool
+      !@method_ir.returned_allocation.nil? || direct_reference_getter?
+    end
+
     # Preserve the single-operand fast path. Tail counters have a separate
     # literal-only contract separate from ordinary factory arguments.
     def argument_count : Int32
@@ -590,7 +594,7 @@ module AdamasV2
           source_matches = if value.kind.var? && value.name
                              locals[value.name]? == reference
                            elsif reference.is_a?(ProjectNativeInstanceResultRef)
-                             reference_results[reference.value_id]?.try(&.source.source_ref.node_ref) == value.ref
+                             reference_results[reference.value_id]?.try(&.source.source_ref.node_ref) == transparent_ref(native.origin.tree, value.ref)
                            else
                              false
                            end
@@ -722,17 +726,32 @@ module AdamasV2
         raise ArgumentError.new("receiver call differs from exact source call")
       end
       receiver_node = native.origin.tree.resolve(call.children.first)
+      if value_sources && receiver_node.kind.expressions_paren?
+        receiver_node = native.origin.tree.resolve(transparent_ref(native.origin.tree, receiver_node.ref))
+      end
+      previous_computed_id : Int32? = nil
       receiver_matches = if receiver_call
                            receiver_handle = @inventory.bridge.to_hir(native.origin.ref(receiver_node.ref))
                            receiver_handle.source_ref == receiver_call.source.source_ref &&
                              instruction.receiver == ProjectNativeInstanceResultRef.new(receiver_call.result_id)
+                         elsif value_sources && receiver_node.kind.call? && (reference = instruction.receiver).is_a?(ProjectNativeInstanceResultRef)
+                           producer = reference_results[reference.value_id]?
+                           if producer && producer.inline_reference_producer?
+                             previous_computed_id = producer.result_id
+                             producer.source.source_ref.node_ref == receiver_node.ref &&
+                               producer.result_id < instruction.result_id
+                           else
+                             false
+                           end
                          else
                            receiver_node.kind.var? && receiver_node.name && locals[receiver_node.name]? == instruction.receiver
                          end
       unless receiver_matches
+        if value_sources && receiver_node.kind.call?
+          raise ArgumentError.new("chained receiver differs from its exact source call")
+        end
         raise ArgumentError.new("receiver call differs from exact source local")
       end
-      previous_computed_id : Int32? = nil
       instruction.argument_count.times do |index|
         source = instruction.argument_source_at(index)
         native_argument = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(source))
@@ -763,7 +782,7 @@ module AdamasV2
                                                  value_sources.try(&.[id]?) if argument_type.kind.int32?
                                                elsif producer = reference_results[id]?
                                                  if producer.method_ir.method.result_type.same_type?(argument_type) &&
-                                                    (producer.method_ir.returned_allocation || producer.direct_reference_getter?)
+                                                    producer.inline_reference_producer?
                                                    producer.source
                                                  end
                                                end
@@ -773,7 +792,7 @@ module AdamasV2
         raise ArgumentError.new("receiver call differs from exact source argument") unless argument_matches
       end
       if previous_computed_id && previous_computed_id != instruction.result_id - 1
-        raise ArgumentError.new("factory computed arguments must be evaluated once in source order")
+        raise ArgumentError.new("receiver and computed arguments must be evaluated once in source order")
       end
       if counter
         unless root_source?(counter.source) && call.children[2] == counter.source.source_ref.node_ref &&
@@ -1230,6 +1249,12 @@ module AdamasV2
       end
     end
 
+    private def reference_assignment_call?(tree : SyntaxTree, call : SyntaxNode) : Bool
+      return false unless call.kind.call? && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
+      receiver = unwrap_node(tree, tree.resolve(call.children.first))
+      receiver.kind.var? || receiver.kind.call?
+    end
+
     private def lower_assignment!(origin : ProjectSourceOrigin, assignment : SyntaxNode) : Nil
       unless assignment.children.size == 2
         raise refusal("MalformedLocalAssignment", "local assignment requires one target and one value", handle(origin, assignment.ref))
@@ -1247,9 +1272,9 @@ module AdamasV2
         @locals[local_name] = binding
         return
       end
-      if value.kind.call? && value.call_form.try(&.receiver_parenthesized?) == true &&
-         value.children.size >= 2 && origin.tree.resolve(value.children.first).kind.var?
-        invocation = lower_receiver_call!(origin, value, ProjectNativeInstanceTypeKind::Reference)
+      reference_call = unwrap_node(origin.tree, value)
+      if reference_assignment_call?(origin.tree, reference_call)
+        invocation = lower_receiver_call!(origin, reference_call, ProjectNativeInstanceTypeKind::Reference)
         reference = ProjectNativeInstanceResultRef.new(invocation.result_id)
         @instructions << ProjectNativeInstanceAliasInstruction.issue(local_name, reference, handle(origin, assignment.ref))
         @locals[local_name] = {reference, invocation.method_ir.method.result_type.nominal_key.not_nil!}
@@ -1398,10 +1423,31 @@ module AdamasV2
       call : SyntaxNode,
       result_kind : ProjectNativeInstanceTypeKind,
     ) : ProjectNativeInstanceInvocation
-      invocation = resolve_receiver_call!(origin, call, result_kind)
-      @next_value_id += 1
-      @instructions << invocation
-      invocation
+      # Walk only the receiver spine. Resolve each call's arguments after
+      # its receiver has a result ID, without a stack for simple local calls.
+      chain : Array(SyntaxNode)? = nil
+      current = call
+      loop do
+        receiver = unwrap_node(origin.tree, origin.tree.resolve(current.children.first))
+        break unless receiver.kind.call? && receiver.call_form.try(&.receiver_parenthesized?) == true &&
+                     receiver.children.size >= 2
+        (chain ||= [] of SyntaxNode) << current
+        current = receiver
+      end
+      producer : ProjectNativeInstanceInvocation? = nil
+      loop do
+        outer = chain.try(&.pop?)
+        required = outer ? ProjectNativeInstanceTypeKind::Reference : result_kind
+        invocation = resolve_receiver_call!(origin, current, required, receiver_call: producer)
+        if outer && !invocation.inline_reference_producer?
+          raise refusal("UnsupportedReceiverExpression", "receiver call result must be a direct field getter or fresh factory", handle(origin, current.ref))
+        end
+        @next_value_id += 1
+        @instructions << invocation
+        return invocation unless outer
+        producer = invocation
+        current = outer
+      end
     end
 
     private def resolve_receiver_call!(
@@ -1417,8 +1463,10 @@ module AdamasV2
         owner = receiver_call.method_ir.method.result_type.nominal_key.not_nil!
       else
         receiver = origin.tree.resolve(call.children.first)
+        receiver = unwrap_node(origin.tree, receiver) if result_id.nil?
         unless receiver.kind.var? && receiver.name
-          raise refusal("UnsupportedReceiverExpression", "receiver call must use a local object binding", handle(origin, receiver.ref))
+          message = result_id ? "receiver call must use a local object binding" : "receiver call must use a local object binding or direct field getter or fresh factory result"
+          raise refusal("UnsupportedReceiverExpression", message, handle(origin, receiver.ref))
         end
         receiver_ref, owner = @locals[receiver.name.not_nil!]? ||
                               raise refusal("UnboundReceiverLocal", "receiver local does not name a previously bound object", handle(origin, receiver.ref))
@@ -1476,7 +1524,7 @@ module AdamasV2
       expected_owner = type.nominal_key.not_nil!
       if computed && operand.kind.call? && operand.call_form.try(&.receiver_parenthesized?) == true && operand.children.size >= 2
         invocation = lower_receiver_call!(origin, operand, ProjectNativeInstanceTypeKind::Reference)
-        unless invocation.method_ir.returned_allocation || invocation.direct_reference_getter?
+        unless invocation.inline_reference_producer?
           raise refusal("UnsupportedFactoryReferenceArgument", "factory reference arguments require a direct field getter or fresh factory", handle(origin, operand.ref))
         end
         unless invocation.method_ir.method.result_type.same_type?(type)
