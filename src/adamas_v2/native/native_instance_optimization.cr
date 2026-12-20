@@ -7,9 +7,10 @@ module AdamasV2
     EmptySchedule
     ForwardLocalFields
     ElideLocalStores
+    ScalarReplaceLocalFields
 
     def field_forwarding_enabled? : Bool
-      forward_local_fields? || elide_local_stores?
+      forward_local_fields? || elide_local_stores? || scalar_replace_local_fields?
     end
   end
 
@@ -52,10 +53,13 @@ module AdamasV2
     )
       # A later read can make an earlier call's merge live. Record it at
       # its producer, including nested merges needed only by another phi.
-      pending = @sources.values
+      self.class.register_sources(@sources.values, @merges)
+    end
+
+    def self.register_sources(pending : Array(NativeInstanceFieldSource), merges : NativeInstanceLiveMerges) : Nil
       while source = pending.pop?
         next unless source.is_a?(NativeInstanceFieldMerge)
-        at_join = @merges[{source.call, source.join}] ||= [] of NativeInstanceFieldMerge
+        at_join = merges[{source.call, source.join}] ||= [] of NativeInstanceFieldMerge
         next if at_join.includes?(source)
         at_join << source
         pending << source.then_source << source.else_source
@@ -76,6 +80,34 @@ module AdamasV2
 
     def merges_at(join : ProjectNativeInstanceIROperation) : Array(NativeInstanceFieldMerge)
       @merges[{@call, join}]?.try(&.dup) || [] of NativeInstanceFieldMerge
+    end
+  end
+
+  struct NativeInstanceFieldMaterialization
+    getter receiver_id : Int32
+    getter field : ProjectNativeInstanceField
+    getter source : NativeInstanceFieldSource
+
+    def initialize(@receiver_id, @field, @source)
+    end
+  end
+
+  class NativeInstanceOptimizationResult
+    getter forwards : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)
+
+    protected def initialize(
+      @forwards,
+      @scalarized : Set(ProjectNativeInstanceMethodIR)?,
+      @materializations : Hash(ProjectNativeInstanceIROperation, Array(NativeInstanceFieldMaterialization))?,
+    )
+    end
+
+    def scalarized?(ir : ProjectNativeInstanceMethodIR) : Bool
+      @scalarized.try(&.includes?(ir)) || false
+    end
+
+    def materializations_before(op : ProjectNativeInstanceIROperation) : Array(NativeInstanceFieldMaterialization)
+      @materializations.try(&.[op]?).try(&.dup) || [] of NativeInstanceFieldMaterialization
     end
   end
 
@@ -131,15 +163,20 @@ module AdamasV2
       forwards
     end
 
+    # A scalarized caller needs both the substitutions and their writebacks.
+    # Never publish a substitutions-only schedule for this mode.
     def self.run(
       plan : ProjectNativeInstanceEmissionPlan,
       mode : NativeInstanceOptimizationMode,
       *,
       max_escape_operations : Int32 = 64,
       max_field_operations : Int32 = 64,
-    ) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)
+    ) : NativeInstanceOptimizationResult
       forwards = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
-      return forwards unless mode.field_forwarding_enabled?
+      scalarized = Set(ProjectNativeInstanceMethodIR).new if mode.scalar_replace_local_fields?
+      materializations = {} of ProjectNativeInstanceIROperation => Array(NativeInstanceFieldMaterialization) if mode.scalar_replace_local_fields?
+      result = NativeInstanceOptimizationResult.new(forwards, scalarized, materializations)
+      return result unless mode.field_forwarding_enabled?
 
       assessments = ProjectNativeInstancePlacementAnalysis.query(
         plan,
@@ -157,12 +194,16 @@ module AdamasV2
                       fact.escape.no_escape? && fact.scope == ir.method.declaration && fact.allocation == object.source
                     end
         fields = plan.class_for(ir.method.owner).klass.fields
-        tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode.elide_local_stores?)
+        tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode)
         if chain = tracker.track(plan, ir.operations, fields.size)
           forwards.merge!(chain)
+          if scalarized && materializations
+            scalarized << ir
+            materializations.merge!(tracker.materializations.not_nil!)
+          end
         end
       end
-      forwards
+      result
     end
 
     # One trace cursor per method and one field map per object. Publish only after the complete chain
@@ -172,9 +213,17 @@ module AdamasV2
       @cursor = 0
       @merges = NativeInstanceLiveMerges.new
       @required_stores : NativeInstanceRequiredStores?
+      getter materializations : Hash(ProjectNativeInstanceIROperation, Array(NativeInstanceFieldMaterialization))?
+      @last_materialized : Hash(Int32, FieldState)?
 
-      def initialize(@allocation : ProjectNativeInstanceIROperation, @accesses : Array(ProjectNativeInstanceFieldAccess), elide_stores : Bool)
-        @required_stores = NativeInstanceRequiredStores.new if elide_stores
+      def initialize(@allocation : ProjectNativeInstanceIROperation, @accesses : Array(ProjectNativeInstanceFieldAccess), mode : NativeInstanceOptimizationMode)
+        # In SROA the empty set suppresses all in-leaf stores. Each dirty
+        # definition is written back by the caller at its next boundary.
+        @required_stores = NativeInstanceRequiredStores.new if mode.elide_local_stores? || mode.scalar_replace_local_fields?
+        if mode.scalar_replace_local_fields?
+          @materializations = {} of ProjectNativeInstanceIROperation => Array(NativeInstanceFieldMaterialization)
+          @last_materialized = {} of Int32 => FieldState
+        end
       end
 
       def track(plan, operations, field_count) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?
@@ -184,7 +233,7 @@ module AdamasV2
         operations.each_with_index do |op, index|
           case op.kind
           when .allocate?
-            mark_boundary(states)
+            mark_boundary(states, op)
             id = op.result_id
             return unless id && !states.has_key?(id)
             states[id] = {op, FieldState.new}
@@ -213,7 +262,7 @@ module AdamasV2
             last_call = op
           when .return_value?
             return unless index == operations.size - 1 && last_call && op.left_id == last_call.result_id
-            mark_boundary(states)
+            mark_boundary(states, op)
           else
             return
           end
@@ -224,9 +273,24 @@ module AdamasV2
 
       # Every allocation can request GC. Preserve each object's last field
       # definitions there and at exit, including definitions on either arm.
-      private def mark_boundary(states : Hash(Int32, Tuple(ProjectNativeInstanceIROperation, FieldState))) : Nil
+      private def mark_boundary(states : Hash(Int32, Tuple(ProjectNativeInstanceIROperation, FieldState)), op : ProjectNativeInstanceIROperation) : Nil
+        return if states.empty?
+        if boundaries = @materializations
+          entries = [] of NativeInstanceFieldMaterialization
+          states.each do |id, (_, fields)|
+            previous = @last_materialized.not_nil![id] ||= FieldState.new
+            fields.each do |field, source|
+              next if previous[field]?.try(&.same?(source))
+              entries << NativeInstanceFieldMaterialization.new(id, field, source)
+              NativeInstanceForwardedField.register_sources([source] of NativeInstanceFieldSource, @merges) if source.is_a?(NativeInstanceFieldMerge)
+              previous[field] = source
+            end
+          end
+          boundaries[op] = entries unless entries.empty?
+          return
+        end
         required = @required_stores
-        return unless required && !states.empty?
+        return unless required
         pending = [] of NativeInstanceFieldSource
         states.each_value { |_, fields| fields.each_value { |source| pending << source } }
         visited = Set(NativeInstanceFieldMerge).new

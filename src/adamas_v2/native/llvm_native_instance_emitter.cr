@@ -48,7 +48,7 @@ module AdamasV2
 
     private def initialize(
       @plan : ProjectNativeInstanceEmissionPlan,
-      @forwarded_fields : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?,
+      @field_schedule : NativeInstanceOptimizationResult?,
       @forwarded_references : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceReference)?,
       @optimization : NativeInstanceOptimizationMode,
     )
@@ -143,6 +143,7 @@ module AdamasV2
         allocation_index = 0
         branches = [] of NativeFieldBranch
         # Forwarded values belong to this allocating method and its call sites.
+        scalar_fields = @field_schedule.try { |schedule| schedule if schedule.scalarized?(ir) }
         forwarded_writes = nil
         forwarded_merges = nil
         # A pointer first computed in one arm cannot be reused in its sibling.
@@ -154,6 +155,14 @@ module AdamasV2
           end
         end
         operations.each do |operation|
+          # Only a completely scalarized caller can defer its constructor stores.
+          # Publish dirty fields before the next GC request or normal return.
+          if scalar_fields && (operation.kind.allocate? || operation.kind.return_value?)
+            scalar_fields.materializations_before(operation).each do |entry|
+              stored = forwarded_source_value(entry.source, values, forwarded_writes, forwarded_merges)
+              emit_local_field_store(planned, allocated_pointers, values, method_index, formals.size, entry.receiver_id, entry.field, stored)
+            end
+          end
           case operation.kind
           when .field_if?
             branches << emit_field_if(ir, operation, values)
@@ -193,20 +202,20 @@ module AdamasV2
             values[result_id] = raw
             allocation_index += 1
           when .initialize_field?
+            next if scalar_fields
             field = operation.field || raise NativeInstanceEmissionError.new("UnsupportedInitializer", "field initialization has no source-owned field")
-            receiver = value(values, operation.receiver_id)
             receiver_id = operation.receiver_id || raise NativeInstanceEmissionError.new("MissingReceiver", "initializer has no receiver")
-            suffix = receiver_id == formals.size ? "method_#{method_index}" : "method_#{method_index}_alloc_#{receiver_id}"
-            pointers = allocated_pointers[receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "initializer receiver is not allocated")
-            pointers[field] = emit_field_initialization(planned, field, receiver, initializer_value(operation, values), suffix)
+            emit_local_field_store(planned, allocated_pointers, values, method_index, formals.size, receiver_id, field, initializer_value(operation, values))
           when .call_int32?
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
-            if forwarded = @forwarded_fields.try { |fields| fields[operation]? }
+            if forwarded = @field_schedule.try { |schedule| schedule.forwards[operation]? }
               forwarded_writes ||= {} of Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation) => String
               forwarded_merges ||= {} of NativeInstanceFieldMerge => String
               pointers = allocated_pointers[operation.receiver_id.not_nil!]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
               values[result_id] = emit_forwarded_leaf(forwarded, planned, pointers, values, call.argument, method_index, operation, forwarded_writes, forwarded_merges)
+            elsif scalar_fields
+              raise NativeInstanceEmissionError.new("MissingForward", "scalarized method has a non-forwarded local call")
             else
               receiver = value(values, operation.receiver_id)
               @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, i32 #{call.argument})"
@@ -225,6 +234,16 @@ module AdamasV2
         end
         @lines << "}"
         @lines << ""
+      end
+    end
+
+    private def emit_local_field_store(planned, allocated_pointers, values, method_index, first_id, receiver_id, field, stored) : Nil
+      pointers = allocated_pointers[receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "field receiver is not allocated")
+      if pointer = pointers[field]?
+        emit_field_store(planned, field, pointer, stored)
+      else
+        suffix = receiver_id == first_id ? "method_#{method_index}" : "method_#{method_index}_alloc_#{receiver_id}"
+        pointers[field] = emit_field_initialization(planned, field, value(values, receiver_id), stored, suffix)
       end
     end
 
@@ -301,13 +320,13 @@ module AdamasV2
     private def forwarded_source_value(
       source : NativeInstanceFieldSource,
       caller_values : Hash(Int32, String),
-      writes : Hash(Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation), String),
-      merges : Hash(NativeInstanceFieldMerge, String),
+      writes : Hash(Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation), String)?,
+      merges : Hash(NativeInstanceFieldMerge, String)?,
     ) : String
       if source.is_a?(NativeInstanceFieldMerge)
-        merges[source]? || raise NativeInstanceEmissionError.new("MissingFieldMerge", "field merge has no dominating SSA value")
+        merges.try(&.[source]?) || raise NativeInstanceEmissionError.new("MissingFieldMerge", "field merge has no dominating SSA value")
       elsif source.is_a?(NativeInstanceFieldWrite)
-        writes[{source.call, source.write}]? || raise NativeInstanceEmissionError.new("MissingFieldWrite", "field write has no dominating SSA value")
+        writes.try(&.[{source.call, source.write}]?) || raise NativeInstanceEmissionError.new("MissingFieldWrite", "field write has no dominating SSA value")
       elsif source.kind.initialize_field?
         initializer_value(source, caller_values)
       else

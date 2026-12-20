@@ -1520,7 +1520,7 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       [a, b, c].map(&.left_id).should eq([nil, 1, nil])
       schedule = AdamasV2::NativeInstanceOptimizationSchedule
       mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
-      forward = schedule.run(plan, mode)[call]
+      forward = schedule.run(plan, mode).forwards[call]
       reads = leaf.operations.select(&.kind.field_read?)
       writes = leaf.operations.select(&.kind.field_write?)
       reads.first(2).map { |read| forward.source_for(read) }.should eq([b, a])
@@ -1534,9 +1534,9 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       effects.field_accesses.map(&.witness.field_declaration).should eq(
         [0, 1, 2, 1, 2, 0, 1, 2, 0, 1].map { |index| declarations[index] }
       )
-      schedule.run(plan, mode, max_field_operations: budget - 1).should be_empty
-      schedule.run(plan, mode, max_escape_operations: budget - 1).should be_empty
-      schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget).size.should eq(1)
+      schedule.run(plan, mode, max_field_operations: budget - 1).forwards.should be_empty
+      schedule.run(plan, mode, max_escape_operations: budget - 1).forwards.should be_empty
+      schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget).forwards.size.should eq(1)
 
       # Matching receiver IDs and Int32 types cannot authorize a different
       # initialization, field declaration or stored operand.
@@ -1613,9 +1613,9 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
       budget = caller.operations.size + ops.size
       call = caller.operations[-2]
-      forward = schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget)[call]
-      schedule.run(plan, mode, max_escape_operations: budget - 1).should be_empty
-      schedule.run(plan, mode, max_field_operations: budget - 1).should be_empty
+      forward = schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget).forwards[call]
+      schedule.run(plan, mode, max_escape_operations: budget - 1).forwards.should be_empty
+      schedule.run(plan, mode, max_field_operations: budget - 1).forwards.should be_empty
 
       # The inner else reads the pre-branch write, never the then value.
       # No phi is needed for untouched a or overwritten c.
@@ -1633,7 +1633,7 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       # The first b store still reaches the exit through the inner else.
       # Only the inner c store is unconditionally overwritten after the join.
       elide = AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores
-      reduced = schedule.run(plan, elide)[call]
+      reduced = schedule.run(plan, elide).forwards[call]
       writes.map { |op| reduced.store_required?(op) }.should eq([true, true, false, true, true])
       writes.all? { |op| forward.store_required?(op) }.should be_true
       emitter = AdamasV2::LLVMNativeInstanceEmitter
@@ -1669,9 +1669,9 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
     plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
     schedule = AdamasV2::NativeInstanceOptimizationSchedule
-    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::Direct).should be_empty
-    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::EmptySchedule).should be_empty
-    forwards = schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::Direct).forwards.should be_empty
+    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::EmptySchedule).forwards.should be_empty
+    forwards = schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields).forwards
     forwards.size.should eq(2)
     plan.method_irs.select { |ir| ir.method.name == "local" }.each do |ir|
       _, initialization, call, _ = ir.operations
@@ -1685,9 +1685,9 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     plan.method_irs.select { |ir| ir.method.name == "fresh" }.each do |ir|
       ir.operations.each { |op| forwards.has_key?(op).should be_false }
     end
-    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields, max_escape_operations: 6).should be_empty
-    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields, max_field_operations: 6).should be_empty
-    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields, max_escape_operations: 0, max_field_operations: 0).should be_empty
+    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields, max_escape_operations: 6).forwards.should be_empty
+    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields, max_field_operations: 6).forwards.should be_empty
+    schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields, max_escape_operations: 0, max_field_operations: 0).forwards.should be_empty
     plan.root_slot_count.should eq(7)
   end
 
@@ -1704,9 +1704,9 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     cost = caller.operations.size + leaf.operations.size
     schedule = AdamasV2::NativeInstanceOptimizationSchedule
     mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
-    schedule.run(plan, mode, max_escape_operations: cost - 1).should be_empty
-    schedule.run(plan, mode, max_field_operations: cost - 1).should be_empty
-    forwards = schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost)
+    schedule.run(plan, mode, max_escape_operations: cost - 1).forwards.should be_empty
+    schedule.run(plan, mode, max_field_operations: cost - 1).forwards.should be_empty
+    forwards = schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost).forwards
     forwards.keys.should eq([call])
     reads.first(2).map { |read| forwards[call].source_for(read) }.should eq([initializer, initializer])
     assert_native_field_write(forwards[call].source_for(reads[2]), call, writes[0])
@@ -1749,19 +1749,44 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       short.size.should eq(2)
       short.all? { |fact| fact.escape.unknown? && fact.unknown_reason.try(&.budget_exhausted?) }.should be_true
       {mode, elide}.each do |variant|
-        schedule.run(plan, variant, max_escape_operations: limit).should be_empty
-        schedule.run(plan, variant, max_field_operations: limit).should be_empty
+        schedule.run(plan, variant, max_escape_operations: limit).forwards.should be_empty
+        schedule.run(plan, variant, max_field_operations: limit).forwards.should be_empty
       end
     end
+    sroa = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+    {schedule.run(plan, sroa, max_escape_operations: budget - 1),
+     schedule.run(plan, sroa, max_field_operations: budget - 1)}.each do |incomplete|
+      incomplete.scalarized?(caller).should be_false
+      incomplete.forwards.should be_empty
+      incomplete.materializations_before(b).should be_empty
+      incomplete.materializations_before(returned).should be_empty
+    end
+    scalar = schedule.run(plan, sroa, max_escape_operations: budget, max_field_operations: budget)
+    scalar.scalarized?(caller).should be_true
+    scalar.forwards.keys.should eq(calls)
+    scalar.materializations_before(a).should be_empty
+    first = scalar.materializations_before(b)
+    first.map { |entry| {entry.receiver_id, entry.field.index} }.should eq([{2, 0}, {2, 1}])
+    first[0].source.as(AdamasV2::NativeInstanceFieldMerge).call.should eq(step_a)
+    first[1].source.should eq(other_a)
+    # Only a.value changes again. The two shift calls share a leaf but their
+    # definitions and destination objects must remain distinct.
+    final = scalar.materializations_before(returned)
+    final.map { |entry| {entry.receiver_id, entry.field.index} }.should eq([{2, 0}, {4, 0}, {4, 1}])
+    {shift_a, shift_b}.each_with_index do |shift, index|
+      assert_native_field_write(final[index].source, shift, scalar.forwards[shift].leaf.operations.find!(&.kind.field_write?))
+    end
+    final[2].source.should eq(other_b)
+
     # Both calls use the same leaf and both values feed later reads. Only
     # the first object's branch stores must survive the intervening allocation.
-    reduced = schedule.run(plan, elide, max_escape_operations: budget, max_field_operations: budget)
+    reduced = schedule.run(plan, elide, max_escape_operations: budget, max_field_operations: budget).forwards
     reduced.keys.should eq(calls)
     writes = reduced[step_a].leaf.operations.select(&.kind.field_write?)
     writes.size.should eq(2)
     writes.map { |op| reduced[step_a].store_required?(op) }.should eq([true, true])
     writes.map { |op| reduced[step_b].store_required?(op) }.should eq([false, false])
-    forwards = schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget)
+    forwards = schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget).forwards
     forwards.keys.should eq(calls)
     { {step_a, value_a, other_a, shift_a}, {step_b, value_b, other_b, shift_b} }.each do |step, value, other, shift|
       operations = forwards[step].leaf.operations
@@ -1835,10 +1860,10 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       schedule = AdamasV2::NativeInstanceOptimizationSchedule
       mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
       {budget - 1, budget - targets.last.operations.size - 1}.each do |limit|
-        schedule.run(plan, mode, max_escape_operations: limit).should be_empty
-        schedule.run(plan, mode, max_field_operations: limit).should be_empty
+        schedule.run(plan, mode, max_escape_operations: limit).forwards.should be_empty
+        schedule.run(plan, mode, max_field_operations: limit).forwards.should be_empty
       end
-      forwards = schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget)
+      forwards = schedule.run(plan, mode, max_escape_operations: budget, max_field_operations: budget).forwards
       forwards.keys.should eq(calls)
       step = forwards[first].leaf
       forwards[second].leaf.same?(step).should be_true
@@ -1894,10 +1919,82 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
       mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
       schedule = AdamasV2::NativeInstanceOptimizationSchedule
-      schedule.run(plan, mode).should be_empty
-      schedule.run(plan, mode, max_escape_operations: 256, max_field_operations: 256).size.should eq(11)
+      schedule.run(plan, mode).forwards.should be_empty
+      schedule.run(plan, mode, max_escape_operations: 256, max_field_operations: 256).forwards.size.should eq(11)
       emitter = AdamasV2::LLVMNativeInstanceEmitter
       emitter.emit(plan, mode).should eq(emitter.emit(plan))
+    end
+  end
+
+  it "materializes initializer-only objects and nested joins with no later scalar read" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-sroa-joins") do |scratch|
+      File.write(File.join(scratch, "main.cr"), <<-CRYSTAL)
+        class Triple
+          def initialize(@a : ::Int32, @b : ::Int32, @c : ::Int32)
+          end
+
+          def local(value : ::Int32) : ::Int32
+            unused = ::Triple.new(71, value, 89)
+            obj = ::Triple.new(31, value, 47)
+            obj.mix(3)
+          end
+
+          def mix(delta : ::Int32) : ::Int32
+            if @a > delta
+              if delta > 0
+                @b = @b + delta
+              else
+                @c = @b &- delta
+              end
+            else
+              @b = delta
+            end
+            @a
+          end
+        end
+
+        owner = Triple.new(5, 11, 17)
+        puts(owner.local(13))
+        puts(owner.mix(2))
+        CRYSTAL
+      _, program = build_instance_program(File.realpath(scratch), "native-sroa-joins")
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      caller = plan.method_irs.find!(&.method.name.==("local"))
+      ops = caller.operations
+      call, returned = ops[-2], ops[-1]
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      scalar = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      scalar.scalarized?(caller).should be_true
+      initial = scalar.materializations_before(caller.allocations.last)
+      initial.map(&.source).should eq(ops[1..3])
+      final = scalar.materializations_before(returned)
+      final.map(&.field.index).should eq([0, 1, 2])
+      final[0].source.should eq(ops[5])
+      forward = scalar.forwards[call]
+      inner_end, outer_end = forward.leaf.operations.select(&.kind.field_end?)
+      writes = forward.leaf.operations.select(&.kind.field_write?)
+      writes.any? { |op| forward.store_required?(op) }.should be_false
+      outer_b = final[1].source.as(AdamasV2::NativeInstanceFieldMerge)
+      outer_c = final[2].source.as(AdamasV2::NativeInstanceFieldMerge)
+      inner_b = outer_b.then_source.as(AdamasV2::NativeInstanceFieldMerge)
+      inner_c = outer_c.then_source.as(AdamasV2::NativeInstanceFieldMerge)
+      forward.merges_at(inner_end).should eq([inner_b, inner_c])
+      forward.merges_at(outer_end).should eq([outer_b, outer_c])
+      assert_native_field_write(inner_b.then_source, call, writes[0])
+      inner_b.else_source.should eq(ops[6])
+      assert_native_field_write(outer_b.else_source, call, writes[2])
+      inner_c.then_source.should eq(ops[7])
+      assert_native_field_write(inner_c.else_source, call, writes[1])
+      outer_c.else_source.should eq(ops[7])
+
+      emitter = AdamasV2::LLVMNativeInstanceEmitter
+      emitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores).should_not contain("phi i32")
+      ir = emitter.emit(plan, mode)
+      ir.scan("phi i32").size.should eq(4)
+      ir.scan(/store i32 .*ptr %constructor_field_method_/).size.should eq(6)
+      ir.split(" = call ptr @GC_malloc(")[1].should contain("store i32 89, ptr %constructor_field_method_")
+      ir.rindex("phi i32").not_nil!.should be < ir.index("store i32 31, ptr %constructor_field_method_").not_nil!
     end
   end
 
@@ -1920,6 +2017,7 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
         direct = emitter.emit(plan)
         optimized = emitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
         reduced = emitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores)
+        scalar = emitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
         if count == 58
           optimized.should_not eq(direct)
           store = /  store i32 3, ptr %constructor_field_method_\d+_0, align 4\n/
@@ -1927,9 +2025,12 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
           line = optimized.match(store).not_nil![0]
           reduced.should eq(optimized.sub(line * count, line))
           reduced.scan(store).size.should eq(1)
+          scalar.scan(store).size.should eq(1)
+          scalar.scan(/store i32 .*ptr %constructor_field_method_/).size.should eq(1)
         else
           optimized.should eq(direct)
           reduced.should eq(direct)
+          scalar.should eq(direct)
         end
       end
     end

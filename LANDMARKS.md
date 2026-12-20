@@ -310,6 +310,21 @@ release code matched direct emission on LLVM 22.1.8. Recheck after
 changes to escape or effect proofs, allocation boundaries, branch
 merges, checked arithmetic or the backend.
 
+For [scalar replacement](docs/OPTIMIZATION_SDD.md#scalar-replacement-of-local-fields),
+select `ScalarReplaceLocalFields` internally. Require a complete proof
+for all local allocations and Int32 field accesses in the method.
+The [schedule](src/adamas_v2/native/native_instance_optimization.cr)
+keeps SSA values per object and field until the next allocation or
+normal return. A writeback alone can make nested phis live. Retain
+the heap requests, null traps, roots and headers. The two-counter
+caller needs five payload stores instead of eight with store elimination.
+The [C observer](spec/native/fixtures/instance-bridge-live-groups/root_order.c)
+checks the fields directly. Dropping either update of the first counter
+failed before request three or four, even though later reads use SSA.
+Recheck the [product controls](spec/native/native_instance_product_integration_spec.cr)
+before adding observers, reference fields, GC points or recoverable exits.
+Keep direct emission as the default.
+
 For [strong reference fields](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
 replay the sealed invocations in order and snapshot each getter at its
 call site. The constructor witness stays historical. In the

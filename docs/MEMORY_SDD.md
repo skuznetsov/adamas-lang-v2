@@ -625,6 +625,21 @@ checks and root publications. These facts grant no permission to remove
 a reference store, write barrier or root. If the proof is incomplete,
 publish no substitutions for the allocating method.
 
+[Scalar replacement](OPTIMIZATION_SDD.md#scalar-replacement-of-local-fields)
+uses the same whole-method proof for all-Int32 objects. The runtime
+still receives every allocation request with its original size. Keep the
+null trap, caller root slot, header and root lifetime unchanged. Only
+the payload stores can move. All reachable local objects must contain
+their current scalar values at every subsequent allocator entry and at
+normal method return. A checked trap terminates before any later observer.
+
+This permission depends on the closed set of operations between those
+points. A new collector entry, recoverable exit or observable use needs
+an explicit materialization rule before it can be admitted. Keep direct
+field storage for escaping allocations and for classes containing
+references. A scalar replacement proof grants no authority to remove
+a GC root, change a write barrier, or choose stack placement.
+
 ### Shadow check for stack placement
 
 The placement report exposes `escapes` in allocation order. The legacy
