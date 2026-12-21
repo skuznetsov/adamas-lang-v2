@@ -3419,8 +3419,10 @@ describe "conditional local reference paths" do
     proof = schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost)
     proof.scalarized?(ir).should be_true
     forwarded = proof.forwards[projected]
-    alternative = forwarded.alternatives.first
-    alternative.bounds.first.should eq(choice)
+    selection = forwarded.selections.first
+    selection.guard.should eq(choice)
+    selection.high.as(AdamasV2::NativeInstanceFieldDefinition).receiver_id.should eq(b.result_id)
+    alternative = selection.low.as(AdamasV2::NativeInstanceFieldDefinition)
     {forwarded.receiver_id, alternative.receiver_id}.should eq({b.result_id, c.result_id})
     read = forwarded.leaf.projected_scalar_read.not_nil!
     write = proof.forwards[update_b].leaf.operations.find!(&.kind.field_write?)
@@ -3456,7 +3458,8 @@ describe "conditional local reference paths" do
         proof.scalarized?(ir).should be_true, path
         forwarded = proof.forwards[ir.operations[-2]]
         forwarded.receiver_id.should eq(ir.allocations[first].result_id)
-        forwarded.alternatives.first?.try(&.receiver_id).should eq(second.try { |index| ir.allocations[index].result_id })
+        alternative = forwarded.selections.first?.try(&.low.as(AdamasV2::NativeInstanceFieldDefinition))
+        alternative.try(&.receiver_id).should eq(second.try { |index| ir.allocations[index].result_id })
         llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
         llvm.scan(/= select i1 %link_condition_\d+, i32 /).size.should eq(second ? 1 : 0)
       end
@@ -3694,8 +3697,10 @@ describe "multiple local link proofs" do
     proof = schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost)
     proof.scalarized?(ir).should be_true
     forwarded = proof.forwards[projected]
-    alternatives = forwarded.alternatives
-    alternatives.map(&.bounds.first.threshold).should eq([20, 10, 0])
+    selections = forwarded.selections
+    selections.map(&.guard.threshold).should eq([20, 10, 0])
+    selections[1..].map(&.high).should eq([0, 1])
+    alternatives = selections.map(&.low.as(AdamasV2::NativeInstanceFieldDefinition))
     forwarded.receiver_id.should eq(b.result_id)
     alternatives.map(&.receiver_id).should eq([e.result_id, b.result_id, e.result_id])
     read = forwarded.leaf.projected_scalar_read.not_nil!
@@ -3732,9 +3737,7 @@ describe "independent local reference guards" do
     states.exhausted?.should be_false
     states.size.should eq(1)
     states.first[{receiver, field}].should eq(replacement)
-    alternatives = 0
-    states.each_alternative { |_, _| alternatives += 1 }
-    alternatives.should eq(0)
+    states.root.should eq(0)
   end
 
   it "bounds repeated transfers and preserves the last published maps on exhaustion" do
@@ -3829,9 +3832,7 @@ describe "independent local reference guards" do
         states.exhausted?.should eq(cuts == 32)
         unless states.exhausted?
           states.size.should eq(2)
-          paths = 1
-          states.each_alternative { |_, _| paths += 1 }
-          paths.should eq(32)
+          states.root.as(AdamasV2::ProjectNativeInstanceLinkStates::Branch).paths.should eq(32)
         end
         taint = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 4096)
         escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 4096)

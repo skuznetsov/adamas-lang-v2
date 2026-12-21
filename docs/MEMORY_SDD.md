@@ -664,8 +664,11 @@ for multiple scalar inputs, or per descending interval for one input.
 H getters, a three-operation leaf and P such traces cost
 `1 + P * (2 * H + 3)`. Two maps that happen to read the same receiver
 still need both traces. Disconnected paths with identical maps share
-one trace and keep separate selection predicates. Ordinary calls and
-unconditional stores still count once.
+one trace and retain their positions in the reference selector.
+Only after matching all traces may the optimizer
+[combine scalar choices for this read](OPTIMIZATION_SDD.md#choosing-a-scalar-at-a-read).
+This grants no permission to discard a physical link, setter, allocation,
+root or writeback. Ordinary calls and unconditional stores still count once.
 A post-choice external receiver lacks a local proof. Exhausting either
 budget withholds all substitutions and writebacks for the method.
 

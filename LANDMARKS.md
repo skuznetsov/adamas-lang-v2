@@ -436,6 +436,33 @@ changed its scalar select and OR order under SROA. Recheck after changes
 to guard identity, map equality, path ordering, proof limits, allocation
 order, slot ownership or the toolchain.
 
+For [scalar choices at a read](docs/OPTIMIZATION_SDD.md#choosing-a-scalar-at-a-read),
+`268046a` used a separate upper-bound predicate for each later path,
+even if only an unrelated holder changed. Match every map's evidence
+before reducing the selector to the live definitions at that read.
+A store through an alias invalidates reuse across reads. The
+[product cases](spec/native/native_instance_product_integration_spec.cr)
+detect retaining redundant choices, emitting the shared z decision
+twice and reversing high and low. Of 225 assembler inputs from the
+same 45 projects and five schedules, only the independent fixture
+under scalar replacement changed. LLVM 22.1.8 verified both sets.
+In a separate generated probe, 24 three-input methods varied nested
+tests, setter order and overwrites. With cuts at 0 and 1, all 27 triples
+from {0, 1, 2} per method matched direct code and a separate evaluation
+of the link choices after O2. All 24 replacements removed the getters.
+
+In a temporary probe on the
+[three-input fixture](spec/native/fixtures/instance-bridge-local-shared-select/main.cr),
+adapt the [observer](spec/native/fixtures/instance-bridge-local-independent/root_order.c)
+to 57 roots (one owner and eight groups of seven). Check each group's
+first link against b, b, c, c, c, d, c, d respectively. The first hub
+links to itself and the second to c for positive y or d otherwise.
+Swapping just the second hub's pointer operands preserved all eight
+scalar answers but failed the link check at object 6 after request 7
+in both debug and release. Retest when changing link or root emission.
+The two measured release methods each lost three arm64 instructions.
+Runtime measurements did not establish a speedup. Keep SROA opt-in.
+
 For [strong reference fields](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
 replay the sealed invocations in order and snapshot each getter at its
 call site. The constructor witness stays historical. In the

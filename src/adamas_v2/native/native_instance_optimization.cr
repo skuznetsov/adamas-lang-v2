@@ -41,26 +41,65 @@ module AdamasV2
     end
   end
 
-  # One projected definition and the guards for its inclusive upper corner.
-  record NativeInstanceFieldAlternative,
-    bounds : ProjectNativeInstanceLinkBounds,
-    receiver_id : Int32,
-    source : NativeInstanceFieldSource
+  # A definition includes its allocation and exact initializer, call-site
+  # write or phi. Two equal Int32 values need not have the same provenance.
+  record NativeInstanceFieldDefinition, receiver_id : Int32, source : NativeInstanceFieldSource
+
+  # An index names an earlier select in this read's postorder schedule.
+  alias NativeInstanceFieldInput = NativeInstanceFieldDefinition | Int32
+
+  record NativeInstanceFieldSelect,
+    guard : ProjectNativeInstanceIRReferenceChoice,
+    high : NativeInstanceFieldInput,
+    low : NativeInstanceFieldInput do
+    def self.build(links : ProjectNativeInstanceLinkStates, definitions : Array(NativeInstanceFieldDefinition)) : Array(self)
+      selects = [] of self
+      if links.multi_input?
+        # Reuse is local to one read. An intervening write can change a
+        # definition without changing any edge in the reference selector.
+        seen = {} of Tuple(Int32, Int32, NativeInstanceFieldInput, NativeInstanceFieldInput) => Int32
+        project(links.root, definitions, selects, seen)
+      else
+        previous = result = definitions.first
+        links.each_interval_cut do |index, guard|
+          current = definitions[index]
+          next if current == previous
+          selects << new(guard, result, current)
+          result = selects.size - 1
+          previous = current
+        end
+      end
+      selects
+    end
+
+    # Only visit the authenticated selector (at most 32 leaf occurrences).
+    # Every emitted child remains live: a collapsed parent returns that
+    # same child, and an interned parent already uses both children.
+    private def self.project(node, definitions, selects, seen) : NativeInstanceFieldInput
+      return definitions[node] if node.is_a?(Int32)
+      high = project(node.high, definitions, selects, seen)
+      low = project(node.low, definitions, selects, seen)
+      return high if high == low
+      guard = node.guard
+      seen[{guard.parameter_id, guard.threshold, high, low}] ||= begin
+        selects << new(guard, high, low)
+        selects.size - 1
+      end
+    end
+  end
 
   class NativeInstanceForwardedField
     # The scalar receiver can differ from the holder of a projected link.
     getter receiver_id : Int32
     getter leaf : ProjectNativeInstanceMethodIR
-    @alternatives : Array(NativeInstanceFieldAlternative)?
+    @selections : Array(NativeInstanceFieldSelect)?
 
-    def alternatives : Array(NativeInstanceFieldAlternative)
-      @alternatives.try(&.dup) || [] of NativeInstanceFieldAlternative
+    def selections : Array(NativeInstanceFieldSelect)
+      @selections.try(&.dup) || [] of NativeInstanceFieldSelect
     end
 
-    def each_alternative(& : NativeInstanceFieldAlternative, Int32 ->) : Nil
-      if alternatives = @alternatives
-        alternatives.each_with_index { |alternative, index| yield alternative, index }
-      end
+    def each_selection(& : NativeInstanceFieldSelect, Int32 ->) : Nil
+      @selections.try(&.each_with_index { |choice, index| yield choice, index })
     end
 
     protected def initialize(
@@ -70,13 +109,17 @@ module AdamasV2
       @sources : Hash(ProjectNativeInstanceIROperation, NativeInstanceFieldSource),
       @merges : NativeInstanceLiveMerges,
       @required_stores : NativeInstanceRequiredStores?,
-      alternatives : Array(NativeInstanceFieldAlternative)? = nil,
+      selections : Array(NativeInstanceFieldSelect)? = nil,
     )
       # A later read can make an earlier call's merge live. Record it at
       # its producer, including nested merges needed only by another phi.
-      @alternatives = alternatives.try(&.dup)
+      @selections = selections.try(&.dup)
       pending = @sources.values
-      @alternatives.try(&.each { |other| pending << other.source })
+      each_selection do |choice, _|
+        {choice.high, choice.low}.each do |input|
+          pending << input.source if input.is_a?(NativeInstanceFieldDefinition)
+        end
+      end
       self.class.register_sources(pending, @merges)
     end
 
@@ -94,7 +137,7 @@ module AdamasV2
       @sources[read]
     end
 
-    def with_alternatives(others : Array(NativeInstanceFieldAlternative)) : self
+    def with_selections(others : Array(NativeInstanceFieldSelect)) : self
       self.class.new(@call, @receiver_id, @leaf, @sources, @merges, @required_stores, others)
     end
 
@@ -342,7 +385,7 @@ module AdamasV2
             if projection && links.conditional?
               read = leaf.projected_scalar_read
               return unless read && target.projected_scalar_read && (field = read.field)
-              definitions = [{id, forward.source_for(read)}] of Tuple(Int32, NativeInstanceFieldSource)
+              definitions = [NativeInstanceFieldDefinition.new(id, forward.source_for(read))]
               links.each do |path, index|
                 next if index.zero?
                 second = resolve_projection(op, path, states, scalar_count, ir, leaf)
@@ -350,19 +393,10 @@ module AdamasV2
                 @cursor += 1
                 other = @current[field]?
                 return unless other
-                definitions << {second, other}
+                definitions << NativeInstanceFieldDefinition.new(second, other)
               end
-              previous = id
-              alternatives = [] of NativeInstanceFieldAlternative
-              links.each_alternative do |index, boundary|
-                second, other = definitions[index]
-                # Only a one-dimensional interval sequence is totally ordered.
-                if links.multi_input? || previous != second
-                  alternatives << NativeInstanceFieldAlternative.new(boundary, second, other)
-                end
-                previous = second
-              end
-              forward = forward.with_alternatives(alternatives) unless alternatives.empty?
+              selections = NativeInstanceFieldSelect.build(links, definitions)
+              forward = forward.with_selections(selections) unless selections.empty?
             end
             chain[op] = forward
             last_call = op

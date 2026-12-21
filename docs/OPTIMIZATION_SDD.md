@@ -791,14 +791,9 @@ or above k rules out the low arm. Restore the range for sibling paths.
 Reuse an existing output map when the new child and every untouched
 binding match. Share a decision only for the same formal, signed cut
 and pair of successors. Drop it if both successors agree. Both analyses
-and the forwarding pass visit maps in first-encounter order. To emit
-the scalar selection, visit paths high arm first. Start with the first
-definition. Each later path overrides it when the input satisfies all
-its inclusive upper bounds. This works because the first path of the
-low subtree overrides the high subtree for every input taking that low
-arm, and every path in the low subtree excludes high inputs. Preserve
-later occurrences of the first map too. Four paths can select just
-two maps in the order A, B, B, A.
+and the forwarding pass visit maps in first-encounter order. Keep every
+occurrence in the selector. Four paths can select two maps in the order
+A, B, B, A.
 
 Cap each completed selector at 32 distinct maps and 32 paths, counting
 repeated leaves. Check map capacity before copying and sum child path
@@ -820,6 +815,65 @@ must emit the direct method byte for byte. The
 checks all 29 root slots, physical links and scalar contents through
 forced collections, including a reduced 36-region history with seven
 allocation sites and thirteen setter calls in the method.
+
+#### Choosing a scalar at a read
+
+After matching every map's evidence, the
+[forwarding pass](../src/adamas_v2/native/native_instance_optimization.cr)
+projects the reference selector onto the definitions for this read.
+Each leaf names the final receiver allocation and its exact initializer,
+call-site write or merge. This permits two different physical link maps
+to select one definition. The complete link maps remain available to
+later reads. Rebuild the scalar choices at each read because even an
+unchanged graph can have newer writes.
+
+Visit both arms before their parent. If their projected inputs agree,
+reuse the input. Otherwise intern a select by formal, signed cut and
+ordered pair of inputs. Each input is a definition or the index of an
+earlier select in this read. A collapsed parent preserves its child
+and an interned parent already uses both children, so no emitted child
+becomes dead. The last select gives the result. With no selects, all
+paths agree with the first definition. A binary tree with at most 32
+leaf occurrences needs at most 63 visits and 31 selects per read.
+The single-input path still walks the descending intervals iteratively.
+
+The emitter reuses comparisons from physical setters. It no longer
+combines upper bounds into an OR for each scalar alternative. In the
+[three-input example](../spec/native/fixtures/instance-bridge-local-shared-select/main.cr),
+the last setter splits the maps by y. For x ≤ 0 both sides use the same
+z decision. The [product tests](../spec/native/native_instance_product_integration_spec.cr)
+require one copy of that decision and run all eight combinations. Other
+cases exercise an unrelated setter, two chains ending at one receiver,
+and repeated reads separated by scalar updates.
+
+On Darwin arm64 with LLVM 22.1.8, compare release ProductCompiler builds
+using the internal scalar replacement schedule against `268046a` with
+the same source in each build. Count Int32 selects and boolean ORs in
+the local method at the assembler input. Count arm64 instructions in
+that method in the linked executable after `default<O2>,verify`.
+
+| Input | Int32 selects | Boolean ORs | Method instructions | Executable `__text` bytes |
+| --- | ---: | ---: | ---: | ---: |
+| [Two inputs](../spec/native/fixtures/instance-bridge-local-independent/main.cr) | 3 → 3 | 1 → 0 | 100 → 97 | 1,344 → 1,332 |
+| [Three inputs](../spec/native/fixtures/instance-bridge-local-shared-select/main.cr) | 5 → 4 | 4 → 0 | 104 → 101 | 3,512 → 3,500 |
+
+Both methods retained four pointer selects, seven allocations and seven
+volatile root stores in the input IR. These measurements describe code
+size. In the two-input method the arm64 `csel` count even rose from five
+to six. Call-site constants can change what LLVM removes. Repeat with
+the same fixture, schedule, target and toolchain before comparing sizes.
+
+A separate timing probe removed the three-input fixture's main and
+exposed the local method to a C driver before O2. The driver used the
+original ABI, a registered root array and Boehm 8.2.12. Each process
+timed two million calls. For unsigned 32-bit i starting at zero, take
+bits 27, 28 and 29 of `i * 2654435761u` for x, y and z (set means 1,
+clear means −1). The sum was 69,999,857. Two runs of twelve alternating
+pairs under concurrent test load gave median times of 91.01 → 91.13 ms
+and 89.68 → 90.62 ms. A third run after the suite gave 91.80 → 91.66 ms.
+Median paired ratios (new over old) were 0.999, 1.015 and 1.004.
+This probe includes heap allocation and shows no reliable speedup.
+It does not time the unmodified product executable.
 
 #### Physical edges and checked results
 

@@ -1,28 +1,4 @@
 module AdamasV2
-  # The inclusive upper corner represents the whole cell. An absent
-  # coordinate is Int32::MAX. Keep the source guard for every finite bound.
-  struct ProjectNativeInstanceLinkBounds
-    def initialize(@guards = [] of ProjectNativeInstanceIRReferenceChoice)
-    end
-
-    def upper(parameter_id : Int32) : Int32
-      @guards.find { |guard| guard.parameter_id == parameter_id }.try(&.threshold) || Int32::MAX
-    end
-
-    def cut(guard : ProjectNativeInstanceIRReferenceChoice) : self
-      kept = @guards.reject { |old| old.parameter_id == guard.parameter_id }
-      self.class.new(kept << guard)
-    end
-
-    def first : ProjectNativeInstanceIRReferenceChoice
-      @guards.first
-    end
-
-    def each(& : ProjectNativeInstanceIRReferenceChoice ->) : Nil
-      @guards.each { |guard| yield guard }
-    end
-  end
-
   class ProjectNativeInstanceLinkStates
     MAX_INDEPENDENT_STATES =   32
     MAX_TRANSFER_VISITS    = 4096
@@ -44,9 +20,11 @@ module AdamasV2
     # Declare the element type just as in Transfer. With a Hash subclass
     # in scope Crystal 1.21 otherwise infers a narrower type than dup returns.
     @maps = [ProjectNativeInstanceLocalLinks.new] of ProjectNativeInstanceLocalLinks
-    @root : Branch | Int32 = 0
+    getter root : Branch | Int32 = 0
     @remaining = MAX_TRANSFER_VISITS
-    @intervals = [ProjectNativeInstanceLinkBounds.new]
+    # Single-input intervals in descending order. The first extends to
+    # Int32::MAX. Each later interval starts at its guard's inclusive cut.
+    @intervals = [nil] of ProjectNativeInstanceIRReferenceChoice?
     getter? exhausted = false
     getter? multi_input : Bool
     getter? conditional = false
@@ -84,26 +62,8 @@ module AdamasV2
       @maps.each_with_index { |links, index| yield links, index }
     end
 
-    # Visit the high arm first. A low arm matches only at or below its
-    # threshold and overrides the entire high subtree. Consequently the
-    # last matching path wins, even for disconnected uses of the first map.
-    def each_alternative(& : Int32, ProjectNativeInstanceLinkBounds ->) : Nil
-      unless @multi_input
-        @intervals.each_with_index { |bounds, i| yield i, bounds unless i.zero? }
-        return
-      end
-      pending = [{@root, ProjectNativeInstanceLinkBounds.new}] of Tuple(Branch | Int32, ProjectNativeInstanceLinkBounds)
-      first = true
-      until pending.empty?
-        node, bounds = pending.pop
-        if node.is_a?(Branch)
-          pending << {node.low, bounds.cut(node.guard)}
-          pending << {node.high, bounds}
-        else
-          yield node, bounds unless first
-          first = false
-        end
-      end
+    def each_interval_cut(& : Int32, ProjectNativeInstanceIRReferenceChoice ->) : Nil
+      @intervals.each_with_index { |guard, index| yield index, guard if guard }
     end
 
     def store(
@@ -134,23 +94,25 @@ module AdamasV2
         end
       elsif choice
         choice.each_guard { |guard| split_interval(guard) }
-        @intervals.each_with_index { |bounds, i| @maps[i][key] = selected_child(choice, bounds) }
+        @intervals.each_with_index do |guard, i|
+          @maps[i][key] = selected_child(choice, guard.try(&.threshold) || Int32::MAX)
+        end
       end
     end
 
     # The single-input profile retains its K+1 interval and evidence contract.
     private def split_interval(guard : ProjectNativeInstanceIRReferenceChoice) : Nil
       cut = guard.threshold
-      axis = guard.parameter_id
-      index = @intervals.bsearch_index { |bounds| bounds.upper(axis) <= cut } || size
-      return if @intervals[index]?.try(&.upper(axis)) == cut
-      @intervals.insert(index, @intervals[index - 1].cut(guard))
+      return if cut == Int32::MAX
+      index = @intervals.bsearch_index { |old| old && old.threshold <= cut } || size
+      return if @intervals[index]?.try(&.threshold) == cut
+      @intervals.insert(index, guard)
       @maps.insert(index, @maps[index - 1].dup)
     end
 
-    private def selected_child(node : ProjectNativeInstanceIRReferenceChoice, bounds : ProjectNativeInstanceLinkBounds) : Int32
+    private def selected_child(node : ProjectNativeInstanceIRReferenceChoice, upper : Int32) : Int32
       loop do
-        if bounds.upper(node.parameter_id) > node.threshold
+        if upper > node.threshold
           nested = node.then_choice
           return node.then_id unless nested
         else

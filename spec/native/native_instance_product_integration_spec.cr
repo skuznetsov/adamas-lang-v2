@@ -6017,3 +6017,148 @@ describe "ProductCompiler independent local links" do
     end
   end
 end
+
+describe "ProductCompiler scalar projection conditions" do
+  it "selects only the live scalar receiver across independent physical link maps" do
+    fixture = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    prefix = fixture.split("  def local(").first
+    cases = {
+      "independent" => {
+        <<-BODY,
+          if x > 0
+            hub.replace(b, 0)
+          else
+            hub.replace(c, 0)
+          end
+          if y > 0
+            spare.replace(b, 0)
+          else
+            spare.replace(c, 0)
+          end
+          barrier = ::Node.new(99)
+          hub.link(0).read(1)
+        BODY
+        "21\n21\n31\n31\n", 1,
+      },
+      "same-receiver" => {
+        <<-BODY,
+          b.replace(shared, 0)
+          c.replace(shared, 0)
+          if x > 0
+            hub.replace(b, 0)
+          else
+            hub.replace(c, 0)
+          end
+          if y > 0
+            spare.replace(b, 0)
+          else
+            spare.replace(c, 0)
+          end
+          barrier = ::Node.new(99)
+          hub.link(0).link(0).read(1)
+        BODY
+        "41\n41\n41\n41\n", 0,
+      },
+      "updated-payload" => {
+        <<-BODY,
+          if x > 0
+            hub.replace(b, 0)
+          else
+            hub.replace(c, 0)
+          end
+          if y > 0
+            spare.replace(b, 0)
+          else
+            spare.replace(c, 0)
+          end
+          hub.link(0).read(1)
+          b.step(3)
+          c.step(4)
+          barrier = ::Node.new(99)
+          hub.link(0).read(1)
+        BODY
+        "24\n24\n35\n35\n", 2,
+      },
+    }
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("scalar-projection-conditions") do |scratch|
+      cases.each do |name, (body, expected, selects)|
+        project = File.join(scratch, name)
+        Dir.mkdir(project)
+        source = prefix + <<-CRYSTAL
+          def local(x : ::Int32, y : ::Int32) : ::Int32
+            b = ::Node.new(20)
+            c = ::Node.new(30)
+            shared = ::Node.new(40)
+            hub = ::Node.new(50)
+            spare = ::Node.new(60)
+        #{body}
+          end
+        end
+
+        owner = Node.new(10)
+        puts(owner.local(1, 1))
+        puts(owner.local(1, 0))
+        puts(owner.local(0, 1))
+        puts(owner.local(0, 0))
+        CRYSTAL
+        File.write(File.join(project, "main.cr"), source)
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq(expected)
+        setter_bodies = [] of String
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+          output = File.join(scratch, "#{name}-#{schedule}")
+          observed = observe_native_instance_emission(project, output, "release", report_enabled: true, instance_optimization: schedule)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          setter = plan.method_irs.find! { |entry| entry.method.name == "replace" }
+          ir = observed.assembler_input.not_nil!
+          setter_bodies << native_instance_function(ir, plan.method_symbol(setter))
+          setter_bodies.last.should contain("store ptr ")
+          local_body = native_instance_function(ir, plan.method_symbol(local))
+          local_body.scan(/call i32 @#{plan.method_symbol(setter)}\(/).size.should eq(name == "same-receiver" ? 4 : 2)
+          local_body.scan(/= select i1 %link_condition_\d+, ptr /).size.should eq(2)
+          if schedule.scalar_replace_local_fields?
+            {"link" => "ptr", "read" => "i32"}.each do |method_name, result_type|
+              method = plan.method_irs.find! { |entry| entry.method.name == method_name }
+              local_body.should_not contain("call #{result_type} @#{plan.method_symbol(method)}(")
+            end
+          end
+          if schedule.scalar_replace_local_fields?
+            local_body.scan(/= select i1 [^\n]+, i32 /).size.should eq(selects), name
+            local_body.should_not match(/= or i1 /)
+          end
+          native_reference_program_output(output).should eq(oracle[:stdout])
+        end
+        setter_bodies[1].should eq(setter_bodies[0])
+      end
+    end
+  end
+
+  it "emits a common scalar subtree once under distinct physical assignments" do
+    project = File.join(__DIR__, "fixtures", "instance-bridge-local-shared-select")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("24\n24\n35\n35\n35\n46\n35\n46\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("shared-select") do |scratch|
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      output = File.join(scratch, "release")
+      observed = observe_native_instance_emission(project, output, "release", report_enabled: true, instance_optimization: mode)
+      plan = observed.report.not_nil!.instance_plan
+      local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      proof.scalarized?(local).should be_true
+      # The last store splits by y. Under either y, x <= 0 must reuse
+      # the same z choice even though the other holder has a different link.
+      selects = proof.forwards[local.operations[-2]].selections
+      selects.map(&.guard.parameter_id).should eq([3, 1, 1, 2])
+      {selects[1].low, selects[2].low}.should eq({0, 0})
+      {selects.last.high, selects.last.low}.should eq({1, 2})
+      body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+      body.scan(/= select i1 %link_condition_\d+, i32 /).size.should eq(4)
+      body.should_not contain(" = or i1 ")
+      native_reference_program_output(output).should eq(oracle[:stdout])
+    end
+  end
+end
