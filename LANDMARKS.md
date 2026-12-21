@@ -402,23 +402,39 @@ physical links and checked leaf when changing guard admission, link
 provenance, proof accounting or collector boundaries.
 
 For [independent link guards](docs/OPTIMIZATION_SDD.md#independent-inputs),
-partition by formal and signed cut. Validate every arm without building
-a product. Limit multi-Int32 analyses to 32 cells before copying maps.
-Five binary cuts fit. Six and 24 inputs leave all allocations unknown,
-even with 4,096 operations. At 48 possible cells the
-[product test](spec/native/native_instance_product_integration_spec.cr)
-compares the complete fallback method with direct LLVM IR. Keep the
-two incomparable corners that both select `c` in the
-[independent fixture](spec/native/fixtures/instance-bridge-local-independent/main.cr).
-Coalescing them changed the third answer from 35 to 24. Replacing OR
-by AND in the bounds check failed the twelve-cell test. The
+`4ff4f61` split a Cartesian product, retaining obsolete distinctions and
+counting cuts even in impossible arms. The
+[transfer](src/adamas_v2/semantic/project_native_instance_link_states.cr)
+now intersects ranges on each immutable formal before visiting a child.
+Share complete allocation-and-field maps while keeping every feasible
+selection path. The [proof tests](spec/native/project_native_instance_program_spec.cr)
+distinguish two maps from nine raw cells after repeated overwrites.
+Both 33 distinct maps and 33 paths to two maps exhaust the budget.
+Keep the separate limits of 4,096 transfer visits and depth 64.
+A boundary probe replayed the first binary guard 819 times, costing
+3 + 818 × 5 visits. A definite overwrite consumed the final three.
+The next choice failed without publishing a partial map. Authenticate
+and charge even the unreachable setter arms.
+
+The [product tests](spec/native/native_instance_product_integration_spec.cr)
+admit a 48-combination history with overwritten links and compare
+64 distinct combinations against the complete direct method. The
+disconnected case must return 21, 31, 31, 21. Reversing scalar select
+operands yielded four 21s. The
 [C observer](spec/native/fixtures/instance-bridge-local-independent/root_order.c)
-detected a missing root in slot 2 after request 3 and a wrong physical
-link on the unselected second hub after request 7. The 200 previous
-LLVM inputs matched `565e162` byte for byte across five schedules.
-LLVM 22.1.8 verified all 205 modules. Recheck after changes to guard
-identity, membership tests, call signatures, allocation order, slot
-ownership, proof limits or the toolchain.
+checks physical links and roots independently of scalar results. Its
+36-region case keeps all thirteen setters and seven allocations.
+Changing the setter to store self failed after request 7 while
+the observed scalar was still 10. At `4ff4f61` a missing root in
+slot 2 failed after request 3.
+
+LLVM 22.1.8 verified all 225 modules from 45 fixture projects across
+five schedules. Compared with `4ff4f61`, all Direct inputs and 224 of
+225 inputs overall matched byte for byte. Only the [independent
+fixture](spec/native/fixtures/instance-bridge-local-independent/main.cr)
+changed its scalar select and OR order under SROA. Recheck after changes
+to guard identity, map equality, path ordering, proof limits, allocation
+order, slot ownership or the toolchain.
 
 For [strong reference fields](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
 replay the sealed invocations in order and snapshot each getter at its

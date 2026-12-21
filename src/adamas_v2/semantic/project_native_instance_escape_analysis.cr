@@ -281,20 +281,19 @@ module AdamasV2
             reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
             break
           end
-          if tail = call.target.reference_tail
+          if call.target.reference_tail
             @dependencies << call.target.method.declaration
-            store = ProjectNativeInstanceProjectionEffect.setter_store(operation, by_id)
-            unless store && call.reference_id
-              reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
-              break
-            end
-            ProjectNativeInstanceProjectionEffect.each_setter_source(call, store, tail) do |source, _|
+            store = ProjectNativeInstanceProjectionEffect.visit_setter(operation, by_id) do |source, _|
               unless cover_source(source)
                 reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
                 break
               end
             end
             break if reason
+            unless store && call.reference_id
+              reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
+              break
+            end
             bindings.store(receiver, store.field, call.reference_id.not_nil!, call.choice)
             if bindings.exhausted?
               reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted

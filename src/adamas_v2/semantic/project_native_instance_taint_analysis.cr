@@ -127,16 +127,15 @@ module AdamasV2
           unless allocation && call && call.target.allocation.nil?
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
-          if tail = call.target.reference_tail
+          if call.target.reference_tail
             @dependencies << call.target.method.declaration
-            store = ProjectNativeInstanceProjectionEffect.setter_store(operation, allocations)
-            return ProjectNativeInstanceTaintGap::UncoveredOperation unless store && call.reference_id
-            ProjectNativeInstanceProjectionEffect.each_setter_source(call, store, tail) do |source, write|
+            store = ProjectNativeInstanceProjectionEffect.visit_setter(operation, allocations) do |source, write|
               return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(source)
               next unless write
               witness = ProjectNativeInstanceFieldWitness.new(allocation.source, write.field.declaration, source)
               @field_accesses << ProjectNativeInstanceFieldAccess.new(ProjectNativeInstanceIROperationKind::FieldWrite, witness)
             end
+            return ProjectNativeInstanceTaintGap::UncoveredOperation unless store && call.reference_id
             bindings.store(id.not_nil!, store.field, call.reference_id.not_nil!, call.choice)
             return ProjectNativeInstanceTaintGap::BudgetExhausted if bindings.exhausted?
             next

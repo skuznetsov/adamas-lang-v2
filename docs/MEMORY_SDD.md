@@ -651,11 +651,21 @@ origin leaves the proof incomplete.
 For a conditional setter tree with G guards, charge two operations
 per guard (statement and condition) and three per leaf (call, store,
 literal return). Traverse in source order and record each alternative's
-write at its store, including a cut before its return. For each later
-projected call charge the caller operation once, then a complete trace
-per input cell in upper-corner order. H getters, a three-operation
-leaf and P cells cost `1 + P * (2 * H + 3)`, even when receivers
-coincide. Ordinary calls and unconditional stores still count once.
+write at its store, including a cut before its return. Charge every arm
+even if its guard is infeasible. The
+[setter visitor](../src/adamas_v2/semantic/project_native_instance_projection_effect.cr)
+charges each condition before checking its child allocations. A short
+query stops there without a preliminary scan of the remaining guards.
+Only a complete visit permits updating the map.
+
+For a later projected call charge the caller operation
+once, then a complete trace per distinct link map in first-visit order
+for multiple scalar inputs, or per descending interval for one input.
+H getters, a three-operation leaf and P such traces cost
+`1 + P * (2 * H + 3)`. Two maps that happen to read the same receiver
+still need both traces. Disconnected paths with identical maps share
+one trace and keep separate selection predicates. Ordinary calls and
+unconditional stores still count once.
 A post-choice external receiver lacks a local proof. Exhausting either
 budget withholds all substitutions and writebacks for the method.
 
@@ -670,12 +680,17 @@ explicit budget. These limits bound the recorded analysis evidence.
 They do not measure the cost of source validation or copying link maps.
 
 For [independent scalar inputs](OPTIMIZATION_SDD.md#independent-inputs)
-the 32-cell bound is separate from each query's evidence limit.
-Five binary inputs fit exactly. A sixth makes every allocation's
-escape result unknown and interrupts field coverage with
+each proof has independent limits of 32 maps, 32 selector paths,
+4,096 transfer visits and 64 nested decisions. These apply alongside
+the evidence limit. Five binary inputs changing five different holders
+fit exactly. Six and 24 such inputs exceed capacity even with explicit
+4,096-operation evidence budgets. Repeated overwrites of the same
+holder can fit. A 33rd disjoint path can still exhaust the budget
+with only two maps. An incomplete transfer leaves every allocation's
+escape result unknown and field coverage interrupted with
 `BudgetExhausted`. No partial replacement or delayed writeback survives.
-This also applies to a 24-input method with explicit 4,096-operation
-budgets. Validation authenticates every source guard, arm and field
+
+Validation authenticates every source guard, arm and field
 without constructing the product. In this all-Int32 profile, reference
 fields start at self and every alternative names a fully initialized
 fresh local of that class. One representative suffices to validate

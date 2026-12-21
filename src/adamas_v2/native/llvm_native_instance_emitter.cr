@@ -361,7 +361,7 @@ module AdamasV2
         when .field_read?
           source = forwarded.source_for(op)
           scalar = forwarded_source_value(source, caller_values, writes, merges)
-          # The last corner dominating all inputs is the exact cell. Any
+          # The last matching path selects the exact definition. Any
           # exceeded bound keeps the previous value. Only the selected
           # definition reaches checked arithmetic.
           forwarded.each_alternative do |alternative, index|

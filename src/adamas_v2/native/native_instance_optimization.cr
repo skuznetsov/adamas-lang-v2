@@ -313,15 +313,14 @@ module AdamasV2
               return unless store && emitted && !call.projection && states.has_key?(child) &&
                             store.field.same?(emitted.field) && store.source.source_ref == emitted.source.source_ref &&
                             links.first.has_key?({id, store.field})
-              return unless ProjectNativeInstanceProjectionEffect.setter_store(op, states)
               witness = ProjectNativeInstanceFieldWitness.new(@allocation.source, store.field.declaration, store.source)
               access = ProjectNativeInstanceFieldAccess.new(ProjectNativeInstanceIROperationKind::FieldWrite, witness)
-              count = 1
-              call.choice.try { |selected| selected.each_guard { |_| count += 1 } }
-              count.times do
+              visited = ProjectNativeInstanceProjectionEffect.visit_setter(op, states) do |_, write|
+                next unless write
                 return unless @accesses[@cursor]? == access
                 @cursor += 1
               end
+              return unless visited
               links.store(id, store.field, child, call.choice)
               return if links.exhausted?
               next
@@ -343,18 +342,22 @@ module AdamasV2
             if projection && links.conditional?
               read = leaf.projected_scalar_read
               return unless read && target.projected_scalar_read && (field = read.field)
-              previous = id
-              alternatives = [] of NativeInstanceFieldAlternative
-              links.each do |path, boundary|
-                next unless boundary
+              definitions = [{id, forward.source_for(read)}] of Tuple(Int32, NativeInstanceFieldSource)
+              links.each do |path, index|
+                next if index.zero?
                 second = resolve_projection(op, path, states, scalar_count, ir, leaf)
                 return unless second && !@external_receivers.has_key?(op) && matches?(field, read)
                 @cursor += 1
                 other = @current[field]?
                 return unless other
-                # Equal adjacent corners can be incomparable on different
-                # axes. Either one may be the last match for an input.
-                if links.independent? || previous != second
+                definitions << {second, other}
+              end
+              previous = id
+              alternatives = [] of NativeInstanceFieldAlternative
+              links.each_alternative do |index, boundary|
+                second, other = definitions[index]
+                # Only a one-dimensional interval sequence is totally ordered.
+                if links.multi_input? || previous != second
                   alternatives << NativeInstanceFieldAlternative.new(boundary, second, other)
                 end
                 previous = second

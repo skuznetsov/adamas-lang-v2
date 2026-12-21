@@ -3,9 +3,11 @@ require "./project_native_instance_ir"
 module AdamasV2
   # Resolve the getter's receiver and returned reference in the caller's ID space.
   module ProjectNativeInstanceProjectionEffect
-    # Validate every possible setter operand before updating the frontier.
-    def self.setter_store(operation : ProjectNativeInstanceIROperation,
-                          allocations) : ProjectNativeInstanceReferenceStore?
+    # Check each guard's targets only after charging its condition. A short
+    # proof must stop before looking through the rest of the setter tree.
+    # Only a complete visit can authorize the link update.
+    def self.visit_setter(operation : ProjectNativeInstanceIROperation,
+                          allocations, &) : ProjectNativeInstanceReferenceStore?
       call = operation.scalar_call
       return unless call && !call.projection
       store = call.target.local_reference_setter
@@ -13,27 +15,15 @@ module AdamasV2
       value = call.reference_id
       return unless store && receiver && value && allocations.has_key?(receiver) && allocations.has_key?(value)
       return unless store.field.value_type.kind.reference? && store.field.owner.same_type?(call.target.method.owner)
-      if choice = call.choice
-        valid = true
-        choice.each_guard do |guard|
-          valid = false unless allocations.has_key?(guard.then_id) && allocations.has_key?(guard.else_id)
-        end
-        return unless valid
-      end
-      store
-    end
-
-    # Charge each source occurrence once in source order, including nested
-    # guards and the body of every possible setter invocation.
-    def self.each_setter_source(call : ProjectNativeInstanceIRCall,
-                                store : ProjectNativeInstanceReferenceStore,
-                                tail : ProjectNativeInstanceReferenceTail, &) : Nil
+      tail = call.target.reference_tail
+      return unless tail
       pending = [{nil, call.choice}] of Tuple(ProjectHirNodeHandle?, ProjectNativeInstanceIRReferenceChoice?)
       until pending.empty?
         source, choice = pending.pop
         yield source, nil if source
         if choice
           yield choice.condition, nil
+          return unless allocations.has_key?(choice.then_id) && allocations.has_key?(choice.else_id)
           pending << {choice.else_call, choice.else_choice}
           pending << {choice.then_call, choice.then_choice}
         else
@@ -41,6 +31,7 @@ module AdamasV2
           yield tail.base_source, nil
         end
       end
+      store
     end
 
     def self.record_initialization(bindings : ProjectNativeInstanceLocalLinks, operation : ProjectNativeInstanceIROperation) : Nil

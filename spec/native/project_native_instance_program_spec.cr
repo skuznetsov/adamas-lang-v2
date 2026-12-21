@@ -3716,6 +3716,136 @@ describe "multiple local link proofs" do
 end
 
 describe "independent local reference guards" do
+  it "discards obsolete alternatives after a definite overwrite" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-independent"))
+    _, program = build_instance_program(project, "overwrite-link-maps")
+    ir = program.method_irs.find! { |entry| entry.method.name == "local" }
+    op = ir.operations.find! { |entry| !entry.scalar_call.try(&.choice).nil? }
+    call = op.scalar_call.not_nil!
+    field = call.target.local_reference_setter.not_nil!.field
+    receiver = op.receiver_id.not_nil!
+    states = AdamasV2::ProjectNativeInstanceLinkStates.for_analysis(ir.method)
+    states.store(receiver, field, call.reference_id.not_nil!, call.choice)
+    states.size.should be > 1
+    replacement = ir.allocations.first.result_id.not_nil!
+    states.store(receiver, field, replacement)
+    states.exhausted?.should be_false
+    states.size.should eq(1)
+    states.first[{receiver, field}].should eq(replacement)
+    alternatives = 0
+    states.each_alternative { |_, _| alternatives += 1 }
+    alternatives.should eq(0)
+  end
+
+  it "bounds repeated transfers and preserves the last published maps on exhaustion" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-independent"))
+    _, program = build_instance_program(project, "transfer-visit-cap")
+    ir = program.method_irs.find! { |entry| entry.method.name == "local" }
+    op = ir.operations.find! { |entry| !entry.scalar_call.try(&.choice).nil? }
+    call = op.scalar_call.not_nil!
+    field = call.target.local_reference_setter.not_nil!.field
+    receiver = op.receiver_id.not_nil!
+    states = AdamasV2::ProjectNativeInstanceLinkStates.for_analysis(ir.method)
+    count = 0
+    until states.exhausted? || count == AdamasV2::ProjectNativeInstanceLinkStates::MAX_TRANSFER_VISITS
+      last = states.first
+      size = states.size
+      states.store(receiver, field, call.reference_id.not_nil!, call.choice)
+      if states.exhausted?
+        states.first.same?(last).should be_true
+        states.size.should eq(size)
+      end
+      count += 1
+    end
+    states.exhausted?.should be_true
+    count.should be > 1
+  end
+
+  it "charges a guard before validating its children and stops at an incomplete proof" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-independent"))
+    _, program = build_instance_program(project, "bounded-setter-visit")
+    ir = program.method_irs.find! { |entry| entry.method.name == "local" }
+    op = ir.operations.find! { |entry| !entry.scalar_call.try(&.choice).nil? }
+    call = op.scalar_call.not_nil!
+    guard = call.choice.not_nil!
+    # The header is valid but one arm does not name an available allocation.
+    # An eager validation pass would reject it before visiting the condition.
+    known = {op.receiver_id.not_nil! => true, call.reference_id.not_nil! => true}
+    sources = [] of AdamasV2::ProjectHirNodeHandle
+    result = AdamasV2::ProjectNativeInstanceProjectionEffect.visit_setter(op, known) do |source, _|
+      sources << source
+    end
+    sources.should eq([guard.condition])
+    result.should be_nil
+
+    full = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 4096)
+    stop = full.evidence.index(guard.condition).not_nil!
+    short = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: stop)
+    short.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+    short.evidence.should eq(full.evidence.first(stop))
+    facts = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: stop)
+    facts.size.should eq(ir.allocations.size)
+    facts.all? { |fact| fact.escape.unknown? && fact.unknown_reason.try(&.budget_exhausted?) }.should be_true
+  end
+
+  it "bounds depth even when every nested test is implied" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-independent"))
+    _, program = build_instance_program(project, "transfer-depth-cap")
+    ir = program.method_irs.find! { |entry| entry.method.name == "local" }
+    op = ir.operations.find! { |entry| !entry.scalar_call.try(&.choice).nil? }
+    call = op.scalar_call.not_nil!
+    guard = call.choice.not_nil!
+    nested = guard
+    63.times { nested = guard.copy_with(then_choice: nested) }
+    {nested, guard.copy_with(then_choice: nested)}.each_with_index do |choice, index|
+      states = AdamasV2::ProjectNativeInstanceLinkStates.for_analysis(ir.method)
+      states.store(op.receiver_id.not_nil!, call.target.local_reference_setter.not_nil!.field,
+        call.reference_id.not_nil!, choice)
+      states.exhausted?.should eq(index == 1)
+      states.size.should eq(index.zero? ? 2 : 1)
+    end
+  end
+
+  {31, 32}.each do |cuts|
+    it "bounds #{cuts + 1} disjoint paths even with only two maps" do
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+      branch = "hub.replace(b, 0)"
+      cuts.times do |i|
+        child = i.even? ? "d" : "b"
+        branch = "if x > #{i}\n      hub.replace(#{child}, 0)\n    else\n      #{branch}\n    end"
+      end
+      start = source.index("    if x > 0").not_nil!
+      finish = source.index("    b_alias.step", start).not_nil!
+      source = source[0, start] + "    " + branch + "\n" + source[finish..]
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("disjoint-path-cap") do |scratch|
+        File.write(File.join(scratch, "main.cr"), source)
+        _, program = build_instance_program(File.realpath(scratch), "disjoint-path-cap")
+        ir = program.method_irs.find! { |entry| entry.method.name == "local" }
+        op = ir.operations.find! { |entry| !entry.scalar_call.try(&.choice).nil? }
+        call = op.scalar_call.not_nil!
+        states = AdamasV2::ProjectNativeInstanceLinkStates.for_analysis(ir.method)
+        states.store(op.receiver_id.not_nil!, call.target.local_reference_setter.not_nil!.field,
+          call.reference_id.not_nil!, call.choice)
+        states.exhausted?.should eq(cuts == 32)
+        unless states.exhausted?
+          states.size.should eq(2)
+          paths = 1
+          states.each_alternative { |_, _| paths += 1 }
+          paths.should eq(32)
+        end
+        taint = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 4096)
+        escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 4096)
+        if cuts == 32
+          taint.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+          escape.all? { |fact| fact.escape.unknown? && fact.unknown_reason.try(&.budget_exhausted?) }.should be_true
+        else
+          taint.coverage_gap.should be_nil
+          escape.all?(&.escape.no_escape?).should be_true
+        end
+      end
+    end
+  end
+
   it "checks both formal identities in nested guards and preserves their link outcomes" do
     project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-independent"))
     _, program = build_instance_program(project, "independent-choice-seal")
@@ -3730,7 +3860,7 @@ describe "independent local reference guards" do
     nested = root.then_choice.not_nil!
     {root.parameter_id, nested.parameter_id}.should eq({1, 2})
     a, b, c, d, hub, hub2 = ir.allocations.first(6)
-    states = AdamasV2::ProjectNativeInstanceLinkStates.new
+    states = AdamasV2::ProjectNativeInstanceLinkStates.for_analysis(ir.method)
     field = call.target.local_reference_setter.not_nil!.field
     ir.allocations.each do |allocation|
       id = allocation.result_id.not_nil!
@@ -3806,7 +3936,7 @@ describe "independent local reference guards" do
       File.write(File.join(scratch, "main.cr"), source)
       _, program = build_instance_program(File.realpath(scratch), "independent-choice-cuts")
       ir = program.method_irs.find! { |entry| entry.method.name == "local" }
-      states = AdamasV2::ProjectNativeInstanceLinkStates.new
+      states = AdamasV2::ProjectNativeInstanceLinkStates.for_analysis(ir.method)
       choices = ir.operations.select { |op| !op.scalar_call.try(&.choice).nil? }
       choices.size.should eq(6)
       choices.each do |op|
@@ -3815,7 +3945,138 @@ describe "independent local reference guards" do
           call.reference_id.not_nil!, call.choice)
       end
       states.exhausted?.should be_false
-      states.size.should eq(9)
+      states.size.should eq(2)
+    end
+  end
+
+  it "coalesces equal full maps from disjoint intervals" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    start = source.index("    if x > 0").not_nil!
+    finish = source.index("    b_alias.step", start).not_nil!
+    branch = <<-CRYSTAL
+        if x > 10
+          hub.replace(b, 0)
+        else
+          if x > 0
+            hub.replace(d, 0)
+          else
+            hub.replace(b, 0)
+          end
+        end
+      CRYSTAL
+    source = source[0, start] + branch + "\n" + source[finish..]
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("disjoint-link-maps") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(File.realpath(scratch), "disjoint-link-maps")
+      ir = program.method_irs.find! { |entry| entry.method.name == "local" }
+      op = ir.operations.find! { |entry| !entry.scalar_call.try(&.choice).nil? }
+      call = op.scalar_call.not_nil!
+      states = AdamasV2::ProjectNativeInstanceLinkStates.for_analysis(ir.method)
+      states.store(op.receiver_id.not_nil!, call.target.local_reference_setter.not_nil!.field,
+        call.reference_id.not_nil!, call.choice)
+      states.exhausted?.should be_false
+      states.size.should eq(2)
+      AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 4096).coverage_gap.should be_nil
+      AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 4096)
+        .all?(&.escape.no_escape?).should be_true
+    end
+  end
+
+  it "prunes contradictory nested guards while authenticating their source" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    unreachable = "hub.replace(d, 0)"
+    20.times do |i|
+      unreachable = "if y > #{i}\n        hub.replace(b, 0)\n      else\n        #{unreachable}\n      end"
+    end
+    branch = <<-CRYSTAL
+        if x > 10
+          if x > 0
+            hub.replace(b, 0)
+          else
+            #{unreachable}
+          end
+        else
+          hub.replace(d, 0)
+        end
+      CRYSTAL
+    start = source.index("    if x > 0").not_nil!
+    finish = source.index("    b_alias.step", start).not_nil!
+    source = source[0, start] + branch + "\n" + source[finish..]
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("infeasible-link-guards") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(File.realpath(scratch), "infeasible-link-guards")
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      op = ir.operations.find! { |entry| !entry.scalar_call.try(&.choice).nil? }
+      call = op.scalar_call.not_nil!
+      root = call.choice.not_nil!
+      nested = root.then_choice.not_nil!
+      unreachable_choice = nested.else_choice.not_nil!
+      states = AdamasV2::ProjectNativeInstanceLinkStates.for_analysis(ir.method)
+      states.store(op.receiver_id.not_nil!, call.target.local_reference_setter.not_nil!.field,
+        call.reference_id.not_nil!, root)
+      states.exhausted?.should be_false
+      states.size.should eq(2)
+      taint = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 4096)
+      taint.coverage_gap.should be_nil
+      escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 4096)
+      escape.all?(&.escape.no_escape?).should be_true
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode,
+        max_escape_operations: 4096, max_field_operations: 4096).scalarized?(ir).should be_true
+
+      forged = root.copy_with(then_choice: nested.copy_with(
+        else_choice: unreachable_choice.copy_with(threshold: 123)))
+      changed = ir.operations.dup
+      changed[changed.index(op).not_nil!] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+        op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, call: call.copy_with(choice: forged))
+      expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+    end
+  end
+
+  {31, 32}.each do |count|
+    it "bounds #{count + 1} distinct maps on one axis" do
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+      receivers = (0...count).map { |i| "    receiver#{i} = ::Node.new(#{i})" }.join("\n")
+      branches = (0...count).map do |i|
+        "    if x > #{i}\n      receiver#{i}.replace(b, 0)\n    else\n      receiver#{i}.replace(d, 0)\n    end"
+      end.join("\n")
+      start = source.index("    if x > 0").not_nil!
+      finish = source.index("    b_alias.step", start).not_nil!
+      source = source[0, start] + receivers + "\n" + branches + "\n" + source[finish..]
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("distinct-link-maps") do |scratch|
+        File.write(File.join(scratch, "main.cr"), source)
+        _, program = build_instance_program(File.realpath(scratch), "distinct-link-maps")
+        facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+        ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        states = AdamasV2::ProjectNativeInstanceLinkStates.for_analysis(ir.method)
+        ir.operations.each do |op|
+          next unless call = op.scalar_call
+          next unless setter = call.target.local_reference_setter
+          next unless child = call.reference_id
+          states.store(op.receiver_id.not_nil!, setter.field, child, call.choice)
+        end
+        states.exhausted?.should eq(count == 32)
+        states.size.should eq(32)
+        taint = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 4096)
+        escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 4096)
+        if count == 31
+          taint.coverage_gap.should be_nil
+          escape.all?(&.escape.no_escape?).should be_true
+        else
+          taint.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+          escape.all? { |fact| fact.escape.unknown? && fact.unknown_reason.try(&.budget_exhausted?) }.should be_true
+        end
+        mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode, max_escape_operations: 4096, max_field_operations: 4096)
+        proof.scalarized?(ir).should eq(count == 31)
+        if count == 32
+          proof.forwards.should be_empty
+          ir.operations.each { |op| proof.materializations_before(op).should be_empty }
+        end
+      end
     end
   end
 
@@ -3823,14 +4084,14 @@ describe "independent local reference guards" do
     it "bounds independent guard states for #{count} formals" do
       source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
       formals = (0...count).map { |i| "p#{i} : ::Int32" }.join(", ")
+      receivers = (0...count).map { |i| "    receiver#{i} = ::Node.new(#{i})" }.join("\n")
       branches = (0...count).map do |i|
-        receiver = ["a", "b", "c", "d", "hub", "hub2"][i % 6]
-        "    if p#{i} > 0\n      #{receiver}.replace(b, 0)\n    else\n      #{receiver}.replace(d, 0)\n    end"
+        "    if p#{i} > 0\n      receiver#{i}.replace(b, 0)\n    else\n      receiver#{i}.replace(d, 0)\n    end"
       end.join("\n")
       source = source.sub("x : ::Int32, y : ::Int32", formals)
       start = source.index("    if x > 0").not_nil!
       finish = source.index("    b_alias.step", start).not_nil!
-      source = source[0, start] + branches + "\n" + source[finish..]
+      source = source[0, start] + receivers + "\n" + branches + "\n" + source[finish..]
       source = source[0, source.index("owner = Node.new").not_nil!] +
                "owner = Node.new(10)\nputs(owner.local(#{Array.new(count, 1).join(", ")}))\n"
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("independent-choice-budget") do |scratch|
@@ -3841,7 +4102,7 @@ describe "independent local reference guards" do
         ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
         choices = ir.operations.select { |op| !op.scalar_call.try(&.choice).nil? }
         choices.size.should eq(count)
-        states = AdamasV2::ProjectNativeInstanceLinkStates.new
+        states = AdamasV2::ProjectNativeInstanceLinkStates.for_analysis(ir.method)
         choices.each do |op|
           call = op.scalar_call.not_nil!
           states.store(op.receiver_id.not_nil!, call.target.local_reference_setter.not_nil!.field,

@@ -741,16 +741,17 @@ Existing reference-parameter signatures keep their own admission rules.
 
 #### Bounded reference states
 
-The [link states](../src/adamas_v2/semantic/project_native_instance_link_states.cr)
-partition each signed input in descending order. An interval's
+For a single Int32 input, the
+[link states](../src/adamas_v2/semantic/project_native_instance_link_states.cr)
+partition the signed domain in descending order. An interval's
 inclusive upper endpoint is a representative because every admitted
 comparison is constant throughout it. A new threshold splits just the
 interval containing it, copying that interval's current holder-to-child
 map. An existing threshold or `Int32::MAX` causes no split. Thus K
 distinct thresholds on a single input give at most K + 1 live maps,
-even with repeated or nested decisions. A new tree updates one field in every interval
-using its representative. Unconditional writes and initializations
-update all maps. With F live link slots this costs O((K + 1) * F)
+even with repeated or nested decisions. A new tree updates one field
+in every interval using its representative. Unconditional writes and
+initializations update all maps. With F live link slots this costs O((K + 1) * F)
 space for bindings. Work can still be quadratic in the number of
 guards. No Cartesian product of branch histories is constructed.
 
@@ -758,39 +759,67 @@ Follow each projected path from start to finish in the *same* map.
 Combining two paths at an intermediate getter could invent a receiver.
 Scalar state remains per allocation because each scalar write names a
 definite object. At a read, collect the latest scalar definitions,
-including alias writes and earlier field merges. With one axis, emit
-a select only where the receiver changes between adjacent intervals,
+including alias writes and earlier field merges. For one input, emit a
+select only where the receiver changes between adjacent intervals,
 from high to low. Evaluate the checked leaf once. A projected external
-argument after a choice or an incomplete [proof](MEMORY_SDD.md#local-field-forwarding-proof)
-keeps direct emission for the whole method.
+argument after a choice or an incomplete
+[proof](MEMORY_SDD.md#local-field-forwarding-proof) keeps direct
+emission for the whole method.
 
 #### Independent inputs
 
-Partition by formal ID and threshold. A cell holds one complete link
-map and an inclusive upper bound per axis. An omitted bound means
-`Int32::MAX`. With N cells and C intervals on an axis, a new cut there
-adds N / C cells. For a multi-Int32 method the limit is **32 cells**
-from the first cut. Check the increment against the remaining capacity
-before cloning any map. An oversized product ends the proof for this
-method even if the operation budget is larger. The original setter trees
-and calls still compile. Single-parameter methods keep the interval bound
-above and their existing operation budgets.
+For methods with several Int32 formals, associate each feasible guard
+path with its complete map from allocation and field to child identity.
+Share identical maps even across disconnected paths. Keep conditions
+separate from map equality. Equal scalar values or one equal projected
+receiver cannot establish equivalence. Overwriting a link can remove a
+distinction, including after an unconditional store.
 
-Insert each lower half immediately after its upper half. This keeps
-every corner before all corners it dominates. Start with the all-MAX
-value. For each subsequent corner, keep the previous value if *any*
-input exceeds its bound, otherwise take this corner's definition.
-The smallest matching corner is the upper corner of the actual cell.
-It follows every other match. Never coalesce adjacent equal receivers
-across axes. In the [two-input fixture](../spec/native/fixtures/instance-bridge-local-independent/main.cr)
-the two middle corners both select `c` but match different inputs.
-Dropping one can select `b` for the wrong input.
+Intersect signed bounds on the same formal before following each branch.
+An implied comparison has one successor. Skip an impossible subtree
+during transfer only. The source validator and evidence budgets still
+cover every arm. Neither folding nor pruning removes any physical setter,
+allocation, root, scalar check or failure path.
+
+For one strong write, traverse its setter tree first. At a leaf, walk
+the previous selector under the accumulated assumptions to recover
+the other fields. For `x > k`, intersect the current `(lower, upper]`
+range for x with each arm, using Int64 for the sentinel below Int32::MIN.
+An upper bound at or below k rules out the high arm. A lower bound at
+or above k rules out the low arm. Restore the range for sibling paths.
+
+Reuse an existing output map when the new child and every untouched
+binding match. Share a decision only for the same formal, signed cut
+and pair of successors. Drop it if both successors agree. Both analyses
+and the forwarding pass visit maps in first-encounter order. To emit
+the scalar selection, visit paths high arm first. Start with the first
+definition. Each later path overrides it when the input satisfies all
+its inclusive upper bounds. This works because the first path of the
+low subtree overrides the high subtree for every input taking that low
+arm, and every path in the low subtree excludes high inputs. Preserve
+later occurrences of the first map too. Four paths can select just
+two maps in the order A, B, B, A.
+
+Cap each completed selector at 32 distinct maps and 32 paths, counting
+repeated leaves. Check map capacity before copying and sum child path
+counts before publishing a branch. Bound the work of building selectors
+separately, with 4,096 visits across transfers in one method analysis
+and at most 64 decisions on the combined traversal stack. Count visits
+even when a comparison is implied or a leaf reuses a map. Build each
+transfer privately. On any limit, discard it and keep the entire method
+direct. This can reject a tree that would simplify with more work.
+The limits bound visits and live alternatives. Comparing or copying a
+map still depends on the number of initialized links.
 
 The [product tests](../spec/native/native_instance_product_integration_spec.cr)
-also check all twelve cells formed by two cuts on x and one each on
-y and z, including equality at each threshold. Two additional binary
-cuts would require 48 cells. In that case the emitted method must match
-the direct LLVM body byte for byte.
+check the twelve regions for x, y and z, then add overwritten inputs
+u and v. The resulting 48 raw combinations still admit SROA. Six live
+binary decisions on different holders produce 64 distinct maps and
+must emit the direct method byte for byte. The
+[C observer](../spec/native/fixtures/instance-bridge-local-independent/root_order.c)
+checks all 29 root slots, physical links and scalar contents through
+forced collections, including a reduced 36-region history with seven
+allocation sites and thirteen setter calls in the method.
 
 #### Physical edges and checked results
 
@@ -798,7 +827,7 @@ The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
 shares comparisons within a method. It evaluates pure pointer selects
 over already rooted children and calls the original strong setter once
 per tree. The physical pointer is selected from the source tree in
-both schedules. SROA selects the scalar from the proof for the whole input cell.
+both schedules. SROA selects the scalar from the map for the entire getter path.
 This separation lets a C observer detect a wrong physical edge even
 when the scalar result is correct.
 

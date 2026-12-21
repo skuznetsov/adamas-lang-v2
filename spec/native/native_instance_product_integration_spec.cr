@@ -5768,7 +5768,50 @@ describe "ProductCompiler independent local links" do
     end
   end
 
-  it "selects twelve cells across three inputs and emits the direct body for an oversized product" do
+  it "keeps physical roots and setters when discarded guard history would exceed 32 cells" do
+    fixture = File.join(__DIR__, "fixtures", "instance-bridge-local-independent")
+    # Four extra cuts per axis plus zero produce 6 x 6 raw cells. The
+    # original writes restore all links before the next allocation.
+    history = String.build do |io|
+      1.upto(4) do |cut|
+        %w(x y).each do |axis|
+          io << "    if #{axis} > #{cut}\n      a.replace(b, 0)\n    else\n      a.replace(d, 0)\n    end\n"
+        end
+      end
+    end
+    source = File.read(File.join(fixture, "main.cr")).sub("    if x > 0", history + "    if x > 0")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-reduced-roots") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("24\n35\n35\n46\n11\n")
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "root_order.c"))
+      output = File.join(scratch, "optimized")
+      schedule = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      observed = observe_native_instance_emission(project, output, "release", report_enabled: true,
+        transform_ir: ->(ir : String) { expose_native_independent_roots(ir) }, link_object: host,
+        instance_optimization: schedule)
+      plan = observed.report.not_nil!.instance_plan
+      local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      setter = plan.method_irs.find! { |entry| entry.method.name == "replace" }
+      getter = plan.method_irs.find! { |entry| entry.method.name == "link" }
+      AdamasV2::NativeInstanceOptimizationSchedule.run(plan, schedule).scalarized?(local).should be_true
+      body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+      body.scan(/call ptr @adamas_spec_allocate\(/).size.should eq(7)
+      body.scan(/call i32 @#{plan.method_symbol(setter)}\(/).size.should eq(13)
+      body.should_not contain("call ptr @#{plan.method_symbol(getter)}(")
+      stdout, stderr = IO::Memory.new, IO::Memory.new
+      status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+        args: ["0"], output: stdout, error: stderr)
+      status.success?.should be_true, stderr.to_s
+      stderr.to_s.should be_empty
+      stdout.to_s.should eq(oracle[:stdout])
+    end
+  end
+
+  it "merges overwritten links and ignores impossible nested guards across a large product" do
     fixture = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
     source = fixture.split("\nowner = Node.new(10)").first
     # Split x a second time after splitting y. The last choice uses z.
@@ -5778,11 +5821,16 @@ describe "ProductCompiler independent local links" do
       formals = oversized ? "z : ::Int32, u : ::Int32, v : ::Int32" : "z : ::Int32"
       program = source.sub("y : ::Int32)", "y : ::Int32, #{formals})")
       if oversized
-        # Two unrelated writes bring the same final projection to 48 cells.
+        # These writes are overwritten before any link is consumed. The raw
+        # guard product reaches 48 while the live projection is unchanged.
         extra = ["u", "v"].map do |name|
           "    if #{name} > 0\n      a.replace(b, 0)\n    else\n      a.replace(d, 0)\n    end\n"
         end.join
         program = program.sub("    if x > 0", extra + "    if x > 0")
+        # The inner false arm cannot run. The following write restores hub
+        # on every reachable path before it is read.
+        nested = "    if x > 10\n      if x > 0\n        hub.replace(b, 0)\n      else\n        hub.replace(d, 0)\n      end\n    else\n      hub.replace(c, 0)\n    end\n"
+        program = program.sub("    if y > 1\n      if x > 10", nested + "    if y > 1\n      if x > 10")
       end
       expected = IO::Memory.new
       text = String.build do |io|
@@ -5810,15 +5858,120 @@ describe "ProductCompiler independent local links" do
           plan = observed.report.not_nil!.instance_plan
           local = plan.method_irs.find! { |entry| entry.method.name == "local" }
           proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, schedule)
-          proof.scalarized?(local).should eq(schedule.scalar_replace_local_fields? && !oversized)
+          proof.scalarized?(local).should eq(schedule.scalar_replace_local_fields?)
           stdout = IO::Memory.new
           status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"), output: stdout)
           status.success?.should be_true
           stdout.to_s.should eq(oracle[:stdout])
           native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
         end
-        (bodies[0] == bodies[1]).should eq(oversized)
+        (bodies[0] == bodies[1]).should be_false
       end
+    end
+  end
+
+  it "shares non-adjacent equal maps while retaining the guards that distinguish them" do
+    fixture = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    prefix = fixture.split("  def local(").first
+    source = prefix + <<-CRYSTAL
+        def local(x : ::Int32, y : ::Int32) : ::Int32
+          a = ::Node.new(10)
+          low = ::Node.new(20)
+          high = ::Node.new(30)
+          if x > 0
+            if y > 0
+              a.replace(low, 0)
+            else
+              a.replace(high, 0)
+            end
+          else
+            if y > 0
+              a.replace(high, 0)
+            else
+              a.replace(low, 0)
+            end
+          end
+          barrier = ::Node.new(99)
+          a.link(0).read(1)
+        end
+      end
+
+      owner = Node.new(10)
+      puts(owner.local(0, 0))
+      puts(owner.local(0, 1))
+      puts(owner.local(1, 0))
+      puts(owner.local(1, 1))
+      CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-equal-maps") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("21\n31\n31\n21\n")
+      {AdamasV2::NativeInstanceOptimizationMode::Direct,
+       AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+        output = File.join(scratch, schedule.to_s)
+        observed = observe_native_instance_emission(project, output, "release", report_enabled: true, instance_optimization: schedule)
+        plan = observed.report.not_nil!.instance_plan
+        local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        # Four paths share two maps. Each map contributes one reference
+        # read and one scalar read, even when its regions are disconnected.
+        effects = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(local, max_operations: 256)
+        effects.coverage_gap.should be_nil
+        effects.field_accesses.count(&.kind.field_read?).should eq(4)
+        getter = plan.method_irs.find! { |entry| entry.method.name == "link" }
+        setter = plan.method_irs.find! { |entry| entry.method.name == "replace" }
+        AdamasV2::NativeInstanceOptimizationSchedule.run(plan, schedule).scalarized?(local).should eq(schedule.scalar_replace_local_fields?)
+        body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+        body.scan(/call ptr @#{plan.method_symbol(getter)}\(/).size.should eq(schedule.scalar_replace_local_fields? ? 0 : 1)
+        body.scan(/call i32 @#{plan.method_symbol(setter)}\(/).size.should eq(1)
+        stdout = IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"), output: stdout)
+        status.success?.should be_true
+        stdout.to_s.should eq(oracle[:stdout])
+      end
+    end
+  end
+
+  it "falls back for sixty-four distinct physical link maps beyond the budget" do
+    fixture = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    prefix = fixture.split("  def local(").first
+    receivers = %w(a b c d hub hub2)
+    axes = (0..5).map { |i| "x#{i}" }
+    source = String.build do |io|
+      io << prefix << "  def local(#{axes.map { |axis| "#{axis} : ::Int32" }.join(", ")}) : ::Int32\n"
+      io << "    low = ::Node.new(20)\n    high = ::Node.new(30)\n"
+      receivers.each_with_index { |receiver, i| io << "    #{receiver} = ::Node.new(#{40 + i})\n" }
+      # Each independent guard changes a different physical field. No
+      # subsequent store overwrites it, so all 64 whole maps remain distinct.
+      receivers.each_with_index do |receiver, i|
+        io << "    if #{axes[i]} > 0\n      #{receiver}.replace(high, 0)\n    else\n      #{receiver}.replace(low, 0)\n    end\n"
+      end
+      io << "    a.link(0).read(1)\n  end\nend\n\nowner = Node.new(10)\n"
+      io << "puts(owner.local(1, 0, 1, 0, 1, 0))\nputs(owner.local(0, 1, 0, 1, 0, 1))\n"
+    end
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-distinct-product") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("31\n21\n")
+      bodies = {AdamasV2::NativeInstanceOptimizationMode::Direct,
+                AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.map do |schedule|
+        output = File.join(scratch, schedule.to_s)
+        observed = observe_native_instance_emission(project, output, "release", report_enabled: true, instance_optimization: schedule)
+        plan = observed.report.not_nil!.instance_plan
+        local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        AdamasV2::NativeInstanceOptimizationSchedule.run(plan, schedule).scalarized?(local).should be_false
+        stdout = IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"), output: stdout)
+        status.success?.should be_true
+        stdout.to_s.should eq(oracle[:stdout])
+        native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+      end
+      bodies[0].should eq(bodies[1])
     end
   end
 
