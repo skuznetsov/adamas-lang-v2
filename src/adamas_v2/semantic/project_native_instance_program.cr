@@ -177,20 +177,8 @@ module AdamasV2
 
     def direct_reference_getter? : Bool
       ir = @method_ir
-      return false unless self.class == ProjectNativeInstanceInvocation &&
-                          ir.class == ProjectNativeInstanceMethodIR &&
-                          @argument.is_a?(Int32) && @counter.nil? &&
-                          ir.allocation_count == 0 && ir.reference_tail.nil? &&
-                          ir.method.result_type.kind.reference?
-      ops = ir.operations
-      return false unless ops.size == 2
-      read, returned = ops
-      field = read.field
-      return false unless field
-      read.kind.field_read? && read.receiver_id == 0 && !read.result_id.nil? &&
-        field.owner.same_type?(ir.method.owner) && field.value_type.kind.reference? &&
-        field.value_type.same_type?(ir.method.result_type) &&
-        returned.kind.return_value? && returned.left_id == read.result_id
+      self.class == ProjectNativeInstanceInvocation && ir.class == ProjectNativeInstanceMethodIR &&
+        @argument.is_a?(Int32) && @counter.nil? && !ir.reference_getter_read.nil?
     end
 
     def inline_reference_producer? : Bool
@@ -810,8 +798,16 @@ module AdamasV2
           calls << getter_call
         end
       end
-      roots = calls.flat_map do |call|
-        [call.method_ir] + call.method_ir.operations.compact_map(&.scalar_call.try(&.target))
+      roots = [] of ProjectNativeInstanceMethodIR
+      calls.each do |call|
+        roots << call.method_ir
+        call.method_ir.operations.each do |operation|
+          next unless edge = operation.scalar_call
+          if projection = edge.projection
+            roots << projection.target
+          end
+          roots << edge.target
+        end
       end
       available = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR
       (roots + reference_methods).each do |ir|

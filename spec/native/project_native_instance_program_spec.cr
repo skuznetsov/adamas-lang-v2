@@ -1983,6 +1983,122 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     end
   end
 
+  it "matches each projected read to its holder and either the self definition or the reference parameter" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-links"))
+    _, program = build_instance_program(project, "native-local-link-proof")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+    locals = plan.method_irs.select(&.method.name.==("local"))
+    locals.size.should eq(2)
+    locals.each do |ir|
+      ops = ir.operations
+      calls = ops.select(&.kind.call_int32?)
+      projected = calls.select(&.scalar_call.not_nil!.projection)
+      external = ir.formals[1].value_type.kind.reference?
+      projected.size.should eq(external ? 2 : 1)
+      cost = ops.size + calls.sum do |op|
+        call = op.scalar_call.not_nil!
+        call.target.operations.size + (call.projection ? 2 : 0)
+      end
+      report = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan,
+        max_escape_operations: cost, max_field_operations: cost).find! { |entry| entry.escape.scope == ir.method.declaration }
+      report.escapes.size.should eq(2)
+      report.escapes.all?(&.escape.no_escape?).should be_true
+      report.stack_proof_gaps.pointer_edges?.should be_true
+      report.root_projection.should be_nil
+      effects = report.field_effects
+      effects.coverage_gap.should be_nil
+      proof = schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost)
+      proof.scalarized?(ir).should be_true
+      holder = ir.allocations.first
+      origin = external ? ir.formals[1].parameter.not_nil!.syntax : holder.source
+      reads = effects.field_accesses.last(2 * projected.size)
+      projected.each_with_index do |op, index|
+        call = op.scalar_call.not_nil!
+        getter = call.projection.not_nil!.target
+        op.receiver_id.should eq(holder.result_id)
+        { {getter, holder.source}, {call.target, origin} }.each_with_index do |(target, receiver), step|
+          read = target.operations.first
+          access = reads[2 * index + step]
+          access.kind.should eq(SpecInstanceOpKind::FieldRead)
+          access.witness.should eq(AdamasV2::ProjectNativeInstanceFieldWitness.new(
+            receiver, read.field.not_nil!.declaration, read.source))
+        end
+        proof.forwards.has_key?(op).should eq(!external)
+        proof.external_receiver(op).should eq(external ? 1 : nil)
+      end
+      dependencies = projected.flat_map do |op|
+        call = op.scalar_call.not_nil!
+        [call.projection.not_nil!.target.method.declaration, call.target.method.declaration]
+      end
+      effects.dependencies.last(dependencies.size).should eq(dependencies)
+      report.escape.dependencies.last(dependencies.size).should eq(dependencies)
+
+      {schedule.run(plan, mode, max_escape_operations: cost - 1),
+       schedule.run(plan, mode, max_field_operations: cost - 1)}.each do |short|
+        short.scalarized?(ir).should be_false
+        calls.each do |op|
+          short.forwards.has_key?(op).should be_false
+          short.external_receiver(op).should be_nil
+        end
+        short.materializations_before(ir.allocations.last).should be_empty
+        short.materializations_before(ops.last).should be_empty
+      end
+    end
+  end
+
+  it "seals the exact intermediate getter and rejects forged receiver paths" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-links"))
+    _, program = build_instance_program(project, "native-local-link-seal")
+    locals = program.method_irs.select(&.method.name.==("local"))
+    callers = locals.map { |ir| ir.operations[-2].scalar_call.not_nil! }
+    locals.each_with_index do |ir, index|
+      ops = ir.operations
+      op = ops[-2]
+      call = callers[index]
+      getter = call.projection.not_nil!
+      other = callers[1 - index]
+      altered = [
+        nil,
+        getter.copy_with(argument: getter.argument + 1),
+        getter.copy_with(source: op.source),
+        getter.copy_with(target: other.projection.not_nil!.target),
+      ]
+      altered.each do |projection|
+        changed = ops.dup
+        changed[-2] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+          op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, call: call.copy_with(projection: projection))
+        expect_raises(ArgumentError, /projection/) do
+          AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed)
+        end
+      end
+      { {ir.allocations.last.result_id, call}, {op.receiver_id, call.copy_with(target: other.target)} }.each do |(id, edge)|
+        changed = ops.dup
+        changed[-2] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+          op.kind, op.result_id, id, nil, nil, nil, nil, op.source, call: edge)
+        expect_raises(ArgumentError, /exact constructed receiver/) do
+          AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed)
+        end
+      end
+    end
+  end
+
+  it "refuses local getter chains with an unproven hop, a computed argument or a mutating leaf" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-links/main.cr"))
+    {
+      {"item.link(0).link(0).read(1)", /UnsupportedLocalAllocationCall/},
+      {"item.link(value).read(1)", /NonInt32Literal/},
+      {"item.link(0).step(1)", /UnsupportedLocalAllocationCall/},
+    }.each do |replacement, reason|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-local-link-refusal") do |scratch|
+        File.write(File.join(scratch, "main.cr"), source.sub("alias_item.link(0).read(1)", replacement))
+        expect_raises(Exception, reason) { build_instance_program(File.realpath(scratch), "native-local-link-refusal") }
+      end
+    end
+  end
+
   it "rejects mismatched mixed call operands and unproven local reference edges" do
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-mixed-locals/main.cr"))
     {

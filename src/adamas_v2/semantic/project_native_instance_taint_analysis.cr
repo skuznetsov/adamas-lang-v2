@@ -1,5 +1,6 @@
 require "set"
 require "./project_native_instance_ir"
+require "./project_native_instance_projection_effect"
 
 module AdamasV2
   enum ProjectNativeInstanceEffectState
@@ -95,6 +96,7 @@ module AdamasV2
 
     private def cover_method(ir : ProjectNativeInstanceMethodIR, receiver_origin : ProjectHirNodeHandle) : ProjectNativeInstanceTaintGap?
       allocations = {} of Int32 => ProjectNativeInstanceIROperation
+      bindings = ProjectNativeInstanceLocalLinks.new
       initialized = Set(Int32).new
       ir.operations.each do |operation|
         return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(operation.source)
@@ -112,6 +114,7 @@ module AdamasV2
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
           @dependencies << initializer.method.declaration if initialized.add?(id)
+          ProjectNativeInstanceProjectionEffect.record_initialization(bindings, operation) if field.value_type.kind.reference?
           witness = ProjectNativeInstanceFieldWitness.new(allocation.source, field.declaration, operation.source)
           @field_initialization ||= witness
           @field_accesses << ProjectNativeInstanceFieldAccess.new(operation.kind, witness)
@@ -122,10 +125,23 @@ module AdamasV2
           unless allocation && call && call.target.allocation.nil?
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
-          @dependencies << call.target.method.declaration
           # Keep the dependency without following recursive reference tails.
-          return ProjectNativeInstanceTaintGap::UncoveredOperation if call.target.reference_tail
-          if gap = cover_method(call.target, allocation.source)
+          if call.target.reference_tail
+            @dependencies << call.target.method.declaration
+            return ProjectNativeInstanceTaintGap::UncoveredOperation
+          end
+          target_origin = allocation.source
+          if projection = call.projection
+            origin = ProjectNativeInstanceProjectionEffect.target_origin(ir, operation, allocations, bindings, projection)
+            return ProjectNativeInstanceTaintGap::UncoveredOperation unless origin
+            @dependencies << projection.target.method.declaration
+            if gap = cover_method(projection.target, allocation.source)
+              return gap
+            end
+            target_origin = origin
+          end
+          @dependencies << call.target.method.declaration
+          if gap = cover_method(call.target, target_origin)
             return gap
           end
         when .field_read?, .field_write?

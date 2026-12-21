@@ -5205,3 +5205,112 @@ describe "ProductCompiler chained receivers" do
     end
   end
 end
+
+describe "ProductCompiler local linked scalar reads" do
+  it "forwards self links after alias updates and preserves external leaf reads" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-local-links")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("13\n-12\n38\n72\n39\n74\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-linked-reads") do |scratch|
+      %w(debug release).each do |mode|
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+          output = File.join(scratch, "#{mode}-#{schedule}")
+          observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
+            instance_optimization: schedule)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          plan = observed.report.not_nil!.instance_plan
+          ir = observed.assembler_input.not_nil!
+          {"SelfLink", "Holder"}.each do |owner|
+            local = plan.method_irs.find! { |entry| entry.method.name == "local" && entry.method.owner.qualified_name == owner }
+            getter = plan.method_irs.find! { |entry| entry.method.name == "link" && entry.method.owner.qualified_name == owner }
+            leaf_owner = owner == "SelfLink" ? owner : "Payload"
+            leaf = plan.method_irs.find! { |entry| entry.method.name == "read" && entry.method.owner.qualified_name == leaf_owner }
+            body = native_instance_function(ir, plan.method_symbol(local))
+            getter_call = "call ptr @#{plan.method_symbol(getter)}("
+            if schedule.scalar_replace_local_fields?
+              body.should_not contain(getter_call)
+              if owner == "SelfLink"
+                # Both the barrier and the linked read are forwarded.
+                body.scan(/call i32 @#{plan.method_symbol(leaf)}\(/).size.should eq(0)
+              else
+                body.scan(/call i32 @#{plan.method_symbol(leaf)}\(/).size.should eq(2)
+              end
+            else
+              body.scan(/call ptr @#{plan.method_symbol(getter)}\(/).size.should eq(owner == "SelfLink" ? 1 : 2)
+              body.scan(/call i32 @#{plan.method_symbol(leaf)}\(/).size.should eq(2)
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+describe "ProductCompiler local linked root boundaries" do
+  it "publishes scalar updates and exact links before every collection or refused allocation" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-local-links")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-link-roots") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "root_order.c"))
+      %w(debug release).each do |mode|
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+          output = File.join(scratch, "#{mode}-#{schedule}")
+          observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
+            transform_ir: ->(ir : String) { expose_native_root_slots(ir) }, link_object: host,
+            instance_optimization: schedule)
+          observed.report.not_nil!.instance_plan.root_slot_count.should eq(12)
+          executable = File.join(output, "bundle", "bin", "program")
+          {0, 6, 12}.each do |refuse|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [refuse.to_s], output: stdout, error: stderr)
+            if refuse == 0
+              status.success?.should be_true, stderr.to_s
+              stdout.to_s.should eq("13\n-12\n38\n72\n39\n74\n")
+              stderr.to_s.should be_empty
+            else
+              status.exit_signal?.should eq(Signal::TRAP), "request #{refuse}: #{stderr}"
+              lines = (refuse - 5) // 2
+              stdout.to_s.should eq(["13\n", "-12\n", "38\n", "72\n"].first(lines).join)
+              stderr.to_s.should eq("refusing heap request #{refuse}\n")
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+describe "ProductCompiler local linked checked reads" do
+  it "traps on a discarded external read before the terminal read can return" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-local-links")
+    source = File.read(File.join(fixture, "main.cr"))
+      .sub("first = Payload.new(37)", "first = Payload.new(2147483646)")
+      .sub("first.read(2)", "first.read(0)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-link-overflow") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_false
+      oracle[:stderr].should contain("OverflowError")
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "root_order.c"))
+      %w(debug release).each do |mode|
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+          output = File.join(scratch, "#{mode}-#{schedule}")
+          observe_native_instance_emission(project, output, mode,
+            transform_ir: ->(ir : String) { expose_native_root_slots(ir) }, link_object: host,
+            instance_optimization: schedule)
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+            args: ["0", "overflow"], output: stdout, error: stderr)
+          status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{schedule}: exit #{status.exit_code?} stdout #{stdout} stderr #{stderr}"
+          stdout.to_s.should eq("13\n-12\n")
+          stderr.to_s.should be_empty
+        end
+      end
+    end
+  end
+end

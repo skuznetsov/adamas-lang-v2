@@ -463,8 +463,9 @@ after layout or rooting changes. Production keeps the direct root.
 
 In a scalar method, admit one or more same-owner constructions interleaved
 with fresh alias bindings and calls on previously constructed objects.
-Each call takes a decimal Int32 literal and returns an Int32. The last
-statement must be a call and supplies the result of the allocating method.
+Each call used as a statement takes a decimal Int32 literal and returns
+an Int32. The final statement must be a call and supplies the result
+of the allocating method.
 In a multi-field constructor, an Int32 operand can be a decimal literal
 or the method's scalar parameter. A strong reference operand must be
 an exact nominal reference parameter. A final initializer assignment
@@ -478,7 +479,7 @@ and a decimal literal. The sealed body distinguishes this form from
 a reference-tail method with the same signature. Only the tail form
 carries a recursion counter. See the [mixed local fixture](../spec/native/fixtures/instance-bridge-mixed-locals/main.cr).
 
-Each call must resolve to a sealed scalar leaf that reads Int32 receiver
+A direct call must resolve to a sealed scalar leaf that reads Int32 receiver
 fields and returns an Int32. It can overwrite a field with its argument
 or the result of pinned Int32 arithmetic on the same or another field.
 An explicit `if/else` can select which writes execute before the result.
@@ -486,8 +487,17 @@ Both arms are limited to the sealed scalar operations and nested branches.
 The method IR records each allocation immediately followed by its
 initializer writes in parameter order. Calls and allocations share a
 source-ordered sequence of fresh SSA IDs. Check the exact receiver, target,
-source argument and distinct SSA result for every call, even if its
-result is discarded.
+source argument and distinct SSA result for every scalar call, even if
+its result is discarded.
+
+A [linked read](../spec/native/fixtures/instance-bridge-local-links/main.cr)
+such as `copy.link(0).read(1)` may first call one getter that returns
+a strong field directly. Seal the getter, its source and its literal
+argument on the scalar call. The intermediate pointer has no separate
+caller SSA ID. Resolve the leaf against the declared type of the
+returned field. Admit only a field read, checked Int32
+addition and return in this leaf. A second hop, a computed getter
+argument and a mutating leaf are outside this profile.
 
 For a scalar result, a statement such as `copy = obj` can introduce a
 fresh local name for the same allocation. Resolve the right side using
@@ -587,7 +597,12 @@ default budget of 64 operations per allocating method, including each
 allocation, one operation per initializer field, each call and the caller
 return. For M objects with N fields and K calls this costs
 `M * (N + 1) + K + 1` caller operations
-plus the entire body through its return for each of the K invocations.
+plus the entire body through its return for each of the K scalar calls.
+For every linked read, also charge the two getter operations, including
+on repeated calls. Record dependencies in evaluation order. Attribute
+the getter read to the local allocation. Attribute the scalar read to
+that allocation for a self link or to the exact parameter declaration
+for an external link. A missing origin leaves the proof incomplete.
 Source-only alias bindings are checked before these queries. They change
 neither the IR operation count nor the allocation identity of a witness.
 Require `NoEscape` for every allocation, complete field coverage and no
@@ -608,8 +623,8 @@ the field, operand IDs, operator bindings and return against the source.
 Start a fresh map for each allocation. Seed one definition per Int32
 field from the ordered initializer writes. In partial scalar replacement
 every reference initializer consumes its own trace entry and stays in
-memory. A scalar read must find its exact field in the map. Only a
-validated scalar write to that declaration changes its definition
+memory. A forwarded scalar read must find its exact field in the map.
+Only a validated scalar write to that declaration changes its definition
 along an arm. Fork the map at the branch and join the
 two normal exits by field identity. A later read can depend on several
 definitions. It cannot see a write from a sibling arm. Carry each field's
@@ -638,6 +653,11 @@ uses the same whole-method proof for scalar and mixed layouts. The
 runtime still receives every allocation request with its original size.
 Keep the null trap, caller root slot, header and root lifetime unchanged.
 Retain each strong edge in the original object at its initializer operation.
+Track the identity of each initialized link by allocation ID and field
+declaration. A self link shares the holder's current scalar definitions.
+For an external link, the proof identifies only the receiver. Keep the
+checked scalar call on the original reference parameter, even when its
+result is discarded. Neither kind of edge permits removing a root.
 Only Int32 stores can move. All reachable local objects must contain
 their current scalar values at every subsequent allocator entry and at
 normal method return. A checked trap terminates before any later observer.

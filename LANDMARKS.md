@@ -335,6 +335,15 @@ rejected all four debug mutations. Recheck both modes on changes to
 initializer binding, reference handling or root layout. Pointer edges
 still preclude stack placement.
 
+For [linked scalar reads](docs/OPTIMIZATION_SDD.md#reading-scalars-through-a-local-reference-field),
+key each link by the fresh allocation and exact field. A self link
+sees the current SSA value. For an argument, keep the checked call on
+that argument, even for a discarded result. The [product checks](spec/native/native_instance_product_integration_spec.cr)
+caught a wrong receiver by output (16 and 32 instead of 38 and 72),
+a missing discarded read by lost overflow, and a wrong physical link
+before the sixth request. Recheck both schedules when changing these
+calls, escape or field witnesses, root layout or GC observation points.
+
 For [strong reference fields](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
 replay the sealed invocations in order and snapshot each getter at its
 call site. The constructor witness stays historical. In the

@@ -34,9 +34,19 @@ module AdamasV2
     end
   end
 
+  # Constructor edges in a single caller's SSA namespace. The holder, field
+  # declaration and referenced value are all exact, even through local aliases.
+  alias ProjectNativeInstanceLocalLinks = Hash(Tuple(Int32, ProjectNativeInstanceField), Int32)
+
+  record ProjectNativeInstanceIRProjection,
+    target : ProjectNativeInstanceMethodIR,
+    argument : Int32,
+    source : ProjectHirNodeHandle
+
   record ProjectNativeInstanceIRCall,
     target : ProjectNativeInstanceMethodIR,
-    argument : Int32
+    argument : Int32,
+    projection : ProjectNativeInstanceIRProjection? = nil
 
   record ProjectNativeInstanceReferenceStore,
     field : ProjectNativeInstanceField,
@@ -169,6 +179,24 @@ module AdamasV2
 
     def operations : Array(ProjectNativeInstanceIROperation)
       @operations.dup
+    end
+
+    # Inspect the sealed operations in place. Constructor results and methods
+    # that can write fields have different effects from these two shapes.
+    def reference_getter_read : ProjectNativeInstanceIROperation?
+      return unless @operations.size == 2 && @method.result_type.kind.reference? && !@reference_tail
+      read, returned = @operations
+      field = read.field
+      return unless read.kind.field_read? && read.receiver_id == 0 && read.result_id && field &&
+                    field.owner.same_type?(@method.owner) && field.value_type.same_type?(@method.result_type) &&
+                    returned.kind.return_value? && returned.left_id == read.result_id
+      read
+    end
+
+    def projected_scalar_read : ProjectNativeInstanceIROperation?
+      return unless @operations.size == 3 && @method.result_type.kind.int32? && !@reference_tail
+      read, add, returned = @operations
+      read if read.kind.field_read? && add.kind.checked_add_int32? && returned.kind.return_value?
     end
 
     def allocations : Array(ProjectNativeInstanceIROperation)
@@ -589,6 +617,7 @@ module AdamasV2
         raise ArgumentError.new("method allocation requires a construction assignment and a terminal local expression")
       end
       locals = {} of String => Int32
+      links = ProjectNativeInstanceLocalLinks.new
       cursor = 0
       next_id = @formals.size
       terminal = origin.tree.resolve(expression.children.last)
@@ -610,14 +639,12 @@ module AdamasV2
             unless locals.empty? || (value.kind.call? && value.name == "new")
               raise ArgumentError.new("invalid local allocation alias")
             end
-            validate_constructor!(origin, value, cursor, next_id)
-            init = @operations[cursor + 1]?.try(&.initializer) || raise ArgumentError.new("missing field initialization")
-            cursor += 1 + init.field_writes.size
+            cursor += validate_constructor!(origin, value, cursor, next_id, links)
             locals[name] = next_id
             next_id += 1
           end
         else
-          validate_local_call!(origin, statement, locals, cursor, next_id)
+          validate_local_call!(origin, statement, locals, links, cursor, next_id)
           cursor += 1
           last_call = next_id
           next_id += 1
@@ -644,7 +671,13 @@ module AdamasV2
       end
     end
 
-    private def validate_constructor!(origin : ProjectSourceOrigin, call : SyntaxNode, cursor : Int32, result_id : Int32) : Nil
+    private def validate_constructor!(
+      origin : ProjectSourceOrigin,
+      call : SyntaxNode,
+      cursor : Int32,
+      result_id : Int32,
+      links : ProjectNativeInstanceLocalLinks,
+    ) : Int32
       unless call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
         raise ArgumentError.new("method allocation does not match its source binding and constructor")
       end
@@ -715,10 +748,19 @@ module AdamasV2
                snapshot.resolve(op.source).same?(snapshot.resolve(write.source))
           raise ArgumentError.new(invalid_write)
         end
+        links[{result_id, write.field}] = value_id if write.field.value_type.kind.reference? && value_id
       end
+      1 + writes.size
     end
 
-    private def validate_local_call!(origin : ProjectSourceOrigin, expression : SyntaxNode, locals : Hash(String, Int32), operation_index : Int32, result_id : Int32) : Nil
+    private def validate_local_call!(
+      origin : ProjectSourceOrigin,
+      expression : SyntaxNode,
+      locals : Hash(String, Int32),
+      links : ProjectNativeInstanceLocalLinks,
+      operation_index : Int32,
+      result_id : Int32,
+    ) : Nil
       name = expression.name
       unless expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 2
         raise ArgumentError.new("local allocation requires exact receiver calls")
@@ -728,9 +770,47 @@ module AdamasV2
       payload = literal.integer_literal
       operation = @operations[operation_index]? || raise ArgumentError.new("missing local allocation call")
       call = operation.scalar_call
-      target = @inventory.resolve_method(@method.owner, name, 1)
-      receiver_id = receiver.name.try { |n| locals[n]? }
-      unless receiver.kind.var? && receiver.children.empty? && receiver_id &&
+      owner = @method.owner
+      receiver_id : Int32? = nil
+      if receiver.kind.call?
+        getter_name = receiver.name
+        getter_receiver = receiver.children.first?.try { |ref| origin.tree.resolve(ref) }
+        getter_literal = receiver.children[1]?.try { |ref| origin.tree.resolve(ref) }
+        getter_payload = getter_literal.try(&.integer_literal)
+        receiver_id = getter_receiver.try(&.name).try { |n| locals[n]? }
+        projection = call.try(&.projection)
+        getter = getter_name.try { |n| @inventory.resolve_method(owner, n, 1) }
+        unless receiver.call_form.try(&.receiver_parenthesized?) == true && receiver.children.size == 2 &&
+               getter_receiver && getter_receiver.kind.var? && getter_receiver.children.empty? && receiver_id &&
+               getter_literal && getter_literal.kind.number_literal? && getter_payload &&
+               (getter_payload.kind.decimal? || getter_payload.kind.decimal_int32?) &&
+               projection && getter && ProjectNativeInstanceMethodIR.reference_field_result_signature?(getter) &&
+               getter.parameters.first.value_type.kind.int32? && projection.argument == getter_payload.int32_value &&
+               projection.target.class == ProjectNativeInstanceMethodIR && projection.target.inventory.same?(@inventory) &&
+               projection.target.method.same?(getter) && @inventory.bridge.hir_snapshot.resolve(projection.source).same?(receiver)
+          raise ArgumentError.new("projection must match the exact nominal getter and source literal")
+        end
+        field = projection.target.reference_getter_read.try(&.field)
+        unless field && @inventory.resolve_field(owner, field.name).try(&.same?(field)) &&
+               field.value_type.same_type?(getter.result_type) && (nominal = field.value_type.nominal_key)
+          raise ArgumentError.new("projection getter must directly read the exact reference field")
+        end
+        source_id = links[{receiver_id, field}]?
+        unless source_id && (source_id == receiver_id ||
+               (source_id > 0 && (formal = @formals[source_id]?) && formal.value_type.kind.reference? && formal.value_type.same_type?(field.value_type)))
+          raise ArgumentError.new("projection must select an initialized self link or typed reference parameter")
+        end
+        owner = nominal
+        unless call && call.target.projected_scalar_read
+          raise ArgumentError.new("projection requires a pure checked scalar leaf")
+        end
+      else
+        raise ArgumentError.new("direct local call cannot contain a projection") if call.try(&.projection)
+        receiver_id = receiver.name.try { |n| locals[n]? }
+        raise ArgumentError.new("direct local receiver must be a variable") unless receiver.kind.var? && receiver.children.empty?
+      end
+      target = @inventory.resolve_method(owner, name, 1)
+      unless receiver_id &&
              literal.kind.number_literal? && payload && (payload.kind.decimal? || payload.kind.decimal_int32?) &&
              payload.int32_value != nil && operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == receiver_id &&
              operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? &&
@@ -1226,6 +1306,7 @@ module AdamasV2
       end
       operations = [] of ProjectNativeInstanceIROperation
       locals = {} of String => Int32
+      links = ProjectNativeInstanceLocalLinks.new
       targets = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR
       parameters = {} of String => ProjectNativeInstanceIRFormal
       formals.each do |formal|
@@ -1262,12 +1343,12 @@ module AdamasV2
             unless locals.empty? || (value.kind.call? && value.name == "new")
               raise refusal("UnsupportedLocalAllocationAlias", "bind a fresh local to an already constructed local or alias", source)
             end
-            operations.concat(lower_constructor(origin, value, parameters, next_id, returns_reference))
+            operations.concat(lower_constructor(origin, value, parameters, next_id, returns_reference, links))
             locals[name] = next_id
             next_id += 1
           end
         else
-          operations << lower_local_call(origin, statement, source, locals, next_id, targets)
+          operations << lower_local_call(origin, statement, source, locals, links, next_id, targets)
           last_call = next_id
           next_id += 1
         end
@@ -1287,7 +1368,14 @@ module AdamasV2
       operations
     end
 
-    private def lower_constructor(origin : ProjectSourceOrigin, call : SyntaxNode, parameters : Hash(String, ProjectNativeInstanceIRFormal), result_id : Int32, returns_reference : Bool) : Array(ProjectNativeInstanceIROperation)
+    private def lower_constructor(
+      origin : ProjectSourceOrigin,
+      call : SyntaxNode,
+      parameters : Hash(String, ProjectNativeInstanceIRFormal),
+      result_id : Int32,
+      returns_reference : Bool,
+      links : ProjectNativeInstanceLocalLinks,
+    ) : Array(ProjectNativeInstanceIROperation)
       call_handle = @inventory.bridge.to_hir(origin.ref(call.ref))
       klass = @inventory.class_for_path(@method.owner.qualified_path) ||
               raise refusal("UnknownConstructorOwner", "constructor does not resolve on the exact inventory owner", call_handle)
@@ -1353,6 +1441,7 @@ module AdamasV2
               raise refusal("UnsupportedMethodConstruction", "constructor argument requires the exact typed parameter or a decimal Int32 literal", @inventory.bridge.to_hir(origin.ref(argument.ref)))
             end
           end
+          links[{result_id, write.field}] = value_id if write.field.value_type.kind.reference? && value_id
           operations << ProjectNativeInstanceIROperation.initialize_field(result_id, value_id, initializer.ir, write, literal)
         end
         operations
@@ -1368,6 +1457,7 @@ module AdamasV2
       expression : SyntaxNode,
       expression_handle : ProjectHirNodeHandle,
       locals : Hash(String, Int32),
+      links : ProjectNativeInstanceLocalLinks,
       result_id : Int32,
       targets : Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR),
     ) : ProjectNativeInstanceIROperation
@@ -1376,20 +1466,51 @@ module AdamasV2
         raise refusal("UnsupportedLocalAllocationCall", "expected a scalar method call on the constructed local", expression_handle)
       end
       receiver = origin.tree.resolve(expression.children.first)
-      unless receiver.kind.var? && receiver.children.empty? && (receiver_name = receiver.name) && (receiver_id = locals[receiver_name]?)
+      projection : ProjectNativeInstanceIRProjection? = nil
+      if receiver.kind.call? && receiver.call_form.try(&.receiver_parenthesized?) == true &&
+         receiver.children.size == 2 && (getter_name = receiver.name)
+        getter_call = receiver
+        getter_receiver = origin.tree.resolve(getter_call.children.first)
+        getter_argument = local_call_argument!(origin, getter_call)
+        receiver_id = getter_receiver.name.try { |n| locals[n]? }
+        unless getter_receiver.kind.var? && getter_receiver.children.empty? && receiver_id
+          raise refusal("UnsupportedLocalAllocationCall", "getter receiver must be the exact constructed local", expression_handle)
+        end
+        getter = @inventory.resolve_method(@method.owner, getter_name, 1)
+        unless getter && ProjectNativeInstanceMethodIR.reference_field_result_signature?(getter)
+          raise refusal("UnsupportedLocalAllocationCall", "getter must return an exact nominal reference field", expression_handle)
+        end
+        getter_ir = targets[getter] ||= self.class.new(@inventory, getter, @core_bindings, @macro_call_admission).build(allow_allocation: false)
+        field = getter_ir.reference_getter_read.try(&.field)
+        source_id = field && links[{receiver_id, field}]?
+        unless field && source_id && (source_id == receiver_id ||
+               (source_id > 0 && (formal = @method.parameters[source_id - 1]?) && formal.value_type.same_type?(field.value_type) && formal.value_type.kind.reference?))
+          raise refusal("UnsupportedLocalAllocationCall", "getter must select a self link or a typed reference parameter", expression_handle)
+        end
+        if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, getter_call))
+          raise refusal("MacroAdmissionRefused", message, expression_handle)
+        end
+        projection = ProjectNativeInstanceIRProjection.new(getter_ir, getter_argument, @inventory.bridge.to_hir(origin.ref(getter_call.ref)))
+        target_owner = field.value_type.nominal_key.not_nil!
+      elsif receiver.kind.var? && receiver.children.empty?
+        receiver_id = receiver.name.try { |n| locals[n]? }
+        target_owner = @method.owner
+      end
+      unless receiver_id && target_owner
         raise refusal("UnsupportedLocalAllocationCall", "call the scalar method on the exact constructed local", expression_handle)
       end
-      literal = origin.tree.resolve(expression.children.last)
-      payload = literal.integer_literal
-      unless literal.kind.number_literal? && payload && (payload.kind.decimal? || payload.kind.decimal_int32?) && (argument = payload.int32_value)
-        raise refusal("NonInt32Literal", "the local allocation call requires a decimal Int32 literal", @inventory.bridge.to_hir(origin.ref(literal.ref)))
-      end
+      argument = local_call_argument!(origin, expression)
       if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, expression))
         raise refusal("MacroAdmissionRefused", message, expression_handle)
       end
-      target = @inventory.resolve_method(@method.owner, name, 1)
+      target = @inventory.resolve_method(target_owner, name, 1)
       unless target && target.result_type.kind.int32? && target.parameters.first.value_type.kind.int32?
-        raise refusal("UnsupportedLocalAllocationCall", "the local allocation call requires an exact same-owner scalar method", expression_handle)
+        detail = if projection
+                   "the linked read requires an exact scalar method on the getter result"
+                 else
+                   "the local allocation call requires an exact same-owner scalar method"
+                 end
+        raise refusal("UnsupportedLocalAllocationCall", detail, expression_handle)
       end
       if target.same?(@method)
         raise refusal("UnsupportedLocalAllocationCall", "a method-local allocation cannot reenter its allocating method", expression_handle)
@@ -1399,7 +1520,19 @@ module AdamasV2
       rescue error : ProjectNativeInstanceIRRefusal
         raise refusal("UnsupportedLocalAllocationCall", "unsupported local receiver method: #{error.message}", error.source || expression_handle)
       end
-      ProjectNativeInstanceIROperation.call_int32(result_id, receiver_id, ProjectNativeInstanceIRCall.new(leaf, argument), expression_handle)
+      if projection && !leaf.projected_scalar_read
+        raise refusal("UnsupportedLocalAllocationCall", "projected scalar method must be a pure checked arithmetic leaf", expression_handle)
+      end
+      ProjectNativeInstanceIROperation.call_int32(result_id, receiver_id, ProjectNativeInstanceIRCall.new(leaf, argument, projection), expression_handle)
+    end
+
+    private def local_call_argument!(origin : ProjectSourceOrigin, expression : SyntaxNode) : Int32
+      literal = origin.tree.resolve(expression.children.last)
+      payload = literal.integer_literal
+      unless literal.kind.number_literal? && payload && (payload.kind.decimal? || payload.kind.decimal_int32?) && (argument = payload.int32_value)
+        raise refusal("NonInt32Literal", "the local allocation call requires a decimal Int32 literal", @inventory.bridge.to_hir(origin.ref(literal.ref)))
+      end
+      argument
     end
 
     private def refusal(code : String, message : String, source : ProjectHirNodeHandle? = nil) : ProjectNativeInstanceIRRefusal

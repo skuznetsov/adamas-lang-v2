@@ -677,6 +677,48 @@ relocatable object grew from 2,344 to 2,448 bytes. No timings were
 taken. Recheck these observations when the fixture, layout, allocation
 protocol or toolchain changes.
 
+### Reading scalars through a local reference field
+
+In a scalar-returning allocating method, `item.link(0).read(1)` has
+two ordered reads. The [method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
+attaches the exact getter to the scalar call. Its receiver ID still
+names the holder. Direct emission calls the getter, then passes its
+result to the scalar leaf. Source validation checks each target,
+literal, receiver and source handle. Only a direct reference getter
+followed by a checked scalar read is admitted.
+
+Under `ScalarReplaceLocalFields`, replay the [ordered effects](MEMORY_SDD.md#local-field-forwarding-proof)
+against the link written by this allocation's initializer. Keep link
+identities separate from scalar SSA values. Follow a self link to the
+current field definition, including writes through aliases after an
+earlier materialization. For a reference argument, replace only the
+getter. Call the original checked leaf on that argument in source order.
+Publish these receiver substitutions with the rest of the method proof.
+An incomplete trace or exhausted budget keeps both calls in the IR.
+
+The [linked example](../spec/native/fixtures/instance-bridge-local-links/main.cr)
+writes 9 and -10 before allocating a second object. Further updates
+produce 12 and -13. The final linked reads must return 13 and -12.
+Two external children return 38 and 72. With the first child's value
+set to `Int32::MAX - 1`, the discarded addition of 2 must trap before
+the addition of 1 can succeed. The [C observer](../spec/native/fixtures/instance-bridge-local-links/root_order.c)
+checks every prior allocation's root membership, scalar values and
+exact links at the next request and all 12 objects on program return.
+Clearing root slot 8 after return must fail this last check even when
+the output is correct. The observer also refuses requests 6 and 12
+in separate runs.
+
+At introduction, all 175 previous LLVM inputs matched `ed76259` across
+35 fixtures and five schedules. Only scalar replacement changed the
+linked example relative to direct emission. LLVM verified all 180
+modules. With LLVM 22.1.8 on Darwin arm64, `default<O2>,verify` left
+eight Int32 loads under direct emission and four under scalar replacement.
+Both kept 12 calls to `GC_malloc` and 46 volatile pointer stores.
+The generated text section measured 1,252 and 1,164 bytes respectively.
+These figures compare the complete schedules on this fixture. They
+do not isolate the cost of a getter or establish a runtime speedup.
+Recheck after changes to the admitted calls, emitter, layout or toolchain.
+
 ### Strong reference field forwarding
 
 For a root-level invocation any forwarding schedule can replace an

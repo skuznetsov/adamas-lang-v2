@@ -215,10 +215,19 @@ module AdamasV2
               forwarded_merges ||= {} of NativeInstanceFieldMerge => String
               pointers = allocated_pointers[operation.receiver_id.not_nil!]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
               values[result_id] = emit_forwarded_leaf(forwarded, planned, pointers, values, call.argument, method_index, operation, forwarded_writes, forwarded_merges)
-            elsif scalar_fields
-              raise NativeInstanceEmissionError.new("MissingForward", "scalarized method has a non-forwarded local call")
             else
-              receiver = value(values, operation.receiver_id)
+              if scalar_fields
+                source = scalar_fields.external_receiver(operation) ||
+                         raise NativeInstanceEmissionError.new("MissingForward", "scalarized method has a non-forwarded local call")
+                receiver = value(values, source)
+              else
+                receiver = value(values, operation.receiver_id)
+                if projection = call.projection
+                  result = "%projected_#{result_id}"
+                  @lines << "  #{result} = call ptr @#{@plan.method_symbol(projection.target)}(ptr #{receiver}, i32 #{projection.argument})"
+                  receiver = result
+                end
+              end
               @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, i32 #{call.argument})"
               values[result_id] = value_name(result_id)
             end

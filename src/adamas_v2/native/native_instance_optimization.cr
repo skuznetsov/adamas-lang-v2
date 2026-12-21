@@ -97,9 +97,14 @@ module AdamasV2
 
     protected def initialize(
       @forwards,
+      @external_receivers : Hash(ProjectNativeInstanceIROperation, Int32)?,
       @scalarized : Set(ProjectNativeInstanceMethodIR)?,
       @materializations : Hash(ProjectNativeInstanceIROperation, Array(NativeInstanceFieldMaterialization))?,
     )
+    end
+
+    def external_receiver(op : ProjectNativeInstanceIROperation) : Int32?
+      @external_receivers.try(&.[op]?)
     end
 
     def scalarized?(ir : ProjectNativeInstanceMethodIR) : Bool
@@ -175,7 +180,8 @@ module AdamasV2
       forwards = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
       scalarized = Set(ProjectNativeInstanceMethodIR).new if mode.scalar_replace_local_fields?
       materializations = {} of ProjectNativeInstanceIROperation => Array(NativeInstanceFieldMaterialization) if mode.scalar_replace_local_fields?
-      result = NativeInstanceOptimizationResult.new(forwards, scalarized, materializations)
+      external_receivers = {} of ProjectNativeInstanceIROperation => Int32 if mode.scalar_replace_local_fields?
+      result = NativeInstanceOptimizationResult.new(forwards, external_receivers, scalarized, materializations)
       return result unless mode.field_forwarding_enabled?
 
       assessments = ProjectNativeInstancePlacementAnalysis.query(
@@ -197,9 +203,10 @@ module AdamasV2
         scalar_count = fields.count(&.value_type.kind.int32?)
         next if scalar_count == 0 || (scalar_count != fields.size && !mode.scalar_replace_local_fields?)
         tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode)
-        if chain = tracker.track(plan, ir.operations, scalar_count)
+        if chain = tracker.track(plan, ir, scalar_count)
           forwards.merge!(chain)
-          if scalarized && materializations
+          if scalarized && materializations && external_receivers
+            external_receivers.merge!(tracker.external_receivers)
             scalarized << ir
             materializations.merge!(tracker.materializations.not_nil!)
           end
@@ -211,6 +218,7 @@ module AdamasV2
     # One trace cursor per method and one field map per object. Publish only after the complete chain
     # has matched the sealed access trace, including discarded calls.
     private class FieldTracker
+      getter external_receivers = {} of ProjectNativeInstanceIROperation => Int32
       @current = FieldState.new
       @cursor = 0
       @merges = NativeInstanceLiveMerges.new
@@ -228,7 +236,9 @@ module AdamasV2
         end
       end
 
-      def track(plan, operations, scalar_count) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?
+      def track(plan, ir, scalar_count) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?
+        operations = ir.operations
+        links = ProjectNativeInstanceLocalLinks.new
         states = {} of Int32 => Tuple(ProjectNativeInstanceIROperation, FieldState)
         chain = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
         last_call : ProjectNativeInstanceIROperation? = nil
@@ -247,9 +257,14 @@ module AdamasV2
             field = op.field
             return unless field && matches?(field, op)
             @cursor += 1
-            # A strong edge consumes its exact trace entry but stays in the
-            # object. It can never become a forwarded value or an i32 phi.
-            next if field.value_type.kind.reference?
+            # Strong stores remain eager. Record only the pointer's identity,
+            # separately from the scalar definitions that can become phis.
+            if field.value_type.kind.reference?
+              source = op.left_id
+              return unless id && source && !links.has_key?({id, field})
+              links[{id, field}] = source
+              next
+            end
             return unless field.value_type.kind.int32? && !@current.has_key?(field)
             @current[field] = op
           when .call_int32?
@@ -258,12 +273,35 @@ module AdamasV2
             return unless state
             @allocation, @current = state
             return unless @current.size == scalar_count
-            target = op.scalar_call.try(&.target)
-            return unless target && (method_index = plan.program.method_index?(target.method))
+            call = op.scalar_call
+            return unless call && id && (method_index = plan.program.method_index?(call.target.method))
+            target = call.target
             leaf = plan.program.method_ir_at(method_index)
+            if projection = call.projection
+              read = projection.target.reference_getter_read
+              return unless read
+              field = read.field
+              return unless field && matches?(field, read) && (source = links[{id, field}]?)
+              @cursor += 1
+              # A self edge sees the holder's current field state. For a
+              # parameter only the receiver is known. Execute the scalar
+              # call on it, even when the result will be discarded.
+              if source != id
+                formal = ir.formals[source]?
+                origin = formal.try(&.parameter).try(&.syntax)
+                return unless formal && origin && formal.value_type.same_type?(field.value_type) &&
+                              leaf.method.same?(target.method) && (external_read = leaf.projected_scalar_read)
+                scalar = external_read.field
+                return unless scalar && matches?(scalar, external_read, origin)
+                @cursor += 1
+                @external_receivers[op] = source
+                last_call = op
+                next
+              end
+            end
             forward = track_call(op, target, leaf)
             return unless forward
-            states[id.not_nil!] = {@allocation, @current}
+            states[id] = {@allocation, @current}
             chain[op] = forward
             last_call = op
           when .return_value?
@@ -367,10 +405,10 @@ module AdamasV2
         NativeInstanceForwardedField.new(call, leaf, sources, @merges, @required_stores)
       end
 
-      private def matches?(field, operation) : Bool
+      private def matches?(field, operation, origin = @allocation.source) : Bool
         access = @accesses[@cursor]?
         return false unless access && access.kind == operation.kind
-        access.witness == ProjectNativeInstanceFieldWitness.new(@allocation.source, field.declaration, operation.source)
+        access.witness == ProjectNativeInstanceFieldWitness.new(origin, field.declaration, operation.source)
       end
     end
   end

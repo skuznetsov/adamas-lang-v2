@@ -1,5 +1,6 @@
 require "./project_native_instance_ir"
 require "./project_native_instance_reference_flow"
+require "./project_native_instance_projection_effect"
 require "set"
 
 module AdamasV2
@@ -233,6 +234,7 @@ module AdamasV2
     protected def analyze(ir : ProjectNativeInstanceMethodIR) : Array(ProjectNativeInstanceEscapeFact)
       allocations = ir.allocations
       by_id = {} of Int32 => ProjectNativeInstanceIROperation
+      bindings = ProjectNativeInstanceLocalLinks.new
       returned_id : Int32? = nil
       scalar_result : Int32? = nil
       reason : ProjectNativeInstanceEscapeUnknown? = nil
@@ -269,12 +271,27 @@ module AdamasV2
             reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
             break
           end
+          ProjectNativeInstanceProjectionEffect.record_initialization(bindings, operation) if field.try(&.value_type.kind.reference?)
         when .call_int32?
           call = operation.scalar_call
           receiver = operation.receiver_id
           unless call && receiver && by_id.has_key?(receiver) && !call.target.reference_tail
             reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
             break
+          end
+          if projection = call.projection
+            unless ProjectNativeInstanceProjectionEffect.target_origin(ir, operation, by_id, bindings, projection)
+              reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
+              break
+            end
+            @dependencies << projection.target.method.declaration
+            projection.target.operations.each do |getter_operation|
+              unless cover(getter_operation)
+                reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
+                break
+              end
+            end
+            break if reason
           end
           @dependencies << call.target.method.declaration
           if failure = cover_leaf(call.target)
