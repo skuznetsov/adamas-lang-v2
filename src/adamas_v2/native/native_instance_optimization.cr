@@ -42,10 +42,13 @@ module AdamasV2
   end
 
   class NativeInstanceForwardedField
+    # The scalar receiver can differ from the holder of a projected link.
+    getter receiver_id : Int32
     getter leaf : ProjectNativeInstanceMethodIR
 
     protected def initialize(
       @call : ProjectNativeInstanceIROperation,
+      @receiver_id : Int32,
       @leaf : ProjectNativeInstanceMethodIR,
       @sources : Hash(ProjectNativeInstanceIROperation, NativeInstanceFieldSource),
       @merges : NativeInstanceLiveMerges,
@@ -277,16 +280,35 @@ module AdamasV2
             return unless call && id && (method_index = plan.program.method_index?(call.target.method))
             target = call.target
             leaf = plan.program.method_ir_at(method_index)
+            if child = call.reference_id
+              # Replay the exact edge update, but leave the store itself in
+              # the call stream. It cannot allocate or read scalar state.
+              store = target.local_reference_setter
+              emitted = leaf.local_reference_setter
+              return unless store && emitted && !call.projection && states.has_key?(child) &&
+                            store.field.same?(emitted.field) && store.source.source_ref == emitted.source.source_ref &&
+                            links.has_key?({id, store.field})
+              witness = ProjectNativeInstanceFieldWitness.new(@allocation.source, store.field.declaration, store.source)
+              return unless @accesses[@cursor]? == ProjectNativeInstanceFieldAccess.new(ProjectNativeInstanceIROperationKind::FieldWrite, witness)
+              @cursor += 1
+              links[{id, store.field}] = child
+              next
+            end
             if projection = call.projection
               read = projection.target.reference_getter_read
               return unless read
               field = read.field
               return unless field && matches?(field, read) && (source = links[{id, field}]?)
               @cursor += 1
-              # A self edge sees the holder's current field state. For a
-              # parameter only the receiver is known. Execute the scalar
-              # call on it, even when the result will be discarded.
-              if source != id
+              # Resolve one edge at this use. Cycles need no traversal, and
+              # aliases see the child's latest definition, never a snapshot.
+              if child_state = states[source]?
+                id = source
+                @allocation, @current = child_state
+                return unless @current.size == scalar_count
+              else
+                # For a parameter only the receiver is known. Execute the
+                # scalar call even when its result will be discarded.
                 formal = ir.formals[source]?
                 origin = formal.try(&.parameter).try(&.syntax)
                 return unless formal && origin && formal.value_type.same_type?(field.value_type) &&
@@ -299,7 +321,7 @@ module AdamasV2
                 next
               end
             end
-            forward = track_call(op, target, leaf)
+            forward = track_call(op, id, target, leaf)
             return unless forward
             states[id] = {@allocation, @current}
             chain[op] = forward
@@ -349,7 +371,7 @@ module AdamasV2
         end
       end
 
-      private def track_call(call, target, leaf) : NativeInstanceForwardedField?
+      private def track_call(call, receiver_id, target, leaf) : NativeInstanceForwardedField?
         return if target.reference_tail || leaf.reference_tail || target.allocation || leaf.allocation
         return unless target.method.same?(leaf.method) && target.inventory.same?(leaf.inventory)
         operations = leaf.operations
@@ -402,7 +424,7 @@ module AdamasV2
           end
         end
         return unless branches.empty? && !sources.empty?
-        NativeInstanceForwardedField.new(call, leaf, sources, @merges, @required_stores)
+        NativeInstanceForwardedField.new(call, receiver_id, leaf, sources, @merges, @required_stores)
       end
 
       private def matches?(field, operation, origin = @allocation.source) : Bool

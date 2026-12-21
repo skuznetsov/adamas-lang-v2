@@ -256,9 +256,9 @@ module AdamasV2
           value = operation.left_id
           field = operation.field
           initializer = operation.initializer
-          # A sealed initializer may store its newly allocated receiver in
-          # itself. Storing a different fresh allocation would require an
-          # escape graph, so keep that case uncovered.
+          # Constructors bind self or a formal. Subsequent setters can only
+          # connect fresh locals in this scalar-returning body, so no edge
+          # can publish a fresh object into caller-owned storage.
           scalar = field.try(&.value_type.kind.int32?) && (!value || !by_id.has_key?(value))
           reference = if field && field.value_type.kind.reference? && value && initializer
                         if value == receiver
@@ -275,9 +275,23 @@ module AdamasV2
         when .call_int32?
           call = operation.scalar_call
           receiver = operation.receiver_id
-          unless call && receiver && by_id.has_key?(receiver) && !call.target.reference_tail
+          unless call && receiver && by_id.has_key?(receiver)
             reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
             break
+          end
+          if tail = call.target.reference_tail
+            @dependencies << call.target.method.declaration
+            store = ProjectNativeInstanceProjectionEffect.relink(operation, by_id, bindings)
+            unless store
+              reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
+              break
+            end
+            unless cover_source(store.source) && cover_source(tail.base_source)
+              reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
+              break
+            end
+            scalar_result = operation.result_id
+            next
           end
           if projection = call.projection
             unless ProjectNativeInstanceProjectionEffect.target_origin(ir, operation, by_id, bindings, projection)
@@ -348,9 +362,13 @@ module AdamasV2
     end
 
     private def cover(operation : ProjectNativeInstanceIROperation) : Bool
+      cover_source(operation.source)
+    end
+
+    private def cover_source(source : ProjectHirNodeHandle) : Bool
       return false if @remaining == 0
       @remaining -= 1
-      @evidence << operation.source
+      @evidence << source
       true
     end
   end

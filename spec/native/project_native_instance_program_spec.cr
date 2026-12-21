@@ -2099,6 +2099,150 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     end
   end
 
+  it "follows current allocation identities through cycles, shared children and relinking at the exact proof budget" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-graphs"))
+    _, program = build_instance_program(project, "native-local-graph")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+    allocations = ir.allocations
+    allocations.size.should eq(5)
+    a, b, c, d = allocations.first(4).map(&.result_id.not_nil!)
+    calls = ir.operations.select(&.kind.call_int32?)
+    setters = calls.select(&.scalar_call.not_nil!.reference_id)
+    setters.map { |op| {op.receiver_id, op.scalar_call.not_nil!.reference_id} }.should eq([
+      {a, b}, {b, a}, {c, b}, {d, c}, {a, c}, {c, d},
+    ])
+    # Five constructors, six setter calls, three checked projections, two
+    # updates and the return. Both analyses must charge the entire chain.
+    cost = 5 * 3 + 6 * 3 + 3 * 6 + 2 * 6 + 1
+    report = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan,
+      max_escape_operations: cost, max_field_operations: cost).first
+    report.escapes.map(&.allocation).should eq(allocations.map(&.source))
+    report.escapes.all?(&.escape.no_escape?).should be_true
+    report.root_projection.should be_nil
+    report.stack_proof_gaps.pointer_edges?.should be_true
+    effects = report.field_effects
+    effects.coverage_gap.should be_nil
+    effects.evidence.size.should eq(cost)
+    report.escape.evidence.should eq(effects.evidence)
+    calls.each do |op|
+      call = op.scalar_call.not_nil!
+      next unless tail = call.target.reference_tail
+      store = tail.store.not_nil!
+      index = effects.evidence.index(op.source).not_nil!
+      effects.evidence[index + 1, 2].should eq([store.source, tail.base_source])
+      holder = allocations.find! { |alloc| alloc.result_id == op.receiver_id }
+      effects.field_accesses.should contain(AdamasV2::ProjectNativeInstanceFieldAccess.new(
+        SpecInstanceOpKind::FieldWrite, AdamasV2::ProjectNativeInstanceFieldWitness.new(
+        holder.source, store.field.declaration, store.source)))
+    end
+    setter = setters.first.scalar_call.not_nil!.target.method.declaration
+    effects.dependencies.count(setter).should eq(6)
+    report.escape.dependencies.count(setter).should eq(6)
+
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+    proof = schedule.run(plan, mode)
+    proof.scalarized?(ir).should be_true
+    setters.each { |op| proof.forwards.has_key?(op).should be_false }
+    projected = calls.select(&.scalar_call.not_nil!.projection)
+    projected.map { |op| proof.forwards[op].receiver_id }.should eq([b, b, c])
+    definitions = projected.map do |op|
+      forwarded = proof.forwards[op]
+      forwarded.source_for(forwarded.leaf.operations.first)
+    end
+    definitions.first.same?(ir.operations.find! { |op| op.kind.initialize_field? && op.receiver_id == b }).should be_true
+    steps = calls.select { |op| op.scalar_call.not_nil!.target.method.name == "step" }
+    steps.each_with_index do |step, index|
+      write = proof.forwards[step].leaf.operations.find!(&.kind.field_write?)
+      assert_native_field_write(definitions[index + 1], step, write)
+    end
+    {schedule.run(plan, mode, max_escape_operations: cost - 1),
+     schedule.run(plan, mode, max_field_operations: cost - 1)}.each do |short|
+      short.scalarized?(ir).should be_false
+      short.forwards.should be_empty
+      ir.operations.each { |op| short.materializations_before(op).should be_empty }
+    end
+  end
+
+  it "rejects a substituted strong edge, even when both objects have the right type" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-graphs"))
+    _, program = build_instance_program(project, "native-local-graph-forgery")
+    ir = program.method_irs.find! { |entry| entry.method.name == "local" }
+    ops = ir.operations
+    setter = ops.find! { |op| op.scalar_call.try(&.reference_id) }
+    call = setter.scalar_call.not_nil!
+    last = ops[-2]
+    read = last.scalar_call.not_nil!
+    other = ir.allocations[2].result_id
+    {
+      {setter, other, call},
+      {setter, setter.receiver_id, call.copy_with(reference_id: other)},
+      {setter, setter.receiver_id, call.copy_with(reference_id: nil)},
+      {setter, setter.receiver_id, call.copy_with(argument: 1)},
+      {setter, setter.receiver_id, call.copy_with(projection: read.projection)},
+      {setter, setter.receiver_id, call.copy_with(target: read.target)},
+      {last, last.receiver_id, read.copy_with(reference_id: other)},
+    }.each do |(op, holder, edge)|
+      changed = ops.dup
+      changed[ops.index(op).not_nil!] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+        op.kind, op.result_id, holder, nil, nil, nil, nil, op.source, call: edge)
+      expect_raises(ArgumentError, /local reference store|exact constructed receiver/) do
+        AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed)
+      end
+    end
+  end
+
+  it "refuses outside receivers, nonlocal references and unproven local setters" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-graphs/main.cr"))
+    {
+      {"a.replace(b_alias, 0)", "self.replace(b_alias, 0)", /two fresh local objects/},
+      {"a.replace(b_alias, 0)", "a.replace(self, 0)", /two fresh local objects/},
+      {"a.replace(b_alias, 0)", "a.replace(b, value)", /NonInt32Literal/},
+      {"a.replace(b_alias, 0)", "a.link(0).replace(b, 0)", /two fresh local objects/},
+      {"a.link(0).read(1)", "a.replace(c, 0)", /end the local allocation method/},
+      {"@link = other\n    17", "17", /reference setter/},
+      {"    17", "    if unused > 0\n      self.replace(other, unused &- 1)\n    else\n      17\n    end", /reference setter/},
+    }.each do |original, replacement, reason|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-local-graph-refusal") do |scratch|
+        File.write(File.join(scratch, "main.cr"), source.sub(original, replacement))
+        expect_raises(Exception, reason) { build_instance_program(File.realpath(scratch), "native-local-graph-refusal") }
+      end
+    end
+  end
+
+  it "shares a sealed setter across local graphs and an ordinary call without sharing their edges" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-graphs/main.cr"))
+    extra = <<-CRYSTAL
+      def second(value : ::Int32) : ::Int32
+        a = ::Node.new(71)
+        b = ::Node.new(value)
+        alias_a = a
+        alias_a.replace(b, 5)
+        a.link(0).read(7)
+      end
+    CRYSTAL
+    source = source.sub("  def local", extra + "\n  def local")
+      .sub("puts(owner.local(10))", "puts(owner.replace(owner, 1))\nputs(owner.second(19))\nputs(owner.local(10))")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-local-shared-setter") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(File.realpath(scratch), "native-local-shared-setter")
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      plan.method_irs.count { |ir| ir.method.name == "replace" }.should eq(1)
+      locals = plan.method_irs.select(&.allocation)
+      locals.size.should eq(2)
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      locals.each do |ir|
+        proof.scalarized?(ir).should be_true
+        target = ir.method.name == "second" ? 1 : 2
+        proof.forwards[ir.operations[-2]].receiver_id.should eq(ir.allocations[target].result_id)
+      end
+    end
+  end
+
   it "rejects mismatched mixed call operands and unproven local reference edges" do
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-mixed-locals/main.cr"))
     {

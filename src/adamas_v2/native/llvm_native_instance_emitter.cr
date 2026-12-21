@@ -210,10 +210,17 @@ module AdamasV2
           when .call_int32?
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
-            if forwarded = @field_schedule.try { |schedule| schedule.forwards[operation]? }
+            if reference_id = call.reference_id
+              # Relinking is observable at the next GC boundary. The scalar
+              # schedule follows the edge without replacing its strong store.
+              receiver = value(values, operation.receiver_id)
+              argument = value(values, reference_id)
+              @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, ptr #{argument}, i32 #{call.argument})"
+              values[result_id] = value_name(result_id)
+            elsif forwarded = @field_schedule.try { |schedule| schedule.forwards[operation]? }
               forwarded_writes ||= {} of Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation) => String
               forwarded_merges ||= {} of NativeInstanceFieldMerge => String
-              pointers = allocated_pointers[operation.receiver_id.not_nil!]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
+              pointers = allocated_pointers[forwarded.receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
               values[result_id] = emit_forwarded_leaf(forwarded, planned, pointers, values, call.argument, method_index, operation, forwarded_writes, forwarded_merges)
             else
               if scalar_fields

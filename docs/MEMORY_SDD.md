@@ -463,8 +463,10 @@ after layout or rooting changes. Production keeps the direct root.
 
 In a scalar method, admit one or more same-owner constructions interleaved
 with fresh alias bindings and calls on previously constructed objects.
-Each call used as a statement takes a decimal Int32 literal and returns
-an Int32. The final statement must be a call and supplies the result
+Scalar calls take a decimal Int32 literal and return an Int32. A
+reference setter also takes a local as its first argument. The two
+operands may alias.
+The final statement must be a scalar call and supplies the result
 of the allocating method.
 In a multi-field constructor, an Int32 operand can be a decimal literal
 or the method's scalar parameter. A strong reference operand must be
@@ -479,7 +481,7 @@ and a decimal literal. The sealed body distinguishes this form from
 a reference-tail method with the same signature. Only the tail form
 carries a recursion counter. See the [mixed local fixture](../spec/native/fixtures/instance-bridge-mixed-locals/main.cr).
 
-A direct call must resolve to a sealed scalar leaf that reads Int32 receiver
+A direct scalar call must resolve to a sealed leaf that reads Int32 receiver
 fields and returns an Int32. It can overwrite a field with its argument
 or the result of pinned Int32 arithmetic on the same or another field.
 An explicit `if/else` can select which writes execute before the result.
@@ -507,7 +509,20 @@ the receiver at every call and require the last statement to be a call.
 The binding introduces no call, allocation, root or new IR value. A
 method returning a reference still requires its original two statements.
 Reject rebinding, aliases of `self` or the parameter, unknown sources,
-reentry, reference stores and incomplete calls.
+reentry, unproven reference stores and incomplete calls.
+
+A [local graph](../spec/native/fixtures/instance-bridge-local-graphs/main.cr)
+can connect fresh objects of the same class with a call such as
+`a.replace(b_alias, 0)`. Both operands must resolve to earlier local
+allocations. The callee stores its first argument in one strong field
+on its receiver and returns a literal. Check the source operands, field,
+method and literal against the sealed IR. The call carries the argument's
+allocation ID separately from the receiver ID. Recursive setters and
+writes through a getter, a parameter or the enclosing receiver are outside
+this proof. Every edge written this way stays inside the method's fresh
+objects. Sharing and cycles create no path from caller-owned storage to
+a fresh object. Revisit that conclusion before admitting a publishing
+call, a store into external storage or a returned local graph.
 
 Reserve one contiguous range of caller slots per invocation, with one
 slot per allocation in source order. The caller passes the base address.
@@ -546,8 +561,8 @@ store, header, field write and first use in the actual assembler input.
 ### Shadow field effects from method IR
 
 [`ProjectNativeInstanceTaintAnalysis`](../src/adamas_v2/semantic/project_native_instance_taint_analysis.cr)
-records field initialization, reads and scalar overwrites in source
-order from sealed native instance method IR. With a budget
+records field initialization, reads, scalar overwrites and strong
+stores in source order from sealed native instance method IR. With a budget
 of one, only `Allocate` has been visited. The initialization remains
 `Unknown` and there is no initializer dependency. A budget of two
 reaches `InitializeField` and records both the write witness and the
@@ -597,12 +612,14 @@ default budget of 64 operations per allocating method, including each
 allocation, one operation per initializer field, each call and the caller
 return. For M objects with N fields and K calls this costs
 `M * (N + 1) + K + 1` caller operations
-plus the entire body through its return for each of the K scalar calls.
-For every linked read, also charge the two getter operations, including
-on repeated calls. Record dependencies in evaluation order. Attribute
-the getter read to the local allocation. Attribute the scalar read to
-that allocation for a self link or to the exact parameter declaration
-for an external link. A missing origin leaves the proof incomplete.
+plus each callee body through its return. Charge a setter's store
+and literal return on every invocation. Record a write witness for the
+holder and update only the named field. For every linked read, also
+charge the two getter operations. Record dependencies in evaluation
+order. Attribute the getter read to the holder. Attribute the scalar
+read to the current child allocation, which can be the holder itself,
+or to the exact parameter declaration for an external link. A missing
+origin leaves the proof incomplete.
 Source-only alias bindings are checked before these queries. They change
 neither the IR operation count nor the allocation identity of a witness.
 Require `NoEscape` for every allocation, complete field coverage and no
@@ -652,12 +669,14 @@ publish no substitutions for the allocating method.
 uses the same whole-method proof for scalar and mixed layouts. The
 runtime still receives every allocation request with its original size.
 Keep the null trap, caller root slot, header and root lifetime unchanged.
-Retain each strong edge in the original object at its initializer operation.
-Track the identity of each initialized link by allocation ID and field
-declaration. A self link shares the holder's current scalar definitions.
+Keep each initializer's strong stores and every subsequent setter
+call in place. Track each link by allocation ID and field declaration.
+A [local edge](OPTIMIZATION_SDD.md#graphs-of-local-objects) selects the
+child's current scalar definitions at the read, even after a write
+through another alias. A self link selects the holder's own definitions.
 For an external link, the proof identifies only the receiver. Keep the
 checked scalar call on the original reference parameter, even when its
-result is discarded. Neither kind of edge permits removing a root.
+result is discarded. No edge permits removing a root.
 Only Int32 stores can move. All reachable local objects must contain
 their current scalar values at every subsequent allocator entry and at
 normal method return. A checked trap terminates before any later observer.

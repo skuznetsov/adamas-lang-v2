@@ -688,11 +688,12 @@ literal, receiver and source handle. Only a direct reference getter
 followed by a checked scalar read is admitted.
 
 Under `ScalarReplaceLocalFields`, replay the [ordered effects](MEMORY_SDD.md#local-field-forwarding-proof)
-against the link written by this allocation's initializer. Keep link
-identities separate from scalar SSA values. Follow a self link to the
-current field definition, including writes through aliases after an
-earlier materialization. For a reference argument, replace only the
-getter. Call the original checked leaf on that argument in source order.
+against the most recent store to that holder and field, starting at
+the initializer. Keep link identities separate from scalar SSA values.
+Follow a self link to the current field definition, including writes
+through aliases after an earlier materialization. For a reference
+argument, replace only the getter. Call the original checked leaf on
+that argument in source order.
 Publish these receiver substitutions with the rest of the method proof.
 An incomplete trace or exhausted budget keeps both calls in the IR.
 
@@ -718,6 +719,48 @@ The generated text section measured 1,252 and 1,164 bytes respectively.
 These figures compare the complete schedules on this fixture. They
 do not isolate the cost of a getter or establish a runtime speedup.
 Recheck after changes to the admitted calls, emitter, layout or toolchain.
+
+### Graphs of local objects
+
+In a scalar-returning method, follow one strong getter from a local
+holder to another fresh object of the same class. At each
+[sealed setter](MEMORY_SDD.md#first-method-local-allocation-and-shadow-escape-facts),
+check the ordered write witness and update the target allocation ID for
+that holder and field. Leave the physical setter call in the program.
+It performs one strong store and returns a literal without allocating,
+reading scalar fields or running user callbacks. Any extension of that
+contract requires a new proof of what can observe pending scalar writes.
+
+Resolve the edge at the read. Look up the child's current scalar state
+by allocation ID, including writes through aliases. Follow exactly
+one edge even on a cycle. The getter and the checked scalar leaf still
+have separate witnesses for their respective receivers. Preserve the
+arithmetic even when the result is unused. Keep every object's root
+and materialize dirty scalars before the next allocation and at exit.
+
+In the [graph example](../spec/native/fixtures/instance-bridge-local-graphs/main.cr),
+`a` and `c` first point to `b`. The first two reads use the initializer
+and then the update to `b`. After rewiring `a` to `c`, the final read
+uses the update to `c`, even though `c` and `d` now form a cycle.
+The [proof test](../spec/native/project_native_instance_program_spec.cr)
+charges 64 operations in each analysis. A budget of 63 in either one
+withholds all substitutions and writebacks. In the
+[product tests](../spec/native/native_instance_product_integration_spec.cr),
+three getter calls and three scalar read calls disappear from the
+allocating method. All six setter calls remain. The
+[C observer](../spec/native/fixtures/instance-bridge-local-graphs/root_order.c)
+checks root membership, strong pointers and values before each subsequent
+heap request and after program return. It forces collections between
+allocations and refuses each of the six requests in separate runs.
+
+At introduction, all 180 earlier LLVM inputs matched `bc8b9f4` across
+36 fixtures and five schedules. LLVM verified all 185 inputs. On Darwin
+arm64 with LLVM 22.1.8, `default<O2>,verify` left six Int32 loads under
+direct emission and one under scalar replacement. Both modules kept six
+`GC_malloc` calls and seven volatile pointer stores. The Mach-O text
+section measured 488 and 416 bytes respectively. These whole-module
+counts do not measure runtime. Recheck when changing the fixture,
+calls, proof budgets, GC protocol, layout or toolchain.
 
 ### Strong reference field forwarding
 

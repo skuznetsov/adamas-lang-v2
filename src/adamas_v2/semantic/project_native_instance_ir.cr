@@ -34,7 +34,7 @@ module AdamasV2
     end
   end
 
-  # Constructor edges in a single caller's SSA namespace. The holder, field
+  # Strong edges in a single caller's SSA namespace. The holder, field
   # declaration and referenced value are all exact, even through local aliases.
   alias ProjectNativeInstanceLocalLinks = Hash(Tuple(Int32, ProjectNativeInstanceField), Int32)
 
@@ -46,7 +46,8 @@ module AdamasV2
   record ProjectNativeInstanceIRCall,
     target : ProjectNativeInstanceMethodIR,
     argument : Int32,
-    projection : ProjectNativeInstanceIRProjection? = nil
+    projection : ProjectNativeInstanceIRProjection? = nil,
+    reference_id : Int32? = nil
 
   record ProjectNativeInstanceReferenceStore,
     field : ProjectNativeInstanceField,
@@ -197,6 +198,19 @@ module AdamasV2
       return unless @operations.size == 3 && @method.result_type.kind.int32? && !@reference_tail
       read, add, returned = @operations
       read if read.kind.field_read? && add.kind.checked_add_int32? && returned.kind.return_value?
+    end
+
+    # Only a literal-returning tail with one exact strong field store can
+    # update the caller's local link map. Recursive tails cannot be summarized.
+    def local_reference_setter : ProjectNativeInstanceReferenceStore?
+      tail = @reference_tail
+      return unless tail && !tail.call && @operations.empty? && self.class.reference_int32_signature?(@method)
+      store = tail.store
+      return unless store && store.field.owner.same_type?(@method.owner) &&
+                    store.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner)) &&
+                    @method.parameters[0].value_type.same_type?(store.field.value_type) &&
+                    @inventory.resolve_field(@method.owner, store.field.name).try(&.same?(store.field))
+      store
     end
 
     def allocations : Array(ProjectNativeInstanceIROperation)
@@ -656,7 +670,7 @@ module AdamasV2
                              end
                              reference_id
                            else
-                             unless terminal.kind.call? && last_call
+                             unless terminal.kind.call? && last_call && @operations[cursor - 1].scalar_call.try(&.reference_id).nil?
                                raise ArgumentError.new("local allocation must return the exact scalar call result")
                              end
                              last_call
@@ -762,6 +776,28 @@ module AdamasV2
       result_id : Int32,
     ) : Nil
       name = expression.name
+      if expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 3
+        receiver, argument, literal = expression.children.map { |ref| origin.tree.resolve(ref) }
+        store_receiver_id = receiver.name.try { |n| locals[n]? }
+        reference_id = argument.name.try { |n| locals[n]? }
+        value = ProjectNativeInstanceReferenceTailSource.literal(literal)
+        operation = @operations[operation_index]? || raise ArgumentError.new("missing local reference store call")
+        call = operation.scalar_call
+        target = @inventory.resolve_method(@method.owner, name, 2)
+        store = call.try(&.target.local_reference_setter)
+        unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
+               store_receiver_id && reference_id && !value.nil? && target && store && call &&
+               call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
+               call.target.method.same?(target) && !target.same?(@method) && call.projection.nil? &&
+               call.reference_id == reference_id && call.argument == value &&
+               operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == store_receiver_id &&
+               operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? && operation.core_binding.nil? &&
+               operation.initializer.nil? && @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
+          raise ArgumentError.new("local reference store must use exact fresh operands and source setter")
+        end
+        links[{store_receiver_id, store.field}] = reference_id
+        return
+      end
       unless expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 2
         raise ArgumentError.new("local allocation requires exact receiver calls")
       end
@@ -796,9 +832,9 @@ module AdamasV2
           raise ArgumentError.new("projection getter must directly read the exact reference field")
         end
         source_id = links[{receiver_id, field}]?
-        unless source_id && (source_id == receiver_id ||
+        unless source_id && ((locals.has_value?(source_id) && field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner))) ||
                (source_id > 0 && (formal = @formals[source_id]?) && formal.value_type.kind.reference? && formal.value_type.same_type?(field.value_type)))
-          raise ArgumentError.new("projection must select an initialized self link or typed reference parameter")
+          raise ArgumentError.new("projection must select a fresh local or a typed reference parameter")
         end
         owner = nominal
         unless call && call.target.projected_scalar_read
@@ -814,7 +850,7 @@ module AdamasV2
              literal.kind.number_literal? && payload && (payload.kind.decimal? || payload.kind.decimal_int32?) &&
              payload.int32_value != nil && operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == receiver_id &&
              operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? &&
-             operation.core_binding.nil? && operation.initializer.nil? && call && call.argument == payload.int32_value &&
+             operation.core_binding.nil? && operation.initializer.nil? && call && call.reference_id.nil? && call.argument == payload.int32_value &&
              target && !target.same?(@method) && call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
              call.target.method.same?(target) && target.result_type.kind.int32? && target.parameters.first.value_type.kind.int32? &&
              call.target.allocation.nil? && call.target.reference_tail.nil? && @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
@@ -1359,7 +1395,7 @@ module AdamasV2
                       end
                       reference_id
                     else
-                      unless result.kind.call? && last_call
+                      unless result.kind.call? && last_call && operations.last.scalar_call.try(&.reference_id).nil?
                         raise refusal("UnsupportedLocalAllocationCall", "end the local allocation method with a scalar call", result_handle)
                       end
                       last_call
@@ -1462,6 +1498,30 @@ module AdamasV2
       targets : Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR),
     ) : ProjectNativeInstanceIROperation
       name = expression.name
+      if expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 3
+        receiver, argument, _ = expression.children.map { |ref| origin.tree.resolve(ref) }
+        receiver_id = receiver.name.try { |n| locals[n]? }
+        reference_id = argument.name.try { |n| locals[n]? }
+        unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? && receiver_id && reference_id
+          raise refusal("UnsupportedLocalAllocationCall", "reference store requires two fresh local objects", expression_handle)
+        end
+        value = local_call_argument!(origin, expression)
+        target = @inventory.resolve_method(@method.owner, name, 2)
+        unless target && !target.same?(@method) && ProjectNativeInstanceMethodIR.reference_int32_signature?(target)
+          raise refusal("UnsupportedLocalAllocationCall", "expected an exact local reference setter", expression_handle)
+        end
+        if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, expression))
+          raise refusal("MacroAdmissionRefused", message, expression_handle)
+        end
+        begin
+          leaf = targets[target] ||= self.class.new(@inventory, target, @core_bindings, @macro_call_admission).build(allow_allocation: false)
+        rescue error : ProjectNativeInstanceIRRefusal
+          raise refusal("UnsupportedLocalAllocationCall", "unsupported local reference setter: #{error.message}", error.source || expression_handle)
+        end
+        store = leaf.local_reference_setter || raise refusal("UnsupportedLocalAllocationCall", "reference setter must store one exact owner field and return a literal", expression_handle)
+        links[{receiver_id, store.field}] = reference_id
+        return ProjectNativeInstanceIROperation.call_int32(result_id, receiver_id, ProjectNativeInstanceIRCall.new(leaf, value, nil, reference_id), expression_handle)
+      end
       unless expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 2
         raise refusal("UnsupportedLocalAllocationCall", "expected a scalar method call on the constructed local", expression_handle)
       end
@@ -1483,9 +1543,9 @@ module AdamasV2
         getter_ir = targets[getter] ||= self.class.new(@inventory, getter, @core_bindings, @macro_call_admission).build(allow_allocation: false)
         field = getter_ir.reference_getter_read.try(&.field)
         source_id = field && links[{receiver_id, field}]?
-        unless field && source_id && (source_id == receiver_id ||
+        unless field && source_id && ((locals.has_value?(source_id) && field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))) ||
                (source_id > 0 && (formal = @method.parameters[source_id - 1]?) && formal.value_type.same_type?(field.value_type) && formal.value_type.kind.reference?))
-          raise refusal("UnsupportedLocalAllocationCall", "getter must select a self link or a typed reference parameter", expression_handle)
+          raise refusal("UnsupportedLocalAllocationCall", "getter must select a fresh local or a typed reference parameter", expression_handle)
         end
         if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, getter_call))
           raise refusal("MacroAdmissionRefused", message, expression_handle)

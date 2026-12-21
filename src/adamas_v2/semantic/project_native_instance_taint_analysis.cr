@@ -125,10 +125,14 @@ module AdamasV2
           unless allocation && call && call.target.allocation.nil?
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
-          # Keep the dependency without following recursive reference tails.
-          if call.target.reference_tail
+          if tail = call.target.reference_tail
             @dependencies << call.target.method.declaration
-            return ProjectNativeInstanceTaintGap::UncoveredOperation
+            store = ProjectNativeInstanceProjectionEffect.relink(operation, allocations, bindings)
+            return ProjectNativeInstanceTaintGap::UncoveredOperation unless store
+            return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(store.source) && cover(tail.base_source)
+            witness = ProjectNativeInstanceFieldWitness.new(allocation.source, store.field.declaration, store.source)
+            @field_accesses << ProjectNativeInstanceFieldAccess.new(ProjectNativeInstanceIROperationKind::FieldWrite, witness)
+            next
           end
           target_origin = allocation.source
           if projection = call.projection

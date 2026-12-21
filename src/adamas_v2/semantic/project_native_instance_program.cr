@@ -816,7 +816,16 @@ module AdamasV2
           raise ArgumentError.new("method graph contains an IR outside its exact inventory")
         end
         if ir.reference_tail && (previous = available[method]?) && !previous.same?(ir)
-          raise ArgumentError.new("reference method graph has multiple IRs for one declaration")
+          # Separate local lowerings may issue the same source-authenticated
+          # literal setter. Its entire effect is one store and one literal;
+          # recursive tails still require a single graph identity.
+          a = previous.local_reference_setter
+          b = ir.local_reference_setter
+          unless a && b && a.field.same?(b.field) && a.source.source_ref == b.source.source_ref &&
+                 previous.reference_tail.not_nil!.base_value == ir.reference_tail.not_nil!.base_value &&
+                 previous.reference_tail.not_nil!.base_source.source_ref == ir.reference_tail.not_nil!.base_source.source_ref
+            raise ArgumentError.new("reference method graph has multiple IRs for one declaration")
+          end
         end
         available[method] ||= ir
       end

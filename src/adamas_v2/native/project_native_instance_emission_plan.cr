@@ -315,10 +315,20 @@ module AdamasV2
         elsif op.kind.call_int32?
           call = op.scalar_call
           return false unless op.result_id == next_id && op.receiver_id && receivers.includes?(op.receiver_id.not_nil!) &&
-                              call && call.target.inventory.same?(@program.inventory) &&
-                              call.target.allocation.nil? && call.target.reference_tail.nil? &&
+                              op.initializer_literal.nil? && call && call.target.inventory.same?(@program.inventory) &&
+                              call.target.allocation.nil? &&
                               @program.method_index?(call.target.method) != nil
-          if projection = call.projection
+          if reference_id = call.reference_id
+            store = call.target.local_reference_setter
+            return false unless call.projection.nil? && store && receivers.includes?(reference_id) &&
+                                call.target.method.owner.same_type?(ir.method.owner) &&
+                                store.field.owner.same_type?(ir.method.owner) &&
+                                store.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
+                                @program.inventory.resolve_field(ir.method.owner, store.field.name).try(&.same?(store.field))
+            links[{op.receiver_id.not_nil!, store.field}] = reference_id
+          elsif call.target.reference_tail
+            return false
+          elsif projection = call.projection
             getter = projection.target
             field = getter.reference_getter_read.try(&.field)
             return false unless getter.inventory.same?(@program.inventory) &&
@@ -332,6 +342,7 @@ module AdamasV2
                                 @program.method_index?(getter.method) != nil
             source_id = links[{op.receiver_id.not_nil!, field}]?
             return false unless source_id && (source_id == op.receiver_id ||
+                                (receivers.includes?(source_id) && field.value_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner))) ||
                                 (source_id > 0 && (formal = formals[source_id]?) &&
                                 formal.value_type.kind.reference? && formal.value_type.same_type?(field.value_type)))
           else
@@ -349,7 +360,7 @@ module AdamasV2
       if ir.method.result_type.kind.reference?
         receivers.size == 1 && calls == 0 && returned.left_id == formals.size
       else
-        calls > 0 && operations[-2].kind.call_int32? && returned.left_id == next_id - 1
+        calls > 0 && operations[-2].kind.call_int32? && operations[-2].scalar_call.try(&.reference_id).nil? && returned.left_id == next_id - 1
       end
     end
 

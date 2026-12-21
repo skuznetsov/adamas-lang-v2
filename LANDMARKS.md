@@ -344,6 +344,20 @@ a missing discarded read by lost overflow, and a wrong physical link
 before the sixth request. Recheck both schedules when changing these
 calls, escape or field witnesses, root layout or GC observation points.
 
+For [local graphs](docs/OPTIMIZATION_SDD.md#graphs-of-local-objects),
+keep each strong store and resolve one getter from the latest edge
+before selecting the child's current scalar definition. The
+[fixture](spec/native/fixtures/instance-bridge-local-graphs/main.cr)
+reads from `b`, `b`, then `c` across updates and a new cycle. Substituting
+the holder's scalar state changed 34 to 14. Skipping discarded checked
+arithmetic lost the overflow trap. The
+[physical observer](spec/native/fixtures/instance-bridge-local-graphs/root_order.c)
+caught an omitted root after request three and missing setter calls
+by a wrong pointer after request four.
+Recheck the [product controls](spec/native/native_instance_product_integration_spec.cr)
+when changing alias resolution, effect order, root lifetime or emission.
+This opt-in schedule preserves heap allocation and root slots.
+
 For [strong reference fields](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
 replay the sealed invocations in order and snapshot each getter at its
 call site. The constructor witness stays historical. In the
