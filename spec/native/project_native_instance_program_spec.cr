@@ -117,6 +117,61 @@ describe "virtual scalar local schedule" do
   end
 end
 
+describe "virtual graph local schedule" do
+  it "retires all allocations in a closed graph only with complete proofs and explicit permission" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-graphs"))
+    _, program = build_instance_program(project, "closed-graph")
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+    {"bdwgc-8.2.12-scanned-instance-v1", "bdwgc-8.2.12-virtual-scalar-locals-v1", "bdwgc-8.2.12-virtual-graph-locals-v1"}.each do |profile|
+      with_scalar_policy_manifest(profile) do |path|
+        facts = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+        caller = plan.method_irs.find!(&.method.name.==("local"))
+        caller.allocation_count.should eq(5)
+        plan.root_slot_count.should eq(6)
+        proof = schedule.run(plan, mode)
+        if profile == "bdwgc-8.2.12-virtual-graph-locals-v1"
+          proof.virtualized?(caller).should be_true
+          proof.physical_root_count.should eq(1)
+          (1..5).each { |slot| expect_raises(ArgumentError) { proof.physical_root_slot(slot) } }
+          {schedule.run(plan, mode, max_escape_operations: 1),
+           schedule.run(plan, mode, max_field_operations: 1),
+           schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields),
+           schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores),
+           schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::Direct)}.each do |partial|
+            partial.virtualized?(caller).should be_false
+            partial.physical_root_count.should eq(6)
+          end
+        else
+          proof.virtualized?(caller).should be_false
+          proof.physical_root_count.should eq(6)
+        end
+      end
+    end
+  end
+
+  it "keeps every external edge physical even if it is never read" do
+    with_scalar_policy_manifest("bdwgc-8.2.12-virtual-graph-locals-v1") do |path|
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      {"instance-bridge-mixed-locals", "instance-bridge-local-links"}.each do |fixture|
+        project = File.realpath(File.join(__DIR__, "fixtures", fixture))
+        _, program = build_instance_program(project, "open-graph")
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        methods = plan.method_irs.select(&.allocation)
+        methods.size.should eq(2)
+        closed = methods.find! { |ir| ir.method.parameters.size == 1 }
+        open = methods.find! { |ir| ir.method.parameters.size == 2 }
+        proof.virtualized?(closed).should be_true
+        proof.virtualized?(open).should be_false
+        proof.scalarized?(open).should be_true
+        proof.physical_root_count.should eq(fixture == "instance-bridge-mixed-locals" ? 5 : 8)
+      end
+    end
+  end
+end
+
 # Expose the actual plan tables only in this spec to exercise validation after
 # corruption. No production accessor permits mutation of the tables.
 class AdamasV2::ProjectNativeInstanceEmissionPlan
@@ -4217,6 +4272,13 @@ describe "independent local reference guards" do
         mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
         proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode, max_escape_operations: 4096, max_field_operations: 4096)
         proof.scalarized?(ir).should eq(count == 5)
+        with_scalar_policy_manifest("bdwgc-8.2.12-virtual-graph-locals-v1") do |path|
+          graph_facts = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+          graph_plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, graph_facts)
+          graph = AdamasV2::NativeInstanceOptimizationSchedule.run(graph_plan, mode, max_escape_operations: 4096, max_field_operations: 4096)
+          graph.virtualized?(ir).should eq(count == 5)
+          graph.physical_root_count.should eq(count == 5 ? 1 : graph_plan.root_slot_count)
+        end
         if count > 5
           proof.forwards.should be_empty
           ir.operations.each { |op| proof.materializations_before(op).should be_empty }

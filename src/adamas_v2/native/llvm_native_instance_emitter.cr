@@ -216,7 +216,15 @@ module AdamasV2
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
             if reference_id = call.reference_id
-              raise NativeInstanceEmissionError.new("InvalidVirtualReceiver", "virtual allocation has a reference operation") if virtual
+              if virtual
+                # The closed graph proof has removed this strong store and its
+                # dead literal result. Later scalar selections still need the
+                # comparisons at this original control point.
+                if choice = call.choice
+                  emit_link_conditions(ir, values, choice)
+                end
+                next
+              end
               # Relinking is observable at the next GC boundary. The scalar
               # schedule follows the edge without replacing its strong store.
               receiver = value(values, operation.receiver_id)
@@ -305,18 +313,7 @@ module AdamasV2
       choice : ProjectNativeInstanceIRReferenceChoice,
       result_id : Int32,
     ) : String
-      guards = [] of ProjectNativeInstanceIRReferenceChoice
-      choice.each_guard do |guard|
-        unless guard.comparison.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
-          raise NativeInstanceEmissionError.new("MissingCoreBinding", "local link choice lacks authenticated Int32 comparison authority")
-        end
-        guards << guard
-        @link_conditions[{guard.parameter_id, guard.threshold}] ||= begin
-          name = "%link_condition_#{@link_conditions.size + 1}"
-          @lines << "  #{name} = icmp sgt i32 #{value(values, guard.parameter_id)}, #{guard.threshold}"
-          name
-        end
-      end
+      guards = emit_link_conditions(ir, values, choice)
 
       # Reverse preorder finishes the else subtree before the then subtree.
       pending = [] of String
@@ -329,6 +326,22 @@ module AdamasV2
         pending << selected
       end
       pending.pop
+    end
+
+    private def emit_link_conditions(ir : ProjectNativeInstanceMethodIR, values : Hash(Int32, String), choice : ProjectNativeInstanceIRReferenceChoice) : Array(ProjectNativeInstanceIRReferenceChoice)
+      guards = [] of ProjectNativeInstanceIRReferenceChoice
+      choice.each_guard do |guard|
+        unless guard.comparison.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "local link choice lacks authenticated Int32 comparison authority")
+        end
+        guards << guard
+        @link_conditions[{guard.parameter_id, guard.threshold}] ||= begin
+          name = "%link_condition_#{@link_conditions.size + 1}"
+          @lines << "  #{name} = icmp sgt i32 #{value(values, guard.parameter_id)}, #{guard.threshold}"
+          name
+        end
+      end
+      guards
     end
 
     private def link_condition(choice : ProjectNativeInstanceIRReferenceChoice) : String

@@ -20,13 +20,18 @@ module AdamasV2
   # allocates a managed object.
   class NativeInstanceRuntimeFacts
     private VIRTUAL_SCALAR_PROFILE = "bdwgc-8.2.12-virtual-scalar-locals-v1"
+    private VIRTUAL_GRAPH_PROFILE  = "bdwgc-8.2.12-virtual-graph-locals-v1"
 
     getter allocation_effects : NativeInstanceAllocationEffect
 
     # This permits SSA placement before committing to a heap request.
     # The effects of every physical allocation remain mandatory.
     def permits_virtual_scalar_locals? : Bool
-      @profile_id == VIRTUAL_SCALAR_PROFILE
+      @profile_id == VIRTUAL_SCALAR_PROFILE || permits_virtual_graph_locals?
+    end
+
+    def permits_virtual_graph_locals? : Bool
+      @profile_id == VIRTUAL_GRAPH_PROFILE
     end
 
     struct MachOBuildVersion
@@ -155,7 +160,7 @@ module AdamasV2
       end
 
       profile_id = runtime["profile_id"].as_s
-      unless profile_id == "bdwgc-8.2.12-scanned-instance-v1" || profile_id == VIRTUAL_SCALAR_PROFILE
+      unless {"bdwgc-8.2.12-scanned-instance-v1", VIRTUAL_SCALAR_PROFILE, VIRTUAL_GRAPH_PROFILE}.includes?(profile_id)
         mismatch("unsupported native instance runtime profile")
       end
 

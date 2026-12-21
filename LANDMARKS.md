@@ -326,8 +326,7 @@ before adding observers, GC points or recoverable exits.
 Keep direct emission as the default.
 
 [Virtual scalar locals](docs/OPTIMIZATION_SDD.md#eliminating-local-scalar-allocations)
-require both internal SROA and the experimental
-`bdwgc-8.2.12-virtual-scalar-locals-v1` profile. The complete proof
+require internal SROA and the experimental scalar or graph profile. The complete proof
 covers all allocations in an Int32-only method. Retire entire caller
 slot ranges together. The [GC probe](spec/native/fixtures/instance-bridge-stack-trial/virtual_roots.c)
 distinguishes four surviving requests from six, including a different
@@ -335,7 +334,16 @@ stdout prefix on refusal of request four. Recheck every slot, the
 overflow trap and the strict profile after changes to the observer
 set, runtime contract or hidden root argument.
 
-For [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
+[Closed local graphs](docs/OPTIMIZATION_SDD.md#eliminating-closed-local-graphs)
+also require `bdwgc-8.2.12-virtual-graph-locals-v1`. Track allocation
+identity through cycles and shared targets. Check even unread strong
+edges. A formal, an observer or incomplete coverage keeps the whole
+method physical. In the two-call [product probe](spec/native/native_instance_product_integration_spec.cr)
+ten virtual requests leave three physical roots. Recheck the
+[collector control](spec/native/fixtures/instance-bridge-local-graphs/retired_graph_roots.c),
+checked path reads and fallback after changes to the graph, ABI or GC.
+
+For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self
 edge names the new object. An external edge names the exact typed

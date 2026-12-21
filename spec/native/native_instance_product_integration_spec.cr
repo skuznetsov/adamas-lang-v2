@@ -6164,12 +6164,153 @@ describe "ProductCompiler scalar projection conditions" do
   end
 end
 
-private def virtual_scalar_test_manifest(scratch : String) : String
+private def virtual_scalar_test_manifest(scratch : String, graph : Bool = false) : String
   manifest = JSON.parse(File.read(NATIVE_INSTANCE_PRODUCT_ROOT))
-  manifest["native_instance_runtime"].as_h["profile_id"] = JSON::Any.new("bdwgc-8.2.12-virtual-scalar-locals-v1")
-  path = File.join(scratch, "virtual-manifest.json")
+  profile = graph ? "bdwgc-8.2.12-virtual-graph-locals-v1" : "bdwgc-8.2.12-virtual-scalar-locals-v1"
+  manifest["native_instance_runtime"].as_h["profile_id"] = JSON::Any.new(profile)
+  path = File.join(scratch, "virtual-#{graph ? "graph" : "scalar"}-manifest.json")
   File.write(path, manifest.to_json)
   path
+end
+
+describe "ProductCompiler virtual graph locals" do
+  it "keeps correlated scalar choices through shared paths without materializing pointers" do
+    {"independent" => "24\n35\n35\n46\n11\n", "shared-select" => "24\n24\n35\n35\n35\n46\n35\n46\n"}.each do |name, expected|
+      project = File.join(__DIR__, "fixtures", "instance-bridge-local-#{name}")
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq(expected)
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("virtual-choices") do |scratch|
+        manifest = virtual_scalar_test_manifest(scratch, graph: true)
+        %w(debug release).each do |mode|
+          output = File.join(scratch, mode)
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, manifest: manifest)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          ir = observed.assembler_input.not_nil!
+          body = native_instance_function(ir, plan.method_symbol(local))
+          ir.should contain("@instance_roots = internal global [1 x ptr]")
+          body.should_not contain("@GC_malloc(")
+          body.should_not contain("%result_root")
+          body.should_not match(/select i1 [^\n]+, ptr /)
+          body.should contain("select i1")
+          body.should contain("@llvm.sadd.with.overflow.i32")
+          native_reference_program_output(output).should eq(oracle[:stdout])
+        end
+      end
+    end
+  end
+
+  it "traps on a discarded checked read through a virtual cycle before rewiring" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-paths/main.cr"))
+      .sub("::Node.new(20)", "::Node.new(2147483646)")
+      .sub("b_alias.step(3)", "b_alias.step(0)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("virtual-cycle-overflow") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_false
+      oracle[:stderr].should contain("OverflowError")
+      manifest = virtual_scalar_test_manifest(scratch, graph: true)
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, manifest: manifest)
+        plan = observed.report.not_nil!.instance_plan
+        local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+        body.should_not contain("@GC_malloc(")
+        body.should contain("@llvm.sadd.with.overflow.i32")
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+          output: stdout, error: stderr)
+        status.exit_signal?.should eq(Signal::TRAP)
+        stdout.to_s.should be_empty
+        stderr.to_s.should be_empty
+      end
+    end
+  end
+
+  it "retires cyclic local graphs while preserving physical roots across collection" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-local-graphs")
+    original = File.read(File.join(fixture, "main.cr"))
+    main = <<-CRYSTAL
+    owner = Node.new(10)
+    puts(owner.local(10))
+    puts(owner.local(50))
+    survivor = Node.new(23)
+    puts(owner.replace(survivor, 0))
+    puts(survivor.replace(owner, 0))
+    barrier = Node.new(99)
+    puts(owner.link(0).read(1))
+    puts(survivor.link(0).read(1))
+    puts(barrier.read(1))
+    CRYSTAL
+    source = original.sub("owner = Node.new(10)\nputs(owner.local(10))\nputs(owner.read(1))", main)
+    source.should_not eq(original)
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("virtual-graph-roots") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("34\n34\n17\n17\n24\n11\n100\n")
+      manifest = virtual_scalar_test_manifest(scratch, graph: true)
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "retired_graph_roots.c"))
+
+      %w(debug release).each do |mode|
+        schedule = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+        # Inspect original emission independently of the allocation probe.
+        { {"scalar", virtual_scalar_test_manifest(scratch)},
+         {"graph", manifest} }.each do |name, runtime|
+          output = File.join(scratch, "#{mode}-#{name}-original")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: schedule, manifest: runtime)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" && entry.method.owner.qualified_name == "Node" }
+          replace = plan.method_irs.find! { |entry| entry.method.name == "replace" && entry.method.owner.qualified_name == "Node" }
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+          if name == "graph"
+            body.should_not contain("@GC_malloc(")
+            body.should_not contain("@#{plan.method_symbol(replace)}(")
+          else
+            body.should contain("@GC_malloc(")
+            body.should contain("@#{plan.method_symbol(replace)}(")
+          end
+          native_reference_program_output(output).should eq(oracle[:stdout])
+        end
+
+        output = File.join(scratch, "#{mode}-graph-probe")
+        observe_native_instance_emission(project, output, mode, transform_ir: ->(ir : String) { expose_native_root_slots(ir) },
+          link_object: host, instance_optimization: schedule, manifest: manifest)
+        executable = File.join(output, "bundle", "bin", "program")
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = Process.run(executable, ["0", "0"], clear_env: true, output: stdout, error: stderr)
+        status.success?.should be_true, "#{mode}: #{stderr}"
+        stdout.to_s.should eq(oracle[:stdout])
+        stderr.to_s.should eq("physical roots preserved 3\n")
+
+        # Dropping the self-linked root after the producer exits must lose
+        # that object while preserving the cycle.
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = Process.run(executable, ["0", "1"], clear_env: true, output: stdout, error: stderr)
+        status.exit_code?.should eq(7), "#{mode}: #{stderr}"
+        stdout.to_s.should eq(oracle[:stdout])
+        stderr.to_s.should eq("lost physical object 2\n")
+
+        {1 => "", 2 => "34\n34\n", 3 => "34\n34\n17\n17\n"}.each do |request, prefix|
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [request.to_s, "0"], output: stdout, error: stderr)
+          status.exit_signal?.should eq(Signal::TRAP), "#{mode} request #{request}: #{stderr}"
+          stdout.to_s.should eq(prefix)
+          stderr.to_s.should eq("refusing heap request #{request}\n")
+        end
+      end
+    end
+  end
 end
 
 describe "ProductCompiler virtual scalar locals" do

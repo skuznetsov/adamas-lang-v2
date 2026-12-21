@@ -997,6 +997,28 @@ claim about stack tracing, reclaiming an existing root early or
 preserving the default profile's exhaustion threshold. A new observer,
 field representation or collector entry needs a fresh proof.
 
+### Virtual local graphs
+
+The opt-in `bdwgc-8.2.12-virtual-graph-locals-v1` profile includes the
+[scalar permission](#virtual-scalar-locals-experimental-placement-contract)
+and extends it to a closed graph of fresh objects with Int32 and strong
+reference fields. A local graph has no heap identity only after the
+[whole-method check](OPTIMIZATION_SDD.md#eliminating-closed-local-graphs)
+proves every use. Every edge must stay inside that method's allocation
+set for its entire lifetime. A reference to a formal disqualifies the
+method even if a later store overwrites it before the first read.
+A missing fact, an exhausted budget or any observer leaves the physical
+allocation and rooting obligations in force.
+
+Self links, mutual cycles and multiple incoming edges can then exist
+as allocation IDs alone. No physical object can point into a virtual
+graph. Retire the entire invocation's slot range together. Every
+remaining heap object keeps its own registered slot across calls and
+collections, including when it participates in a separate physical
+cycle. Only a virtual request loses its opportunity for allocation
+failure and collection. The default runtime and the scalar-only profile
+continue to allocate objects with strong links.
+
 ### Strong reference fields and shadow retention
 
 A main-program construction may combine Int32 and strong reference

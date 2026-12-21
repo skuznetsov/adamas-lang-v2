@@ -573,7 +573,7 @@ or LLVM pipeline.
 Select `ScalarReplaceLocalFields` internally for scalar replacement of
 aggregates (SROA) on the Int32 fields of fresh method-local objects.
 For a mixed layout, match every initializer against the access trace.
-Emit a strong reference store at its original position, including a
+For a physical object emit a strong store at its original position, including a
 self link to the fresh allocation. Only the Int32 definitions enter the
 field map, joins and deferred stores. The earlier forwarding and store
 elimination schedules keep these mixed local calls intact.
@@ -679,15 +679,17 @@ protocol or toolchain changes.
 
 ### Eliminating local scalar allocations
 
-Only the [virtual scalar contract](MEMORY_SDD.md#virtual-scalar-locals-experimental-placement-contract)
-together with `ScalarReplaceLocalFields` allows the
+The [virtual scalar contract](MEMORY_SDD.md#virtual-scalar-locals-experimental-placement-contract)
+and its [graph extension](#eliminating-closed-local-graphs) allow the
 [schedule](../src/adamas_v2/native/native_instance_optimization.cr) to
-remove storage. Require an Int32 result, only Int32 fields, a complete
+remove storage in `ScalarReplaceLocalFields`. The scalar case requires
+an Int32 result, only Int32 fields, a complete
 scoped `NoEscape` proof for every allocation and an exact field trace
 covering every local call. Check every invocation against the same
 method IR. A budget gap, finalizer, implicit base observer, thread
-publication or foreign retention prevents virtualization. Objects with
-strong links and returned objects keep their physical representation.
+publication or foreign retention prevents virtualization. Returned
+objects always stay physical. The scalar-only profile also keeps all
+objects with strong links physical.
 
 Virtualize the whole allocating method or none of it. Compute scalar
 definitions, joins and checked operations in their original control
@@ -719,6 +721,55 @@ For those nine, both SROA profiles in debug and release matched Crystal
 output. All nine retained fewer `GC_malloc` call sites after release
 O2. No execution times were measured. Repeat the comparison if
 the collector, lowering or toolchain changes.
+
+### Eliminating closed local graphs
+
+Require the [graph runtime contract](MEMORY_SDD.md#virtual-local-graphs),
+the same whole-method escape, observer and call-site checks, and a
+complete field trace. The [schedule](../src/adamas_v2/native/native_instance_optimization.cr)
+records fresh allocation IDs in program order. Check each reference
+initializer and every arm of each setter against the IDs available at
+that point. Reject used setter results. Reject external children even
+when their fields are never read. Each admitted setter must perform
+one exact strong store and return a literal. Replay its write witness
+against the sealed trace even when the call disappears.
+
+Track links by holder ID and field. Follow one edge per source getter
+through sharing, self links, cycles and later rewrites. Keep the existing
+bounds on link maps and paths. A failed proof cannot retire even a
+prefix of a method's roots. In a virtual graph, omit every constructor
+request, root argument, field store, pointer select and setter call.
+Keep the authenticated Int32 comparisons at the original choices so
+the remaining scalar selects have dominating predicates. Preserve
+checked reads even when their values are discarded before a rewire.
+
+The [product test](../spec/native/native_instance_product_integration_spec.cr)
+calls the [cyclic method](../spec/native/fixtures/instance-bridge-local-graphs/main.cr)
+twice between physical constructions. The [collector probe](../spec/native/fixtures/instance-bridge-local-graphs/retired_graph_roots.c)
+checks the compacted table at every surviving request, forces collection
+and checks the exact cycle, self link and payloads after the producer
+thread exits. Clearing only the final root must clear its weak link
+while the cycle survives. Refuse each surviving request independently
+and require a trap at the corresponding output prefix. Repeat in debug
+and release after changes to the graph proof, collector or slot mapping.
+
+On Darwin arm64 with Crystal 1.21.1 and LLVM 22.1.8, the five default
+schedules plus scalar-only SROA produced byte-identical LLVM IR to
+`f7f7a53` on 46 admitted fixtures (276 pairs). Six refusals were
+unchanged. Graph SROA changed eight of the 46 inputs relative to
+scalar-only SROA. For those eight, all 32 executions across both
+profiles and both build modes matched Crystal. Each graph version
+had fewer static `GC_malloc` call sites after O2.
+
+A separate probe redirected just the generated calls to a counting
+wrapper around the same allocator. Debug and release agreed on all
+eight pairs and still matched Crystal output. In the
+[shared selection example](../spec/native/fixtures/instance-bridge-local-shared-select/main.cr)
+eight static sites became one after O2, while requests at runtime
+fell from 57 to one. The [cyclic example](../spec/native/fixtures/instance-bridge-local-graphs/main.cr)
+went from six requests to one. The [mixed closed and external cases](../spec/native/fixtures/instance-bridge-local-links/main.cr)
+went from twelve to eight. These counts measure heap requests only.
+Repeat both probes after changes to the profile, lowering or toolchain.
 
 ### Reading scalars through a local reference field
 
@@ -880,7 +931,7 @@ paths agree with the first definition. A binary tree with at most 32
 leaf occurrences needs at most 63 visits and 31 selects per read.
 The single-input path still walks the descending intervals iteratively.
 
-The emitter reuses comparisons from physical setters. It no longer
+The emitter reuses comparisons from the original setter conditions. It no longer
 combines upper bounds into an OR for each scalar alternative. In the
 [three-input example](../spec/native/fixtures/instance-bridge-local-shared-select/main.cr),
 the last setter splits the maps by y. For x ≤ 0 both sides use the same
@@ -921,7 +972,7 @@ It does not time the unmodified product executable.
 #### Physical edges and checked results
 
 The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
-shares comparisons within a method. It evaluates pure pointer selects
+shares comparisons within a method. For physical graphs it evaluates pure pointer selects
 over already rooted children and calls the original strong setter once
 per tree. The physical pointer is selected from the source tree in
 both schedules. SROA selects the scalar from the map for the entire getter path.
@@ -961,7 +1012,7 @@ In a scalar-returning method, each intermediate holder must be a fresh
 local of the same class. At each
 [sealed setter](MEMORY_SDD.md#first-method-local-allocation-and-shadow-escape-facts),
 check the ordered write witness and update the target allocation ID for
-that holder and field. Leave the physical setter call in the program.
+that holder and field. Keep the setter call for every physical holder.
 It performs one strong store and returns a literal without allocating,
 reading scalar fields or running user callbacks. Any extension of that
 contract requires a new proof of what can observe pending scalar writes.

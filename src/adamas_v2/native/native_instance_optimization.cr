@@ -319,12 +319,25 @@ module AdamasV2
         # One emitted method has one calling convention. Every invocation
         # must use this exact IR before we can drop its caller-owned roots.
         calls = calls_by_method.try(&.[ir.method]?)
-        virtual = scalar_count == fields.size && ir.method.result_type.kind.int32? &&
-                  !calls.nil? && calls.all? { |call| call.method_ir.same?(ir) }
+        all_calls = !calls.nil? && calls.all? { |call| call.method_ir.same?(ir) }
+        graph = plan.runtime_facts.permits_virtual_graph_locals? && scalar_count != fields.size &&
+                fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? } &&
+                closed_local_links?(ir)
+        virtual = (scalar_count == fields.size || graph) && ir.method.result_type.kind.int32? && all_calls
         tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode, virtual)
-        if chain = tracker.track(plan, ir, scalar_count)
+        chain = tracker.track(plan, ir, scalar_count)
+        complete = virtual && chain && ir.operations.all? do |op|
+          !op.kind.call_int32? || (graph && op.scalar_call.try(&.reference_id)) || chain.has_key?(op)
+        end
+        if virtual && graph && (!complete || !tracker.external_receivers.empty?)
+          # A failed graph proof must retain the physical writeback schedule.
+          virtual = false
+          tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode, false)
+          chain = tracker.track(plan, ir, scalar_count)
+        end
+        if chain
           if virtual
-            next unless ir.operations.all? { |op| !op.kind.call_int32? || chain.has_key?(op) }
+            next unless complete
             virtualized.not_nil! << ir
           end
           forwards.merge!(chain)
@@ -336,6 +349,42 @@ module AdamasV2
         end
       end
       NativeInstanceOptimizationResult.new(plan, forwards, external_receivers, scalarized, materializations, virtualized)
+    end
+
+    # Check every strong store at its original point, including overwritten and
+    # unread edges. A formal is never a fresh allocation, even if it aliases one.
+    private def self.closed_local_links?(ir : ProjectNativeInstanceMethodIR) : Bool
+      locals = Set(Int32).new
+      dropped = Set(Int32).new
+      ir.operations.each do |op|
+        return false if (left = op.left_id) && dropped.includes?(left)
+        return false if (right = op.right_id) && dropped.includes?(right)
+        return false if (receiver = op.receiver_id) && dropped.includes?(receiver)
+        return false if (reference = op.scalar_call.try(&.reference_id)) && dropped.includes?(reference)
+        if op.kind.allocate?
+          return false unless (id = op.result_id) && locals.add?(id)
+        elsif op.kind.initialize_field? && op.field.try(&.value_type.kind.reference?)
+          return false unless (receiver = op.receiver_id) && locals.includes?(receiver) &&
+                              (source = op.left_id) && locals.includes?(source)
+        elsif op.kind.call_int32? && (call = op.scalar_call) && (source = call.reference_id)
+          return false unless (receiver = op.receiver_id) && locals.includes?(receiver) &&
+                              locals.includes?(source)
+          if choice = call.choice
+            valid = true
+            choice.each_guard do |guard|
+              valid = false unless locals.includes?(guard.then_id) && locals.includes?(guard.else_id) &&
+                                   !dropped.includes?(guard.parameter_id)
+            end
+            return false unless valid
+          end
+          # Setter results are literals, but dropping a used result would leave
+          # its SSA definition unavailable to the rest of the method.
+          id = op.result_id
+          return false unless id
+          dropped << id
+        end
+      end
+      true
     end
 
     # One trace cursor per method and one field map per object. Publish only after the complete chain
@@ -380,8 +429,8 @@ module AdamasV2
             field = op.field
             return unless field && matches?(field, op)
             @cursor += 1
-            # Strong stores remain eager. Record only the pointer's identity,
-            # separately from the scalar definitions that can become phis.
+            # Record identity separately from scalar definitions. Physical
+            # objects still require eager strong stores.
             if field.value_type.kind.reference?
               source = op.left_id
               return unless id && source && !links.first.has_key?({id, field})
@@ -401,8 +450,8 @@ module AdamasV2
             target = call.target
             leaf = plan.program.method_ir_at(method_index)
             if child = call.reference_id
-              # Replay the exact edge update, but leave the store itself in
-              # the call stream. It cannot allocate or read scalar state.
+              # Replay even a virtual setter against the exact field trace.
+              # Its validated body cannot allocate or read scalar state.
               store = target.local_reference_setter
               emitted = leaf.local_reference_setter
               return unless store && emitted && !call.projection && states.has_key?(child) &&
