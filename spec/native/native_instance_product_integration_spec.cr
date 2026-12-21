@@ -5697,3 +5697,170 @@ describe "ProductCompiler multiple local links" do
     end
   end
 end
+
+private def expose_native_independent_roots(ir : String) : String
+  count = ir.match(/@instance_roots = internal global \[(\d+) x ptr\]/).not_nil![1]
+  expose_native_root_slots(ir) + <<-LLVM
+
+    define i32 @adamas_spec_root_count() {
+    entry:
+      ret i32 #{count}
+    }
+
+    LLVM
+end
+
+describe "ProductCompiler independent local links" do
+  it "preserves independent guards, strong stores and aliases across collection" do
+    fixture = File.join(__DIR__, "fixtures", "instance-bridge-local-independent")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("24\n35\n35\n46\n11\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-independent-roots") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "root_order.c"))
+      %w(debug release).each do |mode|
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+          output = File.join(scratch, "#{mode}-#{schedule}")
+          observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
+            transform_ir: ->(ir : String) { expose_native_independent_roots(ir) }, link_object: host,
+            instance_optimization: schedule)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" && entry.method.owner.qualified_name == "Node" }
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+          proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, schedule)
+          proof.scalarized?(local).should eq(schedule.scalar_replace_local_fields?)
+          body.scan(/call ptr @adamas_spec_allocate\(/).size.should eq(7)
+          {"link" => "ptr", "step" => "i32", "read" => "i32"}.each do |name, type|
+            method = plan.method_irs.find! { |entry| entry.method.name == name && entry.method.owner.qualified_name == "Node" }
+            count = schedule.scalar_replace_local_fields? ? 0 : {"link" => 2, "step" => 3, "read" => 1}[name]
+            body.scan(/call #{type} @#{plan.method_symbol(method)}\(/).size.should eq(count)
+          end
+          if schedule.scalar_replace_local_fields?
+            body.should match(/%linked_scalar_\d+ = select i1 /)
+            body.should contain("@llvm.sadd.with.overflow.i32")
+            short = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, schedule, max_field_operations: 1)
+            short.scalarized?(local).should be_false
+            local.operations.each do |op|
+              short.forwards.has_key?(op).should be_false
+              short.materializations_before(op).should be_empty
+            end
+          end
+          executable = File.join(output, "bundle", "bin", "program")
+          [0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 22, 29].each do |refuse|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable,
+              args: [refuse.to_s], output: stdout, error: stderr)
+            if refuse == 0
+              status.success?.should be_true, "#{mode} #{schedule}: #{stderr}"
+              stdout.to_s.should eq(oracle[:stdout])
+              stderr.to_s.should be_empty
+            else
+              completed = refuse < 2 ? 0 : (refuse - 2) // 7
+              expected_prefix = ["24\n", "35\n", "35\n", "46\n"].first(completed).join
+              stdout.to_s.should eq(expected_prefix)
+              status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{schedule} request #{refuse}: #{stderr}"
+              stderr.to_s.should eq("refusing heap request #{refuse}\n")
+            end
+          end
+        end
+      end
+    end
+  end
+
+  it "selects twelve cells across three inputs and emits the direct body for an oversized product" do
+    fixture = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    source = fixture.split("\nowner = Node.new(10)").first
+    # Split x a second time after splitting y. The last choice uses z.
+    source = source.sub("    if x > 0\n      if y > 0", "    if y > 1\n      if x > 10")
+    source = source.sub("    if y > 0\n      hub2", "    if z > 2\n      hub2")
+    [false, true].each do |oversized|
+      formals = oversized ? "z : ::Int32, u : ::Int32, v : ::Int32" : "z : ::Int32"
+      program = source.sub("y : ::Int32)", "y : ::Int32, #{formals})")
+      if oversized
+        # Two unrelated writes bring the same final projection to 48 cells.
+        extra = ["u", "v"].map do |name|
+          "    if #{name} > 0\n      a.replace(b, 0)\n    else\n      a.replace(d, 0)\n    end\n"
+        end.join
+        program = program.sub("    if x > 0", extra + "    if x > 0")
+      end
+      expected = IO::Memory.new
+      text = String.build do |io|
+        io << program << "\nowner = Node.new(10)\n"
+        [0, 10, 11].each do |x|
+          [1, 2].each do |y|
+            [2, 3].each do |z|
+              io << "puts(owner.local(#{x}, #{y}, #{z}#{oversized ? ", 1, 0" : ""}))\n"
+              expected.puts(x > 0 ? (y > 1 && x > 10 ? 24 : 35) : (z > 2 ? 35 : 46))
+            end
+          end
+        end
+      end
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-independent-product") do |scratch|
+        project = File.join(scratch, "project")
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), text)
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq(expected.to_s)
+        bodies = {AdamasV2::NativeInstanceOptimizationMode::Direct,
+                  AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.map do |schedule|
+          output = File.join(scratch, schedule.to_s)
+          observed = observe_native_instance_emission(project, output, "release", report_enabled: true, instance_optimization: schedule)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, schedule)
+          proof.scalarized?(local).should eq(schedule.scalar_replace_local_fields? && !oversized)
+          stdout = IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"), output: stdout)
+          status.success?.should be_true
+          stdout.to_s.should eq(oracle[:stdout])
+          native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+        end
+        (bodies[0] == bodies[1]).should eq(oversized)
+      end
+    end
+  end
+
+  it "checks overflow only for the selected scalar after independent guards" do
+    fixture = File.join(__DIR__, "fixtures", "instance-bridge-local-independent")
+    source = File.read(File.join(fixture, "main.cr")).sub("::Node.new(20)", "::Node.new(2147483644)")
+    source = source.split("\nowner = Node.new(10)").first + "\nowner = Node.new(10)\n"
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-independent-overflow") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "root_order.c"))
+      { {0, "1, 1"}, {1, "1, 0"}, {2, "0, 1"}, {3, "0, 0"} }.each do |(choice, args)|
+        project = File.join(scratch, "source-#{choice}")
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), source + "puts(owner.local(#{args}))\n")
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        if choice == 0
+          oracle[:success].should be_false
+          oracle[:stderr].should contain("OverflowError")
+        else
+          oracle[:success].should be_true, oracle[:stderr]
+          oracle[:stdout].should eq(choice == 3 ? "46\n" : "35\n")
+        end
+        %w(debug release).each do |mode|
+          {AdamasV2::NativeInstanceOptimizationMode::Direct,
+           AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+            output = File.join(scratch, "#{choice}-#{mode}-#{schedule}")
+            observe_native_instance_emission(project, output, mode,
+              transform_ir: ->(ir : String) { expose_native_independent_roots(ir) }, link_object: host,
+              instance_optimization: schedule)
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+              args: ["0", choice.to_s, "1"], output: stdout, error: stderr)
+            if choice == 0
+              status.exit_signal?.should eq(Signal::TRAP), stderr.to_s
+              stdout.to_s.should be_empty
+            else
+              status.success?.should be_true, stderr.to_s
+              stdout.to_s.should eq(oracle[:stdout])
+            end
+            stderr.to_s.should be_empty
+          end
+        end
+      end
+    end
+  end
+end

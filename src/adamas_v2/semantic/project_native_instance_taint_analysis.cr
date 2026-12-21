@@ -96,7 +96,7 @@ module AdamasV2
 
     private def cover_method(ir : ProjectNativeInstanceMethodIR, receiver_origin : ProjectHirNodeHandle) : ProjectNativeInstanceTaintGap?
       allocations = {} of Int32 => ProjectNativeInstanceIROperation
-      bindings = ProjectNativeInstanceLinkStates.new
+      bindings = ProjectNativeInstanceLinkStates.for_analysis(ir.method)
       initialized = Set(Int32).new
       ir.operations.each do |operation|
         return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(operation.source)
@@ -138,6 +138,7 @@ module AdamasV2
               @field_accesses << ProjectNativeInstanceFieldAccess.new(ProjectNativeInstanceIROperationKind::FieldWrite, witness)
             end
             bindings.store(id.not_nil!, store.field, call.reference_id.not_nil!, call.choice)
+            return ProjectNativeInstanceTaintGap::BudgetExhausted if bindings.exhausted?
             next
           end
           if projection = call.projection

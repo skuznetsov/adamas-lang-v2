@@ -725,7 +725,7 @@ Recheck after changes to the admitted calls, emitter, layout or toolchain.
 
 An allocating method can use a sequence of explicit `if/else` trees
 to set strong reference fields. Each guard is an authenticated signed
-`>` comparison of the same immutable Int32 parameter with a decimal
+`>` comparison of an immutable Int32 parameter with a decimal
 Int32 literal. Each arm is another tree or a single setter call. All
 leaves of one tree share the same fresh receiver, setter and scalar
 literal. A leaf chooses a previously constructed local or alias.
@@ -733,19 +733,22 @@ Different trees may update different holders. The
 [method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
 records both child origins and nested guards. Authenticate every leaf
 against the original syntax, even an arm that no Int32 input can take.
-Reject missing arms, unrelated effects and comparisons of different
-parameters rather than assuming independence.
+Bind each guard to its own exact formal and literal, including inside
+another guard. Reject missing arms, unrelated effects and computed
+conditions. The new signature accepts two or more Int32 inputs and
+returns Int32. It requires fresh locals and at least one setter tree.
+Existing reference-parameter signatures keep their own admission rules.
 
 #### Bounded reference states
 
 The [link states](../src/adamas_v2/semantic/project_native_instance_link_states.cr)
-partition the signed input domain in descending order. An interval's
+partition each signed input in descending order. An interval's
 inclusive upper endpoint is a representative because every admitted
 comparison is constant throughout it. A new threshold splits just the
 interval containing it, copying that interval's current holder-to-child
 map. An existing threshold or `Int32::MAX` causes no split. Thus K
-distinct thresholds give at most K + 1 live maps, even with repeated
-or nested decisions. A new tree updates one field in every interval
+distinct thresholds on a single input give at most K + 1 live maps,
+even with repeated or nested decisions. A new tree updates one field in every interval
 using its representative. Unconditional writes and initializations
 update all maps. With F live link slots this costs O((K + 1) * F)
 space for bindings. Work can still be quadratic in the number of
@@ -755,17 +758,47 @@ Follow each projected path from start to finish in the *same* map.
 Combining two paths at an intermediate getter could invent a receiver.
 Scalar state remains per allocation because each scalar write names a
 definite object. At a read, collect the latest scalar definitions,
-including alias writes and earlier field merges. Emit a select only
-where the receiver changes between adjacent intervals, from high to
-low, then evaluate the checked leaf once. A projected external argument
-after a choice or an incomplete [proof](MEMORY_SDD.md#local-field-forwarding-proof)
+including alias writes and earlier field merges. With one axis, emit
+a select only where the receiver changes between adjacent intervals,
+from high to low. Evaluate the checked leaf once. A projected external
+argument after a choice or an incomplete [proof](MEMORY_SDD.md#local-field-forwarding-proof)
 keeps direct emission for the whole method.
+
+#### Independent inputs
+
+Partition by formal ID and threshold. A cell holds one complete link
+map and an inclusive upper bound per axis. An omitted bound means
+`Int32::MAX`. With N cells and C intervals on an axis, a new cut there
+adds N / C cells. For a multi-Int32 method the limit is **32 cells**
+from the first cut. Check the increment against the remaining capacity
+before cloning any map. An oversized product ends the proof for this
+method even if the operation budget is larger. The original setter trees
+and calls still compile. Single-parameter methods keep the interval bound
+above and their existing operation budgets.
+
+Insert each lower half immediately after its upper half. This keeps
+every corner before all corners it dominates. Start with the all-MAX
+value. For each subsequent corner, keep the previous value if *any*
+input exceeds its bound, otherwise take this corner's definition.
+The smallest matching corner is the upper corner of the actual cell.
+It follows every other match. Never coalesce adjacent equal receivers
+across axes. In the [two-input fixture](../spec/native/fixtures/instance-bridge-local-independent/main.cr)
+the two middle corners both select `c` but match different inputs.
+Dropping one can select `b` for the wrong input.
+
+The [product tests](../spec/native/native_instance_product_integration_spec.cr)
+also check all twelve cells formed by two cuts on x and one each on
+y and z, including equality at each threshold. Two additional binary
+cuts would require 48 cells. In that case the emitted method must match
+the direct LLVM body byte for byte.
+
+#### Physical edges and checked results
 
 The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
 shares comparisons within a method. It evaluates pure pointer selects
 over already rooted children and calls the original strong setter once
 per tree. The physical pointer is selected from the source tree in
-both schedules. The scalar selection in SROA uses the interval proof.
+both schedules. SROA selects the scalar from the proof for the whole input cell.
 This separation lets a C observer detect a wrong physical edge even
 when the scalar result is correct.
 

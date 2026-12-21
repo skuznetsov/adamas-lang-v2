@@ -541,8 +541,12 @@ observers check prior root membership, exact links and scalar values
 before and after collection at each subsequent request, then on normal
 return. In the nested case the seventh allocation observes all three
 physical links and both alias writes, including the unselected objects.
-Refusing any request must still trap before output. The slot checks
-are explicit because a conservative scan can retain an unrooted object.
+The [independent-input observer](../spec/native/fixtures/instance-bridge-local-independent/root_order.c)
+checks exact addresses in 29 slots across four invocations, including
+each prior group at every later collection boundary. Refusing a request
+must still trap with only the output of earlier completed calls.
+Explicit slot checks matter because a conservative scan can retain an
+unrooted object.
 
 Reserve one contiguous range of caller slots per invocation, with one
 slot per allocation in source order. The caller passes the base address.
@@ -649,8 +653,8 @@ per guard (statement and condition) and three per leaf (call, store,
 literal return). Traverse in source order and record each alternative's
 write at its store, including a cut before its return. For each later
 projected call charge the caller operation once, then a complete trace
-per input interval in descending order. H getters, a three-operation
-leaf and P intervals cost `1 + P * (2 * H + 3)`, even when receivers
+per input cell in upper-corner order. H getters, a three-operation
+leaf and P cells cost `1 + P * (2 * H + 3)`, even when receivers
 coincide. Ordinary calls and unconditional stores still count once.
 A post-choice external receiver lacks a local proof. Exhausting either
 budget withholds all substitutions and writebacks for the method.
@@ -664,6 +668,20 @@ distinct cuts the 33 intervals cost 447 operations in total, so this
 method keeps direct emission by default and scalarizes at the exact
 explicit budget. These limits bound the recorded analysis evidence.
 They do not measure the cost of source validation or copying link maps.
+
+For [independent scalar inputs](OPTIMIZATION_SDD.md#independent-inputs)
+the 32-cell bound is separate from each query's evidence limit.
+Five binary inputs fit exactly. A sixth makes every allocation's
+escape result unknown and interrupts field coverage with
+`BudgetExhausted`. No partial replacement or delayed writeback survives.
+This also applies to a 24-input method with explicit 4,096-operation
+budgets. Validation authenticates every source guard, arm and field
+without constructing the product. In this all-Int32 profile, reference
+fields start at self and every alternative names a fully initialized
+fresh local of that class. One representative suffices to validate
+initialization and projection types. It cannot justify a scalar
+replacement. Revisit this distinction before admitting an external
+reference, optional link or heterogeneous target in this profile.
 
 Source-only alias bindings are checked before these queries. They change
 neither the IR operation count nor the allocation identity of a witness.

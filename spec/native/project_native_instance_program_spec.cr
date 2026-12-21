@@ -3420,7 +3420,7 @@ describe "conditional local reference paths" do
     proof.scalarized?(ir).should be_true
     forwarded = proof.forwards[projected]
     alternative = forwarded.alternatives.first
-    alternative.choice.should eq(choice)
+    alternative.bounds.first.should eq(choice)
     {forwarded.receiver_id, alternative.receiver_id}.should eq({b.result_id, c.result_id})
     read = forwarded.leaf.projected_scalar_read.not_nil!
     write = proof.forwards[update_b].leaf.operations.find!(&.kind.field_write?)
@@ -3695,7 +3695,7 @@ describe "multiple local link proofs" do
     proof.scalarized?(ir).should be_true
     forwarded = proof.forwards[projected]
     alternatives = forwarded.alternatives
-    alternatives.map(&.choice.threshold).should eq([20, 10, 0])
+    alternatives.map(&.bounds.first.threshold).should eq([20, 10, 0])
     forwarded.receiver_id.should eq(b.result_id)
     alternatives.map(&.receiver_id).should eq([e.result_id, b.result_id, e.result_id])
     read = forwarded.leaf.projected_scalar_read.not_nil!
@@ -3710,6 +3710,163 @@ describe "multiple local link proofs" do
         short.scalarized?(ir).should be_false
         short.forwards.should be_empty
         ir.operations.each { |op| short.materializations_before(op).should be_empty }
+      end
+    end
+  end
+end
+
+describe "independent local reference guards" do
+  it "checks both formal identities in nested guards and preserves their link outcomes" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-independent"))
+    _, program = build_instance_program(project, "independent-choice-seal")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+    choices = ir.operations.select { |entry| !entry.scalar_call.try(&.choice).nil? }
+    choices.size.should eq(3)
+    op = choices[1]
+    call = op.scalar_call.not_nil!
+    root = call.choice.not_nil!
+    nested = root.then_choice.not_nil!
+    {root.parameter_id, nested.parameter_id}.should eq({1, 2})
+    a, b, c, d, hub, hub2 = ir.allocations.first(6)
+    states = AdamasV2::ProjectNativeInstanceLinkStates.new
+    field = call.target.local_reference_setter.not_nil!.field
+    ir.allocations.each do |allocation|
+      id = allocation.result_id.not_nil!
+      states.store(id, field, id)
+    end
+    ir.operations.each do |operation|
+      next unless setter = operation.scalar_call
+      next unless store = setter.target.local_reference_setter
+      next unless child = setter.reference_id
+      states.store(operation.receiver_id.not_nil!, store.field, child, setter.choice)
+    end
+    states.exhausted?.should be_false
+    states.size.should eq(4)
+    paths = [] of Tuple(Int32, Int32)
+    states.each do |links, _|
+      first = links[{a.result_id.not_nil!, field}]
+      second = links[{first, field}]
+      paths << {first, second}
+    end
+    paths.sort.should eq([
+      {hub.result_id.not_nil!, b.result_id.not_nil!},
+      {hub.result_id.not_nil!, c.result_id.not_nil!},
+      {hub2.result_id.not_nil!, c.result_id.not_nil!},
+      {hub2.result_id.not_nil!, d.result_id.not_nil!},
+    ].sort)
+
+    [0, 1, 3].each do |wrong_id|
+      forged = root.copy_with(then_choice: nested.copy_with(parameter_id: wrong_id))
+      changed = ir.operations.dup
+      changed[changed.index(op).not_nil!] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+        op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, call: call.copy_with(choice: forged))
+      expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+    end
+    full = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 4096)
+    full.coverage_gap.should be_nil
+    cost = full.evidence.size
+    exact = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: cost)
+    exact.evidence.should eq(full.evidence)
+    exact.coverage_gap.should be_nil
+    short = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: cost - 1)
+    short.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+    short.evidence.should eq(full.evidence.first(cost - 1))
+    mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+    proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode, max_escape_operations: 4096, max_field_operations: 4096)
+    proof.scalarized?(ir).should be_true
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost).scalarized?(ir).should be_true
+    schedule.run(plan, mode, max_escape_operations: cost - 1, max_field_operations: cost).scalarized?(ir).should be_false
+    schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost - 1).scalarized?(ir).should be_false
+  end
+
+  it "keeps unguarded local methods outside the multi-scalar signature" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    start = source.index("    if x > 0").not_nil!
+    finish = source.index("    b_alias.step", start).not_nil!
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("independent-choice-required") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source[0, start] + source[finish..])
+      expect_raises(Exception, /MethodRejected:UnsupportedInstanceMethodSignature/) do
+        build_instance_program(File.realpath(scratch), "independent-choice-required")
+      end
+    end
+  end
+
+  it "reuses repeated cuts independently on each formal" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    branches = [{"x", 0}, {"y", 0}, {"x", 10}, {"y", 10}, {"x", 0}, {"y", 0}].map do |formal, threshold|
+      "    if #{formal} > #{threshold}\n      hub.replace(b, 0)\n    else\n      hub.replace(d, 0)\n    end"
+    end
+    start = source.index("    if x > 0").not_nil!
+    finish = source.index("    b_alias.step", start).not_nil!
+    source = source[0, start] + branches.join("\n") + "\n" + source[finish..]
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("independent-choice-cuts") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(File.realpath(scratch), "independent-choice-cuts")
+      ir = program.method_irs.find! { |entry| entry.method.name == "local" }
+      states = AdamasV2::ProjectNativeInstanceLinkStates.new
+      choices = ir.operations.select { |op| !op.scalar_call.try(&.choice).nil? }
+      choices.size.should eq(6)
+      choices.each do |op|
+        call = op.scalar_call.not_nil!
+        states.store(op.receiver_id.not_nil!, call.target.local_reference_setter.not_nil!.field,
+          call.reference_id.not_nil!, call.choice)
+      end
+      states.exhausted?.should be_false
+      states.size.should eq(9)
+    end
+  end
+
+  {5, 6, 24}.each do |count|
+    it "bounds independent guard states for #{count} formals" do
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+      formals = (0...count).map { |i| "p#{i} : ::Int32" }.join(", ")
+      branches = (0...count).map do |i|
+        receiver = ["a", "b", "c", "d", "hub", "hub2"][i % 6]
+        "    if p#{i} > 0\n      #{receiver}.replace(b, 0)\n    else\n      #{receiver}.replace(d, 0)\n    end"
+      end.join("\n")
+      source = source.sub("x : ::Int32, y : ::Int32", formals)
+      start = source.index("    if x > 0").not_nil!
+      finish = source.index("    b_alias.step", start).not_nil!
+      source = source[0, start] + branches + "\n" + source[finish..]
+      source = source[0, source.index("owner = Node.new").not_nil!] +
+               "owner = Node.new(10)\nputs(owner.local(#{Array.new(count, 1).join(", ")}))\n"
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("independent-choice-budget") do |scratch|
+        File.write(File.join(scratch, "main.cr"), source)
+        _, program = build_instance_program(File.realpath(scratch), "independent-choice-budget")
+        facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+        ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        choices = ir.operations.select { |op| !op.scalar_call.try(&.choice).nil? }
+        choices.size.should eq(count)
+        states = AdamasV2::ProjectNativeInstanceLinkStates.new
+        choices.each do |op|
+          call = op.scalar_call.not_nil!
+          states.store(op.receiver_id.not_nil!, call.target.local_reference_setter.not_nil!.field,
+            call.reference_id.not_nil!, call.choice)
+        end
+        states.exhausted?.should eq(count > 5)
+        states.size.should be <= AdamasV2::ProjectNativeInstanceLinkStates::MAX_INDEPENDENT_STATES
+        states.size.should eq(32) if count == 5
+        gap = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 4096).coverage_gap
+        escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 4096)
+        escape.size.should eq(ir.allocations.size)
+        if count > 5
+          gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+          escape.all? { |fact| fact.escape.unknown? && fact.unknown_reason.try(&.budget_exhausted?) }.should be_true
+        else
+          gap.should be_nil
+          escape.all?(&.escape.no_escape?).should be_true
+        end
+        mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode, max_escape_operations: 4096, max_field_operations: 4096)
+        proof.scalarized?(ir).should eq(count == 5)
+        if count > 5
+          proof.forwards.should be_empty
+          ir.operations.each { |op| proof.materializations_before(op).should be_empty }
+        end
       end
     end
   end

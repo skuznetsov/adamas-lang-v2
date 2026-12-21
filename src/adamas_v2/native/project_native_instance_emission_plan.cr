@@ -282,8 +282,7 @@ module AdamasV2
       planned = class_for(ir.method.owner)
       next_id = formals.size
       receivers = Set(Int32).new
-      states = ProjectNativeInstanceLinkStates.new
-      choice_parameter : Int32? = nil
+      states = ProjectNativeInstanceLinkStates.for_validation(ir.method)
       index = 0
       calls = 0
       while index < operations.size - 1
@@ -329,14 +328,11 @@ module AdamasV2
                                 store.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
                                 @program.inventory.resolve_field(ir.method.owner, store.field.name).try(&.same?(store.field))
             if choice = call.choice
-              parameter = formals[choice.parameter_id]?
-              return false unless choice.parameter_id > 0 && parameter && parameter.value_type.kind.int32? &&
-                                  choice.then_id == reference_id &&
-                                  (!choice_parameter || choice_parameter == choice.parameter_id)
-              choice_parameter = choice.parameter_id
+              return false unless choice.then_id == reference_id
               valid = true
               choice.each_guard do |guard|
-                valid = false unless guard.parameter_id == choice.parameter_id &&
+                guard_formal = formals[guard.parameter_id]?
+                valid = false unless guard.parameter_id > 0 && guard_formal && guard_formal.value_type.kind.int32? &&
                                      receivers.includes?(guard.then_id) && receivers.includes?(guard.else_id)
                 valid = false if guard.then_choice && guard.then_choice.not_nil!.then_id != guard.then_id
                 valid = false if guard.else_choice && guard.else_choice.not_nil!.then_id != guard.else_id

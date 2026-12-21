@@ -313,6 +313,12 @@ module AdamasV2
       !returned_allocation.nil? || !forwarded_reference_formal.nil?
     end
 
+    protected def self.scalar_signature?(method : ProjectNativeInstanceMethod) : Bool
+      parameters = method.parameters
+      method.result_type.kind.int32? && !parameters.empty? &&
+        parameters.all? { |parameter| parameter.value_type.kind.int32? && !parameter.instance_variable }
+    end
+
     protected def self.reference_forwarding_signature?(method : ProjectNativeInstanceMethod) : Bool
       owner_type = ProjectNativeInstanceValueType.reference(method.owner)
       parameters = method.parameters
@@ -348,8 +354,8 @@ module AdamasV2
       reference_field_result = self.class.reference_field_result_signature?(@method)
       reference_int32 = self.class.reference_int32_signature?(@method)
       unless reference_forwarding || allocated_reference || reference_field_result || reference_int32 ||
-             (@method.result_type.kind.int32? && @method.parameters.size == 1 &&
-             @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable)
+             (self.class.scalar_signature?(@method) &&
+             (@method.parameters.size == 1 || !allocation.nil?))
         raise ArgumentError.new("instance IR requires a supported scalar, reference, or reference-tail signature")
       end
       parameters = @method.parameters
@@ -691,8 +697,8 @@ module AdamasV2
         raise ArgumentError.new("method allocation requires a construction assignment and a terminal local expression")
       end
       locals = {} of String => Int32
-      states = ProjectNativeInstanceLinkStates.new
-      choice_parameter : Int32? = nil
+      states = ProjectNativeInstanceLinkStates.for_validation(@method)
+      has_choice = false
       cursor = 0
       next_id = @formals.size
       terminal = origin.tree.resolve(expression.children.last)
@@ -723,9 +729,8 @@ module AdamasV2
           end
         else
           if statement.kind.if?
-            parameter = validate_local_choice!(origin, statement, locals, states, cursor, next_id)
-            raise ArgumentError.new("local choices must use the same formal") if choice_parameter && choice_parameter != parameter
-            choice_parameter = parameter
+            validate_local_choice!(origin, statement, locals, states, cursor, next_id)
+            has_choice = true
           else
             validate_local_call!(origin, statement, locals, states, cursor, next_id)
           end
@@ -733,6 +738,9 @@ module AdamasV2
           last_call = next_id
           next_id += 1
         end
+      end
+      if !returns_reference && self.class.scalar_signature?(@method) && @method.parameters.size > 1 && !has_choice
+        raise ArgumentError.new("multiple scalar formals require a local reference choice")
       end
       expected_return_id = if returns_reference
                              unless terminal.kind.var? && terminal.children.empty? && (returned_name = terminal.name) && (reference_id = locals[returned_name]?)
@@ -847,7 +855,7 @@ module AdamasV2
       states : ProjectNativeInstanceLinkStates,
       operation_index : Int32,
       result_id : Int32,
-    ) : Int32
+    ) : Nil
       operation = @operations[operation_index]? || raise ArgumentError.new("missing local choice")
       call = operation.scalar_call || raise ArgumentError.new("missing local choice call")
       root = call.choice || raise ArgumentError.new("missing sealed local choice")
@@ -871,7 +879,7 @@ module AdamasV2
           guard = ProjectNativeLocalChoiceSource.guard(condition, origin, @formals) ||
                   raise ArgumentError.new("local choice requires an Int32 formal compared with a decimal Int32")
           unless choice.class == ProjectNativeInstanceIRReferenceChoice &&
-                 guard == {root.parameter_id, choice.threshold} && choice.parameter_id == root.parameter_id &&
+                 guard == {choice.parameter_id, choice.threshold} &&
                  reference_id == choice.then_id &&
                  choice.comparison.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan) &&
                  @inventory.bridge.hir_snapshot.resolve(choice.condition).same?(condition) &&
@@ -898,7 +906,6 @@ module AdamasV2
         end
       end
       states.store(receiver_id, store.field, root.then_id, root)
-      root.parameter_id
     end
 
     private def validate_local_call!(
@@ -1273,8 +1280,7 @@ module AdamasV2
       allocated_reference = @method.allocated_reference_signature?
       reference_field_result = ProjectNativeInstanceMethodIR.reference_field_result_signature?(@method)
       reference_int32 = ProjectNativeInstanceMethodIR.reference_int32_signature?(@method)
-      scalar = @method.result_type.kind.int32? && @method.parameters.size == 1 &&
-               @method.parameters.first.value_type.kind.int32? && !@method.parameters.first.instance_variable
+      scalar = ProjectNativeInstanceMethodIR.scalar_signature?(@method)
       unless @method.name != "initialize" && (reference_forwarding || allocated_reference || reference_field_result || scalar || reference_int32)
         raise refusal("UnsupportedInstanceMethodSignature", "instance methods require a supported scalar, reference, or reference-tail signature", @method.declaration)
       end
@@ -1322,7 +1328,7 @@ module AdamasV2
         operations = lower_allocation(origin, expression, formals, allocated_reference)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
-      if scalar && expression.kind.expressions?
+      if scalar && @method.parameters.size == 1 && expression.kind.expressions?
         operations = lower_field_sequence(origin, expression, parameter)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
@@ -1334,7 +1340,7 @@ module AdamasV2
         operations = [ProjectNativeInstanceIROperation.return_value(returned_id, expression_handle)]
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
-      unless scalar && expression.kind.call? && {"+", "&+", "&-"}.includes?(expression.name) && expression.call_form.try(&.operator?) == true && expression.children.size == 2
+      unless scalar && @method.parameters.size == 1 && expression.kind.call? && {"+", "&+", "&-"}.includes?(expression.name) && expression.call_form.try(&.operator?) == true && expression.children.size == 2
         raise refusal("UnsupportedInstanceMethodExpression", "method expression must be an exact supported binary Int32 operator", expression_handle)
       end
       left = origin.tree.resolve(expression.children.first)
@@ -1522,8 +1528,8 @@ module AdamasV2
       end
       operations = [] of ProjectNativeInstanceIROperation
       locals = {} of String => Int32
-      states = ProjectNativeInstanceLinkStates.new
-      choice_parameter : Int32? = nil
+      states = ProjectNativeInstanceLinkStates.for_validation(@method)
+      has_choice = false
       targets = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR
       parameters = {} of String => ProjectNativeInstanceIRFormal
       formals.each do |formal|
@@ -1571,10 +1577,7 @@ module AdamasV2
           if statement.kind.if?
             operation = lower_local_choice(origin, statement, source, formals, locals, next_id, targets)
             choice = operation.scalar_call.not_nil!.choice.not_nil!
-            if choice_parameter && choice_parameter != choice.parameter_id
-              raise refusal("UnsupportedLocalAllocationCall", "local choices must use the same Int32 formal", source)
-            end
-            choice_parameter = choice.parameter_id
+            has_choice = true
             store = operation.scalar_call.not_nil!.target.local_reference_setter.not_nil!
             states.store(operation.receiver_id.not_nil!, store.field, choice.then_id, choice)
             operations << operation
@@ -1584,6 +1587,9 @@ module AdamasV2
           last_call = next_id
           next_id += 1
         end
+      end
+      if !returns_reference && ProjectNativeInstanceMethodIR.scalar_signature?(@method) && @method.parameters.size > 1 && !has_choice
+        raise refusal("UnsupportedInstanceMethodSignature", "multiple scalar formals require a local reference choice", @method.declaration)
       end
       returned_id = if returns_reference
                       unless result.kind.var? && result.children.empty? && (returned_name = result.name) && (reference_id = locals[returned_name]?)
@@ -1697,7 +1703,6 @@ module AdamasV2
     ) : ProjectNativeInstanceIROperation
       pending = [{statement, false}]
       results = [] of Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIRReferenceChoice?)
-      parameter_id : Int32? = nil
       bridge = @inventory.bridge
       until pending.empty?
         node, expanded = pending.pop
@@ -1714,10 +1719,6 @@ module AdamasV2
           guard = ProjectNativeLocalChoiceSource.guard(condition, origin, formals) ||
                   raise refusal("UnsupportedLocalAllocationCall", "local choice requires an Int32 formal compared with a decimal Int32", handle)
           formal, threshold = guard
-          if parameter_id && parameter_id != formal
-            raise refusal("UnsupportedLocalAllocationCall", "local choices must use the same Int32 formal", handle)
-          end
-          parameter_id = formal
           condition_handle = bridge.to_hir(origin.ref(condition.ref))
           if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, condition))
             raise refusal("MacroAdmissionRefused", message, condition_handle)

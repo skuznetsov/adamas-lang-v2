@@ -1417,7 +1417,7 @@ module AdamasV2
         @instructions << ProjectNativeInstanceCheckedAddInstruction.issue(result_id, left, right, binding, handle(origin, node.ref))
         return result_id
       end
-      if node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true && node.children.size.in?(2, 3)
+      if node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true && node.children.size >= 2
         return lower_receiver_call!(origin, node, ProjectNativeInstanceTypeKind::Int32).result_id
       end
       raise refusal("UnsupportedInt32Expression", "Int32 expressions admit only literals, checked addition, and resolved instance calls", handle(origin, node.ref))

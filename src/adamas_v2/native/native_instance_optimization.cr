@@ -41,10 +41,9 @@ module AdamasV2
     end
   end
 
-  # Each change of projected receiver in descending interval order
-  # selects a dominating definition using an existing setter guard.
+  # One projected definition and the guards for its inclusive upper corner.
   record NativeInstanceFieldAlternative,
-    choice : ProjectNativeInstanceIRReferenceChoice,
+    bounds : ProjectNativeInstanceLinkBounds,
     receiver_id : Int32,
     source : NativeInstanceFieldSource
 
@@ -267,7 +266,7 @@ module AdamasV2
 
       def track(plan, ir, scalar_count) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?
         operations = ir.operations
-        links = ProjectNativeInstanceLinkStates.new
+        links = ProjectNativeInstanceLinkStates.for_analysis(ir.method)
         states = {} of Int32 => Tuple(ProjectNativeInstanceIROperation, FieldState)
         chain = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
         last_call : ProjectNativeInstanceIROperation? = nil
@@ -324,6 +323,7 @@ module AdamasV2
                 @cursor += 1
               end
               links.store(id, store.field, child, call.choice)
+              return if links.exhausted?
               next
             end
             projection = call.projection
@@ -352,7 +352,9 @@ module AdamasV2
                 @cursor += 1
                 other = @current[field]?
                 return unless other
-                if previous != second
+                # Equal adjacent corners can be incomparable on different
+                # axes. Either one may be the last match for an input.
+                if links.independent? || previous != second
                   alternatives << NativeInstanceFieldAlternative.new(boundary, second, other)
                 end
                 previous = second

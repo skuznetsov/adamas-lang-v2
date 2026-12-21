@@ -361,13 +361,21 @@ module AdamasV2
         when .field_read?
           source = forwarded.source_for(op)
           scalar = forwarded_source_value(source, caller_values, writes, merges)
-          # Descending cut points select one dominating definition before
-          # the checked leaf runs. An unselected child must never trap.
+          # The last corner dominating all inputs is the exact cell. Any
+          # exceeded bound keeps the previous value. Only the selected
+          # definition reaches checked arithmetic.
           forwarded.each_alternative do |alternative, index|
             other = forwarded_source_value(alternative.source, caller_values, writes, merges)
             selected = "%linked_scalar_#{call_id}"
             selected += "_#{index}" unless index.zero?
-            @lines << "  #{selected} = select i1 #{link_condition(alternative.choice)}, i32 #{scalar}, i32 #{other}"
+            outside = link_condition(alternative.bounds.first)
+            alternative.bounds.each do |guard|
+              next if guard.same?(alternative.bounds.first)
+              combined = "#{selected}_outside_#{guard.parameter_id}"
+              @lines << "  #{combined} = or i1 #{outside}, #{link_condition(guard)}"
+              outside = combined
+            end
+            @lines << "  #{selected} = select i1 #{outside}, i32 #{scalar}, i32 #{other}"
             scalar = selected
           end
           values[op.result_id.not_nil!] = scalar

@@ -234,7 +234,7 @@ module AdamasV2
     protected def analyze(ir : ProjectNativeInstanceMethodIR) : Array(ProjectNativeInstanceEscapeFact)
       allocations = ir.allocations
       by_id = {} of Int32 => ProjectNativeInstanceIROperation
-      bindings = ProjectNativeInstanceLinkStates.new
+      bindings = ProjectNativeInstanceLinkStates.for_analysis(ir.method)
       returned_id : Int32? = nil
       scalar_result : Int32? = nil
       reason : ProjectNativeInstanceEscapeUnknown? = nil
@@ -296,6 +296,10 @@ module AdamasV2
             end
             break if reason
             bindings.store(receiver, store.field, call.reference_id.not_nil!, call.choice)
+            if bindings.exhausted?
+              reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
+              break
+            end
             scalar_result = operation.result_id
             next
           end

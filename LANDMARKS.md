@@ -401,6 +401,25 @@ five schedules) matched `cd663fd` byte for byte. Recheck the bound,
 physical links and checked leaf when changing guard admission, link
 provenance, proof accounting or collector boundaries.
 
+For [independent link guards](docs/OPTIMIZATION_SDD.md#independent-inputs),
+partition by formal and signed cut. Validate every arm without building
+a product. Limit multi-Int32 analyses to 32 cells before copying maps.
+Five binary cuts fit. Six and 24 inputs leave all allocations unknown,
+even with 4,096 operations. At 48 possible cells the
+[product test](spec/native/native_instance_product_integration_spec.cr)
+compares the complete fallback method with direct LLVM IR. Keep the
+two incomparable corners that both select `c` in the
+[independent fixture](spec/native/fixtures/instance-bridge-local-independent/main.cr).
+Coalescing them changed the third answer from 35 to 24. Replacing OR
+by AND in the bounds check failed the twelve-cell test. The
+[C observer](spec/native/fixtures/instance-bridge-local-independent/root_order.c)
+detected a missing root in slot 2 after request 3 and a wrong physical
+link on the unselected second hub after request 7. The 200 previous
+LLVM inputs matched `565e162` byte for byte across five schedules.
+LLVM 22.1.8 verified all 205 modules. Recheck after changes to guard
+identity, membership tests, call signatures, allocation order, slot
+ownership, proof limits or the toolchain.
+
 For [strong reference fields](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
 replay the sealed invocations in order and snapshot each getter at its
 call site. The constructor witness stays historical. In the
