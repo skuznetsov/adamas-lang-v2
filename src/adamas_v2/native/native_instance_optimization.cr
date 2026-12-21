@@ -41,10 +41,18 @@ module AdamasV2
     end
   end
 
+  # A projected leaf has exactly one read. The alternative reuses the
+  # same guard as the physical setter and names a dominating definition.
+  record NativeInstanceFieldAlternative,
+    choice : ProjectNativeInstanceIRReferenceChoice,
+    receiver_id : Int32,
+    source : NativeInstanceFieldSource
+
   class NativeInstanceForwardedField
     # The scalar receiver can differ from the holder of a projected link.
     getter receiver_id : Int32
     getter leaf : ProjectNativeInstanceMethodIR
+    getter alternative : NativeInstanceFieldAlternative?
 
     protected def initialize(
       @call : ProjectNativeInstanceIROperation,
@@ -53,10 +61,13 @@ module AdamasV2
       @sources : Hash(ProjectNativeInstanceIROperation, NativeInstanceFieldSource),
       @merges : NativeInstanceLiveMerges,
       @required_stores : NativeInstanceRequiredStores?,
+      @alternative : NativeInstanceFieldAlternative? = nil,
     )
       # A later read can make an earlier call's merge live. Record it at
       # its producer, including nested merges needed only by another phi.
-      self.class.register_sources(@sources.values, @merges)
+      pending = @sources.values
+      @alternative.try { |other| pending << other.source }
+      self.class.register_sources(pending, @merges)
     end
 
     def self.register_sources(pending : Array(NativeInstanceFieldSource), merges : NativeInstanceLiveMerges) : Nil
@@ -71,6 +82,10 @@ module AdamasV2
 
     def source_for(read : ProjectNativeInstanceIROperation) : NativeInstanceFieldSource
       @sources[read]
+    end
+
+    def with_alternative(other : NativeInstanceFieldAlternative) : self
+      self.class.new(@call, @receiver_id, @leaf, @sources, @merges, @required_stores, other)
     end
 
     def store_required?(write : ProjectNativeInstanceIROperation) : Bool
@@ -242,6 +257,8 @@ module AdamasV2
       def track(plan, ir, scalar_count) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?
         operations = ir.operations
         links = ProjectNativeInstanceLocalLinks.new
+        alternate : ProjectNativeInstanceLocalLinks? = nil
+        choice : ProjectNativeInstanceIRReferenceChoice? = nil
         states = {} of Int32 => Tuple(ProjectNativeInstanceIROperation, FieldState)
         chain = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
         last_call : ProjectNativeInstanceIROperation? = nil
@@ -266,6 +283,7 @@ module AdamasV2
               source = op.left_id
               return unless id && source && !links.has_key?({id, field})
               links[{id, field}] = source
+              alternate.try { |other| other[{id, field}] = source }
               next
             end
             return unless field.value_type.kind.int32? && !@current.has_key?(field)
@@ -288,46 +306,51 @@ module AdamasV2
               return unless store && emitted && !call.projection && states.has_key?(child) &&
                             store.field.same?(emitted.field) && store.source.source_ref == emitted.source.source_ref &&
                             links.has_key?({id, store.field})
+              if selected = call.choice
+                return if alternate || !states.has_key?(selected.else_id)
+                choice = selected
+                alternate = links.dup
+              end
               witness = ProjectNativeInstanceFieldWitness.new(@allocation.source, store.field.declaration, store.source)
-              return unless @accesses[@cursor]? == ProjectNativeInstanceFieldAccess.new(ProjectNativeInstanceIROperationKind::FieldWrite, witness)
-              @cursor += 1
+              access = ProjectNativeInstanceFieldAccess.new(ProjectNativeInstanceIROperationKind::FieldWrite, witness)
+              (call.choice ? 2 : 1).times do
+                return unless @accesses[@cursor]? == access
+                @cursor += 1
+              end
               links[{id, store.field}] = child
+              if other = alternate
+                other[{id, store.field}] = call.choice.try(&.else_id) || child
+              end
               next
             end
-            if projection = call.projection
-              # Replay in order against the latest links. Repeated edges and
-              # cycles are finite because the source path has a fixed length.
-              projection.each_with_index do |step, step_index|
-                read = step.target.reference_getter_read
-                return unless read
-                field = read.field
-                return unless field && matches?(field, read) && (source = links[{id, field}]?)
-                @cursor += 1
-                if child_state = states[source]?
-                  id = source
-                  @allocation, @current = child_state
-                  return unless @current.size == scalar_count
-                else
-                  # A formal is legal only as the final scalar receiver.
-                  formal = ir.formals[source]?
-                  origin = formal.try(&.parameter).try(&.syntax)
-                  return unless step_index == projection.size - 1 && formal && origin &&
-                                formal.value_type.same_type?(field.value_type) &&
-                                leaf.method.same?(target.method) && (external_read = leaf.projected_scalar_read)
-                  scalar = external_read.field
-                  return unless scalar && matches?(scalar, external_read, origin)
-                  @cursor += 1
-                  @external_receivers[op] = source
-                end
-              end
+            projection = call.projection
+            if projection
+              first = resolve_projection(op, links, states, scalar_count, ir, leaf)
+              return unless first
               if @external_receivers.has_key?(op)
+                return if alternate
                 last_call = op
                 next
               end
+              id = first
             end
             forward = track_call(op, id, target, leaf)
             return unless forward
             states[id] = {@allocation, @current}
+            if projection && alternate
+              # Follow the complete second path with the same guard. The
+              # projected leaf only reads, so neither path changes the states.
+              read = leaf.projected_scalar_read
+              return unless choice && read && target.projected_scalar_read && (field = read.field)
+              second = resolve_projection(op, alternate, states, scalar_count, ir, leaf)
+              return unless second && !@external_receivers.has_key?(op) && matches?(field, read)
+              @cursor += 1
+              other = @current[field]?
+              return unless other
+              if id != second
+                forward = forward.with_alternative(NativeInstanceFieldAlternative.new(choice, second, other))
+              end
+            end
             chain[op] = forward
             last_call = op
           when .return_value?
@@ -339,6 +362,36 @@ module AdamasV2
         end
         return unless last_call && @cursor == @accesses.size && states.values.all? { |state| state[1].size == scalar_count }
         chain
+      end
+
+      # Repeated edges and cycles are finite because the source path has a fixed length.
+      private def resolve_projection(op, links, states, scalar_count, ir, leaf) : Int32?
+        id = op.receiver_id.not_nil!
+        call = op.scalar_call.not_nil!
+        projection = call.projection.not_nil!
+        @allocation, @current = states[id]
+        projection.each_with_index do |step, step_index|
+          read = step.target.reference_getter_read
+          return unless read && (field = read.field) && matches?(field, read) && (source = links[{id, field}]?)
+          @cursor += 1
+          if child_state = states[source]?
+            @allocation, @current = child_state
+            return unless @current.size == scalar_count
+          else
+            # A formal is legal only as the final scalar receiver.
+            formal = ir.formals[source]?
+            origin = formal.try(&.parameter).try(&.syntax)
+            return unless step_index == projection.size - 1 && formal && origin &&
+                          formal.value_type.same_type?(field.value_type) &&
+                          leaf.method.same?(call.target.method) && (external_read = leaf.projected_scalar_read)
+            scalar = external_read.field
+            return unless scalar && matches?(scalar, external_read, origin)
+            @cursor += 1
+            @external_receivers[op] = source
+          end
+          id = source
+        end
+        id
       end
 
       # Every allocation can request GC. Preserve each object's last field

@@ -215,6 +215,18 @@ module AdamasV2
               # schedule follows the edge without replacing its strong store.
               receiver = value(values, operation.receiver_id)
               argument = value(values, reference_id)
+              if choice = call.choice
+                # Both arguments already denote rooted objects. Only the
+                # selected pointer is published, at the original setter.
+                unless choice.comparison.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
+                  raise NativeInstanceEmissionError.new("MissingCoreBinding", "local link choice lacks authenticated Int32 comparison authority")
+                end
+                condition = link_condition(choice)
+                @lines << "  #{condition} = icmp sgt i32 #{value(values, choice.parameter_id)}, 0"
+                selected = "%link_argument_#{result_id}"
+                @lines << "  #{selected} = select i1 #{condition}, ptr #{argument}, ptr #{value(values, choice.else_id)}"
+                argument = selected
+              end
               @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, ptr #{argument}, i32 #{call.argument})"
               values[result_id] = value_name(result_id)
             elsif forwarded = @field_schedule.try { |schedule| schedule.forwards[operation]? }
@@ -282,6 +294,10 @@ module AdamasV2
       op.initializer_literal.try(&.to_s) || value(caller_values, op.left_id)
     end
 
+    private def link_condition(choice : ProjectNativeInstanceIRReferenceChoice) : String
+      "%link_condition_#{choice.parameter_id}"
+    end
+
     private def emit_forwarded_leaf(
       forwarded : NativeInstanceForwardedField,
       planned : ProjectNativeInstancePlannedClass,
@@ -316,7 +332,16 @@ module AdamasV2
           end
         when .field_read?
           source = forwarded.source_for(op)
-          values[op.result_id.not_nil!] = forwarded_source_value(source, caller_values, writes, merges)
+          scalar = forwarded_source_value(source, caller_values, writes, merges)
+          if alternative = forwarded.alternative
+            # Select an existing definition before the checked leaf runs.
+            # Computing both additions could trap on the unselected child.
+            other = forwarded_source_value(alternative.source, caller_values, writes, merges)
+            selected = "%linked_scalar_#{call_id}"
+            @lines << "  #{selected} = select i1 #{link_condition(alternative.choice)}, i32 #{scalar}, i32 #{other}"
+            scalar = selected
+          end
+          values[op.result_id.not_nil!] = scalar
         when .field_write?
           field = op.field.not_nil!
           stored = value(values, op.left_id)

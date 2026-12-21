@@ -531,6 +531,17 @@ objects. Sharing and cycles create no path from caller-owned storage to
 a fresh object. Revisit that conclusion before admitting a publishing
 call, a store into external storage or a returned local graph.
 
+A [conditional link](OPTIMIZATION_SDD.md#conditional-local-links)
+chooses between two already rooted local children. Keep the physical
+strong store at the original branch and retain both children's slots
+regardless of which pointer is stored. The scalar select grants no
+authority to release either slot or remove an allocation. The
+[observer](../spec/native/fixtures/instance-bridge-local-choice/root_order.c)
+checks the prior objects' root membership, exact links and scalar
+values before and after collection at every subsequent request, and
+again on normal return. Refusing each of the five requests in turn
+must still trap before output.
+
 Reserve one contiguous range of caller slots per invocation, with one
 slot per allocation in source order. The caller passes the base address.
 The method publishes each fresh pointer in its own slot before the next
@@ -628,6 +639,22 @@ Attribute each getter read to the holder at that step. Use the resulting
 child as the next holder. Attribute the scalar read to the last allocation
 or to the exact parameter declaration for an external link. A missing
 origin leaves the proof incomplete.
+
+For the single conditional setter, charge eight operations in each
+query. Visit the statement and guard, then each call, store and literal
+return in source order. The two store witnesses describe alternatives.
+Record each witness when visiting its store, even if the budget ends
+before the following return.
+At each later projected call charge its caller operation once and
+visit both complete getter and scalar leaf traces in arm order, even
+when the children coincide. For H getters and a three-operation
+scalar leaf this costs `1 + 2 * (2 * H + 3)`. Keep ordinary calls and
+unconditional stores single. A read through a post-choice parameter
+edge lacks a local proof. The [tests](../spec/native/project_native_instance_program_spec.cr)
+require 44 operations for the example and 68 for seven getters. The
+latter keeps direct IR under the default limit. A short budget in
+either analysis withholds all substitutions and writebacks.
+
 Source-only alias bindings are checked before these queries. They change
 neither the IR operation count nor the allocation identity of a witness.
 Require `NoEscape` for every allocation, complete field coverage and no

@@ -721,6 +721,56 @@ These figures compare the complete schedules on this fixture. They
 do not isolate the cost of a getter or establish a runtime speedup.
 Recheck after changes to the admitted calls, emitter, layout or toolchain.
 
+### Conditional local links
+
+The [branch example](../spec/native/fixtures/instance-bridge-local-choice/main.cr)
+uses `if value > 0` to store either `b` or `c` in `a`. The guard must
+compare an Int32 parameter against zero using the authenticated signed
+comparison. Admit one such block per allocating method. Both arms must
+call the same strong setter once, with the same local receiver and
+integer literal. Each reference argument names an existing allocation
+or alias. Both arguments may name the same object. Reject other arm
+effects and nested or additional choices.
+
+Keep the condition, both source calls and both allocation IDs in the
+[method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr).
+Validate the arms against their source bindings. Since the pointers
+are already rooted and the setter has no other effects, direct and
+optimized emission can select the pointer and call the setter once
+at the original statement.
+
+For scalar replacement, fork the map from (holder, field) to child at
+the choice. Replay later initializations and unconditional stores in
+both maps. Walk each subsequent getter chain twice, using the same
+guard for every hop. Mixing edges from different arms could invent
+a path through a cycle. A single scalar state per allocation suffices
+because writes after the choice still name definite local objects.
+Read their latest definitions at the use, including alias writes.
+When the paths meet, reuse the common definition. When they differ,
+select the two scalar definitions with the pointer's guard, then run
+the checked leaf once. An unselected addition must never trap.
+A projected external argument after the choice or an incomplete
+[proof](MEMORY_SDD.md#local-field-forwarding-proof) keeps direct
+emission for the entire method.
+
+In the [product tests](../spec/native/native_instance_product_integration_spec.cr)
+the two children become 23 and 34. The result is 24 for a positive
+input and 35 for zero or a negative input. Selecting the same child
+in both arms removes the scalar select. The
+[C observer](../spec/native/fixtures/instance-bridge-local-choice/root_order.c)
+checks the physical link and both values across forced collections.
+The overflow variant puts the first child at `Int32::MAX` and still
+returns 35 when the second child is selected.
+
+At introduction the 190 earlier LLVM inputs matched `91e2fc4` byte for
+byte across five schedules. LLVM 22.1.8 verified all 195 inputs. On
+Darwin arm64, `default<O2>,verify` left four Int32 loads with direct
+emission and one with scalar replacement on the example. Both kept
+five `GC_malloc` calls and six volatile pointer stores. Mach-O text
+measured 392 and 352 bytes respectively. These are whole-module
+observations. Recheck after changes to the setter contract, path
+representation, roots, fixture or toolchain.
+
 ### Graphs of local objects
 
 In a scalar-returning method, each intermediate holder must be a fresh

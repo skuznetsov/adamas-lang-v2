@@ -368,6 +368,20 @@ the two-hop read changed 41 to 11. Omitting the intermediate root for
 `c` failed the observer after request four. Recheck these controls when
 changing getter purity, path identity, proof accounting or GC boundaries.
 
+For [conditional local links](docs/OPTIMIZATION_SDD.md#conditional-local-links),
+keep the strong setter and use its guard for both complete paths through
+the local graph. Only the selected scalar reaches checked arithmetic.
+Reversing the scalar inputs changed 24 to 35 in the
+[product test](spec/native/native_instance_product_integration_spec.cr).
+Forcing only the stored pointer to the else child left the scalar
+selection intact. The [C observer](spec/native/fixtures/instance-bridge-local-choice/root_order.c)
+caught the wrong link after the fourth request. Using `>=` instead of
+`>` failed there on zero. Omitting the unselected child's root failed
+at request four. A budget cut after a setter store must preserve its
+witness even if the literal return is still uncovered. Recheck both
+arms when changing source binding, alias writes, proof budgets, getter
+purity or GC boundaries.
+
 For [strong reference fields](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
 replay the sealed invocations in order and snapshot each getter at its
 call site. The constructor witness stays historical. In the

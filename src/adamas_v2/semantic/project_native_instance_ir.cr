@@ -62,11 +62,20 @@ module AdamasV2
     end
   end
 
+  record ProjectNativeInstanceIRReferenceChoice,
+    parameter_id : Int32,
+    else_id : Int32,
+    comparison : ProjectNativeCoreBinding,
+    condition : ProjectHirNodeHandle,
+    then_call : ProjectHirNodeHandle,
+    else_call : ProjectHirNodeHandle
+
   record ProjectNativeInstanceIRCall,
     target : ProjectNativeInstanceMethodIR,
     argument : Int32,
     projection : ProjectNativeInstanceIRProjectionPath? = nil,
-    reference_id : Int32? = nil
+    reference_id : Int32? = nil,
+    choice : ProjectNativeInstanceIRReferenceChoice? = nil
 
   record ProjectNativeInstanceReferenceStore,
     field : ProjectNativeInstanceField,
@@ -651,6 +660,7 @@ module AdamasV2
       end
       locals = {} of String => Int32
       links = ProjectNativeInstanceLocalLinks.new
+      alternate : ProjectNativeInstanceLocalLinks? = nil
       cursor = 0
       next_id = @formals.size
       terminal = origin.tree.resolve(expression.children.last)
@@ -672,12 +682,26 @@ module AdamasV2
             unless locals.empty? || (value.kind.call? && value.name == "new")
               raise ArgumentError.new("invalid local allocation alias")
             end
-            cursor += validate_constructor!(origin, value, cursor, next_id, links)
+            count = validate_constructor!(origin, value, cursor, next_id, links)
+            if other = alternate
+              @operations[cursor, count].each do |op|
+                if op.kind.initialize_field? && (field = op.field) && field.value_type.kind.reference?
+                  other[{next_id, field}] = links[{next_id, field}]
+                end
+              end
+            end
+            cursor += count
             locals[name] = next_id
             next_id += 1
           end
         else
-          validate_local_call!(origin, statement, locals, links, cursor, next_id)
+          if statement.kind.if?
+            raise ArgumentError.new("multiple local reference choices") if alternate
+            alternate = links.dup
+            validate_local_choice!(origin, statement, locals, links, alternate.not_nil!, cursor, next_id)
+          else
+            validate_local_call!(origin, statement, locals, links, alternate, cursor, next_id)
+          end
           cursor += 1
           last_call = next_id
           next_id += 1
@@ -786,11 +810,64 @@ module AdamasV2
       1 + writes.size
     end
 
+    private def validate_local_choice!(
+      origin : ProjectSourceOrigin,
+      statement : SyntaxNode,
+      locals : Hash(String, Int32),
+      links : ProjectNativeInstanceLocalLinks,
+      alternate : ProjectNativeInstanceLocalLinks,
+      operation_index : Int32,
+      result_id : Int32,
+    ) : Nil
+      condition, yes, no = ProjectNativeLocalChoiceSource.parts(origin, statement) ||
+                           raise ArgumentError.new("local choice requires two explicit setter arms")
+      parameter_id = ProjectNativeLocalChoiceSource.parameter_id(condition, origin, @formals) ||
+                     raise ArgumentError.new("local choice requires an Int32 formal compared with zero")
+      operation = @operations[operation_index]? || raise ArgumentError.new("missing local choice")
+      call = operation.scalar_call || raise ArgumentError.new("missing local choice call")
+      choice = call.choice || raise ArgumentError.new("missing sealed local choice")
+      unless operation.kind.call_int32? && operation.result_id == result_id &&
+             operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? &&
+             operation.core_binding.nil? && operation.initializer.nil? &&
+             @inventory.bridge.hir_snapshot.resolve(operation.source).same?(statement) &&
+             choice.parameter_id == parameter_id &&
+             choice.comparison.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan) &&
+             @inventory.bridge.hir_snapshot.resolve(choice.condition).same?(condition) &&
+             @inventory.bridge.hir_snapshot.resolve(choice.then_call).same?(yes) &&
+             @inventory.bridge.hir_snapshot.resolve(choice.else_call).same?(no)
+        raise ArgumentError.new("local choice guard or arms differ from source")
+      end
+      target = call.target.method
+      store = call.target.local_reference_setter
+      unless call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
+             store && !target.same?(@method) && call.projection.nil?
+        raise ArgumentError.new("local choice requires one exact reference setter")
+      end
+      [yes, no].each_with_index do |arm, index|
+        unless arm.call_form.try(&.receiver_parenthesized?) == true && arm.children.size == 3 &&
+               arm.name.try { |name| @inventory.resolve_method(@method.owner, name, 2).try(&.same?(target)) }
+          raise ArgumentError.new("local choice arms must call the same setter")
+        end
+        receiver, argument, literal = arm.children.map { |ref| origin.tree.resolve(ref) }
+        receiver_id = receiver.name.try { |name| locals[name]? }
+        reference_id = argument.name.try { |name| locals[name]? }
+        value = ProjectNativeInstanceReferenceTailSource.literal(literal)
+        expected_reference = index == 0 ? call.reference_id : choice.else_id
+        unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
+               receiver_id && receiver_id == operation.receiver_id && reference_id && reference_id == expected_reference &&
+               !value.nil? && value == call.argument
+          raise ArgumentError.new("local choice must preserve exact fresh operands and literal")
+        end
+        (index == 0 ? links : alternate)[{receiver_id, store.field}] = reference_id
+      end
+    end
+
     private def validate_local_call!(
       origin : ProjectSourceOrigin,
       expression : SyntaxNode,
       locals : Hash(String, Int32),
       links : ProjectNativeInstanceLocalLinks,
+      alternate : ProjectNativeInstanceLocalLinks?,
       operation_index : Int32,
       result_id : Int32,
     ) : Nil
@@ -808,13 +885,14 @@ module AdamasV2
                store_receiver_id && reference_id && !value.nil? && target && store && call &&
                call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
                call.target.method.same?(target) && !target.same?(@method) && call.projection.nil? &&
-               call.reference_id == reference_id && call.argument == value &&
+               call.reference_id == reference_id && call.argument == value && call.choice.nil? &&
                operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == store_receiver_id &&
                operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? && operation.core_binding.nil? &&
                operation.initializer.nil? && @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
           raise ArgumentError.new("local reference store must use exact fresh operands and source setter")
         end
         links[{store_receiver_id, store.field}] = reference_id
+        alternate.try { |other| other[{store_receiver_id, store.field}] = reference_id }
         return
       end
       unless expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 2
@@ -843,6 +921,7 @@ module AdamasV2
           raise ArgumentError.new("projection must start at a fresh local and match the source path")
         end
         current_id = receiver_id
+        alternate_id = receiver_id
         path.each_with_index do |projection, index|
           node = nodes[nodes.size - 1 - index]
           step_literal = origin.tree.resolve(node.children.last)
@@ -870,6 +949,16 @@ module AdamasV2
           unless source_id && (fresh || typed)
             raise ArgumentError.new("projection must select a fresh local or a final typed reference parameter")
           end
+          if other = alternate
+            alternate_source = other[{alternate_id, field}]?
+            alternate_fresh = alternate_source && locals.has_value?(alternate_source) &&
+                              field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
+            alternate_typed = alternate_source && alternate_source > 0 && index == path.size - 1 &&
+                              (formal = @formals[alternate_source]?) && formal.value_type.kind.reference? &&
+                              formal.value_type.same_type?(field.value_type)
+            raise ArgumentError.new("projection must be valid on both local paths") unless alternate_source && (alternate_fresh || alternate_typed)
+            alternate_id = alternate_source
+          end
           current_id = source_id
           owner = nominal
         end
@@ -886,7 +975,7 @@ module AdamasV2
              literal.kind.number_literal? && payload && (payload.kind.decimal? || payload.kind.decimal_int32?) &&
              payload.int32_value != nil && operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == receiver_id &&
              operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? &&
-             operation.core_binding.nil? && operation.initializer.nil? && call && call.reference_id.nil? && call.argument == payload.int32_value &&
+             operation.core_binding.nil? && operation.initializer.nil? && call && call.reference_id.nil? && call.choice.nil? && call.argument == payload.int32_value &&
              target && !target.same?(@method) && call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
              call.target.method.same?(target) && target.result_type.kind.int32? && target.parameters.first.value_type.kind.int32? &&
              call.target.allocation.nil? && call.target.reference_tail.nil? && @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
@@ -1032,6 +1121,28 @@ module AdamasV2
       return nil unless node.kind.number_literal?
       payload = node.integer_literal
       payload.int32_value if payload && (payload.kind.decimal? || payload.kind.decimal_int32?)
+    end
+  end
+
+  # Recognize one explicit block with a single call in each arm. The caller
+  # independently checks the guard, operands and setter declarations.
+  private module ProjectNativeLocalChoiceSource
+    def self.parts(origin : ProjectSourceOrigin, node : SyntaxNode) : Tuple(SyntaxNode, SyntaxNode, SyntaxNode)?
+      ending = node.end_span
+      return nil unless node.kind.if? && ending && node.children.size == 3
+      condition, yes, no = node.children.map { |ref| origin.tree.resolve(ref) }
+      return nil unless no.span.end_byte <= ending.start_byte
+      yes = origin.tree.resolve(yes.children.first) if yes.kind.expressions? && yes.children.size == 1
+      no = origin.tree.resolve(no.children.first) if no.kind.expressions? && no.children.size == 1
+      return nil unless yes.kind.call? && no.kind.call?
+      {condition, yes, no}
+    end
+
+    def self.parameter_id(condition : SyntaxNode, origin : ProjectSourceOrigin, formals : Array(ProjectNativeInstanceIRFormal)) : Int32?
+      return nil unless condition.kind.call? && condition.name == ">" && condition.call_form.try(&.operator?) == true && condition.children.size == 2
+      left, right = condition.children.map { |ref| origin.tree.resolve(ref) }
+      return nil unless left.kind.var? && left.children.empty? && ProjectNativeInstanceReferenceTailSource.literal(right) == 0
+      formals.find { |formal| formal.value_type.kind.int32? && formal.parameter.try(&.name) == left.name }.try(&.value_id)
     end
   end
 
@@ -1379,6 +1490,7 @@ module AdamasV2
       operations = [] of ProjectNativeInstanceIROperation
       locals = {} of String => Int32
       links = ProjectNativeInstanceLocalLinks.new
+      alternate : ProjectNativeInstanceLocalLinks? = nil
       targets = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR
       parameters = {} of String => ProjectNativeInstanceIRFormal
       formals.each do |formal|
@@ -1415,12 +1527,28 @@ module AdamasV2
             unless locals.empty? || (value.kind.call? && value.name == "new")
               raise refusal("UnsupportedLocalAllocationAlias", "bind a fresh local to an already constructed local or alias", source)
             end
-            operations.concat(lower_constructor(origin, value, parameters, next_id, returns_reference, links))
+            construction = lower_constructor(origin, value, parameters, next_id, returns_reference, links)
+            if other = alternate
+              construction.each do |op|
+                if op.kind.initialize_field? && (field = op.field) && field.value_type.kind.reference?
+                  other[{next_id, field}] = links[{next_id, field}]
+                end
+              end
+            end
+            operations.concat(construction)
             locals[name] = next_id
             next_id += 1
           end
         else
-          operations << lower_local_call(origin, statement, source, locals, links, next_id, targets)
+          if statement.kind.if?
+            if alternate
+              raise refusal("UnsupportedLocalAllocationCall", "only one local reference choice is supported", source)
+            end
+            alternate = links.dup
+            operations << lower_local_choice(origin, statement, source, formals, locals, links, alternate.not_nil!, next_id, targets)
+          else
+            operations << lower_local_call(origin, statement, source, locals, links, alternate, next_id, targets)
+          end
           last_call = next_id
           next_id += 1
         end
@@ -1524,12 +1652,54 @@ module AdamasV2
       end
     end
 
+    private def lower_local_choice(
+      origin : ProjectSourceOrigin,
+      statement : SyntaxNode,
+      source : ProjectHirNodeHandle,
+      formals : Array(ProjectNativeInstanceIRFormal),
+      locals : Hash(String, Int32),
+      links : ProjectNativeInstanceLocalLinks,
+      alternate : ProjectNativeInstanceLocalLinks,
+      result_id : Int32,
+      targets : Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR),
+    ) : ProjectNativeInstanceIROperation
+      condition, yes, no = ProjectNativeLocalChoiceSource.parts(origin, statement) ||
+                           raise refusal("UnsupportedLocalAllocationCall", "local choice requires two explicit setter arms", source)
+      parameter_id = ProjectNativeLocalChoiceSource.parameter_id(condition, origin, formals) ||
+                     raise refusal("UnsupportedLocalAllocationCall", "local choice requires an Int32 formal compared with zero", source)
+      bridge = @inventory.bridge
+      condition_handle = bridge.to_hir(origin.ref(condition.ref))
+      if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, condition))
+        raise refusal("MacroAdmissionRefused", message, condition_handle)
+      end
+      comparison = @core_bindings.try(&.int32_greater_than_for(@inventory)) ||
+                   raise refusal("UnresolvedOperatorBinding", "local choice requires authenticated signed Int32 comparison", condition_handle)
+      yes_handle = bridge.to_hir(origin.ref(yes.ref))
+      no_handle = bridge.to_hir(origin.ref(no.ref))
+      unless yes.call_form.try(&.receiver_parenthesized?) == true && yes.children.size == 3 &&
+             no.call_form.try(&.receiver_parenthesized?) == true && no.children.size == 3
+        raise refusal("UnsupportedLocalAllocationCall", "local choice requires two direct reference setters", source)
+      end
+      then_op = lower_local_call(origin, yes, yes_handle, locals, links, nil, result_id, targets)
+      else_op = lower_local_call(origin, no, no_handle, locals, alternate, nil, result_id, targets)
+      then_call = then_op.scalar_call.not_nil!
+      else_call = else_op.scalar_call.not_nil!
+      unless then_call.reference_id && else_call.reference_id && then_call.target.same?(else_call.target) &&
+             then_op.receiver_id == else_op.receiver_id && then_call.argument == else_call.argument
+        raise refusal("UnsupportedLocalAllocationCall", "local choice requires the same receiver, setter and literal", source)
+      end
+      choice = ProjectNativeInstanceIRReferenceChoice.new(parameter_id, else_call.reference_id.not_nil!, comparison, condition_handle, yes_handle, no_handle)
+      call = ProjectNativeInstanceIRCall.new(then_call.target, then_call.argument, nil, then_call.reference_id, choice)
+      ProjectNativeInstanceIROperation.call_int32(result_id, then_op.receiver_id.not_nil!, call, source)
+    end
+
     private def lower_local_call(
       origin : ProjectSourceOrigin,
       expression : SyntaxNode,
       expression_handle : ProjectHirNodeHandle,
       locals : Hash(String, Int32),
       links : ProjectNativeInstanceLocalLinks,
+      alternate : ProjectNativeInstanceLocalLinks?,
       result_id : Int32,
       targets : Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR),
     ) : ProjectNativeInstanceIROperation
@@ -1556,6 +1726,7 @@ module AdamasV2
         end
         store = leaf.local_reference_setter || raise refusal("UnsupportedLocalAllocationCall", "reference setter must store one exact owner field and return a literal", expression_handle)
         links[{receiver_id, store.field}] = reference_id
+        alternate.try { |other| other[{receiver_id, store.field}] = reference_id }
         return ProjectNativeInstanceIROperation.call_int32(result_id, receiver_id, ProjectNativeInstanceIRCall.new(leaf, value, nil, reference_id), expression_handle)
       end
       unless expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 2
@@ -1577,6 +1748,7 @@ module AdamasV2
       target_owner = @method.owner
       if getters
         current_id = receiver_id
+        alternate_id = receiver_id
         steps = [] of ProjectNativeInstanceIRProjection
         getters.reverse_each.with_index do |getter_call, index|
           getter_argument = local_call_argument!(origin, getter_call)
@@ -1601,6 +1773,18 @@ module AdamasV2
                   formal.value_type.kind.reference?
           unless field && source_id && (fresh || typed) && (nominal = field.value_type.nominal_key)
             raise refusal("UnsupportedLocalAllocationCall", "getter must select a fresh local or a final typed reference parameter", expression_handle)
+          end
+          if other = alternate
+            alternate_source = other[{alternate_id, field}]?
+            alternate_fresh = alternate_source && locals.has_value?(alternate_source) &&
+                              field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
+            alternate_typed = alternate_source && alternate_source > 0 && index == getters.size - 1 &&
+                              (formal = @method.parameters[alternate_source - 1]?) && formal.value_type.same_type?(field.value_type) &&
+                              formal.value_type.kind.reference?
+            unless alternate_source && (alternate_fresh || alternate_typed)
+              raise refusal("UnsupportedLocalAllocationCall", "getter must select a valid reference on both local paths", expression_handle)
+            end
+            alternate_id = alternate_source
           end
           steps << ProjectNativeInstanceIRProjection.new(getter_ir, getter_argument, @inventory.bridge.to_hir(origin.ref(getter_call.ref)))
           current_id = source_id

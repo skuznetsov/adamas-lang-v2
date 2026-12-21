@@ -97,6 +97,7 @@ module AdamasV2
     private def cover_method(ir : ProjectNativeInstanceMethodIR, receiver_origin : ProjectHirNodeHandle) : ProjectNativeInstanceTaintGap?
       allocations = {} of Int32 => ProjectNativeInstanceIROperation
       bindings = ProjectNativeInstanceLocalLinks.new
+      alternate : ProjectNativeInstanceLocalLinks? = nil
       initialized = Set(Int32).new
       ir.operations.each do |operation|
         return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(operation.source)
@@ -114,7 +115,10 @@ module AdamasV2
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
           @dependencies << initializer.method.declaration if initialized.add?(id)
-          ProjectNativeInstanceProjectionEffect.record_initialization(bindings, operation) if field.value_type.kind.reference?
+          if field.value_type.kind.reference?
+            ProjectNativeInstanceProjectionEffect.record_initialization(bindings, operation)
+            alternate.try { |other| ProjectNativeInstanceProjectionEffect.record_initialization(other, operation) }
+          end
           witness = ProjectNativeInstanceFieldWitness.new(allocation.source, field.declaration, operation.source)
           @field_initialization ||= witness
           @field_accesses << ProjectNativeInstanceFieldAccess.new(operation.kind, witness)
@@ -127,34 +131,43 @@ module AdamasV2
           end
           if tail = call.target.reference_tail
             @dependencies << call.target.method.declaration
+            if call.choice
+              return ProjectNativeInstanceTaintGap::UncoveredOperation if alternate
+              alternate = bindings.dup
+            end
             store = ProjectNativeInstanceProjectionEffect.relink(operation, allocations, bindings)
-            return ProjectNativeInstanceTaintGap::UncoveredOperation unless store
-            return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(store.source) && cover(tail.base_source)
-            witness = ProjectNativeInstanceFieldWitness.new(allocation.source, store.field.declaration, store.source)
-            @field_accesses << ProjectNativeInstanceFieldAccess.new(ProjectNativeInstanceIROperationKind::FieldWrite, witness)
+            return ProjectNativeInstanceTaintGap::UncoveredOperation unless store && (!alternate || ProjectNativeInstanceProjectionEffect.relink(operation, allocations, alternate, true))
+            ProjectNativeInstanceProjectionEffect.each_setter_source(call, store, tail) do |source, write|
+              return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(source)
+              next unless write
+              witness = ProjectNativeInstanceFieldWitness.new(allocation.source, write.field.declaration, source)
+              @field_accesses << ProjectNativeInstanceFieldAccess.new(ProjectNativeInstanceIROperationKind::FieldWrite, witness)
+            end
             next
           end
-          target_origin = allocation.source
-          if projection = call.projection
-            holder = id.not_nil!
-            projection.each_with_index do |step, index|
-              current = allocations[holder]?
-              return ProjectNativeInstanceTaintGap::UncoveredOperation unless current
-              resolved = ProjectNativeInstanceProjectionEffect.step_origin(ir, holder, allocations, bindings, step)
-              unless resolved && (index == projection.size - 1 || allocations.has_key?(resolved[0]))
-                return ProjectNativeInstanceTaintGap::UncoveredOperation
+          ProjectNativeInstanceProjectionEffect.each_path(call, bindings, alternate) do |links|
+            target_origin = allocation.source
+            if projection = call.projection
+              holder = id.not_nil!
+              projection.each_with_index do |step, index|
+                current = allocations[holder]?
+                return ProjectNativeInstanceTaintGap::UncoveredOperation unless current
+                resolved = ProjectNativeInstanceProjectionEffect.step_origin(ir, holder, allocations, links, step)
+                unless resolved && (allocations.has_key?(resolved[0]) || (!alternate && index == projection.size - 1))
+                  return ProjectNativeInstanceTaintGap::UncoveredOperation
+                end
+                @dependencies << step.target.method.declaration
+                if gap = cover_method(step.target, current.source)
+                  return gap
+                end
+                holder, target_origin = resolved
               end
-              @dependencies << step.target.method.declaration
-              if gap = cover_method(step.target, current.source)
-                return gap
-              end
-              holder, target_origin = resolved
+              return ProjectNativeInstanceTaintGap::UncoveredOperation unless call.target.projected_scalar_read
             end
-            return ProjectNativeInstanceTaintGap::UncoveredOperation unless call.target.projected_scalar_read
-          end
-          @dependencies << call.target.method.declaration
-          if gap = cover_method(call.target, target_origin)
-            return gap
+            @dependencies << call.target.method.declaration
+            if gap = cover_method(call.target, target_origin)
+              return gap
+            end
           end
         when .field_read?, .field_write?
           field = operation.field

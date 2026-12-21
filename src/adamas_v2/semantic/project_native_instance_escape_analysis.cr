@@ -235,6 +235,7 @@ module AdamasV2
       allocations = ir.allocations
       by_id = {} of Int32 => ProjectNativeInstanceIROperation
       bindings = ProjectNativeInstanceLocalLinks.new
+      alternate : ProjectNativeInstanceLocalLinks? = nil
       returned_id : Int32? = nil
       scalar_result : Int32? = nil
       reason : ProjectNativeInstanceEscapeUnknown? = nil
@@ -271,7 +272,10 @@ module AdamasV2
             reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
             break
           end
-          ProjectNativeInstanceProjectionEffect.record_initialization(bindings, operation) if field.try(&.value_type.kind.reference?)
+          if field.try(&.value_type.kind.reference?)
+            ProjectNativeInstanceProjectionEffect.record_initialization(bindings, operation)
+            alternate.try { |other| ProjectNativeInstanceProjectionEffect.record_initialization(other, operation) }
+          end
         when .call_int32?
           call = operation.scalar_call
           receiver = operation.receiver_id
@@ -281,47 +285,60 @@ module AdamasV2
           end
           if tail = call.target.reference_tail
             @dependencies << call.target.method.declaration
-            store = ProjectNativeInstanceProjectionEffect.relink(operation, by_id, bindings)
-            unless store
-              reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
-              break
-            end
-            unless cover_source(store.source) && cover_source(tail.base_source)
-              reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
-              break
-            end
-            scalar_result = operation.result_id
-            next
-          end
-          if projection = call.projection
-            holder = receiver
-            projection.each_with_index do |step, index|
-              resolved = ProjectNativeInstanceProjectionEffect.step_origin(ir, holder, by_id, bindings, step)
-              unless resolved && (index == projection.size - 1 || by_id.has_key?(resolved[0]))
+            if call.choice
+              if alternate
                 reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
                 break
               end
-              @dependencies << step.target.method.declaration
-              step.target.operations.each do |getter_operation|
-                unless cover(getter_operation)
-                  reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
-                  break
-                end
-              end
-              break if reason
-              holder = resolved[0]
+              alternate = bindings.dup
             end
-            break if reason
-            unless call.target.projected_scalar_read
+            store = ProjectNativeInstanceProjectionEffect.relink(operation, by_id, bindings)
+            unless store && (!alternate || ProjectNativeInstanceProjectionEffect.relink(operation, by_id, alternate, true))
               reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
               break
             end
+            ProjectNativeInstanceProjectionEffect.each_setter_source(call, store, tail) do |source, _|
+              unless cover_source(source)
+                reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
+                break
+              end
+            end
+            break if reason
+            scalar_result = operation.result_id
+            next
           end
-          @dependencies << call.target.method.declaration
-          if failure = cover_leaf(call.target)
-            reason = failure
-            break
+          ProjectNativeInstanceProjectionEffect.each_path(call, bindings, alternate) do |links|
+            if projection = call.projection
+              holder = receiver
+              projection.each_with_index do |step, index|
+                resolved = ProjectNativeInstanceProjectionEffect.step_origin(ir, holder, by_id, links, step)
+                unless resolved && (by_id.has_key?(resolved[0]) || (!alternate && index == projection.size - 1))
+                  reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
+                  break
+                end
+                @dependencies << step.target.method.declaration
+                step.target.operations.each do |getter_operation|
+                  unless cover(getter_operation)
+                    reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
+                    break
+                  end
+                end
+                break if reason
+                holder = resolved[0]
+              end
+              break if reason
+              unless call.target.projected_scalar_read
+                reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
+                break
+              end
+            end
+            @dependencies << call.target.method.declaration
+            if failure = cover_leaf(call.target)
+              reason = failure
+              break
+            end
           end
+          break if reason
           scalar_result = operation.result_id
         when .return_value?
           value = operation.left_id
