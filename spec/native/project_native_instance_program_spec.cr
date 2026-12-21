@@ -175,7 +175,7 @@ end
 # Expose the actual plan tables only in this spec to exercise validation after
 # corruption. No production accessor permits mutation of the tables.
 class AdamasV2::ProjectNativeInstanceEmissionPlan
-  def root_tables_for_spec : Tuple(Hash(Int32, Int32), Hash(Int32, Int32))
+  def root_tables_for_spec : Tuple(Hash(Int32, Int32), Hash(Int32, Tuple(Int32, Int32?)))
     {@construction_slots, @invocation_slots}
   end
 end
@@ -409,9 +409,61 @@ describe "partial graph placement" do
     end
   end
 
-  it "refuses a return that would read a different caller-owned slot" do
-    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).sub("    first\n  end", "    third\n  end")
-    expect_raises(Exception, /UnsupportedReferenceReturn: return the first constructed local/) { build_foreign_graph_variant(source) }
+  it "resolves an alias of a later allocation and its outward closure for each invocation" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+      .sub("    first\n  end", "    chosen = dead_a\n    chosen\n  end")
+    program = build_foreign_graph_variant(source)
+    ir = program.method_irs.find!(&.method.name.==("local"))
+    allocations = ir.allocations
+    ir.returned_allocation.should be_nil
+    ir.returned_allocation_index.should eq(1)
+    ir.returned_local_allocation.should be(allocations[1])
+    facts = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 128)
+    facts.map(&.escape.escapes_to_caller?).should eq([false, true, false, true, false, false])
+    returned = program.returned_allocations
+    returned.size.should eq(2)
+    returned.each do |object|
+      object.operation.should be(allocations[1])
+      object.initializer.should be(ir.allocation_initialization(allocations[1]).not_nil!.initializer.not_nil!)
+    end
+    returned[0].logical_object_id.should_not eq(returned[1].logical_object_id)
+
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      plan.root_slot_count.should eq(13)
+      proof.physical_root_count.should eq(5)
+      returned.each_with_index do |object, index|
+        call = object.invocation
+        base = 1 + 6 * index
+        plan.invocation_root_slot(call.result_id).should eq(base)
+        plan.invocation_result_root_slot(call.result_id).should eq(base + 1)
+        expect_raises(ArgumentError) { proof.physical_root_slot(base) }
+        proof.invocation_physical_root_slot(plan, call).should eq(1 + 2 * index)
+        proof.physical_root_slot(base + 1).should eq(1 + 2 * index)
+      end
+      # Keep the range intact but substitute a different surviving node.
+      _, slots = plan.root_tables_for_spec
+      slots[returned.first.invocation.result_id] = {1, 4}
+      error = expect_raises(AdamasV2::ProjectNativeInstanceEmissionPlanError) { plan.validate! }
+      error.code.should eq("InvalidRootSlots")
+    end
+
+    ops = ir.operations
+    last = ops.last
+    op = AdamasV2::ProjectNativeInstanceIROperation
+    ops[-1] = op.forge_for_spec(SpecInstanceOpKind::ReturnValue, nil, nil, allocations.first.result_id, nil, nil, nil, last.source)
+    expect_raises(ArgumentError, /exact constructed reference/) do
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+  end
+
+  it "refuses a return of a formal or the receiver in an allocating method" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+    {"value", "self"}.each do |name|
+      variant = source.sub("    first\n  end", "    #{name}\n  end")
+      expect_raises(Exception, /UnsupportedReferenceReturn/) { build_foreign_graph_variant(variant) }
+    end
   end
 end
 
@@ -1632,7 +1684,7 @@ describe "whole-source native instance emission" do
     plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
     constructors, invocations = plan.root_tables_for_spec
     constructors.should eq({0 => 0, 1 => 3})
-    invocations.should eq({0 => 1, 1 => 2, 2 => 4, 3 => 5})
+    invocations.should eq({0 => {1, nil}, 1 => {2, 2}, 2 => {4, nil}, 3 => {5, 5}})
     plan.validate!
 
     # Same cardinality, but the local and escaping call exchange slots.
@@ -1647,18 +1699,18 @@ describe "whole-source native instance emission" do
     error.code.should eq("InvalidRootSlots")
     invocations[0], invocations[1] = invocations[1], invocations[0]
 
-    constructors[0], invocations[0] = invocations[0], constructors[0]
+    constructors[0], invocations[0] = invocations[0][0], {constructors[0], nil}
     error = expect_raises(AdamasV2::ProjectNativeInstanceEmissionPlanError) { plan.validate! }
     error.code.should eq("InvalidRootSlots")
-    constructors[0], invocations[0] = invocations[0], constructors[0]
+    constructors[0], invocations[0] = invocations[0][0], {constructors[0], nil}
 
     nonallocating = program.invocations.find! { |call| call.method_ir.allocation.nil? }
     original = invocations.dup
     {
       "duplicate"     => original.merge({0 => original[1]}),
       "missing"       => original.reject(0).merge({99 => original[0]}),
-      "extra"         => original.merge({99 => 6}),
-      "nonallocating" => original.merge({nonallocating.result_id => 6}),
+      "extra"         => original.merge({99 => {6, nil}}),
+      "nonallocating" => original.merge({nonallocating.result_id => {6, nil}}),
     }.each do |label, forged|
       invocations.clear.merge!(forged)
       error = expect_raises(AdamasV2::ProjectNativeInstanceEmissionPlanError) { plan.validate! }
@@ -2092,9 +2144,9 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     plan.root_slot_count.should eq(6)
     constructors, invocations = plan.root_tables_for_spec
     constructors.should eq({0 => 0, 1 => 5})
-    invocations.should eq({0 => 1, 1 => 3})
+    invocations.should eq({0 => {1, nil}, 1 => {3, nil}})
     # The second call would overlap the last root of the first call.
-    invocations[1] = 2
+    invocations[1] = {2, nil}
     error = expect_raises(AdamasV2::ProjectNativeInstanceEmissionPlanError) { plan.validate_root_slots! }
     error.code.should eq("InvalidRootSlots")
   end
@@ -2969,6 +3021,34 @@ describe "invocation-specific returned allocations" do
 end
 
 describe "multi-field returned factory IR seal" do
+  it "uses the selected constructor's fields and call arguments for each returned identity" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-selected-factory")
+    _, program = build_instance_program(fixture, "selected-factory")
+    first_payload, second_payload = program.constructions
+    first, second = program.returned_allocations
+    ir = first.invocation.method_ir
+    ir.returned_allocation_index.should eq(1)
+    ir.returned_allocation.should be_nil
+    ir.returned_local_allocation.should be(ir.allocations[1])
+    selected_init = ir.allocation_initialization(ir.allocations[1]).not_nil!
+    first.initializer.should be(selected_init.initializer.not_nil!)
+    first.operation.should be(ir.allocations[1])
+    second.operation.should be(ir.allocations[1])
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    {first, second}.each_with_index do |object, index|
+      item, link = flow.field_retentions(object, max_operations: 1).map(&.witness.not_nil!)
+      item.retained.should be(index == 0 ? first_payload : second_payload)
+      item.argument_source.should eq(object.invocation.argument_source_at(1))
+      link.retained.should be(object)
+    end
+    getters = program.invocations.select(&.direct_reference_getter?)
+    origins = getters.map { |call| flow.origin_of_result(call, max_transfers: 64).allocation }
+    origins.should eq([second_payload, first, second, first_payload, second_payload, first_payload])
+    effects = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 9)
+    effects.coverage_gap.should be_nil
+    effects.field_accesses.last(3).map(&.witness.receiver_origin).uniq.should eq([ir.allocations[1].source])
+  end
+
   it "tracks a saved getter argument through the factory and the published self cycle" do
     fixture = File.read(File.join(__DIR__, "fixtures/instance-bridge-factory-fields/main.cr"))
     program = build_foreign_graph_variant(fixture.split("first = factory.fresh", 2).first + <<-CRYSTAL)

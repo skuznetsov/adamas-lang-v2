@@ -50,7 +50,7 @@ module AdamasV2
     @classes : Array(ProjectNativeInstancePlannedClass)
     @methods : Array(ProjectNativeInstanceMethodIR)
     @construction_slots : Hash(Int32, Int32)
-    @invocation_slots : Hash(Int32, Int32)
+    @invocation_slots : Hash(Int32, Tuple(Int32, Int32?))
 
     private def initialize(
       @program : ProjectNativeInstanceProgram,
@@ -61,7 +61,7 @@ module AdamasV2
       @classes = classes.dup
       @methods = methods.dup
       @construction_slots = {} of Int32 => Int32
-      @invocation_slots = {} of Int32 => Int32
+      @invocation_slots = {} of Int32 => Tuple(Int32, Int32?)
       # Each allocating instruction reserves its own root in execution order.
       # Earlier slots are the roots already populated at that boundary.
       next_slot = 0
@@ -72,7 +72,8 @@ module AdamasV2
           next_slot += 1
         when ProjectNativeInstanceInvocation
           if instruction.method_ir.allocation_count > 0
-            @invocation_slots[instruction.result_id] = next_slot
+            result_slot = instruction.method_ir.returned_allocation_index.try { |index| next_slot + index }
+            @invocation_slots[instruction.result_id] = {next_slot, result_slot}
             next_slot += instruction.method_ir.allocation_count
           end
         end
@@ -153,7 +154,13 @@ module AdamasV2
     end
 
     def invocation_root_slot(value_id : Int32) : Int32?
-      @invocation_slots[value_id]?
+      @invocation_slots[value_id]?.try(&.[0])
+    end
+
+    # The invocation owns a contiguous range, but its returned object need
+    # not be the first allocation in that range.
+    def invocation_result_root_slot(value_id : Int32) : Int32?
+      @invocation_slots[value_id]?.try(&.[1])
     end
 
     def class_for(type_key : ProjectNativeInstanceTypeKey) : ProjectNativeInstancePlannedClass
@@ -191,7 +198,11 @@ module AdamasV2
                  @construction_slots[instruction.logical_object_id]?
                when ProjectNativeInstanceInvocation
                  next if instruction.method_ir.allocation_count == 0
-                 @invocation_slots[instruction.result_id]?
+                 expected = instruction.method_ir.returned_allocation_index.try { |index| next_slot + index }
+                 unless invocation_result_root_slot(instruction.result_id) == expected
+                   raise ProjectNativeInstanceEmissionPlanError.new("InvalidRootSlots", "returned allocation does not own its result root")
+                 end
+                 invocation_root_slot(instruction.result_id)
                else
                  next
                end
@@ -290,6 +301,9 @@ module AdamasV2
         if op.kind.allocate?
           id = op.result_id
           return false unless id == next_id && id && !receivers.includes?(id)
+          if operations.last.left_id == id
+            return false unless ir.returned_local_allocation.try(&.same?(op)) && ir.returned_allocation_index == receivers.size
+          end
           receivers << id
           next_id += 1
           current_initializer = operations[index + 1]?.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
@@ -388,7 +402,8 @@ module AdamasV2
       returned = operations.last
       return false unless returned.kind.return_value? && !receivers.empty? && receivers.size == ir.allocation_count
       if ir.method.result_type.kind.reference?
-        returned.left_id == formals.size && ir.returned_local_allocation.try(&.result_id) == formals.size
+        id = returned.left_id
+        !id.nil? && receivers.includes?(id)
       else
         calls > 0 && operations[-2].kind.call_int32? && operations[-2].scalar_call.try(&.reference_id).nil? && returned.left_id == next_id - 1
       end

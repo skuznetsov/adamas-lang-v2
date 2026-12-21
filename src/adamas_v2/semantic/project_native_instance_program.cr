@@ -216,7 +216,7 @@ module AdamasV2
     end
 
     def initializer : ProjectNativeInstanceInitializerIR
-      @invocation.method_ir.field_initialization.not_nil!.initializer.not_nil!
+      @invocation.method_ir.allocation_initialization(@operation).not_nil!.initializer.not_nil!
     end
 
     def klass : ProjectNativeInstanceClass

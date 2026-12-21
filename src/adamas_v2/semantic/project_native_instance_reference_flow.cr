@@ -321,13 +321,13 @@ module AdamasV2
             next
           end
           if object = returned[instruction]?
-            # The returned identity is fresh. Only a constructor-only body
-            # guarantees that its initial links still hold at method exit.
+            # A body containing only constructors cannot mutate the selected
+            # object's links after initialization.
             # A missing slot leaves getter forwarding and publication unknown.
             edge = ProjectNativeInstanceReferenceTransfer.new(instruction.result_id, instruction.source,
               ir.operations.last.source, argument_source: instruction.argument_count == 1 ? instruction.argument_source : nil)
             @results[instruction.result_id] = transferred(Value.new(object), edge)
-            initialize_fields(object, fields) if ir.returned_allocation
+            initialize_fields(object, fields) if ir.operations.all? { |op| op.kind.allocate? || op.kind.initialize_field? || op.kind.return_value? }
             next
           end
           operations = ir.operations
@@ -353,15 +353,16 @@ module AdamasV2
     # source arguments. Preserve the history of each actual value.
     private def each_initial_reference(allocation : ProjectNativeInstanceReferenceAllocation, &) : Nil
       arguments = allocation.initial_values if allocation.is_a?(ProjectNativeInstanceConstructInstruction)
-      operations = allocation.invocation.method_ir.operations if allocation.is_a?(ProjectNativeInstanceReturnedAllocation)
+      if allocation.is_a?(ProjectNativeInstanceReturnedAllocation)
+        operations = allocation.invocation.method_ir.operations.select { |op| op.kind.initialize_field? && op.receiver_id == allocation.operation.result_id }
+      end
       allocation.initializer.field_writes.each_with_index do |write, index|
         next unless write.field.value_type.kind.reference?
         if write.value_id == 0
           yield write, Value.new(allocation), 0
         else
           if allocation.is_a?(ProjectNativeInstanceReturnedAllocation)
-            # The sealed Allocate precedes the ordered InitializeField operations.
-            operand = operations.not_nil![index + 1].left_id.not_nil!
+            operand = operations.not_nil![index].left_id.not_nil!
             argument = allocation.invocation.argument_at(operand - 1)
           else
             operand = write.value_id

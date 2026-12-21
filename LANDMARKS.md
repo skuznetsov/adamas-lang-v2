@@ -345,7 +345,15 @@ checked path reads and fallback after changes to the graph, ABI or GC.
 
 [Partial graph SROA](docs/OPTIMIZATION_SDD.md#partial-virtualization-of-returned-graphs)
 requires `bdwgc-8.2.12-partial-graph-locals-v1`. Keep all historical
-targets reachable from the first returned allocation. Reject a proposed
+targets reachable from the allocation selected by the return operand.
+The [root plan](src/adamas_v2/native/project_native_instance_emission_plan.cr)
+uses constructor order, since calls consume SSA IDs too. Pass the first
+surviving root of the call but load the result from its own compacted
+slot. The [product checks](spec/native/native_instance_product_integration_spec.cr)
+move the returned node behind a virtual and a physical predecessor, then
+test a last node with all five predecessors virtual. A [two-constructor
+factory](spec/native/fixtures/instance-bridge-selected-factory/main.cr)
+also distinguishes self and argument forwarding by receiver. Reject a proposed
 split if a physical store could point at a virtual object. The
 [two-call fixture](spec/native/fixtures/instance-bridge-partial-graphs/main.cr)
 keeps seven of thirteen roots. After thread exit the [GC probe](spec/native/fixtures/instance-bridge-partial-graphs/partial_graph_roots.c)

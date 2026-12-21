@@ -775,8 +775,8 @@ Repeat both probes after changes to the profile, lowering or toolchain.
 
 Use the [partial graph runtime contract](MEMORY_SDD.md#partial-graph-placement)
 for methods with several fresh allocations, Int32 fields and strong links.
-Match every escape fact to its source and scope. Preserve the first
-allocation as the result. The [schedule](../src/adamas_v2/native/native_instance_optimization.cr)
+Match every escape fact to its source and scope. Preserve the allocation
+named by the sealed return operand, including through aliases. The [schedule](../src/adamas_v2/native/native_instance_optimization.cr)
 independently checks each store against the proposed virtual IDs, including
 unread and overwritten alternatives. A physical holder needs a physical
 target. A virtual holder may reference either kind. Require the complete
@@ -786,16 +786,22 @@ Otherwise keep all requests and roots.
 Keep every physical link store in order. Publish dirty physical scalars
 before the next surviving request and at return. Preserve checked arithmetic
 and guard evaluations on virtual nodes. Compact surviving slots in original
-order within each invocation. The result still uses the first slot. The
-[emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr) advances
-its root pointer and reload count by the physical allocation count.
+order within each invocation. Resolve the call's physical base by taking
+the first survivor in its own range. Resolve the returned reference by
+mapping the selected allocation's original slot through the same
+compaction. The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
+advances its root pointer and reload count by the physical allocation count.
 
 In the [two-call example](../spec/native/fixtures/instance-bridge-partial-graphs/main.cr),
 a three-node returned cycle stays physical, a private two-node cycle and
 a local pointing into the result disappear. With the owner this leaves
 seven of thirteen slots. The [product checks](../spec/native/native_instance_product_integration_spec.cr)
 compare both modes with pinned Crystal, including opposite choices and a
-checked overflow on a retired node. The [GC control](../spec/native/fixtures/instance-bridge-partial-graphs/partial_graph_roots.c)
+checked overflow on a retired node. One variation returns the third
+construction via an alias. Retiring the first makes the result the second
+physical object. Another returns the last construction after intervening
+calls. All five predecessors disappear and two calls keep distinct results.
+The [GC control](../spec/native/fixtures/instance-bridge-partial-graphs/partial_graph_roots.c)
 checks prior roots and dirty fields at allocation, refuses each request
 separately, and collects after the producer exits. Clear two direct roots and retain the
 children through links alone, then repeat with the first link broken.

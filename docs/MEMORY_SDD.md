@@ -324,13 +324,14 @@ the factory's allocation. The constructor may consume a parameter several
 times without reevaluating its producer.
 
 The receiver stays first. Emit ordinary arguments in source order as
-`ptr` or `i32`, followed by the hidden output root. A factory taking
+`ptr` or `i32`, followed by a pointer to the first surviving root in the
+call's allocation range. A factory taking
 `(reference, ::Int32)` uses both values as ordinary operands. The
 separate counter convention requires an Int32 result and applies to
 reference stores and guarded tail calls. Scalar operands occupy formal
 positions but introduce no edges into the reference graph.
 
-The factory binds a fresh local to `::Owner.new(...)`, then returns that local.
+The simplest factory binds a fresh local to `::Owner.new(...)`, then returns it.
 Resolve the constructor to the same inventoried class and reuse its sealed
 initializer. The [method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
 requires one `Allocate`, one ordered `InitializeField` per write and a
@@ -515,9 +516,11 @@ Lowering and method validation each walk the source in order. Confirm
 the receiver at every call and require the last statement to be a call.
 The binding introduces no call, allocation, root or new IR value.
 A method that constructs and returns a reference can use the same local
-bindings and intermediate operations. Its last statement must name the
-first fresh allocation directly or through those bindings. This preserves
-the first caller-owned slot as the returned identity.
+bindings and intermediate operations. Its last statement names any one
+fresh allocation directly or through a local alias. Both lowering and
+validation resolve that name to the same `Allocate` operation. Calls also
+produce SSA values, so count only constructors to obtain the zero-based
+index of the returned object. Selection is static for the method body.
 Reject rebinding, aliases of `self` or the parameter, unknown sources,
 reentry, unproven reference stores and incomplete calls.
 
@@ -1045,6 +1048,15 @@ missing coverage, finalizers, foreign retention and thread publication keep
 the whole method physical. This proof grants no stack placement, change
 to the collector or permission to retire the returned slot.
 
+The [plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
+records the original range start and, for a returned object, the start
+plus its allocation index. Check both entries against source order.
+The callee writes surviving objects in order from the first physical
+slot of this call. The caller reloads the selected result through its
+own slot after compaction. A retired prefix can move the range start,
+and a retained predecessor can make the result differ from that start.
+Neither changes the invocation's logical identity or creates another root.
+
 ### Strong reference fields and shadow retention
 
 A main-program construction may combine Int32 and strong reference
@@ -1093,8 +1105,9 @@ that slot. An unknown receiver invalidates the matching declaration on
 every possible holder. For a guarded tail call, visit each reachable
 method once and invalidate every possible store on the same receiver.
 A constructor-only factory preserves existing field facts and initializes
-slots keyed by the new invocation's identity. The initializer write identifies
-a constructor position. The corresponding method IR operand identifies
+slots keyed by the new invocation's identity. With [several constructors](../spec/native/fixtures/instance-bridge-selected-factory/main.cr),
+take only the writes whose receiver is the returned allocation. Within
+that group each initializer write identifies a constructor position. The corresponding method IR operand identifies
 the factory parameter, which selects the actual value and its precise
 source occurrence. Each field carries that argument's saved transfer
 history, even after its original holder changes. A self write creates a
@@ -1124,7 +1137,8 @@ to the sealed program. The emission plan assigns physical root slots in
 execution order. For a proven getter the optimizer retains the kind of
 root together with its owner. A construction uses its logical ID and a
 returned allocation uses its producing invocation's result ID. The plan
-resolves each through its own slot map. Loading at the getter preserves
+resolves that ID to the selected object's slot even when earlier
+constructors retain their own roots. Loading at the getter preserves
 the reference across later field writes. The load uses an existing GC
 root without shortening its lifetime or changing placement.
 

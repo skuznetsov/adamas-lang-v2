@@ -182,8 +182,7 @@ module AdamasV2
       @physical_root_count = plan.root_slot_count
       return if (@virtualized.nil? || @virtualized.not_nil!.empty?) && @partial.empty?
 
-      # Retire exactly the proven virtual sites. Survivors keep allocation
-      # order, so each slot still counts the live roots preceding its request.
+      # Retire exactly the proven virtual sites. Survivors keep allocation order.
       slots = Array(Int32?).new(@physical_root_count) { |i| i }
       plan.program.invocations.each do |call|
         next unless @virtualized.try(&.includes?(call.method_ir)) || @partial.has_key?(call.method_ir)
@@ -226,6 +225,20 @@ module AdamasV2
         raise IndexError.new if original >= @physical_root_count
         original
       end
+    end
+
+    # The callee receives the first surviving root in its own range.
+    def invocation_physical_root_slot(plan : ProjectNativeInstanceEmissionPlan, call : ProjectNativeInstanceInvocation) : Int32?
+      first = plan.invocation_root_slot(call.result_id)
+      return unless first
+      slots = @physical_slots
+      return first unless slots
+      (first...(first + call.method_ir.allocation_count)).each do |original|
+        if slot = slots[original]
+          return slot
+        end
+      end
+      nil
     end
 
     def external_receiver(op : ProjectNativeInstanceIROperation) : Int32?
@@ -276,7 +289,7 @@ module AdamasV2
         end
         next unless call = instruction.as?(ProjectNativeInstanceInvocation)
         if allocation = returned[call]?
-          if plan.invocation_root_slot(call.result_id)
+          if plan.invocation_result_root_slot(call.result_id)
             available[allocation] = ProjectNativeInstanceResultRef.new(call.result_id)
           end
           next
@@ -327,7 +340,8 @@ module AdamasV2
         next unless assessment && assessment.observability_blocker.nil? && assessment.field_effects.coverage_gap.nil?
         allocation = ir.allocation
         next unless allocation && !ir.reference_tail && assessment.escapes.size == ir.allocation_count
-        if ir.returned_local_allocation
+        returned = ir.returned_local_allocation
+        if returned
           next unless mode.scalar_replace_local_fields? && plan.runtime_facts.permits_partial_graph_locals? && ir.allocation_count > 1
           ids = Set(Int32).new
         else
@@ -343,7 +357,7 @@ module AdamasV2
                         !ids.nil? && fact.escape.escapes_to_caller?
                       end
                     end
-        next if ids && (ids.empty? || ids.includes?(allocation.result_id.not_nil!))
+        next if returned && ids && (ids.empty? || ids.includes?(returned.result_id.not_nil!))
         fields = plan.class_for(ir.method.owner).klass.fields
         scalar_count = fields.count(&.value_type.kind.int32?)
         next if scalar_count == 0 || (scalar_count != fields.size && !mode.scalar_replace_local_fields?)

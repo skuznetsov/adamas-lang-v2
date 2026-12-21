@@ -208,6 +208,8 @@ module AdamasV2
     getter method : ProjectNativeInstanceMethod
     getter reference_tail : ProjectNativeInstanceReferenceTail?
     getter allocation_count : Int32
+    getter returned_local_allocation : ProjectNativeInstanceIROperation?
+    getter returned_allocation_index : Int32?
     @formals : Array(ProjectNativeInstanceIRFormal)
     @operations : Array(ProjectNativeInstanceIROperation)
 
@@ -220,7 +222,20 @@ module AdamasV2
     )
       @formals = formals.dup
       @operations = operations.dup
-      @allocation_count = @operations.count(&.kind.allocate?)
+      # Calls and constructors share SSA IDs. Only allocations consume roots.
+      returned = @operations.last?
+      if @method.allocated_reference_signature? && returned && returned.kind.return_value?
+        result = returned.left_id
+      end
+      @allocation_count = 0
+      @operations.each do |op|
+        next unless op.kind.allocate?
+        if result && op.result_id == result
+          @returned_local_allocation = op
+          @returned_allocation_index = @allocation_count
+        end
+        @allocation_count += 1
+      end
       validate!
     end
 
@@ -301,12 +316,9 @@ module AdamasV2
       object
     end
 
-    # The first allocation is the physical result even when the body also
-    # constructs, mutates or projects other local objects.
-    def returned_local_allocation : ProjectNativeInstanceIROperation?
-      return unless @method.allocated_reference_signature? && (object = allocation)
-      returned = @operations.last?
-      object if returned && returned.kind.return_value? && returned.left_id == object.result_id
+    def allocation_initialization(object : ProjectNativeInstanceIROperation) : ProjectNativeInstanceIROperation?
+      return unless object.kind.allocate? && @operations.any? { |op| op.same?(object) }
+      @operations.find { |op| op.kind.initialize_field? && op.receiver_id == object.result_id }
     end
 
     # validate_reference_return! binds the sole return operand to the exact
@@ -754,7 +766,6 @@ module AdamasV2
                              unless terminal.kind.var? && terminal.children.empty? && (returned_name = terminal.name) && (reference_id = locals[returned_name]?)
                                raise ArgumentError.new("allocated return must use the exact constructed reference")
                              end
-                             raise ArgumentError.new("allocated return must use the first constructed reference") unless reference_id == @formals.size
                              reference_id
                            else
                              unless terminal.kind.call? && last_call && @operations[cursor - 1].scalar_call.try(&.reference_id).nil?
@@ -1603,9 +1614,6 @@ module AdamasV2
       returned_id = if returns_reference
                       unless result.kind.var? && result.children.empty? && (returned_name = result.name) && (reference_id = locals[returned_name]?)
                         raise refusal("UnsupportedReferenceReturn", "return the local bound by the construction assignment", result_handle)
-                      end
-                      unless reference_id == formals.size
-                        raise refusal("UnsupportedReferenceReturn", "return the first constructed local", result_handle)
                       end
                       reference_id
                     else

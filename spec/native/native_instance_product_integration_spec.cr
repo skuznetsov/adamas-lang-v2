@@ -4249,7 +4249,7 @@ private def expected_factory_getter_ir(original : String, plan, forwards) : Stri
            when AdamasV2::ProjectNativeInstanceRootRef
              plan.construction_root_slot(reference.slot)
            when AdamasV2::ProjectNativeInstanceResultRef
-             plan.invocation_root_slot(reference.value_id).not_nil!
+             plan.invocation_result_root_slot(reference.value_id).not_nil!
            else
              raise "Unexpected forwarded reference"
            end
@@ -4307,6 +4307,34 @@ describe "ProductCompiler factory field forwarding" do
         result.compiled?.should be_false, replacement
         result.native_result.not_nil!.diagnostic.not_nil!.message.should contain(diagnostic)
         File.exists?(output).should be_false
+      end
+    end
+  end
+
+  it "forwards a later constructor's self link and argument from the selected factory result" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-selected-factory")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("29\n29\n12\n72\n23\n13\n74\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-selected-factory") do |scratch|
+      %w(debug release).each do |mode|
+        original = nil
+        {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |optimization|
+          output = File.join(scratch, "#{mode}-#{optimization}")
+          observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true, instance_optimization: optimization)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          ir = observed.assembler_input.not_nil!
+          plan = observed.report.not_nil!.instance_plan
+          plan.root_slot_count.should eq(7)
+          plan.program.returned_allocations.map { |object| plan.invocation_result_root_slot(object.invocation.result_id) }.should eq([4, 6])
+          if optimization.direct?
+            original = ir
+          else
+            forwards = AdamasV2::NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization)
+            forwards.size.should eq(6)
+            assert_factory_getter_ir_delta(original.not_nil!, ir, plan, forwards)
+          end
+        end
       end
     end
   end
@@ -6569,7 +6597,105 @@ private def instrument_partial_graph_roots(ir : String) : String
     LLVM
 end
 
+private def check_partial_graph_survivors(executable : String, mode : String, expected_stdout : String) : Nil
+  {0 => {0, "partial graph roots preserved 7\n"},
+   1 => {7, "lost transitive physical objects 2 3\n"},
+   2 => {0, "preserved through links alone 2 3\n"}}.each do |probe, (code, diagnostic)|
+    stdout, stderr = IO::Memory.new, IO::Memory.new
+    status = Process.run(executable, ["0", probe.to_s], clear_env: true, output: stdout, error: stderr)
+    status.exit_code?.should eq(code), "#{mode} probe #{probe}: #{stderr}"
+    stdout.to_s.should eq(expected_stdout)
+    stderr.to_s.should eq(diagnostic)
+  end
+  (1..7).each do |request|
+    stdout, stderr = IO::Memory.new, IO::Memory.new
+    status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [request.to_s, "0"], output: stdout, error: stderr)
+    status.exit_signal?.should eq(Signal::TRAP), "#{mode} request #{request}: #{stderr}"
+    stdout.to_s.should be_empty
+    stderr.to_s.should eq("refusing heap request #{request}\n")
+  end
+end
+
 describe "ProductCompiler partial graph GC" do
+  it "returns an alias of the second physical node after a virtual predecessor" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-partial-graphs")
+    original = File.read(File.join(fixture, "main.cr"))
+    source = original.sub("    first = ::Node.new(value)\n    dead_a = ::Node.new(20)",
+      "    dead_a = ::Node.new(20)\n    first = ::Node.new(value)")
+    source.should_not eq(original)
+    source = source.sub("    first\n  end\nend", "    selected = second\n    selected\n  end\nend")
+    source.should contain("    selected = second\n    selected\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("partial-graph-alias") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("34\n51\n12\n34\n51\n72\n11\n")
+      manifest = partial_graph_test_manifest(scratch)
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "partial_graph_roots.c"))
+      %w(debug release).each do |mode|
+        {
+          {"direct", NATIVE_INSTANCE_PRODUCT_ROOT, AdamasV2::NativeInstanceOptimizationMode::Direct},
+          {"default-runtime", NATIVE_INSTANCE_PRODUCT_ROOT, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields},
+          {"partial", manifest, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields},
+        }.each do |name, runtime, schedule|
+          output = File.join(scratch, "#{mode}-#{name}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: schedule, manifest: runtime)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local), "void")
+          body.scan(/call ptr @GC_malloc\(/).size.should eq(name == "partial" ? 3 : 6)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+        end
+        output = File.join(scratch, "#{mode}-gc")
+        observe_native_instance_emission(project, output, mode,
+          transform_ir: ->(ir : String) { instrument_partial_graph_roots(ir) }, link_object: host,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, manifest: manifest)
+        executable = File.join(output, "bundle", "bin", "program")
+        check_partial_graph_survivors(executable, mode, oracle[:stdout])
+      end
+    end
+  end
+
+  it "returns the last allocation after intervening calls and retires its entire prefix" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-partial-graphs")
+    source = File.read(File.join(fixture, "main.cr"))
+      .sub("incoming = ::Node.new(60)", "incoming = ::Node.new(value)")
+      .sub("    incoming.replace(first, 0)\n    first\n  end", "    first.replace(incoming, 0)\n    incoming\n  end")
+    source = source.split("puts(one.read(1))", 2).first + <<-CRYSTAL
+    puts(one.read(1))
+    puts(one.replace(two, 0))
+    puts(one.link(0).read(1))
+    puts(two.read(1))
+    puts(owner.read(1))
+    CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("partial-graph-last") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("12\n17\n72\n72\n11\n")
+      manifest = partial_graph_test_manifest(scratch)
+      %w(debug release).each do |mode|
+        {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+          output = File.join(scratch, "#{mode}-#{schedule}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: schedule, manifest: manifest)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          local.returned_allocation_index.should eq(5)
+          plan.program.returned_allocations.map { |object| plan.invocation_result_root_slot(object.invocation.result_id) }.should eq([6, 12])
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local), "void")
+          body.scan(/call ptr @GC_malloc\(/).size.should eq(schedule.direct? ? 6 : 1)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+        end
+      end
+    end
+  end
+
   it "preserves transitive partial graph roots after the producer thread exits" do
     project = File.join(__DIR__, "fixtures/instance-bridge-partial-graphs")
     oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
@@ -6582,15 +6708,7 @@ describe "ProductCompiler partial graph GC" do
         observe_native_instance_emission(project, output, mode, transform_ir: ->(ir : String) { instrument_partial_graph_roots(ir) },
           link_object: host, instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, manifest: manifest)
         executable = File.join(output, "bundle", "bin", "program")
-        {0 => {0, "partial graph roots preserved 7\n"},
-         1 => {7, "lost transitive physical objects 2 3\n"},
-         2 => {0, "preserved through links alone 2 3\n"}}.each do |probe, (code, diagnostic)|
-          stdout, stderr = IO::Memory.new, IO::Memory.new
-          status = Process.run(executable, ["0", probe.to_s], clear_env: true, output: stdout, error: stderr)
-          status.exit_code?.should eq(code), "#{mode} probe #{probe}: #{stderr}"
-          stdout.to_s.should eq(oracle[:stdout])
-          stderr.to_s.should eq(diagnostic)
-        end
+        check_partial_graph_survivors(executable, mode, oracle[:stdout])
         # Omit the first returned node's root store in the emitted method.
         broken_output = File.join(scratch, "#{mode}-missing-store")
         transform = ->(ir : String) do
@@ -6607,13 +6725,6 @@ describe "ProductCompiler partial graph GC" do
         status.exit_code?.should eq(8), "#{mode} missing root store: #{stderr}"
         stdout.to_s.should be_empty
         stderr.to_s.should eq("invalid prior root before request 3\n")
-        (1..7).each do |request|
-          stdout, stderr = IO::Memory.new, IO::Memory.new
-          status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [request.to_s, "0"], output: stdout, error: stderr)
-          status.exit_signal?.should eq(Signal::TRAP), "#{mode} request #{request}: #{stderr}"
-          stdout.to_s.should be_empty
-          stderr.to_s.should eq("refusing heap request #{request}\n")
-        end
       end
     end
   end

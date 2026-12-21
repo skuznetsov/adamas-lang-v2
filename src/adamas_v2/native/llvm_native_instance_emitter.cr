@@ -741,8 +741,13 @@ module AdamasV2
         @main_values[result_id] = result
         return
       end
-      slot = unless virtualized?(instruction.method_ir)
-        @plan.invocation_root_slot(result_id).try { |original| physical_root_slot(original) }
+      # The callee receives the first surviving slot, even if its first
+      # source allocation was virtual. The returned object can be later.
+      if !virtualized?(instruction.method_ir) && (slot = @plan.invocation_root_slot(result_id))
+        if schedule = @field_schedule
+          slot = schedule.invocation_physical_root_slot(@plan, instruction) ||
+                 raise NativeInstanceEmissionError.new("MissingRoot", "allocating method has no physical allocation")
+        end
       end
       arguments = String.build do |args|
         args << "ptr " << receiver
@@ -780,7 +785,7 @@ module AdamasV2
              when ProjectNativeInstanceRootRef
                physical_root_slot(@plan.construction_root_slot(reference.slot))
              when ProjectNativeInstanceResultRef
-               original = @plan.invocation_root_slot(reference.value_id) || return value(@main_values, reference.value_id)
+               original = @plan.invocation_result_root_slot(reference.value_id) || return value(@main_values, reference.value_id)
                physical_root_slot(original)
              else
                raise NativeInstanceEmissionError.new("UnsupportedReferenceOperand", "instance reference operand has no LLVM carrier")
