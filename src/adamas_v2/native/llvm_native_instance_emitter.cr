@@ -190,7 +190,7 @@ module AdamasV2
             values[result_id] = value_name(result_id)
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
-            next if virtual
+            next if virtual_allocation?(ir, result_id)
             raw = value_name(result_id)
             suffix = allocation_index == 0 ? "method_#{method_index}" : "method_#{method_index}_alloc_#{result_id}"
             emit_allocation(planned.layout, raw, suffix)
@@ -206,17 +206,17 @@ module AdamasV2
             allocation_index += 1
           when .initialize_field?
             field = operation.field || raise NativeInstanceEmissionError.new("UnsupportedInitializer", "field initialization has no source-owned field")
-            next if virtual
+            receiver_id = operation.receiver_id || raise NativeInstanceEmissionError.new("MissingReceiver", "initializer has no receiver")
+            next if virtual_allocation?(ir, receiver_id)
             # Keep reference initialization at its original point, including
             # self edges. Only Int32 stores have a deferred materialization.
             next if scalar_fields && field.value_type.kind.int32?
-            receiver_id = operation.receiver_id || raise NativeInstanceEmissionError.new("MissingReceiver", "initializer has no receiver")
             emit_local_field_store(planned, allocated_pointers, values, method_index, formals.size, receiver_id, field, initializer_value(operation, values))
           when .call_int32?
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
             if reference_id = call.reference_id
-              if virtual
+              if virtual_allocation?(ir, operation.receiver_id.not_nil!)
                 # The closed graph proof has removed this strong store and its
                 # dead literal result. Later scalar selections still need the
                 # comparisons at this original control point.
@@ -238,12 +238,12 @@ module AdamasV2
             elsif forwarded = @field_schedule.try { |schedule| schedule.forwards[operation]? }
               forwarded_writes ||= {} of Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation) => String
               forwarded_merges ||= {} of NativeInstanceFieldMerge => String
-              pointers = unless virtual
+              pointers = unless virtual_allocation?(ir, forwarded.receiver_id)
                 allocated_pointers[forwarded.receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
               end
               values[result_id] = emit_forwarded_leaf(forwarded, planned, pointers, values, call.argument, method_index, operation, forwarded_writes, forwarded_merges)
             else
-              if virtual
+              if virtual_allocation?(ir, operation.receiver_id.not_nil!)
                 raise NativeInstanceEmissionError.new("MissingForward", "virtual allocation has a non-forwarded local call")
               end
               if scalar_fields
@@ -771,7 +771,8 @@ module AdamasV2
         @lines << "  #{result} = call #{result_type} @#{method_symbol}(#{arguments})"
         @main_values[result_id] = result
       end
-      emit_root_reloads(slot + instruction.method_ir.allocation_count, suffix) if slot
+      count = @field_schedule.try(&.physical_allocation_count(instruction.method_ir)) || instruction.method_ir.allocation_count
+      emit_root_reloads(slot + count, suffix) if slot
     end
 
     private def reference_operand(reference : ProjectNativeInstanceReference, name : String) : String
@@ -842,6 +843,10 @@ module AdamasV2
 
     private def virtualized?(ir : ProjectNativeInstanceMethodIR) : Bool
       @field_schedule.try(&.virtualized?(ir)) || false
+    end
+
+    private def virtual_allocation?(ir : ProjectNativeInstanceMethodIR, id : Int32) : Bool
+      @field_schedule.try(&.virtual_allocation?(ir, id)) || false
     end
 
     private def physical_root_count : Int32

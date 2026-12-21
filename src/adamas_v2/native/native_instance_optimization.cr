@@ -168,6 +168,7 @@ module AdamasV2
 
     getter physical_root_count : Int32
     @physical_slots : Array(Int32?)?
+    @partial : Hash(ProjectNativeInstanceMethodIR, Set(Int32))
 
     protected def initialize(
       plan : ProjectNativeInstanceEmissionPlan,
@@ -176,17 +177,24 @@ module AdamasV2
       @scalarized : Set(ProjectNativeInstanceMethodIR)?,
       @materializations : Hash(ProjectNativeInstanceIROperation, Array(NativeInstanceFieldMaterialization))?,
       @virtualized : Set(ProjectNativeInstanceMethodIR)? = nil,
+      @partial = {} of ProjectNativeInstanceMethodIR => Set(Int32),
     )
       @physical_root_count = plan.root_slot_count
-      return unless (methods = @virtualized) && !methods.empty?
+      return if (@virtualized.nil? || @virtualized.not_nil!.empty?) && @partial.empty?
 
-      # Retire complete ranges only. The remaining slots keep allocation
+      # Retire exactly the proven virtual sites. Survivors keep allocation
       # order, so each slot still counts the live roots preceding its request.
       slots = Array(Int32?).new(@physical_root_count) { |i| i }
       plan.program.invocations.each do |call|
-        next unless methods.includes?(call.method_ir)
+        next unless @virtualized.try(&.includes?(call.method_ir)) || @partial.has_key?(call.method_ir)
         first = plan.invocation_root_slot(call.result_id).not_nil!
-        call.method_ir.allocation_count.times { |i| slots[first + i] = nil }
+        if @virtualized.try(&.includes?(call.method_ir))
+          call.method_ir.allocation_count.times { |i| slots[first + i] = nil }
+        elsif ids = @partial[call.method_ir]?
+          call.method_ir.allocations.each_with_index do |allocation, i|
+            slots[first + i] = nil if ids.includes?(allocation.result_id.not_nil!)
+          end
+        end
       end
       @physical_root_count = 0
       slots.each_index do |i|
@@ -199,6 +207,15 @@ module AdamasV2
 
     def virtualized?(ir : ProjectNativeInstanceMethodIR) : Bool
       @virtualized.try(&.includes?(ir)) || false
+    end
+
+    def virtual_allocation?(ir : ProjectNativeInstanceMethodIR, id : Int32) : Bool
+      virtualized?(ir) || (@partial[ir]?.try(&.includes?(id)) || false)
+    end
+
+    def physical_allocation_count(ir : ProjectNativeInstanceMethodIR) : Int32
+      return 0 if virtualized?(ir)
+      ir.allocation_count - (@partial[ir]?.try(&.size) || 0)
     end
 
     def physical_root_slot(original : Int32) : Int32
@@ -286,6 +303,7 @@ module AdamasV2
       max_field_operations : Int32? = nil,
     ) : NativeInstanceOptimizationResult
       forwards = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
+      partial = {} of ProjectNativeInstanceMethodIR => Set(Int32)
       scalarized = Set(ProjectNativeInstanceMethodIR).new if mode.scalar_replace_local_fields?
       materializations = {} of ProjectNativeInstanceIROperation => Array(NativeInstanceFieldMaterialization) if mode.scalar_replace_local_fields?
       external_receivers = {} of ProjectNativeInstanceIROperation => Int32 if mode.scalar_replace_local_fields?
@@ -309,10 +327,23 @@ module AdamasV2
         next unless assessment && assessment.observability_blocker.nil? && assessment.field_effects.coverage_gap.nil?
         allocation = ir.allocation
         next unless allocation && !ir.reference_tail && assessment.escapes.size == ir.allocation_count
+        if ir.returned_local_allocation
+          next unless mode.scalar_replace_local_fields? && plan.runtime_facts.permits_partial_graph_locals? && ir.allocation_count > 1
+          ids = Set(Int32).new
+        else
+          ids = nil
+        end
         next unless ir.allocations.each_with_index.all? do |object, index|
                       fact = assessment.escapes[index]
-                      fact.escape.no_escape? && fact.scope == ir.method.declaration && fact.allocation == object.source
+                      next false unless fact.unknown_reason.nil? && fact.scope == ir.method.declaration && fact.allocation == object.source
+                      if fact.escape.no_escape?
+                        ids.try(&.add(object.result_id.not_nil!))
+                        true
+                      else
+                        !ids.nil? && fact.escape.escapes_to_caller?
+                      end
                     end
+        next if ids && (ids.empty? || ids.includes?(allocation.result_id.not_nil!))
         fields = plan.class_for(ir.method.owner).klass.fields
         scalar_count = fields.count(&.value_type.kind.int32?)
         next if scalar_count == 0 || (scalar_count != fields.size && !mode.scalar_replace_local_fields?)
@@ -322,14 +353,18 @@ module AdamasV2
         all_calls = !calls.nil? && calls.all? { |call| call.method_ir.same?(ir) }
         graph = plan.runtime_facts.permits_virtual_graph_locals? && scalar_count != fields.size &&
                 fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? } &&
-                closed_local_links?(ir)
+                closed_local_links?(ir, ids)
+        next if ids && !(graph && all_calls)
         virtual = (scalar_count == fields.size || graph) && ir.method.result_type.kind.int32? && all_calls
-        tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode, virtual)
+        tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode, virtual, ids)
         chain = tracker.track(plan, ir, scalar_count)
-        complete = virtual && chain && ir.operations.all? do |op|
+        complete = (virtual || !ids.nil?) && chain && ir.operations.all? do |op|
           !op.kind.call_int32? || (graph && op.scalar_call.try(&.reference_id)) || chain.has_key?(op)
         end
-        if virtual && graph && (!complete || !tracker.external_receivers.empty?)
+        if ids
+          next unless complete && tracker.external_receivers.empty?
+          partial[ir] = ids
+        elsif virtual && graph && (!complete || !tracker.external_receivers.empty?)
           # A failed graph proof must retain the physical writeback schedule.
           virtual = false
           tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode, false)
@@ -348,12 +383,14 @@ module AdamasV2
           end
         end
       end
-      NativeInstanceOptimizationResult.new(plan, forwards, external_receivers, scalarized, materializations, virtualized)
+      NativeInstanceOptimizationResult.new(plan, forwards, external_receivers, scalarized, materializations, virtualized, partial)
     end
 
     # Check every strong store at its original point, including overwritten and
     # unread edges. A formal is never a fresh allocation, even if it aliases one.
-    private def self.closed_local_links?(ir : ProjectNativeInstanceMethodIR) : Bool
+    # Independently check the escape partition. No physical store may
+    # consume a virtual address, including on an unselected guard arm.
+    private def self.closed_local_links?(ir : ProjectNativeInstanceMethodIR, virtual : Set(Int32)?) : Bool
       locals = Set(Int32).new
       dropped = Set(Int32).new
       ir.operations.each do |op|
@@ -366,14 +403,20 @@ module AdamasV2
         elsif op.kind.initialize_field? && op.field.try(&.value_type.kind.reference?)
           return false unless (receiver = op.receiver_id) && locals.includes?(receiver) &&
                               (source = op.left_id) && locals.includes?(source)
+          return false if virtual && !virtual.includes?(receiver) && virtual.includes?(source)
         elsif op.kind.call_int32? && (call = op.scalar_call) && (source = call.reference_id)
           return false unless (receiver = op.receiver_id) && locals.includes?(receiver) &&
                               locals.includes?(source)
+          protected_targets = virtual.try(&.includes?(receiver)) ? nil : virtual
+          return false if protected_targets.try(&.includes?(source))
           if choice = call.choice
             valid = true
             choice.each_guard do |guard|
               valid = false unless locals.includes?(guard.then_id) && locals.includes?(guard.else_id) &&
                                    !dropped.includes?(guard.parameter_id)
+              if protected_targets
+                valid = false if protected_targets.includes?(guard.then_id) || protected_targets.includes?(guard.else_id)
+              end
             end
             return false unless valid
           end
@@ -398,7 +441,7 @@ module AdamasV2
       getter materializations : Hash(ProjectNativeInstanceIROperation, Array(NativeInstanceFieldMaterialization))?
       @last_materialized : Hash(Int32, FieldState)?
 
-      def initialize(@allocation : ProjectNativeInstanceIROperation, @accesses : Array(ProjectNativeInstanceFieldAccess), mode : NativeInstanceOptimizationMode, @virtual : Bool)
+      def initialize(@allocation : ProjectNativeInstanceIROperation, @accesses : Array(ProjectNativeInstanceFieldAccess), mode : NativeInstanceOptimizationMode, @virtual : Bool, @partial : Set(Int32)? = nil)
         # In SROA the empty set suppresses all in-leaf stores. Each dirty
         # definition is written back by the caller at its next boundary.
         @required_stores = NativeInstanceRequiredStores.new if mode.elide_local_stores? || mode.scalar_replace_local_fields?
@@ -417,9 +460,9 @@ module AdamasV2
         operations.each_with_index do |op, index|
           case op.kind
           when .allocate?
-            mark_boundary(states, op)
             id = op.result_id
             return unless id && !states.has_key?(id)
+            mark_boundary(states, op) unless @partial.try(&.includes?(id))
             states[id] = {op, FieldState.new}
           when .initialize_field?
             id = op.receiver_id
@@ -502,13 +545,17 @@ module AdamasV2
             chain[op] = forward
             last_call = op
           when .return_value?
-            return unless index == operations.size - 1 && last_call && op.left_id == last_call.result_id
+            if @partial
+              return unless index == operations.size - 1 && op.left_id == ir.returned_local_allocation.try(&.result_id)
+            else
+              return unless index == operations.size - 1 && last_call && op.left_id == last_call.result_id
+            end
             mark_boundary(states, op)
           else
             return
           end
         end
-        return unless last_call && @cursor == @accesses.size && states.values.all? { |state| state[1].size == scalar_count }
+        return unless (last_call || @partial) && @cursor == @accesses.size && states.values.all? { |state| state[1].size == scalar_count }
         chain
       end
 
@@ -549,6 +596,7 @@ module AdamasV2
         if boundaries = @materializations
           entries = [] of NativeInstanceFieldMaterialization
           states.each do |id, (_, fields)|
+            next if @partial.try(&.includes?(id))
             previous = @last_materialized.not_nil![id] ||= FieldState.new
             fields.each do |field, source|
               next if previous[field]?.try(&.same?(source))

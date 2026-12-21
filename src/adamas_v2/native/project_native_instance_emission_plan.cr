@@ -388,7 +388,7 @@ module AdamasV2
       returned = operations.last
       return false unless returned.kind.return_value? && !receivers.empty? && receivers.size == ir.allocation_count
       if ir.method.result_type.kind.reference?
-        receivers.size == 1 && calls == 0 && returned.left_id == formals.size
+        returned.left_id == formals.size && ir.returned_local_allocation.try(&.result_id) == formals.size
       else
         calls > 0 && operations[-2].kind.call_int32? && operations[-2].scalar_call.try(&.reference_id).nil? && returned.left_id == next_id - 1
       end

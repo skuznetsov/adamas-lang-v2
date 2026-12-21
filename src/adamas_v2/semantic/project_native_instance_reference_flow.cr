@@ -321,11 +321,13 @@ module AdamasV2
             next
           end
           if object = returned[instruction]?
-            # Preserve existing slots and initialize only this sealed allocation.
+            # The returned identity is fresh. Only a constructor-only body
+            # guarantees that its initial links still hold at method exit.
+            # A missing slot leaves getter forwarding and publication unknown.
             edge = ProjectNativeInstanceReferenceTransfer.new(instruction.result_id, instruction.source,
               ir.operations.last.source, argument_source: instruction.argument_count == 1 ? instruction.argument_source : nil)
             @results[instruction.result_id] = transferred(Value.new(object), edge)
-            initialize_fields(object, fields)
+            initialize_fields(object, fields) if ir.returned_allocation
             next
           end
           operations = ir.operations

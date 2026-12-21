@@ -301,6 +301,14 @@ module AdamasV2
       object
     end
 
+    # The first allocation is the physical result even when the body also
+    # constructs, mutates or projects other local objects.
+    def returned_local_allocation : ProjectNativeInstanceIROperation?
+      return unless @method.allocated_reference_signature? && (object = allocation)
+      returned = @operations.last?
+      object if returned && returned.kind.return_value? && returned.left_id == object.result_id
+    end
+
     # validate_reference_return! binds the sole return operand to the exact
     # source formal. Keep that distinction even if both inputs alias.
     def forwarded_reference_formal : ProjectNativeInstanceIRFormal?
@@ -310,7 +318,7 @@ module AdamasV2
     end
 
     def accepts_computed_arguments? : Bool
-      !returned_allocation.nil? || !forwarded_reference_formal.nil?
+      !returned_local_allocation.nil? || !forwarded_reference_formal.nil?
     end
 
     protected def self.scalar_signature?(method : ProjectNativeInstanceMethod) : Bool
@@ -693,7 +701,7 @@ module AdamasV2
       expression : SyntaxNode,
       returns_reference : Bool,
     ) : Nil
-      unless expression.kind.expressions? && (returns_reference ? expression.children.size == 2 : expression.children.size >= 2)
+      unless expression.kind.expressions? && expression.children.size >= 2
         raise ArgumentError.new("method allocation requires a construction assignment and a terminal local expression")
       end
       locals = {} of String => Int32
@@ -746,6 +754,7 @@ module AdamasV2
                              unless terminal.kind.var? && terminal.children.empty? && (returned_name = terminal.name) && (reference_id = locals[returned_name]?)
                                raise ArgumentError.new("allocated return must use the exact constructed reference")
                              end
+                             raise ArgumentError.new("allocated return must use the first constructed reference") unless reference_id == @formals.size
                              reference_id
                            else
                              unless terminal.kind.call? && last_call && @operations[cursor - 1].scalar_call.try(&.reference_id).nil?
@@ -1519,7 +1528,7 @@ module AdamasV2
       formals : Array(ProjectNativeInstanceIRFormal),
       returns_reference : Bool,
     ) : Array(ProjectNativeInstanceIROperation)
-      unless expression.kind.expressions? && (returns_reference ? expression.children.size == 2 : expression.children.size >= 2)
+      unless expression.kind.expressions? && expression.children.size >= 2
         raise refusal("UnsupportedInstanceMethodBody", "allocated return requires a construction assignment followed by its local", @method.body)
       end
       first = origin.tree.resolve(expression.children.first)
@@ -1594,6 +1603,9 @@ module AdamasV2
       returned_id = if returns_reference
                       unless result.kind.var? && result.children.empty? && (returned_name = result.name) && (reference_id = locals[returned_name]?)
                         raise refusal("UnsupportedReferenceReturn", "return the local bound by the construction assignment", result_handle)
+                      end
+                      unless reference_id == formals.size
+                        raise refusal("UnsupportedReferenceReturn", "return the first constructed local", result_handle)
                       end
                       reference_id
                     else

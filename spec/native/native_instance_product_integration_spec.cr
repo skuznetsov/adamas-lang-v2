@@ -6456,3 +6456,165 @@ describe "ProductCompiler virtual scalar locals" do
     end
   end
 end
+
+private def partial_graph_test_manifest(scratch : String) : String
+  manifest = JSON.parse(File.read(NATIVE_INSTANCE_PRODUCT_ROOT))
+  manifest["native_instance_runtime"].as_h["profile_id"] = JSON::Any.new("bdwgc-8.2.12-partial-graph-locals-v1")
+  path = File.join(scratch, "partial-graph-manifest.json")
+  File.write(path, manifest.to_json)
+  path
+end
+
+describe "ProductCompiler partial graph locals" do
+  it "preserves returned transitive cycles and checked effects while retiring dead incoming graphs" do
+    project = File.join(__DIR__, "fixtures/instance-bridge-partial-graphs")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("12\n34\n51\n72\n34\n51\n11\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("partial-graph") do |scratch|
+      manifest = partial_graph_test_manifest(scratch)
+      %w(debug release).each do |mode|
+        {
+          {"direct", NATIVE_INSTANCE_PRODUCT_ROOT, AdamasV2::NativeInstanceOptimizationMode::Direct},
+          {"default-runtime", NATIVE_INSTANCE_PRODUCT_ROOT, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields},
+          {"partial", manifest, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields},
+        }.each do |name, runtime, schedule|
+          output = File.join(scratch, "#{mode}-#{name}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: schedule, manifest: runtime)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local), "void")
+          body.scan(/call ptr @GC_malloc\(/).size.should eq(name == "partial" ? 3 : 6)
+          if name == "partial"
+            body.should contain("@llvm.sadd.with.overflow.i32")
+          end
+          native_reference_program_output(output).should eq(oracle[:stdout])
+        end
+      end
+    end
+  end
+
+  it "keeps both physical alternatives and selects the right edge per invocation" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-partial-graphs")
+    source = File.read(File.join(fixture, "main.cr")).sub("    first.replace(second, 0)", <<-CRYSTAL_BODY
+    if value > 20
+      first.replace(second, 0)
+    else
+      first.replace(third, 0)
+    end
+    CRYSTAL_BODY
+    )
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("partial-graph-choice") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("12\n51\n12\n72\n34\n51\n11\n")
+      manifest = partial_graph_test_manifest(scratch)
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, manifest: manifest)
+        plan = observed.report.not_nil!.instance_plan
+        local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local), "void")
+        body.scan(/call ptr @GC_malloc\(/).size.should eq(3)
+        native_reference_program_output(output).should eq(oracle[:stdout])
+      end
+    end
+  end
+
+  it "traps on a checked effect on a retired partial graph node" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-partial-graphs")
+    source = File.read(File.join(fixture, "main.cr")).sub("::Node.new(20)", "::Node.new(2147483647)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("partial-graph-overflow") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_false
+      oracle[:stderr].should contain("OverflowError")
+      manifest = partial_graph_test_manifest(scratch)
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, manifest: manifest)
+        plan = observed.report.not_nil!.instance_plan
+        local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local), "void")
+        body.scan(/call ptr @GC_malloc\(/).size.should eq(3)
+        body.should contain("@llvm.sadd.with.overflow.i32")
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+          output: stdout, error: stderr)
+        status.exit_signal?.should eq(Signal::TRAP)
+        stdout.to_s.should be_empty
+        stderr.to_s.should be_empty
+      end
+    end
+  end
+end
+
+private def instrument_partial_graph_roots(ir : String) : String
+  count = ir.match(/@instance_roots = internal global \[(\d+) x ptr\]/).not_nil![1]
+  expose_native_root_slots(ir) + <<-LLVM
+
+    define i64 @adamas_spec_root_count() {
+    entry:
+      ret i64 #{count}
+    }
+
+    LLVM
+end
+
+describe "ProductCompiler partial graph GC" do
+  it "preserves transitive partial graph roots after the producer thread exits" do
+    project = File.join(__DIR__, "fixtures/instance-bridge-partial-graphs")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+    oracle[:success].should be_true, oracle[:stderr]
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("partial-graph-gc") do |scratch|
+      manifest = partial_graph_test_manifest(scratch)
+      host = compile_native_instance_probe_host(scratch, File.join(project, "partial_graph_roots.c"))
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observe_native_instance_emission(project, output, mode, transform_ir: ->(ir : String) { instrument_partial_graph_roots(ir) },
+          link_object: host, instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, manifest: manifest)
+        executable = File.join(output, "bundle", "bin", "program")
+        {0 => {0, "partial graph roots preserved 7\n"},
+         1 => {7, "lost transitive physical objects 2 3\n"},
+         2 => {0, "preserved through links alone 2 3\n"}}.each do |probe, (code, diagnostic)|
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = Process.run(executable, ["0", probe.to_s], clear_env: true, output: stdout, error: stderr)
+          status.exit_code?.should eq(code), "#{mode} probe #{probe}: #{stderr}"
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should eq(diagnostic)
+        end
+        # Omit the first returned node's root store in the emitted method.
+        broken_output = File.join(scratch, "#{mode}-missing-store")
+        transform = ->(ir : String) do
+          plan = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          body = native_instance_function(ir, plan.method_symbol(local), "void")
+          store = body.lines.find! { |line| line.matches?(/store volatile ptr %value_\d+, ptr %result_root$/) }
+          instrument_partial_graph_roots(ir.sub(body, body.sub(store, "")))
+        end
+        observe_native_instance_emission(project, broken_output, mode, report_enabled: true, transform_ir: transform,
+          link_object: host, instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, manifest: manifest)
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = Process.run(File.join(broken_output, "bundle", "bin", "program"), ["0", "0"], clear_env: true, output: stdout, error: stderr)
+        status.exit_code?.should eq(8), "#{mode} missing root store: #{stderr}"
+        stdout.to_s.should be_empty
+        stderr.to_s.should eq("invalid prior root before request 3\n")
+        (1..7).each do |request|
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [request.to_s, "0"], output: stdout, error: stderr)
+          status.exit_signal?.should eq(Signal::TRAP), "#{mode} request #{request}: #{stderr}"
+          stdout.to_s.should be_empty
+          stderr.to_s.should eq("refusing heap request #{request}\n")
+        end
+      end
+    end
+  end
+end

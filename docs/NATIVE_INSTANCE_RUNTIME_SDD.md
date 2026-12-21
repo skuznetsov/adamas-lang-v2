@@ -12,11 +12,12 @@
 
 The first runtime profile is `bdwgc-8.2.12-scanned-instance-v1` and uses `GC_init` (`void(void)`), scanned `GC_malloc` (`void*(size_t)`), and `GC_add_roots` (`void(void*,void*)`) as declared by the pinned 8.2.12 headers. `GC_malloc` can collect and can return null; callers must check null before dereferencing. `GC_malloc_atomic` is excluded because instance payloads may contain managed references. The symbolic `size_t` signature is recorded without substituting a host width; emitted calls remain bound to the validated target ABI.
 
-The experimental [virtual scalar locals](MEMORY_SDD.md#virtual-scalar-locals-experimental-placement-contract)
-and [virtual local graphs](MEMORY_SDD.md#virtual-local-graphs) profiles
-use the same collector, ABI and physical root policy. Both allow internal
-SROA to omit storage for proven private scalar records. Only the graph
-profile extends this permission to closed local reference graphs.
+The experimental [virtual scalar locals](MEMORY_SDD.md#virtual-scalar-locals-experimental-placement-contract),
+[virtual local graphs](MEMORY_SDD.md#virtual-local-graphs) and
+[partial graph](MEMORY_SDD.md#partial-graph-placement) profiles use the
+same collector, ABI and physical root policy. Each profile includes the
+preceding placement permissions. The last also allows internal SROA to
+retire private objects alongside a physical graph returned to the caller.
 Every physical allocation still has the original effects. Changing
 profiles invalidates previously issued runtime facts.
 

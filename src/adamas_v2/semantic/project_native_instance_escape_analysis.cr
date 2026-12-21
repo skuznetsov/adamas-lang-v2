@@ -236,6 +236,11 @@ module AdamasV2
       by_id = {} of Int32 => ProjectNativeInstanceIROperation
       bindings = ProjectNativeInstanceLinkStates.for_analysis(ir.method)
       returned_id : Int32? = nil
+      # Constructors can only refer to self or a formal. Accumulate local
+      # setter edges during the budgeted walk, even if later overwritten.
+      if ir.method.result_type.kind.reference?
+        edges = Hash(Int32, Set(Int32)).new { |h, id| h[id] = Set(Int32).new }
+      end
       scalar_result : Int32? = nil
       reason : ProjectNativeInstanceEscapeUnknown? = nil
       ir.operations.each do |operation|
@@ -257,7 +262,7 @@ module AdamasV2
           field = operation.field
           initializer = operation.initializer
           # Constructors bind self or a formal. Subsequent setters can only
-          # connect fresh locals in this scalar-returning body, so no edge
+          # connect fresh locals in this body, so no edge
           # can publish a fresh object into caller-owned storage.
           scalar = field.try(&.value_type.kind.int32?) && (!value || !by_id.has_key?(value))
           reference = if field && field.value_type.kind.reference? && value && initializer
@@ -293,6 +298,13 @@ module AdamasV2
             unless store && call.reference_id
               reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
               break
+            end
+            if edges
+              targets = edges[receiver]
+              targets << call.reference_id.not_nil!
+              if choice = call.choice
+                choice.each_guard { |guard| targets << guard.then_id << guard.else_id }
+              end
             end
             bindings.store(receiver, store.field, call.reference_id.not_nil!, call.choice)
             if bindings.exhausted?
@@ -352,10 +364,21 @@ module AdamasV2
         end
       end
       reason ||= ProjectNativeInstanceEscapeUnknown::UncoveredUse unless by_id.size == allocations.size && (returned_id || scalar_result)
+      retained = Set(Int32).new
+      if !reason && returned_id && edges
+        # Reachability is directional. Incoming links from local objects
+        # neither publish their holders nor require recursion through cycles.
+        pending = [returned_id]
+        until pending.empty?
+          id = pending.pop
+          next unless retained.add?(id)
+          edges[id]?.try { |targets| targets.each { |child| pending << child } }
+        end
+      end
       allocations.map do |allocation|
         escape = if reason
                    ProjectNativeInstanceEscape::Unknown
-                 elsif allocation.result_id == returned_id
+                 elsif allocation.result_id.try { |id| retained.includes?(id) }
                    ProjectNativeInstanceEscape::EscapesToCaller
                  else
                    ProjectNativeInstanceEscape::NoEscape

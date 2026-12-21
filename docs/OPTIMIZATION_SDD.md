@@ -771,6 +771,37 @@ went from six requests to one. The [mixed closed and external cases](../spec/nat
 went from twelve to eight. These counts measure heap requests only.
 Repeat both probes after changes to the profile, lowering or toolchain.
 
+### Partial virtualization of returned graphs
+
+Use the [partial graph runtime contract](MEMORY_SDD.md#partial-graph-placement)
+for methods with several fresh allocations, Int32 fields and strong links.
+Match every escape fact to its source and scope. Preserve the first
+allocation as the result. The [schedule](../src/adamas_v2/native/native_instance_optimization.cr)
+independently checks each store against the proposed virtual IDs, including
+unread and overwritten alternatives. A physical holder needs a physical
+target. A virtual holder may reference either kind. Require the complete
+field trace, matching call sites, and a replacement for every scalar call.
+Otherwise keep all requests and roots.
+
+Keep every physical link store in order. Publish dirty physical scalars
+before the next surviving request and at return. Preserve checked arithmetic
+and guard evaluations on virtual nodes. Compact surviving slots in original
+order within each invocation. The result still uses the first slot. The
+[emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr) advances
+its root pointer and reload count by the physical allocation count.
+
+In the [two-call example](../spec/native/fixtures/instance-bridge-partial-graphs/main.cr),
+a three-node returned cycle stays physical, a private two-node cycle and
+a local pointing into the result disappear. With the owner this leaves
+seven of thirteen slots. The [product checks](../spec/native/native_instance_product_integration_spec.cr)
+compare both modes with pinned Crystal, including opposite choices and a
+checked overflow on a retired node. The [GC control](../spec/native/fixtures/instance-bridge-partial-graphs/partial_graph_roots.c)
+checks prior roots and dirty fields at allocation, refuses each request
+separately, and collects after the producer exits. Clear two direct roots and retain the
+children through links alone, then repeat with the first link broken.
+Only that second run should lose the two children. Repeat after changes to
+lowering, placement, root layout, runtime policy or the collector.
+
 ### Reading scalars through a local reference field
 
 In a scalar-returning allocating method, `item.link(0).read(1)` has

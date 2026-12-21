@@ -513,8 +513,11 @@ fresh local name for the same allocation. Resolve the right side using
 only earlier bindings. An alias of an alias preserves that identity.
 Lowering and method validation each walk the source in order. Confirm
 the receiver at every call and require the last statement to be a call.
-The binding introduces no call, allocation, root or new IR value. A
-method returning a reference still requires its original two statements.
+The binding introduces no call, allocation, root or new IR value.
+A method that constructs and returns a reference can use the same local
+bindings and intermediate operations. Its last statement must name the
+first fresh allocation directly or through those bindings. This preserves
+the first caller-owned slot as the returned identity.
 Reject rebinding, aliases of `self` or the parameter, unknown sources,
 reentry, unproven reference stores and incomplete calls.
 
@@ -527,9 +530,10 @@ method and literal against the sealed IR. The call carries the argument's
 allocation ID separately from the receiver ID. Recursive setters and
 writes through a getter, a parameter or the enclosing receiver are outside
 this proof. Every edge written this way stays inside the method's fresh
-objects. Sharing and cycles create no path from caller-owned storage to
-a fresh object. Revisit that conclusion before admitting a publishing
-call, a store into external storage or a returned local graph.
+objects. For a scalar return, sharing and cycles alone create no path
+from caller-owned storage to a fresh object. A reference return adds a
+publication point and requires the [directed closure](#partial-graph-placement).
+Revisit both cases before admitting a publishing call or an external store.
 
 [Conditional links](OPTIMIZATION_SDD.md#conditional-local-links) choose
 among already rooted local children. Keep one physical strong store per
@@ -767,9 +771,11 @@ normal method return. A checked trap terminates before any later observer.
 This permission depends on the closed set of operations between those
 points. A new collector entry, recoverable exit or observable use needs
 an explicit materialization rule before it can be admitted. Keep direct
-field storage for escaping allocations. Pointer edges still block stack
-placement. A scalar replacement proof grants no authority to remove
-a GC root or change a write barrier.
+field storage for escaping allocations under the default contract.
+[Partial graph placement](#partial-graph-placement) permits deferred scalar
+stores on physical objects up to those boundaries. Pointer edges still
+block stack placement. Scalar replacement alone grants no authority to
+remove a GC root or change a write barrier.
 
 ### Shadow check for stack placement
 
@@ -1019,6 +1025,26 @@ cycle. Only a virtual request loses its opportunity for allocation
 failure and collection. The default runtime and the scalar-only profile
 continue to allocate objects with strong links.
 
+### Partial graph placement
+
+The opt-in `bdwgc-8.2.12-partial-graph-locals-v1` profile includes the
+[closed graph contract](#virtual-local-graphs). Under internal
+`ScalarReplaceLocalFields` it also permits mixed placement within one
+allocating method. Use the [sealed return](../src/adamas_v2/semantic/project_native_instance_ir.cr)
+as the root. During the budgeted [escape walk](../src/adamas_v2/semantic/project_native_instance_escape_analysis.cr)
+record each local holder's possible strong targets, including previous
+values and both arms of every conditional setter. The admitted constructor
+can only bind self or a formal. A formal edge disqualifies this placement.
+
+Visit each reachable allocation ID once. Mark the whole reachable set
+`EscapesToCaller` conservatively, even if a later store cuts the path.
+An incoming edge alone cannot cause its holder to escape. Only a complete
+walk can mark the remaining objects `NoEscape`. The [consumer](OPTIMIZATION_SDD.md#partial-virtualization-of-returned-graphs)
+must independently reject every physical-to-virtual store. Unknown facts,
+missing coverage, finalizers, foreign retention and thread publication keep
+the whole method physical. This proof grants no stack placement, change
+to the collector or permission to retire the returned slot.
+
 ### Strong reference fields and shadow retention
 
 A main-program construction may combine Int32 and strong reference
@@ -1066,8 +1092,8 @@ argument if both identities are known. An unknown argument invalidates
 that slot. An unknown receiver invalidates the matching declaration on
 every possible holder. For a guarded tail call, visit each reachable
 method once and invalidate every possible store on the same receiver.
-A sealed factory preserves existing field facts and initializes slots
-keyed by the new invocation's identity. The initializer write identifies
+A constructor-only factory preserves existing field facts and initializes
+slots keyed by the new invocation's identity. The initializer write identifies
 a constructor position. The corresponding method IR operand identifies
 the factory parameter, which selects the actual value and its precise
 source occurrence. Each field carries that argument's saved transfer
@@ -1076,6 +1102,9 @@ cycle on the new object. A getter through that cycle visits the producing
 invocation once.
 An unresolved argument leaves the affected slot unknown. The same
 ordered initializer writes supply historical retention witnesses.
+A factory with further local operations still contributes a fresh returned
+identity. Its initial fields may have changed before return, so leave its
+current slots unknown. Never forward a getter from a historical witness.
 Publication follows the current slots, including the self edge, and
 charges each distinct object once after tracing the capture.
 Other allocating bodies, incomplete tail graphs, other calls inside a

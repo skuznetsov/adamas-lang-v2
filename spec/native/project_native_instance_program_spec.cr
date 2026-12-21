@@ -297,6 +297,124 @@ private def build_foreign_graph_variant(source : String)
   end
 end
 
+module AdamasV2::NativeInstanceOptimizationSchedule
+  def self.closed_partition_for_spec?(ir, ids)
+    closed_local_links?(ir, ids)
+  end
+end
+
+private PARTIAL_GRAPH_PROJECT = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-partial-graphs"))
+private PARTIAL_GRAPH_PROFILE = "bdwgc-8.2.12-partial-graph-locals-v1"
+
+describe "partial graph placement" do
+  it "keeps the outward closure by allocation identity and compacts each invocation independently" do
+    _, program = build_instance_program(PARTIAL_GRAPH_PROJECT, "partial-graph")
+    ir = program.method_irs.find!(&.method.name.==("local"))
+    allocations = ir.allocations
+    allocations.size.should eq(6)
+    ir.returned_local_allocation.should be(allocations.first)
+    ir.returned_allocation.should be_nil
+    facts = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 64)
+    facts.map(&.allocation).should eq(allocations.map(&.source))
+    facts.map(&.escape.escapes_to_caller?).should eq([true, false, true, false, true, false])
+    facts.map(&.escape.no_escape?).should eq([false, true, false, true, false, true])
+
+    # The initial link was self. The setter makes that fact stale before
+    # the first getter in main, even though the returned identity is known.
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    program.returned_allocations.size.should eq(2)
+    program.returned_allocations.each do |object|
+      flow.origin_of_result(object.invocation, max_transfers: 1).allocation.should be(object)
+    end
+    getters = program.invocations.select(&.direct_reference_getter?)
+    getters.size.should eq(6)
+    getters.each do |getter|
+      flow.origin_of_result(getter, max_transfers: 64).unknown_reason.try(&.unresolved_reference?).should be_true
+    end
+
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      plan.root_slot_count.should eq(13)
+      schedule.reference_forwards(plan, mode).should be_empty
+      proof = schedule.run(plan, mode)
+      proof.virtualized?(ir).should be_false
+      proof.scalarized?(ir).should be_true
+      allocations.map { |a| proof.virtual_allocation?(ir, a.result_id.not_nil!) }.should eq([false, true, false, true, false, true])
+      proof.physical_allocation_count(ir).should eq(3)
+      proof.physical_root_count.should eq(7)
+      [0, 1, 3, 5, 7, 9, 11].map { |slot| proof.physical_root_slot(slot) }.should eq((0..6).to_a)
+      [2, 4, 6, 8, 10, 12].each { |slot| expect_raises(ArgumentError) { proof.physical_root_slot(slot) } }
+      {schedule.run(plan, mode, max_escape_operations: 1),
+       schedule.run(plan, mode, max_field_operations: 1),
+       schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::Direct),
+       schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores)}.each do |fallback|
+        fallback.physical_root_count.should eq(13)
+        fallback.physical_allocation_count(ir).should eq(6)
+        allocations.any? { |a| fallback.virtual_allocation?(ir, a.result_id.not_nil!) }.should be_false
+      end
+    end
+    with_scalar_policy_manifest("bdwgc-8.2.12-virtual-graph-locals-v1") do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule.run(plan, mode).physical_root_count.should eq(13)
+    end
+  end
+
+  it "retains every historical target of a physical setter, including aliases and both arms" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+    # In the second arm a single outward edge pulls in the otherwise private
+    # cycle. The overwrite cannot make that earlier store safe to virtualize.
+    source = source.sub("    first.replace(second, 0)", <<-CRYSTAL_BODY
+    candidate = dead_b
+    if value > 0
+      first.replace(second, 0)
+    else
+      first.replace(candidate, 0)
+    end
+    first.replace(second, 0)
+    CRYSTAL_BODY
+    )
+    program = build_foreign_graph_variant(source)
+    ir = program.method_irs.find!(&.method.name.==("local"))
+    facts = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 128)
+    facts.map(&.escape.escapes_to_caller?).should eq([true, true, true, true, true, false])
+
+    # Challenge the consumer independently of the escape walk. The private
+    # cycle has only one incoming edge, in the overwritten else arm.
+    ids = ir.allocations.map(&.result_id.not_nil!)
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    schedule.closed_partition_for_spec?(ir, Set{ids[5]}).should be_true
+    schedule.closed_partition_for_spec?(ir, Set{ids[1], ids[3], ids[5]}).should be_false
+    schedule.closed_partition_for_spec?(ir, Set{ids[4], ids[5]}).should be_false
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      proof.physical_root_count.should eq(11)
+      ir.allocations.map { |a| proof.virtual_allocation?(ir, a.result_id.not_nil!) }.should eq([false, false, false, false, false, true])
+    end
+  end
+
+  it "leaves a fully reachable graph and any graph with a finalizer physical" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+    {source.sub("    first.replace(second, 0)", "    first.replace(incoming, 0)\n    first.replace(dead_a, 0)\n    first.replace(second, 0)"),
+     source.sub("  def initialize", "  def finalize : ::Int32\n    0\n  end\n\n  def initialize")}.each do |variant|
+      program = build_foreign_graph_variant(variant)
+      with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        plan.root_slot_count.should eq(13)
+        proof.physical_root_count.should eq(13)
+      end
+    end
+  end
+
+  it "refuses a return that would read a different caller-owned slot" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).sub("    first\n  end", "    third\n  end")
+    expect_raises(Exception, /UnsupportedReferenceReturn: return the first constructed local/) { build_foreign_graph_variant(source) }
+  end
+end
+
 private THREAD_GRAPH_PROJECT   = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-thread-graph"))
 private THREAD_CAPTURE_PROJECT = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-thread-capture"))
 

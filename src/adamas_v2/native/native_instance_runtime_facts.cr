@@ -21,6 +21,7 @@ module AdamasV2
   class NativeInstanceRuntimeFacts
     private VIRTUAL_SCALAR_PROFILE = "bdwgc-8.2.12-virtual-scalar-locals-v1"
     private VIRTUAL_GRAPH_PROFILE  = "bdwgc-8.2.12-virtual-graph-locals-v1"
+    private PARTIAL_GRAPH_PROFILE  = "bdwgc-8.2.12-partial-graph-locals-v1"
 
     getter allocation_effects : NativeInstanceAllocationEffect
 
@@ -31,7 +32,11 @@ module AdamasV2
     end
 
     def permits_virtual_graph_locals? : Bool
-      @profile_id == VIRTUAL_GRAPH_PROFILE
+      @profile_id == VIRTUAL_GRAPH_PROFILE || permits_partial_graph_locals?
+    end
+
+    def permits_partial_graph_locals? : Bool
+      @profile_id == PARTIAL_GRAPH_PROFILE
     end
 
     struct MachOBuildVersion
@@ -160,7 +165,7 @@ module AdamasV2
       end
 
       profile_id = runtime["profile_id"].as_s
-      unless {"bdwgc-8.2.12-scanned-instance-v1", VIRTUAL_SCALAR_PROFILE, VIRTUAL_GRAPH_PROFILE}.includes?(profile_id)
+      unless {"bdwgc-8.2.12-scanned-instance-v1", VIRTUAL_SCALAR_PROFILE, VIRTUAL_GRAPH_PROFILE, PARTIAL_GRAPH_PROFILE}.includes?(profile_id)
         mismatch("unsupported native instance runtime profile")
       end
 

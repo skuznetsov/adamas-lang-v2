@@ -343,6 +343,16 @@ ten virtual requests leave three physical roots. Recheck the
 [collector control](spec/native/fixtures/instance-bridge-local-graphs/retired_graph_roots.c),
 checked path reads and fallback after changes to the graph, ABI or GC.
 
+[Partial graph SROA](docs/OPTIMIZATION_SDD.md#partial-virtualization-of-returned-graphs)
+requires `bdwgc-8.2.12-partial-graph-locals-v1`. Keep all historical
+targets reachable from the first returned allocation. Reject a proposed
+split if a physical store could point at a virtual object. The
+[two-call fixture](spec/native/fixtures/instance-bridge-partial-graphs/main.cr)
+keeps seven of thirteen roots. After thread exit the [GC probe](spec/native/fixtures/instance-bridge-partial-graphs/partial_graph_roots.c)
+distinguishes retention via links alone from loss after cutting the edge.
+Recheck both modes and the [partition tests](spec/native/project_native_instance_program_spec.cr)
+when changing the escape walk, field trace, ABI, GC or placement rules.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

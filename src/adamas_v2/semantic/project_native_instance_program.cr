@@ -182,7 +182,7 @@ module AdamasV2
     end
 
     def inline_reference_producer? : Bool
-      !@method_ir.returned_allocation.nil? || !@method_ir.forwarded_reference_formal.nil? || direct_reference_getter?
+      !@method_ir.returned_local_allocation.nil? || !@method_ir.forwarded_reference_formal.nil? || direct_reference_getter?
     end
 
     # Preserve the single-operand fast path. Tail counters have a separate
@@ -205,8 +205,8 @@ module AdamasV2
     end
   end
 
-  # One sealed call to a factory creates one object. Calls share the IR
-  # operation, but never the identity of the reference returned to main.
+  # Each factory call contributes one returned identity to main. Other objects
+  # retained by the result stay in the method's allocation namespace.
   class ProjectNativeInstanceReturnedAllocation
     getter logical_object_id : Int32
     getter invocation : ProjectNativeInstanceInvocation
@@ -385,7 +385,7 @@ module AdamasV2
       first_id = @instructions.count(&.is_a?(ProjectNativeInstanceConstructInstruction))
       @instructions.each do |call|
         next unless call.is_a?(ProjectNativeInstanceInvocation)
-        next unless object = call.method_ir.returned_allocation
+        next unless object = call.method_ir.returned_local_allocation
         @returned_allocations << ProjectNativeInstanceReturnedAllocation.new(first_id + @returned_allocations.size, call, object)
       end
     end
