@@ -136,13 +136,21 @@ module AdamasV2
           end
           target_origin = allocation.source
           if projection = call.projection
-            origin = ProjectNativeInstanceProjectionEffect.target_origin(ir, operation, allocations, bindings, projection)
-            return ProjectNativeInstanceTaintGap::UncoveredOperation unless origin
-            @dependencies << projection.target.method.declaration
-            if gap = cover_method(projection.target, allocation.source)
-              return gap
+            holder = id.not_nil!
+            projection.each_with_index do |step, index|
+              current = allocations[holder]?
+              return ProjectNativeInstanceTaintGap::UncoveredOperation unless current
+              resolved = ProjectNativeInstanceProjectionEffect.step_origin(ir, holder, allocations, bindings, step)
+              unless resolved && (index == projection.size - 1 || allocations.has_key?(resolved[0]))
+                return ProjectNativeInstanceTaintGap::UncoveredOperation
+              end
+              @dependencies << step.target.method.declaration
+              if gap = cover_method(step.target, current.source)
+                return gap
+              end
+              holder, target_origin = resolved
             end
-            target_origin = origin
+            return ProjectNativeInstanceTaintGap::UncoveredOperation unless call.target.projected_scalar_read
           end
           @dependencies << call.target.method.declaration
           if gap = cover_method(call.target, target_origin)

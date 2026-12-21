@@ -295,28 +295,32 @@ module AdamasV2
               next
             end
             if projection = call.projection
-              read = projection.target.reference_getter_read
-              return unless read
-              field = read.field
-              return unless field && matches?(field, read) && (source = links[{id, field}]?)
-              @cursor += 1
-              # Resolve one edge at this use. Cycles need no traversal, and
-              # aliases see the child's latest definition, never a snapshot.
-              if child_state = states[source]?
-                id = source
-                @allocation, @current = child_state
-                return unless @current.size == scalar_count
-              else
-                # For a parameter only the receiver is known. Execute the
-                # scalar call even when its result will be discarded.
-                formal = ir.formals[source]?
-                origin = formal.try(&.parameter).try(&.syntax)
-                return unless formal && origin && formal.value_type.same_type?(field.value_type) &&
-                              leaf.method.same?(target.method) && (external_read = leaf.projected_scalar_read)
-                scalar = external_read.field
-                return unless scalar && matches?(scalar, external_read, origin)
+              # Replay in order against the latest links. Repeated edges and
+              # cycles are finite because the source path has a fixed length.
+              projection.each_with_index do |step, step_index|
+                read = step.target.reference_getter_read
+                return unless read
+                field = read.field
+                return unless field && matches?(field, read) && (source = links[{id, field}]?)
                 @cursor += 1
-                @external_receivers[op] = source
+                if child_state = states[source]?
+                  id = source
+                  @allocation, @current = child_state
+                  return unless @current.size == scalar_count
+                else
+                  # A formal is legal only as the final scalar receiver.
+                  formal = ir.formals[source]?
+                  origin = formal.try(&.parameter).try(&.syntax)
+                  return unless step_index == projection.size - 1 && formal && origin &&
+                                formal.value_type.same_type?(field.value_type) &&
+                                leaf.method.same?(target.method) && (external_read = leaf.projected_scalar_read)
+                  scalar = external_read.field
+                  return unless scalar && matches?(scalar, external_read, origin)
+                  @cursor += 1
+                  @external_receivers[op] = source
+                end
+              end
+              if @external_receivers.has_key?(op)
                 last_call = op
                 next
               end

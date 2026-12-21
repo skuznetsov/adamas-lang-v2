@@ -32,23 +32,27 @@ module AdamasV2
       nil
     end
 
-    def self.target_origin(
+    # Resolve one edge against the current caller state. A formal may be the
+    # final receiver, but cannot be used as the holder of another getter.
+    def self.step_origin(
       caller : ProjectNativeInstanceMethodIR,
-      operation : ProjectNativeInstanceIROperation,
+      holder : Int32,
       allocations : Hash(Int32, ProjectNativeInstanceIROperation),
       bindings : ProjectNativeInstanceLocalLinks,
       projection : ProjectNativeInstanceIRProjection,
-    ) : ProjectHirNodeHandle?
-      holder = operation.receiver_id
-      return unless holder && allocations.has_key?(holder)
+    ) : Tuple(Int32, ProjectHirNodeHandle)?
+      return unless allocations.has_key?(holder)
       field = projection.target.reference_getter_read.try(&.field)
       return unless field
       value = bindings[{holder, field}]?
       return unless value
       if allocation = allocations[value]?
-        allocation.source
+        {value, allocation.source}
       else
-        caller.formals[value]?.try(&.parameter).try(&.syntax)
+        formal = caller.formals[value]?
+        return unless formal && formal.value_type.same_type?(field.value_type)
+        source = formal.parameter.try(&.syntax)
+        {value, source} if source
       end
     end
   end

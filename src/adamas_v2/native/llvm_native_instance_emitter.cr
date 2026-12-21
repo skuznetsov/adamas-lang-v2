@@ -229,10 +229,12 @@ module AdamasV2
                 receiver = value(values, source)
               else
                 receiver = value(values, operation.receiver_id)
-                if projection = call.projection
-                  result = "%projected_#{result_id}"
-                  @lines << "  #{result} = call ptr @#{@plan.method_symbol(projection.target)}(ptr #{receiver}, i32 #{projection.argument})"
-                  receiver = result
+                if path = call.projection
+                  path.each_with_index do |step, index|
+                    result = index == 0 ? "%projected_#{result_id}" : "%projected_#{result_id}_#{index}"
+                    @lines << "  #{result} = call ptr @#{@plan.method_symbol(step.target)}(ptr #{receiver}, i32 #{step.argument})"
+                    receiver = result
+                  end
                 end
               end
               @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, i32 #{call.argument})"

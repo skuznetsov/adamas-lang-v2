@@ -43,10 +43,29 @@ module AdamasV2
     argument : Int32,
     source : ProjectHirNodeHandle
 
+  # A nonempty, source-ordered receiver path. A repeated getter or holder
+  # represents another read, even when a cycle revisits the same object.
+  struct ProjectNativeInstanceIRProjectionPath
+    include Indexable(ProjectNativeInstanceIRProjection)
+
+    def initialize(steps : Array(ProjectNativeInstanceIRProjection))
+      raise ArgumentError.new("projection path must not be empty") if steps.empty?
+      @steps = steps.dup
+    end
+
+    def size : Int32
+      @steps.size
+    end
+
+    def unsafe_fetch(index : Int) : ProjectNativeInstanceIRProjection
+      @steps.unsafe_fetch(index)
+    end
+  end
+
   record ProjectNativeInstanceIRCall,
     target : ProjectNativeInstanceMethodIR,
     argument : Int32,
-    projection : ProjectNativeInstanceIRProjection? = nil,
+    projection : ProjectNativeInstanceIRProjectionPath? = nil,
     reference_id : Int32? = nil
 
   record ProjectNativeInstanceReferenceStore,
@@ -809,34 +828,51 @@ module AdamasV2
       owner = @method.owner
       receiver_id : Int32? = nil
       if receiver.kind.call?
-        getter_name = receiver.name
-        getter_receiver = receiver.children.first?.try { |ref| origin.tree.resolve(ref) }
-        getter_literal = receiver.children[1]?.try { |ref| origin.tree.resolve(ref) }
-        getter_payload = getter_literal.try(&.integer_literal)
-        receiver_id = getter_receiver.try(&.name).try { |n| locals[n]? }
-        projection = call.try(&.projection)
-        getter = getter_name.try { |n| @inventory.resolve_method(owner, n, 1) }
-        unless receiver.call_form.try(&.receiver_parenthesized?) == true && receiver.children.size == 2 &&
-               getter_receiver && getter_receiver.kind.var? && getter_receiver.children.empty? && receiver_id &&
-               getter_literal && getter_literal.kind.number_literal? && getter_payload &&
-               (getter_payload.kind.decimal? || getter_payload.kind.decimal_int32?) &&
-               projection && getter && ProjectNativeInstanceMethodIR.reference_field_result_signature?(getter) &&
-               getter.parameters.first.value_type.kind.int32? && projection.argument == getter_payload.int32_value &&
-               projection.target.class == ProjectNativeInstanceMethodIR && projection.target.inventory.same?(@inventory) &&
-               projection.target.method.same?(getter) && @inventory.bridge.hir_snapshot.resolve(projection.source).same?(receiver)
-          raise ArgumentError.new("projection must match the exact nominal getter and source literal")
+        path = call.try(&.projection) || raise ArgumentError.new("missing projection path")
+        nodes = [] of SyntaxNode
+        base = receiver
+        while base.kind.call?
+          unless base.call_form.try(&.receiver_parenthesized?) == true && base.children.size == 2 && base.name
+            raise ArgumentError.new("projection must use exact receiver getter calls")
+          end
+          nodes << base
+          base = origin.tree.resolve(base.children.first)
         end
-        field = projection.target.reference_getter_read.try(&.field)
-        unless field && @inventory.resolve_field(owner, field.name).try(&.same?(field)) &&
-               field.value_type.same_type?(getter.result_type) && (nominal = field.value_type.nominal_key)
-          raise ArgumentError.new("projection getter must directly read the exact reference field")
+        receiver_id = base.name.try { |n| locals[n]? }
+        unless base.kind.var? && base.children.empty? && receiver_id && nodes.size == path.size
+          raise ArgumentError.new("projection must start at a fresh local and match the source path")
         end
-        source_id = links[{receiver_id, field}]?
-        unless source_id && ((locals.has_value?(source_id) && field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner))) ||
-               (source_id > 0 && (formal = @formals[source_id]?) && formal.value_type.kind.reference? && formal.value_type.same_type?(field.value_type)))
-          raise ArgumentError.new("projection must select a fresh local or a typed reference parameter")
+        current_id = receiver_id
+        path.each_with_index do |projection, index|
+          node = nodes[nodes.size - 1 - index]
+          step_literal = origin.tree.resolve(node.children.last)
+          step_payload = step_literal.integer_literal
+          getter = node.name.try { |n| @inventory.resolve_method(owner, n, 1) }
+          unless step_literal.kind.number_literal? && step_payload && (step_payload.kind.decimal? || step_payload.kind.decimal_int32?) &&
+                 step_payload.int32_value != nil && projection.argument == step_payload.int32_value &&
+                 getter && ProjectNativeInstanceMethodIR.reference_field_result_signature?(getter) &&
+                 getter.parameters.first.value_type.kind.int32? && projection.target.class == ProjectNativeInstanceMethodIR &&
+                 projection.target.inventory.same?(@inventory) && projection.target.method.same?(getter) &&
+                 @inventory.bridge.hir_snapshot.resolve(projection.source).same?(node)
+            raise ArgumentError.new("projection must match the exact nominal getter and source literal")
+          end
+          field = projection.target.reference_getter_read.try(&.field)
+          unless field && @inventory.resolve_field(owner, field.name).try(&.same?(field)) &&
+                 field.value_type.same_type?(getter.result_type) && (nominal = field.value_type.nominal_key)
+            raise ArgumentError.new("projection getter must directly read the exact reference field")
+          end
+          source_id = links[{current_id, field}]?
+          fresh = source_id && locals.has_value?(source_id) &&
+                  field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
+          typed = source_id && source_id > 0 && index == path.size - 1 &&
+                  (formal = @formals[source_id]?) && formal.value_type.kind.reference? &&
+                  formal.value_type.same_type?(field.value_type)
+          unless source_id && (fresh || typed)
+            raise ArgumentError.new("projection must select a fresh local or a final typed reference parameter")
+          end
+          current_id = source_id
+          owner = nominal
         end
-        owner = nominal
         unless call && call.target.projected_scalar_read
           raise ArgumentError.new("projection requires a pure checked scalar leaf")
         end
@@ -1525,39 +1561,52 @@ module AdamasV2
       unless expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 2
         raise refusal("UnsupportedLocalAllocationCall", "expected a scalar method call on the constructed local", expression_handle)
       end
-      receiver = origin.tree.resolve(expression.children.first)
-      projection : ProjectNativeInstanceIRProjection? = nil
-      if receiver.kind.call? && receiver.call_form.try(&.receiver_parenthesized?) == true &&
-         receiver.children.size == 2 && (getter_name = receiver.name)
-        getter_call = receiver
-        getter_receiver = origin.tree.resolve(getter_call.children.first)
-        getter_argument = local_call_argument!(origin, getter_call)
-        receiver_id = getter_receiver.name.try { |n| locals[n]? }
-        unless getter_receiver.kind.var? && getter_receiver.children.empty? && receiver_id
-          raise refusal("UnsupportedLocalAllocationCall", "getter receiver must be the exact constructed local", expression_handle)
-        end
-        getter = @inventory.resolve_method(@method.owner, getter_name, 1)
-        unless getter && ProjectNativeInstanceMethodIR.reference_field_result_signature?(getter)
-          raise refusal("UnsupportedLocalAllocationCall", "getter must return an exact nominal reference field", expression_handle)
-        end
-        getter_ir = targets[getter] ||= self.class.new(@inventory, getter, @core_bindings, @macro_call_admission).build(allow_allocation: false)
-        field = getter_ir.reference_getter_read.try(&.field)
-        source_id = field && links[{receiver_id, field}]?
-        unless field && source_id && ((locals.has_value?(source_id) && field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))) ||
-               (source_id > 0 && (formal = @method.parameters[source_id - 1]?) && formal.value_type.same_type?(field.value_type) && formal.value_type.kind.reference?))
-          raise refusal("UnsupportedLocalAllocationCall", "getter must select a fresh local or a typed reference parameter", expression_handle)
-        end
-        if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, getter_call))
-          raise refusal("MacroAdmissionRefused", message, expression_handle)
-        end
-        projection = ProjectNativeInstanceIRProjection.new(getter_ir, getter_argument, @inventory.bridge.to_hir(origin.ref(getter_call.ref)))
-        target_owner = field.value_type.nominal_key.not_nil!
-      elsif receiver.kind.var? && receiver.children.empty?
-        receiver_id = receiver.name.try { |n| locals[n]? }
-        target_owner = @method.owner
+      base = origin.tree.resolve(expression.children.first)
+      getters : Array(SyntaxNode)? = nil
+      while base.kind.call? && base.call_form.try(&.receiver_parenthesized?) == true &&
+            base.children.size == 2 && base.name
+        (getters ||= [] of SyntaxNode) << base
+        base = origin.tree.resolve(base.children.first)
       end
-      unless receiver_id && target_owner
-        raise refusal("UnsupportedLocalAllocationCall", "call the scalar method on the exact constructed local", expression_handle)
+      receiver_id = base.name.try { |n| locals[n]? }
+      unless base.kind.var? && base.children.empty? && receiver_id
+        detail = getters ? "getter receiver must be the exact constructed local" : "call the scalar method on the exact constructed local"
+        raise refusal("UnsupportedLocalAllocationCall", detail, expression_handle)
+      end
+      projection : ProjectNativeInstanceIRProjectionPath? = nil
+      target_owner = @method.owner
+      if getters
+        current_id = receiver_id
+        steps = [] of ProjectNativeInstanceIRProjection
+        getters.reverse_each.with_index do |getter_call, index|
+          getter_argument = local_call_argument!(origin, getter_call)
+          getter = @inventory.resolve_method(target_owner, getter_call.name.not_nil!, 1)
+          unless getter && ProjectNativeInstanceMethodIR.reference_field_result_signature?(getter)
+            raise refusal("UnsupportedLocalAllocationCall", "getter must return an exact nominal reference field", expression_handle)
+          end
+          if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, getter_call))
+            raise refusal("MacroAdmissionRefused", message, expression_handle)
+          end
+          begin
+            getter_ir = targets[getter] ||= self.class.new(@inventory, getter, @core_bindings, @macro_call_admission).build(allow_allocation: false)
+          rescue error : ProjectNativeInstanceIRRefusal
+            raise refusal("UnsupportedLocalAllocationCall", "unsupported reference getter: #{error.message}", error.source || expression_handle)
+          end
+          field = getter_ir.reference_getter_read.try(&.field)
+          source_id = field && links[{current_id, field}]?
+          fresh = source_id && locals.has_value?(source_id) &&
+                  field && field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
+          typed = source_id && source_id > 0 && index == getters.size - 1 && field &&
+                  (formal = @method.parameters[source_id - 1]?) && formal.value_type.same_type?(field.value_type) &&
+                  formal.value_type.kind.reference?
+          unless field && source_id && (fresh || typed) && (nominal = field.value_type.nominal_key)
+            raise refusal("UnsupportedLocalAllocationCall", "getter must select a fresh local or a final typed reference parameter", expression_handle)
+          end
+          steps << ProjectNativeInstanceIRProjection.new(getter_ir, getter_argument, @inventory.bridge.to_hir(origin.ref(getter_call.ref)))
+          current_id = source_id
+          target_owner = nominal
+        end
+        projection = ProjectNativeInstanceIRProjectionPath.new(steps)
       end
       argument = local_call_argument!(origin, expression)
       if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, expression))

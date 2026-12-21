@@ -5316,29 +5316,80 @@ describe "ProductCompiler local linked checked reads" do
 end
 
 describe "ProductCompiler local graph scalar forwarding" do
-  it "forwards current scalars across aliased and rewired local edges" do
-    fixture = File.join(__DIR__, "fixtures/instance-bridge-local-graphs")
-    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
-    oracle[:success].should be_true, oracle[:stderr]
-    oracle[:stdout].should eq("34\n11\n")
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-graph-reads") do |scratch|
+  it "elides two distinct local graph getters but keeps checked calls on an external child" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-links/main.cr"))
+      .sub("def initialize(@value : ::Int32, @link : ::Payload)\n  end", <<-CRYSTAL)
+        def initialize(@value : ::Int32, @link : ::Payload)
+            @back = self
+          end
+
+          def back(unused : ::Int32) : ::Holder
+            @back
+          end
+        CRYSTAL
+      .gsub("    item.link(0).read", "    item.back(8).link(0).read")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-path-argument") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("13\n-12\n38\n72\n39\n74\n")
       %w(debug release).each do |mode|
         {AdamasV2::NativeInstanceOptimizationMode::Direct,
          AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
           output = File.join(scratch, "#{mode}-#{schedule}")
-          observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
             instance_optimization: schedule)
           native_reference_program_output(output).should eq(oracle[:stdout])
           plan = observed.report.not_nil!.instance_plan
-          ir = observed.assembler_input.not_nil!
-          local = plan.method_irs.find! { |entry| entry.method.name == "local" && entry.method.owner.qualified_name == "Node" }
-          link = plan.method_irs.find! { |entry| entry.method.name == "link" && entry.method.owner.qualified_name == "Node" }
-          read = plan.method_irs.find! { |entry| entry.method.name == "read" && entry.method.owner.qualified_name == "Node" }
-          replace = plan.method_irs.find! { |entry| entry.method.name == "replace" && entry.method.owner.qualified_name == "Node" }
-          body = native_instance_function(ir, plan.method_symbol(local))
-          body.scan(/call ptr @#{plan.method_symbol(link)}\(/).size.should eq(schedule.scalar_replace_local_fields? ? 0 : 3)
-          body.scan(/call i32 @#{plan.method_symbol(read)}\(/).size.should eq(schedule.scalar_replace_local_fields? ? 0 : 3)
-          body.scan(/call i32 @#{plan.method_symbol(replace)}\(/).size.should eq(6)
+          methods = plan.method_irs.select(&.method.owner.qualified_name.==("Holder"))
+          local = methods.find!(&.method.name.==("local"))
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+          %w(back link).each do |name|
+            getter = methods.find!(&.method.name.==(name))
+            body.scan(/call ptr @#{plan.method_symbol(getter)}\(/).size.should eq(schedule.scalar_replace_local_fields? ? 0 : 2)
+          end
+          leaf = plan.method_irs.find! { |entry| entry.method.name == "read" && entry.method.owner.qualified_name == "Payload" }
+          body.scan(/call i32 @#{plan.method_symbol(leaf)}\(/).size.should eq(2)
+        end
+      end
+    end
+  end
+
+  it "forwards current scalars across aliased and rewired local edges" do
+    {"instance-bridge-local-graphs" => {3, 3, "34\n11\n"},
+     "instance-bridge-local-paths"  => {5, 2, "41\n11\n"}}.each do |fixture_name, (links, reads, expected)|
+      fixture = File.join(__DIR__, "fixtures", fixture_name)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq(expected)
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-graph-reads") do |scratch|
+        %w(debug release).each do |mode|
+          {AdamasV2::NativeInstanceOptimizationMode::Direct,
+           AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+            output = File.join(scratch, "#{mode}-#{schedule}")
+            observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
+              instance_optimization: schedule)
+            native_reference_program_output(output).should eq(oracle[:stdout])
+            plan = observed.report.not_nil!.instance_plan
+            ir = observed.assembler_input.not_nil!
+            local = plan.method_irs.find! { |entry| entry.method.name == "local" && entry.method.owner.qualified_name == "Node" }
+            link = plan.method_irs.find! { |entry| entry.method.name == "link" && entry.method.owner.qualified_name == "Node" }
+            read = plan.method_irs.find! { |entry| entry.method.name == "read" && entry.method.owner.qualified_name == "Node" }
+            replace = plan.method_irs.find! { |entry| entry.method.name == "replace" && entry.method.owner.qualified_name == "Node" }
+            step = plan.method_irs.find! { |entry| entry.method.name == "step" && entry.method.owner.qualified_name == "Node" }
+            body = native_instance_function(ir, plan.method_symbol(local))
+            body.scan(/call ptr @#{plan.method_symbol(link)}\(/).size.should eq(schedule.scalar_replace_local_fields? ? 0 : links)
+            body.scan(/call i32 @#{plan.method_symbol(read)}\(/).size.should eq(schedule.scalar_replace_local_fields? ? 0 : reads)
+            body.scan(/call i32 @#{plan.method_symbol(replace)}\(/).size.should eq(6)
+            body.scan(/call i32 @#{plan.method_symbol(step)}\(/).size.should eq(schedule.scalar_replace_local_fields? ? 0 : 2)
+            if fixture_name == "instance-bridge-local-paths" && !schedule.scalar_replace_local_fields?
+              arguments = body.scan(/call ptr @#{plan.method_symbol(link)}\(ptr [^,]+, i32 (-?\d+)\)/).map { |match| match[1].to_i }
+              arguments.should eq([1, 2, 3, 4, 5])
+            end
+            body.scan(/call ptr @GC_malloc\(/).size.should eq(5)
+          end
         end
       end
     end
@@ -5347,29 +5398,32 @@ end
 
 describe "ProductCompiler local graph root boundaries" do
   it "publishes exact links and scalars across collection and allocation refusal" do
-    fixture = File.join(__DIR__, "fixtures/instance-bridge-local-graphs")
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-graph-roots") do |scratch|
-      host = compile_native_instance_probe_host(scratch, File.join(fixture, "root_order.c"))
-      %w(debug release).each do |mode|
-        {AdamasV2::NativeInstanceOptimizationMode::Direct,
-         AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
-          output = File.join(scratch, "#{mode}-#{schedule}")
-          observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
-            transform_ir: ->(ir : String) { expose_native_root_slots(ir) }, link_object: host,
-            instance_optimization: schedule)
-          observed.report.not_nil!.instance_plan.root_slot_count.should eq(6)
-          executable = File.join(output, "bundle", "bin", "program")
-          (0..6).each do |refuse|
-            stdout, stderr = IO::Memory.new, IO::Memory.new
-            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [refuse.to_s], output: stdout, error: stderr)
-            if refuse == 0
-              status.success?.should be_true, stderr.to_s
-              stdout.to_s.should eq("34\n11\n")
-              stderr.to_s.should be_empty
-            else
-              status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{schedule} request #{refuse}: #{stderr}"
-              stdout.to_s.should be_empty
-              stderr.to_s.should eq("refusing heap request #{refuse}\n")
+    {"instance-bridge-local-graphs" => "34\n11\n",
+     "instance-bridge-local-paths"  => "41\n11\n"}.each do |fixture_name, expected|
+      fixture = File.join(__DIR__, "fixtures", fixture_name)
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-graph-roots") do |scratch|
+        host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-local-graphs/root_order.c"))
+        %w(debug release).each do |mode|
+          {AdamasV2::NativeInstanceOptimizationMode::Direct,
+           AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+            output = File.join(scratch, "#{mode}-#{schedule}")
+            observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
+              transform_ir: ->(ir : String) { expose_native_root_slots(ir) }, link_object: host,
+              instance_optimization: schedule)
+            observed.report.not_nil!.instance_plan.root_slot_count.should eq(6)
+            executable = File.join(output, "bundle", "bin", "program")
+            (0..6).each do |refuse|
+              stdout, stderr = IO::Memory.new, IO::Memory.new
+              status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [refuse.to_s], output: stdout, error: stderr)
+              if refuse == 0
+                status.success?.should be_true, stderr.to_s
+                stdout.to_s.should eq(expected)
+                stderr.to_s.should be_empty
+              else
+                status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{schedule} request #{refuse}: #{stderr}"
+                stdout.to_s.should be_empty
+                stderr.to_s.should eq("refusing heap request #{refuse}\n")
+              end
             end
           end
         end
@@ -5380,31 +5434,33 @@ end
 
 describe "ProductCompiler local graph checked reads" do
   it "traps on a discarded linked read before later rewiring" do
-    fixture = File.join(__DIR__, "fixtures/instance-bridge-local-graphs")
-    source = File.read(File.join(fixture, "main.cr"))
-      .sub("::Node.new(20)", "::Node.new(2147483646)")
-      .sub("b_alias.step(3)", "b_alias.step(0)")
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-graph-overflow") do |scratch|
-      project = File.join(scratch, "source")
-      Dir.mkdir(project)
-      File.write(File.join(project, "main.cr"), source)
-      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
-      oracle[:success].should be_false
-      oracle[:stderr].should contain("OverflowError")
-      host = compile_native_instance_probe_host(scratch, File.join(fixture, "root_order.c"))
-      %w(debug release).each do |mode|
-        {AdamasV2::NativeInstanceOptimizationMode::Direct,
-         AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
-          output = File.join(scratch, "#{mode}-#{schedule}")
-          observe_native_instance_emission(project, output, mode,
-            transform_ir: ->(ir : String) { expose_native_root_slots(ir) }, link_object: host,
-            instance_optimization: schedule)
-          stdout, stderr = IO::Memory.new, IO::Memory.new
-          status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
-            args: ["0", "overflow"], output: stdout, error: stderr)
-          status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{schedule}: exit #{status.exit_code?} stdout #{stdout} stderr #{stderr}"
-          stdout.to_s.should be_empty
-          stderr.to_s.should be_empty
+    {"instance-bridge-local-graphs", "instance-bridge-local-paths"}.each do |fixture_name|
+      fixture = File.join(__DIR__, "fixtures", fixture_name)
+      source = File.read(File.join(fixture, "main.cr"))
+        .sub("::Node.new(20)", "::Node.new(2147483646)")
+        .sub("b_alias.step(3)", "b_alias.step(0)")
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-graph-overflow") do |scratch|
+        project = File.join(scratch, "source")
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), source)
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_false
+        oracle[:stderr].should contain("OverflowError")
+        host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-local-graphs/root_order.c"))
+        %w(debug release).each do |mode|
+          {AdamasV2::NativeInstanceOptimizationMode::Direct,
+           AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+            output = File.join(scratch, "#{mode}-#{schedule}")
+            observe_native_instance_emission(project, output, mode,
+              transform_ir: ->(ir : String) { expose_native_root_slots(ir) }, link_object: host,
+              instance_optimization: schedule)
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+              args: ["0", "overflow"], output: stdout, error: stderr)
+            status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{schedule}: exit #{status.exit_code?} stdout #{stdout} stderr #{stderr}"
+            stdout.to_s.should be_empty
+            stderr.to_s.should be_empty
+          end
         end
       end
     end

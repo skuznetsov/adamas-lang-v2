@@ -681,21 +681,22 @@ protocol or toolchain changes.
 
 In a scalar-returning allocating method, `item.link(0).read(1)` has
 two ordered reads. The [method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
-attaches the exact getter to the scalar call. Its receiver ID still
-names the holder. Direct emission calls the getter, then passes its
-result to the scalar leaf. Source validation checks each target,
-literal, receiver and source handle. Only a direct reference getter
-followed by a checked scalar read is admitted.
+attaches a nonempty ordered path of getters to the scalar call.
+The receiver ID names the original holder. Direct emission feeds each
+result to the next getter and the final pointer to the scalar leaf.
+Source validation checks path length and each target, literal, receiver
+and source handle. Every getter must read a strong field directly,
+and the leaf must perform a checked scalar read.
 
 Under `ScalarReplaceLocalFields`, replay the [ordered effects](MEMORY_SDD.md#local-field-forwarding-proof)
 against the most recent store to that holder and field, starting at
 the initializer. Keep link identities separate from scalar SSA values.
 Follow a self link to the current field definition, including writes
 through aliases after an earlier materialization. For a reference
-argument, replace only the getter. Call the original checked leaf on
-that argument in source order.
+argument at the end of the path, replace only the getters. Call the
+original checked leaf on that argument in source order.
 Publish these receiver substitutions with the rest of the method proof.
-An incomplete trace or exhausted budget keeps both calls in the IR.
+An incomplete trace or exhausted budget keeps all calls in the method.
 
 The [linked example](../spec/native/fixtures/instance-bridge-local-links/main.cr)
 writes 9 and -10 before allocating a second object. Further updates
@@ -722,8 +723,8 @@ Recheck after changes to the admitted calls, emitter, layout or toolchain.
 
 ### Graphs of local objects
 
-In a scalar-returning method, follow one strong getter from a local
-holder to another fresh object of the same class. At each
+In a scalar-returning method, each intermediate holder must be a fresh
+local of the same class. At each
 [sealed setter](MEMORY_SDD.md#first-method-local-allocation-and-shadow-escape-facts),
 check the ordered write witness and update the target allocation ID for
 that holder and field. Leave the physical setter call in the program.
@@ -731,12 +732,14 @@ It performs one strong store and returns a literal without allocating,
 reading scalar fields or running user callbacks. Any extension of that
 contract requires a new proof of what can observe pending scalar writes.
 
-Resolve the edge at the read. Look up the child's current scalar state
-by allocation ID, including writes through aliases. Follow exactly
-one edge even on a cycle. The getter and the checked scalar leaf still
-have separate witnesses for their respective receivers. Preserve the
-arithmetic even when the result is unused. Keep every object's root
-and materialize dirty scalars before the next allocation and at exit.
+At each use, start from the base allocation and look up each successive
+edge by the current holder ID and the getter's field declaration.
+Advance once per source getter, even if a cycle revisits the same
+allocation. Match each read witness before advancing. Only the final
+receiver supplies the scalar definition, including writes made through
+aliases. Preserve checked arithmetic even when the result is unused.
+Keep every object's root and materialize dirty scalars before the next
+allocation and at exit.
 
 In the [graph example](../spec/native/fixtures/instance-bridge-local-graphs/main.cr),
 `a` and `c` first point to `b`. The first two reads use the initializer
@@ -761,6 +764,32 @@ direct emission and one under scalar replacement. Both modules kept six
 section measured 488 and 416 bytes respectively. These whole-module
 counts do not measure runtime. Recheck when changing the fixture,
 calls, proof budgets, GC protocol, layout or toolchain.
+
+The [multi-hop example](../spec/native/fixtures/instance-bridge-local-paths/main.cr)
+first follows `c → b → a → b`. Its discarded read must still trap on
+overflow. After rewiring, `a → c → d` selects 40 and the
+program prints 41 and 11. Scalar replacement removes five getters and
+two scalar reads from the allocating method. All six strong stores and
+all five local allocations remain. The same C observer checks the
+graph at allocator entry and on return. A separate product case follows
+`back(8).link(0)` through two different fields to an external argument.
+Both checked calls on that argument remain.
+
+Each analysis consumes 64 operations on the multi-hop example.
+Extending the final path to 17 getters raises the cost to 94 per analysis.
+With either budget exhausted the method keeps direct emission. With
+both budgets extended, the final read uses the latest write through
+`c_alias`. These budgets bound the proof independently of path length
+in the source.
+
+On Darwin arm64 at introduction, the 185 prior LLVM inputs matched
+`62647bd` byte for byte across all five schedules. LLVM 22.1.8 verified
+all 190 inputs. On the multi-hop example, `default<O2>,verify` left
+five Int32 loads with direct emission and one with scalar replacement.
+Both kept six calls to `GC_malloc` and seven volatile pointer stores.
+The respective Mach-O text sections were 476 and 416 bytes. These are
+whole-module observations. Recheck after changes to lowering, the
+schedule, runtime layout, fixture or tools before comparing again.
 
 ### Strong reference field forwarding
 

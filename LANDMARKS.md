@@ -345,8 +345,8 @@ before the sixth request. Recheck both schedules when changing these
 calls, escape or field witnesses, root layout or GC observation points.
 
 For [local graphs](docs/OPTIMIZATION_SDD.md#graphs-of-local-objects),
-keep each strong store and resolve one getter from the latest edge
-before selecting the child's current scalar definition. The
+keep each strong store and replay the current edge for each source
+getter before selecting the final child's scalar definition. The
 [fixture](spec/native/fixtures/instance-bridge-local-graphs/main.cr)
 reads from `b`, `b`, then `c` across updates and a new cycle. Substituting
 the holder's scalar state changed 34 to 14. Skipping discarded checked
@@ -357,6 +357,16 @@ by a wrong pointer after request four.
 Recheck the [product controls](spec/native/native_instance_product_integration_spec.cr)
 when changing alias resolution, effect order, root lifetime or emission.
 This opt-in schedule preserves heap allocation and root slots.
+
+The [multi-hop fixture](spec/native/fixtures/instance-bridge-local-paths/main.cr)
+visits `c → b → a → b` before rewiring and `a → c → d` afterwards.
+Count every getter occurrence, including repeated visits. Withhold the
+whole method's substitutions if either proof is incomplete. A 17-hop
+cycle kept direct IR at the default budget and selected the alias update
+with 94 operations available. Using the original holder's field map for
+the two-hop read changed 41 to 11. Omitting the intermediate root for
+`c` failed the observer after request four. Recheck these controls when
+changing getter purity, path identity, proof accounting or GC boundaries.
 
 For [strong reference fields](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
 replay the sealed invocations in order and snapshot each getter at its

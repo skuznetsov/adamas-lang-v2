@@ -2000,7 +2000,7 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       projected.size.should eq(external ? 2 : 1)
       cost = ops.size + calls.sum do |op|
         call = op.scalar_call.not_nil!
-        call.target.operations.size + (call.projection ? 2 : 0)
+        call.target.operations.size + 2 * (call.projection.try(&.size) || 0)
       end
       report = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan,
         max_escape_operations: cost, max_field_operations: cost).find! { |entry| entry.escape.scope == ir.method.declaration }
@@ -2017,7 +2017,7 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       reads = effects.field_accesses.last(2 * projected.size)
       projected.each_with_index do |op, index|
         call = op.scalar_call.not_nil!
-        getter = call.projection.not_nil!.target
+        getter = call.projection.not_nil!.first.target
         op.receiver_id.should eq(holder.result_id)
         { {getter, holder.source}, {call.target, origin} }.each_with_index do |(target, receiver), step|
           read = target.operations.first
@@ -2031,7 +2031,7 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       end
       dependencies = projected.flat_map do |op|
         call = op.scalar_call.not_nil!
-        [call.projection.not_nil!.target.method.declaration, call.target.method.declaration]
+        [call.projection.not_nil!.first.target.method.declaration, call.target.method.declaration]
       end
       effects.dependencies.last(dependencies.size).should eq(dependencies)
       report.escape.dependencies.last(dependencies.size).should eq(dependencies)
@@ -2058,15 +2058,16 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       ops = ir.operations
       op = ops[-2]
       call = callers[index]
-      getter = call.projection.not_nil!
+      getter = call.projection.not_nil!.first
       other = callers[1 - index]
       altered = [
         nil,
         getter.copy_with(argument: getter.argument + 1),
         getter.copy_with(source: op.source),
-        getter.copy_with(target: other.projection.not_nil!.target),
+        getter.copy_with(target: other.projection.not_nil!.first.target),
       ]
-      altered.each do |projection|
+      altered.each do |step|
+        projection = step && AdamasV2::ProjectNativeInstanceIRProjectionPath.new([step])
         changed = ops.dup
         changed[-2] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
           op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, call: call.copy_with(projection: projection))
@@ -2088,7 +2089,9 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
   it "refuses local getter chains with an unproven hop, a computed argument or a mutating leaf" do
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-links/main.cr"))
     {
-      {"item.link(0).link(0).read(1)", /UnsupportedLocalAllocationCall/},
+      {"item.link(0).unknown(0).read(1)", /UnsupportedLocalAllocationCall/},
+      {"item.link(0).link(value).read(1)", /NonInt32Literal/},
+      {"item.link(0).link(1).step(1)", /UnsupportedLocalAllocationCall/},
       {"item.link(value).read(1)", /NonInt32Literal/},
       {"item.link(0).step(1)", /UnsupportedLocalAllocationCall/},
     }.each do |replacement, reason|
@@ -2096,6 +2099,127 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
         File.write(File.join(scratch, "main.cr"), source.sub("alias_item.link(0).read(1)", replacement))
         expect_raises(Exception, reason) { build_instance_program(File.realpath(scratch), "native-local-link-refusal") }
       end
+    end
+  end
+
+  it "refuses to use an external parameter as an intermediate local graph holder" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-links/main.cr"))
+      .sub("    item.link(0).read(1)", "    item.link(0).link(1).read(1)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-local-path-external") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      expect_raises(Exception, /final typed reference parameter/) do
+        build_instance_program(File.realpath(scratch), "native-local-path-external")
+      end
+    end
+  end
+
+  it "tracks each local graph hop at its use, including repeated visits and relinked edges" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-paths"))
+    _, program = build_instance_program(project, "native-local-path-proof")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+    a, b, c, d = ir.allocations.first(4)
+    projected = ir.operations.select { |op| op.scalar_call.try(&.projection) }
+    projected.map { |op| op.scalar_call.not_nil!.projection.not_nil!.map(&.argument) }.should eq([[1, 2, 3], [4, 5]])
+
+    # Five constructors, six relinks, two updates, two checked reads,
+    # five getter invocations and the final return.
+    cost = 5 * 3 + 6 * 3 + 2 * 6 + 2 * 4 + 5 * 2 + 1
+    report = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan,
+      max_escape_operations: cost, max_field_operations: cost).first
+    report.escapes.size.should eq(5)
+    report.escapes.all?(&.escape.no_escape?).should be_true
+    report.root_projection.should be_nil
+    report.stack_proof_gaps.pointer_edges?.should be_true
+    effects = report.field_effects
+    effects.evidence.size.should eq(cost)
+    effects.coverage_gap.should be_nil
+    report.escape.evidence.should eq(effects.evidence)
+    call = projected.first.scalar_call.not_nil!
+    getter = call.projection.not_nil!.first.target
+    effects.dependencies.count(getter.method.declaration).should eq(5)
+    report.escape.dependencies.count(getter.method.declaration).should eq(5)
+    link = getter.reference_getter_read.not_nil!
+    read = call.target.projected_scalar_read.not_nil!
+    accesses = effects.field_accesses.select { |access| [link.source, read.source].includes?(access.witness.source) }
+    expected = [{c, link}, {b, link}, {a, link}, {b, read}, {a, link}, {c, link}, {d, read}]
+    accesses.should eq(expected.map do |(holder, op)|
+      AdamasV2::ProjectNativeInstanceFieldAccess.new(SpecInstanceOpKind::FieldRead,
+        AdamasV2::ProjectNativeInstanceFieldWitness.new(holder.source, op.field.not_nil!.declaration, op.source))
+    end)
+
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+    proof = schedule.run(plan, mode)
+    proof.scalarized?(ir).should be_true
+    projected.map { |op| proof.forwards[op].receiver_id }.should eq([b.result_id, d.result_id])
+    {22, cost - 1}.each do |limit|
+      {schedule.run(plan, mode, max_escape_operations: limit),
+       schedule.run(plan, mode, max_field_operations: limit)}.each do |short|
+        short.scalarized?(ir).should be_false
+        short.forwards.should be_empty
+        ir.operations.each { |op| short.materializations_before(op).should be_empty }
+      end
+    end
+  end
+
+  it "seals each intermediate local graph getter against the exact source occurrence" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-paths"))
+    _, program = build_instance_program(project, "native-local-path-seal")
+    ir = program.method_irs.find! { |entry| entry.method.name == "local" }
+    ops = ir.operations
+    op = ops.find! { |operation| operation.scalar_call.try(&.projection) }
+    call = op.scalar_call.not_nil!
+    path = call.projection.not_nil!
+    first, middle, last = path.to_a
+    buffer = path.to_a
+    copy = AdamasV2::ProjectNativeInstanceIRProjectionPath.new(buffer)
+    buffer.clear
+    copy.to_a.should eq([first, middle, last])
+    expect_raises(ArgumentError, /empty/) { AdamasV2::ProjectNativeInstanceIRProjectionPath.new(buffer) }
+    {
+      [first, last],
+      [first, middle, middle, last],
+      [first, last, middle],
+      [first, middle.copy_with(argument: last.argument), last],
+      [first, middle.copy_with(source: first.source), last],
+    }.each do |steps|
+      changed = ops.dup
+      edge = call.copy_with(projection: AdamasV2::ProjectNativeInstanceIRProjectionPath.new(steps))
+      changed[ops.index(op).not_nil!] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+        op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, call: edge)
+      expect_raises(ArgumentError, /projection/) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+    end
+    # The final scalar argument belongs to the leaf, not its last getter.
+    changed = ops.dup
+    changed[ops.index(op).not_nil!] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+      op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, call: call.copy_with(argument: last.argument))
+    expect_raises(ArgumentError, /source argument/) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed) }
+  end
+
+  it "falls back for a long local graph cycle and follows every hop with a larger budget" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-paths/main.cr"))
+    hops = 17
+    source = source.sub("a.link(4).link(5).read(1)", "a" + ".link(0)" * hops + ".read(1)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-local-path-budget") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(File.realpath(scratch), "native-local-path-budget")
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      emitter = AdamasV2::LLVMNativeInstanceEmitter
+      emitter.emit(plan, mode).should eq(emitter.emit(plan))
+      cost = 64 + 2 * (hops - 2)
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode,
+        max_escape_operations: cost, max_field_operations: cost)
+      proof.scalarized?(ir).should be_true
+      forwarded = proof.forwards[ir.operations[-2]]
+      forwarded.receiver_id.should eq(ir.allocations[2].result_id)
+      step = ir.operations.select { |op| op.scalar_call.try(&.target.method.name.==("step")) }.last
+      write = proof.forwards[step].leaf.operations.find!(&.kind.field_write?)
+      assert_native_field_write(forwarded.source_for(forwarded.leaf.operations.first), step, write)
     end
   end
 

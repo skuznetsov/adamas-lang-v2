@@ -804,7 +804,7 @@ module AdamasV2
         call.method_ir.operations.each do |operation|
           next unless edge = operation.scalar_call
           if projection = edge.projection
-            roots << projection.target
+            projection.each { |step| roots << step.target }
           end
           roots << edge.target
         end

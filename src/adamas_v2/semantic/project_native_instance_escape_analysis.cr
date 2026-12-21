@@ -294,18 +294,28 @@ module AdamasV2
             next
           end
           if projection = call.projection
-            unless ProjectNativeInstanceProjectionEffect.target_origin(ir, operation, by_id, bindings, projection)
+            holder = receiver
+            projection.each_with_index do |step, index|
+              resolved = ProjectNativeInstanceProjectionEffect.step_origin(ir, holder, by_id, bindings, step)
+              unless resolved && (index == projection.size - 1 || by_id.has_key?(resolved[0]))
+                reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
+                break
+              end
+              @dependencies << step.target.method.declaration
+              step.target.operations.each do |getter_operation|
+                unless cover(getter_operation)
+                  reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
+                  break
+                end
+              end
+              break if reason
+              holder = resolved[0]
+            end
+            break if reason
+            unless call.target.projected_scalar_read
               reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
               break
             end
-            @dependencies << projection.target.method.declaration
-            projection.target.operations.each do |getter_operation|
-              unless cover(getter_operation)
-                reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
-                break
-              end
-            end
-            break if reason
           end
           @dependencies << call.target.method.declaration
           if failure = cover_leaf(call.target)

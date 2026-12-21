@@ -493,13 +493,20 @@ source argument and distinct SSA result for every scalar call, even if
 its result is discarded.
 
 A [linked read](../spec/native/fixtures/instance-bridge-local-links/main.cr)
-such as `copy.link(0).read(1)` may first call one getter that returns
-a strong field directly. Seal the getter, its source and its literal
-argument on the scalar call. The intermediate pointer has no separate
-caller SSA ID. Resolve the leaf against the declared type of the
-returned field. Admit only a field read, checked Int32
-addition and return in this leaf. A second hop, a computed getter
-argument and a mutating leaf are outside this profile.
+can use a finite path of direct strong-field getters before a checked
+scalar leaf. Seal each getter, its source and its literal argument in
+receiver evaluation order. Resolve each step against the current field
+of its exact fresh local holder. A repeated allocation or declaration
+still consumes a step. Only the last getter may select a typed reference
+parameter. Intermediate pointers need no new root slots because these
+getters cannot allocate, publish or invoke other methods. The original
+local roots and strong stores remain live.
+
+Resolve the leaf against the declared type of the last field. Admit only
+a field read, checked Int32 addition and return. Reject computed getter
+arguments, writes through projections and paths through external holders.
+Both proof budgets must cover every repeated getter or the whole method
+retains direct emission.
 
 For a scalar result, a statement such as `copy = obj` can introduce a
 fresh local name for the same allocation. Resolve the right side using
@@ -614,10 +621,11 @@ return. For M objects with N fields and K calls this costs
 `M * (N + 1) + K + 1` caller operations
 plus each callee body through its return. Charge a setter's store
 and literal return on every invocation. Record a write witness for the
-holder and update only the named field. For every linked read, also
-charge the two getter operations. Record dependencies in evaluation
-order. Attribute the getter read to the holder. Attribute the scalar
-read to the current child allocation, which can be the holder itself,
+holder and update only the named field. For a linked read with H getters,
+charge another `2 * H` operations in each query, including repeated calls
+to the same declaration. Record dependencies in evaluation order.
+Attribute each getter read to the holder at that step. Use the resulting
+child as the next holder. Attribute the scalar read to the last allocation
 or to the exact parameter declaration for an external link. A missing
 origin leaves the proof incomplete.
 Source-only alias bindings are checked before these queries. They change
@@ -671,9 +679,10 @@ runtime still receives every allocation request with its original size.
 Keep the null trap, caller root slot, header and root lifetime unchanged.
 Keep each initializer's strong stores and every subsequent setter
 call in place. Track each link by allocation ID and field declaration.
-A [local edge](OPTIMIZATION_SDD.md#graphs-of-local-objects) selects the
-child's current scalar definitions at the read, even after a write
-through another alias. A self link selects the holder's own definitions.
+A [local path](OPTIMIZATION_SDD.md#graphs-of-local-objects) selects the
+last child's current scalar definitions at the read, even after a write
+through another alias. Take one step per source getter, including self
+links. Never expand the graph beyond those calls.
 For an external link, the proof identifies only the receiver. Keep the
 checked scalar call on the original reference parameter, even when its
 result is discarded. No edge permits removing a root.

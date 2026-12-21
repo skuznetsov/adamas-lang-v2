@@ -329,22 +329,30 @@ module AdamasV2
           elsif call.target.reference_tail
             return false
           elsif projection = call.projection
-            getter = projection.target
-            field = getter.reference_getter_read.try(&.field)
-            return false unless getter.inventory.same?(@program.inventory) &&
-                                getter.method.owner.same_type?(ir.method.owner) &&
-                                ProjectNativeInstanceMethodIR.reference_field_result_signature?(getter.method) &&
-                                field &&
-                                @program.inventory.resolve_field(ir.method.owner, field.name).try(&.same?(field)) &&
-                                field.value_type.same_type?(getter.method.result_type) &&
-                                field.value_type.nominal_key.try(&.same_type?(call.target.method.owner)) &&
-                                call.target.projected_scalar_read &&
-                                @program.method_index?(getter.method) != nil
-            source_id = links[{op.receiver_id.not_nil!, field}]?
-            return false unless source_id && (source_id == op.receiver_id ||
-                                (receivers.includes?(source_id) && field.value_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner))) ||
-                                (source_id > 0 && (formal = formals[source_id]?) &&
-                                formal.value_type.kind.reference? && formal.value_type.same_type?(field.value_type)))
+            return false unless call.target.projected_scalar_read
+            current_id = op.receiver_id.not_nil!
+            owner = ir.method.owner
+            projection.each_with_index do |step, step_index|
+              getter = step.target
+              field = getter.reference_getter_read.try(&.field)
+              return false unless getter.inventory.same?(@program.inventory) &&
+                                  getter.method.owner.same_type?(owner) &&
+                                  ProjectNativeInstanceMethodIR.reference_field_result_signature?(getter.method) &&
+                                  field && @program.inventory.resolve_field(owner, field.name).try(&.same?(field)) &&
+                                  field.value_type.same_type?(getter.method.result_type) &&
+                                  (nominal = field.value_type.nominal_key) &&
+                                  @program.method_index?(getter.method) != nil
+              source_id = links[{current_id, field}]?
+              fresh = source_id && receivers.includes?(source_id) &&
+                      field.value_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner))
+              typed = source_id && source_id > 0 && step_index == projection.size - 1 &&
+                      (formal = formals[source_id]?) && formal.value_type.kind.reference? &&
+                      formal.value_type.same_type?(field.value_type)
+              return false unless source_id && (fresh || typed)
+              current_id = source_id
+              owner = nominal
+            end
+            return false unless owner.same_type?(call.target.method.owner)
           else
             return false unless call.target.method.owner.same_type?(ir.method.owner)
           end
