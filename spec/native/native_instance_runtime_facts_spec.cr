@@ -84,6 +84,24 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
     end
   end
 
+  it "binds virtual scalar placement permission to the manifest without weakening heap effects" do
+    strict = AdamasV2::NativeInstanceRuntimeFacts.load(native_instance_runtime_manifest_path)
+    strict.permits_virtual_scalar_locals?.should be_false
+    with_native_instance_runtime_manifest_copy("virtual-locals") do |path|
+      rewrite_native_instance_runtime_manifest(path) do |document|
+        native_instance_runtime_extension(document).as_h["profile_id"] = JSON::Any.new("bdwgc-8.2.12-virtual-scalar-locals-v1")
+      end
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      facts.permits_virtual_scalar_locals?.should be_true
+      facts.allocation_effects.should eq(strict.allocation_effects)
+      facts.root_policy_id.should eq(strict.root_policy_id)
+      File.write(path, File.read(native_instance_runtime_manifest_path))
+      expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) do
+        facts.assert_current!
+      end
+    end
+  end
+
   it "rejects an unsupported runtime extension schema" do
     with_native_instance_runtime_manifest_copy("schema-mismatch") do |path|
       rewrite_native_instance_runtime_manifest(path) do |document|

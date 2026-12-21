@@ -12,6 +12,12 @@
 
 The first runtime profile is `bdwgc-8.2.12-scanned-instance-v1` and uses `GC_init` (`void(void)`), scanned `GC_malloc` (`void*(size_t)`), and `GC_add_roots` (`void(void*,void*)`) as declared by the pinned 8.2.12 headers. `GC_malloc` can collect and can return null; callers must check null before dereferencing. `GC_malloc_atomic` is excluded because instance payloads may contain managed references. The symbolic `size_t` signature is recorded without substituting a host width; emitted calls remain bound to the validated target ABI.
 
+The experimental [virtual scalar locals profile](MEMORY_SDD.md#virtual-scalar-locals-experimental-placement-contract)
+uses the same collector, ABI and physical root policy. Its manifest ID
+permits internal SROA to avoid requesting storage for proven private
+scalar records. Every physical allocation still has the original
+effects. Changing profiles invalidates previously issued runtime facts.
+
 Root policy `registered-static-root-table-store-reload-after-may-collect-v1` describes a bounded module-static pointer table sized from the program's maximum simultaneous live references. Initialization order is `GC_init`, register the whole `[low, high)` table once with `GC_add_roots`, then allocate. Before every call that may collect, the emitter stores all live object references in volatile root slots; after the call it reloads the references from those slots. Registration and slots remain valid until process exit. Early removal, table reuse, unsound SSA-only roots, and skipped null checks are refused.
 
 Facts expose the pinned collector path, digest, C symbol names, profile and root-policy identifiers, plus the proposed executable-relative bundle install name and rpath. They do not load the collector, call its symbols, allocate objects, create native handles, stage files, or assert that an Adamas-produced object has run.

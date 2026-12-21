@@ -747,8 +747,9 @@ a reference store, write barrier or root. If the proof is incomplete,
 publish no substitutions for the allocating method.
 
 [Scalar replacement](OPTIMIZATION_SDD.md#scalar-replacement-of-local-fields)
-uses the same whole-method proof for scalar and mixed layouts. The
-runtime still receives every allocation request with its original size.
+uses the same whole-method proof for scalar and mixed layouts. Under
+the default contract the runtime receives every allocation request
+with its original size.
 Keep the null trap, caller root slot, header and root lifetime unchanged.
 Keep each initializer's strong stores and every subsequent setter
 call in place. Track each link by allocation ID and field declaration.
@@ -974,6 +975,27 @@ A slot projection still describes a candidate for a separate trial.
 Changing root lifetime or replacing a heap allocation requires a
 reviewed runtime contract for that transformation and positive and
 distinguishing negative controls on the emitted path.
+
+### Virtual scalar locals (experimental placement contract)
+
+The separate `bdwgc-8.2.12-virtual-scalar-locals-v1` profile permits
+a completely scalar, method-private record to exist solely as SSA values
+when the internal `ScalarReplaceLocalFields` schedule proves every use.
+A virtual record has no physical address, allocation request, collector
+entry, null check or process root. This can change allocation ordinals,
+exhaustion and collection timing compared with the scanned-instance
+profile. Checked arithmetic, evaluation order and source outputs remain
+obligations. Every surviving heap request retains all three runtime
+effects and a distinct process-lifetime slot, installed before the next
+possible collection. The default manifest and Direct mode retain all
+requests. No escape or field proof alone grants this permission.
+
+The [allocation schedule](OPTIMIZATION_SDD.md#eliminating-local-scalar-allocations)
+leaves the sealed plan and its logical roots intact. It changes only
+the physical root table for that emission. This contract makes no
+claim about stack tracing, reclaiming an existing root early or
+preserving the default profile's exhaustion threshold. A new observer,
+field representation or collector entry needs a fresh proof.
 
 ### Strong reference fields and shadow retention
 

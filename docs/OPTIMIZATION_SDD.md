@@ -577,8 +577,8 @@ Emit a strong reference store at its original position, including a
 self link to the fresh allocation. Only the Int32 definitions enter the
 field map, joins and deferred stores. The earlier forwarding and store
 elimination schedules keep these mixed local calls intact.
-Keep the allocation, its null check, volatile root publication and class
-header in their original order. Apply the [whole-method proof](MEMORY_SDD.md#local-field-forwarding-proof)
+Under the default runtime contract, keep the allocation, its null check,
+volatile root publication and class header in their original order. Apply the [whole-method proof](MEMORY_SDD.md#local-field-forwarding-proof)
 before deferring even one constructor store. The schedule returns the
 forwarded calls and materializations together. A gap in either analysis
 or an unmatched access leaves the entire allocating method unchanged.
@@ -676,6 +676,49 @@ reduced the Mach-O text section from 588 to 584 bytes while the
 relocatable object grew from 2,344 to 2,448 bytes. No timings were
 taken. Recheck these observations when the fixture, layout, allocation
 protocol or toolchain changes.
+
+### Eliminating local scalar allocations
+
+Only the [virtual scalar contract](MEMORY_SDD.md#virtual-scalar-locals-experimental-placement-contract)
+together with `ScalarReplaceLocalFields` allows the
+[schedule](../src/adamas_v2/native/native_instance_optimization.cr) to
+remove storage. Require an Int32 result, only Int32 fields, a complete
+scoped `NoEscape` proof for every allocation and an exact field trace
+covering every local call. Check every invocation against the same
+method IR. A budget gap, finalizer, implicit base observer, thread
+publication or foreign retention prevents virtualization. Objects with
+strong links and returned objects keep their physical representation.
+
+Virtualize the whole allocating method or none of it. Compute scalar
+definitions, joins and checked operations in their original control
+flow, including checks whose results are discarded. Omit writebacks,
+allocation and the hidden root argument at both ends of the call.
+For every invocation, retire its entire range of logical slots. Number
+the survivors densely in their original order. The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
+uses the same mapping for constructions, receiver and argument loads,
+returned references, live prefixes and the registered table extent.
+
+In the [mixed sequence](../spec/native/fixtures/instance-bridge-stack-trial/main.cr)
+the two local calls disappear from the heap request stream. The
+[observer](../spec/native/fixtures/instance-bridge-stack-trial/virtual_roots.c)
+checks the four surviving objects against weak links and expected
+fields before and after forced collections. Temporarily replacing the
+first factory result in compacted slot 1 with the owner must fail at
+request three, before restoration. Refusing request four must trap after
+printing 14 and 18 under the experimental contract, after only 14
+under the default contract. The [two-counter example](../spec/native/fixtures/instance-bridge-live-groups/main.cr)
+reduces six requests to two while retaining the overflow trap.
+Repeat the [product checks](../spec/native/native_instance_product_integration_spec.cr)
+in debug and release whenever eligibility, the ABI or the slot mapping changes.
+
+On Darwin arm64 with Crystal 1.21.1 and LLVM 22.1.8, all five schedules
+under the default profile emitted byte-identical LLVM IR to `579a190`
+across 46 instance fixtures (230 pairs). All 276 modules including the
+experimental schedule assembled. Nine fixtures eliminated requests.
+For those nine, both SROA profiles in debug and release matched Crystal
+output. All nine retained fewer `GC_malloc` call sites after release
+O2. No execution times were measured. Repeat the comparison if
+the collector, lowering or toolchain changes.
 
 ### Reading scalars through a local reference field
 

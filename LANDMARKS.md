@@ -315,8 +315,8 @@ select `ScalarReplaceLocalFields` internally. Require a complete proof
 for all local allocations and Int32 field accesses in the method.
 The [schedule](src/adamas_v2/native/native_instance_optimization.cr)
 keeps SSA values per object and field until the next allocation or
-normal return. A writeback alone can make nested phis live. Retain
-the heap requests, null traps, roots and headers. The two-counter
+normal return. A writeback alone can make nested phis live. The default
+runtime retains heap requests, null traps, roots and headers. The two-counter
 caller needs five payload stores instead of eight with store elimination.
 The [C observer](spec/native/fixtures/instance-bridge-live-groups/root_order.c)
 checks the fields directly. Dropping either update of the first counter
@@ -324,6 +324,16 @@ failed before request three or four, even though later reads use SSA.
 Recheck the [product controls](spec/native/native_instance_product_integration_spec.cr)
 before adding observers, GC points or recoverable exits.
 Keep direct emission as the default.
+
+[Virtual scalar locals](docs/OPTIMIZATION_SDD.md#eliminating-local-scalar-allocations)
+require both internal SROA and the experimental
+`bdwgc-8.2.12-virtual-scalar-locals-v1` profile. The complete proof
+covers all allocations in an Int32-only method. Retire entire caller
+slot ranges together. The [GC probe](spec/native/fixtures/instance-bridge-stack-trial/virtual_roots.c)
+distinguishes four surviving requests from six, including a different
+stdout prefix on refusal of request four. Recheck every slot, the
+overflow trap and the strict profile after changes to the observer
+set, runtime contract or hidden root argument.
 
 For [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer

@@ -25,6 +25,98 @@ class AdamasV2::ProjectNativeInstanceInvocation
   end
 end
 
+# Exercise the experimental runtime policy with a separate manifest. The
+# manifest must remain alive for the entire plan and schedule lifetime.
+private def with_scalar_policy_manifest(profile : String, &block : String ->) : Nil
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-virtual-policy") do |scratch|
+    manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
+    runtime = manifest["native_instance_runtime"].as_h
+    runtime["profile_id"] = JSON::Any.new(profile)
+    path = File.join(scratch, "toolchain-manifest.json")
+    File.write(path, manifest.to_json)
+    yield path
+  end
+end
+
+describe "virtual scalar local schedule" do
+  it "requires both the runtime policy and scalar mode, and projects every local allocation" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-live-groups"))
+    _, program = build_instance_program(project, "virtual-scalar-groups")
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    with_scalar_policy_manifest("bdwgc-8.2.12-scanned-instance-v1") do |path|
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      baseline = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      caller = baseline.method_irs.find!(&.method.name.==("local"))
+      schedule.run(baseline, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields).virtualized?(caller).should be_false
+    end
+    with_scalar_policy_manifest("bdwgc-8.2.12-virtual-scalar-locals-v1") do |path|
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      caller = plan.method_irs.find!(&.method.name.==("local"))
+      caller.allocations.size.should eq(2)
+      plan.root_slot_count.should eq(6)
+      {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields, AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores}.each do |other|
+        proof = schedule.run(plan, other)
+        proof.virtualized?(caller).should be_false
+        proof.physical_root_count.should eq(6)
+        (0...6).map { |slot| proof.physical_root_slot(slot) }.should eq([0, 1, 2, 3, 4, 5])
+      end
+      {schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, max_escape_operations: 0),
+       schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, max_field_operations: 0)}.each do |partial|
+        partial.virtualized?(caller).should be_false
+        partial.physical_root_count.should eq(6)
+      end
+      schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields).virtualized?(caller).should be_true
+      proof = schedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, max_escape_operations: 4096, max_field_operations: 4096)
+      proof.virtualized?(caller).should be_true
+      proof.physical_root_count.should eq(2)
+      proof.physical_root_slot(0).should eq(0)
+      proof.physical_root_slot(5).should eq(1)
+      (1..4).each { |slot| expect_raises(ArgumentError) { proof.physical_root_slot(slot) } }
+    end
+  end
+
+  it "retains allocations with strong edges or reference returns under the experimental policy" do
+    {"instance-bridge-mixed-locals", "instance-bridge-stack-trial"}.each do |fixture|
+      project = File.realpath(File.join(__DIR__, "fixtures", fixture))
+      _, program = build_instance_program(project, "virtual-scalar-fallback")
+      with_scalar_policy_manifest("bdwgc-8.2.12-virtual-scalar-locals-v1") do |path|
+        facts = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+          AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        if fixture == "instance-bridge-mixed-locals"
+          plan.method_irs.select(&.allocation).each { |ir| proof.virtualized?(ir).should be_false }
+        else
+          returned = plan.method_irs.find!(&.method.name.==("fresh"))
+          local = plan.method_irs.find!(&.method.name.==("local"))
+          proof.virtualized?(returned).should be_false
+          proof.virtualized?(local).should be_true
+          proof.physical_root_count.should eq(plan.root_slot_count - 2)
+        end
+      end
+    end
+  end
+
+  it "retains scalar objects when a finalizer can observe their lifetime" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-stack-trial/main.cr"))
+    source = source.sub("  def initialize", "  def finalize : ::Int32\n    0\n  end\n\n  def initialize")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("virtual-finalizer") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(scratch, "virtual-finalizer")
+      with_scalar_policy_manifest("bdwgc-8.2.12-virtual-scalar-locals-v1") do |path|
+        facts = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+        caller = plan.method_irs.find!(&.method.name.==("local"))
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+          AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        proof.virtualized?(caller).should be_false
+        proof.physical_root_count.should eq(plan.root_slot_count)
+      end
+    end
+  end
+end
+
 # Expose the actual plan tables only in this spec to exercise validation after
 # corruption. No production accessor permits mutation of the tables.
 class AdamasV2::ProjectNativeInstanceEmissionPlan

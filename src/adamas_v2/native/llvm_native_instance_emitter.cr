@@ -80,7 +80,7 @@ module AdamasV2
       if joined_thread
         @lines << "%thread_context = type { ptr, i32 }"
       end
-      root_count = @plan.root_slot_count
+      root_count = physical_root_count
       raise NativeInstanceEmissionError.new("EmptyProgram", "instance program has no rooted objects") if root_count <= 0
       @lines << "@instance_roots = internal global [#{root_count} x ptr] zeroinitializer"
       @lines << "@fmt_int32_line = private unnamed_addr constant [4 x i8] c\"%d\\0A\\00\", align 1"
@@ -121,6 +121,7 @@ module AdamasV2
         end
         formals = ir.formals
         allocation = ir.allocation
+        virtual = virtualized?(ir)
         result_type = allocation && ir.method.result_type.kind.reference? ? "void" : llvm_type(ir.method.result_type)
         # The plan seals the receiver at zero and each source formal in order.
         values = {0 => "%receiver"} of Int32 => String
@@ -133,7 +134,7 @@ module AdamasV2
             values[id] = name
             line << ", " << llvm_type(formal.value_type) << ' ' << name
           end
-          line << ", ptr %result_root" if allocation
+          line << ", ptr %result_root" if allocation && !virtual
           line << ") {"
         end
         @lines << "entry:"
@@ -158,7 +159,7 @@ module AdamasV2
         end
         operations.each do |operation|
           # Publish dirty scalar fields before the next GC request or normal return.
-          if scalar_fields && (operation.kind.allocate? || operation.kind.return_value?)
+          if scalar_fields && !virtual && (operation.kind.allocate? || operation.kind.return_value?)
             scalar_fields.materializations_before(operation).each do |entry|
               stored = forwarded_source_value(entry.source, values, forwarded_writes, forwarded_merges)
               emit_local_field_store(planned, allocated_pointers, values, method_index, formals.size, entry.receiver_id, entry.field, stored)
@@ -189,6 +190,7 @@ module AdamasV2
             values[result_id] = value_name(result_id)
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
+            next if virtual
             raw = value_name(result_id)
             suffix = allocation_index == 0 ? "method_#{method_index}" : "method_#{method_index}_alloc_#{result_id}"
             emit_allocation(planned.layout, raw, suffix)
@@ -204,6 +206,7 @@ module AdamasV2
             allocation_index += 1
           when .initialize_field?
             field = operation.field || raise NativeInstanceEmissionError.new("UnsupportedInitializer", "field initialization has no source-owned field")
+            next if virtual
             # Keep reference initialization at its original point, including
             # self edges. Only Int32 stores have a deferred materialization.
             next if scalar_fields && field.value_type.kind.int32?
@@ -213,6 +216,7 @@ module AdamasV2
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
             if reference_id = call.reference_id
+              raise NativeInstanceEmissionError.new("InvalidVirtualReceiver", "virtual allocation has a reference operation") if virtual
               # Relinking is observable at the next GC boundary. The scalar
               # schedule follows the edge without replacing its strong store.
               receiver = value(values, operation.receiver_id)
@@ -226,9 +230,14 @@ module AdamasV2
             elsif forwarded = @field_schedule.try { |schedule| schedule.forwards[operation]? }
               forwarded_writes ||= {} of Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation) => String
               forwarded_merges ||= {} of NativeInstanceFieldMerge => String
-              pointers = allocated_pointers[forwarded.receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
+              pointers = unless virtual
+                allocated_pointers[forwarded.receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
+              end
               values[result_id] = emit_forwarded_leaf(forwarded, planned, pointers, values, call.argument, method_index, operation, forwarded_writes, forwarded_merges)
             else
+              if virtual
+                raise NativeInstanceEmissionError.new("MissingForward", "virtual allocation has a non-forwarded local call")
+              end
               if scalar_fields
                 source = scalar_fields.external_receiver(operation) ||
                          raise NativeInstanceEmissionError.new("MissingForward", "scalarized method has a non-forwarded local call")
@@ -329,7 +338,7 @@ module AdamasV2
     private def emit_forwarded_leaf(
       forwarded : NativeInstanceForwardedField,
       planned : ProjectNativeInstancePlannedClass,
-      field_pointers : Hash(ProjectNativeInstanceField, String),
+      field_pointers : Hash(ProjectNativeInstanceField, String)?,
       caller_values : Hash(Int32, String),
       argument : Int32,
       method_index : Int32,
@@ -373,7 +382,10 @@ module AdamasV2
         when .field_write?
           field = op.field.not_nil!
           stored = value(values, op.left_id)
-          emit_field_store(planned, field, field_pointers[field], stored) if forwarded.store_required?(op)
+          if forwarded.store_required?(op)
+            raise NativeInstanceEmissionError.new("InvalidVirtualStore", "virtual allocation requires a physical store") unless field_pointers
+            emit_field_store(planned, field, field_pointers[field], stored)
+          end
           writes[{call_operation, op}] = stored
         when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
           id = op.result_id.not_nil!
@@ -541,7 +553,7 @@ module AdamasV2
     end
 
     private def emit_main : Nil
-      count = @plan.root_slot_count
+      count = physical_root_count
       @lines << "define i32 @main() {"
       @lines << "entry:"
       count.times do |index|
@@ -716,7 +728,9 @@ module AdamasV2
         @main_values[result_id] = result
         return
       end
-      slot = @plan.invocation_root_slot(result_id)
+      slot = unless virtualized?(instruction.method_ir)
+        @plan.invocation_root_slot(result_id).try { |original| physical_root_slot(original) }
+      end
       arguments = String.build do |args|
         args << "ptr " << receiver
         instruction.argument_count.times do |index|
@@ -750,9 +764,10 @@ module AdamasV2
     private def reference_operand(reference : ProjectNativeInstanceReference, name : String) : String
       slot = case reference
              when ProjectNativeInstanceRootRef
-               @plan.construction_root_slot(reference.slot)
+               physical_root_slot(@plan.construction_root_slot(reference.slot))
              when ProjectNativeInstanceResultRef
-               @plan.invocation_root_slot(reference.value_id) || return value(@main_values, reference.value_id)
+               original = @plan.invocation_root_slot(reference.value_id) || return value(@main_values, reference.value_id)
+               physical_root_slot(original)
              else
                raise NativeInstanceEmissionError.new("UnsupportedReferenceOperand", "instance reference operand has no LLVM carrier")
              end
@@ -774,7 +789,7 @@ module AdamasV2
     private def emit_construction(instruction : ProjectNativeInstanceConstructInstruction) : Nil
       logical_id = instruction.logical_object_id
       planned = @plan.class_for(instruction.klass.type_key)
-      slot = @plan.construction_root_slot(logical_id)
+      slot = physical_root_slot(@plan.construction_root_slot(logical_id))
       suffix = logical_id.to_s
       raw = "%allocated_#{suffix}"
       emit_prior_root_stores(slot, suffix)
@@ -810,6 +825,18 @@ module AdamasV2
         @lines << "  #{prior_value} = load volatile ptr, ptr %root_slot_#{slot}"
         @lines << "  store volatile ptr #{prior_value}, ptr %root_slot_#{slot}"
       end
+    end
+
+    private def virtualized?(ir : ProjectNativeInstanceMethodIR) : Bool
+      @field_schedule.try(&.virtualized?(ir)) || false
+    end
+
+    private def physical_root_count : Int32
+      @field_schedule.try(&.physical_root_count) || @plan.root_slot_count
+    end
+
+    private def physical_root_slot(original : Int32) : Int32
+      @field_schedule.try(&.physical_root_slot(original)) || original
     end
 
     private def emit_root_reloads(count : Int32, suffix : String) : Nil

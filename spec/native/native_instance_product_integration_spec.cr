@@ -70,10 +70,11 @@ private def observe_native_instance_emission(
   transform_ir : Proc(String, String)? = nil,
   link_object : String? = nil,
   instance_optimization : AdamasV2::NativeInstanceOptimizationMode = AdamasV2::NativeInstanceOptimizationMode::Direct,
+  manifest : String = NATIVE_INSTANCE_PRODUCT_ROOT,
 ) : AdamasV2::SpecSupport::NativeInstanceEmissionObservation
   observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(report_enabled, add_metadata, transform_ir, link_object)
   result = observation.capture do
-    native_instance_product_compiler(source_root, instance_optimization: instance_optimization).compile(
+    native_instance_product_compiler(source_root, manifest: manifest, instance_optimization: instance_optimization).compile(
       root_path: File.join(source_root, "main.cr"),
       output_directory: output,
       target: NATIVE_INSTANCE_PRODUCT_TARGET,
@@ -6159,6 +6160,158 @@ describe "ProductCompiler scalar projection conditions" do
       body.scan(/= select i1 %link_condition_\d+, i32 /).size.should eq(4)
       body.should_not contain(" = or i1 ")
       native_reference_program_output(output).should eq(oracle[:stdout])
+    end
+  end
+end
+
+private def virtual_scalar_test_manifest(scratch : String) : String
+  manifest = JSON.parse(File.read(NATIVE_INSTANCE_PRODUCT_ROOT))
+  manifest["native_instance_runtime"].as_h["profile_id"] = JSON::Any.new("bdwgc-8.2.12-virtual-scalar-locals-v1")
+  path = File.join(scratch, "virtual-manifest.json")
+  File.write(path, manifest.to_json)
+  path
+end
+
+describe "ProductCompiler virtual scalar locals" do
+  it "eliminates only private scalar requests under the explicit runtime profile" do
+    source = NATIVE_INSTANCE_STACK_TRIAL
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("14\n18\n12\n38\n24\n")
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("virtual-scalar-locals") do |scratch|
+      virtual_manifest = virtual_scalar_test_manifest(scratch)
+      host = compile_native_instance_probe_host(scratch, File.join(source, "virtual_roots.c"))
+
+      %w(debug release).each do |mode|
+        { {"direct", NATIVE_INSTANCE_PRODUCT_ROOT, AdamasV2::NativeInstanceOptimizationMode::Direct},
+         {"strict", NATIVE_INSTANCE_PRODUCT_ROOT, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields},
+         {"virtual", virtual_manifest, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields} }.each do |name, runtime, schedule|
+          output = File.join(scratch, "#{mode}-#{name}")
+          transform = ->(ir : String) { expose_native_root_slots(ir) }
+          observed = observe_native_instance_emission(source, output, mode, report_enabled: true,
+            transform_ir: transform, link_object: host, instance_optimization: schedule, manifest: runtime)
+          report = observed.report.not_nil!
+          plan = report.instance_plan
+          local = plan.method_irs.find! { |ir| ir.method.name == "local" }
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+          if name == "virtual"
+            body.should_not contain("@GC_malloc(")
+            body.should_not contain("@adamas_spec_allocate(")
+            body.should_not contain("%result_root")
+            observed.assembler_input.not_nil!.should contain("@instance_roots = internal global [4 x ptr]")
+          else
+            body.should contain("@adamas_spec_allocate(")
+            body.should contain("%result_root")
+          end
+
+          executable = File.join(output, "bundle", "bin", "program")
+          placement = name == "virtual" ? "virtual" : "strict"
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = Process.run(executable, [placement, "0"], clear_env: true, output: stdout, error: stderr)
+          status.success?.should be_true, "#{mode} #{name}: #{stderr}"
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should eq("heap requests #{name == "virtual" ? 4 : 6}\n")
+
+          failures = name == "virtual" ? {2 => "14\n", 3 => "14\n", 4 => "14\n18\n"} : {2 => "", 4 => "14\n", 6 => "14\n18\n"}
+          failures.each do |request, prefix|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: [placement, request.to_s], output: stdout, error: stderr)
+            status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{name} request #{request}: #{stderr}"
+            stdout.to_s.should eq(prefix)
+            stderr.to_s.should eq("refusing heap request #{request}\n")
+          end
+        end
+      end
+
+      output = File.join(scratch, "virtual-uninstrumented")
+      observe_native_instance_emission(source, output, "release", manifest: virtual_manifest,
+        instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      native_reference_program_output(output).should eq(oracle[:stdout])
+
+      # Temporarily replace the first factory result in its compacted
+      # slot. The checker must catch the wrong live object at the next
+      # request even though the slot would be restored before the read.
+      corrupt = ->(ir : String) do
+        ir = expose_native_root_slots(ir)
+        request = "  %allocated_1 = call ptr @adamas_spec_allocate(i64 8)"
+        replace_native_instance_ir_line(ir, request, [
+          "  %saved = load volatile ptr, ptr %root_slot_1",
+          "  %wrong = load volatile ptr, ptr %root_slot_0",
+          "  store volatile ptr %wrong, ptr %root_slot_1",
+          request,
+          "  store volatile ptr %saved, ptr %root_slot_1",
+        ].join("\n"))
+      end
+      %w(debug release).each do |mode|
+        output = File.join(scratch, "#{mode}-virtual-corrupt-root")
+        observe_native_instance_emission(source, output, mode, transform_ir: corrupt, link_object: host,
+          manifest: virtual_manifest, instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = Process.run(File.join(output, "bundle", "bin", "program"), ["virtual", "0"], clear_env: true, output: stdout, error: stderr)
+        status.exit_code?.should eq(7)
+        stdout.to_s.should eq("14\n")
+        stderr.to_s.should eq("invalid root 1 after 2 requests\n")
+      end
+    end
+  end
+
+  it "virtualizes aliases and joins for multiple locals while preserving checked arithmetic" do
+    source = File.join(__DIR__, "fixtures/instance-bridge-live-groups")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source)
+    oracle[:success].should be_true, oracle[:stderr]
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("virtual-scalar-groups") do |scratch|
+      manifest = virtual_scalar_test_manifest(scratch)
+      host = compile_native_instance_probe_host(scratch, File.join(NATIVE_INSTANCE_STACK_TRIAL, "heap_request_count.c"))
+      original = File.read(File.join(source, "main.cr"))
+      # The first local feeds the return value. The second is otherwise
+      # dead, but its checked update must still execute on the taken arm.
+      cases = {"normal" => source}
+      {"live"      => original.sub("puts(owner.local(7))", "puts(owner.local(2147483647))"),
+       "discarded" => original.sub("mirror.step(-2)", "mirror.step(2147483647)")}.each do |name, changed|
+        changed.should_not eq(original)
+        overflow = File.join(scratch, name)
+        Dir.mkdir(overflow)
+        File.write(File.join(overflow, "main.cr"), changed)
+        overflow_oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(overflow)
+        overflow_oracle[:success].should be_false
+        overflow_oracle[:stderr].should contain("OverflowError")
+        cases[name] = overflow
+      end
+
+      %w(debug release).each do |mode|
+        cases.each do |name, project|
+          output = File.join(scratch, "#{mode}-#{name}")
+          transform = ->(ir : String) do
+            ir = replace_native_instance_ir_line(ir, "define i32 @main() {", "define i32 @adamas_spec_program() {")
+            ir.gsub("@GC_malloc(", "@adamas_spec_counted_allocate(")
+          end
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            transform_ir: transform, link_object: host, manifest: manifest,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |ir| ir.method.name == "local" }
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+          body.should_not contain("@adamas_spec_counted_allocate(")
+          body.should_not contain("%result_root")
+          ir = observed.assembler_input.not_nil!
+          ir.should contain("@instance_roots = internal global [2 x ptr]")
+          body.should contain("call { i32, i1 } @llvm.sadd.with.overflow.i32")
+          executable = File.join(output, "bundle", "bin", "program")
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          if name != "normal"
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: ["0"], output: stdout, error: stderr)
+            status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{name}: #{stderr}"
+            stdout.to_s.should be_empty
+          else
+            status = Process.run(executable, ["0"], clear_env: true, output: stdout, error: stderr)
+            status.success?.should be_true, "#{mode}: #{stderr}"
+            stdout.to_s.should eq(oracle[:stdout])
+            stderr.to_s.should eq("heap requests 2\n")
+          end
+        end
+      end
     end
   end
 end

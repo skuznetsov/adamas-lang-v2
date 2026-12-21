@@ -15,11 +15,19 @@ module AdamasV2
     MayCollect
   end
 
-  # Immutable metadata for the first BDWGC-backed native instance runtime profile.
+  # Immutable metadata for the BDWGC-backed native instance runtime profiles.
   # This class validates link/runtime identities; it never loads the collector or
   # allocates a managed object.
   class NativeInstanceRuntimeFacts
+    private VIRTUAL_SCALAR_PROFILE = "bdwgc-8.2.12-virtual-scalar-locals-v1"
+
     getter allocation_effects : NativeInstanceAllocationEffect
+
+    # This permits SSA placement before committing to a heap request.
+    # The effects of every physical allocation remain mandatory.
+    def permits_virtual_scalar_locals? : Bool
+      @profile_id == VIRTUAL_SCALAR_PROFILE
+    end
 
     struct MachOBuildVersion
       getter platform : String
@@ -147,7 +155,7 @@ module AdamasV2
       end
 
       profile_id = runtime["profile_id"].as_s
-      unless profile_id == "bdwgc-8.2.12-scanned-instance-v1"
+      unless profile_id == "bdwgc-8.2.12-scanned-instance-v1" || profile_id == VIRTUAL_SCALAR_PROFILE
         mismatch("unsupported native instance runtime profile")
       end
 

@@ -166,12 +166,49 @@ module AdamasV2
   class NativeInstanceOptimizationResult
     getter forwards : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)
 
+    getter physical_root_count : Int32
+    @physical_slots : Array(Int32?)?
+
     protected def initialize(
+      plan : ProjectNativeInstanceEmissionPlan,
       @forwards,
       @external_receivers : Hash(ProjectNativeInstanceIROperation, Int32)?,
       @scalarized : Set(ProjectNativeInstanceMethodIR)?,
       @materializations : Hash(ProjectNativeInstanceIROperation, Array(NativeInstanceFieldMaterialization))?,
+      @virtualized : Set(ProjectNativeInstanceMethodIR)? = nil,
     )
+      @physical_root_count = plan.root_slot_count
+      return unless (methods = @virtualized) && !methods.empty?
+
+      # Retire complete ranges only. The remaining slots keep allocation
+      # order, so each slot still counts the live roots preceding its request.
+      slots = Array(Int32?).new(@physical_root_count) { |i| i }
+      plan.program.invocations.each do |call|
+        next unless methods.includes?(call.method_ir)
+        first = plan.invocation_root_slot(call.result_id).not_nil!
+        call.method_ir.allocation_count.times { |i| slots[first + i] = nil }
+      end
+      @physical_root_count = 0
+      slots.each_index do |i|
+        next if slots[i].nil?
+        slots[i] = @physical_root_count
+        @physical_root_count += 1
+      end
+      @physical_slots = slots
+    end
+
+    def virtualized?(ir : ProjectNativeInstanceMethodIR) : Bool
+      @virtualized.try(&.includes?(ir)) || false
+    end
+
+    def physical_root_slot(original : Int32) : Int32
+      raise IndexError.new if original < 0
+      if slots = @physical_slots
+        slots[original] || raise ArgumentError.new("virtual local has no physical root")
+      else
+        raise IndexError.new if original >= @physical_root_count
+        original
+      end
     end
 
     def external_receiver(op : ProjectNativeInstanceIROperation) : Int32?
@@ -252,8 +289,14 @@ module AdamasV2
       scalarized = Set(ProjectNativeInstanceMethodIR).new if mode.scalar_replace_local_fields?
       materializations = {} of ProjectNativeInstanceIROperation => Array(NativeInstanceFieldMaterialization) if mode.scalar_replace_local_fields?
       external_receivers = {} of ProjectNativeInstanceIROperation => Int32 if mode.scalar_replace_local_fields?
-      result = NativeInstanceOptimizationResult.new(forwards, external_receivers, scalarized, materializations)
-      return result unless mode.field_forwarding_enabled?
+      unless mode.field_forwarding_enabled?
+        return NativeInstanceOptimizationResult.new(plan, forwards, external_receivers, scalarized, materializations)
+      end
+
+      if mode.scalar_replace_local_fields? && plan.runtime_facts.permits_virtual_scalar_locals?
+        virtualized = Set(ProjectNativeInstanceMethodIR).new
+        calls_by_method = plan.program.invocations.group_by(&.method_ir.method)
+      end
 
       assessments = ProjectNativeInstancePlacementAnalysis.query(
         plan,
@@ -273,8 +316,17 @@ module AdamasV2
         fields = plan.class_for(ir.method.owner).klass.fields
         scalar_count = fields.count(&.value_type.kind.int32?)
         next if scalar_count == 0 || (scalar_count != fields.size && !mode.scalar_replace_local_fields?)
-        tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode)
+        # One emitted method has one calling convention. Every invocation
+        # must use this exact IR before we can drop its caller-owned roots.
+        calls = calls_by_method.try(&.[ir.method]?)
+        virtual = scalar_count == fields.size && ir.method.result_type.kind.int32? &&
+                  !calls.nil? && calls.all? { |call| call.method_ir.same?(ir) }
+        tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode, virtual)
         if chain = tracker.track(plan, ir, scalar_count)
+          if virtual
+            next unless ir.operations.all? { |op| !op.kind.call_int32? || chain.has_key?(op) }
+            virtualized.not_nil! << ir
+          end
           forwards.merge!(chain)
           if scalarized && materializations && external_receivers
             external_receivers.merge!(tracker.external_receivers)
@@ -283,7 +335,7 @@ module AdamasV2
           end
         end
       end
-      result
+      NativeInstanceOptimizationResult.new(plan, forwards, external_receivers, scalarized, materializations, virtualized)
     end
 
     # One trace cursor per method and one field map per object. Publish only after the complete chain
@@ -297,7 +349,7 @@ module AdamasV2
       getter materializations : Hash(ProjectNativeInstanceIROperation, Array(NativeInstanceFieldMaterialization))?
       @last_materialized : Hash(Int32, FieldState)?
 
-      def initialize(@allocation : ProjectNativeInstanceIROperation, @accesses : Array(ProjectNativeInstanceFieldAccess), mode : NativeInstanceOptimizationMode)
+      def initialize(@allocation : ProjectNativeInstanceIROperation, @accesses : Array(ProjectNativeInstanceFieldAccess), mode : NativeInstanceOptimizationMode, @virtual : Bool)
         # In SROA the empty set suppresses all in-leaf stores. Each dirty
         # definition is written back by the caller at its next boundary.
         @required_stores = NativeInstanceRequiredStores.new if mode.elide_local_stores? || mode.scalar_replace_local_fields?
@@ -444,7 +496,7 @@ module AdamasV2
       # Every allocation can request GC. Preserve each object's last field
       # definitions there and at exit, including definitions on either arm.
       private def mark_boundary(states : Hash(Int32, Tuple(ProjectNativeInstanceIROperation, FieldState)), op : ProjectNativeInstanceIROperation) : Nil
-        return if states.empty?
+        return if @virtual || states.empty?
         if boundaries = @materializations
           entries = [] of NativeInstanceFieldMaterialization
           states.each do |id, (_, fields)|
