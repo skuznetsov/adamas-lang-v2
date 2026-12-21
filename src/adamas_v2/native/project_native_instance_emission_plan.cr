@@ -282,8 +282,8 @@ module AdamasV2
       planned = class_for(ir.method.owner)
       next_id = formals.size
       receivers = Set(Int32).new
-      links = ProjectNativeInstanceLocalLinks.new
-      alternate : ProjectNativeInstanceLocalLinks? = nil
+      states = ProjectNativeInstanceLinkStates.new
+      choice_parameter : Int32? = nil
       index = 0
       calls = 0
       while index < operations.size - 1
@@ -312,8 +312,7 @@ module AdamasV2
                                   formals[source_id].value_type.same_type?(type)
             end
             if type.kind.reference? && source_id
-              links[{id, write.field}] = source_id
-              alternate.try { |other| other[{id, write.field}] = source_id }
+              states.store(id, write.field, source_id)
             end
           end
         elsif op.kind.call_int32?
@@ -330,26 +329,28 @@ module AdamasV2
                                 store.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
                                 @program.inventory.resolve_field(ir.method.owner, store.field.name).try(&.same?(store.field))
             if choice = call.choice
-              return false if alternate
               parameter = formals[choice.parameter_id]?
               return false unless choice.parameter_id > 0 && parameter && parameter.value_type.kind.int32? &&
-                                  receivers.includes?(choice.else_id) &&
-                                  choice.comparison.authorized_for?(@program.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
-              alternate = links.dup
-              alternate.not_nil![{op.receiver_id.not_nil!, store.field}] = choice.else_id
+                                  choice.then_id == reference_id &&
+                                  (!choice_parameter || choice_parameter == choice.parameter_id)
+              choice_parameter = choice.parameter_id
+              valid = true
+              choice.each_guard do |guard|
+                valid = false unless guard.parameter_id == choice.parameter_id &&
+                                     receivers.includes?(guard.then_id) && receivers.includes?(guard.else_id)
+                valid = false if guard.then_choice && guard.then_choice.not_nil!.then_id != guard.then_id
+                valid = false if guard.else_choice && guard.else_choice.not_nil!.then_id != guard.else_id
+                valid = false unless guard.comparison.authorized_for?(@program.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
+              end
+              return false unless valid
             end
-            links[{op.receiver_id.not_nil!, store.field}] = reference_id
-            unless call.choice
-              alternate.try { |other| other[{op.receiver_id.not_nil!, store.field}] = reference_id }
-            end
+            states.store(op.receiver_id.not_nil!, store.field, reference_id, call.choice)
           elsif call.choice
             return false
           elsif call.target.reference_tail
             return false
           elsif projection = call.projection
             return false unless call.target.projected_scalar_read
-            current_id = op.receiver_id.not_nil!
-            alternate_id = current_id
             owner = ir.method.owner
             projection.each_with_index do |step, step_index|
               getter = step.target
@@ -361,25 +362,21 @@ module AdamasV2
                                   field.value_type.same_type?(getter.method.result_type) &&
                                   (nominal = field.value_type.nominal_key) &&
                                   @program.method_index?(getter.method) != nil
-              source_id = links[{current_id, field}]?
-              fresh = source_id && receivers.includes?(source_id) &&
-                      field.value_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner))
-              typed = source_id && source_id > 0 && step_index == projection.size - 1 &&
-                      (formal = formals[source_id]?) && formal.value_type.kind.reference? &&
-                      formal.value_type.same_type?(field.value_type)
-              return false unless source_id && (fresh || typed)
-              if other = alternate
-                alternate_source = other[{alternate_id, field}]?
-                alternate_fresh = alternate_source && receivers.includes?(alternate_source) &&
-                                  field.value_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner))
-                alternate_typed = alternate_source && alternate_source > 0 && step_index == projection.size - 1 &&
-                                  (formal = formals[alternate_source]?) && formal.value_type.kind.reference? &&
-                                  formal.value_type.same_type?(field.value_type)
-                return false unless alternate_source && (alternate_fresh || alternate_typed)
-                alternate_id = alternate_source
-              end
-              current_id = source_id
               owner = nominal
+            end
+            states.each do |links, _|
+              current_id = op.receiver_id.not_nil!
+              projection.each_with_index do |step, step_index|
+                field = step.target.reference_getter_read.not_nil!.field.not_nil!
+                source_id = links[{current_id, field}]?
+                fresh = source_id && receivers.includes?(source_id) &&
+                        field.value_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner))
+                typed = source_id && source_id > 0 && step_index == projection.size - 1 &&
+                        (formal = formals[source_id]?) && formal.value_type.kind.reference? &&
+                        formal.value_type.same_type?(field.value_type)
+                return false unless source_id && (fresh || typed)
+                current_id = source_id
+              end
             end
             return false unless owner.same_type?(call.target.method.owner)
           else

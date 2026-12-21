@@ -723,36 +723,61 @@ Recheck after changes to the admitted calls, emitter, layout or toolchain.
 
 ### Conditional local links
 
-The [branch example](../spec/native/fixtures/instance-bridge-local-choice/main.cr)
-uses `if value > 0` to store either `b` or `c` in `a`. The guard must
-compare an Int32 parameter against zero using the authenticated signed
-comparison. Admit one such block per allocating method. Both arms must
-call the same strong setter once, with the same local receiver and
-integer literal. Each reference argument names an existing allocation
-or alias. Both arguments may name the same object. Reject other arm
-effects and nested or additional choices.
+An allocating method can use a sequence of explicit `if/else` trees
+to set strong reference fields. Each guard is an authenticated signed
+`>` comparison of the same immutable Int32 parameter with a decimal
+Int32 literal. Each arm is another tree or a single setter call. All
+leaves of one tree share the same fresh receiver, setter and scalar
+literal. A leaf chooses a previously constructed local or alias.
+Different trees may update different holders. The
+[method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
+records both child origins and nested guards. Authenticate every leaf
+against the original syntax, even an arm that no Int32 input can take.
+Reject missing arms, unrelated effects and comparisons of different
+parameters rather than assuming independence.
 
-Keep the condition, both source calls and both allocation IDs in the
-[method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr).
-Validate the arms against their source bindings. Since the pointers
-are already rooted and the setter has no other effects, direct and
-optimized emission can select the pointer and call the setter once
-at the original statement.
+#### Bounded reference states
 
-For scalar replacement, fork the map from (holder, field) to child at
-the choice. Replay later initializations and unconditional stores in
-both maps. Walk each subsequent getter chain twice, using the same
-guard for every hop. Mixing edges from different arms could invent
-a path through a cycle. A single scalar state per allocation suffices
-because writes after the choice still name definite local objects.
-Read their latest definitions at the use, including alias writes.
-When the paths meet, reuse the common definition. When they differ,
-select the two scalar definitions with the pointer's guard, then run
-the checked leaf once. An unselected addition must never trap.
-A projected external argument after the choice or an incomplete
-[proof](MEMORY_SDD.md#local-field-forwarding-proof) keeps direct
-emission for the entire method.
+The [link states](../src/adamas_v2/semantic/project_native_instance_link_states.cr)
+partition the signed input domain in descending order. An interval's
+inclusive upper endpoint is a representative because every admitted
+comparison is constant throughout it. A new threshold splits just the
+interval containing it, copying that interval's current holder-to-child
+map. An existing threshold or `Int32::MAX` causes no split. Thus K
+distinct thresholds give at most K + 1 live maps, even with repeated
+or nested decisions. A new tree updates one field in every interval
+using its representative. Unconditional writes and initializations
+update all maps. With F live link slots this costs O((K + 1) * F)
+space for bindings. Work can still be quadratic in the number of
+guards. No Cartesian product of branch histories is constructed.
 
+Follow each projected path from start to finish in the *same* map.
+Combining two paths at an intermediate getter could invent a receiver.
+Scalar state remains per allocation because each scalar write names a
+definite object. At a read, collect the latest scalar definitions,
+including alias writes and earlier field merges. Emit a select only
+where the receiver changes between adjacent intervals, from high to
+low, then evaluate the checked leaf once. A projected external argument
+after a choice or an incomplete [proof](MEMORY_SDD.md#local-field-forwarding-proof)
+keeps direct emission for the whole method.
+
+The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
+shares comparisons within a method. It evaluates pure pointer selects
+over already rooted children and calls the original strong setter once
+per tree. The physical pointer is selected from the source tree in
+both schedules. The scalar selection in SROA uses the interval proof.
+This separation lets a C observer detect a wrong physical edge even
+when the scalar result is correct.
+
+In the [nested example](../spec/native/fixtures/instance-bridge-local-branches/main.cr)
+seven guards in three trees cut the input at 0, 10 and 20. The two
+getters visit `a → c → b` or `a → d → e`. In increasing input order the
+answers are 55, 24, 55 and 24. The [observer](../spec/native/fixtures/instance-bridge-local-branches/root_order.c)
+checks the other holder too. A checked addition on the first child
+can overflow only when that child is selected.
+
+The [single-guard example](../spec/native/fixtures/instance-bridge-local-choice/main.cr)
+uses `if value > 0` to store either `b` or `c` in `a`.
 In the [product tests](../spec/native/native_instance_product_integration_spec.cr)
 the two children become 23 and 34. The result is 24 for a positive
 input and 35 for zero or a negative input. Selecting the same child

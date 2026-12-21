@@ -41,8 +41,8 @@ module AdamasV2
     end
   end
 
-  # A projected leaf has exactly one read. The alternative reuses the
-  # same guard as the physical setter and names a dominating definition.
+  # Each change of projected receiver in descending interval order
+  # selects a dominating definition using an existing setter guard.
   record NativeInstanceFieldAlternative,
     choice : ProjectNativeInstanceIRReferenceChoice,
     receiver_id : Int32,
@@ -52,7 +52,17 @@ module AdamasV2
     # The scalar receiver can differ from the holder of a projected link.
     getter receiver_id : Int32
     getter leaf : ProjectNativeInstanceMethodIR
-    getter alternative : NativeInstanceFieldAlternative?
+    @alternatives : Array(NativeInstanceFieldAlternative)?
+
+    def alternatives : Array(NativeInstanceFieldAlternative)
+      @alternatives.try(&.dup) || [] of NativeInstanceFieldAlternative
+    end
+
+    def each_alternative(& : NativeInstanceFieldAlternative, Int32 ->) : Nil
+      if alternatives = @alternatives
+        alternatives.each_with_index { |alternative, index| yield alternative, index }
+      end
+    end
 
     protected def initialize(
       @call : ProjectNativeInstanceIROperation,
@@ -61,12 +71,13 @@ module AdamasV2
       @sources : Hash(ProjectNativeInstanceIROperation, NativeInstanceFieldSource),
       @merges : NativeInstanceLiveMerges,
       @required_stores : NativeInstanceRequiredStores?,
-      @alternative : NativeInstanceFieldAlternative? = nil,
+      alternatives : Array(NativeInstanceFieldAlternative)? = nil,
     )
       # A later read can make an earlier call's merge live. Record it at
       # its producer, including nested merges needed only by another phi.
+      @alternatives = alternatives.try(&.dup)
       pending = @sources.values
-      @alternative.try { |other| pending << other.source }
+      @alternatives.try(&.each { |other| pending << other.source })
       self.class.register_sources(pending, @merges)
     end
 
@@ -84,8 +95,8 @@ module AdamasV2
       @sources[read]
     end
 
-    def with_alternative(other : NativeInstanceFieldAlternative) : self
-      self.class.new(@call, @receiver_id, @leaf, @sources, @merges, @required_stores, other)
+    def with_alternatives(others : Array(NativeInstanceFieldAlternative)) : self
+      self.class.new(@call, @receiver_id, @leaf, @sources, @merges, @required_stores, others)
     end
 
     def store_required?(write : ProjectNativeInstanceIROperation) : Bool
@@ -192,8 +203,8 @@ module AdamasV2
       plan : ProjectNativeInstanceEmissionPlan,
       mode : NativeInstanceOptimizationMode,
       *,
-      max_escape_operations : Int32 = 64,
-      max_field_operations : Int32 = 64,
+      max_escape_operations : Int32? = nil,
+      max_field_operations : Int32? = nil,
     ) : NativeInstanceOptimizationResult
       forwards = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
       scalarized = Set(ProjectNativeInstanceMethodIR).new if mode.scalar_replace_local_fields?
@@ -256,9 +267,7 @@ module AdamasV2
 
       def track(plan, ir, scalar_count) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?
         operations = ir.operations
-        links = ProjectNativeInstanceLocalLinks.new
-        alternate : ProjectNativeInstanceLocalLinks? = nil
-        choice : ProjectNativeInstanceIRReferenceChoice? = nil
+        links = ProjectNativeInstanceLinkStates.new
         states = {} of Int32 => Tuple(ProjectNativeInstanceIROperation, FieldState)
         chain = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
         last_call : ProjectNativeInstanceIROperation? = nil
@@ -281,9 +290,8 @@ module AdamasV2
             # separately from the scalar definitions that can become phis.
             if field.value_type.kind.reference?
               source = op.left_id
-              return unless id && source && !links.has_key?({id, field})
-              links[{id, field}] = source
-              alternate.try { |other| other[{id, field}] = source }
+              return unless id && source && !links.first.has_key?({id, field})
+              links.store(id, field, source)
               next
             end
             return unless field.value_type.kind.int32? && !@current.has_key?(field)
@@ -305,30 +313,25 @@ module AdamasV2
               emitted = leaf.local_reference_setter
               return unless store && emitted && !call.projection && states.has_key?(child) &&
                             store.field.same?(emitted.field) && store.source.source_ref == emitted.source.source_ref &&
-                            links.has_key?({id, store.field})
-              if selected = call.choice
-                return if alternate || !states.has_key?(selected.else_id)
-                choice = selected
-                alternate = links.dup
-              end
+                            links.first.has_key?({id, store.field})
+              return unless ProjectNativeInstanceProjectionEffect.setter_store(op, states)
               witness = ProjectNativeInstanceFieldWitness.new(@allocation.source, store.field.declaration, store.source)
               access = ProjectNativeInstanceFieldAccess.new(ProjectNativeInstanceIROperationKind::FieldWrite, witness)
-              (call.choice ? 2 : 1).times do
+              count = 1
+              call.choice.try { |selected| selected.each_guard { |_| count += 1 } }
+              count.times do
                 return unless @accesses[@cursor]? == access
                 @cursor += 1
               end
-              links[{id, store.field}] = child
-              if other = alternate
-                other[{id, store.field}] = call.choice.try(&.else_id) || child
-              end
+              links.store(id, store.field, child, call.choice)
               next
             end
             projection = call.projection
             if projection
-              first = resolve_projection(op, links, states, scalar_count, ir, leaf)
+              first = resolve_projection(op, links.first, states, scalar_count, ir, leaf)
               return unless first
               if @external_receivers.has_key?(op)
-                return if alternate
+                return if links.conditional?
                 last_call = op
                 next
               end
@@ -337,19 +340,24 @@ module AdamasV2
             forward = track_call(op, id, target, leaf)
             return unless forward
             states[id] = {@allocation, @current}
-            if projection && alternate
-              # Follow the complete second path with the same guard. The
-              # projected leaf only reads, so neither path changes the states.
+            if projection && links.conditional?
               read = leaf.projected_scalar_read
-              return unless choice && read && target.projected_scalar_read && (field = read.field)
-              second = resolve_projection(op, alternate, states, scalar_count, ir, leaf)
-              return unless second && !@external_receivers.has_key?(op) && matches?(field, read)
-              @cursor += 1
-              other = @current[field]?
-              return unless other
-              if id != second
-                forward = forward.with_alternative(NativeInstanceFieldAlternative.new(choice, second, other))
+              return unless read && target.projected_scalar_read && (field = read.field)
+              previous = id
+              alternatives = [] of NativeInstanceFieldAlternative
+              links.each do |path, boundary|
+                next unless boundary
+                second = resolve_projection(op, path, states, scalar_count, ir, leaf)
+                return unless second && !@external_receivers.has_key?(op) && matches?(field, read)
+                @cursor += 1
+                other = @current[field]?
+                return unless other
+                if previous != second
+                  alternatives << NativeInstanceFieldAlternative.new(boundary, second, other)
+                end
+                previous = second
               end
+              forward = forward.with_alternatives(alternatives) unless alternatives.empty?
             end
             chain[op] = forward
             last_call = op

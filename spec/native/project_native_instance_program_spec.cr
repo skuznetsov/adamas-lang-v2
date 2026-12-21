@@ -3367,6 +3367,16 @@ describe "forwarded receiver fixture provenance" do
   end
 end
 
+class AdamasV2::ProjectNativeInstanceIRReferenceChoice
+  def copy_with(*, parameter_id = @parameter_id, else_id = @else_id,
+                comparison = @comparison, condition = @condition, then_call = @then_call,
+                else_call = @else_call, threshold = @threshold, then_id = @then_id,
+                then_choice = @then_choice, else_choice = @else_choice)
+    self.class.new(parameter_id, else_id, comparison, condition, then_call, else_call,
+      threshold, then_id, then_choice, else_choice)
+  end
+end
+
 describe "conditional local reference paths" do
   it "covers both conditional local origins and selects their latest definitions at the exact budget" do
     project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-choice"))
@@ -3409,7 +3419,7 @@ describe "conditional local reference paths" do
     proof = schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost)
     proof.scalarized?(ir).should be_true
     forwarded = proof.forwards[projected]
-    alternative = forwarded.alternative.not_nil!
+    alternative = forwarded.alternatives.first
     alternative.choice.should eq(choice)
     {forwarded.receiver_id, alternative.receiver_id}.should eq({b.result_id, c.result_id})
     read = forwarded.leaf.projected_scalar_read.not_nil!
@@ -3446,7 +3456,7 @@ describe "conditional local reference paths" do
         proof.scalarized?(ir).should be_true, path
         forwarded = proof.forwards[ir.operations[-2]]
         forwarded.receiver_id.should eq(ir.allocations[first].result_id)
-        forwarded.alternative.try(&.receiver_id).should eq(second.try { |index| ir.allocations[index].result_id })
+        forwarded.alternatives.first?.try(&.receiver_id).should eq(second.try { |index| ir.allocations[index].result_id })
         llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
         llvm.scan(/= select i1 %link_condition_\d+, i32 /).size.should eq(second ? 1 : 0)
       end
@@ -3502,20 +3512,204 @@ describe "conditional local reference paths" do
   it "refuses conditional local arms that cannot share one exact strong setter" do
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-choice/main.cr"))
     {
-      source.sub("value > 0", "value > 1"),
+      source.sub("value > 0", "value > value"),
       source.sub("value > 0", "value < 0"),
       source.sub("a.replace(c, 0)", "b.replace(c, 0)"),
       source.sub("a.replace(c, 0)", "a.replace(c, 1)"),
       source.sub("a.replace(c, 0)", "c.step(3)"),
       source.sub("a.replace(c, 0)", "b.step(3)\n      a.replace(c, 0)"),
       source.sub("    else\n      a.replace(c, 0)\n", ""),
-      source.sub("    b_alias.step", "    if value > 0\n      a.replace(b, 0)\n    else\n      a.replace(c, 0)\n    end\n    b_alias.step"),
+      source.sub("a.replace(c, 0)", "if value > 7\n        a.replace(b, 1)\n      else\n        a.replace(c, 0)\n      end"),
     }.each do |variant|
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-choice-refusal") do |scratch|
         File.write(File.join(scratch, "main.cr"), variant)
         expect_raises(Exception, /MethodRejected:UnsupportedLocalAllocationCall/) do
           build_instance_program(File.realpath(scratch), "local-choice-refusal")
         end
+      end
+    end
+  end
+end
+
+describe "sequential local reference choices" do
+  {24, 32}.each do |count|
+    it "bounds the link frontier and preserves each store for #{count} guards" do
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-choice/main.cr"))
+      thresholds = if count == 24
+                     [5, -2, 8, 5, 0, Int32::MAX] * 4
+                   else
+                     (0...count).map { |index| ((index * 13) % count) - 16 }
+                   end
+      stores = thresholds.map_with_index do |threshold, index|
+        receiver = index.even? ? "a" : "b"
+        yes = index.even? ? "b" : "c"
+        no = index.even? ? "c" : "a"
+        "    if value > #{threshold}\n      #{receiver}.replace(#{yes}, 0)\n    else\n      #{receiver}.replace(#{no}, 0)\n    end"
+      end.join("\n")
+      start = source.index("    if value > 0").not_nil!
+      finish = source.index("    b_alias.step", start).not_nil!
+      source = source[0, start] + stores + "\n" + source[finish..]
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-choice-stress") do |scratch|
+        File.write(File.join(scratch, "main.cr"), source)
+        _, program = build_instance_program(File.realpath(scratch), "local-choice-stress")
+        facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+        ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        a, b, c = ir.allocations.first(3)
+        choices = ir.operations.select { |op| !op.scalar_call.try(&.choice).nil? }
+        choices.size.should eq(count)
+        states = AdamasV2::ProjectNativeInstanceLinkStates.new
+        choices.each do |op|
+          call = op.scalar_call.not_nil!
+          choice = call.choice.not_nil!
+          field = call.target.local_reference_setter.not_nil!.field
+          states.store(op.receiver_id.not_nil!, field, call.reference_id.not_nil!, choice)
+          states.size.should be <= thresholds.uniq.size + 1
+        end
+        states.size.should eq(thresholds.reject { |threshold| threshold == Int32::MAX }.uniq.size + 1)
+        field = choices.first.scalar_call.not_nil!.target.local_reference_setter.not_nil!.field
+        # Each interval ends at a threshold or Int32::MAX. Evaluate the
+        # generated source independently at those points.
+        representatives = [Int32::MAX] + thresholds.reject { |threshold| threshold == Int32::MAX }.uniq.sort.reverse
+        index = 0
+        states.each do |links, _|
+          value = representatives[index]
+          expected = {a.result_id.not_nil! => a.result_id.not_nil!, b.result_id.not_nil! => b.result_id.not_nil!}
+          thresholds.each_with_index do |threshold, store_index|
+            if store_index.even?
+              expected[a.result_id.not_nil!] = value > threshold ? b.result_id.not_nil! : c.result_id.not_nil!
+            else
+              expected[b.result_id.not_nil!] = value > threshold ? c.result_id.not_nil! : a.result_id.not_nil!
+            end
+          end
+          expected.each { |receiver, child| links[{receiver, field}].should eq(child) }
+          index += 1
+        end
+        index.should eq(representatives.size)
+        full = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 4096)
+        full.coverage_gap.should be_nil
+        cost = 4 * 3 + count * 8 + 2 * 6 + (1 + representatives.size * 5) + 1
+        full.evidence.size.should eq(cost)
+        short = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: cost - 1)
+        short.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+        short.evidence.should eq(full.evidence.first(cost - 1))
+        mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+        schedule = AdamasV2::NativeInstanceOptimizationSchedule
+        proof = schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost)
+        proof.scalarized?(ir).should be_true
+        schedule.run(plan, mode).scalarized?(ir).should eq(count == 24)
+        schedule.run(plan, mode, max_escape_operations: cost - 1, max_field_operations: cost).scalarized?(ir).should be_false
+        llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+        llvm.scan(/= icmp sgt i32 %argument, /).size.should eq(thresholds.uniq.size)
+        llvm.scan(/= select i1 %link_condition_\d+, ptr /).size.should eq(count)
+      end
+    end
+  end
+
+  it "rejects changes to nested guards and unreachable source arms" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-branches/main.cr"))
+      .gsub("value > 20", "value > 2147483647")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("nested-choice-seal") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(File.realpath(scratch), "nested-choice-seal")
+      ir = program.method_irs.find! { |entry| entry.method.name == "local" }
+      op = ir.operations.find! { |entry| !entry.scalar_call.try(&.choice).nil? }
+      call = op.scalar_call.not_nil!
+      root = call.choice.not_nil!
+      nested = root.then_choice.not_nil!
+      wrong_target = program.method_irs.find! { |entry| entry.method.name == "step" }
+      changed_target = ir.operations.dup
+      changed_target[changed_target.index(op).not_nil!] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+        op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source,
+        call: call.copy_with(target: wrong_target))
+      expect_raises(ArgumentError) do
+        AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed_target)
+      end
+      {
+        root.copy_with(then_choice: nested.copy_with(threshold: 0)),
+        root.copy_with(then_choice: nested.copy_with(then_call: nested.else_call)),
+        root.copy_with(then_choice: nil),
+        root.copy_with(then_choice: nested.copy_with(then_id: nested.else_id)),
+      }.each do |forged|
+        changed = ir.operations.dup
+        changed[changed.index(op).not_nil!] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+          op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, call: call.copy_with(choice: forged))
+        expect_raises(ArgumentError) do
+          AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, changed)
+        end
+      end
+    end
+  end
+
+  it "rejects a different setter even in an unreachable nested source arm" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-branches/main.cr"))
+      .gsub("value > 20", "value > 2147483647")
+      .sub("c.replace(b, 0)", "c.step(0)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("unreachable-choice-target") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      expect_raises(Exception, /MethodRejected:UnsupportedLocalAllocationCall/) do
+        build_instance_program(File.realpath(scratch), "unreachable-choice-target")
+      end
+    end
+  end
+end
+
+describe "multiple local link proofs" do
+  it "tracks correlated leaf definitions and rejects incomplete nested evidence" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-branches"))
+    _, program = build_instance_program(project, "local-branches-proof")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+    a, b, c, d, e = ir.allocations.first(5)
+    first, _, _, update_b, update_e, projected = ir.operations.select(&.kind.call_int32?)
+    # Six constructors, seven guards and ten setter leaves in three trees,
+    # two updates, one two-hop read in each of four intervals, then return.
+    cost = 6 * 3 + (7 * 2 + 10 * 3) + 2 * 6 + (1 + 4 * (4 + 3)) + 1
+    report = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(plan,
+      max_escape_operations: cost, max_field_operations: cost).first
+    report.escapes.size.should eq(6)
+    report.escapes.all?(&.escape.no_escape?).should be_true
+    report.root_projection.should be_nil
+    report.stack_proof_gaps.pointer_edges?.should be_true
+    effects = report.field_effects
+    effects.coverage_gap.should be_nil
+    effects.evidence.size.should eq(cost)
+    report.escape.evidence.should eq(effects.evidence)
+    # In descending intervals the two edges must come from the same map.
+    reads = effects.field_accesses.last(12).map(&.witness.receiver_origin)
+    reads.should eq([a, c, b, a, d, e, a, c, b, a, d, e].map(&.source))
+    choice = first.scalar_call.not_nil!.choice.not_nil!
+    nested = choice.then_choice.not_nil!
+    effects.evidence[15, 5].should eq([first.source, choice.condition, choice.then_call,
+                                       nested.condition, nested.then_call])
+    {20 => 0, 21 => 1, 24 => 2, 33 => 4}.each do |limit, writes|
+      partial = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: limit)
+      partial.evidence.should eq(effects.evidence.first(limit))
+      partial.coverage_gap.should eq(AdamasV2::ProjectNativeInstanceTaintGap::BudgetExhausted)
+      partial.field_accesses.count(&.kind.field_write?).should eq(writes)
+    end
+    mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    proof = schedule.run(plan, mode, max_escape_operations: cost, max_field_operations: cost)
+    proof.scalarized?(ir).should be_true
+    forwarded = proof.forwards[projected]
+    alternatives = forwarded.alternatives
+    alternatives.map(&.choice.threshold).should eq([20, 10, 0])
+    forwarded.receiver_id.should eq(b.result_id)
+    alternatives.map(&.receiver_id).should eq([e.result_id, b.result_id, e.result_id])
+    read = forwarded.leaf.projected_scalar_read.not_nil!
+    write = proof.forwards[update_b].leaf.operations.find!(&.kind.field_write?)
+    assert_native_field_write(forwarded.source_for(read), update_b, write)
+    alternatives.zip([update_e, update_b, update_e]).each do |other, update|
+      assert_native_field_write(other.source, update, write)
+    end
+    {21, 64, cost - 1}.each do |limit|
+      {schedule.run(plan, mode, max_escape_operations: limit),
+       schedule.run(plan, mode, max_field_operations: limit)}.each do |short|
+        short.scalarized?(ir).should be_false
+        short.forwards.should be_empty
+        ir.operations.each { |op| short.materializations_before(op).should be_empty }
       end
     end
   end

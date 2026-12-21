@@ -382,6 +382,25 @@ witness even if the literal return is still uncovered. Recheck both
 arms when changing source binding, alias writes, proof budgets, getter
 purity or GC boundaries.
 
+For [sequential and nested choices](docs/OPTIMIZATION_SDD.md#bounded-reference-states),
+partition the same immutable Int32 input at distinct signed thresholds.
+Keep every hop of a projected read in one interval. In the stress tests,
+24 guards needed five maps and 32 distinct cuts needed 33. The latter
+method stays direct at the default budget. In the
+[seven-guard fixture](spec/native/fixtures/instance-bridge-local-branches/main.cr),
+the proof needs 104 operations. With 103 in either query, withhold the
+entire method's replacements. A separate release probe prefixed 32
+more setter choices at thresholds -16 through 15. The method body
+then matched direct LLVM IR and the same seven-root observer passed.
+Reversing scalar selection on the original changed 55 to 24 at zero.
+Independently, a wrong nested pointer failed the
+[C observer](spec/native/fixtures/instance-bridge-local-branches/root_order.c)
+after request six and a missing unselected root failed after request
+three. All 195 previous instance-bridge IR samples (39 programs across
+five schedules) matched `cd663fd` byte for byte. Recheck the bound,
+physical links and checked leaf when changing guard admission, link
+provenance, proof accounting or collector boundaries.
+
 For [strong reference fields](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding),
 replay the sealed invocations in order and snapshot each getter at its
 call site. The constructor witness stays historical. In the

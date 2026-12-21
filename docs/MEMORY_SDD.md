@@ -531,16 +531,18 @@ objects. Sharing and cycles create no path from caller-owned storage to
 a fresh object. Revisit that conclusion before admitting a publishing
 call, a store into external storage or a returned local graph.
 
-A [conditional link](OPTIMIZATION_SDD.md#conditional-local-links)
-chooses between two already rooted local children. Keep the physical
-strong store at the original branch and retain both children's slots
-regardless of which pointer is stored. The scalar select grants no
-authority to release either slot or remove an allocation. The
-[observer](../spec/native/fixtures/instance-bridge-local-choice/root_order.c)
-checks the prior objects' root membership, exact links and scalar
-values before and after collection at every subsequent request, and
-again on normal return. Refusing each of the five requests in turn
-must still trap before output.
+[Conditional links](OPTIMIZATION_SDD.md#conditional-local-links) choose
+among already rooted local children. Keep one physical strong store per
+top-level setter tree in source order. A scalar select grants no authority
+to retire any child's slot or remove an allocation. Both the
+[single-guard](../spec/native/fixtures/instance-bridge-local-choice/root_order.c)
+and [nested](../spec/native/fixtures/instance-bridge-local-branches/root_order.c)
+observers check prior root membership, exact links and scalar values
+before and after collection at each subsequent request, then on normal
+return. In the nested case the seventh allocation observes all three
+physical links and both alias writes, including the unselected objects.
+Refusing any request must still trap before output. The slot checks
+are explicit because a conservative scan can retain an unrooted object.
 
 Reserve one contiguous range of caller slots per invocation, with one
 slot per allocation in source order. The caller passes the base address.
@@ -626,7 +628,9 @@ Foreign retention, publication and collector behavior have separate checks.
 The [optional instance schedule](OPTIMIZATION_SDD.md#local-field-forwarding)
 can reuse the most recently stored Int32 at each read. Query escape and
 field effects on the current sealed plan. Each query has a separate
-default budget of 64 operations per allocating method, including each
+default budget per allocating method. The internal schedule allows 256
+operations for two or more link guards and retains 64 otherwise. An
+explicit limit overrides the default for that query. Include each
 allocation, one operation per initializer field, each call and the caller
 return. For M objects with N fields and K calls this costs
 `M * (N + 1) + K + 1` caller operations
@@ -640,20 +644,26 @@ child as the next holder. Attribute the scalar read to the last allocation
 or to the exact parameter declaration for an external link. A missing
 origin leaves the proof incomplete.
 
-For the single conditional setter, charge eight operations in each
-query. Visit the statement and guard, then each call, store and literal
-return in source order. The two store witnesses describe alternatives.
-Record each witness when visiting its store, even if the budget ends
-before the following return.
-At each later projected call charge its caller operation once and
-visit both complete getter and scalar leaf traces in arm order, even
-when the children coincide. For H getters and a three-operation
-scalar leaf this costs `1 + 2 * (2 * H + 3)`. Keep ordinary calls and
-unconditional stores single. A read through a post-choice parameter
-edge lacks a local proof. The [tests](../spec/native/project_native_instance_program_spec.cr)
-require 44 operations for the example and 68 for seven getters. The
-latter keeps direct IR under the default limit. A short budget in
-either analysis withholds all substitutions and writebacks.
+For a conditional setter tree with G guards, charge two operations
+per guard (statement and condition) and three per leaf (call, store,
+literal return). Traverse in source order and record each alternative's
+write at its store, including a cut before its return. For each later
+projected call charge the caller operation once, then a complete trace
+per input interval in descending order. H getters, a three-operation
+leaf and P intervals cost `1 + P * (2 * H + 3)`, even when receivers
+coincide. Ordinary calls and unconditional stores still count once.
+A post-choice external receiver lacks a local proof. Exhausting either
+budget withholds all substitutions and writebacks for the method.
+
+The [proof tests](../spec/native/project_native_instance_program_spec.cr)
+require 44 operations for the single guard and 68 for its seven-hop
+variant. The latter still falls back by default. Seven guards in three
+setter trees and a two-hop read across four intervals cost 104. The
+24-guard stress case needs five intervals and 243 operations. With 32
+distinct cuts the 33 intervals cost 447 operations in total, so this
+method keeps direct emission by default and scalarizes at the exact
+explicit budget. These limits bound the recorded analysis evidence.
+They do not measure the cost of source validation or copying link maps.
 
 Source-only alias bindings are checked before these queries. They change
 neither the IR operation count nor the allocation identity of a witness.

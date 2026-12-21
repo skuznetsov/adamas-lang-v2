@@ -234,8 +234,7 @@ module AdamasV2
     protected def analyze(ir : ProjectNativeInstanceMethodIR) : Array(ProjectNativeInstanceEscapeFact)
       allocations = ir.allocations
       by_id = {} of Int32 => ProjectNativeInstanceIROperation
-      bindings = ProjectNativeInstanceLocalLinks.new
-      alternate : ProjectNativeInstanceLocalLinks? = nil
+      bindings = ProjectNativeInstanceLinkStates.new
       returned_id : Int32? = nil
       scalar_result : Int32? = nil
       reason : ProjectNativeInstanceEscapeUnknown? = nil
@@ -273,8 +272,7 @@ module AdamasV2
             break
           end
           if field.try(&.value_type.kind.reference?)
-            ProjectNativeInstanceProjectionEffect.record_initialization(bindings, operation)
-            alternate.try { |other| ProjectNativeInstanceProjectionEffect.record_initialization(other, operation) }
+            bindings.each { |links, _| ProjectNativeInstanceProjectionEffect.record_initialization(links, operation) }
           end
         when .call_int32?
           call = operation.scalar_call
@@ -285,15 +283,8 @@ module AdamasV2
           end
           if tail = call.target.reference_tail
             @dependencies << call.target.method.declaration
-            if call.choice
-              if alternate
-                reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
-                break
-              end
-              alternate = bindings.dup
-            end
-            store = ProjectNativeInstanceProjectionEffect.relink(operation, by_id, bindings)
-            unless store && (!alternate || ProjectNativeInstanceProjectionEffect.relink(operation, by_id, alternate, true))
+            store = ProjectNativeInstanceProjectionEffect.setter_store(operation, by_id)
+            unless store && call.reference_id
               reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
               break
             end
@@ -304,15 +295,16 @@ module AdamasV2
               end
             end
             break if reason
+            bindings.store(receiver, store.field, call.reference_id.not_nil!, call.choice)
             scalar_result = operation.result_id
             next
           end
-          ProjectNativeInstanceProjectionEffect.each_path(call, bindings, alternate) do |links|
-            if projection = call.projection
+          if projection = call.projection
+            bindings.each do |links, _|
               holder = receiver
               projection.each_with_index do |step, index|
                 resolved = ProjectNativeInstanceProjectionEffect.step_origin(ir, holder, by_id, links, step)
-                unless resolved && (by_id.has_key?(resolved[0]) || (!alternate && index == projection.size - 1))
+                unless resolved && (by_id.has_key?(resolved[0]) || (!bindings.conditional? && index == projection.size - 1))
                   reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
                   break
                 end
@@ -331,12 +323,15 @@ module AdamasV2
                 reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
                 break
               end
+              @dependencies << call.target.method.declaration
+              if failure = cover_leaf(call.target)
+                reason = failure
+                break
+              end
             end
+          else
             @dependencies << call.target.method.declaration
-            if failure = cover_leaf(call.target)
-              reason = failure
-              break
-            end
+            reason = cover_leaf(call.target)
           end
           break if reason
           scalar_result = operation.result_id

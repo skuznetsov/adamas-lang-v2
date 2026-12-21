@@ -29,6 +29,7 @@ module AdamasV2
     @main_values : Hash(Int32, String)
     @next_check : Int32
     @next_field_branch : Int32
+    @link_conditions = {} of Tuple(Int32, Int32) => String
     @current_block : String
 
     def self.emit(
@@ -138,6 +139,7 @@ module AdamasV2
         @lines << "entry:"
         @current_block = "entry"
         @next_field_branch = 0
+        @link_conditions.clear
         field_pointers = {} of ProjectNativeInstanceField => String
         allocated_pointers = {} of Int32 => Hash(ProjectNativeInstanceField, String)
         allocation_index = 0
@@ -214,19 +216,11 @@ module AdamasV2
               # Relinking is observable at the next GC boundary. The scalar
               # schedule follows the edge without replacing its strong store.
               receiver = value(values, operation.receiver_id)
-              argument = value(values, reference_id)
-              if choice = call.choice
-                # Both arguments already denote rooted objects. Only the
-                # selected pointer is published, at the original setter.
-                unless choice.comparison.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
-                  raise NativeInstanceEmissionError.new("MissingCoreBinding", "local link choice lacks authenticated Int32 comparison authority")
-                end
-                condition = link_condition(choice)
-                @lines << "  #{condition} = icmp sgt i32 #{value(values, choice.parameter_id)}, 0"
-                selected = "%link_argument_#{result_id}"
-                @lines << "  #{selected} = select i1 #{condition}, ptr #{argument}, ptr #{value(values, choice.else_id)}"
-                argument = selected
-              end
+              argument = if choice = call.choice
+                           emit_link_choice(ir, values, choice, result_id)
+                         else
+                           value(values, reference_id)
+                         end
               @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, ptr #{argument}, i32 #{call.argument})"
               values[result_id] = value_name(result_id)
             elsif forwarded = @field_schedule.try { |schedule| schedule.forwards[operation]? }
@@ -294,8 +288,42 @@ module AdamasV2
       op.initializer_literal.try(&.to_s) || value(caller_values, op.left_id)
     end
 
+    # Only comparisons and pointer selects can be speculated. Both children
+    # are already rooted, and the original setter publishes one strong edge.
+    private def emit_link_choice(
+      ir : ProjectNativeInstanceMethodIR,
+      values : Hash(Int32, String),
+      choice : ProjectNativeInstanceIRReferenceChoice,
+      result_id : Int32,
+    ) : String
+      guards = [] of ProjectNativeInstanceIRReferenceChoice
+      choice.each_guard do |guard|
+        unless guard.comparison.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "local link choice lacks authenticated Int32 comparison authority")
+        end
+        guards << guard
+        @link_conditions[{guard.parameter_id, guard.threshold}] ||= begin
+          name = "%link_condition_#{@link_conditions.size + 1}"
+          @lines << "  #{name} = icmp sgt i32 #{value(values, guard.parameter_id)}, #{guard.threshold}"
+          name
+        end
+      end
+
+      # Reverse preorder finishes the else subtree before the then subtree.
+      pending = [] of String
+      guards.reverse_each.with_index do |guard, index|
+        high = guard.then_choice ? pending.pop : value(values, guard.then_id)
+        low = guard.else_choice ? pending.pop : value(values, guard.else_id)
+        selected = "%link_argument_#{result_id}"
+        selected += "_#{index}" unless guard.same?(choice)
+        @lines << "  #{selected} = select i1 #{link_condition(guard)}, ptr #{high}, ptr #{low}"
+        pending << selected
+      end
+      pending.pop
+    end
+
     private def link_condition(choice : ProjectNativeInstanceIRReferenceChoice) : String
-      "%link_condition_#{choice.parameter_id}"
+      @link_conditions[{choice.parameter_id, choice.threshold}]
     end
 
     private def emit_forwarded_leaf(
@@ -333,11 +361,12 @@ module AdamasV2
         when .field_read?
           source = forwarded.source_for(op)
           scalar = forwarded_source_value(source, caller_values, writes, merges)
-          if alternative = forwarded.alternative
-            # Select an existing definition before the checked leaf runs.
-            # Computing both additions could trap on the unselected child.
+          # Descending cut points select one dominating definition before
+          # the checked leaf runs. An unselected child must never trap.
+          forwarded.each_alternative do |alternative, index|
             other = forwarded_source_value(alternative.source, caller_values, writes, merges)
             selected = "%linked_scalar_#{call_id}"
+            selected += "_#{index}" unless index.zero?
             @lines << "  #{selected} = select i1 #{link_condition(alternative.choice)}, i32 #{scalar}, i32 #{other}"
             scalar = selected
           end

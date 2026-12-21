@@ -96,8 +96,7 @@ module AdamasV2
 
     private def cover_method(ir : ProjectNativeInstanceMethodIR, receiver_origin : ProjectHirNodeHandle) : ProjectNativeInstanceTaintGap?
       allocations = {} of Int32 => ProjectNativeInstanceIROperation
-      bindings = ProjectNativeInstanceLocalLinks.new
-      alternate : ProjectNativeInstanceLocalLinks? = nil
+      bindings = ProjectNativeInstanceLinkStates.new
       initialized = Set(Int32).new
       ir.operations.each do |operation|
         return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(operation.source)
@@ -116,8 +115,7 @@ module AdamasV2
           end
           @dependencies << initializer.method.declaration if initialized.add?(id)
           if field.value_type.kind.reference?
-            ProjectNativeInstanceProjectionEffect.record_initialization(bindings, operation)
-            alternate.try { |other| ProjectNativeInstanceProjectionEffect.record_initialization(other, operation) }
+            bindings.each { |links, _| ProjectNativeInstanceProjectionEffect.record_initialization(links, operation) }
           end
           witness = ProjectNativeInstanceFieldWitness.new(allocation.source, field.declaration, operation.source)
           @field_initialization ||= witness
@@ -131,29 +129,26 @@ module AdamasV2
           end
           if tail = call.target.reference_tail
             @dependencies << call.target.method.declaration
-            if call.choice
-              return ProjectNativeInstanceTaintGap::UncoveredOperation if alternate
-              alternate = bindings.dup
-            end
-            store = ProjectNativeInstanceProjectionEffect.relink(operation, allocations, bindings)
-            return ProjectNativeInstanceTaintGap::UncoveredOperation unless store && (!alternate || ProjectNativeInstanceProjectionEffect.relink(operation, allocations, alternate, true))
+            store = ProjectNativeInstanceProjectionEffect.setter_store(operation, allocations)
+            return ProjectNativeInstanceTaintGap::UncoveredOperation unless store && call.reference_id
             ProjectNativeInstanceProjectionEffect.each_setter_source(call, store, tail) do |source, write|
               return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(source)
               next unless write
               witness = ProjectNativeInstanceFieldWitness.new(allocation.source, write.field.declaration, source)
               @field_accesses << ProjectNativeInstanceFieldAccess.new(ProjectNativeInstanceIROperationKind::FieldWrite, witness)
             end
+            bindings.store(id.not_nil!, store.field, call.reference_id.not_nil!, call.choice)
             next
           end
-          ProjectNativeInstanceProjectionEffect.each_path(call, bindings, alternate) do |links|
-            target_origin = allocation.source
-            if projection = call.projection
+          if projection = call.projection
+            bindings.each do |links, _|
+              target_origin = allocation.source
               holder = id.not_nil!
               projection.each_with_index do |step, index|
                 current = allocations[holder]?
                 return ProjectNativeInstanceTaintGap::UncoveredOperation unless current
                 resolved = ProjectNativeInstanceProjectionEffect.step_origin(ir, holder, allocations, links, step)
-                unless resolved && (allocations.has_key?(resolved[0]) || (!alternate && index == projection.size - 1))
+                unless resolved && (allocations.has_key?(resolved[0]) || (!bindings.conditional? && index == projection.size - 1))
                   return ProjectNativeInstanceTaintGap::UncoveredOperation
                 end
                 @dependencies << step.target.method.declaration
@@ -163,9 +158,14 @@ module AdamasV2
                 holder, target_origin = resolved
               end
               return ProjectNativeInstanceTaintGap::UncoveredOperation unless call.target.projected_scalar_read
+              @dependencies << call.target.method.declaration
+              if gap = cover_method(call.target, target_origin)
+                return gap
+              end
             end
+          else
             @dependencies << call.target.method.declaration
-            if gap = cover_method(call.target, target_origin)
+            if gap = cover_method(call.target, allocation.source)
               return gap
             end
           end

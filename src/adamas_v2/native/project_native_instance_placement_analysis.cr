@@ -72,13 +72,13 @@ module AdamasV2
     def self.query(
       plan : ProjectNativeInstanceEmissionPlan,
       *,
-      max_escape_operations : Int32,
-      max_field_operations : Int32,
+      max_escape_operations : Int32?,
+      max_field_operations : Int32?,
     ) : Array(ProjectNativeInstancePlacementAssessment)
       unless plan.class == ProjectNativeInstanceEmissionPlan
         raise ArgumentError.new("placement query requires an exact sealed instance emission plan")
       end
-      if max_escape_operations < 0 || max_field_operations < 0
+      if (max_escape_operations && max_escape_operations < 0) || (max_field_operations && max_field_operations < 0)
         raise ArgumentError.new("placement query budgets must be nonnegative")
       end
 
@@ -96,9 +96,10 @@ module AdamasV2
       blocker = observability_blocker(plan)
       methods.map do |ir|
         allocated = plan.class_for(ir.method.owner)
-        escapes = ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_escape_operations)
+        limit = default_operation_limit(ir)
+        escapes = ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_escape_operations || limit)
         escape = escapes.first
-        fields = ProjectNativeInstanceTaintAnalysis.query(ir, max_field_operations)
+        fields = ProjectNativeInstanceTaintAnalysis.query(ir, max_field_operations || limit)
 
         gaps = ProjectNativeInstanceStackProofGap::None
         all_local = escapes.all?(&.escape.no_escape?)
@@ -113,6 +114,19 @@ module AdamasV2
         projection = ProjectNativeInstanceStackRootProjection.issue(plan, ir) if gaps == ProjectNativeInstanceStackProofGap::None
         ProjectNativeInstancePlacementAssessment.new(escape, fields, allocated.layout, blocker, gaps | runtime_gaps, projection, escapes)
       end
+    end
+
+    # Keep the original ceiling for existing method shapes. Multiple link
+    # guards pay for every source arm and every feasible projected path.
+    private def self.default_operation_limit(ir : ProjectNativeInstanceMethodIR) : Int32
+      seen = false
+      ir.operations.each do |op|
+        if choice = op.scalar_call.try(&.choice)
+          return 256 if seen || choice.then_choice || choice.else_choice
+          seen = true
+        end
+      end
+      64
     end
 
     private def self.observability_blocker(plan : ProjectNativeInstanceEmissionPlan) : ProjectHirNodeHandle?

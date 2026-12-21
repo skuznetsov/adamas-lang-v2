@@ -5598,3 +5598,102 @@ describe "ProductCompiler conditional local links" do
     end
   end
 end
+
+describe "ProductCompiler multiple local links" do
+  it "preserves correlated links and unselected objects across collection and refusal" do
+    fixture = File.join(__DIR__, "fixtures", "instance-bridge-local-branches")
+    source = File.read(File.join(fixture, "main.cr"))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-branches-roots") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "root_order.c"))
+      { {0, "55\n11\n"}, {1, "24\n11\n"}, {10, "24\n11\n"},
+       {11, "55\n11\n"}, {20, "55\n11\n"}, {21, "24\n11\n"} }.each do |(input, expected)|
+        project = File.join(scratch, "source-#{input}")
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), source.sub("owner.local(10)", "owner.local(#{input})"))
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq(expected)
+        %w(debug release).each do |mode|
+          {AdamasV2::NativeInstanceOptimizationMode::Direct,
+           AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+            output = File.join(scratch, "#{input}-#{mode}-#{schedule}")
+            observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+              transform_ir: ->(ir : String) { expose_native_root_slots(ir) }, link_object: host,
+              instance_optimization: schedule)
+            plan = observed.report.not_nil!.instance_plan
+            plan.root_slot_count.should eq(7)
+            if input == 10
+              local = plan.method_irs.find! { |entry| entry.method.name == "local" && entry.method.owner.qualified_name == "Node" }
+              getter = plan.method_irs.find! { |entry| entry.method.name == "link" && entry.method.owner.qualified_name == "Node" }
+              body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+              body.scan(/call ptr @#{plan.method_symbol(getter)}\(/).size.should eq(schedule.scalar_replace_local_fields? ? 0 : 2)
+              body.scan(/= icmp sgt i32 %argument, /).size.should eq(3)
+              body.scan(/= select i1 %link_condition_\d+, ptr /).size.should eq(7)
+              body.scan(/= select i1 %link_condition_\d+, i32 /).size.should eq(schedule.scalar_replace_local_fields? ? 3 : 0)
+              body.scan(/@llvm.sadd.with.overflow.i32/).size.should eq(schedule.scalar_replace_local_fields? ? 3 : 0)
+              body.scan(/call ptr @adamas_spec_allocate\(/).size.should eq(6)
+            end
+            executable = File.join(output, "bundle", "bin", "program")
+            # The first six requests precede every branch. Exercise each
+            # refusal there once and the post-merge boundary for all inputs.
+            (input == 10 ? (0..7).to_a : [0, 7]).each do |refuse|
+              stdout, stderr = IO::Memory.new, IO::Memory.new
+              status = AdamasV2::SpecSupport::NativeCrashReport.run(executable,
+                args: [refuse.to_s, input.to_s], output: stdout, error: stderr)
+              if refuse == 0
+                status.success?.should be_true, "#{mode} #{schedule} #{input}: #{stderr}"
+                stdout.to_s.should eq(oracle[:stdout])
+                stderr.to_s.should be_empty
+              else
+                status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{schedule} #{input} request #{refuse}: #{stderr}"
+                stdout.to_s.should be_empty
+                stderr.to_s.should eq("refusing heap request #{refuse}\n")
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  it "checks only the selected value after nested link merges" do
+    fixture = File.join(__DIR__, "fixtures", "instance-bridge-local-branches")
+    source = File.read(File.join(fixture, "main.cr")).sub("::Node.new(20)", "::Node.new(2147483644)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-branches-overflow") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "root_order.c"))
+      {10, 11}.each do |input|
+        project = File.join(scratch, "source-#{input}")
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), source.sub("owner.local(10)", "owner.local(#{input})"))
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        if input == 10
+          oracle[:success].should be_false
+          oracle[:stderr].should contain("OverflowError")
+        else
+          oracle[:success].should be_true, oracle[:stderr]
+          oracle[:stdout].should eq("55\n11\n")
+        end
+        %w(debug release).each do |mode|
+          {AdamasV2::NativeInstanceOptimizationMode::Direct,
+           AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+            output = File.join(scratch, "#{input}-#{mode}-#{schedule}")
+            observe_native_instance_emission(project, output, mode,
+              transform_ir: ->(ir : String) { expose_native_root_slots(ir) }, link_object: host,
+              instance_optimization: schedule)
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+              args: ["0", input.to_s, "large"], output: stdout, error: stderr)
+            if input == 10
+              status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{schedule}: #{stderr}"
+              stdout.to_s.should be_empty
+            else
+              status.success?.should be_true, stderr.to_s
+              stdout.to_s.should eq(oracle[:stdout])
+            end
+            stderr.to_s.should be_empty
+          end
+        end
+      end
+    end
+  end
+end
