@@ -359,8 +359,8 @@ initializer IR. Both paths use the same header and field emitters.
 Separating the store grants no authority to elide a heap request, move
 the null trap, or shorten a root's lifetime.
 
-The native plan gives each allocating main invocation a distinct
-caller-owned slot in the existing process-rooted table. Constructors
+For this single-allocation factory the native plan gives each invocation
+a distinct caller-owned slot in the existing process-rooted table. Constructors
 and allocating invocations receive physical slots in execution order.
 The plan records a prefix of already installed roots at each allocation
 boundary. The caller preserves that prefix across the call and uses
@@ -516,11 +516,12 @@ Lowering and method validation each walk the source in order. Confirm
 the receiver at every call and require the last statement to be a call.
 The binding introduces no call, allocation, root or new IR value.
 A method that constructs and returns a reference can use the same local
-bindings and intermediate operations. Its last statement names any one
-fresh allocation directly or through a local alias. Both lowering and
-validation resolve that name to the same `Allocate` operation. Calls also
-produce SSA values, so count only constructors to obtain the zero-based
-index of the returned object. Selection is static for the method body.
+bindings and intermediate operations. A final local name or alias selects
+one fresh allocation statically. Both lowering and validation resolve
+that name to the same `Allocate` operation. Calls also produce SSA values,
+so count only constructors to obtain its zero-based index. A terminal
+[conditional return](#partial-graph-placement) instead identifies the
+possible allocations and leaves the selection to each invocation.
 Reject rebinding, aliases of `self` or the parameter, unknown sources,
 reentry, unproven reference stores and incomplete calls.
 
@@ -1034,7 +1035,7 @@ The opt-in `bdwgc-8.2.12-partial-graph-locals-v1` profile includes the
 [closed graph contract](#virtual-local-graphs). Under internal
 `ScalarReplaceLocalFields` it also permits mixed placement within one
 allocating method. Use the [sealed return](../src/adamas_v2/semantic/project_native_instance_ir.cr)
-as the root. During the budgeted [escape walk](../src/adamas_v2/semantic/project_native_instance_escape_analysis.cr)
+to identify all possible roots. During the budgeted [escape walk](../src/adamas_v2/semantic/project_native_instance_escape_analysis.cr)
 record each local holder's possible strong targets, including previous
 values and both arms of every conditional setter. The admitted constructor
 can only bind self or a formal. A formal edge disqualifies this placement.
@@ -1049,13 +1050,31 @@ the whole method physical. This proof grants no stack placement, change
 to the collector or permission to retire the returned slot.
 
 The [plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
-records the original range start and, for a returned object, the start
-plus its allocation index. Check both entries against source order.
+records the original range start and, for a statically selected result,
+the start plus its allocation index. Check both entries against source order.
 The callee writes surviving objects in order from the first physical
 slot of this call. The caller reloads the selected result through its
 own slot after compaction. A retired prefix can move the range start,
 and a retained predecessor can make the result differ from that start.
 Neither changes the invocation's logical identity or creates another root.
+
+A factory can end with an explicit `if/else`. Each arm names a previously
+constructed local or alias, or contains another complete `if/else`.
+Each guard compares an Int32 parameter with a decimal Int32 literal using
+the authorized `>` operation. Reject missing arms, nonlocal references
+and effects inside the arms. Validate each guard and leaf against the
+source bindings. Both escape and field analyses charge the condition and
+both arm sources for each guard. A short budget keeps every allocation.
+
+Seed one reachability walk with all possible results. Retain the union
+of their outward closures, including disjoint cycles, without enumerating
+paths or retiring the unselected branch at runtime. The plan must leave
+the static result slot empty. The callee selects an address within its
+caller's surviving range. The caller reloads the object from that slot
+on use, including through an eliminated forwarding call. The
+[product checks](../spec/native/native_instance_product_integration_spec.cr)
+exercise opposite selections after compaction, subsequent allocations,
+mutations, allocation failures and collection after the producer exits.
 
 ### Strong reference fields and shadow retention
 
@@ -1115,19 +1134,23 @@ cycle on the new object. A getter through that cycle visits the producing
 invocation once.
 An unresolved argument leaves the affected slot unknown. The same
 ordered initializer writes supply historical retention witnesses.
-A factory with further local operations still contributes a fresh returned
-identity. Its initial fields may have changed before return, so leave its
-current slots unknown. Never forward a getter from a historical witness.
+A factory with further local operations and a statically selected result
+still contributes a fresh returned identity. Its initial fields may have
+changed before return, so leave its current slots unknown. Never forward
+a getter from a historical witness.
 Publication follows the current slots, including the self edge, and
 charges each distinct object once after tracing the capture.
 Other allocating bodies, incomplete tail graphs, other calls inside a
 method and foreign or thread boundaries clear current field facts.
 A later exact store can establish a new fact.
 
-A [returned allocation](../src/adamas_v2/semantic/project_native_instance_program.cr)
+A statically known [returned allocation](../src/adamas_v2/semantic/project_native_instance_program.cr)
 pairs an invocation in the sealed main program with the method's exact
-allocation operation. Calls to the same factory have distinct identities
-even with identical arguments. A factory result starts a new origin
+allocation operation. A runtime choice supplies no such identity. Its
+origin stays unresolved for analyses requiring one constructor, so it
+cannot justify forwarding a getter from any one candidate.
+Calls with a statically known result have distinct identities even with
+identical arguments. A factory result starts a new origin
 at its call and return sites. A single argument may annotate this
 transfer. With several arguments only the individual field witnesses
 select argument sites. The factory receiver contributes no earlier

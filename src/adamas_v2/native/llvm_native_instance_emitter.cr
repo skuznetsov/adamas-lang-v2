@@ -27,6 +27,7 @@ module AdamasV2
     @program : ProjectNativeInstanceProgram
     @lines : Array(String)
     @main_values : Hash(Int32, String)
+    @selected_roots : Hash(Int32, String)
     @next_check : Int32
     @next_field_branch : Int32
     @link_conditions = {} of Tuple(Int32, Int32) => String
@@ -56,6 +57,7 @@ module AdamasV2
       @program = @plan.program
       @lines = [] of String
       @main_values = {} of Int32 => String
+      @selected_roots = {} of Int32 => String
       @next_check = 0
       @next_field_branch = 0
       @current_block = "entry"
@@ -122,7 +124,7 @@ module AdamasV2
         formals = ir.formals
         allocation = ir.allocation
         virtual = virtualized?(ir)
-        result_type = allocation && ir.method.result_type.kind.reference? ? "void" : llvm_type(ir.method.result_type)
+        result_type = allocation && ir.method.result_type.kind.reference? && !ir.return_choice ? "void" : llvm_type(ir.method.result_type)
         # The plan seals the receiver at zero and each source formal in order.
         values = {0 => "%receiver"} of Int32 => String
         @lines << String.build do |line|
@@ -143,6 +145,7 @@ module AdamasV2
         @link_conditions.clear
         field_pointers = {} of ProjectNativeInstanceField => String
         allocated_pointers = {} of Int32 => Hash(ProjectNativeInstanceField, String)
+        allocation_roots = {} of Int32 => String
         allocation_index = 0
         branches = [] of NativeFieldBranch
         # Forwarded values belong to this allocating method and its call sites.
@@ -199,6 +202,7 @@ module AdamasV2
               root = "%result_root_#{result_id}"
               @lines << "  #{root} = getelementptr inbounds ptr, ptr %result_root, i64 #{allocation_index}"
             end
+            allocation_roots[result_id] = root
             @lines << "  store volatile ptr #{raw}, ptr #{root}"
             emit_object_header(planned, raw, suffix)
             allocated_pointers[result_id] = {} of ProjectNativeInstanceField => String
@@ -264,7 +268,10 @@ module AdamasV2
               values[result_id] = value_name(result_id)
             end
           when .return_value?
-            if result_type == "void"
+            if choice = operation.return_choice
+              selected = emit_link_choice(ir, values, choice, method_index, "return_root", allocation_roots)
+              @lines << "  ret ptr #{selected}"
+            elsif result_type == "void"
               @lines << "  ret void"
             else
               returned = value(values, operation.left_id)
@@ -306,21 +313,23 @@ module AdamasV2
     end
 
     # Only comparisons and pointer selects can be speculated. Both children
-    # are already rooted, and the original setter publishes one strong edge.
+    # are already rooted. Setters select objects and factory returns select slots.
     private def emit_link_choice(
       ir : ProjectNativeInstanceMethodIR,
       values : Hash(Int32, String),
       choice : ProjectNativeInstanceIRReferenceChoice,
       result_id : Int32,
+      prefix : String = "link_argument",
+      targets : Hash(Int32, String) = values,
     ) : String
       guards = emit_link_conditions(ir, values, choice)
 
       # Reverse preorder finishes the else subtree before the then subtree.
       pending = [] of String
       guards.reverse_each.with_index do |guard, index|
-        high = guard.then_choice ? pending.pop : value(values, guard.then_id)
-        low = guard.else_choice ? pending.pop : value(values, guard.else_id)
-        selected = "%link_argument_#{result_id}"
+        high = guard.then_choice ? pending.pop : value(targets, guard.then_id)
+        low = guard.else_choice ? pending.pop : value(targets, guard.else_id)
+        selected = "%#{prefix}_#{result_id}"
         selected += "_#{index}" unless guard.same?(choice)
         @lines << "  #{selected} = select i1 #{link_condition(guard)}, ptr #{high}, ptr #{low}"
         pending << selected
@@ -712,6 +721,7 @@ module AdamasV2
         # Snapshot the original getter result at the call site. The child root
         # remains live even if a later call overwrites the holder's field.
         @main_values[result_id] = reference_operand(reference, value_name(result_id))
+        inherit_selected_root(result_id, reference)
         return
       end
       receiver = reference_operand(instruction.receiver, "%receiver_#{result_id}")
@@ -722,6 +732,7 @@ module AdamasV2
         # reference from a getter or an earlier forwarded call.
         argument_value = reference_operand(argument, "%argument_#{result_id}")
         @main_values[result_id] = formal.value_id == 0 ? receiver : argument_value
+        inherit_selected_root(result_id, formal.value_id == 0 ? instruction.receiver : argument)
         return
       end
       method_symbol = @plan.method_symbol(instruction.method_ir)
@@ -769,7 +780,11 @@ module AdamasV2
       suffix = "call_#{result_id}"
       emit_prior_root_stores(slot, suffix) if slot
       result_type = llvm_type(instruction.method_ir.method.result_type)
-      if slot && result_type == "ptr"
+      if slot && instruction.method_ir.return_choice
+        selected = "%selected_root_#{result_id}"
+        @lines << "  #{selected} = call ptr @#{method_symbol}(#{arguments})"
+        @selected_roots[result_id] = selected
+      elsif slot && result_type == "ptr"
         @lines << "  call void @#{method_symbol}(#{arguments})"
       else
         result = value_name(result_id)
@@ -780,7 +795,21 @@ module AdamasV2
       emit_root_reloads(slot + count, suffix) if slot
     end
 
+    private def inherit_selected_root(result_id : Int32, reference : ProjectNativeInstanceReference) : Nil
+      if reference.is_a?(ProjectNativeInstanceResultRef)
+        if root = @selected_roots[reference.value_id]?
+          @selected_roots[result_id] = root
+        end
+      end
+    end
+
     private def reference_operand(reference : ProjectNativeInstanceReference, name : String) : String
+      if reference.is_a?(ProjectNativeInstanceResultRef)
+        if root = @selected_roots[reference.value_id]?
+          @lines << "  #{name} = load volatile ptr, ptr #{root}"
+          return name
+        end
+      end
       slot = case reference
              when ProjectNativeInstanceRootRef
                physical_root_slot(@plan.construction_root_slot(reference.slot))

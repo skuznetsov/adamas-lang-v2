@@ -121,7 +121,7 @@ module AdamasV2
     private def self.default_operation_limit(ir : ProjectNativeInstanceMethodIR) : Int32
       seen = false
       ir.operations.each do |op|
-        if choice = op.scalar_call.try(&.choice)
+        if choice = op.return_choice || op.scalar_call.try(&.choice)
           return 256 if seen || choice.then_choice || choice.else_choice
           seen = true
         end

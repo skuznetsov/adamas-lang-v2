@@ -182,7 +182,7 @@ module AdamasV2
     end
 
     def inline_reference_producer? : Bool
-      !@method_ir.returned_local_allocation.nil? || !@method_ir.forwarded_reference_formal.nil? || direct_reference_getter?
+      @method_ir.accepts_computed_arguments? || direct_reference_getter?
     end
 
     # Preserve the single-operand fast path. Tail counters have a separate
@@ -379,8 +379,8 @@ module AdamasV2
       @method_indices = {} of ProjectNativeInstanceMethod => Int32
       @method_irs.each_with_index { |ir, index| @method_indices[ir.method] = index }
 
-      # Dense logical IDs extend the main construction namespace. Root
-      # slots follow execution order and are assigned separately by the plan.
+      # Only a statically known return extends the dense logical ID space.
+      # A runtime choice identifies a slot in the invocation's range instead.
       @returned_allocations = [] of ProjectNativeInstanceReturnedAllocation
       first_id = @instructions.count(&.is_a?(ProjectNativeInstanceConstructInstruction))
       @instructions.each do |call|

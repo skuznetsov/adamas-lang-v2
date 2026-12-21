@@ -208,6 +208,10 @@ class AdamasV2::ProjectNativeInstanceFieldWrite
 end
 
 class AdamasV2::ProjectNativeInstanceIROperation
+  def self.choice_for_spec(choice, source)
+    return_choice(choice, source)
+  end
+
   def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil, literal : Int32? = nil)
     new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call, literal)
   end
@@ -455,6 +459,83 @@ describe "partial graph placement" do
     ops[-1] = op.forge_for_spec(SpecInstanceOpKind::ReturnValue, nil, nil, allocations.first.result_id, nil, nil, nil, last.source)
     expect_raises(ArgumentError, /exact constructed reference/) do
       AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+  end
+
+  it "protects both dynamic return closures even when one is a separate cycle" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+      .sub("    first\n  end", "    result = dead_b\n    if value > 11\n      second\n    else\n      result\n    end\n  end")
+    program = build_foreign_graph_variant(source)
+    ir = program.method_irs.find!(&.method.name.==("local"))
+    ids = ir.allocations.map(&.result_id.not_nil!)
+    choice = ir.return_choice.not_nil!
+    {choice.then_id, choice.else_id}.should eq({ids[2], ids[3]})
+    ir.operations.last.left_id.should be_nil
+    ir.returned_local_allocation.should be_nil
+    ir.returned_allocation_index.should be_nil
+    program.returned_allocations.should be_empty
+    flow = AdamasV2::ProjectNativeInstanceReferenceFlow.new(program)
+    calls = program.invocations.select { |call| call.method_ir.same?(ir) }
+    calls.size.should eq(2)
+    calls.each do |call|
+      flow.origin_of_result(call, max_transfers: 64).unknown_reason.try(&.unresolved_reference?).should be_true
+    end
+    analysis = AdamasV2::ProjectNativeInstanceEscapeAnalysis
+    facts = analysis.query_all(ir, max_operations: 128)
+    facts.map(&.escape.escapes_to_caller?).should eq([true, true, true, true, true, false])
+    trace = facts.first.evidence
+    trace.last(3).should eq([choice.condition, choice.then_call, choice.else_call])
+    short = analysis.query_all(ir, max_operations: trace.size - 1)
+    short.all? { |fact| fact.escape.unknown? && fact.unknown_reason.try(&.budget_exhausted?) }.should be_true
+    fields = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 128)
+    fields.evidence.last(3).should eq(trace.last(3))
+    schedule = AdamasV2::NativeInstanceOptimizationSchedule
+    # Dropping either whole cycle would still preserve every physical field edge.
+    schedule.closed_partition_for_spec?(ir, Set{ids[1], ids[3], ids[5]}).should be_false
+    schedule.closed_partition_for_spec?(ir, Set{ids[0], ids[2], ids[4], ids[5]}).should be_false
+    schedule.closed_partition_for_spec?(ir, Set{ids[5]}).should be_true
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      schedule.reference_forwards(plan, mode).should be_empty
+      proof = schedule.run(plan, mode)
+      proof.physical_root_count.should eq(11)
+      ids.map { |id| proof.virtual_allocation?(ir, id) }.should eq([false, false, false, false, false, true])
+      schedule.run(plan, mode, max_escape_operations: trace.size - 1).physical_root_count.should eq(13)
+      schedule.run(plan, mode, max_field_operations: fields.evidence.size - 1).physical_root_count.should eq(13)
+      calls.each_with_index do |call, index|
+        plan.invocation_result_root_slot(call.result_id).should be_nil
+        proof.invocation_physical_root_slot(plan, call).should eq(1 + 5 * index)
+      end
+      _, slots = plan.root_tables_for_spec
+      slots[calls.first.result_id] = {1, 3}
+      expect_raises(AdamasV2::ProjectNativeInstanceEmissionPlanError) { plan.validate! }.code.should eq("InvalidRootSlots")
+    end
+
+    ops = ir.operations
+    replaced = AdamasV2::ProjectNativeInstanceIRReferenceChoice.new(choice.parameter_id, ids[1], choice.comparison,
+      choice.condition, choice.then_call, choice.else_call, choice.threshold, choice.then_id)
+    ops[-1] = AdamasV2::ProjectNativeInstanceIROperation.choice_for_spec(replaced, ops.last.source)
+    expect_raises(ArgumentError, /exact constructed local references/) do
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    changed = AdamasV2::ProjectNativeInstanceIRReferenceChoice.new(choice.parameter_id, choice.else_id, choice.comparison,
+      choice.condition, choice.then_call, choice.else_call, choice.threshold + 1, choice.then_id)
+    ops[-1] = AdamasV2::ProjectNativeInstanceIROperation.choice_for_spec(changed, ops.last.source)
+    expect_raises(ArgumentError, /guard or arms differ/) do
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+  end
+
+  it "rejects dynamic return choices with missing, effectful or nonlocal arms and unsupported comparisons" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+    {"if value > 11\n      first\n    end",
+     "if value > 11\n      first.step(1)\n      first\n    else\n      second\n    end",
+     "if value > 11\n      self\n    else\n      second\n    end",
+     "if value > 11\n      first\n    else\n      value\n    end",
+     "if value < 11\n      first\n    else\n      second\n    end"}.each do |body|
+      variant = source.sub("    first\n  end", "    #{body}\n  end")
+      expect_raises(Exception, /UnsupportedReferenceReturn/) { build_foreign_graph_variant(variant) }
     end
   end
 

@@ -139,6 +139,7 @@ module AdamasV2
     getter initializer : ProjectNativeInstanceInitializerIR?
     getter scalar_call : ProjectNativeInstanceIRCall?
     getter initializer_literal : Int32?
+    getter return_choice : ProjectNativeInstanceIRReferenceChoice?
 
     protected def initialize(
       @kind : ProjectNativeInstanceIROperationKind,
@@ -152,6 +153,7 @@ module AdamasV2
       @initializer : ProjectNativeInstanceInitializerIR? = nil,
       @scalar_call : ProjectNativeInstanceIRCall? = nil,
       @initializer_literal : Int32? = nil,
+      @return_choice : ProjectNativeInstanceIRReferenceChoice? = nil,
     )
     end
 
@@ -188,6 +190,10 @@ module AdamasV2
 
     protected def self.return_value(value_id : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
       new(ProjectNativeInstanceIROperationKind::ReturnValue, nil, nil, value_id, nil, nil, nil, source)
+    end
+
+    protected def self.return_choice(choice : ProjectNativeInstanceIRReferenceChoice, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::ReturnValue, nil, nil, nil, nil, nil, nil, source, return_choice: choice)
     end
 
     protected def self.allocate_instance(result_id : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
@@ -255,6 +261,10 @@ module AdamasV2
 
     def operations : Array(ProjectNativeInstanceIROperation)
       @operations.dup
+    end
+
+    def return_choice : ProjectNativeInstanceIRReferenceChoice?
+      @operations.last?.try(&.return_choice)
     end
 
     # Inspect the sealed operations in place. Constructor results and methods
@@ -330,7 +340,7 @@ module AdamasV2
     end
 
     def accepts_computed_arguments? : Bool
-      !returned_local_allocation.nil? || !forwarded_reference_formal.nil?
+      !returned_local_allocation.nil? || !return_choice.nil? || !forwarded_reference_formal.nil?
     end
 
     protected def self.scalar_signature?(method : ProjectNativeInstanceMethod) : Bool
@@ -368,6 +378,9 @@ module AdamasV2
       snapshot = @inventory.bridge.hir_snapshot
       unless @operations.all? { |op| op.kind.initialize_field? || op.initializer_literal.nil? }
         raise ArgumentError.new("initializer literal is only permitted on field initialization")
+      end
+      unless @operations.all? { |op| op.return_choice.nil? || (op.kind.return_value? && op.same?(@operations.last) && allocation && @method.allocated_reference_signature?) }
+        raise ArgumentError.new("reference return choice is only permitted on an allocating method's terminal return")
       end
       reference_forwarding = self.class.reference_forwarding_signature?(@method)
       allocated_reference = @method.allocated_reference_signature?
@@ -762,6 +775,22 @@ module AdamasV2
       if !returns_reference && self.class.scalar_signature?(@method) && @method.parameters.size > 1 && !has_choice
         raise ArgumentError.new("multiple scalar formals require a local reference choice")
       end
+      returned = @operations[cursor]? || raise ArgumentError.new("missing allocation return")
+      if returns_reference && terminal.kind.if?
+        choice = returned.return_choice || raise ArgumentError.new("missing allocated return choice")
+        validate_choice_arms!(origin, terminal, choice, returning: true) do |node, id|
+          unless node.kind.var? && node.children.empty? && node.name.try { |name| locals[name]? } == id
+            raise ArgumentError.new("return choice must use exact constructed local references")
+          end
+        end
+        unless cursor + 1 == @operations.size && returned.kind.return_value? && returned.left_id.nil? &&
+               returned.result_id.nil? && returned.receiver_id.nil? && returned.right_id.nil? &&
+               returned.field.nil? && returned.core_binding.nil? && returned.initializer.nil? &&
+               returned.scalar_call.nil? && @inventory.bridge.hir_snapshot.resolve(returned.source).same?(terminal)
+          raise ArgumentError.new("allocated return choice must use the exact terminal source")
+        end
+        return
+      end
       expected_return_id = if returns_reference
                              unless terminal.kind.var? && terminal.children.empty? && (returned_name = terminal.name) && (reference_id = locals[returned_name]?)
                                raise ArgumentError.new("allocated return must use the exact constructed reference")
@@ -773,10 +802,9 @@ module AdamasV2
                              end
                              last_call
                            end
-      returned = @operations[cursor]? || raise ArgumentError.new("missing allocation return")
       unless cursor + 1 == @operations.size && returned.kind.return_value? && returned.left_id == expected_return_id &&
              returned.result_id.nil? && returned.receiver_id.nil? && returned.right_id.nil? &&
-             returned.field.nil? && returned.core_binding.nil? && returned.initializer.nil? && returned.scalar_call.nil? &&
+             returned.field.nil? && returned.core_binding.nil? && returned.initializer.nil? && returned.scalar_call.nil? && returned.return_choice.nil? &&
              @inventory.bridge.hir_snapshot.resolve(returned.source).same?(terminal)
         raise ArgumentError.new("allocated return must use the exact constructed reference") if returns_reference
         raise ArgumentError.new("local allocation must return the exact scalar call result")
@@ -890,12 +918,40 @@ module AdamasV2
              store && !target.same?(@method) && call.reference_id == root.then_id
         raise ArgumentError.new("local choice requires one exact reference setter")
       end
+      validate_choice_arms!(origin, statement, root, returning: false) do |node, reference_id|
+        unless node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true && node.children.size == 3 &&
+               node.name.try { |name| @inventory.resolve_method(@method.owner, name, 2).try(&.same?(target)) }
+          raise ArgumentError.new("local choice arms must call the same setter")
+        end
+        receiver, argument, literal = node.children.map { |ref| origin.tree.resolve(ref) }
+        actual_receiver = receiver.name.try { |name| locals[name]? }
+        actual_reference = argument.name.try { |name| locals[name]? }
+        value = ProjectNativeInstanceReferenceTailSource.literal(literal)
+        unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
+               actual_receiver == receiver_id && actual_reference && actual_reference == reference_id &&
+               !value.nil? && value == call.argument
+          raise ArgumentError.new("local choice must preserve exact fresh operands and literal")
+        end
+      end
+      states.store(receiver_id, store.field, root.then_id, root)
+    end
+
+    # Replay the complete source tree independently of lowering. The caller
+    # checks each leaf against the local names in scope at this operation.
+    private def validate_choice_arms!(
+      origin : ProjectSourceOrigin,
+      statement : SyntaxNode,
+      root : ProjectNativeInstanceIRReferenceChoice,
+      *,
+      returning : Bool,
+      & : SyntaxNode, Int32 ->
+    ) : Nil
       pending = [{statement, root.as(ProjectNativeInstanceIRReferenceChoice?), root.then_id}]
       until pending.empty?
         node, choice, reference_id = pending.pop
         if choice
-          condition, yes, no = ProjectNativeLocalChoiceSource.parts(origin, node) ||
-                               raise ArgumentError.new("local choice requires two explicit setter arms")
+          condition, yes, no = ProjectNativeLocalChoiceSource.parts(origin, node, returning: returning) ||
+                               raise ArgumentError.new("local choice requires two explicit arms")
           guard = ProjectNativeLocalChoiceSource.guard(condition, origin, @formals) ||
                   raise ArgumentError.new("local choice requires an Int32 formal compared with a decimal Int32")
           unless choice.class == ProjectNativeInstanceIRReferenceChoice &&
@@ -910,22 +966,9 @@ module AdamasV2
           pending << {no, choice.else_choice, choice.else_id}
           pending << {yes, choice.then_choice, choice.then_id}
         else
-          unless node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true && node.children.size == 3 &&
-                 node.name.try { |name| @inventory.resolve_method(@method.owner, name, 2).try(&.same?(target)) }
-            raise ArgumentError.new("local choice arms must call the same setter")
-          end
-          receiver, argument, literal = node.children.map { |ref| origin.tree.resolve(ref) }
-          actual_receiver = receiver.name.try { |name| locals[name]? }
-          actual_reference = argument.name.try { |name| locals[name]? }
-          value = ProjectNativeInstanceReferenceTailSource.literal(literal)
-          unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
-                 actual_receiver == receiver_id && actual_reference && actual_reference == reference_id &&
-                 !value.nil? && value == call.argument
-            raise ArgumentError.new("local choice must preserve exact fresh operands and literal")
-          end
+          yield node, reference_id
         end
       end
-      states.store(receiver_id, store.field, root.then_id, root)
     end
 
     private def validate_local_call!(
@@ -1185,14 +1228,14 @@ module AdamasV2
   # Recognize an explicit block with one statement in each arm. An arm may
   # itself be an explicit block; elsif shares its parent's end and is rejected.
   private module ProjectNativeLocalChoiceSource
-    def self.parts(origin : ProjectSourceOrigin, node : SyntaxNode) : Tuple(SyntaxNode, SyntaxNode, SyntaxNode)?
+    def self.parts(origin : ProjectSourceOrigin, node : SyntaxNode, *, returning : Bool = false) : Tuple(SyntaxNode, SyntaxNode, SyntaxNode)?
       ending = node.end_span
       return nil unless node.kind.if? && ending && node.children.size == 3
       condition, yes, no = node.children.map { |ref| origin.tree.resolve(ref) }
       return nil unless no.span.end_byte <= ending.start_byte
       yes = origin.tree.resolve(yes.children.first) if yes.kind.expressions? && yes.children.size == 1
       no = origin.tree.resolve(no.children.first) if no.kind.expressions? && no.children.size == 1
-      return nil unless (yes.kind.call? || yes.kind.if?) && (no.kind.call? || no.kind.if?)
+      return nil unless {yes, no}.all? { |arm| arm.kind.if? || (returning ? arm.kind.var? : arm.kind.call?) }
       {condition, yes, no}
     end
 
@@ -1611,6 +1654,11 @@ module AdamasV2
       if !returns_reference && ProjectNativeInstanceMethodIR.scalar_signature?(@method) && @method.parameters.size > 1 && !has_choice
         raise refusal("UnsupportedInstanceMethodSignature", "multiple scalar formals require a local reference choice", @method.declaration)
       end
+      if returns_reference && result.kind.if?
+        choice = lower_return_choice(origin, result, formals, locals)
+        operations << ProjectNativeInstanceIROperation.return_choice(choice, result_handle)
+        return operations
+      end
       returned_id = if returns_reference
                       unless result.kind.var? && result.children.empty? && (returned_name = result.name) && (reference_id = locals[returned_name]?)
                         raise refusal("UnsupportedReferenceReturn", "return the local bound by the construction assignment", result_handle)
@@ -1624,6 +1672,52 @@ module AdamasV2
                     end
       operations << ProjectNativeInstanceIROperation.return_value(returned_id, result_handle)
       operations
+    end
+
+    private def lower_return_choice(
+      origin : ProjectSourceOrigin,
+      root : SyntaxNode,
+      formals : Array(ProjectNativeInstanceIRFormal),
+      locals : Hash(String, Int32),
+    ) : ProjectNativeInstanceIRReferenceChoice
+      pending = [{root, false}]
+      results = [] of Tuple(Int32, ProjectNativeInstanceIRReferenceChoice?)
+      bridge = @inventory.bridge
+      until pending.empty?
+        node, expanded = pending.pop
+        handle = bridge.to_hir(origin.ref(node.ref))
+        if node.kind.if?
+          condition, yes, no = ProjectNativeLocalChoiceSource.parts(origin, node, returning: true) ||
+                               raise refusal("UnsupportedReferenceReturn", "return choice requires two explicit local reference arms", handle)
+          unless expanded
+            pending << {node, true}
+            pending << {no, false}
+            pending << {yes, false}
+            next
+          end
+          guard = ProjectNativeLocalChoiceSource.guard(condition, origin, formals) ||
+                  raise refusal("UnsupportedReferenceReturn", "return choice requires an Int32 formal compared with a decimal Int32", handle)
+          formal, threshold = guard
+          condition_handle = bridge.to_hir(origin.ref(condition.ref))
+          if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, condition))
+            raise refusal("MacroAdmissionRefused", message, condition_handle)
+          end
+          comparison = @core_bindings.try(&.int32_greater_than_for(@inventory)) ||
+                       raise refusal("UnresolvedOperatorBinding", "return choice requires authenticated signed Int32 comparison", condition_handle)
+          else_id, else_choice = results.pop
+          then_id, then_choice = results.pop
+          choice = ProjectNativeInstanceIRReferenceChoice.new(formal, else_id, comparison, condition_handle,
+            bridge.to_hir(origin.ref(yes.ref)), bridge.to_hir(origin.ref(no.ref)), threshold, then_id, then_choice, else_choice)
+          results << {then_id, choice}
+        else
+          reference_id = node.name.try { |name| locals[name]? }
+          unless node.kind.var? && node.children.empty? && reference_id
+            raise refusal("UnsupportedReferenceReturn", "return choice must use an exact constructed local reference", handle)
+          end
+          results << {reference_id, nil}
+        end
+      end
+      results.first.last.not_nil!
     end
 
     private def lower_constructor(

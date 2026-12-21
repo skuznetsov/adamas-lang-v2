@@ -6729,3 +6729,178 @@ describe "ProductCompiler partial graph GC" do
     end
   end
 end
+
+describe "ProductCompiler dynamic graph returns" do
+  it "selects a physical root slot at the return and reloads it at each use" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-partial-graphs")
+    original = File.read(File.join(fixture, "main.cr"))
+    source = original.sub("    first = ::Node.new(value)\n    dead_a = ::Node.new(20)",
+      "    dead_a = ::Node.new(20)\n    first = ::Node.new(value)")
+    source.should_not eq(original)
+    source = source.sub("    first\n  end\nend", <<-CRYSTAL_BODY
+        selected = second
+        if value > 11
+          selected
+        else
+          third
+        end
+      end
+      end
+      CRYSTAL_BODY
+    )
+    source.should contain("if value > 11")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("dynamic-graph-return") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("51\n12\n34\n34\n51\n72\n11\n")
+      manifest = partial_graph_test_manifest(scratch)
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "partial_graph_roots.c"))
+      %w(debug release).each do |mode|
+        {
+          {"direct", NATIVE_INSTANCE_PRODUCT_ROOT, AdamasV2::NativeInstanceOptimizationMode::Direct},
+          {"default", NATIVE_INSTANCE_PRODUCT_ROOT, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields},
+          {"partial", manifest, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields},
+        }.each do |name, runtime, schedule|
+          output = File.join(scratch, "#{mode}-#{name}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: schedule, manifest: runtime)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          ir = observed.assembler_input.not_nil!
+          body = native_instance_function(ir, plan.method_symbol(local), "ptr")
+          body.scan(/call ptr @GC_malloc\(/).size.should eq(name == "partial" ? 3 : 6)
+          body.should match(/select i1 .*ptr %result_root(?:_\d+)?, ptr %result_root(?:_\d+)?/)
+          selections = ir.scan(/(%selected_root_\d+) = call ptr @#{plan.method_symbol(local)}\(/)
+          selections.size.should eq(2)
+          selections.each do |selection|
+            ir.should contain("load volatile ptr, ptr #{selection[1]}")
+          end
+          native_reference_program_output(output).should eq(oracle[:stdout])
+        end
+        output = File.join(scratch, "#{mode}-gc")
+        observe_native_instance_emission(project, output, mode,
+          transform_ir: ->(ir : String) { instrument_partial_graph_roots(ir) }, link_object: host,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, manifest: manifest)
+        check_partial_graph_survivors(File.join(output, "bundle", "bin", "program"), mode, oracle[:stdout])
+      end
+    end
+  end
+
+  it "retains both possible graphs and preserves mutations through the selected identity" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-partial-graphs")
+    original = File.read(File.join(fixture, "main.cr"))
+    source = original.sub("    first\n  end\nend", <<-CRYSTAL_BODY
+        if value > 11
+          first
+        else
+          dead_a
+        end
+      end
+      end
+      CRYSTAL_BODY
+    )
+    source.should_not eq(original)
+    source = source.split("puts(one.read(1))", 2).first + <<-CRYSTAL_MAIN
+      puts(one.step(1))
+      puts(one.link(0).read(1))
+      puts(one.link(0).link(0).read(0))
+      puts(two.step(2))
+      puts(two.link(0).read(1))
+      puts(two.link(0).link(0).link(0).read(0))
+      puts(owner.read(1))
+      CRYSTAL_MAIN
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("dynamic-graph-closures") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("23\n41\n23\n73\n34\n73\n11\n")
+      manifest = partial_graph_test_manifest(scratch)
+      %w(debug release).each do |mode|
+        {
+          {"direct", NATIVE_INSTANCE_PRODUCT_ROOT, AdamasV2::NativeInstanceOptimizationMode::Direct},
+          {"default", NATIVE_INSTANCE_PRODUCT_ROOT, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields},
+          {"partial", manifest, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields},
+        }.each do |name, runtime, schedule|
+          output = File.join(scratch, "#{mode}-#{name}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: schedule, manifest: runtime)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local), "ptr")
+          body.scan(/call ptr @GC_malloc\(/).size.should eq(name == "partial" ? 5 : 6)
+          body.should match(/select i1 .*ptr %result_root(?:_\d+)?, ptr %result_root(?:_\d+)?/)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+        end
+      end
+    end
+  end
+
+  it "selects all four nested leaves and preserves slots through keep and pick" do
+    original = File.read(File.join(__DIR__, "fixtures/instance-bridge-partial-graphs/main.cr"))
+    source = original.split("    first\n  end\nend", 2).first + <<-CRYSTAL
+        if value > 30
+          if value > 70
+            second
+          else
+            third
+          end
+        else
+          if value > 10
+            first
+          else
+            dead_b
+          end
+        end
+      end
+
+      def keep(other : ::Node) : ::Node
+        self
+      end
+
+      def pick(other : ::Node) : ::Node
+        other
+      end
+    end
+
+    owner = Node.new(10)
+    high = owner.local(71)
+    a = owner.local(11).keep(high)
+    b = high.pick(owner.local(30 + 1))
+    low = owner.local(10)
+    puts(a.read(1))
+    puts(b.read(1))
+    puts(high.read(1))
+    puts(low.read(1))
+    CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("nested-graph-return") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("12\n51\n34\n41\n")
+      manifest = partial_graph_test_manifest(scratch)
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, manifest: manifest)
+        plan = observed.report.not_nil!.instance_plan
+        ir = observed.assembler_input.not_nil!
+        ir.should contain("@instance_roots = internal global [21 x ptr]")
+        factories = plan.program.invocations.select { |call| call.method_ir.method.name == "local" }
+        reads = plan.program.invocations.select { |call| call.method_ir.method.name == "read" }
+        factories.size.should eq(4)
+        reads.size.should eq(4)
+        [1, 2, 0, 3].each_with_index do |factory, index|
+          ir.should contain("%receiver_#{reads[index].result_id} = load volatile ptr, ptr %selected_root_#{factories[factory].result_id}\n")
+        end
+        native_reference_program_output(output).should eq(oracle[:stdout])
+      end
+    end
+  end
+end

@@ -157,8 +157,8 @@ module AdamasV2
       @invocation_slots[value_id]?.try(&.[0])
     end
 
-    # The invocation owns a contiguous range, but its returned object need
-    # not be the first allocation in that range.
+    # A static result can be anywhere in the invocation's contiguous range.
+    # A runtime choice has no single result slot until the call returns.
     def invocation_result_root_slot(value_id : Int32) : Int32?
       @invocation_slots[value_id]?.try(&.[1])
     end
@@ -343,16 +343,7 @@ module AdamasV2
                                 @program.inventory.resolve_field(ir.method.owner, store.field.name).try(&.same?(store.field))
             if choice = call.choice
               return false unless choice.then_id == reference_id
-              valid = true
-              choice.each_guard do |guard|
-                guard_formal = formals[guard.parameter_id]?
-                valid = false unless guard.parameter_id > 0 && guard_formal && guard_formal.value_type.kind.int32? &&
-                                     receivers.includes?(guard.then_id) && receivers.includes?(guard.else_id)
-                valid = false if guard.then_choice && guard.then_choice.not_nil!.then_id != guard.then_id
-                valid = false if guard.else_choice && guard.else_choice.not_nil!.then_id != guard.else_id
-                valid = false unless guard.comparison.authorized_for?(@program.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
-              end
-              return false unless valid
+              return false unless valid_reference_choice?(choice, formals, receivers)
             end
             states.store(op.receiver_id.not_nil!, store.field, reference_id, call.choice)
           elsif call.choice
@@ -402,11 +393,33 @@ module AdamasV2
       returned = operations.last
       return false unless returned.kind.return_value? && !receivers.empty? && receivers.size == ir.allocation_count
       if ir.method.result_type.kind.reference?
-        id = returned.left_id
-        !id.nil? && receivers.includes?(id)
+        if choice = returned.return_choice
+          returned.left_id.nil? && ir.returned_allocation_index.nil? &&
+            ir.returned_local_allocation.nil? && valid_reference_choice?(choice, formals, receivers)
+        else
+          id = returned.left_id
+          !id.nil? && receivers.includes?(id)
+        end
       else
         calls > 0 && operations[-2].kind.call_int32? && operations[-2].scalar_call.try(&.reference_id).nil? && returned.left_id == next_id - 1
       end
+    end
+
+    private def valid_reference_choice?(
+      choice : ProjectNativeInstanceIRReferenceChoice,
+      formals : Array(ProjectNativeInstanceIRFormal),
+      receivers : Set(Int32),
+    ) : Bool
+      valid = true
+      choice.each_guard do |guard|
+        formal = formals[guard.parameter_id]?
+        valid = false unless guard.parameter_id > 0 && formal && formal.value_type.kind.int32? &&
+                             receivers.includes?(guard.then_id) && receivers.includes?(guard.else_id)
+        valid = false if guard.then_choice && guard.then_choice.not_nil!.then_id != guard.then_id
+        valid = false if guard.else_choice && guard.else_choice.not_nil!.then_id != guard.else_id
+        valid = false unless guard.comparison.authorized_for?(@program.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
+      end
+      valid
     end
 
     private def validate_initializer!(initializer : ProjectNativeInstanceInitializerIR, planned : ProjectNativeInstancePlannedClass) : Nil

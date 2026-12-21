@@ -345,7 +345,7 @@ checked path reads and fallback after changes to the graph, ABI or GC.
 
 [Partial graph SROA](docs/OPTIMIZATION_SDD.md#partial-virtualization-of-returned-graphs)
 requires `bdwgc-8.2.12-partial-graph-locals-v1`. Keep all historical
-targets reachable from the allocation selected by the return operand.
+targets reachable from every possible result of the sealed return.
 The [root plan](src/adamas_v2/native/project_native_instance_emission_plan.cr)
 uses constructor order, since calls consume SSA IDs too. Pass the first
 surviving root of the call but load the result from its own compacted
@@ -358,6 +358,13 @@ split if a physical store could point at a virtual object. The
 [two-call fixture](spec/native/fixtures/instance-bridge-partial-graphs/main.cr)
 keeps seven of thirteen roots. After thread exit the [GC probe](spec/native/fixtures/instance-bridge-partial-graphs/partial_graph_roots.c)
 distinguishes retention via links alone from loss after cutting the edge.
+For a terminal `if/else`, [lowering](src/adamas_v2/semantic/project_native_instance_ir.cr)
+binds each leaf to a fresh local and [emission](src/adamas_v2/native/llvm_native_instance_emitter.cr)
+selects the address of a surviving slot per call. Never assign the first
+leaf's identity to a dynamic result. The same-cycle case keeps seven
+slots, the disjoint cycles keep eleven, and a four-leaf choice tests
+reloads through eliminated forwarding calls. Exhausting either analysis
+budget keeps all thirteen slots in the two-call test.
 Recheck both modes and the [partition tests](spec/native/project_native_instance_program_spec.cr)
 when changing the escape walk, field trace, ABI, GC or placement rules.
 

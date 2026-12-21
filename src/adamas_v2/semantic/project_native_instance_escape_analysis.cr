@@ -235,7 +235,7 @@ module AdamasV2
       allocations = ir.allocations
       by_id = {} of Int32 => ProjectNativeInstanceIROperation
       bindings = ProjectNativeInstanceLinkStates.for_analysis(ir.method)
-      returned_id : Int32? = nil
+      returned_ids = [] of Int32
       # Constructors can only refer to self or a formal. Accumulate local
       # setter edges during the budgeted walk, even if later overwritten.
       if ir.method.result_type.kind.reference?
@@ -352,8 +352,20 @@ module AdamasV2
           scalar_result = operation.result_id
         when .return_value?
           value = operation.left_id
-          if value && by_id.has_key?(value)
-            returned_id = value
+          if choice = operation.return_choice
+            choice.each_guard do |guard|
+              unless cover_source(guard.condition) && cover_source(guard.then_call) && cover_source(guard.else_call)
+                reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
+                break
+              end
+              unless by_id.has_key?(guard.then_id) && by_id.has_key?(guard.else_id)
+                reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
+                break
+              end
+              returned_ids << guard.then_id << guard.else_id
+            end
+          elsif value && by_id.has_key?(value)
+            returned_ids << value
           elsif !scalar_result || operation.left_id != scalar_result
             reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
             break
@@ -363,12 +375,14 @@ module AdamasV2
           break
         end
       end
-      reason ||= ProjectNativeInstanceEscapeUnknown::UncoveredUse unless by_id.size == allocations.size && (returned_id || scalar_result)
+      reason ||= ProjectNativeInstanceEscapeUnknown::UncoveredUse unless by_id.size == allocations.size && (!returned_ids.empty? || scalar_result)
       retained = Set(Int32).new
-      if !reason && returned_id && edges
+      if !reason && edges
         # Reachability is directional. Incoming links from local objects
         # neither publish their holders nor require recursion through cycles.
-        pending = [returned_id]
+        # Each call may select any leaf. Walk their union once, without
+        # enumerating combinations of setter and return guards.
+        pending = returned_ids
         until pending.empty?
           id = pending.pop
           next unless retained.add?(id)

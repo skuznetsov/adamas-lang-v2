@@ -340,8 +340,7 @@ module AdamasV2
         next unless assessment && assessment.observability_blocker.nil? && assessment.field_effects.coverage_gap.nil?
         allocation = ir.allocation
         next unless allocation && !ir.reference_tail && assessment.escapes.size == ir.allocation_count
-        returned = ir.returned_local_allocation
-        if returned
+        if ir.returned_local_allocation || ir.return_choice
           next unless mode.scalar_replace_local_fields? && plan.runtime_facts.permits_partial_graph_locals? && ir.allocation_count > 1
           ids = Set(Int32).new
         else
@@ -357,7 +356,7 @@ module AdamasV2
                         !ids.nil? && fact.escape.escapes_to_caller?
                       end
                     end
-        next if returned && ids && (ids.empty? || ids.includes?(returned.result_id.not_nil!))
+        next if ids && ids.empty?
         fields = plan.class_for(ir.method.owner).klass.fields
         scalar_count = fields.count(&.value_type.kind.int32?)
         next if scalar_count == 0 || (scalar_count != fields.size && !mode.scalar_replace_local_fields?)
@@ -414,6 +413,16 @@ module AdamasV2
         return false if (reference = op.scalar_call.try(&.reference_id)) && dropped.includes?(reference)
         if op.kind.allocate?
           return false unless (id = op.result_id) && locals.add?(id)
+        elsif op.kind.return_value? && virtual
+          # Check the publication boundary independently of escape facts.
+          # A whole isolated cycle can be internally closed yet returned.
+          if choice = op.return_choice
+            choice.each_guard do |guard|
+              return false if virtual.includes?(guard.then_id) || virtual.includes?(guard.else_id)
+            end
+          elsif (result = op.left_id) && virtual.includes?(result)
+            return false
+          end
         elsif op.kind.initialize_field? && op.field.try(&.value_type.kind.reference?)
           return false unless (receiver = op.receiver_id) && locals.includes?(receiver) &&
                               (source = op.left_id) && locals.includes?(source)
@@ -560,7 +569,10 @@ module AdamasV2
             last_call = op
           when .return_value?
             if @partial
-              return unless index == operations.size - 1 && op.left_id == ir.returned_local_allocation.try(&.result_id)
+              return unless index == operations.size - 1
+              unless op.return_choice
+                return unless op.left_id && op.left_id == ir.returned_local_allocation.try(&.result_id)
+              end
             else
               return unless index == operations.size - 1 && last_call && op.left_id == last_call.result_id
             end

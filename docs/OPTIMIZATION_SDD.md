@@ -775,8 +775,9 @@ Repeat both probes after changes to the profile, lowering or toolchain.
 
 Use the [partial graph runtime contract](MEMORY_SDD.md#partial-graph-placement)
 for methods with several fresh allocations, Int32 fields and strong links.
-Match every escape fact to its source and scope. Preserve the allocation
-named by the sealed return operand, including through aliases. The [schedule](../src/adamas_v2/native/native_instance_optimization.cr)
+Match every escape fact to its source and scope. Preserve every allocation
+named by the sealed return operand, including aliases and both arms of
+each nested choice. The [schedule](../src/adamas_v2/native/native_instance_optimization.cr)
 independently checks each store against the proposed virtual IDs, including
 unread and overwritten alternatives. A physical holder needs a physical
 target. A virtual holder may reference either kind. Require the complete
@@ -787,10 +788,19 @@ Keep every physical link store in order. Publish dirty physical scalars
 before the next surviving request and at return. Preserve checked arithmetic
 and guard evaluations on virtual nodes. Compact surviving slots in original
 order within each invocation. Resolve the call's physical base by taking
-the first survivor in its own range. Resolve the returned reference by
-mapping the selected allocation's original slot through the same
-compaction. The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
+the first survivor in its own range. The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
 advances its root pointer and reload count by the physical allocation count.
+A static return maps one original slot through this compaction.
+
+For a terminal `if/else`, the private method returns a pointer to the
+selected caller-owned slot. Compare immutable Int32 parameters and select
+between surviving slot addresses after the ordered body. Only the pure
+comparisons and selects may run for both arms. No extra root is needed.
+Keep the selected slot per invocation, propagate it through elided
+`keep` and `pick`, and load the object through it at each use. A runtime
+choice cannot authorize substitution of a particular constructor's fields.
+Direct emission uses the same selection with the full range of slots.
+Virtualization still requires the opt-in profile and complete proofs.
 
 In the [two-call example](../spec/native/fixtures/instance-bridge-partial-graphs/main.cr),
 a three-node returned cycle stays physical, a private two-node cycle and
@@ -801,7 +811,12 @@ checked overflow on a retired node. One variation returns the third
 construction via an alias. Retiring the first makes the result the second
 physical object. Another returns the last construction after intervening
 calls. All five predecessors disappear and two calls keep distinct results.
-The [GC control](../spec/native/fixtures/instance-bridge-partial-graphs/partial_graph_roots.c)
+
+Two runtime selections within the same cycle also retain seven slots
+including the owner. Choosing between two disjoint cycles retains eleven
+of thirteen slots. Only the incoming holder disappears in each call.
+A nested choice reaches four different leaves across four calls and
+checks the selected slots after forwarding. The [GC control](../spec/native/fixtures/instance-bridge-partial-graphs/partial_graph_roots.c)
 checks prior roots and dirty fields at allocation, refuses each request
 separately, and collects after the producer exits. Clear two direct roots and retain the
 children through links alone, then repeat with the first link broken.

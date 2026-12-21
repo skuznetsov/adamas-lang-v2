@@ -178,8 +178,14 @@ module AdamasV2
           witness = ProjectNativeInstanceFieldWitness.new(receiver_origin, field.declaration, operation.source)
           @field_read ||= witness if operation.kind.field_read?
           @field_accesses << ProjectNativeInstanceFieldAccess.new(operation.kind, witness)
+        when .return_value?
+          operation.return_choice.try &.each_guard do |guard|
+            unless cover(guard.condition) && cover(guard.then_call) && cover(guard.else_call)
+              return ProjectNativeInstanceTaintGap::BudgetExhausted
+            end
+          end
         when .field_if?, .field_else?, .field_end?,
-             .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?, .return_value?
+             .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
           # Structural coverage includes both arms in source order.
         else
           return ProjectNativeInstanceTaintGap::UncoveredOperation
