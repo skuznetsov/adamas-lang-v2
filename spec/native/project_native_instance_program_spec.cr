@@ -716,6 +716,48 @@ describe "partial graph placement" do
     flow.origin_of_result(getters[4]).nil?.should be_true
   end
 
+  it "shares each arm predicate separately across two projections of a three-way cycle" do
+    original = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+    source = original.split("    first\n  end", 2).first + <<-CRYSTAL
+        if value > 50
+          third
+        else
+          if value > 20
+            second
+          else
+            first
+          end
+        end
+      end
+    end
+
+    owner = Node.new(10)
+    chosen = owner.local(31)
+    next_node = chosen.link(0)
+    puts(next_node.read(1))
+    puts(next_node.link(0).read(1))
+    CRYSTAL
+    program = build_foreign_graph_variant(source)
+    getters = program.invocations.select(&.direct_reference_getter?)
+    getters.size.should eq(2)
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+      # The two steps rotate the cycle by different distances. Share both
+      # comparisons, but keep the target mapping specific to each step.
+      arms = ir.scan(/(%\w+) = icmp eq ptr %selected_root_\d+, (%root_slot_\d+)\n/)
+      arms.size.should eq(2)
+      arms.map { |arm| arm[2] }.uniq.size.should eq(2)
+      arms.each do |arm|
+        targets = getters.map do |getter|
+          ir.match(/%choice_root_#{getter.result_id}_select_\d+ = select i1 #{arm[1]}, ptr (%root_slot_\d+),/).not_nil![1]
+        end
+        targets.uniq.size.should eq(2)
+      end
+    end
+  end
+
   it "bounds independent factory choices across the complete getter projection" do
     original = File.read(File.join(__DIR__, "fixtures/instance-bridge-independent-factories/main.cr"))
     {4, 5}.each do |count|

@@ -1174,6 +1174,16 @@ Reuse the selected slot for an identity projection and a single slot for
 a common target. Keep the original getter on incomplete coverage, missing
 roots or budget exhaustion. Publish no partial projection instructions.
 
+In the [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr),
+reuse a slot comparison across getters by the producing call's result ID
+and the candidate constructor ordinal. Within one placement plan these
+identify both operands of the comparison. Cache a new predicate only
+after every arm of its getter resolves. Each getter still selects its own
+targets and reloads the reference from the resulting slot. Main has a
+single success path, so every published predicate dominates its later
+uses. If main gains control-flow joins, restrict reuse to dominating
+definitions or clear the cache at those boundaries.
+
 The [product tests](../spec/native/native_instance_product_integration_spec.cr)
 compare two invocations of the same factory against pinned Crystal.
 The compacted cycle loses six getter calls. The disjoint graphs lose
@@ -1186,12 +1196,15 @@ input to LLVM and make no claim about latency.
 In the [independent factory fixture](../spec/native/fixtures/instance-bridge-independent-factories/main.cr)
 two calls each select a node from a distinct cycle. Two more calls choose
 holders pointing into those cycles. Reverse both levels of selection on
-a second input. Save a link, overwrite the selected node's link through
-another getter, then allocate before reading the saved and current values.
+a second input. Save a link, allocate between two reads of a holder,
+then overwrite a link through an alias and read saved and current values.
 Forward four holder getters and three link getters. Keep both reads of
 the original cycle selections since either could have been overwritten.
-The [collection probe](MEMORY_SDD.md#strong-reference-fields-and-shadow-retention)
-exercises the compacted slots in both modes.
+Ten selections share four address comparisons at the LLVM input in both
+forwarding configurations. The [collection probe](MEMORY_SDD.md#strong-reference-fields-and-shadow-retention)
+exercises the compacted slots in both modes. A separate
+[three-way cycle](../spec/native/project_native_instance_program_spec.cr)
+checks that two distinct arm predicates serve two different rotations.
 
 The [two-holder fixture](../spec/native/fixtures/instance-bridge-field-flow/main.cr)
 starts both fields at object 0, saves a getter result, overwrites one

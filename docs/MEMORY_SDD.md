@@ -1167,7 +1167,10 @@ No conditional proof changes escape, placement, lifetime or the root table.
 The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
 projects both sides of the mapping through the physical slot plan before
 using it. Keep the chosen slot address across calls and reload its
-contents on use. A missing slot keeps the original call. The
+contents on use. Getters can share the result of comparing stable slot
+addresses across a collection. The predicate conveys neither the current
+field target nor a loaded object pointer. A missing slot keeps the original
+call and discards all new predicates from that projection. The
 [forwarding limits](OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
 apply independently of the placement budgets.
 
@@ -1176,9 +1179,11 @@ checks membership of every prior allocation in the root table before
 forcing each subsequent collection. The [program](../spec/native/fixtures/instance-bridge-independent-factories/main.cr)
 has thirteen requests. Reference forwarding alone retains all thirteen.
 Partial graph placement removes one private node per cycle factory call.
-After worker exit, force another collection and check eleven distinct
-objects through disappearing links. As a negative control, clear the
-last, self-linked node's slot before worker exit. Only its weak link
+The final allocation forces collection between projections of the second
+holder. Check the shared predicate and both volatile loads in the actual
+assembler input. After worker exit, force another collection and check
+eleven distinct objects through disappearing links. As a negative control,
+clear the last, self-linked node's slot before worker exit. Only its weak link
 must disappear. This tests the physical root table and does not infer
 reachability from stack contents during the run.
 

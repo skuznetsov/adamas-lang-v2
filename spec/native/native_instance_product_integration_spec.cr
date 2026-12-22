@@ -6786,6 +6786,36 @@ describe "ProductCompiler dynamic graph returns" do
               saved = plan.program.invocations.find!(&.direct_reference_getter?)
               read = plan.program.invocations.find! { |call| call.method_ir.method.name == "read" }
               ir.should contain("%receiver_#{read.result_id} = load volatile ptr, ptr %choice_root_#{saved.result_id}_select_0\n")
+              # The four independent selections share ordinals in pairs.
+              # Each comparison feeds every projection of its own producer.
+              factories = plan.program.invocations.select(&.method_ir.return_choice)
+              factories.size.should eq(4)
+              predicates = factories.map do |factory|
+                comparisons = ir.scan(/(%\w+) = icmp eq ptr %selected_root_#{factory.result_id}, %root_slot_\d+\n/)
+                comparisons.size.should eq(1)
+                comparisons.first[1]
+              end
+              predicates.uniq.size.should eq(4)
+              items = plan.program.invocations.select { |call| call.method_ir.method.name == "item" }
+              items.each_with_index do |item, index|
+                predicate = predicates[{2, 3, 3, 2}[index]]
+                ir.should contain("%choice_root_#{item.result_id}_select_0 = select i1 #{predicate}, ptr ")
+              end
+              if gc
+                # The instrumented allocator collects between the two uses
+                # of the second holder. The predicate crosses that boundary.
+                before = ir.index("%value_#{items[1].result_id} = load volatile ptr").not_nil!
+                request = ir.index("call ptr @adamas_spec_allocate(", before).not_nil!
+                request.should be < ir.index("%choice_root_#{items[2].result_id}_select_0 =").not_nil!
+              end
+              links = plan.program.invocations.select { |call| call.method_ir.method.name == "link" }
+              links.first(2).each_with_index do |link, index|
+                prefix = "%choice_root_#{link.result_id}"
+                ir.should contain("#{prefix}_select_0 = select i1 #{predicates[2 + index]}, ptr ")
+                2.times do |arm|
+                  ir.should contain("#{prefix}_arm_#{arm}_select_2 = select i1 #{predicates[arm]}, ptr ")
+                end
+              end
             end
             unless gc
               native_reference_program_output(output).should eq(oracle[:stdout])

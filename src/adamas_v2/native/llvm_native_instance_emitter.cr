@@ -28,6 +28,10 @@ module AdamasV2
     @lines : Array(String)
     @main_values : Hash(Int32, String)
     @selected_roots : Hash(Int32, String)
+    # Main has a single success path. Earlier comparisons dominate later
+    # getters, and a producer's ordinal names the same slot for the whole
+    # plan. Only the address comparison survives a collection, never a load.
+    @choice_comparisons = {} of Tuple(Int32, Int32) => String
     @next_check : Int32
     @next_field_branch : Int32
     @link_conditions = {} of Tuple(Int32, Int32) => String
@@ -809,9 +813,11 @@ module AdamasV2
       # missing physical slot anywhere leaves the original getter intact.
       lines = [] of String
       memo = {} of UInt64 => String
-      root = project_choice_root("%choice_root_#{result_id}", choice, lines, memo)
+      comparisons = {} of Tuple(Int32, Int32) => String
+      root = project_choice_root("%choice_root_#{result_id}", choice, lines, memo, comparisons)
       return false unless root
       @lines.concat(lines)
+      @choice_comparisons.merge!(comparisons)
       @selected_roots[result_id] = root
       result = value_name(result_id)
       @lines << "  #{result} = load volatile ptr, ptr #{root}"
@@ -824,6 +830,7 @@ module AdamasV2
       choice : ProjectNativeInstanceChoiceOrigin,
       lines : Array(String),
       memo : Hash(UInt64, String),
+      comparisons : Hash(Tuple(Int32, Int32), String),
     ) : String?
       # The schedule bounds all paths. Reuse a shared child's slot expression.
       memo_key = choice.targets.object_id
@@ -838,7 +845,7 @@ module AdamasV2
         return unless key_slot
         target_root = case target
                       when ProjectNativeInstanceChoiceOrigin
-                        project_choice_root("#{prefix}_arm_#{ordinal}", target, lines, memo)
+                        project_choice_root("#{prefix}_arm_#{ordinal}", target, lines, memo, comparisons)
                       when Int32
                         projected_slot?(first + target).try { |slot| "%root_slot_#{slot}" }
                       when ProjectNativeInstanceRootRef
@@ -858,9 +865,14 @@ module AdamasV2
         root = alternatives.last[2]
         alternatives[0...-1].reverse_each do |entry|
           ordinal, key, target = entry
-          comparison = "#{prefix}_cmp_#{ordinal}"
+          comparison_key = {producer.result_id, ordinal}
+          comparison = @choice_comparisons[comparison_key]? || comparisons[comparison_key]?
+          unless comparison
+            comparison = "#{prefix}_cmp_#{ordinal}"
+            lines << "  #{comparison} = icmp eq ptr #{selected}, #{key}"
+            comparisons[comparison_key] = comparison
+          end
           merged = "#{prefix}_select_#{ordinal}"
-          lines << "  #{comparison} = icmp eq ptr #{selected}, #{key}"
           lines << "  #{merged} = select i1 #{comparison}, ptr #{target}, ptr #{root}"
           root = merged
         end

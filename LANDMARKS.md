@@ -376,8 +376,14 @@ The [independent factory graph](spec/native/fixtures/instance-bridge-independent
 reuses allocation ordinals across calls. Follow the producer at each
 level. The [product test](spec/native/native_instance_product_integration_spec.cr)
 reverses both levels, removes seven of nine getters and keeps two
-potentially stale reads after a write through an alias. Forwarding alone
-keeps thirteen roots. With partial placement, the [GC probe](spec/native/fixtures/instance-bridge-independent-factories/choice_roots.c)
+potentially stale reads after a write through an alias. The
+[emitter](src/adamas_v2/native/llvm_native_instance_emitter.cr) shares
+four address comparisons across ten selections, keyed by producing call
+and constructor ordinal. Stage new predicates until the full getter
+resolves. Recheck dominance if main gains joins. Preserve separate target
+mappings and volatile loads across the intervening collection.
+Forwarding alone keeps thirteen roots. With partial placement, the
+[GC probe](spec/native/fixtures/instance-bridge-independent-factories/choice_roots.c)
 checks eleven survivors and detects loss of the isolated final node
 when its slot is cleared. Check the
 [limits](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
