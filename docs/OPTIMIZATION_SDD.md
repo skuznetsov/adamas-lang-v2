@@ -1025,7 +1025,30 @@ In the [compensating writes](../spec/native/fixtures/instance-bridge-compensatin
 inputs above 10 reach `b`, then `d`, then `b` again. Other inputs always
 reach `c`, even though the final write changes the physical graph there.
 The third read can use the first select. Moving just the final cut to 11
-leaves a counterexample at 11, so the third read needs its own selection.
+leaves a counterexample at 11. The third read now selects between the
+definition of `b` above 11 and the second read's input at or below 11.
+
+If no whole producer matches, try the suspended producers of the same
+path on each live subtree of the fresh selection. Visit parents before
+children. Narrow the signed intervals on each edge. For a shared child,
+take the smallest enclosing interval on each formal across all live
+incoming edges. An absent bound means the full domain. This can admit
+extra combinations and prevent reuse, but cannot omit a reachable input.
+Only substitute a prior scalar if the same comparison used for whole
+reads succeeds everywhere in that domain. Stop descending at a match.
+
+For one input, the fresh selection is a descending chain of cuts.
+It exposes subtrees for the upper intervals. A single rotation can also
+expose the longest matching lower suffix. In the
+[partial restoration](../spec/native/fixtures/instance-bridge-partial-restoration/main.cr),
+the third read uses the first producer above 11 and the second at or
+below 11. Only the join needs a new select. Moving the middle cut to 11
+invalidates the lower proof at exactly 11.
+
+Keep the complete logical selection and current dependencies for later
+proofs. Emission follows a live mask and direct references to the final
+scalar select of each earlier read. These references carry no pointer
+values or proof chains. Every checked addition still executes in order.
 
 For the [guarded link](../spec/native/fixtures/instance-bridge-guarded-write/main.cr),
 the read visits `hub` only above 10. Its link changes only at or below
@@ -1043,12 +1066,13 @@ budgeted access trace. A lookup compares at most 32 definitions and
 checks at most 32 paths, each no longer than the current read when
 comparing getter steps. A store tests one location per live proof.
 Revalidation has a separate limit of 4096 visits across the method and
-depth 64. Every attempted version shares this budget across reads, including
-failed comparisons and any retry with physical placement. A cached producer
-has at most 31 selects from its original admission under the 32-definition
-limit. Skip comparison if the fresh schedule has more than 31 selects.
-Single-input reads can
-still emit larger schedules. An unknown result or exhausted comparison
+depth 64. Whole comparisons, suffix probes, live node visits and subtree
+comparisons share this budget across reads, including failed comparisons
+and any retry with physical placement. Discard a tentative partial schedule
+on exhaustion. A cached producer has at most 31 selects from its original
+admission under the 32-definition limit. Skip comparison if the fresh
+schedule has more than 31 selects. Single-input reads can still emit
+larger schedules. An unknown result or exhausted comparison
 budget keeps the current read's own selection. The link transfer and full
 access trace retain their independent limits.
 The [selective write example](../spec/native/fixtures/instance-bridge-selective-writes/main.cr)

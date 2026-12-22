@@ -154,13 +154,30 @@ module AdamasV2
     end
   end
 
+  # A reference to the final scalar select of a dominating read. Keep no
+  # pointer to its proof table or to any earlier substitution chain.
+  record NativeInstanceSelectedScalar, producer : ProjectNativeInstanceIROperation, index : Int32
+
   # A pure projected read has one scalar input before its checked add.
   # Share the schedule and the dominating input, never the add's result.
   class NativeInstanceFieldProjection
     getter producer : ProjectNativeInstanceIROperation
+    @reuse : Hash(Int32, NativeInstanceSelectedScalar)?
+    @live : UInt32 = 0
 
     def initialize(@producer, links : ProjectNativeInstanceLinkStates, definitions : Array(NativeInstanceFieldDefinition))
       @choices = NativeInstanceFieldSelect.build(links, definitions)
+    end
+
+    protected def initialize(@producer, @choices : Array(NativeInstanceFieldSelect), @reuse, @live)
+    end
+
+    def [](index : Int32) : NativeInstanceFieldSelect
+      @choices[index]
+    end
+
+    def reuse(index : Int32) : NativeInstanceSelectedScalar?
+      @reuse.try(&.[index]?)
     end
 
     def selections : Array(NativeInstanceFieldSelect)
@@ -168,7 +185,9 @@ module AdamasV2
     end
 
     def each_selection(& : NativeInstanceFieldSelect, Int32 ->) : Nil
-      @choices.each_with_index { |choice, index| yield choice, index }
+      @choices.each_with_index do |choice, index|
+        yield choice, index if !@reuse || @live.bit(index) == 1
+      end
     end
 
     def size : Int32
@@ -184,6 +203,10 @@ module AdamasV2
     def selection_origin : ProjectNativeInstanceIROperation?
       return unless projection = @projection
       projection.producer unless projection.producer.same?(@call)
+    end
+
+    def selection_reuse(index : Int32) : NativeInstanceSelectedScalar?
+      @projection.try(&.reuse(index))
     end
 
     def last_selection_index : Int32
@@ -682,7 +705,91 @@ module AdamasV2
         return false if @remaining.zero? || old.size.zero? || fresh.size.zero?
         return false if fresh.size >= ProjectNativeInstanceLinkStates::MAX_INDEPENDENT_STATES
         @ranges.clear
-        compare(old.selections, fresh.selections, old.size - 1, fresh.size - 1, 0)
+        compare(old, fresh, old.size - 1, fresh.size - 1, 0)
+      end
+
+      # Keep the full logical selection for later proofs. Only emission may
+      # substitute an earlier scalar on the ranges reaching a particular arm.
+      def reuse_branches(fresh, candidates, single_input) : NativeInstanceFieldProjection
+        return fresh if @remaining.zero? || candidates.empty? || fresh.size < 2 ||
+                        fresh.size >= ProjectNativeInstanceLinkStates::MAX_INDEPENDENT_STATES
+        choices = fresh.selections
+        reuse = {} of Int32 => NativeInstanceSelectedScalar
+        root = choices.size - 1
+        if single_input && (suffix = match_suffix(candidates, choices, root))
+          reuse[root - 1] = suffix
+        end
+
+        # Reverse postorder collects every live incoming edge before its
+        # child. A matched child never makes its own inputs live.
+        scopes = Array(Hash(Int32, Range)?).new(choices.size, nil)
+        scopes[root] = Hash(Int32, Range).new(Range.new)
+        live = 0_u32
+        root.downto(0) do |i|
+          next unless scope = scopes[i]
+          next if reuse.has_key?(i)
+          return fresh if @remaining.zero?
+          @remaining -= 1
+          @ranges = scope
+          if i != root && (hit = match_branch(candidates, choices, i))
+            reuse[i] = hit
+            next
+          end
+          live |= 1_u32 << i
+          choice = choices[i]
+          propagate(scopes, choice.high, choice.guard, true)
+          propagate(scopes, choice.low, choice.guard, false)
+        end
+        return fresh if reuse.empty? || @remaining.zero?
+        NativeInstanceFieldProjection.new(fresh.producer, choices, reuse, live)
+      end
+
+      # Only a fresh single-input schedule is a descending chain with
+      # leaf lows. It already exposes every upper prefix. Rotate one cut
+      # to the root to expose the longest proven lower suffix as well.
+      private def match_suffix(candidates, choices, root) : NativeInstanceSelectedScalar?
+        root.times do |i|
+          return if @remaining.zero?
+          guard = choices[i].guard
+          @ranges.clear
+          @ranges[guard.parameter_id] = Range.new.branch(guard.threshold, false)
+          next unless hit = match_branch(candidates, choices, root)
+          pivot = choices.delete_at(i)
+          # The suffix starts at the pivot's low leaf. Its shifted
+          # internal indices remain local to this read's logical tree.
+          choices[i] = choices[i].copy_with(high: pivot.low)
+          (i + 1...root).each { |j| choices[j] = choices[j].copy_with(high: j - 1) }
+          choices << pivot.copy_with(low: root - 1)
+          return hit
+        end
+        nil
+      end
+
+      private def match_branch(candidates, choices, index) : NativeInstanceSelectedScalar?
+        candidates.each do |old|
+          return if @remaining.zero?
+          if compare(old, choices, old.size - 1, index, 0)
+            return NativeInstanceSelectedScalar.new(old.producer, old.size - 1)
+          end
+        end
+        nil
+      end
+
+      private def propagate(scopes, input, guard, above) : Nil
+        return unless input.is_a?(Int32)
+        scope = @ranges.dup
+        prior = scope[guard.parameter_id]
+        scope[guard.parameter_id] = prior.branch(guard.threshold, above) if prior.decide(guard.threshold).nil?
+        if seen = scopes[input]
+          # One interval per formal covers every incoming path. An
+          # absent bound means the full domain. Never enumerate paths.
+          seen.each do |axis, bound|
+            incoming = scope[axis]
+            seen[axis] = Range.new(Math.min(bound.lower, incoming.lower), Math.max(bound.upper, incoming.upper))
+          end
+        else
+          scopes[input] = scope
+        end
       end
 
       private def compare(left, right, old : NativeInstanceFieldInput, fresh : NativeInstanceFieldInput, depth : Int32) : Bool
@@ -906,6 +1013,12 @@ module AdamasV2
           proofs.delete(candidate)
           retained -= candidate.definitions.size
           projection = candidate.projection
+        elsif suspended && projection.producer.same?(op) && projection.size > 1 && (checker = @equivalence)
+          candidates = [] of NativeInstanceFieldProjection
+          proofs.reverse_each do |proof|
+            candidates << proof.projection if proof.pending && proof.same_path?(op)
+          end
+          projection = checker.reuse_branches(projection, candidates, !links.multi_input?)
         end
         # Two paths can share one SSA producer but lose different proofs
         # on the next store. Charge each path its own vector length.

@@ -469,8 +469,8 @@ module AdamasV2
           # All children precede their uses. Select the definition before
           # evaluating the checked leaf, reusing the setter's comparisons.
           forwarded.each_selection do |choice, index|
-            high = field_input_value(choice.high, call_id, caller_values, writes, merges)
-            low = field_input_value(choice.low, call_id, caller_values, writes, merges)
+            high = field_input_value(choice.high, forwarded, call_id, caller_values, writes, merges)
+            low = field_input_value(choice.low, forwarded, call_id, caller_values, writes, merges)
             scalar = linked_scalar_name(call_id, index)
             @lines << "  #{scalar} = select i1 #{link_condition(choice.guard)}, i32 #{high}, i32 #{low}"
           end
@@ -501,8 +501,13 @@ module AdamasV2
       index.zero? ? "%linked_scalar_#{call_id}" : "%linked_scalar_#{call_id}_#{index}"
     end
 
-    private def field_input_value(input : NativeInstanceFieldInput, call_id, caller_values, writes, merges) : String
-      return linked_scalar_name(call_id, input) if input.is_a?(Int32)
+    private def field_input_value(input : NativeInstanceFieldInput, forwarded, call_id, caller_values, writes, merges) : String
+      if input.is_a?(Int32)
+        if prior = forwarded.selection_reuse(input)
+          return linked_scalar_name(prior.producer.result_id.not_nil!, prior.index)
+        end
+        return linked_scalar_name(call_id, input)
+      end
       forwarded_source_value(input.source, caller_values, writes, merges)
     end
 

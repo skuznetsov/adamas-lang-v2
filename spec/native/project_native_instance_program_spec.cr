@@ -5640,10 +5640,216 @@ class AdamasV2::NativeInstanceForwardedField
   end
 end
 
+class AdamasV2::NativeInstanceFieldProjection
+  def unpatched_for_spec
+    self.class.new(@producer, @choices, nil, 0_u32)
+  end
+end
+
 module AdamasV2::NativeInstanceOptimizationSchedule
   def self.compare_projection_twice_for_spec(projection : NativeInstanceFieldProjection, budget : Int32)
     checker = ProjectionEquivalence.new(budget)
     {checker.equivalent?(projection, projection), checker.equivalent?(projection, projection)}
+  end
+
+  def self.partial_twice_for_spec(old, fresh, budget)
+    checker = ProjectionEquivalence.new(budget)
+    current = fresh.unpatched_for_spec
+    Array.new(2) { !checker.reuse_branches(current, [old], false).same?(current) }
+  end
+end
+
+private def with_series_projections(source : String, limit : Int32? = nil, &)
+  program = build_foreign_graph_variant(source)
+  with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+    ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+    proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+      AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields,
+      max_escape_operations: limit, max_field_operations: limit)
+    proof.scalarized?(ir).should be_true
+    reads = ir.operations.select { |op| op.scalar_call.try(&.projection) }
+    yield proof, reads
+  end
+end
+
+private def partial_projection_source(branch, third_input = false)
+  source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+  start = source.index("    a.replace(d, 0)").not_nil!
+  finish = source.index("  end\nend\n\nowner", start).not_nil!
+  source = source[0, start] + branch + "\n" + source[finish..]
+  return source unless third_input
+  source.split("owner = ", 2).first.sub("y : ::Int32)", "y : ::Int32, z : ::Int32)") +
+    "owner = Node.new(10)\nputs(owner.local(1, 1, 1))\n"
+end
+
+describe "partial projected scalar graph reuse" do
+  it "revalidates the full logical tree after reusing a multi-cut suffix" do
+    # The outer and alternate holders can use their initial self links.
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-partial-restoration/main.cr"))
+      .sub("    e = ::Node.new(60)\n", "").sub("    outer.replace(e, 0)\n", "")
+      .sub("    c = ::Node.new(40)\n", "").sub("    alternate.replace(c, 0)\n", "")
+      .sub("        a.replace(alternate, 0)", <<-CODE)
+        if value > 5
+          a.replace(alternate, 0)
+        else
+          a.replace(outer, 0)
+        end
+    CODE
+    source = source.sub("    a.link(0).link(0).read(3)", <<-CODE)
+    a.link(0).link(0).read(3)
+    if value > 11
+      hub.replace(b, 0)
+    else
+      hub.replace(d, 0)
+    end
+    a.link(0).link(0).read(4)
+    if value > 12
+      hub.replace(b, 0)
+    else
+      hub.replace(d, 0)
+    end
+    a.link(0).link(0).read(5)
+    CODE
+    with_series_projections(source) do |proof, reads|
+      first, middle, partial, restored, changed = reads
+      current = proof.forwards[partial]
+      current.selections.map(&.guard.threshold).should eq([20, 10, 5, 11])
+      current.selection_reuse(0).try(&.producer.result_id).should eq(first.result_id)
+      current.selection_reuse(2).try(&.producer.result_id).should eq(middle.result_id)
+      proof.forwards[restored].selection_origin.try(&.result_id).should eq(partial.result_id)
+      proof.forwards[changed].selection_origin.should be_nil
+    end
+  end
+
+  it "does not equate independent guards on a restricted arm" do
+    branch = <<-CODE
+    if x > 0
+      hub.replace(b, 0)
+    else
+      hub.replace(c, 0)
+    end
+    a.replace(hub, 0)
+    a.link(0).link(0).read(1)
+    if y > 0
+      hub.replace(b, 0)
+    else
+      hub.replace(c, 0)
+    end
+    if x > 0
+      a.replace(d, 0)
+    else
+      a.replace(hub, 0)
+    end
+    a.link(0).link(0).read(2)
+    a.link(0).link(0).read(3)
+    CODE
+    with_series_projections(partial_projection_source(branch)) do |proof, reads|
+      first, changed, repeated = reads
+      proof.forwards[first].selections.map(&.guard.parameter_id).should eq([1])
+      fresh = proof.forwards[changed]
+      fresh.selections.map(&.guard.parameter_id).should contain(2)
+      fresh.selection_origin.should be_nil
+      fresh.selections.each_with_index { |_, index| fresh.selection_reuse(index).should be_nil }
+      proof.forwards[repeated].selection_origin.should eq(changed)
+    end
+  end
+
+  {0, 10}.each do |old_cut|
+    it "combines the ranges of both incoming paths with the old cut at #{old_cut}" do
+      branch = <<-CODE
+    if z > 0
+      hub.replace(b, 0)
+    else
+      hub.replace(c, 0)
+    end
+    if x > #{old_cut}
+      a.replace(d, 0)
+    else
+      a.replace(hub, 0)
+    end
+    a.link(0).link(0).read(1)
+    if x > 10
+      a.replace(d, 0)
+    else
+      if x > 0
+        if y > 0
+          a.replace(hub, 0)
+        else
+          a.replace(d, 0)
+        end
+      else
+        if y > 0
+          a.replace(hub2, 0)
+        else
+          a.replace(hub, 0)
+        end
+      end
+    end
+    a.link(0).link(0).read(2)
+    CODE
+      with_series_projections(partial_projection_source(branch, third_input: true)) do |proof, reads|
+        first, second = reads
+        proof.forwards[first].selections.map(&.guard.parameter_id).should eq([3, 1])
+        fresh = proof.forwards[second]
+        choices = fresh.selections
+        choices.map(&.guard.parameter_id).should eq([3, 2, 2, 1, 1])
+        # Both y arms use the same z node. They agree on x <= 10, but
+        # the reverse walk first encounters the stricter x <= 0 path.
+        choices[1].high.should eq(0)
+        choices[2].low.should eq(0)
+        fresh.selection_reuse(0).try(&.producer.result_id).should eq(old_cut == 10 ? first.result_id : nil)
+      end
+    end
+  end
+
+  it "reuses only the surviving arm and shares one budget across reads" do
+    branch = <<-CODE
+    if x > 0
+      hub.replace(b, 0)
+    else
+      hub.replace(c, 0)
+    end
+    a.replace(hub, 0)
+    a.link(0).link(0).read(1)
+    if y > 0
+      a.replace(d, 0)
+    else
+      a.replace(hub, 0)
+    end
+    a.link(0).link(0).read(2)
+    a.link(0).link(0).read(3)
+    b_alias.step(1)
+    a.link(0).link(0).read(4)
+    barrier = ::Node.new(99)
+    a.link(0).link(0).read(5)
+    a.link(0).link(0).read(6)
+    CODE
+    with_series_projections(partial_projection_source(branch)) do |proof, reads|
+      first, partial, repeated, changed, barrier, after_barrier = reads
+      prior = proof.forwards[first]
+      prior.selections.map(&.guard.parameter_id).should eq([1])
+      current = proof.forwards[partial]
+      current.selections.map(&.guard.parameter_id).should eq([1, 2])
+      current.selection_origin.should be_nil
+      current.selection_reuse(0).not_nil!.producer.should eq(first)
+      live = [] of Int32
+      current.each_selection { |_, index| live << index }
+      live.should eq([1])
+      proof.forwards[repeated].selection_origin.should eq(partial)
+      # Updating b changes the x > 0 part of the surviving arm. A later
+      # allocation also disallows every producer from before the barrier.
+      {changed, barrier}.each do |op|
+        fresh = proof.forwards[op]
+        fresh.selection_origin.should be_nil
+        fresh.selections.each_with_index { |_, index| fresh.selection_reuse(index).should be_nil }
+      end
+      proof.forwards[after_barrier].selection_origin.should eq(barrier)
+      { {5, [false, false]}, {10, [true, false]}, {16, [true, true]} }.each do |budget, expected|
+        AdamasV2::NativeInstanceOptimizationSchedule.partial_twice_for_spec(
+          prior.projection_for_spec, current.projection_for_spec, budget).should eq(expected)
+      end
+    end
   end
 end
 
@@ -5849,15 +6055,7 @@ describe "conditional writes to projected scalar fields" do
 end
 
 private def series_selection_origins(source : String)
-  program = build_foreign_graph_variant(source)
-  with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
-    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
-    ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
-    proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
-      AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields,
-      max_escape_operations: 4096, max_field_operations: 4096)
-    proof.scalarized?(ir).should be_true
-    reads = ir.operations.select { |op| op.scalar_call.try(&.projection) }
+  with_series_projections(source, 4096) do |proof, reads|
     return reads.map do |read|
       if origin = proof.forwards[read].selection_origin
         reads.index!(origin)

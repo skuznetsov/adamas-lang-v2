@@ -515,6 +515,17 @@ moving only the final cut to 11 must print 53 instead of 23 at 11.
 Recheck both modes on changes to selector equivalence, field witnesses,
 allocation boundaries or root layout.
 
+Against `8b6cc46`, [partial restoration](spec/native/fixtures/instance-bridge-partial-restoration/main.cr)
+needs five scalar selects instead of seven before LLVM in internal SROA.
+The final read joins two earlier scalar inputs at 11. In the shifted
+compensating write above, four selects become three. Cover all incoming
+ranges at a shared child and charge the existing 4096 visits per method.
+Recheck the [paired cuts](spec/native/project_native_instance_program_spec.cr)
+and [product cases](spec/native/native_instance_product_integration_spec.cr)
+on changes to selector order, ranges, barriers or root layout. Preserve
+the complete access trace and checked adds. The shifted case must retain
+six physical roots across collection and start a fresh read afterwards.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

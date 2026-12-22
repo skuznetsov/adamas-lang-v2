@@ -679,7 +679,9 @@ Sharing an earlier select still charges the full trace and evaluates
 this read's checked arithmetic. A write through an alias affects every
 path that reads the allocation and field in any map. An unconditional
 write drops the affected proofs. After a conditional write, reuse
-requires the same scalar definition on every reachable signed interval.
+requires the same receiver and scalar definition on every signed interval
+reaching the reused part of the read. A shared subtree must satisfy
+every incoming path. The optimizer still consumes the full access trace.
 Refresh the entire dependency set even when a new intermediate holder
 leads to the same leaf. Independent paths can keep their selected scalar.
 An intervening read with a different result leaves older proofs suspended
@@ -702,6 +704,10 @@ because a conservative collector can also retain incidental pointers.
 The same observer checks [compensating writes](../spec/native/fixtures/instance-bridge-compensating-writes/main.cr).
 Only the first and third reads share a selection. The middle read retains
 its own overflow check and the fourth read after allocation starts fresh.
+With the final threshold raised to 11, the third read reuses the middle
+scalar only at or below 11. The observer checks the changed physical
+link at 11 and the same six roots across collection. Both scalar selects
+after allocation are fresh, including the previously reusable subtree.
 This grants no permission to discard a physical link, setter, allocation,
 root or writeback. Ordinary calls and unconditional stores still count once.
 A post-choice external receiver lacks a local proof. Exhausting the escape

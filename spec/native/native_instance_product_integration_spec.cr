@@ -7504,17 +7504,25 @@ describe "ProductCompiler repeated projected field reads" do
   end
 end
 
-private def check_link_restoration_at_collection(fixture : String, before : Int32, &)
+private def check_link_restoration_at_collection(fixture : String, before : Int32, partial : Bool = false, &)
   observer = File.join(__DIR__, "fixtures/instance-bridge-guarded-write/observe.c")
   last = "    a.link(0).link(0).read(#{before})"
   source = File.read(File.join(__DIR__, "fixtures", fixture, "main.cr")).sub(last,
     "#{last}\n    barrier = ::Node.new(99)\n    a.link(0).link(0).read(#{before + 1})")
+  if partial
+    source = source.sub("if value > 10\n      hub.replace(b, 0)", "if value > 11\n      hub.replace(b, 0)")
+  end
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("guarded-link-gc") do |scratch|
     project = File.join(scratch, "source")
     Dir.mkdir(project)
     File.write(File.join(project, "main.cr"), source)
     oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
     oracle[:success].should be_true, oracle[:stderr]
+    if partial
+      observer_source = File.read(observer).sub("input > 10 ? 2 : 5", "input > 11 ? 2 : 5")
+      observer = File.join(scratch, "observe.c")
+      File.write(observer, observer_source)
+    end
     host = compile_native_instance_probe_host(scratch, observer)
     %w(debug release).each do |mode|
       output = File.join(scratch, mode)
@@ -7528,6 +7536,16 @@ private def check_link_restoration_at_collection(fixture : String, before : Int3
       local = plan.method_irs.find! { |entry| entry.method.name == "local" }
       body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
       adds = body.scan(/@llvm\.sadd\.with\.overflow\.i32\(i32 (%linked_scalar_\d+(?:_\d+)?), i32 (\d+)\)/)
+      if partial
+        barrier = body.rindex(" = call ptr @adamas_spec_allocate(") || raise "missing collection allocation"
+        prior = body[0...barrier].scan(/(%linked_scalar_\d+(?:_\d+)?) = select/).map(&.[1])
+        prior.size.should eq(3), body
+        after = body[barrier..]
+        after.scan(/= select i1 %link_condition_\d+, i32 /).size.should eq(2), body
+        after.scan(/i32 (%linked_scalar_\d+(?:_\d+)?)/).each do |operand|
+          prior.should_not contain(operand[1]), body
+        end
+      end
       yield adds
       stdout, stderr = IO::Memory.new, IO::Memory.new
       status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
@@ -7631,6 +7649,80 @@ describe "ProductCompiler guarded scalar writes" do
 end
 
 describe "ProductCompiler compensating link writes" do
+  it "splices dominating projections on both sides of a changed guard" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-partial-restoration")
+    source = File.read(File.join(fixture, "main.cr"))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("partial-link-splice") do |scratch|
+      {10, 11}.each do |middle_threshold|
+        project = File.join(scratch, "source-#{middle_threshold}")
+        Dir.mkdir(project)
+        # At 11 the second variant observes b, while the final read observes d.
+        variant = source.sub("if value > 10\n      hub.replace(d, 0)",
+          "if value > #{middle_threshold}\n      hub.replace(d, 0)")
+        File.write(File.join(project, "main.cr"), variant)
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq("43\n43\n53\n23\n23\n63\n63\n")
+        %w(debug release).each do |mode|
+          output = File.join(scratch, "#{mode}-#{middle_threshold}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+          adds = body.scan(/@llvm\.sadd\.with\.overflow\.i32\(i32 (%linked_scalar_\d+(?:_\d+)?), i32 (\d+)\)/)
+          adds.map(&.[2]).should eq(["1", "2", "3"]), body
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          final = body.lines.find! { |line| line.includes?("#{adds[2][1]} = select") }
+          if middle_threshold == 10
+            body.scan(/= select i1 %link_condition_\d+, i32 /).size.should eq(5), body
+            final.should contain("i32 #{adds[0][1]}, i32 #{adds[1][1]}")
+          else
+            final.should_not contain("i32 #{adds[1][1]}")
+          end
+        end
+      end
+    end
+  end
+
+  it "restores partial selections safely across collection" do
+    check_link_restoration_at_collection("instance-bridge-compensating-writes", 3, partial: true) do |adds|
+      adds.map(&.[2]).should eq(["1", "2", "3", "4"])
+      adds[2][1].should_not eq(adds[1][1])
+      adds.first(3).map(&.[1]).should_not contain(adds[3][1])
+    end
+  end
+
+  it "checks overflow in the changed arm after a partial restoration" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-compensating-writes")
+    source = File.read(File.join(fixture, "main.cr")).sub("d = ::Node.new(50)", "d = ::Node.new(2147483647)")
+    source = source.sub("if value > 10\n      hub.replace(d, 0)", "if value > 11\n      hub.replace(d, 0)")
+    source = source.sub("if value > 10\n      hub.replace(b, 0)", "if value > 11\n      hub.replace(b, 0)")
+    source = source.split("puts(owner.local(10))", 2).first + "puts(owner.local(11))\n"
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("partial-link-overflow") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_false
+      oracle[:stderr].should contain("OverflowError")
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        plan = observed.report.not_nil!.instance_plan
+        local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+        body.scan(/@llvm\.sadd\.with\.overflow\.i32\(i32 %linked_scalar_\d+(?:_\d+)?, i32 (\d+)\)/).map(&.[1]).should eq(["1", "2", "3"]), body
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+          output: stdout, error: stderr)
+        status.exit_signal?.should eq(Signal::TRAP), stderr.to_s
+        stdout.to_s.should be_empty
+      end
+    end
+  end
+
   it "reuses the first projection after restoration while preserving the intermediate read" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-compensating-writes")
     original = File.read(File.join(fixture, "main.cr"))
@@ -7654,11 +7746,19 @@ describe "ProductCompiler compensating link writes" do
           adds = body.scan(/@llvm\.sadd\.with\.overflow\.i32\(i32 (%linked_scalar_\d+(?:_\d+)?), i32 (\d+)\)/)
           native_reference_program_output(output).should eq(oracle[:stdout])
           adds.map(&.[2]).should eq(["1", "2", "3"]), body
-          selected.size.should eq(threshold == 10 ? 2 : 4), body
+          selected.size.should eq(threshold == 10 ? 2 : 3), body
           adds[0][1].should eq(selected[0]), body
           adds[1][1].should eq(selected[1]), body
           adds[1][1].should_not eq(adds[0][1]), body
           adds[2][1].should eq(threshold == 10 ? selected[0] : selected.last), body
+          if threshold == 11
+            first = body.lines.find! { |line| line.includes?("#{selected[0]} = select") }
+              .match(/i32 ([^, ]+), i32 ([^, ]+)/).not_nil!
+            final = body.lines.find! { |line| line.includes?("#{selected[2]} = select") }
+              .match(/i32 ([^, ]+), i32 ([^, ]+)/).not_nil!
+            final[1].should eq(first[1]), body
+            final[2].should eq(selected[1]), body
+          end
         end
       end
     end
