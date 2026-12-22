@@ -779,12 +779,6 @@ module AdamasV2
         nil
       end
 
-      private enum Coverage
-        Disjoint
-        Partial
-        Complete
-      end
-
       # A comparison that followed only one arm relies on the incoming
       # bounds that forced it. A split proved both arms. Decisions forced
       # by that split alone impose no constraint on another incoming path.
@@ -795,14 +789,17 @@ module AdamasV2
           required[axis] = prior.branch(cut, above) if prior.decide(cut).nil?
         end
 
-        def coverage_of(scope) : Coverage
-          result = Coverage::Complete
+        # Count exactly the outside slabs subtraction would create.
+        # A disjoint proof returns nil. Zero means full containment.
+        def residual_count(scope) : Int32?
+          count = 0
           required.each do |axis, bounds|
             range = scope[axis]
-            return Coverage::Disjoint if range.upper <= bounds.lower || range.lower >= bounds.upper
-            result = Coverage::Partial if range.lower < bounds.lower || range.upper > bounds.upper
+            return nil if range.upper <= bounds.lower || range.lower >= bounds.upper
+            count += 1 if range.lower < bounds.lower
+            count += 1 if range.upper > bounds.upper
           end
-          result
+          count
         end
       end
 
@@ -830,40 +827,55 @@ module AdamasV2
         true
       end
 
-      private def covered?(proven, scope, first = 0) : Bool
-        pivot = nil
-        joint = false
-        first.upto(proven.size - 1) do |i|
+      private def covered?(proven, scope, candidates : UInt32? = nil, preferred = 0_u32) : Bool
+        # The selector admits at most 31 internal occurrences. Each
+        # saved proof belongs to an earlier occurrence of this node.
+        return false if proven.size >= 32
+        pending = candidates || ((1_u32 << proven.size) - 1_u32)
+        partials = cheapest = 0_u32
+        fewest = Int32::MAX
+        until pending.zero?
           return false if @remaining.zero?
-          case proven[i].coverage_of(scope)
-          when .complete?
-            @remaining -= 1
-            return true
-          when .partial?
-            joint = true if pivot
-            pivot ||= i
+          i = (preferred.zero? ? pending : preferred).trailing_zeros_count
+          bit = 1_u32 << i
+          pending &= ~bit
+          preferred &= ~bit
+          if count = proven[i].residual_count(scope)
+            if count.zero?
+              @remaining -= 1
+              return true
+            end
+            partials |= bit
+            if count < fewest
+              cheapest = bit
+              fewest = count
+            elsif count == fewest
+              cheapest |= bit
+            end
           end
           # Only a direct miss followed by compare can share its last
           # probe with the comparison root. Charge every residual probe.
-          @remaining -= 1 if first > 0 || joint || i + 1 < proven.size
+          @remaining -= 1 if candidates || !pending.zero? || partials.popcount > 1
         end
-        return false unless pivot && joint && @remaining > 0
+        return false if partials.popcount < 2 || @remaining.zero?
 
-        # Subtract the first intersecting proof one axis at a time.
-        # Test both outside slabs before narrowing the core on that axis.
-        # The remaining core is covered. Each recursive call drops at
-        # least one proof and borrows the same scratch scope read-only.
+        # Break ties by proof order. Try the other cheapest proofs
+        # first on each slab, then rescore all partial matches there.
+        # Even proofs preceding the pivot may be needed for coverage.
+        pivot = cheapest.trailing_zeros_count
+        rest = partials & ~(1_u32 << pivot)
+        preferred = rest & cheapest
         core = scope.dup
         proven[pivot].required.each do |axis, bounds|
           range = core[axis]
           if range.lower < bounds.lower
             core[axis] = range.copy_with(upper: bounds.lower)
-            return false unless covered?(proven, core, pivot + 1)
+            return false unless covered?(proven, core, rest, preferred)
             range = range.copy_with(lower: bounds.lower)
           end
           if range.upper > bounds.upper
             core[axis] = range.copy_with(lower: bounds.upper)
-            return false unless covered?(proven, core, pivot + 1)
+            return false unless covered?(proven, core, rest, preferred)
             range = range.copy_with(upper: bounds.upper)
           end
           core[axis] = range

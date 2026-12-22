@@ -1050,15 +1050,37 @@ proofs when changing the producer or node. Propagate the original path
 bounds.
 
 Treat the bounds on all formals as one box of signed intervals
-`(lower, upper]`. Try containment first. If at least two proofs partially
-intersect the path, subtract the first intersection one axis at a time.
-Check each outside slab against the remaining proofs, narrowing the
-core on that axis before moving to the next one. The final core lies
-inside the first proof. This preserves correlations without materializing
-a product of intervals. Use the cuts themselves at both boundaries.
-If any slab is uncovered, compare the original path while budget remains.
+`(lower, upper]`. A single containing proof wins immediately. During the
+same scan, score each partial intersection by counting the sides on
+which the path extends beyond the proof. Each such side leaves one
+outside slab. If at least two proofs intersect, subtract the one leaving
+the fewest slabs, breaking ties by original proof order. This minimizes
+the immediate split. A different order can still cost fewer total visits.
+
+Check each outside slab before narrowing the core on that axis. Use
+the cuts themselves at both boundaries. The final core lies inside
+the chosen proof. Keep all other intersecting proofs, even earlier ones.
+On each slab try the other lowest-scoring proofs first for containment,
+then the rest. If no proof contains the slab, choose again using the
+scores computed on that slab. The selector's occurrence bound lets
+these sets fit in fixed-width masks. No sort, lookahead or additional
+probe budget is needed. If any slab is uncovered, compare the original
+path while budget remains.
 The [coverage tests](../spec/native/native_instance_projection_coverage_spec.cr)
 include a missing center that independent per-axis unions would hide.
+The two complementary halves can occupy 182 ordered pairs of positions
+among twelve interior strips. Each placement takes 14 initial probes
+and one containment hit.
+
+In the [proof order example](../spec/native/fixtures/instance-bridge-proof-order/main.cr),
+four paths reach the same selection on `z`. For `q > 25` and `y > 1`,
+the proof for `0 < x <= 10` leaves two slabs. The proofs on either
+side of zero each leave just one, covered by the other. The
+[schedule test](../spec/native/project_native_instance_program_spec.cr)
+requires 140 visits and one spare visit to publish. Lowering just this
+path's `y` cut to zero leaves `y == 1` uncovered outside the middle
+interval. At `x == 15` using the original scalar there would return
+17 instead of 32.
 
 In the [joint coverage example](../spec/native/fixtures/instance-bridge-proof-coverage/main.cr),
 three paths reach the same selection on `z`. The first proof needs

@@ -7807,23 +7807,54 @@ private def joint_projection_source(cut : Int32) : String
     .gsub(/if y > 0(?=\n +a\.replace\(hub, 0\))/, "if y > #{cut}")
 end
 
+private def check_projection_values(source : String, expected : String)
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("projection-hole") do |scratch|
+    project = File.join(scratch, "source")
+    Dir.mkdir(project)
+    File.write(File.join(project, "main.cr"), source)
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq(expected)
+    %w(debug release).each do |mode|
+      output = File.join(scratch, mode)
+      observe_native_instance_emission(project, output, mode,
+        instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      native_reference_program_output(output).should eq(oracle[:stdout])
+    end
+  end
+end
+
+private def ordered_projection_source(cut : Int32) : String
+  File.read(File.join(__DIR__, "fixtures/instance-bridge-proof-order/main.cr"))
+    .sub("if q > 20\n      if y > 1", "if q > 20\n      if y > #{cut}")
+end
+
 describe "ProductCompiler disjoint ranges" do
-  it "returns the fresh value in a one-integer hole between proofs" do
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("projection-hole") do |scratch|
-      project = File.join(scratch, "source")
-      Dir.mkdir(project)
-      File.write(File.join(project, "main.cr"), joint_projection_source(1))
-      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
-      oracle[:success].should be_true, oracle[:stderr]
-      # The first call reads b (20), while the old producer would read d (-1).
-      oracle[:stdout].should eq("22\n32\n22\n62\n")
-      %w(debug release).each do |mode|
-        output = File.join(scratch, mode)
-        observe_native_instance_emission(project, output, mode,
-          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
-        native_reference_program_output(output).should eq(oracle[:stdout])
+  it "uses the original scalar only on paths covered by the reordered proofs" do
+    # Widening the fourth path admits y == 1. At x == 15 it now reads
+    # through hub to c (30), while the original scalar is still d (15).
+    check_projection_values(ordered_projection_source(1), "22\n32\n22\n32\n17\n62\n")
+    check_projection_values(ordered_projection_source(0), "22\n32\n22\n32\n32\n62\n")
+  end
+
+  it "rebuilds the selection after collection when a later proof makes a cheaper split" do
+    observer = File.read(File.join(__DIR__, "fixtures/instance-bridge-guarded-write/observe.c"))
+      .sub("input != 10 + (int32_t)barriers", "input != 5 * (int32_t)barriers - 5")
+      .sub("barriers == 3", "barriers == 6")
+    {1, 0}.each do |cut|
+      program = ordered_projection_source(cut)
+        .sub("    a.link(0).link(0).read(2)", "    a.link(0).link(0).read(2)\n    barrier = ::Node.new(99)\n    a.link(0).link(0).read(3)")
+      target = cut == 1 ? "input == 15 ? 0 : 2" : "2"
+      host = observer.sub("input > 10 ? 2 : 5", "input == 20 ? 5 : #{target}")
+      check_physical_link_roots(program, host, {16 - cut, 12}) do |adds|
+        adds.map(&.[2]).should eq(["1", "2", "3"])
       end
     end
+  end
+
+  it "returns the fresh value in a one-integer hole between proofs" do
+    # The first call reads b (20), while the old producer would read d (-1).
+    check_projection_values(joint_projection_source(1), "22\n32\n22\n62\n")
   end
 
   it "expires a joint proof at allocation and keeps the physical links across collection" do

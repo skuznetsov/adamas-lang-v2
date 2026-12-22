@@ -687,12 +687,18 @@ changed field from that comparison. Paths to one node may
 [share a scalar equality proof](../spec/native/fixtures/instance-bridge-proof-reuse/main.cr)
 for the same producer. Several proofs for that pair may
 [cover one path together](../spec/native/fixtures/instance-bridge-proof-coverage/main.cr)
-only if they cover every combination of its inputs. This grants no
+only if they cover every combination of its inputs. Choosing the proof
+that leaves the fewest regions changes the cost of that check. All
+regions still need coverage within the shared visit budget. This grants no
 authority to merge link maps, remove physical stores or carry a scalar
 across an allocation. In the [product check](../spec/native/native_instance_product_integration_spec.cr)
 the observer checks all six roots before and after collection and
 the actual link after collection. Both the covered case and the
 one-value gap rebuild all seven scalar choices after allocation.
+The [four-path example](../spec/native/fixtures/instance-bridge-proof-order/main.cr)
+uses the same observer with a collection between reads. Rebuild all
+twelve choices after allocation in both cases, even when the cheapest
+split allowed reuse before collection.
 The optimizer still consumes the full access trace and preserves every
 physical link and root obligation.
 Refresh the entire dependency set even when a new intermediate holder

@@ -5684,6 +5684,24 @@ private def partial_projection_source(branch, third_input = false)
 end
 
 describe "partial projected scalar graph reuse" do
+  it "prefers the two half-lines over the interior interval at the shared selection" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-proof-order/main.cr"))
+    with_series_projections(source) do |proof, reads|
+      first, second = reads
+      fresh = proof.forwards[second]
+      fresh.selections.count { |choice| choice.high == 0 || choice.low == 0 }.should eq(4)
+      fresh.selection_reuse(0).try(&.producer.result_id).should eq(first.result_id)
+      old = proof.forwards[first].projection_for_spec
+      current = fresh.projection_for_spec
+      # For q > 25 and y > 1, the proof for 0 < x <= 10 leaves two
+      # slabs. The two proofs split at zero need just one more probe.
+      { {140, [false, false]}, {141, [true, false]},
+       {280, [true, false]}, {281, [true, true]} }.each do |budget, expected|
+        AdamasV2::NativeInstanceOptimizationSchedule.partial_twice_for_spec(old, current, budget).should eq(expected)
+      end
+    end
+  end
+
   {true, false}.each do |complete|
     it "combines saved proofs for a shared selection with complete coverage #{complete}" do
       source = File.read(File.join(__DIR__, "fixtures/instance-bridge-proof-coverage/main.cr"))

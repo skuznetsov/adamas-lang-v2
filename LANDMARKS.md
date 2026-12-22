@@ -561,6 +561,30 @@ observe six roots across collection and rebuild seven scalar choices
 after allocation. Recheck on changes to proof order, signed intervals,
 budget accounting, allocation barriers or root layout.
 
+Against `e7889e9`, [four paths](spec/native/fixtures/instance-bridge-proof-order/main.cr)
+to one selection take 140 visits instead of 142 for partial reuse.
+Subtract the proof leaving the fewest slabs and rescore on each slab.
+Keep earlier proofs available. In the [geometry test](spec/native/native_instance_projection_coverage_spec.cr)
+all 182 placements of two halves among twelve strips finish in 15
+probes. The previous order exhausted 4096 in 26 placements. This is a
+local heuristic. On the integer square `1..3` with proofs in order
+`x > 1 && y == 1`, `y > 1`, `x > 1`, `x == 1`, the cost rose from eight
+probes to nine. Recheck on changes to tie order, bounds or the visit cap.
+
+The [product tests](spec/native/native_instance_product_integration_spec.cr)
+check the second read against Crystal before adding a collection.
+Accepting any two intersections returned 17 instead of 32 in the gap.
+With collection, check all six roots and the physical link, then rebuild
+all twelve choices. Recheck on changes to allocation barriers or roots.
+
+Keep large input grids for this example in batches. With one owner
+and six physical allocations per call, the [emitter](src/adamas_v2/native/llvm_native_instance_emitter.cr)
+stores all prior roots before each call and reloads all roots after it.
+For `n` calls that emits `9*n*n` volatile instructions around calls.
+The 18-call probe had 2,916 and the 108-call probe had 104,976. The
+latter stopped at llc. This cost is outside the projection visit budget.
+Recheck if the physical slot count or root protocol changes.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self
