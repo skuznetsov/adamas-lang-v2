@@ -1044,9 +1044,28 @@ the proof with that half-interval if the incoming path alone forced it.
 A cut decided solely by a recursive split follows from that split.
 An undecided cut checks both arms. Accumulate requirements from both,
 including guards on the old producer and on scalar field merges.
-A later path can skip the comparison only if its entire interval on
-every required formal lies inside the proof. Discard these proofs when
-changing the producer or node. Propagate the original path bounds.
+A later path can skip the comparison if one proof contains the whole
+path or several proofs together cover every point of it. Discard these
+proofs when changing the producer or node. Propagate the original path
+bounds.
+
+Treat the bounds on all formals as one box of signed intervals
+`(lower, upper]`. Try containment first. If at least two proofs partially
+intersect the path, subtract the first intersection one axis at a time.
+Check each outside slab against the remaining proofs, narrowing the
+core on that axis before moving to the next one. The final core lies
+inside the first proof. This preserves correlations without materializing
+a product of intervals. Use the cuts themselves at both boundaries.
+If any slab is uncovered, compare the original path while budget remains.
+The [coverage tests](../spec/native/native_instance_projection_coverage_spec.cr)
+include a missing center that independent per-axis unions would hide.
+
+In the [joint coverage example](../spec/native/fixtures/instance-bridge-proof-coverage/main.cr),
+three paths reach the same selection on `z`. The first proof needs
+`x <= 0` and `y > 0`. The second needs only `x > 0`, even though that
+path also has `y <= 0`. Together they cover the third path at `q > 1`
+and `y > 0` for every `x`. Raising the producer's and first path's
+`y` cuts to 1 leaves a hole at `x <= 0, y == 1`.
 
 In the [shared proof](../spec/native/fixtures/instance-bridge-proof-reuse/main.cr)
 example, both `0 < x <= 10` and `x > 20` reach the same selection on `y`.
@@ -1093,10 +1112,14 @@ Revalidation has a separate limit of 4096 visits across the method and
 depth 64. Whole comparisons, suffix probes, live path occurrences and
 subtree comparisons share this budget across reads, including failed
 comparisons and any retry with physical placement. Charge the root and
-each incoming occurrence before copying bounds. Each proof probe costs
-one visit. A hit replaces the root comparison. On a miss the last probe
-and the comparison root share one visit. The number of saved proofs is
-bounded by incoming occurrences and their axes by the incoming path.
+each incoming occurrence before copying bounds. A direct hit replaces
+the root comparison. Only a direct miss without a joint search shares
+its last probe with the comparison root. Charge one visit for every
+other probe, including all probes on residual slabs. Each recursive
+step drops at least one proof and copies at most one scope. No residual
+proofs are cached. Search order can affect whether coverage fits the
+budget. The number of saved proofs is bounded by incoming occurrences
+and their axes by the incoming path.
 A selector with at most 32 leaf occurrences has at most 31 internal
 occurrences, even when nodes are shared. Discard a tentative partial
 schedule if either limit runs out or if a guard on a propagated edge

@@ -548,6 +548,19 @@ checks six roots and the changed link in the gap. Rebuild all four
 choices after allocation. Recheck on changes to signed cuts, comparison
 order, budget accounting or GC barriers.
 
+Against `115ae27`, [joint coverage](spec/native/fixtures/instance-bridge-proof-coverage/main.cr)
+uses 58 visits instead of 68 for partial reuse in internal SROA. Two
+proofs for one producer and node cover a third path. Subtract only
+the intersection and check every remaining region within the same
+4096 visits per method. Order can affect whether the search fits.
+The [budget checks](spec/native/project_native_instance_program_spec.cr)
+require 59 visits to publish once and 117 twice. A one-value gap must
+print 22 on the first call. Treating two partial matches as sufficient
+printed 1. The [product checks](spec/native/native_instance_product_integration_spec.cr)
+observe six roots across collection and rebuild seven scalar choices
+after allocation. Recheck on changes to proof order, signed intervals,
+budget accounting, allocation barriers or root layout.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

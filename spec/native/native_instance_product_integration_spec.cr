@@ -7800,7 +7800,46 @@ describe "ProductCompiler compensating link writes" do
   end
 end
 
+private def joint_projection_source(cut : Int32) : String
+  # Shift the producer and the first path together. The last path still
+  # needs y > 0, leaving y == 1 uncovered when x <= 0 and the cut is 1.
+  File.read(File.join(__DIR__, "fixtures/instance-bridge-proof-coverage/main.cr"))
+    .gsub(/if y > 0(?=\n +a\.replace\(hub, 0\))/, "if y > #{cut}")
+end
+
 describe "ProductCompiler disjoint ranges" do
+  it "returns the fresh value in a one-integer hole between proofs" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("projection-hole") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), joint_projection_source(1))
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      # The first call reads b (20), while the old producer would read d (-1).
+      oracle[:stdout].should eq("22\n32\n22\n62\n")
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observe_native_instance_emission(project, output, mode,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        native_reference_program_output(output).should eq(oracle[:stdout])
+      end
+    end
+  end
+
+  it "expires a joint proof at allocation and keeps the physical links across collection" do
+    observer = File.read(File.join(__DIR__, "fixtures/instance-bridge-guarded-write/observe.c"))
+      .sub("input != 10 + (int32_t)barriers", "input != (int32_t)barriers - 1")
+      .sub("input > 10 ? 2 : 5", "input == 2 ? 5 : 2")
+      .sub("barriers == 3", "barriers == 4")
+    {0, 1}.each do |cut|
+      program = joint_projection_source(cut)
+        .sub("    a.link(0).link(0).read(2)", "    a.link(0).link(0).read(2)\n    barrier = ::Node.new(99)\n    a.link(0).link(0).read(3)")
+      check_physical_link_roots(program, observer, {9 + cut, 7}) do |adds|
+        adds.map(&.[2]).should eq(["1", "2", "3"])
+      end
+    end
+  end
+
   it "keeps the physical links and expires a shared range proof at allocation" do
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-proof-reuse/main.cr"))
       .sub("    a.link(0).link(0).read(2)", "    a.link(0).link(0).read(2)\n    barrier = ::Node.new(99)\n    a.link(0).link(0).read(3)")

@@ -779,6 +779,12 @@ module AdamasV2
         nil
       end
 
+      private enum Coverage
+        Disjoint
+        Partial
+        Complete
+      end
+
       # A comparison that followed only one arm relies on the incoming
       # bounds that forced it. A split proved both arms. Decisions forced
       # by that split alone impose no constraint on another incoming path.
@@ -789,11 +795,14 @@ module AdamasV2
           required[axis] = prior.branch(cut, above) if prior.decide(cut).nil?
         end
 
-        def covers?(scope) : Bool
-          required.all? do |axis, bounds|
+        def coverage_of(scope) : Coverage
+          result = Coverage::Complete
+          required.each do |axis, bounds|
             range = scope[axis]
-            range.lower >= bounds.lower && range.upper <= bounds.upper
+            return Coverage::Disjoint if range.upper <= bounds.lower || range.lower >= bounds.upper
+            result = Coverage::Partial if range.lower < bounds.lower || range.upper > bounds.upper
           end
+          result
         end
       end
 
@@ -821,16 +830,45 @@ module AdamasV2
         true
       end
 
-      private def covered?(proven, scope) : Bool
-        proven.each_with_index do |proof, i|
+      private def covered?(proven, scope, first = 0) : Bool
+        pivot = nil
+        joint = false
+        first.upto(proven.size - 1) do |i|
           return false if @remaining.zero?
-          hit = proof.covers?(scope)
-          # A miss on the last probe shares the visit to the comparison
-          # root. A hit replaces that visit. Charge every extra probe.
-          @remaining -= 1 if hit || i + 1 < proven.size
-          return true if hit
+          case proven[i].coverage_of(scope)
+          when .complete?
+            @remaining -= 1
+            return true
+          when .partial?
+            joint = true if pivot
+            pivot ||= i
+          end
+          # Only a direct miss followed by compare can share its last
+          # probe with the comparison root. Charge every residual probe.
+          @remaining -= 1 if first > 0 || joint || i + 1 < proven.size
         end
-        false
+        return false unless pivot && joint && @remaining > 0
+
+        # Subtract the first intersecting proof one axis at a time.
+        # Test both outside slabs before narrowing the core on that axis.
+        # The remaining core is covered. Each recursive call drops at
+        # least one proof and borrows the same scratch scope read-only.
+        core = scope.dup
+        proven[pivot].required.each do |axis, bounds|
+          range = core[axis]
+          if range.lower < bounds.lower
+            core[axis] = range.copy_with(upper: bounds.lower)
+            return false unless covered?(proven, core, pivot + 1)
+            range = range.copy_with(lower: bounds.lower)
+          end
+          if range.upper > bounds.upper
+            core[axis] = range.copy_with(lower: bounds.upper)
+            return false unless covered?(proven, core, pivot + 1)
+            range = range.copy_with(upper: bounds.upper)
+          end
+          core[axis] = range
+        end
+        true
       end
 
       private def propagate(target, incoming, guard, above) : Bool

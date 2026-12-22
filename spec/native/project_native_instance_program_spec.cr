@@ -5684,6 +5684,32 @@ private def partial_projection_source(branch, third_input = false)
 end
 
 describe "partial projected scalar graph reuse" do
+  {true, false}.each do |complete|
+    it "combines saved proofs for a shared selection with complete coverage #{complete}" do
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-proof-coverage/main.cr"))
+      unless complete
+        # Leave y == 1 uncovered when x <= 0 and q > 1.
+        source = source.gsub(/if y > 0(?=\n +a\.replace\(hub, 0\))/, "if y > 1")
+      end
+      with_series_projections(source) do |proof, reads|
+        first, second = reads
+        fresh = proof.forwards[second]
+        fresh.selections.count { |choice| choice.high == 0 || choice.low == 0 }.should eq(3)
+        fresh.selection_reuse(0).try(&.producer.result_id).should eq(complete ? first.result_id : nil)
+        if complete
+          old = proof.forwards[first].projection_for_spec
+          current = fresh.projection_for_spec
+          # The second path has y <= 0, but its proof needs only x > 0.
+          # Together with (x <= 0, y > 0) it covers the third path at y > 0.
+          { {58, [false, false]}, {59, [true, false]},
+           {116, [true, false]}, {117, [true, true]} }.each do |budget, expected|
+            AdamasV2::NativeInstanceOptimizationSchedule.partial_twice_for_spec(old, current, budget).should eq(expected)
+          end
+        end
+      end
+    end
+  end
+
   {20, 19}.each do |old_cut|
     it "revisits a prior upper bound after a different path with cut #{old_cut}" do
       branch = <<-CODE
