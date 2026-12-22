@@ -1149,6 +1149,24 @@ pairs an invocation in the sealed main program with the method's exact
 allocation operation. A runtime choice supplies no such identity. Its
 origin stays unresolved for analyses requiring one constructor, so it
 cannot justify forwarding a getter from any one candidate.
+
+The [conditional projection](../src/adamas_v2/semantic/project_native_instance_choice_flow.cr)
+keeps the producing invocation and maps each possible returned constructor
+ordinal to the target visible at the getter. A target may also be a main
+construction or a statically rooted result from another call. Key strong
+field state by invocation and constructor ordinal. A store through a
+dynamic receiver kills that field on all possible holders. A subsequent
+read of the same selection can use the exact stored value until another
+write. Earlier getter results retain their own identities. No conditional
+proof changes escape, placement, lifetime or the root table.
+
+The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
+projects both sides of the mapping through the physical slot plan before
+using it. Keep the chosen slot address across calls and reload its
+contents on use. A missing slot keeps the original call. The
+[forwarding limits](OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
+apply independently of the placement budgets.
+
 Calls with a statically known result have distinct identities even with
 identical arguments. A factory result starts a new origin
 at its call and return sites. A single argument may annotate this

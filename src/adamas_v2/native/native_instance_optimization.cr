@@ -1,5 +1,6 @@
 require "./project_native_instance_placement_analysis"
 require "../semantic/project_native_instance_reference_flow"
+require "../semantic/project_native_instance_choice_flow"
 
 module AdamasV2
   enum NativeInstanceOptimizationMode
@@ -227,6 +228,17 @@ module AdamasV2
       end
     end
 
+    # A choice proof may mention a source allocation removed by scalar
+    # replacement. Such a proof cannot authorize a physical root load.
+    def projected_root_slot(original : Int32) : Int32?
+      return if original < 0
+      if slots = @physical_slots
+        slots[original]?
+      elsif original < @physical_root_count
+        original
+      end
+    end
+
     # The callee receives the first surviving root in its own range.
     def invocation_physical_root_slot(plan : ProjectNativeInstanceEmissionPlan, call : ProjectNativeInstanceInvocation) : Int32?
       first = plan.invocation_root_slot(call.result_id)
@@ -302,6 +314,54 @@ module AdamasV2
         if reference = available[allocation]?
           forwards[call] = reference
         end
+      end
+      forwards
+    end
+
+    # Bound the per-getter compare/select chain independently of replay fuel.
+    MAX_CHOICE_TARGETS = 8
+
+    # Keep the dynamic proof separate from the single-allocation schedule.
+    # Physical slot projection is checked by the emitter after scalarization.
+    def self.choice_forwards(plan : ProjectNativeInstanceEmissionPlan, mode : NativeInstanceOptimizationMode, *, max_transfers : Int32 = 64) : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceChoiceOrigin)
+      raise ArgumentError.new("choice transfer budget must be nonnegative") if max_transfers < 0
+      forwards = {} of ProjectNativeInstanceInvocation => ProjectNativeInstanceChoiceOrigin
+      return forwards unless forward_references?(plan, mode)
+      return forwards unless max_transfers > 0 && plan.method_irs.any?(&.return_choice)
+      flow = ProjectNativeInstanceChoiceFlow.new(plan.program, max_transfers)
+      constructions = Set(Int32).new
+      calls = {} of Int32 => ProjectNativeInstanceInvocation
+      plan.program.instructions.each do |instruction|
+        if instruction.is_a?(ProjectNativeInstanceConstructInstruction)
+          constructions << instruction.logical_object_id
+          next
+        end
+        next unless call = instruction.as?(ProjectNativeInstanceInvocation)
+        if call.direct_reference_getter? && !plan.invocation_root_slot(call.result_id)
+          if origin = flow.origin_of_result(call)
+            producer = origin.producer
+            valid = calls[producer.result_id]?.try(&.same?(producer)) &&
+                    producer.method_ir.return_choice && plan.invocation_root_slot(producer.result_id) &&
+                    !origin.targets.empty? && origin.targets.size <= MAX_CHOICE_TARGETS
+            if valid
+              valid = origin.targets.all? do |ordinal, target|
+                ordinal >= 0 && ordinal < producer.method_ir.allocation_count &&
+                  case target
+                  when Int32
+                    target >= 0 && target < producer.method_ir.allocation_count
+                  when ProjectNativeInstanceRootRef
+                    constructions.includes?(target.slot)
+                  when ProjectNativeInstanceResultRef
+                    calls.has_key?(target.value_id) && !plan.invocation_result_root_slot(target.value_id).nil?
+                  else
+                    false
+                  end
+              end
+            end
+            forwards[call] = origin if valid
+          end
+        end
+        calls[call.result_id] = call
       end
       forwards
     end

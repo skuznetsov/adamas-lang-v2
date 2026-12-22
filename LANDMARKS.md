@@ -365,6 +365,15 @@ leaf's identity to a dynamic result. The same-cycle case keeps seven
 slots, the disjoint cycles keep eleven, and a four-leaf choice tests
 reloads through eliminated forwarding calls. Exhausting either analysis
 budget keeps all thirteen slots in the two-call test.
+
+[Conditional getter forwarding](src/adamas_v2/semantic/project_native_instance_choice_flow.cr)
+uses the slot chosen by each invocation. The single-origin query stays
+unresolved. Replay strong writes in order and save the projection at the
+read. The same-cycle test removes six getter calls and checks seven
+surviving roots after collection. The disjoint case removes nine and
+distinguishes a saved value from a read after rewiring. Check the
+[limits](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
+and per-use reloads after any change to aliasing or root compaction.
 Recheck both modes and the [partition tests](spec/native/project_native_instance_program_spec.cr)
 when changing the escape walk, field trace, ABI, GC or placement rules.
 

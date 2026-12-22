@@ -43,7 +43,8 @@ module AdamasV2
       plan.validate!
       fields = NativeInstanceOptimizationSchedule.run(plan, optimization) unless optimization.direct?
       references = NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization) if optimization.field_forwarding_enabled?
-      new(plan, fields, references, optimization).emit
+      choices = NativeInstanceOptimizationSchedule.choice_forwards(plan, optimization) if optimization.field_forwarding_enabled?
+      new(plan, fields, references, choices, optimization).emit
     rescue error : ProjectNativeInstanceEmissionPlanError
       raise NativeInstanceEmissionError.new(error.code, error.message.not_nil!)
     end
@@ -52,6 +53,7 @@ module AdamasV2
       @plan : ProjectNativeInstanceEmissionPlan,
       @field_schedule : NativeInstanceOptimizationResult?,
       @forwarded_references : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceReference)?,
+      @forwarded_choices : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceChoiceOrigin)?,
       @optimization : NativeInstanceOptimizationMode,
     )
       @program = @plan.program
@@ -724,6 +726,9 @@ module AdamasV2
         inherit_selected_root(result_id, reference)
         return
       end
+      if choice = @forwarded_choices.try { |choices| choices[instruction]? }
+        return if emit_forwarded_choice(result_id, choice)
+      end
       receiver = reference_operand(instruction.receiver, "%receiver_#{result_id}")
       if formal = NativeInstanceOptimizationSchedule.forwarded_formal(@plan, @optimization, instruction)
         argument = instruction.argument.as(ProjectNativeInstanceReference)
@@ -793,6 +798,63 @@ module AdamasV2
       end
       count = @field_schedule.try(&.physical_allocation_count(instruction.method_ir)) || instruction.method_ir.allocation_count
       emit_root_reloads(slot + count, suffix) if slot
+    end
+
+    # A choice-returning callee returns the address of its selected root slot.
+    # Compare slot addresses, then retain the target slot address so later
+    # uses reload it after any collection. Validate the complete projection
+    # before emitting anything, including alternatives not taken at runtime.
+    private def emit_forwarded_choice(result_id : Int32, choice : ProjectNativeInstanceChoiceOrigin) : Bool
+      producer = choice.producer
+      selected = @selected_roots[producer.result_id]?
+      first = @plan.invocation_root_slot(producer.result_id)
+      return false unless selected && first && !choice.targets.empty?
+      alternatives = [] of Tuple(Int32, String, String)
+      choice.targets.each do |ordinal, target|
+        key_slot = projected_slot?(first + ordinal)
+        return false unless key_slot
+        original = case target
+                   when Int32
+                     first + target
+                   when ProjectNativeInstanceRootRef
+                     @plan.construction_root_slot(target.slot)
+                   when ProjectNativeInstanceResultRef
+                     @plan.invocation_result_root_slot(target.value_id)
+                   else
+                     nil
+                   end
+        target_slot = original.try { |slot| projected_slot?(slot) }
+        return false unless target_slot
+        alternatives << {ordinal, "%root_slot_#{key_slot}", "%root_slot_#{target_slot}"}
+      end
+      if alternatives.all? { |entry| entry[1] == entry[2] }
+        root = selected
+      elsif alternatives.all? { |entry| entry[2] == alternatives.first[2] }
+        root = alternatives.first[2]
+      else
+        root = alternatives.last[2]
+        alternatives[0...-1].reverse_each do |entry|
+          ordinal, key, target = entry
+          comparison = "%choice_root_#{result_id}_cmp_#{ordinal}"
+          merged = "%choice_root_#{result_id}_select_#{ordinal}"
+          @lines << "  #{comparison} = icmp eq ptr #{selected}, #{key}"
+          @lines << "  #{merged} = select i1 #{comparison}, ptr #{target}, ptr #{root}"
+          root = merged
+        end
+      end
+      @selected_roots[result_id] = root
+      result = value_name(result_id)
+      @lines << "  #{result} = load volatile ptr, ptr #{root}"
+      @main_values[result_id] = result
+      true
+    end
+
+    private def projected_slot?(original : Int32) : Int32?
+      if schedule = @field_schedule
+        schedule.projected_root_slot(original)
+      elsif original >= 0 && original < @plan.root_slot_count
+        original
+      end
     end
 
     private def inherit_selected_root(result_id : Int32, reference : ProjectNativeInstanceReference) : Nil

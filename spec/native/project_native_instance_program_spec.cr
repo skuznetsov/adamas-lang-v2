@@ -527,6 +527,156 @@ describe "partial graph placement" do
     end
   end
 
+  it "tracks dynamic getter provenance per call and charges the complete path through cycles" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+      .sub("    first\n  end", "    if value > 11\n      second\n    else\n      dead_b\n    end\n  end")
+    program = build_foreign_graph_variant(source)
+    factories = program.invocations.select(&.method_ir.return_choice)
+    getters = program.invocations.select(&.direct_reference_getter?)
+    factories.size.should eq(2)
+    getters.size.should eq(6)
+    analysis = AdamasV2::ProjectNativeInstanceChoiceFlow
+    flow = analysis.new(program, 64)
+    projections = getters.map { |getter| flow.origin_of_result(getter).not_nil! }
+    # second -> third -> first, dead_b -> dead_a -> dead_b. The first
+    # write of second.link is overwritten before the factory returns.
+    projections.each_with_index do |origin, index|
+      origin.producer.same?(factories[index // 3]).should be_true
+      origin.targets.should eq(index % 3 == 2 ? {2 => 0, 3 => 3} : {2 => 4, 3 => 1})
+    end
+    last = projections.last
+    exact = analysis.new(program, last.cost)
+    exact.origin_of_result(getters.last).try(&.targets).should eq(last.targets)
+    short = analysis.new(program, last.cost - 1)
+    short.origin_of_result(getters.last).try(&.targets).should be_nil
+    short.origin_of_result(getters.first).try(&.targets).should eq(projections.first.targets)
+    other = build_foreign_graph_variant(source).invocations.find!(&.direct_reference_getter?)
+    other.result_id.should eq(getters.first.result_id)
+    flow.origin_of_result(other).try(&.targets).should be_nil
+
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceOptimizationSchedule
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      schedule.choice_forwards(plan, AdamasV2::NativeInstanceOptimizationMode::Direct).size.should eq(0)
+      schedule.choice_forwards(plan, mode, max_transfers: 0).size.should eq(0)
+      expect_raises(ArgumentError) { schedule.choice_forwards(plan, mode, max_transfers: -1) }
+      schedule.choice_forwards(plan, mode, max_transfers: last.cost - 1).keys.map(&.result_id).should eq(getters[0...-1].map(&.result_id))
+      scheduled = schedule.choice_forwards(plan, mode)
+      scheduled.size.should eq(getters.size)
+      getters.each_with_index do |getter, index|
+        actual = scheduled[getter]
+        actual.producer.same?(projections[index].producer).should be_true
+        actual.targets.should eq(projections[index].targets)
+        actual.cost.should eq(projections[index].cost)
+      end
+    end
+  end
+
+  it "keeps dynamic getter provenance at the read across writes through a different alias" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+      .sub("    first\n  end", "    if value > 11\n      first\n    else\n      second\n    end\n  end")
+    source = source.split("puts(one.read(1))", 2).first + <<-CRYSTAL
+      alias_one = one
+      saved = one.link(0)
+      puts(alias_one.replace(two, 0))
+      current = one.link(0)
+      puts(saved.read(1))
+      puts(current.read(1))
+      puts(saved.link(0).read(1))
+      CRYSTAL
+    program = build_foreign_graph_variant(source)
+    factories = program.invocations.select(&.method_ir.return_choice)
+    getters = program.invocations.select(&.direct_reference_getter?)
+    getters.size.should eq(3)
+    flow = AdamasV2::ProjectNativeInstanceChoiceFlow.new(program, 64)
+    saved = flow.origin_of_result(getters.first).not_nil!
+    saved.producer.same?(factories.first).should be_true
+    saved.targets.should eq({0 => 2, 2 => 4})
+    current = flow.origin_of_result(getters[1]).not_nil!
+    current.producer.same?(factories.last).should be_true
+    current.targets.should eq({0 => 0, 2 => 2})
+    # The saved object might be second, one of the possible holders.
+    # This lookup may not reuse a pre-write fact about its link.
+    flow.origin_of_result(getters.last).try(&.targets).should be_nil
+  end
+
+  it "drops incomplete dynamic getter provenance and recovers after a definite store" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("    first\n  end", 2).first + <<-CRYSTAL
+        if value > 15
+          first.replace(second, 0)
+        else
+          first.replace(third, 0)
+        end
+        if value > 11
+          first
+        else
+          second
+        end
+      end
+    end
+
+    owner = Node.new(10)
+    selected = owner.local(12)
+    puts(selected.link(0).read(1))
+    puts(selected.replace(owner, 0))
+    puts(selected.link(0).read(1))
+    CRYSTAL
+    program = build_foreign_graph_variant(source)
+    getters = program.invocations.select(&.direct_reference_getter?)
+    getters.size.should eq(2)
+    flow = AdamasV2::ProjectNativeInstanceChoiceFlow.new(program, 64)
+    flow.origin_of_result(getters.first).try(&.targets).should be_nil
+    root = AdamasV2::ProjectNativeInstanceRootRef.new(0)
+    flow.origin_of_result(getters.last).not_nil!.targets.should eq({0 => root, 2 => root})
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      symbol = plan.method_symbol(getters.first.method_ir)
+      llvm.scan(/%value_(\d+) = call ptr @#{symbol}\(/).map(&.[1]).should eq([getters.first.result_id.to_s])
+      llvm.should contain("%value_#{getters.last.result_id} = load volatile ptr, ptr %root_slot_0\n")
+    end
+  end
+
+  it "bounds dynamic getter provenance by distinct factory results after nested choices and forwarding" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("    first = ", 2).first
+    {8, 9}.each do |count|
+      nodes = (0...count).map { |i| "    n#{i} = ::Node.new(#{i})" }.join("\n")
+      choice = (1...count).reduce("n0") { |arm, i| "if value > #{i}\n  n#{i}\nelse\n  #{arm}\nend" }
+      source = prefix + nodes + "\n" + choice + <<-CRYSTAL
+
+        end
+        def keep(other : ::Node) : ::Node
+          self
+        end
+        def pick(other : ::Node) : ::Node
+          other
+        end
+      end
+
+      owner = Node.new(10)
+      selected = owner.local(11)
+      held = selected.keep(owner)
+      chosen = owner.pick(held)
+      puts(chosen.link(0).read(0))
+      CRYSTAL
+      program = build_foreign_graph_variant(source)
+      getter = program.invocations.find!(&.direct_reference_getter?)
+      origin = AdamasV2::ProjectNativeInstanceChoiceFlow.new(program, 64).origin_of_result(getter).not_nil!
+      origin.producer.same?(program.invocations.first).should be_true
+      origin.targets.should eq((0...count).to_h { |i| {i, i} })
+      with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+        scheduled = AdamasV2::NativeInstanceOptimizationSchedule.choice_forwards(plan, mode)
+        scheduled.has_key?(getter).should eq(count == 8)
+        llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+        symbol = plan.method_symbol(getter.method_ir)
+        llvm.includes?("%value_#{getter.result_id} = call ptr @#{symbol}(").should eq(count == 9)
+      end
+    end
+  end
+
   it "rejects dynamic return choices with missing, effectful or nonlocal arms and unsupported comparisons" do
     source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
     {"if value > 11\n      first\n    end",

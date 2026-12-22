@@ -6731,6 +6731,70 @@ describe "ProductCompiler partial graph GC" do
 end
 
 describe "ProductCompiler dynamic graph returns" do
+  it "preserves a selected self link and item across a second factory call" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-selected-factory/main.cr")
+    original = File.read(fixture)
+    source = original.sub("  def bump", "  def make(value : ::Int32) : ::Payload\n    obj = ::Payload.new(value)\n    obj\n  end\n\n  def bump")
+      .sub("another : ::Payload) : ::Holder", "another : ::Payload, choice : ::Int32) : ::Holder")
+      .sub("    chosen = made\n    chosen", "    if choice > 0\n      made\n    else\n      discarded\n    end")
+    source = source.split("first_payload =", 2).first + <<-CRYSTAL
+      first_payload = Payload.new(11)
+      second_payload = first_payload.make(71)
+      factory = Holder.new(first_payload, 99)
+      first = factory.fresh(first_payload, second_payload, 0)
+      saved = first.link(0).item(0)
+      second = factory.fresh(first_payload, second_payload, 1)
+      current = second.link(0).item(0)
+      puts(saved.bump(1))
+      puts(current.bump(1))
+      CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("selected-factory-self-item") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("12\n72\n")
+      %w(debug release).each do |mode|
+        {AdamasV2::NativeInstanceOptimizationMode::Direct,
+         AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+          output = File.join(scratch, "#{mode}-#{schedule}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true, instance_optimization: schedule)
+          plan = observed.report.not_nil!.instance_plan
+          ir = observed.assembler_input.not_nil!
+          calls = plan.program.invocations
+          factories = calls.select { |call| call.method_ir.method.name == "fresh" }
+          factories.size.should eq(2)
+          payload = calls.find! { |call| call.method_ir.method.name == "make" }
+          constructed = plan.construction_root_slot(0)
+          returned = plan.invocation_result_root_slot(payload.result_id).not_nil!
+          constructed.should_not eq(returned)
+          %w(link item).each do |name|
+            method = plan.method_irs.find! { |entry| entry.method.name == name && entry.method.owner.qualified_name == "Holder" }
+            ir.scan(/call ptr @#{plan.method_symbol(method)}\(/).size.should eq(schedule.scalar_replace_local_fields? ? 0 : 2)
+          end
+          if schedule.scalar_replace_local_fields?
+            items = calls.select { |call| call.method_ir.method.name == "item" }
+            items.size.should eq(2)
+            bumps = calls.select { |call| call.method_ir.method.name == "bump" }
+            items.each_with_index do |item, index|
+              # The true arm returns the second constructor. Its item comes
+              # from make(), while the other arm holds a main construction.
+              id = item.result_id
+              target = "%choice_root_#{id}_select_1"
+              slot = plan.invocation_root_slot(factories[index].result_id).not_nil! + 1
+              ir.should contain("%choice_root_#{id}_cmp_1 = icmp eq ptr %selected_root_#{factories[index].result_id}, %root_slot_#{slot}\n")
+              ir.should contain("#{target} = select i1 %choice_root_#{id}_cmp_1, ptr %root_slot_#{returned}, ptr %root_slot_#{constructed}\n")
+              ir.should contain("%value_#{id} = load volatile ptr, ptr #{target}\n")
+              ir.should contain("%receiver_#{bumps[index].result_id} = load volatile ptr, ptr #{target}\n")
+            end
+          end
+          native_reference_program_output(output).should eq(oracle[:stdout])
+        end
+      end
+    end
+  end
+
   it "selects a physical root slot at the return and reloads it at each use" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-partial-graphs")
     original = File.read(File.join(fixture, "main.cr"))
@@ -6778,6 +6842,16 @@ describe "ProductCompiler dynamic graph returns" do
           selections.each do |selection|
             ir.should contain("load volatile ptr, ptr #{selection[1]}")
           end
+          link = plan.method_irs.find! { |entry| entry.method.name == "link" && entry.method.owner.qualified_name == "Node" }
+          link_calls = ir.scan(/call ptr @#{plan.method_symbol(link)}\(/).size
+          link_calls.should eq(name == "direct" ? 6 : 0)
+          if name != "direct"
+            getters = plan.program.invocations.select { |call| call.method_ir == link }
+            getters.size.should eq(6)
+            getters.each do |getter|
+              ir.should match(/%value_#{getter.result_id} = load volatile ptr, ptr %(?:choice_root_\d+_select_\d+|selected_root_\d+|root_slot_\d+)\b/)
+            end
+          end
           native_reference_program_output(output).should eq(oracle[:stdout])
         end
         output = File.join(scratch, "#{mode}-gc")
@@ -6811,6 +6885,11 @@ describe "ProductCompiler dynamic graph returns" do
       puts(two.link(0).read(1))
       puts(two.link(0).link(0).link(0).read(0))
       puts(owner.read(1))
+      saved = one.link(0)
+      puts(one.replace(two, 0))
+      puts(saved.read(1))
+      puts(one.link(0).read(1))
+      puts(one.read(1))
       CRYSTAL_MAIN
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("dynamic-graph-closures") do |scratch|
       project = File.join(scratch, "source")
@@ -6818,7 +6897,7 @@ describe "ProductCompiler dynamic graph returns" do
       File.write(File.join(project, "main.cr"), source)
       oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
       oracle[:success].should be_true, oracle[:stderr]
-      oracle[:stdout].should eq("23\n41\n23\n73\n34\n73\n11\n")
+      oracle[:stdout].should eq("23\n41\n23\n73\n34\n73\n11\n17\n41\n74\n24\n")
       manifest = partial_graph_test_manifest(scratch)
       %w(debug release).each do |mode|
         {
@@ -6834,6 +6913,22 @@ describe "ProductCompiler dynamic graph returns" do
           body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local), "ptr")
           body.scan(/call ptr @GC_malloc\(/).size.should eq(name == "partial" ? 5 : 6)
           body.should match(/select i1 .*ptr %result_root(?:_\d+)?, ptr %result_root(?:_\d+)?/)
+          ir = observed.assembler_input.not_nil!
+          link = plan.method_irs.find! { |entry| entry.method.name == "link" && entry.method.owner.qualified_name == "Node" }
+          getters = plan.program.invocations.select { |call| call.method_ir == link }
+          getters.size.should eq(9)
+          overwrite = plan.program.invocations.find! { |call| call.method_ir.method.name == "replace" }
+          saved, fresh = getters[-2], getters[-1]
+          ir.should match(/%value_#{overwrite.result_id} = call i32 @#{plan.method_symbol(overwrite.method_ir)}\(/)
+          if name == "direct"
+            ir.scan(/call ptr @#{plan.method_symbol(link)}\(/).size.should eq(9)
+          else
+            ir.scan(/call ptr @#{plan.method_symbol(link)}\(/).size.should eq(0)
+            ir.should match(/%value_#{saved.result_id} = load volatile ptr, ptr %/)
+            factory = plan.method_irs.find! { |entry| entry.method.name == "local" && entry.method.owner.qualified_name == "Node" }
+            two = plan.program.invocations.select { |call| call.method_ir == factory }.last
+            ir.should contain("%value_#{fresh.result_id} = load volatile ptr, ptr %selected_root_#{two.result_id}")
+          end
           native_reference_program_output(output).should eq(oracle[:stdout])
         end
       end

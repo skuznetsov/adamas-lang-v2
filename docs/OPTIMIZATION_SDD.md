@@ -1132,7 +1132,7 @@ schedule, runtime layout, fixture or tools before comparing again.
 
 For a root-level invocation any forwarding schedule can replace an
 exact getter consisting solely of a reference field read on `self` and
-a return of that read. The [ordered origin query](MEMORY_SDD.md#strong-reference-fields-and-shadow-retention)
+a return of that read. For a single origin the [ordered origin query](MEMORY_SDD.md#strong-reference-fields-and-shadow-retention)
 must prove the exact allocation within 64 transfers. In program order,
 record each construction as a root reference and each rooted factory
 result as a reference to its producing invocation. Key the replacement
@@ -1143,6 +1143,37 @@ to the existing physical slot. Keep the getter if the proof is incomplete
 or the root is unavailable. Keep every allocation, failure edge, strong
 store, root publication and reload. Programs with a joined thread or
 foreign retention bypass reference forwarding.
+
+For a runtime factory choice, require a separate proof for every possible
+returned allocation in the same invocation. Project a strong field through
+each alternative in source order and snapshot the mapping at the getter.
+Only replace the call when every key and target resolves to a surviving
+root. Dispatch on the slot returned by that invocation. Never replay the
+factory guard or guess an arm. A later write through a possible alias
+must invalidate affected fields while preserving previously saved values.
+
+The [choice analysis](../src/adamas_v2/semantic/project_native_instance_choice_flow.cr)
+shares 64 transfers across one forward scan of the main program.
+Charge allocations inside methods, strong initializers, setters, guards,
+return leaves, forwarded formals and each projected alternative. Reusing
+a stored dynamic selection costs one transfer. Expanding a stored static
+root costs one per candidate. Exhaustion stops the scan and leaves
+completed snapshots available. The
+[schedule](../src/adamas_v2/native/native_instance_optimization.cr)
+admits up to eight distinct returned ordinals per getter. Reuse the
+selected slot for an identity projection and a single slot for a common
+target. Other projections need at most seven pointer comparisons and
+selects. Fall back to the call on incomplete coverage, including an
+unresolved mixture of independent choices.
+
+The [product tests](../spec/native/native_instance_product_integration_spec.cr)
+compare two invocations of the same factory against pinned Crystal.
+The compacted cycle loses six getter calls. The disjoint graphs lose
+nine, including a saved read followed by a store and a fresh read.
+A self link followed by an item getter chooses between an object rooted
+by main and one rooted by an earlier method call. Check the later
+receiver reload as well as the initial load. These counts describe the
+input to LLVM and make no claim about latency.
 
 The [two-holder fixture](../spec/native/fixtures/instance-bridge-field-flow/main.cr)
 starts both fields at object 0, saves a getter result, overwrites one
