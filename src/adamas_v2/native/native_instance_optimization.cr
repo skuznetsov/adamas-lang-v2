@@ -29,6 +29,9 @@ module AdamasV2
     end
   end
 
+  # Only a direct initializer can identify a caller formal in a leaf guard.
+  record NativeInstanceFieldGuard, parameter_id : Int32, threshold : Int32
+
   # A merge belongs to one call, field and join. Its inputs are definitions,
   # not expressions to compute eagerly in the predecessor or the join.
   class NativeInstanceFieldMerge
@@ -37,8 +40,9 @@ module AdamasV2
     getter field : ProjectNativeInstanceField
     getter then_source : NativeInstanceFieldSource
     getter else_source : NativeInstanceFieldSource
+    getter guard : NativeInstanceFieldGuard?
 
-    protected def initialize(@call, @join, @field, @then_source, @else_source)
+    protected def initialize(@call, @join, @field, @then_source, @else_source, @guard)
     end
   end
 
@@ -555,7 +559,9 @@ module AdamasV2
         elsif virtual && graph && (!complete || !tracker.external_receivers.empty?)
           # A failed graph proof must retain the physical writeback schedule.
           virtual = false
-          tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode, false)
+          # Retrying physical placement must not replenish the method's visit budget.
+          tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode, false,
+            equivalence: tracker.equivalence)
           chain = tracker.track(plan, ir, scalar_count)
         end
         if chain
@@ -635,6 +641,7 @@ module AdamasV2
       getter projection : NativeInstanceFieldProjection
       getter definitions : Array(NativeInstanceFieldDefinition)
       getter last_link_store : Int32
+      property pending : Bool = false
       @locations = Set(Tuple(ProjectHirNodeHandle, ProjectHirNodeHandle)).new
 
       def initialize(@read : ProjectNativeInstanceIROperation, @projection, @definitions, @last_link_store, accesses, first, limit)
@@ -661,10 +668,63 @@ module AdamasV2
       end
     end
 
+    # Compare the actual producer with a fresh read, never map or select
+    # indices from different schedules. Split only on undecided signed cuts.
+    # The visit budget belongs to the method, including failed comparisons.
+    private class ProjectionEquivalence
+      private alias Range = ProjectNativeInstanceLinkStates::GuardRange
+      @ranges = Hash(Int32, Range).new(Range.new)
+
+      def initialize(@remaining : Int32 = ProjectNativeInstanceLinkStates::MAX_TRANSFER_VISITS)
+      end
+
+      def equivalent?(old : NativeInstanceFieldProjection, fresh : NativeInstanceFieldProjection) : Bool
+        return false if @remaining.zero? || old.size.zero? || fresh.size.zero?
+        return false if fresh.size >= ProjectNativeInstanceLinkStates::MAX_INDEPENDENT_STATES
+        @ranges.clear
+        compare(old.selections, fresh.selections, old.size - 1, fresh.size - 1, 0)
+      end
+
+      private def compare(left, right, old : NativeInstanceFieldInput, fresh : NativeInstanceFieldInput, depth : Int32) : Bool
+        return false if @remaining.zero? || depth > ProjectNativeInstanceLinkStates::MAX_TRANSFER_DEPTH
+        @remaining -= 1
+        if old.is_a?(Int32)
+          choice = left[old]
+          guard = choice.guard
+          high, low = {choice.high, fresh}, {choice.low, fresh}
+        elsif fresh.is_a?(Int32)
+          choice = right[fresh]
+          guard = choice.guard
+          high, low = {old, choice.high}, {old, choice.low}
+        else
+          return true if old == fresh
+          return false unless old.receiver_id == fresh.receiver_id
+          merge = fresh.source
+          return false unless merge.is_a?(NativeInstanceFieldMerge) && (guard = merge.guard)
+          high = {old, fresh.copy_with(source: merge.then_source)}
+          low = {old, fresh.copy_with(source: merge.else_source)}
+        end
+        axis, cut = guard.parameter_id, guard.threshold
+        prior = @ranges[axis]
+        if (decision = prior.decide(cut)).nil?
+          @ranges[axis] = prior.branch(cut, true)
+          same = compare(left, right, high[0], high[1], depth + 1)
+          @ranges[axis] = prior.branch(cut, false)
+          same &&= compare(left, right, low[0], low[1], depth + 1)
+          @ranges[axis] = prior
+          same
+        else
+          pair = decision ? high : low
+          compare(left, right, pair[0], pair[1], depth + 1)
+        end
+      end
+    end
+
     # One trace cursor per method and one field map per object. Publish only after the complete chain
     # has matched the sealed access trace, including discarded calls.
     private class FieldTracker
       @projections : Array(ProjectionProof)?
+      getter equivalence : ProjectionEquivalence?
       @last_link_store = 0
       getter external_receivers = {} of ProjectNativeInstanceIROperation => Int32
       @current = FieldState.new
@@ -674,7 +734,15 @@ module AdamasV2
       getter materializations : Hash(ProjectNativeInstanceIROperation, Array(NativeInstanceFieldMaterialization))?
       @last_materialized : Hash(Int32, FieldState)?
 
-      def initialize(@allocation : ProjectNativeInstanceIROperation, @accesses : Array(ProjectNativeInstanceFieldAccess), mode : NativeInstanceOptimizationMode, @virtual : Bool, @partial : Set(Int32)? = nil)
+      def initialize(
+        @allocation : ProjectNativeInstanceIROperation,
+        @accesses : Array(ProjectNativeInstanceFieldAccess),
+        mode : NativeInstanceOptimizationMode,
+        @virtual : Bool,
+        @partial : Set(Int32)? = nil,
+        *,
+        @equivalence : ProjectionEquivalence? = nil,
+      )
         # In SROA the empty set suppresses all in-leaf stores. Each dirty
         # definition is written back by the caller at its next boundary.
         @required_stores = NativeInstanceRequiredStores.new if mode.elide_local_stores? || mode.scalar_replace_local_fields?
@@ -742,7 +810,7 @@ module AdamasV2
                 @cursor += 1
               end
               return unless visited
-              invalidate(store.field)
+              invalidate(store.field, conditional: !call.choice.nil?)
               @last_link_store = @cursor
               links.store(id, store.field, child, call.choice)
               return if links.exhausted?
@@ -800,8 +868,13 @@ module AdamasV2
         chain
       end
 
-      private def invalidate(field) : Nil
-        @projections.try(&.reject! { |proof| proof.depends_on?(@allocation, field) })
+      private def invalidate(field, conditional : Bool) : Nil
+        return unless proofs = @projections
+        proofs.reject! do |proof|
+          next false unless proof.depends_on?(@allocation, field)
+          proof.pending = true if conditional
+          !conditional
+        end
       end
 
       # A setter can split, merge or reorder maps even on another holder.
@@ -811,15 +884,30 @@ module AdamasV2
         proofs = @projections ||= [] of ProjectionProof
         retained = 0
         projection = nil
+        candidate = nil
         proofs.each do |proof|
           retained += proof.definitions.size
+          if proof.pending
+            candidate = proof if proof.same_path?(op)
+            next
+          end
           if proof.last_link_store == @last_link_store
             next unless proof.definitions == definitions
             projection = proof.projection
           end
           return proof.projection if proof.same_path?(op)
         end
+        # A conditional hit suspends both fast paths. Only the completed
+        # trace of this read can re-establish the proof and its dependencies.
         projection ||= NativeInstanceFieldProjection.new(op, links, definitions)
+        if candidate
+          proofs.delete(candidate)
+          retained -= candidate.definitions.size
+          if projection.producer.same?(op)
+            checker = @equivalence ||= ProjectionEquivalence.new
+            projection = candidate.projection if checker.equivalent?(candidate.projection, projection)
+          end
+        end
         return if projection.size.zero?
         # Two paths can share one SSA producer but lose different proofs
         # on the next store. Charge each path its own vector length.
@@ -904,7 +992,7 @@ module AdamasV2
         # A read is an alias of the stored SSA value. Computing a scalar,
         # even a checked one, never changes the field until the write.
         sources = {} of ProjectNativeInstanceIROperation => NativeInstanceFieldSource
-        branches = [] of Tuple(FieldState, FieldState?)
+        branches = [] of Tuple(FieldState, FieldState?, NativeInstanceFieldGuard?)
         operations.each_with_index do |op, index|
           source_op = nested[index]
           return unless op.kind == source_op.kind && op.source.source_ref == source_op.source.source_ref
@@ -912,20 +1000,30 @@ module AdamasV2
           when .field_if?
             # Keep the entry untouched until the else arm starts. The two
             # paths share definitions, never the table being updated.
-            branches << {@current, nil}
+            # The sealed leaf compares a field or its argument with zero
+            # or that argument. Only an unmodified field initializer can
+            # translate its left operand to a signed caller axis.
+            guard = nil
+            if index > 0 && (read = operations[index - 1]).kind.field_read? && read.result_id == op.left_id
+              source = sources[read]?
+              if source.is_a?(ProjectNativeInstanceIROperation) && source.kind.initialize_field? && (formal = source.left_id)
+                guard = NativeInstanceFieldGuard.new(formal, op.right_id ? call.scalar_call.not_nil!.argument : 0)
+              end
+            end
+            branches << {@current, nil, guard}
             @current = @current.dup
           when .field_else?
             frame = branches.pop?
             return unless frame && frame[1].nil?
-            branches << {frame[0], @current}
+            branches << {frame[0], @current, frame[2]}
             @current = frame[0]
           when .field_end?
-            then_exit = branches.pop?.try(&.[1])
-            return unless then_exit
+            frame = branches.pop?
+            return unless frame && (then_exit = frame[1])
             then_exit.each do |field, then_source|
               else_source = @current[field]
               next if then_source.same?(else_source)
-              @current[field] = NativeInstanceFieldMerge.new(call, op, field, then_source, else_source)
+              @current[field] = NativeInstanceFieldMerge.new(call, op, field, then_source, else_source, frame[2])
             end
           when .field_read?, .field_write?
             field = op.field
@@ -934,7 +1032,7 @@ module AdamasV2
                           matches?(field, source_op)
             @cursor += 1
             if op.kind.field_write?
-              invalidate(field)
+              invalidate(field, conditional: !branches.empty?)
               @current[field] = NativeInstanceFieldWrite.new(call, op)
             else
               sources[op] = @current[field]

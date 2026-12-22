@@ -982,30 +982,60 @@ cannot justify reuse.
 
 Record every link and scalar location in the read's validated trace,
 including receivers reached only in later maps. A location pairs the
-allocation origin with the field declaration. A write through any alias
-invalidates every proof containing that pair. For example, writing a
-holder's scalar leaves a choice through its link intact unless the holder
-is itself a possible scalar receiver. Two paths sharing one SSA result
-retain separate dependencies. Allocation still clears all proofs.
+allocation origin with the field declaration. An unconditional write
+through any alias invalidates every proof containing that pair. A
+conditional write suspends those proofs until a fresh read can check
+them. Writing a holder's scalar leaves a choice through its link intact
+unless the holder is itself a possible scalar receiver. Two paths
+sharing one SSA result retain separate dependencies. Allocation still
+clears all proofs.
 
 The trace cursor after the most recent link store identifies the current
 selector within the method. Each setter consumes at least one write.
 Even an unrelated setter can merge, split or reorder maps. In the
 [reordering example](../spec/native/fixtures/instance-bridge-reordered-maps/main.cr),
 the same ordered leaves are controlled first by x and then by y. Across
-that boundary reuse only a surviving path with the same starting receiver,
-ordered getter methods and scalar leaf method. The first changed edge on
-such a path would have invalidated its proof. All getters are pure reads
-that ignore their literal argument. The scalar add still uses the current
-call's argument.
+that boundary consider only the same starting receiver, ordered getter
+methods and scalar leaf method. All getters are pure reads that ignore
+their literal argument. The scalar add still uses the current call's
+argument.
+
+A suspended proof cannot supply a vector hit or an unchecked path hit.
+Replay the complete read and compare its new scalar selection with the
+original SSA producer. Walk the two schedules under the same signed
+intervals, keyed by caller formal. Each `x > k` splits only an undecided
+interval into `x > k` and `x <= k`. A select index is local to its own
+schedule. Require the same receiver allocation and exact scalar definition
+on every feasible path. A new field phi may be followed through its
+branches when the sealed condition reads a field still initialized from
+the caller formal and compares it with zero or the leaf's literal argument.
+A changed guard source supplies no such proof. Keep the actual branch,
+its arithmetic and any physical writeback. Replace the saved dependencies
+with the current trace even when both paths select the same scalar.
+
+For the [guarded link](../spec/native/fixtures/instance-bridge-guarded-write/main.cr),
+the read visits `hub` only above 10. Its link changes only at or below
+10. Raising the setter threshold to 11 makes the change visible at 11.
+For the [guarded scalar](../spec/native/fixtures/instance-bridge-guarded-write/scalar.cr),
+the read visits `b` at or below 10. The update above 10 can still
+overflow, even though the next read selects `c` there.
 
 Sum the lengths of retained vectors, which can now differ. Allow at most
-32 definitions per method, charging each path even when it shares a
-producer. At capacity retain existing proofs and emit misses locally.
+32 definitions per method, charging suspended paths and shared producers
+per path. Retire a matched suspended candidate before charging its
+replacement. At capacity retain existing proofs and emit misses locally.
 Each dependency set comes from a disjoint interval of the already
 budgeted access trace. A lookup compares at most 32 definitions and
 checks at most 32 paths, each no longer than the current read when
 comparing getter steps. A store tests one location per live proof.
+Revalidation has a separate limit of 4096 visits across the method and
+depth 64. Both successful and failed comparisons consume visits, including
+any retry with physical placement. A cached producer has at most 31 selects
+from its original admission under the 32-definition limit. Skip comparison
+if the fresh schedule has more than 31 selects. Single-input reads can
+still emit larger schedules. An unknown result or exhausted comparison
+budget keeps the current read's own selection. The link transfer and full
+access trace retain their independent limits.
 The [selective write example](../spec/native/fixtures/instance-bridge-selective-writes/main.cr)
 shares one select across unrelated scalar and link writes and computes
 a fresh one after the alias changes a possible leaf.
@@ -1111,8 +1141,8 @@ still uses space proportional to nesting depth. The multi-input transfer
 keeps its separate bounds of 32 leaf occurrences, 4096 visits and depth 64.
 Never infer a method's domain from observed calls. Only the
 [validated projection](#choosing-a-scalar-at-a-read) may carry a range
-decision to another read. A write invalidates the paths that depend on
-the written location.
+decision to another read. A dependent conditional write requires
+revalidation before reuse.
 
 The [adjacent example](../spec/native/fixtures/instance-bridge-equivalent-guards/main.cr)
 drops the comparison at 15 even though inputs 15 and 16 reach opposite

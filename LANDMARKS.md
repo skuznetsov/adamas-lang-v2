@@ -470,10 +470,11 @@ root layout. No runtime speedup is inferred.
 
 For [repeated field reads](docs/OPTIMIZATION_SDD.md#choosing-a-scalar-at-a-read),
 track every allocation and field read along each path, even when two
-paths share one selected Int32. Invalidate affected paths on writes
-through any alias and clear all on allocation. Match ordered definitions
-only within one selector. Across link stores reuse only a surviving
-identical path. The [plan tests](spec/native/project_native_instance_program_spec.cr)
+paths share one selected Int32. Drop affected paths on unconditional
+writes through any alias, suspend them on conditional writes and clear
+all on allocation. Match ordered definitions only within one selector.
+Across link stores require the same getter path.
+The [plan tests](spec/native/project_native_instance_program_spec.cr)
 catch a change from x to y with identical leaves and a write visible
 only in a later map. Ignoring map order in the
 [two-input example](spec/native/fixtures/instance-bridge-reordered-maps/main.cr)
@@ -490,6 +491,18 @@ checks the updated holder and both children across forced collection
 before request five. Omitting the holder writeback exposed 10 instead
 of 11 before collection. Recheck on changes to getter purity, straight-line
 evaluation, field witnesses, map order or root layout.
+
+Against `da43bbe`, the [guarded write](spec/native/fixtures/instance-bridge-guarded-write/main.cr)
+needs one scalar select instead of two before LLVM in internal SROA.
+Compare the original and fresh selections on every feasible signed range,
+then replace the dependency set even when the selected value is unchanged.
+Stop after 4096 visits per method and keep a fresh selection on uncertainty.
+Moving the setter threshold from 10 to 11 must print 52 instead of 22
+at input 11. The [scalar case](spec/native/fixtures/instance-bridge-guarded-write/scalar.cr)
+must still trap on overflow. The [observer](spec/native/fixtures/instance-bridge-guarded-write/observe.c)
+checks six live roots across collection and the updated physical link
+on the path that never reads it. Recheck on changes to guard provenance,
+selector construction, access traces or root layout.
 
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer

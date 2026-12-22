@@ -676,10 +676,13 @@ one trace and retain their positions in the reference selector.
 Only after matching all traces may the optimizer
 [combine scalar choices for this read](OPTIMIZATION_SDD.md#choosing-a-scalar-at-a-read).
 Sharing an earlier select still charges the full trace and evaluates
-this read's checked arithmetic. Writes invalidate all paths that read
-the changed allocation and field in any map. Independent paths can
-keep their selected scalar, even when the changed field belongs to a
-holder they traverse. Every allocation ends reuse.
+this read's checked arithmetic. A write through an alias affects every
+path that reads the allocation and field in any map. An unconditional
+write drops the affected proofs. After a conditional write, reuse
+requires the same scalar definition on every reachable signed interval.
+Refresh the entire dependency set even when a new intermediate holder
+leads to the same leaf. Independent paths can keep their selected scalar.
+Every allocation ends reuse.
 The [product probe](../spec/native/native_instance_product_integration_spec.cr)
 updates the holder's scalar between two reads of its child's scalar.
 It rebuilds the selection after the fifth heap request. The
@@ -687,10 +690,18 @@ It rebuilds the selection after the fifth heap request. The
 checks the four live roots, physical links and updated holder value on
 both sides of the collection before request five, then all five roots
 when the program returns.
+The [guarded write observer](../spec/native/fixtures/instance-bridge-guarded-write/observe.c)
+checks all six local roots before and after forced collection, then
+inspects the physical link even when the read cannot reach the holder.
+Both earlier reads share one scalar selection. A third read after the
+allocation recomputes it. The observer checks slot contents directly
+because a conservative collector can also retain incidental pointers.
 This grants no permission to discard a physical link, setter, allocation,
 root or writeback. Ordinary calls and unconditional stores still count once.
-A post-choice external receiver lacks a local proof. Exhausting either
-budget withholds all substitutions and writebacks for the method.
+A post-choice external receiver lacks a local proof. Exhausting the escape
+or field-effect budget withholds all substitutions and writebacks for the
+method. Exhausting the separate range comparison budget only withholds
+the attempted reuse.
 
 The [proof tests](../spec/native/project_native_instance_program_spec.cr)
 require 44 operations for the single guard and 68 for its seven-hop

@@ -7503,3 +7503,123 @@ describe "ProductCompiler repeated projected field reads" do
     end
   end
 end
+
+describe "ProductCompiler guarded link writes" do
+  it "publishes the changed physical link across collection on the unreachable path" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-guarded-write")
+    source = File.read(File.join(fixture, "main.cr")).sub(
+      "    a.link(0).link(0).read(2)",
+      "    a.link(0).link(0).read(2)\n    barrier = ::Node.new(99)\n    a.link(0).link(0).read(3)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("guarded-link-gc") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "observe.c"))
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+          transform_ir: ->(ir : String) {
+            count = ir.match(/@instance_roots = internal global \[(\d+) x ptr\]/).not_nil![1]
+            expose_native_root_slots(ir) + "\ndefine i64 @adamas_spec_root_count() { ret i64 #{count} }\n"
+          }, link_object: host,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        plan = observed.report.not_nil!.instance_plan
+        local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+        adds = body.scan(/@llvm\.sadd\.with\.overflow\.i32\(i32 (%linked_scalar_\d+(?:_\d+)?), i32 (\d+)\)/)
+        adds.map(&.[2]).should eq(["1", "2", "3"])
+        adds[0][1].should eq(adds[1][1])
+        adds[2][1].should_not eq(adds[1][1])
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+          output: stdout, error: stderr)
+        status.success?.should be_true, stderr.to_s
+        stdout.to_s.should eq(oracle[:stdout])
+      end
+    end
+  end
+
+  it "shares a projected value only when the changed link is unreachable" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-guarded-write")
+    original = File.read(File.join(fixture, "main.cr"))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("guarded-link-write") do |scratch|
+      {10, 11}.each do |threshold|
+        project = File.join(scratch, "source-#{threshold}")
+        Dir.mkdir(project)
+        source = original.sub("    if value > 10\n      hub.replace", "    if value > #{threshold}\n      hub.replace")
+        File.write(File.join(project, "main.cr"), source)
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq(threshold == 10 ? "42\n22\n22\n" : "42\n52\n22\n")
+        %w(debug release).each do |mode|
+          output = File.join(scratch, "#{mode}-#{threshold}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+          selected = body.scan(/(%linked_scalar_\d+(?:_\d+)?) = select i1 %link_condition_\d+, i32 /).map(&.[1])
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          selected.size.should eq(threshold == 10 ? 1 : 3), body
+          adds = body.scan(/@llvm\.sadd\.with\.overflow\.i32\(i32 (%linked_scalar_\d+(?:_\d+)?), i32 (\d+)\)/)
+          adds.map { |m| {m[1], m[2].to_i} }.should eq([
+            {selected[0], 1}, {selected.last, 2},
+          ])
+        end
+      end
+    end
+  end
+end
+
+describe "ProductCompiler guarded scalar writes" do
+  it "preserves guarded arithmetic and refreshes overlapping projected values" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-guarded-write/scalar.cr")
+    original = File.read(fixture)
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("guarded-scalar-write") do |scratch|
+      {10, 9}.each do |delta|
+        project = File.join(scratch, "source-#{delta}")
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), original.sub("b.change(10)", "b.change(#{delta})"))
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq(delta == 10 ? "11\n12\n32\n" : "11\n21\n32\n")
+        %w(debug release).each do |mode|
+          output = File.join(scratch, "#{mode}-#{delta}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+          adds = body.scan(/@llvm\.sadd\.with\.overflow\.i32\(i32 (%linked_scalar_\d+(?:_\d+)?), i32 (\d+)\)/)
+          adds.map(&.[2]).should eq(["1", "2"]), body
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          if delta == 10
+            adds[0][1].should eq(adds[1][1]), body
+          else
+            adds[0][1].should_not eq(adds[1][1]), body
+          end
+        end
+      end
+
+      project = File.join(scratch, "overflow")
+      Dir.mkdir(project)
+      source = original.split("puts(owner.local(", 2).first + "puts(owner.local(2147483647))\n"
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_false
+      oracle[:stderr].should contain("OverflowError")
+      %w(debug release).each do |mode|
+        output = File.join(scratch, "overflow-#{mode}")
+        observe_native_instance_emission(project, output, mode,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+          output: stdout, error: stderr)
+        status.exit_signal?.should eq(Signal::TRAP), stderr.to_s
+        stdout.to_s.should be_empty
+      end
+    end
+  end
+end

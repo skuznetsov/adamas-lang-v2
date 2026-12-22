@@ -5633,3 +5633,217 @@ describe "independent local reference guards" do
     end
   end
 end
+
+class AdamasV2::NativeInstanceForwardedField
+  def projection_for_spec
+    @projection.not_nil!
+  end
+end
+
+module AdamasV2::NativeInstanceOptimizationSchedule
+  def self.compare_projection_twice_for_spec(projection : NativeInstanceFieldProjection, budget : Int32)
+    checker = ProjectionEquivalence.new(budget)
+    {checker.equivalent?(projection, projection), checker.equivalent?(projection, projection)}
+  end
+end
+
+describe "conditional writes to projected links" do
+  {
+    {"x > 10", true, true},
+    {"x > 11", false, true},
+    {"x > 10", true, false},
+    {"x > 11", false, false},
+    {"y > 10", false, false},
+  }.each do |guard, reusable, single_axis|
+    it "checks the live range for #{guard} with #{single_axis ? "one formal" : "two formals"}" do
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+      start = source.index("    a.replace(d, 0)").not_nil!
+      finish = source.index("  end\nend\n\nowner", start).not_nil!
+      branch = <<-CODE
+    hub.replace(b, 0)
+    if x > 10
+      a.replace(hub, 0)
+    else
+      a.replace(c, 0)
+    end
+    a.link(0).link(0).read(1)
+    hub_alias = hub
+    if #{guard}
+      hub_alias.replace(b, 0)
+    else
+      hub_alias.replace(d, 0)
+    end
+    a.link(0).link(0).read(2)
+    a.link(0).link(0).read(3)
+    b_alias.step(1)
+    a.link(0).link(0).read(6)
+    hub_alias.replace(d, 0)
+    a.link(0).link(0).read(4)
+    a.link(0).link(0).read(5)
+    CODE
+      variant = source[0, start] + branch + "\n" + source[finish..]
+      if single_axis
+        variant = variant.sub("x : ::Int32, y : ::Int32", "x : ::Int32")
+        variant = variant[0, variant.index("owner = Node.new").not_nil!] +
+                  "owner = Node.new(10)\nputs(owner.local(11))\n"
+      end
+      program = build_foreign_graph_variant(variant)
+      with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+          AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        proof.scalarized?(ir).should be_true
+        reads = ir.operations.select { |op| op.scalar_call.try(&.projection) }
+        reads.size.should eq(6)
+        first, after, repeated, scalar_write, changed, last = reads
+        proof.forwards[first].selection_origin.try(&.result_id).should be_nil
+        if reusable && single_axis
+          projection = proof.forwards[first].projection_for_spec
+          projection.size.should eq(1)
+          # One select visits its root and both branches of each schedule.
+          { {4, {false, false}}, {5, {true, false}}, {6, {true, false}}, {10, {true, true}} }.each do |budget, expected|
+            AdamasV2::NativeInstanceOptimizationSchedule.compare_projection_twice_for_spec(projection, budget).should eq(expected)
+          end
+        end
+        proof.forwards[after].selection_origin.try(&.result_id).should eq(reusable ? first.result_id : nil)
+        root = reusable ? first : after
+        proof.forwards[repeated].selection_origin.try(&.result_id).should eq(root.result_id)
+        proof.forwards[scalar_write].selection_origin.try(&.result_id).should be_nil
+        b_id = ir.allocations[1].result_id
+        step = ir.operations.find! { |op| op.receiver_id == b_id && op.scalar_call.try { |call| call.target.method.name == "step" } }
+        write = proof.forwards[step].leaf.operations.find!(&.kind.field_write?)
+        b_definition = proof.forwards[scalar_write].selections.flat_map { |choice| [choice.high, choice.low] }
+          .find! { |input| input.is_a?(AdamasV2::NativeInstanceFieldDefinition) && input.receiver_id == b_id }
+          .as(AdamasV2::NativeInstanceFieldDefinition)
+        assert_native_field_write(b_definition.source, step, write)
+        proof.forwards[changed].selection_origin.try(&.result_id).should be_nil
+        proof.forwards[last].selection_origin.try(&.result_id).should eq(changed.result_id)
+      end
+    end
+  end
+
+  it "refreshes dependencies when a different intermediate holder reaches the same leaf" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-guarded-write/main.cr"))
+    source = source.sub("    hub.replace(b, 0)", "    hub.replace(b, 0)\n    d.replace(b, 0)")
+      .sub("      hub.replace(b, 0)", "      a.replace(d, 0)")
+      .sub("      hub.replace(d, 0)", "      a.replace(alternate, 0)")
+      .sub("    a.link(0).link(0).read(2)", <<-CODE)
+        a.link(0).link(0).read(2)
+        d.replace(d, 0)
+        a.link(0).link(0).read(3)
+        CODE
+    program = build_foreign_graph_variant(source)
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+        AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      reads = ir.operations.select { |op| op.scalar_call.try(&.projection) }
+      reads.size.should eq(3)
+      first, rewired, changed = reads
+      proof.forwards[rewired].selection_origin.try(&.result_id).should eq(first.result_id)
+      proof.forwards[changed].selection_origin.try(&.result_id).should be_nil
+      proof.forwards[changed].selections.first.high.as(AdamasV2::NativeInstanceFieldDefinition)
+        .receiver_id.should eq(ir.allocations.last.result_id)
+    end
+  end
+
+  it "tracks disconnected live regions through a later alias write" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    start = source.index("    a.replace(d, 0)").not_nil!
+    finish = source.index("  end\nend\n\nowner", start).not_nil!
+    branch = <<-CODE
+    hub.replace(b, 0)
+    if x > 10
+      if y > 0
+        a.replace(hub, 0)
+      else
+        a.replace(c, 0)
+      end
+    else
+      if x > 0
+        a.replace(c, 0)
+      else
+        a.replace(hub, 0)
+      end
+    end
+    a.link(0).link(0).read(1)
+    hub_alias = hub
+    if x > 10
+      if y > 0
+        hub_alias.replace(b, 0)
+      else
+        hub_alias.replace(d, 0)
+      end
+    else
+      if x > 0
+        hub_alias.replace(d, 0)
+      else
+        hub_alias.replace(b, 0)
+      end
+    end
+    a.link(0).link(0).read(2)
+    if x > 0
+      hub_alias.replace(b, 0)
+    else
+      hub_alias.replace(d, 0)
+    end
+    a.link(0).link(0).read(3)
+    a.link(0).link(0).read(4)
+    CODE
+    program = build_foreign_graph_variant(source[0, start] + branch + "\n" + source[finish..])
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+        AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      proof.scalarized?(ir).should be_true
+      reads = ir.operations.select { |op| op.scalar_call.try(&.projection) }
+      reads.size.should eq(4)
+      first, unchanged, changed, repeated = reads
+      proof.forwards[unchanged].selection_origin.try(&.result_id).should eq(first.result_id)
+      # The last write changes only the x <= 0 region, where the first path reaches hub.
+      proof.forwards[changed].selection_origin.try(&.result_id).should be_nil
+      proof.forwards[repeated].selection_origin.try(&.result_id).should eq(changed.result_id)
+    end
+  end
+end
+
+describe "conditional writes to projected scalar fields" do
+  {"disjoint", "overlap", "merged guard", "else write", "zero cut"}.each do |variant|
+    it "tracks the reaching definition for #{variant}" do
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-guarded-write/scalar.cr"))
+      case variant
+      when "overlap"
+        source = source.sub("b.change(10)", "b.change(9)")
+      when "merged guard"
+        # The second condition observes a phi, not the original formal.
+        # At 10 the first change makes the second write reachable.
+        source = source.sub("    a.link(0).read(1)", "    b.change(1)\n    a.link(0).read(1)")
+      when "else write"
+        source = source.sub("@value = @value + delta", "@value + delta")
+          .sub("@value &+ delta", "@value = @value &+ delta")
+      when "zero cut"
+        source = source.sub("@value > delta", "@value > 0").sub("value > 10", "value > 0")
+      end
+      source = source.sub("    a.link(0).read(2)", "    a.link(0).read(2)\n    a.link(0).read(3)")
+      program = build_foreign_graph_variant(source)
+      with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+          AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields,
+          max_escape_operations: 256, max_field_operations: 256)
+        proof.scalarized?(ir).should be_true
+        reads = ir.operations.select { |op| op.scalar_call.try(&.projection) }
+        reads.size.should eq(3)
+        first, after, repeated = reads
+        reusable = variant == "disjoint" || variant == "zero cut"
+        proof.forwards[after].selection_origin.try(&.result_id).should eq(reusable ? first.result_id : nil)
+        root = reusable ? first : after
+        proof.forwards[repeated].selection_origin.try(&.result_id).should eq(root.result_id)
+      end
+    end
+  end
+end
