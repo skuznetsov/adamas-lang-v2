@@ -504,6 +504,17 @@ checks six live roots across collection and the updated physical link
 on the path that never reads it. Recheck on changes to guard provenance,
 selector construction, access traces or root layout.
 
+Against `3bb10c4`, [compensating writes](spec/native/fixtures/instance-bridge-compensating-writes/main.cr)
+need two scalar selects instead of three before LLVM in internal SROA.
+An intervening read must keep its own checked add and can still overflow.
+Keep suspended versions in the same 32-definition table and share 4096
+comparison visits per method. Revalidate against the actual producer,
+then trace dependencies through the current holders. In the
+[product checks](spec/native/native_instance_product_integration_spec.cr),
+moving only the final cut to 11 must print 53 instead of 23 at 11.
+Recheck both modes on changes to selector equivalence, field witnesses,
+allocation boundaries or root layout.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

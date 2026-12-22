@@ -5847,3 +5847,104 @@ describe "conditional writes to projected scalar fields" do
     end
   end
 end
+
+private def series_selection_origins(source : String)
+  program = build_foreign_graph_variant(source)
+  with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+    ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+    proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+      AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields,
+      max_escape_operations: 4096, max_field_operations: 4096)
+    proof.scalarized?(ir).should be_true
+    reads = ir.operations.select { |op| op.scalar_call.try(&.projection) }
+    return reads.map do |read|
+      if origin = proof.forwards[read].selection_origin
+        reads.index!(origin)
+      end
+    end
+  end
+end
+
+describe "range proofs across conditional write series" do
+  {true, false}.each do |observe_middle|
+    {10, 11}.each do |threshold|
+      it "checks restoration above #{threshold} with middle read #{observe_middle}" do
+        source = File.read(File.join(__DIR__, "fixtures/instance-bridge-compensating-writes/main.cr"))
+        source = source.sub("    a.link(0).link(0).read(2)\n", "") unless observe_middle
+        source = source.sub("if value > 10\n      hub.replace(b, 0)", "if value > #{threshold}\n      hub.replace(b, 0)")
+          .sub("    a.link(0).link(0).read(3)", "    a.link(0).link(0).read(3)\n    a.link(0).link(0).read(4)")
+        origins = series_selection_origins(source)
+        changed = observe_middle ? 2 : 1
+        origins.size.should eq(changed + 2)
+        origins.first(changed).all?(&.nil?).should be_true
+        origins[changed].should eq(threshold == 10 ? 0 : nil)
+        origins.last.should eq(threshold == 10 ? 0 : changed)
+      end
+    end
+  end
+
+  it "remembers an earlier selection when the middle read needs no select" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-compensating-writes/main.cr"))
+      .sub("      hub.replace(d, 0)", "      hub.replace(c, 0)")
+    series_selection_origins(source).should eq([nil, nil, 0])
+  end
+
+  it "rejects restoration guarded by another formal at the same threshold" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-compensating-writes/main.cr"))
+      .sub("local(value : ::Int32)", "local(value : ::Int32, other : ::Int32)")
+      .sub("if value > 10\n      hub.replace(b, 0)", "if other > 10\n      hub.replace(b, 0)")
+    source = source.split("puts(owner.local(10))", 2).first + "puts(owner.local(11, 10))\n"
+    series_selection_origins(source).should eq([nil, nil, nil])
+  end
+
+  it "refreshes dependencies after two other selections and a change of holder" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-compensating-writes/main.cr"))
+    source = source.sub("    hub.replace(b, 0)", "    hub.replace(b, 0)\n    d.replace(b, 0)\n    d_alias = d")
+    # The high arm visits b, d, hub and b again, now via d instead of hub.
+    # Changing d.link through its alias must invalidate the revived proof.
+    source = source.sub("if value > 10\n      hub.replace(b, 0)", "if value > 10\n      hub.replace(hub, 0)")
+      .sub("    a.link(0).link(0).read(3)", <<-CODE)
+        a.link(0).link(0).read(3)
+        if value > 10
+          a.replace(d, 0)
+        else
+          a.replace(alternate, 0)
+        end
+        a.link(0).link(0).read(4)
+        d_alias.replace(a, 0)
+        a.link(0).link(0).read(5)
+        a.link(0).link(0).read(6)
+    CODE
+    series_selection_origins(source).should eq([nil, nil, nil, 0, nil, 4])
+  end
+
+  it "charges every suspended selection against the same 32-definition limit" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-compensating-writes/main.cr"))
+    start = source.index("    hub.replace(b, 0)").not_nil!
+    finish = source.index("  end\nend\n\nowner", start).not_nil!
+    # Seventeen different selections with two maps apiece. Only the first
+    # sixteen fit. The overflow read must neither evict nor alias a producer.
+    choices = [] of String
+    nodes = %w(b c d hub alternate)
+    nodes.each do |high|
+      nodes.each do |low|
+        next if high == low
+        choices << "    if value > 10\n      a.replace(#{high}, 0)\n    else\n      a.replace(#{low}, 0)\n    end\n    a.link(0).read(1)"
+      end
+    end
+    body = choices.first(17) + ["    a.link(0).read(2)", choices[0], choices[15]]
+    # The seventeenth choice misses each of the 16 producers. Even the
+    # shortest mismatch visits both selectors and one pair of leaves.
+    # After exhausting the method budget, even choice zero needs a fresh read.
+    misses = AdamasV2::ProjectNativeInstanceLinkStates::MAX_TRANSFER_VISITS // (16 * 3) + 1
+    body << choices[16]
+    misses.times { body << "    a.link(0).read(2)" }
+    body << choices[0]
+    origins = series_selection_origins(source[0, start] + body.join("\n") + "\n" + source[finish..])
+    origins.size.should eq(22 + misses)
+    origins.first(18).all?(&.nil?).should be_true
+    origins[18, 2].should eq([0, 15])
+    origins[20..].all?(&.nil?).should be_true
+  end
+end

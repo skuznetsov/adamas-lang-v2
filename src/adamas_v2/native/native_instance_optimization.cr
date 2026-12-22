@@ -884,11 +884,11 @@ module AdamasV2
         proofs = @projections ||= [] of ProjectionProof
         retained = 0
         projection = nil
-        candidate = nil
+        suspended = false
         proofs.each do |proof|
           retained += proof.definitions.size
           if proof.pending
-            candidate = proof if proof.same_path?(op)
+            suspended = true
             next
           end
           if proof.last_link_store == @last_link_store
@@ -897,24 +897,37 @@ module AdamasV2
           end
           return proof.projection if proof.same_path?(op)
         end
-        # A conditional hit suspends both fast paths. Only the completed
-        # trace of this read can re-establish the proof and its dependencies.
         projection ||= NativeInstanceFieldProjection.new(op, links, definitions)
-        if candidate
+        return if projection.size.zero?
+        # A changed intermediate read does not disprove a later restoration.
+        # Keep unmatched versions suspended in the same bounded table. Only a
+        # hit exchanges its old dependencies for this read's complete trace.
+        if suspended && (candidate = restored_proof(proofs, op, projection))
           proofs.delete(candidate)
           retained -= candidate.definitions.size
-          if projection.producer.same?(op)
-            checker = @equivalence ||= ProjectionEquivalence.new
-            projection = candidate.projection if checker.equivalent?(candidate.projection, projection)
-          end
+          projection = candidate.projection
         end
-        return if projection.size.zero?
         # Two paths can share one SSA producer but lose different proofs
         # on the next store. Charge each path its own vector length.
         if retained + definitions.size <= ProjectNativeInstanceLinkStates::MAX_INDEPENDENT_STATES
           proofs << ProjectionProof.new(op, projection, definitions, @last_link_store, @accesses, first_access, @cursor)
         end
         projection
+      end
+
+      private def restored_proof(proofs, op, projection) : ProjectionProof?
+        proofs.reverse_each do |proof|
+          next unless proof.pending && proof.same_path?(op)
+          if projection.producer.same?(op)
+            checker = @equivalence ||= ProjectionEquivalence.new
+            return proof if checker.equivalent?(proof.projection, projection)
+          elsif proof.projection.same?(projection)
+            # An active vector hit already proved this producer. Retire its
+            # suspended copy for this path without comparing unrelated versions.
+            return proof
+          end
+        end
+        nil
       end
 
       # Repeated edges and cycles are finite because the source path has a fixed length.

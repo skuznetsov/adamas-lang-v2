@@ -1013,6 +1013,20 @@ A changed guard source supplies no such proof. Keep the actual branch,
 its arithmetic and any physical writeback. Replace the saved dependencies
 with the current trace even when both paths select the same scalar.
 
+Through a series of conditional writes, keep unmatched versions of the
+same path suspended in the existing table. An intermediate read can need
+a different select or none at all. Neither case rules out later restoration.
+Compare a fresh selection against suspended producers newest first, stopping
+at the first full proof. If an active vector already supplied a producer,
+only retire a suspended entry for that same producer and path. Keep each
+read's own arithmetic and record the current dependencies on admission.
+
+In the [compensating writes](../spec/native/fixtures/instance-bridge-compensating-writes/main.cr),
+inputs above 10 reach `b`, then `d`, then `b` again. Other inputs always
+reach `c`, even though the final write changes the physical graph there.
+The third read can use the first select. Moving just the final cut to 11
+leaves a counterexample at 11, so the third read needs its own selection.
+
 For the [guarded link](../spec/native/fixtures/instance-bridge-guarded-write/main.cr),
 the read visits `hub` only above 10. Its link changes only at or below
 10. Raising the setter threshold to 11 makes the change visible at 11.
@@ -1021,18 +1035,19 @@ the read visits `b` at or below 10. The update above 10 can still
 overflow, even though the next read selects `c` there.
 
 Sum the lengths of retained vectors, which can now differ. Allow at most
-32 definitions per method, charging suspended paths and shared producers
-per path. Retire a matched suspended candidate before charging its
+32 definitions per method, charging each retained path version separately
+even for shared producers. Retire a matched candidate before charging its
 replacement. At capacity retain existing proofs and emit misses locally.
 Each dependency set comes from a disjoint interval of the already
 budgeted access trace. A lookup compares at most 32 definitions and
 checks at most 32 paths, each no longer than the current read when
 comparing getter steps. A store tests one location per live proof.
 Revalidation has a separate limit of 4096 visits across the method and
-depth 64. Both successful and failed comparisons consume visits, including
-any retry with physical placement. A cached producer has at most 31 selects
-from its original admission under the 32-definition limit. Skip comparison
-if the fresh schedule has more than 31 selects. Single-input reads can
+depth 64. Every attempted version shares this budget across reads, including
+failed comparisons and any retry with physical placement. A cached producer
+has at most 31 selects from its original admission under the 32-definition
+limit. Skip comparison if the fresh schedule has more than 31 selects.
+Single-input reads can
 still emit larger schedules. An unknown result or exhausted comparison
 budget keeps the current read's own selection. The link transfer and full
 access trace retain their independent limits.

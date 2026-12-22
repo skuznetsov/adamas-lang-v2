@@ -7504,40 +7504,46 @@ describe "ProductCompiler repeated projected field reads" do
   end
 end
 
+private def check_link_restoration_at_collection(fixture : String, before : Int32, &)
+  observer = File.join(__DIR__, "fixtures/instance-bridge-guarded-write/observe.c")
+  last = "    a.link(0).link(0).read(#{before})"
+  source = File.read(File.join(__DIR__, "fixtures", fixture, "main.cr")).sub(last,
+    "#{last}\n    barrier = ::Node.new(99)\n    a.link(0).link(0).read(#{before + 1})")
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("guarded-link-gc") do |scratch|
+    project = File.join(scratch, "source")
+    Dir.mkdir(project)
+    File.write(File.join(project, "main.cr"), source)
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+    oracle[:success].should be_true, oracle[:stderr]
+    host = compile_native_instance_probe_host(scratch, observer)
+    %w(debug release).each do |mode|
+      output = File.join(scratch, mode)
+      observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+        transform_ir: ->(ir : String) {
+          count = ir.match(/@instance_roots = internal global \[(\d+) x ptr\]/).not_nil![1]
+          expose_native_root_slots(ir) + "\ndefine i64 @adamas_spec_root_count() { ret i64 #{count} }\n"
+        }, link_object: host,
+        instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      plan = observed.report.not_nil!.instance_plan
+      local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+      adds = body.scan(/@llvm\.sadd\.with\.overflow\.i32\(i32 (%linked_scalar_\d+(?:_\d+)?), i32 (\d+)\)/)
+      yield adds
+      stdout, stderr = IO::Memory.new, IO::Memory.new
+      status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+        output: stdout, error: stderr)
+      status.success?.should be_true, stderr.to_s
+      stdout.to_s.should eq(oracle[:stdout])
+    end
+  end
+end
+
 describe "ProductCompiler guarded link writes" do
   it "publishes the changed physical link across collection on the unreachable path" do
-    fixture = File.join(__DIR__, "fixtures/instance-bridge-guarded-write")
-    source = File.read(File.join(fixture, "main.cr")).sub(
-      "    a.link(0).link(0).read(2)",
-      "    a.link(0).link(0).read(2)\n    barrier = ::Node.new(99)\n    a.link(0).link(0).read(3)")
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("guarded-link-gc") do |scratch|
-      project = File.join(scratch, "source")
-      Dir.mkdir(project)
-      File.write(File.join(project, "main.cr"), source)
-      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
-      oracle[:success].should be_true, oracle[:stderr]
-      host = compile_native_instance_probe_host(scratch, File.join(fixture, "observe.c"))
-      %w(debug release).each do |mode|
-        output = File.join(scratch, mode)
-        observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
-          transform_ir: ->(ir : String) {
-            count = ir.match(/@instance_roots = internal global \[(\d+) x ptr\]/).not_nil![1]
-            expose_native_root_slots(ir) + "\ndefine i64 @adamas_spec_root_count() { ret i64 #{count} }\n"
-          }, link_object: host,
-          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
-        plan = observed.report.not_nil!.instance_plan
-        local = plan.method_irs.find! { |entry| entry.method.name == "local" }
-        body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
-        adds = body.scan(/@llvm\.sadd\.with\.overflow\.i32\(i32 (%linked_scalar_\d+(?:_\d+)?), i32 (\d+)\)/)
-        adds.map(&.[2]).should eq(["1", "2", "3"])
-        adds[0][1].should eq(adds[1][1])
-        adds[2][1].should_not eq(adds[1][1])
-        stdout, stderr = IO::Memory.new, IO::Memory.new
-        status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
-          output: stdout, error: stderr)
-        status.success?.should be_true, stderr.to_s
-        stdout.to_s.should eq(oracle[:stdout])
-      end
+    check_link_restoration_at_collection("instance-bridge-guarded-write", 2) do |adds|
+      adds.map(&.[2]).should eq(["1", "2", "3"])
+      adds[0][1].should eq(adds[1][1])
+      adds[2][1].should_not eq(adds[1][1])
     end
   end
 
@@ -7612,6 +7618,74 @@ describe "ProductCompiler guarded scalar writes" do
       oracle[:stderr].should contain("OverflowError")
       %w(debug release).each do |mode|
         output = File.join(scratch, "overflow-#{mode}")
+        observe_native_instance_emission(project, output, mode,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+          output: stdout, error: stderr)
+        status.exit_signal?.should eq(Signal::TRAP), stderr.to_s
+        stdout.to_s.should be_empty
+      end
+    end
+  end
+end
+
+describe "ProductCompiler compensating link writes" do
+  it "reuses the first projection after restoration while preserving the intermediate read" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-compensating-writes")
+    original = File.read(File.join(fixture, "main.cr"))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("compensating-links") do |scratch|
+      {10, 11}.each do |threshold|
+        project = File.join(scratch, "source-#{threshold}")
+        Dir.mkdir(project)
+        source = original.sub("if value > 10\n      hub.replace(b, 0)", "if value > #{threshold}\n      hub.replace(b, 0)")
+        File.write(File.join(project, "main.cr"), source)
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq(threshold == 10 ? "43\n23\n23\n" : "43\n53\n23\n")
+        %w(debug release).each do |mode|
+          output = File.join(scratch, "#{mode}-#{threshold}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+          selected = body.scan(/(%linked_scalar_\d+(?:_\d+)?) = select i1 %link_condition_\d+, i32 /).map(&.[1])
+          adds = body.scan(/@llvm\.sadd\.with\.overflow\.i32\(i32 (%linked_scalar_\d+(?:_\d+)?), i32 (\d+)\)/)
+          native_reference_program_output(output).should eq(oracle[:stdout])
+          adds.map(&.[2]).should eq(["1", "2", "3"]), body
+          selected.size.should eq(threshold == 10 ? 2 : 4), body
+          adds[0][1].should eq(selected[0]), body
+          adds[1][1].should eq(selected[1]), body
+          adds[1][1].should_not eq(adds[0][1]), body
+          adds[2][1].should eq(threshold == 10 ? selected[0] : selected.last), body
+        end
+      end
+    end
+  end
+
+  it "keeps restored links and roots physically valid during collection" do
+    check_link_restoration_at_collection("instance-bridge-compensating-writes", 3) do |adds|
+      adds.map(&.[2]).should eq(["1", "2", "3", "4"])
+      adds[1][1].should_not eq(adds[0][1])
+      adds[2][1].should eq(adds[0][1])
+      adds[3][1].should_not eq(adds[2][1])
+    end
+  end
+
+  it "retains checked arithmetic on the intermediate projection" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-compensating-writes")
+    source = File.read(File.join(fixture, "main.cr")).sub("d = ::Node.new(50)", "d = ::Node.new(2147483647)")
+    source = source.split("puts(owner.local(10))", 2).first + "puts(owner.local(11))\n"
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("compensating-links-overflow") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_false
+      oracle[:stderr].should contain("OverflowError")
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
         observe_native_instance_emission(project, output, mode,
           instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
         stdout, stderr = IO::Memory.new, IO::Memory.new

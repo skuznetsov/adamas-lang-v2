@@ -682,7 +682,10 @@ write drops the affected proofs. After a conditional write, reuse
 requires the same scalar definition on every reachable signed interval.
 Refresh the entire dependency set even when a new intermediate holder
 leads to the same leaf. Independent paths can keep their selected scalar.
-Every allocation ends reuse.
+An intervening read with a different result leaves older proofs suspended
+within the same budget. Each version carries its own dependencies, so an
+unconditional write can discard it even while suspended. Every allocation
+clears all versions.
 The [product probe](../spec/native/native_instance_product_integration_spec.cr)
 updates the holder's scalar between two reads of its child's scalar.
 It rebuilds the selection after the fifth heap request. The
@@ -696,6 +699,9 @@ inspects the physical link even when the read cannot reach the holder.
 Both earlier reads share one scalar selection. A third read after the
 allocation recomputes it. The observer checks slot contents directly
 because a conservative collector can also retain incidental pointers.
+The same observer checks [compensating writes](../spec/native/fixtures/instance-bridge-compensating-writes/main.cr).
+Only the first and third reads share a selection. The middle read retains
+its own overflow check and the fourth read after allocation starts fresh.
 This grants no permission to discard a physical link, setter, allocation,
 root or writeback. Ordinary calls and unconditional stores still count once.
 A post-choice external receiver lacks a local proof. Exhausting the escape
