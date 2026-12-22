@@ -343,11 +343,6 @@ module AdamasV2
 
     private alias PendingLink = NativeInstanceRangeSelect(String)
 
-    private def emit_link_select(choice : PendingLink, selected : String) : String
-      @lines << "  #{selected} = select i1 #{link_condition(choice.guard)}, ptr #{choice.high}, ptr #{choice.low}"
-      selected
-    end
-
     # Only comparisons and pointer selects can be speculated. Both children
     # are already rooted. Setters select objects and factory returns select slots.
     private def emit_link_choice(
@@ -367,6 +362,12 @@ module AdamasV2
       operands = [] of String | PendingLink
       result = "%#{prefix}_#{result_id}"
       index = 0
+      emit = ->(guard : ProjectNativeInstanceIRReferenceChoice, yes : String, no : String, final : Bool) {
+        name = final ? result : "#{result}_#{index}"
+        index += 1
+        @lines << "  #{name} = select i1 #{link_condition(guard)}, ptr #{yes}, ptr #{no}"
+        name
+      }
       until pending.empty?
         guard, phase, prior = pending.pop
         axis = guard.parameter_id
@@ -375,15 +376,9 @@ module AdamasV2
           if simplify
             path[axis] = prior
             path.delete(axis) if prior == full
-            operands << PendingLink.join(guard, high, low) do |child|
-              name = "#{result}_#{index}"
-              index += 1
-              emit_link_select(child, name)
-            end
+            operands << PendingLink.join(guard, high, low) { |child| child.materialize(&emit) }
           else
-            selected = guard.same?(choice) ? result : "#{result}_#{index}"
-            operands << emit_link_select(PendingLink.new(guard, high.as(String), low.as(String)), selected)
-            index += 1
+            operands << emit.call(guard, high.as(String), low.as(String), guard.same?(choice))
           end
           next
         end
@@ -404,7 +399,7 @@ module AdamasV2
         end
       end
       root = operands.pop
-      root.is_a?(PendingLink) ? emit_link_select(root, result) : root
+      root.is_a?(PendingLink) ? root.materialize(true, &emit) : root
     end
 
     # Validate even unreachable guards. Reserve the original dominating

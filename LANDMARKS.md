@@ -454,6 +454,20 @@ payloads. The [product probe](spec/native/native_instance_product_integration_sp
 checks 30 roots. A discarded fourth root failed before allocation seven.
 Recheck when changing comparison semantics, field identity or root layout.
 
+For [nested ranges](spec/native/fixtures/instance-bridge-propagated-ranges/main.cr),
+carry both endpoint identities through up to 31 pending cuts on one
+parameter. At a redundant join, only the lowest interval of the upper
+subtree inherits the lower result. Dropping that operand kept the right
+instruction counts but printed 34 instead of 45. The
+[budget test](spec/native/project_native_instance_program_spec.cr)
+caught a depth-only limit on two arms with 32 cuts in total.
+Against `63f6963`, [the factory](spec/native/native_instance_product_integration_spec.cr)
+drops from six comparisons and six pointer selects to four of each before
+LLVM in all three forwarding modes. Direct and empty IR matched on
+seven inputs. Thirteen calls and two main objects keep 54 physical roots.
+Recheck on changes to comparison order, operand identity, limits or
+root layout. No runtime speedup is inferred.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

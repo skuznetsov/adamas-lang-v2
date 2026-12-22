@@ -4824,6 +4824,109 @@ describe "multiple local link proofs" do
 end
 
 describe "range-equivalent local reference guards" do
+  it "propagates signed ranges through both nested arms of a local reference selection" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    start = source.index("    a.replace(d, 0)").not_nil!
+    finish = source.index("    b_alias.step", start).not_nil!
+    choose = ->(test : String, high : String, low : String) { "if #{test}\n#{high}\nelse\n#{low}\nend" }
+    a, b, c, d = %w(a b c d).map { |child| "hub.replace(#{child}, 0)" }
+    high = choose.call("x > 30", a, choose.call("x > 20", c, b))
+    low = choose.call("x > 0", choose.call("x > 10", b, d), a)
+    independent = choose.call("x > 0", choose.call("y > 10", b, d), a)
+    distinct = choose.call("x > 0", choose.call("x > 10", d, d), a)
+    { {low, false, [0, 10, 20, 30]},
+     {independent, false, [0, 10, 15, 20, 30]},
+     {distinct, true, [0, 15, 20, 30]} }.each do |lower, equal_payload, expected|
+      branch = choose.call("x > 15", high, lower)
+      variant = source[0, start] + "    a.replace(hub, 0)\n" + branch + "\n" + source[finish..]
+      # Equal payloads still denote distinct objects with distinct writes.
+      if equal_payload
+        variant = variant.sub("d = ::Node.new(40)", "d = ::Node.new(20)").sub("d_alias.step(5)", "d_alias.step(3)")
+      end
+      program = build_foreign_graph_variant(variant)
+      with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+          AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        proof.scalarized?(ir).should be_true
+        selections = proof.forwards[ir.operations[-2]].selections
+        selections.map(&.guard.threshold).sort.should eq(expected)
+        a_id, b_id, c_id, d_id = ir.allocations.first(4).map(&.result_id)
+        # Resolve the emitted schedule independently of its shape or ordering.
+        {Int32::MIN, 0, 1, 10, 11, 15, 16, 20, 21, 30, 31, Int32::MAX}.each do |x|
+          {10, 11}.each do |y|
+            target = case x
+                     when Int32::MIN..0, 31..Int32::MAX then a_id
+                     when 21..30                        then c_id
+                     when 16..20                        then b_id
+                     else
+                       axis = lower == independent ? y : x
+                       axis > 10 && !equal_payload ? b_id : d_id
+                     end
+            results = [] of Int32
+            selections.each do |choice|
+              test = choice.guard.parameter_id == 1 ? x : y
+              input = test > choice.guard.threshold ? choice.high : choice.low
+              results << (input.is_a?(Int32) ? results[input] : input.receiver_id)
+            end
+            results.last.should eq(target)
+          end
+        end
+      end
+      with_scalar_policy_manifest("bdwgc-8.2.12-scanned-instance-v1") do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        op = ir.operations.find! { |entry| entry.scalar_call.try(&.choice) }
+        setter = op.scalar_call.not_nil!.target
+        llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        selects = llvm.scan(/%link_argument_#{op.result_id}(?:_\d+)? = select i1 (%\w+), ptr /)
+        cuts = llvm.scan(/(%link_condition_\d+) = icmp sgt i32 %argument(?:_\d+)?, (-?\d+)/)
+        conditions = cuts.to_h { |match| {match[1], match[2].to_i} }
+        selects.map { |match| conditions[match[1]] }.sort.should eq(expected)
+        llvm.scan(/call i32 @#{plan.method_symbol(setter)}\(/).size.should eq(2)
+      end
+    end
+  end
+
+  it "ends range propagation after 31 pending cuts without dropping the next condition" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-propagated-ranges/main.cr"))
+    start = source.index("    if choice > 15").not_nil!
+    finish = source.index("  end\n\n  def read", start).not_nil!
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    # Test both a chain and a split tree. Limiting only the depth would
+    # let two individually small arms exceed the budget at their join.
+    { {0, 31}, {0, 32}, {15, 31}, {15, 32} }.each do |pivot, count|
+      # The arms alternate away from b. Only their shared cut is redundant.
+      upper = lower = "b"
+      (1...(count - pivot)).each do |step|
+        child = step.odd? ? "c" : "b"
+        upper = "if choice > #{pivot + step}\n#{child}\nelse\n#{upper}\nend"
+      end
+      (1..pivot).each do |step|
+        child = step.odd? ? "c" : "b"
+        lower = "if choice > #{pivot - step}\n#{lower}\nelse\n#{child}\nend"
+      end
+      variant = source[0, start] + "if choice > #{pivot}\n#{upper}\nelse\n#{lower}\nend\n" + source[finish..]
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(build_foreign_graph_variant(variant), facts)
+      llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields)
+      expected = (0...count).to_a
+      expected.delete(pivot) if count == 31
+      guards = llvm.scan(/(%link_condition_\d+) = icmp sgt i32 %argument, (\d+)\n/).to_h { |m| {m[1], m[2].to_i} }
+      guards.values.sort.should eq(expected)
+      selections = llvm.scan(/(%return_root_\w+) = select i1 (%link_condition_\d+), ptr (%\w+), ptr (%\w+)/)
+      selections.size.should eq(expected.size)
+      llvm.should contain("ret ptr #{selections.last[1]}\n")
+      if count == 32
+        # The two completed subtrees split at 31 and 0. In a chain the
+        # low arm is just the same b slot as the low arm at 1.
+        by_cut = selections.to_h { |m| {guards[m[2]], m} }
+        by_cut[pivot][3].should eq(by_cut[31][1])
+        by_cut[pivot][4].should eq(pivot.zero? ? by_cut[1][4] : by_cut[0][1])
+      end
+    end
+  end
+
   it "reduces projected and physical selections only where signed ranges justify it" do
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
     # c and d have equal contents, but their distinct writes and roots matter.

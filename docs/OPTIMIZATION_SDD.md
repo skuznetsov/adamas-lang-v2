@@ -973,9 +973,9 @@ to select one definition. The complete link maps remain available to
 later reads. Rebuild the scalar choices at each read because even an
 unchanged graph can have newer writes.
 
-Visit both arms before their parent. Delay the top select of each arm
-until checking the adjacent ranges as described below. Reuse identical
-inputs and intern each surviving select by formal, signed cut and ordered
+Visit both arms before their parent. Keep connected ranges pending
+until a boundary or the root requires a value. Reuse identical inputs
+and intern each surviving select by formal, signed cut and ordered
 pair of inputs. Each input is a definition or the index of an earlier
 select in this read. Dropping a cut retains the shared input and every
 other live descendant. The last select gives the result. With no selects,
@@ -1044,21 +1044,46 @@ proportional to nesting depth. It also folds identical SSA operands
 bottom up. Direct and empty schedules keep the full tree.
 
 At a join on `x > k`, the [range rule](../src/adamas_v2/native/native_instance_optimization.cr)
-examines one pending select per arm on the same immutable formal. For
-`l < k < h`, suppose the high arm selects A or B at h and the low arm
-selects B or C at l. The intervals `(k, h]` and `(l, k]` both produce B.
+compares the lowest interval of the high arm with the highest interval
+of the low arm. Follow only cuts on the same immutable parameter x.
+For `l < k < h`, suppose the high arm selects A or B at h and the low
+arm selects B or C at l. The intervals `(k, h]` and `(l, k]` both produce B.
 On the remaining ranges `x <= l` and `x > h`, all three predicates agree.
 Drop k and select A above h, B above l and C otherwise. If one arm
 already supplies B everywhere, keep just the other arm's select.
 Require the same SSA operand or the same projected definition or select
 index. Equal payloads on different objects do not establish identity.
 
-This is local to the join. Keep every original comparison available for
-other uses. Never infer a method's domain from observed calls. Each join
-does constant work and creates no extra paths. The
-[factory example](../spec/native/fixtures/instance-bridge-equivalent-guards/main.cr)
+Cache the two outermost inputs of each pending subtree. They suffice
+even when several other cuts separate the matching intervals from the
+parent. When both arms contain selects and the touching inputs match,
+mark the cut redundant. During emission, build the lower subtree first
+and feed its result down the low edges of the upper subtree to replace
+its lowest interval. Above the parent cut the lower subtree always
+returns its highest input, which is exactly the value being replaced.
+At or below the cut every comparison in the upper subtree takes its low
+edge. Repeating this substitution preserves the other intervals.
+
+Keep at most 31 pending cuts per connected subtree, including marked
+joins. Before a join would exceed that limit, emit its children and
+start a new window with their opaque results. A change of formal or
+an out-of-order threshold likewise closes that arm. Each endpoint test
+takes constant work. Each pending node is emitted or skipped once.
+There is no product of paths, and the containing pointer traversal
+still uses space proportional to nesting depth. The multi-input transfer
+keeps its separate bounds of 32 leaf occurrences, 4096 visits and depth 64.
+Never infer a method's domain from observed calls or transfer a range
+across a write or a different read.
+
+The [adjacent example](../spec/native/fixtures/instance-bridge-equivalent-guards/main.cr)
 drops the comparison at 15 even though inputs 15 and 16 reach opposite
-arms. Each returns its own slot for B. The cuts at 10 and 20 remain.
+arms. The [nested example](../spec/native/fixtures/instance-bridge-propagated-ranges/main.cr)
+returns B throughout `(10, 20]` and C throughout `(20, 30]`. It drops
+both 15 and 25, retaining 10, 20, 30 and 35. The
+[boundary test](../spec/native/project_native_instance_program_spec.cr)
+adds a redundant outer cut to alternating leaves in a chain and in a
+tree split across both arms. The cut disappears with 31 pending
+comparisons and survives at 32.
 
 Validate the comparison binding of every original guard before pruning,
 including guards in unreachable arms. Reserve one definition per method

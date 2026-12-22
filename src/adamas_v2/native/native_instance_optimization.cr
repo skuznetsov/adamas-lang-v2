@@ -46,31 +46,60 @@ module AdamasV2
   # write or phi. Two equal Int32 values need not have the same provenance.
   record NativeInstanceFieldDefinition, receiver_id : Int32, source : NativeInstanceFieldSource
 
-  # Keep one pending select per arm. Only materialize it once the parent
-  # has checked whether the two intervals touching its cut agree.
-  struct NativeInstanceRangeSelect(T)
-    getter guard : ProjectNativeInstanceIRReferenceChoice
-    getter high : T
-    getter low : T
+  # A pending subtree covers adjacent signed intervals on one formal.
+  # Its outermost inputs are enough to check the next cut in constant time.
+  class NativeInstanceRangeSelect(T)
+    MAX_CUTS = ProjectNativeInstanceLinkStates::MAX_INDEPENDENT_STATES - 1
 
-    def initialize(@guard, @high, @low)
+    getter guard : ProjectNativeInstanceIRReferenceChoice
+    getter cuts : Int32
+    getter highest : T
+    getter lowest : T
+
+    private def initialize(@guard, @high : self | T, @low : self | T, @cuts, @redundant_cut : Bool)
+      high, low = @high, @low
+      @highest = high.is_a?(self) ? high.highest : high
+      @lowest = low.is_a?(self) ? low.lowest : low
     end
 
     def self.join(guard, high : self | T, low : self | T, & : self -> T) : self | T
-      # Above k, x > h can differ from x > k only on (k, h].
-      # Below k the dual interval is (l, k]. Never mix formal axes.
-      upper = high if high.is_a?(self) && high.guard.parameter_id == guard.parameter_id && high.guard.threshold > guard.threshold
-      lower = low if low.is_a?(self) && low.guard.parameter_id == guard.parameter_id && low.guard.threshold < guard.threshold
-      return upper if upper && upper.low == low
-      return lower if lower && lower.high == high
-      if upper && lower && upper.low == lower.high
-        # The same value covers (l, h]. Extend the low arm up to h.
-        return new(upper.guard, upper.high, yield lower)
+      # A different axis or a full window ends the proof. Keep the computed
+      # operand, with no range facts crossing that boundary.
+      if high.is_a?(self) && (high.guard.parameter_id != guard.parameter_id || high.guard.threshold <= guard.threshold)
+        high = yield high
+      end
+      if low.is_a?(self) && (low.guard.parameter_id != guard.parameter_id || low.guard.threshold >= guard.threshold)
+        low = yield low
+      end
+      cuts = 1 + (high.is_a?(self) ? high.cuts : 0) + (low.is_a?(self) ? low.cuts : 0)
+      if cuts > MAX_CUTS
+        high = yield high if high.is_a?(self)
+        low = yield low if low.is_a?(self)
+        cuts = 1
       end
 
-      yes = high.is_a?(self) ? yield high : high
-      no = low.is_a?(self) ? yield low : low
-      yes == no ? yes : new(guard, yes, no)
+      above = high.is_a?(self) ? high.lowest : high
+      below = low.is_a?(self) ? low.highest : low
+      redundant = above == below
+      if redundant
+        return high unless low.is_a?(self)
+        return low unless high.is_a?(self)
+      end
+      new(guard, high, low, cuts, redundant)
+    end
+
+    # At a redundant cut, extend the lower subtree to cover the lowest
+    # interval of the upper one. Pass its result only down that low edge.
+    # Every pending node is consumed once, including across several joins.
+    def materialize(final : Bool = false, tail : T? = nil, &emit : ProjectNativeInstanceIRReferenceChoice, T, T, Bool -> T) : T
+      high, low = @high, @low
+      if @redundant_cut
+        suffix = low.as(self).materialize(false, tail, &emit)
+        return high.as(self).materialize(final, suffix, &emit)
+      end
+      yes = high.is_a?(self) ? high.materialize(false, nil, &emit) : high
+      no = low.is_a?(self) ? low.materialize(false, tail, &emit) : (tail.nil? ? low : tail)
+      emit.call(@guard, yes, no, final)
     end
   end
 
@@ -113,11 +142,12 @@ module AdamasV2
     end
 
     private def self.intern(child : Pending, selects, seen) : Int32
-      guard = child.guard
-      seen[{guard.parameter_id, guard.threshold, child.high, child.low}] ||= begin
-        selects << new(guard, child.high, child.low)
-        selects.size - 1
-      end
+      child.materialize do |guard, high, low, _|
+        seen[{guard.parameter_id, guard.threshold, high, low}] ||= begin
+          selects << new(guard, high, low)
+          selects.size - 1
+        end
+      end.as(Int32)
     end
   end
 

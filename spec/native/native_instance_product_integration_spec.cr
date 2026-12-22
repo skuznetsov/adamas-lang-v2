@@ -6776,6 +6776,16 @@ private def check_factory_guards(name : String, expected : String, *, roots : In
 end
 
 describe "ProductCompiler dynamic graph returns" do
+  it "propagates range proofs through nested factory selections while retaining physical roots" do
+    expected = "45\n45\n23\n23\n23\n23\n34\n34\n34\n34\n45\n45\n12\n100\n"
+    check_factory_guards("propagated-ranges", expected, roots: 54) do |body, _slots, direct|
+      comparisons = body.scan(/(%link_condition_\d+) = icmp sgt i32 %argument, (\d+)\n/)
+      comparisons.map(&.[2]).sort.should eq(direct ? %w(10 15 20 25 30 35) : %w(10 20 30 35))
+      selections = body.scan(/= select i1 %link_condition_\d+, ptr /)
+      selections.size.should eq(direct ? 6 : 4)
+    end
+  end
+
   it "reduces repeated and inverted factory guards while retaining every physical root" do
     check_factory_guards("nested-guards", "12\n34\n34\n100\n", roots: 14) do |body, slots, direct|
       conditions = body.scan(/(%link_condition_\d+) = icmp sgt i32 %argument, 0\n/)

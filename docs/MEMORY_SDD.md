@@ -1215,6 +1215,15 @@ Eliminating the cut at 15 changes only the slot selection. The same probe
 checks all 30 roots for seven calls and two main objects, including a
 negative control that clears the last unselectable `d` after all calls.
 
+The [nested range fixture](../spec/native/fixtures/instance-bridge-propagated-ranges/main.cr)
+removes two comparisons from the return choice. All four objects remain
+possible results. Each of thirteen calls still publishes four distinct
+slots before returning. With the two main objects, the probe checks 54
+roots before and after collection. The last call returns `a`. Clearing
+only its self-linked `d` slot before worker exit must lose just that
+object after the worker is gone. This also checks the lifetime of an
+unselected alternative.
+
 The [inverse selection fixture](../spec/native/fixtures/instance-bridge-inverted-choice/main.cr)
 keeps fourteen physical roots. Its second getter may reuse the first
 getter's slot selection inside an outer choice after collection. This
