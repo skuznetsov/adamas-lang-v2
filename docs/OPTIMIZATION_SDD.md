@@ -1038,6 +1038,23 @@ passes the whole-read comparison under every incoming set of bounds.
 Stop descending at a match. A path through a replaced parent contributes
 no further constraints to its children.
 
+For one producer and one shared node, keep the bounds used by each
+successful comparison. When a signed cut takes only one arm, intersect
+the proof with that half-interval if the incoming path alone forced it.
+A cut decided solely by a recursive split follows from that split.
+An undecided cut checks both arms. Accumulate requirements from both,
+including guards on the old producer and on scalar field merges.
+A later path can skip the comparison only if its entire interval on
+every required formal lies inside the proof. Discard these proofs when
+changing the producer or node. Propagate the original path bounds.
+
+In the [shared proof](../spec/native/fixtures/instance-bridge-proof-reuse/main.cr)
+example, both `0 < x <= 10` and `x > 20` reach the same selection on `y`.
+Comparing the old producer to that selection requires only `x > 0`.
+The gap reaches a different holder and keeps its own scalar input.
+Changing the old cut to 1 leaves the first comparison above 20 valid
+but requires rechecking the other interval, which fails at 1.
+
 In the [disjoint ranges](../spec/native/fixtures/instance-bridge-disjoint-ranges/main.cr)
 example, both `x <= 0` and `x > 10` reach the same choice on `y`. The
 change from `d` to `e` in the gap affects neither use. Both can use the
@@ -1076,10 +1093,14 @@ Revalidation has a separate limit of 4096 visits across the method and
 depth 64. Whole comparisons, suffix probes, live path occurrences and
 subtree comparisons share this budget across reads, including failed
 comparisons and any retry with physical placement. Charge the root and
-each incoming occurrence before copying bounds. A selector with at most
-32 leaf occurrences has at most 31 internal occurrences, even when nodes
-are shared. Discard a tentative partial schedule if either limit runs out
-or if a guard on a propagated edge is already decided. The original
+each incoming occurrence before copying bounds. Each proof probe costs
+one visit. A hit replaces the root comparison. On a miss the last probe
+and the comparison root share one visit. The number of saved proofs is
+bounded by incoming occurrences and their axes by the incoming path.
+A selector with at most 32 leaf occurrences has at most 31 internal
+occurrences, even when nodes are shared. Discard a tentative partial
+schedule if either limit runs out or if a guard on a propagated edge
+is already decided. The original
 32-definition limit admits at most 31 selects per cached producer.
 Skip comparison if the fresh schedule has more than 31 selects.
 Single-input reads can still emit

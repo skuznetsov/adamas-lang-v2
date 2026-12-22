@@ -5684,6 +5684,89 @@ private def partial_projection_source(branch, third_input = false)
 end
 
 describe "partial projected scalar graph reuse" do
+  {20, 19}.each do |old_cut|
+    it "revisits a prior upper bound after a different path with cut #{old_cut}" do
+      branch = <<-CODE
+    if y > 0
+      hub.replace(b, 0)
+    else
+      hub.replace(c, 0)
+    end
+    if x > #{old_cut}
+      if x > 30
+        a.replace(hub, 0)
+      else
+        a.replace(d, 0)
+      end
+    else
+      a.replace(hub, 0)
+    end
+    a.link(0).link(0).read(1)
+    if x > 0
+      if x > 30
+        a.replace(hub, 0)
+      else
+        if x > 20
+          a.replace(hub2, 0)
+        else
+          if x > 10
+            a.replace(hub, 0)
+          else
+            a.replace(d, 0)
+          end
+        end
+      end
+    else
+      a.replace(hub, 0)
+    end
+    a.link(0).link(0).read(2)
+    CODE
+      with_series_projections(partial_projection_source(branch)) do |proof, reads|
+        first, second = reads
+        fresh = proof.forwards[second]
+        choices = fresh.selections
+        choices.count { |s| s.high == 0 || s.low == 0 }.should eq(3)
+        fresh.selection_reuse(0).try(&.producer.result_id).should eq(old_cut == 20 ? first.result_id : nil)
+        if old_cut == 20
+          old = proof.forwards[first].projection_for_spec
+          current = fresh.projection_for_spec
+          # Visit x <= 0, then x > 30. The final (10, 20] path needs
+          # the first proof again. A cut at 19 would miss x == 20.
+          AdamasV2::NativeInstanceOptimizationSchedule.partial_twice_for_spec(old, current, 43).should eq([false, false])
+          AdamasV2::NativeInstanceOptimizationSchedule.partial_twice_for_spec(old, current, 44).should eq([true, false])
+        end
+      end
+    end
+  end
+
+  {0, 1}.each do |old_cut|
+    it "checks a shared selection across disjoint ranges with prior cut #{old_cut}" do
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-proof-reuse/main.cr"))
+        .sub("if x > 0", "if x > #{old_cut}")
+      with_series_projections(source) do |proof, reads|
+        first, second = reads
+        fresh = proof.forwards[second]
+        choices = fresh.selections
+        # The same y selection is reached above 20 and in (0, 10].
+        choices.map(&.guard.parameter_id).should eq([2, 1, 1, 1])
+        choices.count { |s| s.high == 0 || s.low == 0 }.should eq(2)
+        fresh.selection_reuse(0).try(&.producer.result_id).should eq(old_cut == 0 ? first.result_id : nil)
+        fresh.selection_origin.should be_nil
+        (1...choices.size).each { |i| fresh.selection_reuse(i).should be_nil }
+        if old_cut == 0
+          old = proof.forwards[first].projection_for_spec
+          current = fresh.projection_for_spec
+          # Both paths imply x > 0. Replaying the proof costs one
+          # visit instead of six. Spending the last visit discards the plan.
+          { {31, [false, false]}, {32, [true, false]},
+           {62, [true, false]}, {63, [true, true]} }.each do |budget, expected|
+            AdamasV2::NativeInstanceOptimizationSchedule.partial_twice_for_spec(old, current, budget).should eq(expected)
+          end
+        end
+      end
+    end
+  end
+
   {false, true}.each do |different|
     it "checks a shared selection on correlated paths with a changed leaf #{different}" do
       branch = <<-CODE
@@ -5787,6 +5870,14 @@ describe "partial projected scalar graph reuse" do
         choices.map(&.guard.parameter_id).should eq([2, 1, 1, 1, 1])
         choices.count { |choice| choice.high == 0 || choice.low == 0 }.should eq(3)
         fresh.selection_reuse(0).try(&.producer.result_id).should eq(complete ? first.result_id : nil)
+        if complete
+          old = proof.forwards[first].projection_for_spec
+          current = fresh.projection_for_spec
+          # The third path misses both proofs. Only the last probe can
+          # share the comparison root's visit. Charge the first miss too.
+          AdamasV2::NativeInstanceOptimizationSchedule.partial_twice_for_spec(old, current, 55).should eq([false, false])
+          AdamasV2::NativeInstanceOptimizationSchedule.partial_twice_for_spec(old, current, 56).should eq([true, false])
+        end
       end
     end
   end

@@ -537,6 +537,17 @@ in the 4096-visit budget. Recheck these and the
 [physical observer](spec/native/native_instance_product_integration_spec.cr)
 when changing selector normalization, budget accounting, barriers or roots.
 
+Against `c2b2b95`, [a shared choice](spec/native/fixtures/instance-bridge-proof-reuse/main.cr)
+needs 31 visits instead of 36 for partial reuse in internal SROA.
+Both incoming ranges imply `x > 0`. Remember only the bounds needed to
+prove equality for this producer and node. Keep every original path for
+propagation. The [budget checks](spec/native/project_native_instance_program_spec.cr)
+require a spare visit to publish, charge extra misses and reject a cut
+shifted by one. The [physical observer](spec/native/native_instance_product_integration_spec.cr)
+checks six roots and the changed link in the gap. Rebuild all four
+choices after allocation. Recheck on changes to signed cuts, comparison
+order, budget accounting or GC barriers.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

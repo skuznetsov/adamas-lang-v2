@@ -683,8 +683,12 @@ requires the same receiver and scalar definition on every signed interval
 reaching the reused part of the read. For a shared subtree, one producer
 must match all [disjoint incoming ranges](../spec/native/fixtures/instance-bridge-disjoint-ranges/main.cr),
 including their constraints on other formals. A gap can exclude a
-changed field from that comparison. The optimizer still consumes the
-full access trace and preserves every physical link and root obligation.
+changed field from that comparison. Paths to one node may
+[share a scalar equality proof](../spec/native/fixtures/instance-bridge-proof-reuse/main.cr)
+for the same producer. This grants no authority to merge link maps,
+remove physical stores or carry a scalar across an allocation.
+The optimizer still consumes the full access trace and preserves every
+physical link and root obligation.
 Refresh the entire dependency set even when a new intermediate holder
 leads to the same leaf. Independent paths can keep their selected scalar.
 An intervening read with a different result leaves older proofs suspended

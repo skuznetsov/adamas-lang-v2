@@ -779,17 +779,58 @@ module AdamasV2
         nil
       end
 
+      # A comparison that followed only one arm relies on the incoming
+      # bounds that forced it. A split proved both arms. Decisions forced
+      # by that split alone impose no constraint on another incoming path.
+      private record BranchProof, initial : Scope, required : Scope do
+        def record_decision(axis, cut, above) : Nil
+          return unless initial[axis].decide(cut) == above
+          prior = required[axis]
+          required[axis] = prior.branch(cut, above) if prior.decide(cut).nil?
+        end
+
+        def covers?(scope) : Bool
+          required.all? do |axis, bounds|
+            range = scope[axis]
+            range.lower >= bounds.lower && range.upper <= bounds.upper
+          end
+        end
+      end
+
       private def match_branch(candidates, choices, index, incoming) : NativeInstanceSelectedScalar?
         # One emitted operand must agree on every path to this node.
         candidates.each do |old|
           return if @remaining.zero?
-          matches = incoming.all? do |scope|
-            @ranges = scope.dup
-            compare(old, choices, old.size - 1, index, 0)
-          end
-          return NativeInstanceSelectedScalar.new(old.producer, old.size - 1) if matches
+          next unless matches_all_paths?(old, choices, index, incoming)
+          return NativeInstanceSelectedScalar.new(old.producer, old.size - 1)
         end
         nil
+      end
+
+      private def matches_all_paths?(old, choices, index, incoming) : Bool
+        # Only paths to this exact node from this producer can share proofs.
+        proven = [] of BranchProof if incoming.size > 1
+        incoming.each_with_index do |scope, i|
+          next if proven && covered?(proven, scope)
+          return false if @remaining.zero?
+          @ranges = scope.dup
+          proof = BranchProof.new(scope, Scope.new(Range.new)) if i + 1 < incoming.size
+          return false unless compare(old, choices, old.size - 1, index, 0, proof)
+          proven << proof if proven && proof
+        end
+        true
+      end
+
+      private def covered?(proven, scope) : Bool
+        proven.each_with_index do |proof, i|
+          return false if @remaining.zero?
+          hit = proof.covers?(scope)
+          # A miss on the last probe shares the visit to the comparison
+          # root. A hit replaces that visit. Charge every extra probe.
+          @remaining -= 1 if hit || i + 1 < proven.size
+          return true if hit
+        end
+        false
       end
 
       private def propagate(target, incoming, guard, above) : Bool
@@ -805,7 +846,7 @@ module AdamasV2
         true
       end
 
-      private def compare(left, right, old : NativeInstanceFieldInput, fresh : NativeInstanceFieldInput, depth : Int32) : Bool
+      private def compare(left, right, old : NativeInstanceFieldInput, fresh : NativeInstanceFieldInput, depth : Int32, proof : BranchProof? = nil) : Bool
         return false if @remaining.zero? || depth > ProjectNativeInstanceLinkStates::MAX_TRANSFER_DEPTH
         @remaining -= 1
         if old.is_a?(Int32)
@@ -828,14 +869,15 @@ module AdamasV2
         prior = @ranges[axis]
         if (decision = prior.decide(cut)).nil?
           @ranges[axis] = prior.branch(cut, true)
-          same = compare(left, right, high[0], high[1], depth + 1)
+          same = compare(left, right, high[0], high[1], depth + 1, proof)
           @ranges[axis] = prior.branch(cut, false)
-          same &&= compare(left, right, low[0], low[1], depth + 1)
+          same &&= compare(left, right, low[0], low[1], depth + 1, proof)
           @ranges[axis] = prior
           same
         else
+          proof.try &.record_decision(axis, cut, decision)
           pair = decision ? high : low
-          compare(left, right, pair[0], pair[1], depth + 1)
+          compare(left, right, pair[0], pair[1], depth + 1, proof)
         end
       end
     end

@@ -7801,6 +7801,23 @@ describe "ProductCompiler compensating link writes" do
 end
 
 describe "ProductCompiler disjoint ranges" do
+  it "keeps the physical links and expires a shared range proof at allocation" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-proof-reuse/main.cr"))
+      .sub("    a.link(0).link(0).read(2)", "    a.link(0).link(0).read(2)\n    barrier = ::Node.new(99)\n    a.link(0).link(0).read(3)")
+    # Both outer visits use hub, while the gap must publish hub2.
+    observer = File.read(File.join(__DIR__, "fixtures/instance-bridge-guarded-write/observe.c"))
+      .sub("input != 10 + (int32_t)barriers", "input != 1 + 10 * (int32_t)barriers")
+      .sub("input > 10 ? 2 : 5", "input == 11 ? 5 : 2")
+    {0, 1}.each do |old_cut|
+      # At 1 the shifted producer reaches d. It cannot replace the
+      # shared y selection even though it still agrees above 20.
+      program = source.sub("if x > 0", "if x > #{old_cut}")
+      check_physical_link_roots(program, observer, {5 + old_cut, 4}) do |adds|
+        adds.map(&.[2]).should eq(["1", "2", "3"])
+      end
+    end
+  end
+
   it "preserves shared projections and a boundary mismatch" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-disjoint-ranges")
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("disjoint-ranges") do |scratch|
