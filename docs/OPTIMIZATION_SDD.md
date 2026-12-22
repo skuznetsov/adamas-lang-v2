@@ -1177,22 +1177,25 @@ Reuse the selected slot for an identity projection and a single slot for
 a common target. Keep the original getter on incomplete coverage, missing
 roots or budget exhaustion. Publish no partial projection instructions.
 
-In the [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr),
-reuse a slot comparison across getters by the producing call's result ID
-and the candidate constructor ordinal. Within one placement plan these
-identify both operands of the comparison. Cache a new predicate only
-after every arm of its getter resolves. Each getter still selects its own
-targets and reloads the reference from the resulting slot. Main has a
-single success path, so every published predicate dominates its later
-uses. If main gains control-flow joins, restrict reuse to dominating
-definitions or clear the cache at those boundaries.
+The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
+shares pure slot expressions across proven getters within one emission
+of main. Use the operation and its ordered SSA operands as the key.
+A comparison uses the producer's selected address and the physical
+candidate slot. A disjunction uses both predicates. A pointer `select`
+uses its predicate, true address and false address in that order. Resolve
+children first so identical inner selections can serve different outer
+choices. Publish new definitions together only after every arm resolves.
+Each getter still reloads the object through its slot. Main has a single
+success path, so published definitions dominate later uses. If main gains
+control-flow joins, restrict reuse to dominating definitions or clear
+the cache at those boundaries.
 
 For each non-identity projection, group arms by the exact target slot
 expression after resolving every key and target. The producer returns
 exactly one of the covered slots. Use the largest group as the default,
 breaking ties in reverse arm order. Combine the comparisons for each
-other group with `or i1` and emit one pointer `select` for that group.
-All-distinct targets retain the old order. Equal field values cannot
+other group with `or i1` and emit or reuse one pointer `select` for that
+group. All-distinct targets retain the old order. Equal field values cannot
 merge distinct slots. Different dynamic expressions may still select
 the same slot at runtime. No grouping reduces the analysis charge or
 publishes a projected value before validation.
@@ -1201,9 +1204,12 @@ The [repeated-target fixture](../spec/native/fixtures/instance-bridge-repeated-c
 projects `[A, B, B]` and `[A, A, B]` from each of three calls. Each getter
 uses one comparison and one pointer selection. The two getters need
 different predicates even though they share the same candidate slots.
+With both fields mapped to `[A, B, B]`, six getter loads use just three
+selections, one per invocation, across an intervening collection.
 The [five-arm test](../spec/native/project_native_instance_program_spec.cr)
-projects `[A, B, A, B, A]` onto equal-valued objects. Two comparisons
-feed a single disjunction and one pointer selection.
+projects `[A, B, A, B, A]` twice onto equal-valued objects, then follows
+two more links. Two comparisons feed one disjunction. The ordered target
+pairs `(B, A)`, `(H, C)` and `(H, A)` require three separate selections.
 
 The [product tests](../spec/native/native_instance_product_integration_spec.cr)
 compare two invocations of the same factory against pinned Crystal.
@@ -1221,8 +1227,10 @@ a second input. Save a link, allocate between two reads of a holder,
 then overwrite a link through an alias and read saved and current values.
 Forward four holder getters and three link getters. Keep both reads of
 the original cycle selections since either could have been overwritten.
-Ten selections share four address comparisons at the LLVM input in both
-forwarding configurations. The [collection probe](MEMORY_SDD.md#strong-reference-fields-and-shadow-retention)
+Both forwarding configurations reuse the two holder selections and
+the two nested cycle selections. The LLVM input has six pointer selections
+instead of ten and still has four distinct address comparisons.
+The [collection probe](MEMORY_SDD.md#strong-reference-fields-and-shadow-retention)
 exercises the compacted slots in both modes. A separate
 [three-way cycle](../spec/native/project_native_instance_program_spec.cr)
 checks that two distinct arm predicates serve two different rotations.

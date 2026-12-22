@@ -28,10 +28,29 @@ module AdamasV2
     @lines : Array(String)
     @main_values : Hash(Int32, String)
     @selected_roots : Hash(Int32, String)
-    # Main has a single success path. Earlier comparisons dominate later
-    # getters, and a producer's ordinal names the same slot for the whole
-    # plan. Only the address comparison survives a collection, never a load.
-    @choice_comparisons = {} of Tuple(Int32, Int32) => String
+    # Main has one success path. Earlier slot expressions dominate later
+    # getters. Keep only predicates and slot addresses across collections.
+    private record SlotComparison, selected : String, key : String do
+      def llvm : String
+        "icmp eq ptr #{selected}, #{key}"
+      end
+    end
+
+    private record SlotDisjunction, left : String, right : String do
+      def llvm : String
+        "or i1 #{left}, #{right}"
+      end
+    end
+
+    private record SlotSelection, condition : String, on_true : String, on_false : String do
+      def llvm : String
+        "select i1 #{condition}, ptr #{on_true}, ptr #{on_false}"
+      end
+    end
+
+    private alias SlotExpression = SlotComparison | SlotDisjunction | SlotSelection
+    private alias SlotValues = Hash(SlotExpression, String)
+    @choice_values = SlotValues.new
     @next_check : Int32
     @next_field_branch : Int32
     @link_conditions = {} of Tuple(Int32, Int32) => String
@@ -819,11 +838,11 @@ module AdamasV2
       # missing physical slot anywhere leaves the original getter intact.
       lines = [] of String
       memo = {} of UInt64 => String
-      comparisons = {} of Tuple(Int32, Int32) => String
-      root = project_choice_root("%choice_root_#{result_id}", choice, lines, memo, comparisons)
+      staged = SlotValues.new
+      root = project_choice_root("%choice_root_#{result_id}", choice, lines, memo, staged)
       return false unless root
       @lines.concat(lines)
-      @choice_comparisons.merge!(comparisons)
+      @choice_values.merge!(staged)
       @selected_roots[result_id] = root
       result = value_name(result_id)
       @lines << "  #{result} = load volatile ptr, ptr #{root}"
@@ -831,12 +850,25 @@ module AdamasV2
       true
     end
 
+    private def emit_slot_expression(
+      lines : Array(String),
+      staged : SlotValues,
+      expression : SlotExpression,
+      name : String,
+    ) : String
+      if existing = @choice_values[expression]? || staged[expression]?
+        return existing
+      end
+      lines << "  #{name} = #{expression.llvm}"
+      staged[expression] = name
+    end
+
     private def project_choice_root(
       prefix : String,
       choice : ProjectNativeInstanceChoiceOrigin,
       lines : Array(String),
       memo : Hash(UInt64, String),
-      comparisons : Hash(Tuple(Int32, Int32), String),
+      staged : SlotValues,
     ) : String?
       # The schedule bounds all paths. Reuse a shared child's slot expression.
       memo_key = choice.targets.object_id
@@ -851,7 +883,7 @@ module AdamasV2
         return unless key_slot
         target_root = case target
                       when ProjectNativeInstanceChoiceOrigin
-                        project_choice_root("#{prefix}_arm_#{ordinal}", target, lines, memo, comparisons)
+                        project_choice_root("#{prefix}_arm_#{ordinal}", target, lines, memo, staged)
                       when Int32
                         projected_slot?(first + target).try { |slot| "%root_slot_#{slot}" }
                       when ProjectNativeInstanceRootRef
@@ -878,23 +910,15 @@ module AdamasV2
           next if target == default
           condition = nil
           arms.each do |ordinal, key, _|
-            comparison_key = {producer.result_id, ordinal}
-            comparison = @choice_comparisons[comparison_key]? || comparisons[comparison_key]?
-            unless comparison
-              comparison = "#{prefix}_cmp_#{ordinal}"
-              lines << "  #{comparison} = icmp eq ptr #{selected}, #{key}"
-              comparisons[comparison_key] = comparison
-            end
+            comparison = emit_slot_expression(lines, staged, SlotComparison.new(selected, key), "#{prefix}_cmp_#{ordinal}")
             if previous = condition
-              condition = "#{prefix}_or_#{ordinal}"
-              lines << "  #{condition} = or i1 #{previous}, #{comparison}"
+              condition = emit_slot_expression(lines, staged, SlotDisjunction.new(previous, comparison), "#{prefix}_or_#{ordinal}")
             else
               condition = comparison
             end
           end
-          merged = "#{prefix}_select_#{arms.first[0]}"
-          lines << "  #{merged} = select i1 #{condition}, ptr #{target}, ptr #{root}"
-          root = merged
+          selection = SlotSelection.new(condition.not_nil!, target, root)
+          root = emit_slot_expression(lines, staged, selection, "#{prefix}_select_#{arms.first[0]}")
         end
       end
       memo[memo_key] = root

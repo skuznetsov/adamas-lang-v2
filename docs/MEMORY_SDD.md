@@ -1167,10 +1167,12 @@ No conditional proof changes escape, placement, lifetime or the root table.
 The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
 projects both sides of the mapping through the physical slot plan before
 using it. Keep the chosen slot address across calls and reload its
-contents on use. Getters can share the result of comparing stable slot
-addresses across a collection. The predicate conveys neither the current
-field target nor a loaded object pointer. A missing slot keeps the original
-call and discards all new predicates from that projection. The
+contents on use. Getters can share comparisons, disjunctions and selected
+slot addresses across a collection. Always prove the field mapping at
+the current read before looking up an expression. A previous selection
+does not establish a field's current target after a write. Never reuse
+a loaded object pointer. A missing slot keeps the original call and
+discards all new expressions from that projection. The
 [forwarding limits](OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
 apply independently of the placement budgets.
 
@@ -1181,7 +1183,10 @@ strong writes and per-use volatile reloads. In the
 [repeated-target program](../spec/native/fixtures/instance-bridge-repeated-choice/main.cr)
 three factory calls exercise all three arms. Save six getter results,
 force collection at the final allocation and reload each receiver through
-its selected address. The [probe](../spec/native/fixtures/instance-bridge-independent-factories/choice_roots.c)
+its selected address. In a second variant both fields have the same
+targets. Allocate between the two groups of getters and check that each
+pair loads separately through the same selected address. In both variants
+the [probe](../spec/native/fixtures/instance-bridge-independent-factories/choice_roots.c)
 checks thirteen distinct survivors after worker exit and detects the loss
 of just the last object when its slot is cleared.
 
@@ -1191,8 +1196,8 @@ forcing each subsequent collection. The [program](../spec/native/fixtures/instan
 has thirteen requests. Reference forwarding alone retains all thirteen.
 Partial graph placement removes one private node per cycle factory call.
 The final allocation forces collection between projections of the second
-holder. Check the shared predicate and both volatile loads in the actual
-assembler input. After worker exit, force another collection and check
+holder. Check the shared slot address and both volatile loads in the
+actual assembler input. After worker exit, force another collection and check
 eleven distinct objects through disappearing links. As a negative control,
 clear the last, self-linked node's slot before worker exit. Only its weak link
 must disappear. This tests the physical root table and does not infer

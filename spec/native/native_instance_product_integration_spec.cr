@@ -6787,6 +6787,52 @@ describe "ProductCompiler dynamic graph returns" do
     end
   end
 
+  it "reuses equivalent fields of each selected holder across collection" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-repeated-choice")
+    original = File.read(File.join(fixture, "main.cr"))
+    source = original.sub("second = ::Holder.new(right, left)", "second = ::Holder.new(right, right)")
+      .sub("barrier = Node.new(99)\n", "")
+      .sub("al = a.link(0)", "barrier = Node.new(99)\nal = a.link(0)")
+    source.should_not eq(original)
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("equivalent-choice-fields") do |scratch|
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("12\n72\n72\n13\n73\n73\n100\n")
+      manifest = partial_graph_test_manifest(scratch)
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-independent-factories/choice_roots.c"))
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields,
+          manifest: manifest, transform_ir: ->(ir : String) { instrument_partial_graph_roots(ir) }, link_object: host)
+        calls = observed.report.not_nil!.instance_plan.program.invocations
+        ir = observed.assembler_input.not_nil!
+        items = calls.select { |call| call.method_ir.method.name == "item" }
+        links = calls.select { |call| call.method_ir.method.name == "link" }
+        reads = calls.select { |call| call.method_ir.method.name == "read" }
+        items.size.should eq(3)
+        links.size.should eq(3)
+        reads.size.should eq(7)
+        ir.scan(/%choice_root_\w+ = select i1 /).size.should eq(3)
+        barrier = ir.rindex("call ptr @adamas_spec_allocate(").not_nil!
+        slots = [] of String
+        items.each_with_index do |item, index|
+          slot = ir.match(/%value_#{item.result_id} = load volatile ptr, ptr (%\w+)\n/).not_nil![1]
+          slots << slot
+          ir.index("%value_#{item.result_id} = load volatile ptr, ptr #{slot}\n").not_nil!.should be < barrier
+          ir.index("%value_#{links[index].result_id} = load volatile ptr, ptr #{slot}\n").not_nil!.should be > barrier
+          ir.should contain("%receiver_#{reads[index].result_id} = load volatile ptr, ptr #{slot}\n")
+          ir.should contain("%receiver_#{reads[index + 3].result_id} = load volatile ptr, ptr #{slot}\n")
+        end
+        slots.uniq.size.should eq(3)
+        check_choice_roots(output, mode, oracle[:stdout], 13)
+      end
+    end
+  end
+
   it "combines independent factory choices and reloads the saved selection after collection" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-independent-factories")
     original = File.read(File.join(fixture, "main.cr"))
@@ -6833,9 +6879,9 @@ describe "ProductCompiler dynamic graph returns" do
                 # exact, but either independent cycle may now be stale.
                 keep = name == "direct" || (method_name == "link" && index >= 3)
                 ir.includes?("%value_#{id} = call ptr @#{plan.method_symbol(method)}(").should eq(keep)
-                next if keep
-                slot = method_name == "link" && index == 2 ? "%root_slot_0" : "%choice_root_#{id}_select_0"
-                ir.should contain("%value_#{id} = load volatile ptr, ptr #{slot}\n")
+                if !keep && method_name == "link" && index == 2
+                  ir.should contain("%value_#{id} = load volatile ptr, ptr %root_slot_0\n")
+                end
               end
             end
             if name != "direct"
@@ -6853,25 +6899,36 @@ describe "ProductCompiler dynamic graph returns" do
               end
               predicates.uniq.size.should eq(4)
               items = plan.program.invocations.select { |call| call.method_ir.method.name == "item" }
-              items.each_with_index do |item, index|
-                predicate = predicates[{2, 3, 3, 2}[index]]
-                ir.should contain("%choice_root_#{item.result_id}_select_0 = select i1 #{predicate}, ptr ")
+              item_slots = items.map do |item|
+                ir.match(/%value_#{item.result_id} = load volatile ptr, ptr (%\w+)\n/).not_nil![1]
+              end
+              item_slots[0].should_not eq(item_slots[1])
+              item_slots[2].should eq(item_slots[1])
+              item_slots[3].should eq(item_slots[0])
+              {0, 1}.each do |index|
+                ir.should contain("#{item_slots[index]} = select i1 #{predicates[2 + index]}, ptr ")
               end
               if gc
                 # The instrumented allocator collects between the two uses
-                # of the second holder. The predicate crosses that boundary.
+                # of the second holder. Only the slot address is reused.
                 before = ir.index("%value_#{items[1].result_id} = load volatile ptr").not_nil!
                 request = ir.index("call ptr @adamas_spec_allocate(", before).not_nil!
-                request.should be < ir.index("%choice_root_#{items[2].result_id}_select_0 =").not_nil!
+                request.should be < ir.index("%value_#{items[2].result_id} = load volatile ptr, ptr #{item_slots[1]}\n").not_nil!
               end
               links = plan.program.invocations.select { |call| call.method_ir.method.name == "link" }
+              nested = [] of Tuple(String, String)
               links.first(2).each_with_index do |link, index|
-                prefix = "%choice_root_#{link.result_id}"
-                ir.should contain("#{prefix}_select_0 = select i1 #{predicates[2 + index]}, ptr ")
-                2.times do |arm|
-                  ir.should contain("#{prefix}_arm_#{arm}_select_2 = select i1 #{predicates[arm]}, ptr ")
+                slot = ir.match(/%value_#{link.result_id} = load volatile ptr, ptr (%\w+)\n/).not_nil![1]
+                selection = ir.match(/#{slot} = select i1 #{predicates[2 + index]}, ptr (%\w+), ptr (%\w+)\n/).not_nil!
+                arms = Set{selection[1], selection[2]}
+                arms.size.should eq(2)
+                predicates.first(2).each do |predicate|
+                  arms.any? { |arm| ir.includes?("#{arm} = select i1 #{predicate}, ptr ") }.should be_true
                 end
+                nested << {selection[1], selection[2]}
               end
+              nested[0].should eq(nested[1])
+              ir.scan(/%choice_root_\w+ = select i1 /).size.should eq(6)
             end
             unless gc
               native_reference_program_output(output).should eq(oracle[:stdout])

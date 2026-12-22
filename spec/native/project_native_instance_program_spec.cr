@@ -766,14 +766,21 @@ describe "partial graph placement" do
         c = ::Node.new(7)
         d = ::Node.new(7)
         e = ::Node.new(7)
+        f = ::Node.new(7)
+        g = ::Node.new(7)
+        h = ::Node.new(7)
+        a.replace(c, 0)
+        b.replace(h, 0)
         c.replace(a, 0)
         d.replace(b, 0)
         e.replace(a, 0)
+        f.replace(a, 0)
+        g.replace(b, 0)
         if value > 3
-          a
+          f
         else
           if value > 2
-            b
+            g
           else
             if value > 1
               c
@@ -791,25 +798,40 @@ describe "partial graph placement" do
 
     owner = Node.new(10)
     chosen = owner.local(1)
-    puts(chosen.link(0).read(1))
+    first = chosen.link(0)
+    second = chosen.link(0)
+    third = first.link(0)
+    fourth = third.link(0)
+    puts(first.read(1))
+    puts(second.read(2))
+    puts(third.read(3))
+    puts(fourth.read(4))
     CRYSTAL
     program = build_foreign_graph_variant(source)
     choice = program.invocations.find!(&.method_ir.return_choice)
-    getter = program.invocations.find!(&.direct_reference_getter?)
+    getters = program.invocations.select(&.direct_reference_getter?)
+    getters.size.should eq(4)
     with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
       plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
       mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
       ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
-      # Slots 1, 3 and 5 lead to a. Only 2 and 4 lead to b.
+      # The same predicate selects b/h/h for g and d, or a/c/a otherwise.
+      # The last selection differs from each earlier one by just one arm.
       comparisons = ir.scan(/(%\w+) = icmp eq ptr %selected_root_#{choice.result_id}, %root_slot_(\d+)\n/)
-      comparisons.map { |m| m[2] }.sort.should eq(["2", "4"])
+      comparisons.map { |m| m[2] }.sort.should eq(["4", "7"])
+      ir.scan(/= or i1 /).size.should eq(1)
       either = ir.match(/(%\w+) = or i1 (%\w+), (%\w+)\n/).not_nil!
       [either[2], either[3]].sort.should eq(comparisons.map { |m| m[1] }.sort)
-      selects = ir.scan(/(%choice_root_#{getter.result_id}_select_\d+) = select i1 (%\w+), ptr (%\w+), ptr (%\w+)\n/)
-      selects.size.should eq(1)
-      result = selects.first
-      {result[2], result[3], result[4]}.should eq({either[1], "%root_slot_2", "%root_slot_1"})
-      ir.should contain("%value_#{getter.result_id} = load volatile ptr, ptr #{result[1]}\n")
+      selects = ir.scan(/(%choice_root_\d+_select_\d+) = select i1 (%\w+), ptr (%\w+), ptr (%\w+)\n/)
+      selects.size.should eq(3)
+      { {2, 1}, {8, 3}, {8, 1} }.each_with_index do |(yes, no), index|
+        selection = selects[index]
+        {selection[2], selection[3], selection[4]}.should eq({either[1], "%root_slot_#{yes}", "%root_slot_#{no}"})
+      end
+      getters.each_with_index do |getter, index|
+        slot = selects[{0, 0, 1, 2}[index]][1]
+        ir.should contain("%value_#{getter.result_id} = load volatile ptr, ptr #{slot}\n")
+      end
     end
   end
 

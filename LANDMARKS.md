@@ -378,10 +378,11 @@ level. The [product test](spec/native/native_instance_product_integration_spec.c
 reverses both levels, removes seven of nine getters and keeps two
 potentially stale reads after a write through an alias. The
 [emitter](src/adamas_v2/native/llvm_native_instance_emitter.cr) shares
-four address comparisons across ten selections, keyed by producing call
-and constructor ordinal. Stage new predicates until the full getter
-resolves. Recheck dominance if main gains joins. Preserve separate target
-mappings and volatile loads across the intervening collection.
+four address comparisons across six selections, down from ten selections.
+Reuse the two holder selections and both nested cycle selections by
+operation and ordered SSA operands. Publish the new expressions only
+after the full getter resolves. Recheck dominance if main gains joins.
+Keep loads separate across the intervening collection.
 Forwarding alone keeps thirteen roots. With partial placement, the
 [GC probe](spec/native/fixtures/instance-bridge-independent-factories/choice_roots.c)
 checks eleven survivors and detects loss of the isolated final node
@@ -390,12 +391,14 @@ when its slot is cleared. Check the
 and per-use reloads after any change to aliasing or root compaction.
 
 [Repeated targets](spec/native/fixtures/instance-bridge-repeated-choice/main.cr)
-need one pointer selection per distinct non-default slot expression at
-each getter projection. Check all original arms before grouping. The
-six three-way getters use six selections instead of twelve. The
-[scattered five-arm test](spec/native/project_native_instance_program_spec.cr)
-needs one selection even though both targets repeat. It also guards
-against merging distinct objects with equal fields. Inside a factory,
+need at most one pointer selection per distinct non-default slot expression
+at each getter projection. Check all original arms before grouping. The
+six three-way getters use six selections instead of twelve. Making their
+two field mappings identical reduces that to three across a collection.
+The [scattered five-arm test](spec/native/project_native_instance_program_spec.cr)
+shares one disjunction across four reads. Its three distinct selections
+guard against dropping either target from the key, even when all objects
+hold the same integer. Inside a factory,
 fold identical pointer operands while retaining the strong setter and
 the distinct outer choice. Rerun the [GC probe](docs/MEMORY_SDD.md#strong-reference-fields-and-shadow-retention)
 when changing slot identity or lifetime. These counts measure LLVM input.
