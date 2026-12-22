@@ -443,6 +443,17 @@ Returning the first slot while keeping the correct selects failed the
 output comparison with pinned Crystal. Recheck when changing comparison
 semantics, traversal order or rooting.
 
+At an [adjacent range join](spec/native/fixtures/instance-bridge-equivalent-guards/main.cr),
+keep each child select pending until checking the parent cut. Both
+sides of 15 return the current call's B throughout `(10, 20]`. On the
+remaining inputs the tests at 10, 15 and 20 agree. Against `84dea52`,
+all three forwarding modes drop from three selects and comparisons
+to two of each before LLVM. [Tests](spec/native/project_native_instance_program_spec.cr)
+caught mixing formals and ignoring different middle objects with equal
+payloads. The [product probe](spec/native/native_instance_product_integration_spec.cr)
+checks 30 roots. A discarded fourth root failed before allocation seven.
+Recheck when changing comparison semantics, field identity or root layout.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

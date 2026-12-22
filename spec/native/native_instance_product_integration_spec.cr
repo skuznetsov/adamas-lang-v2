@@ -6802,6 +6802,22 @@ describe "ProductCompiler dynamic graph returns" do
     end
   end
 
+  it "reduces equivalent threshold branches without losing physical roots" do
+    check_factory_guards("equivalent-guards", "34\n23\n23\n23\n23\n12\n34\n100\n", roots: 30) do |body, slots, direct|
+      comparisons = body.scan(/(%link_condition_\d+) = icmp sgt i32 %argument, (\d+)\n/)
+      if direct
+        comparisons.map(&.[2]).sort.should eq(%w(10 15 20))
+        body.scan(/= select i1 %link_condition_\d+, ptr /).size.should eq(4)
+      else
+        comparisons.map(&.[2]).sort.should eq(%w(10 20))
+        body.scan(/= select i1 %link_condition_\d+, ptr /).size.should eq(2)
+        conditions = comparisons.to_h { |match| {match[2], match[1]} }
+        middle = body.match(/(%\w+) = select i1 #{conditions["10"]}, ptr #{slots[1]}, ptr #{slots[2]}\n/).not_nil![1]
+        body.should match(/select i1 #{conditions["20"]}, ptr #{slots[0]}, ptr #{middle}\n/)
+      end
+    end
+  end
+
   it "reuses a masked inverse selection across a collecting allocation" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-inverted-choice")
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("inverted-choice") do |scratch|

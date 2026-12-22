@@ -973,13 +973,13 @@ to select one definition. The complete link maps remain available to
 later reads. Rebuild the scalar choices at each read because even an
 unchanged graph can have newer writes.
 
-Visit both arms before their parent. If their projected inputs agree,
-reuse the input. Otherwise intern a select by formal, signed cut and
-ordered pair of inputs. Each input is a definition or the index of an
-earlier select in this read. A collapsed parent preserves its child
-and an interned parent already uses both children, so no emitted child
-becomes dead. The last select gives the result. With no selects, all
-paths agree with the first definition. A binary tree with at most 32
+Visit both arms before their parent. Delay the top select of each arm
+until checking the adjacent ranges as described below. Reuse identical
+inputs and intern each surviving select by formal, signed cut and ordered
+pair of inputs. Each input is a definition or the index of an earlier
+select in this read. Dropping a cut retains the shared input and every
+other live descendant. The last select gives the result. With no selects,
+all paths agree with the first definition. A binary tree with at most 32
 leaf occurrences needs at most 63 visits and 31 selects per read.
 The single-input path still walks the descending intervals iteratively.
 
@@ -1042,6 +1042,23 @@ below `Int32::MIN` keeps that endpoint reachable. A setter guarded by
 The iterative walk visits each reachable node once with path storage
 proportional to nesting depth. It also folds identical SSA operands
 bottom up. Direct and empty schedules keep the full tree.
+
+At a join on `x > k`, the [range rule](../src/adamas_v2/native/native_instance_optimization.cr)
+examines one pending select per arm on the same immutable formal. For
+`l < k < h`, suppose the high arm selects A or B at h and the low arm
+selects B or C at l. The intervals `(k, h]` and `(l, k]` both produce B.
+On the remaining ranges `x <= l` and `x > h`, all three predicates agree.
+Drop k and select A above h, B above l and C otherwise. If one arm
+already supplies B everywhere, keep just the other arm's select.
+Require the same SSA operand or the same projected definition or select
+index. Equal payloads on different objects do not establish identity.
+
+This is local to the join. Keep every original comparison available for
+other uses. Never infer a method's domain from observed calls. Each join
+does constant work and creates no extra paths. The
+[factory example](../spec/native/fixtures/instance-bridge-equivalent-guards/main.cr)
+drops the comparison at 15 even though inputs 15 and 16 reach opposite
+arms. Each returns its own slot for B. The cuts at 10 and 20 remain.
 
 Validate the comparison binding of every original guard before pruning,
 including guards in unreachable arms. Reserve one definition per method

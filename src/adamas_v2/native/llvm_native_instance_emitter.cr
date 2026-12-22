@@ -341,6 +341,13 @@ module AdamasV2
       op.initializer_literal.try(&.to_s) || value(caller_values, op.left_id)
     end
 
+    private alias PendingLink = NativeInstanceRangeSelect(String)
+
+    private def emit_link_select(choice : PendingLink, selected : String) : String
+      @lines << "  #{selected} = select i1 #{link_condition(choice.guard)}, ptr #{choice.high}, ptr #{choice.low}"
+      selected
+    end
+
     # Only comparisons and pointer selects can be speculated. Both children
     # are already rooted. Setters select objects and factory returns select slots.
     private def emit_link_choice(
@@ -357,26 +364,27 @@ module AdamasV2
       full = ProjectNativeInstanceLinkStates::GuardRange.new
       path = Hash(Int32, ProjectNativeInstanceLinkStates::GuardRange).new(full)
       pending = [{choice, :enter, full}]
-      operands = [] of String
+      operands = [] of String | PendingLink
+      result = "%#{prefix}_#{result_id}"
       index = 0
       until pending.empty?
         guard, phase, prior = pending.pop
         axis = guard.parameter_id
         if phase == :merge
+          high, low = operands.pop, operands.pop
           if simplify
             path[axis] = prior
             path.delete(axis) if prior == full
-          end
-          high, low = operands.pop, operands.pop
-          if simplify && high == low
-            operands << high
+            operands << PendingLink.join(guard, high, low) do |child|
+              name = "#{result}_#{index}"
+              index += 1
+              emit_link_select(child, name)
+            end
           else
-            selected = "%#{prefix}_#{result_id}"
-            selected += "_#{index}" unless guard.same?(choice)
-            @lines << "  #{selected} = select i1 #{link_condition(guard)}, ptr #{high}, ptr #{low}"
-            operands << selected
+            selected = guard.same?(choice) ? result : "#{result}_#{index}"
+            operands << emit_link_select(PendingLink.new(guard, high.as(String), low.as(String)), selected)
+            index += 1
           end
-          index += 1
           next
         end
 
@@ -395,7 +403,8 @@ module AdamasV2
           operands << value(targets, taken ? guard.then_id : guard.else_id)
         end
       end
-      operands.pop
+      root = operands.pop
+      root.is_a?(PendingLink) ? emit_link_select(root, result) : root
     end
 
     # Validate even unreachable guards. Reserve the original dominating

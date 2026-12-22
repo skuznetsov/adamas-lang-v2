@@ -4823,6 +4823,68 @@ describe "multiple local link proofs" do
   end
 end
 
+describe "range-equivalent local reference guards" do
+  it "reduces projected and physical selections only where signed ranges justify it" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    # c and d have equal contents, but their distinct writes and roots matter.
+    source = source.sub("d = ::Node.new(40)", "d = ::Node.new(30)").sub("d_alias.step(5)", "d_alias.step(4)")
+    start = source.index("    a.replace(d, 0)").not_nil!
+    finish = source.index("    b_alias.step", start).not_nil!
+    choose = ->(test : String, high : String, low : String) { "if #{test}\n#{high}\nelse\n#{low}\nend" }
+    b, c, d = %w(b c d).map { |child| "hub.replace(#{child}, 0)" }
+    upper = choose.call("x > 20", b, c)
+    shared = choose.call("y > 7", b, d)
+    cases = [
+      {upper, c, [20]},
+      {b, choose.call("x > 0", b, c), [0]},
+      {b, choose.call("x > #{Int32::MIN}", b, c), [Int32::MIN]},
+      {choose.call("y > 20", b, c), c, [10, 20]},
+      {b, choose.call("y > 0", b, c), [0, 10]},
+      # Exactly x = 11 distinguishes these cuts and must still select c.
+      {choose.call("x > 11", b, c), d, [10, 11]},
+      {upper, choose.call("x > 0", d, b), [0, 10, 20]},
+      {choose.call("x > 20", shared, c), choose.call("x > 0", c, shared), [0, 7, 7, 20]},
+    ]
+    cases.each do |high, low, thresholds|
+      branch = choose.call("x > 10", high, low)
+      variant = source[0, start] + "    a.replace(hub, 0)\n" + branch + "\n" + source[finish..]
+      program = build_foreign_graph_variant(variant)
+      with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+          AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        proof.scalarized?(ir).should be_true
+        projected = proof.forwards[ir.operations[-2]]
+        selections = projected.selections
+        selections.map(&.guard.threshold).sort.should eq(thresholds.uniq)
+        # The two outer ranges share one y selection in the scalar DAG.
+        if thresholds.size != thresholds.uniq.size
+          selections.map(&.guard.threshold).should eq([7, 0, 20])
+          selections[1].low.should eq(0)
+          selections[2].high.should eq(0)
+          selections[2].low.should eq(1)
+        end
+      end
+      # Keep the graph physical to inspect pointer selects and strong stores.
+      with_scalar_policy_manifest("bdwgc-8.2.12-scanned-instance-v1") do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        op = ir.operations.find! { |entry| entry.scalar_call.try(&.choice) }
+        setter = op.scalar_call.not_nil!.target
+        llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        selects = llvm.scan(/%link_argument_#{op.result_id}(?:_\d+)? = select i1 (%\w+), ptr /)
+        selects.size.should eq(thresholds.size)
+        cuts = llvm.scan(/(%link_condition_\d+) = icmp sgt i32 %argument(?:_\d+)?, (-?\d+)/)
+        conditions = cuts.to_h { |match| {match[1], match[2].to_i} }
+        selects.map { |match| conditions[match[1]] }.sort.should eq(thresholds)
+        llvm.scan(/call i32 @#{plan.method_symbol(setter)}\(/).size.should eq(2)
+        llvm.scan(/call ptr @GC_malloc\(/).size.should eq(8)
+      end
+    end
+  end
+end
+
 describe "independent local reference guards" do
   it "discards obsolete alternatives after a definite overwrite" do
     project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-independent"))

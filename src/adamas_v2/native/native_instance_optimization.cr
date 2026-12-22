@@ -46,6 +46,34 @@ module AdamasV2
   # write or phi. Two equal Int32 values need not have the same provenance.
   record NativeInstanceFieldDefinition, receiver_id : Int32, source : NativeInstanceFieldSource
 
+  # Keep one pending select per arm. Only materialize it once the parent
+  # has checked whether the two intervals touching its cut agree.
+  struct NativeInstanceRangeSelect(T)
+    getter guard : ProjectNativeInstanceIRReferenceChoice
+    getter high : T
+    getter low : T
+
+    def initialize(@guard, @high, @low)
+    end
+
+    def self.join(guard, high : self | T, low : self | T, & : self -> T) : self | T
+      # Above k, x > h can differ from x > k only on (k, h].
+      # Below k the dual interval is (l, k]. Never mix formal axes.
+      upper = high if high.is_a?(self) && high.guard.parameter_id == guard.parameter_id && high.guard.threshold > guard.threshold
+      lower = low if low.is_a?(self) && low.guard.parameter_id == guard.parameter_id && low.guard.threshold < guard.threshold
+      return upper if upper && upper.low == low
+      return lower if lower && lower.high == high
+      if upper && lower && upper.low == lower.high
+        # The same value covers (l, h]. Extend the low arm up to h.
+        return new(upper.guard, upper.high, yield lower)
+      end
+
+      yes = high.is_a?(self) ? yield high : high
+      no = low.is_a?(self) ? yield low : low
+      yes == no ? yes : new(guard, yes, no)
+    end
+  end
+
   # An index names an earlier select in this read's postorder schedule.
   alias NativeInstanceFieldInput = NativeInstanceFieldDefinition | Int32
 
@@ -59,7 +87,8 @@ module AdamasV2
         # Reuse is local to one read. An intervening write can change a
         # definition without changing any edge in the reference selector.
         seen = {} of Tuple(Int32, Int32, NativeInstanceFieldInput, NativeInstanceFieldInput) => Int32
-        project(links.root, definitions, selects, seen)
+        root = project(links.root, definitions, selects, seen)
+        intern(root, selects, seen) if root.is_a?(Pending)
       else
         previous = result = definitions.first
         links.each_interval_cut do |index, guard|
@@ -73,17 +102,20 @@ module AdamasV2
       selects
     end
 
+    private alias Pending = NativeInstanceRangeSelect(NativeInstanceFieldInput)
+
     # Only visit the authenticated selector (at most 32 leaf occurrences).
-    # Every emitted child remains live: a collapsed parent returns that
-    # same child, and an interned parent already uses both children.
-    private def self.project(node, definitions, selects, seen) : NativeInstanceFieldInput
+    private def self.project(node, definitions, selects, seen) : Pending | NativeInstanceFieldInput
       return definitions[node] if node.is_a?(Int32)
       high = project(node.high, definitions, selects, seen)
       low = project(node.low, definitions, selects, seen)
-      return high if high == low
-      guard = node.guard
-      seen[{guard.parameter_id, guard.threshold, high, low}] ||= begin
-        selects << new(guard, high, low)
+      Pending.join(node.guard, high, low) { |child| intern(child, selects, seen) }
+    end
+
+    private def self.intern(child : Pending, selects, seen) : Int32
+      guard = child.guard
+      seen[{guard.parameter_id, guard.threshold, child.high, child.low}] ||= begin
+        selects << new(guard, child.high, child.low)
         selects.size - 1
       end
     end

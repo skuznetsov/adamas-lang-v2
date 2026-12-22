@@ -1209,6 +1209,12 @@ including the two main objects, and detects loss of only the last `d`
 when its slot is cleared. Compare output against pinned Crystal in
 debug and release with direct emission and field scalar replacement.
 
+The [adjacent range fixture](../spec/native/fixtures/instance-bridge-equivalent-guards/main.cr)
+returns the slot for that invocation's `b` throughout `(10, 20]`.
+Eliminating the cut at 15 changes only the slot selection. The same probe
+checks all 30 roots for seven calls and two main objects, including a
+negative control that clears the last unselectable `d` after all calls.
+
 The [inverse selection fixture](../spec/native/fixtures/instance-bridge-inverted-choice/main.cr)
 keeps fourteen physical roots. Its second getter may reuse the first
 getter's slot selection inside an outer choice after collection. This
