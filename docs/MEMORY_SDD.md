@@ -1152,13 +1152,17 @@ cannot justify forwarding a getter from any one candidate.
 
 The [conditional projection](../src/adamas_v2/semantic/project_native_instance_choice_flow.cr)
 keeps the producing invocation and maps each possible returned constructor
-ordinal to the target visible at the getter. A target may also be a main
-construction or a statically rooted result from another call. Key strong
-field state by invocation and constructor ordinal. A store through a
-dynamic receiver kills that field on all possible holders. A subsequent
-read of the same selection can use the exact stored value until another
-write. Earlier getter results retain their own identities. No conditional
-proof changes escape, placement, lifetime or the root table.
+ordinal to the target visible at the getter. A field can hold a main
+construction, a statically rooted result, or another runtime selection.
+Preserve the producing call at each level. Two invocations of the same
+factory can use identical ordinals for different objects. When a path
+revisits a producer, keep its earlier choice on that path.
+Key strong field state by invocation and constructor ordinal. A store
+through a dynamic receiver kills that field on every possible holder
+across the nested selections. An incomplete walk clears current facts.
+A subsequent read of the same selection can use the exact stored value
+until another write. Earlier getter results retain their own identities.
+No conditional proof changes escape, placement, lifetime or the root table.
 
 The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
 projects both sides of the mapping through the physical slot plan before
@@ -1166,6 +1170,17 @@ using it. Keep the chosen slot address across calls and reload its
 contents on use. A missing slot keeps the original call. The
 [forwarding limits](OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
 apply independently of the placement budgets.
+
+The [independent choice probe](../spec/native/fixtures/instance-bridge-independent-factories/choice_roots.c)
+checks membership of every prior allocation in the root table before
+forcing each subsequent collection. The [program](../spec/native/fixtures/instance-bridge-independent-factories/main.cr)
+has thirteen requests. Reference forwarding alone retains all thirteen.
+Partial graph placement removes one private node per cycle factory call.
+After worker exit, force another collection and check eleven distinct
+objects through disappearing links. As a negative control, clear the
+last, self-linked node's slot before worker exit. Only its weak link
+must disappear. This tests the physical root table and does not infer
+reachability from stack contents during the run.
 
 Calls with a statically known result have distinct identities even with
 identical arguments. A factory result starts a new origin

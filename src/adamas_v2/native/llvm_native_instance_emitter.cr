@@ -805,27 +805,50 @@ module AdamasV2
     # uses reload it after any collection. Validate the complete projection
     # before emitting anything, including alternatives not taken at runtime.
     private def emit_forwarded_choice(result_id : Int32, choice : ProjectNativeInstanceChoiceOrigin) : Bool
+      # Stage the entire projection before publishing any instructions. A
+      # missing physical slot anywhere leaves the original getter intact.
+      lines = [] of String
+      memo = {} of UInt64 => String
+      root = project_choice_root("%choice_root_#{result_id}", choice, lines, memo)
+      return false unless root
+      @lines.concat(lines)
+      @selected_roots[result_id] = root
+      result = value_name(result_id)
+      @lines << "  #{result} = load volatile ptr, ptr #{root}"
+      @main_values[result_id] = result
+      true
+    end
+
+    private def project_choice_root(
+      prefix : String,
+      choice : ProjectNativeInstanceChoiceOrigin,
+      lines : Array(String),
+      memo : Hash(UInt64, String),
+    ) : String?
+      # The schedule bounds all paths. Reuse a shared child's slot expression.
+      memo_key = choice.targets.object_id
+      return memo[memo_key] if memo.has_key?(memo_key)
       producer = choice.producer
       selected = @selected_roots[producer.result_id]?
       first = @plan.invocation_root_slot(producer.result_id)
-      return false unless selected && first && !choice.targets.empty?
+      return unless selected && first && !choice.targets.empty?
       alternatives = [] of Tuple(Int32, String, String)
       choice.targets.each do |ordinal, target|
         key_slot = projected_slot?(first + ordinal)
-        return false unless key_slot
-        original = case target
-                   when Int32
-                     first + target
-                   when ProjectNativeInstanceRootRef
-                     @plan.construction_root_slot(target.slot)
-                   when ProjectNativeInstanceResultRef
-                     @plan.invocation_result_root_slot(target.value_id)
-                   else
-                     nil
-                   end
-        target_slot = original.try { |slot| projected_slot?(slot) }
-        return false unless target_slot
-        alternatives << {ordinal, "%root_slot_#{key_slot}", "%root_slot_#{target_slot}"}
+        return unless key_slot
+        target_root = case target
+                      when ProjectNativeInstanceChoiceOrigin
+                        project_choice_root("#{prefix}_arm_#{ordinal}", target, lines, memo)
+                      when Int32
+                        projected_slot?(first + target).try { |slot| "%root_slot_#{slot}" }
+                      when ProjectNativeInstanceRootRef
+                        projected_slot?(@plan.construction_root_slot(target.slot)).try { |slot| "%root_slot_#{slot}" }
+                      when ProjectNativeInstanceResultRef
+                        original = @plan.invocation_result_root_slot(target.value_id)
+                        original.try { |slot| projected_slot?(slot) }.try { |slot| "%root_slot_#{slot}" }
+                      end
+        return unless target_root
+        alternatives << {ordinal, "%root_slot_#{key_slot}", target_root}
       end
       if alternatives.all? { |entry| entry[1] == entry[2] }
         root = selected
@@ -835,18 +858,14 @@ module AdamasV2
         root = alternatives.last[2]
         alternatives[0...-1].reverse_each do |entry|
           ordinal, key, target = entry
-          comparison = "%choice_root_#{result_id}_cmp_#{ordinal}"
-          merged = "%choice_root_#{result_id}_select_#{ordinal}"
-          @lines << "  #{comparison} = icmp eq ptr #{selected}, #{key}"
-          @lines << "  #{merged} = select i1 #{comparison}, ptr #{target}, ptr #{root}"
+          comparison = "#{prefix}_cmp_#{ordinal}"
+          merged = "#{prefix}_select_#{ordinal}"
+          lines << "  #{comparison} = icmp eq ptr #{selected}, #{key}"
+          lines << "  #{merged} = select i1 #{comparison}, ptr #{target}, ptr #{root}"
           root = merged
         end
       end
-      @selected_roots[result_id] = root
-      result = value_name(result_id)
-      @lines << "  #{result} = load volatile ptr, ptr #{root}"
-      @main_values[result_id] = result
-      true
+      memo[memo_key] = root
     end
 
     private def projected_slot?(original : Int32) : Int32?

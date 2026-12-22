@@ -6731,6 +6731,80 @@ describe "ProductCompiler partial graph GC" do
 end
 
 describe "ProductCompiler dynamic graph returns" do
+  it "combines independent factory choices and reloads the saved selection after collection" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-independent-factories")
+    original = File.read(File.join(fixture, "main.cr"))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("independent-factory-choices") do |scratch|
+      manifest = partial_graph_test_manifest(scratch)
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "choice_roots.c"))
+      # Reverse both levels. Each call takes both arms across the two inputs.
+      flipped = original.sub("local(11)", "local(91)").sub("local(71)", "local(21)")
+        .sub("a = factory.wrap(left, right, 1)", "a = factory.wrap(left, right, 0)")
+        .sub("b = factory.wrap(left, right, 0)", "b = factory.wrap(left, right, 1)")
+      {
+        {"original", original, "17\n12\n75\n72\n15\n11\n11\n72\n13\n14\n11\n"},
+        {"flipped", flipped, "17\n22\n95\n92\n25\n11\n92\n11\n23\n24\n11\n"},
+      }.each do |variant, source, expected|
+        project = File.join(scratch, variant)
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), source)
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq(expected)
+        %w(debug release).each do |mode|
+          {
+            {"direct", NATIVE_INSTANCE_PRODUCT_ROOT, AdamasV2::NativeInstanceOptimizationMode::Direct},
+            {"forwarded", NATIVE_INSTANCE_PRODUCT_ROOT, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields},
+            {"partial", manifest, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields},
+          }.each do |name, runtime, schedule|
+            output = File.join(scratch, "#{variant}-#{mode}-#{name}")
+            gc = name == "partial"
+            observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+              instance_optimization: schedule, manifest: runtime,
+              transform_ir: gc ? ->(ir : String) { instrument_partial_graph_roots(ir) } : nil,
+              link_object: gc ? host : nil)
+            plan = observed.report.not_nil!.instance_plan
+            ir = observed.assembler_input.not_nil!
+            roots = gc ? 11 : 13
+            ir.should contain("@instance_roots = internal global [#{roots} x ptr]")
+            {"item" => 4, "link" => 5}.each do |method_name, count|
+              method = plan.method_irs.find! { |entry| entry.method.name == method_name }
+              calls = plan.program.invocations.select { |call| call.method_ir == method }
+              calls.size.should eq(count)
+              calls.each_with_index do |call, index|
+                id = call.result_id
+                # The selected alias was overwritten. Its own next read is
+                # exact, but either independent cycle may now be stale.
+                keep = name == "direct" || (method_name == "link" && index >= 3)
+                ir.includes?("%value_#{id} = call ptr @#{plan.method_symbol(method)}(").should eq(keep)
+                next if keep
+                slot = method_name == "link" && index == 2 ? "%root_slot_0" : "%choice_root_#{id}_select_0"
+                ir.should contain("%value_#{id} = load volatile ptr, ptr #{slot}\n")
+              end
+            end
+            if name != "direct"
+              saved = plan.program.invocations.find!(&.direct_reference_getter?)
+              read = plan.program.invocations.find! { |call| call.method_ir.method.name == "read" }
+              ir.should contain("%receiver_#{read.result_id} = load volatile ptr, ptr %choice_root_#{saved.result_id}_select_0\n")
+            end
+            unless gc
+              native_reference_program_output(output).should eq(oracle[:stdout])
+              next
+            end
+            executable = File.join(output, "bundle", "bin", "program")
+            {0 => "independent factory roots preserved 11\n", 7 => "lost unrooted physical object 10\n"}.each do |code, diagnostic|
+              stdout, stderr = IO::Memory.new, IO::Memory.new
+              status = Process.run(executable, [code == 0 ? "0" : "1"], clear_env: true, output: stdout, error: stderr)
+              status.exit_code?.should eq(code), "#{mode} #{variant} #{status}: #{stderr}"
+              stdout.to_s.should eq(oracle[:stdout])
+              stderr.to_s.should eq(diagnostic)
+            end
+          end
+        end
+      end
+    end
+  end
+
   it "preserves a selected self link and item across a second factory call" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-selected-factory/main.cr")
     original = File.read(fixture)

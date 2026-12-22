@@ -371,7 +371,15 @@ uses the slot chosen by each invocation. The single-origin query stays
 unresolved. Replay strong writes in order and save the projection at the
 read. The same-cycle test removes six getter calls and checks seven
 surviving roots after collection. The disjoint case removes nine and
-distinguishes a saved value from a read after rewiring. Check the
+distinguishes a saved value from a read after rewiring.
+The [independent factory graph](spec/native/fixtures/instance-bridge-independent-factories/main.cr)
+reuses allocation ordinals across calls. Follow the producer at each
+level. The [product test](spec/native/native_instance_product_integration_spec.cr)
+reverses both levels, removes seven of nine getters and keeps two
+potentially stale reads after a write through an alias. Forwarding alone
+keeps thirteen roots. With partial placement, the [GC probe](spec/native/fixtures/instance-bridge-independent-factories/choice_roots.c)
+checks eleven survivors and detects loss of the isolated final node
+when its slot is cleared. Check the
 [limits](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
 and per-use reloads after any change to aliasing or root compaction.
 Recheck both modes and the [partition tests](spec/native/project_native_instance_program_spec.cr)

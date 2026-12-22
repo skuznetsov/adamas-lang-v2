@@ -318,8 +318,51 @@ module AdamasV2
       forwards
     end
 
-    # Bound the per-getter compare/select chain independently of replay fuel.
-    MAX_CHOICE_TARGETS = 8
+    # Count whole paths, including repeated visits to a shared child.
+    # Unary nodes consume work even when they add no terminal paths.
+    class ChoiceBudget
+      @nodes = 16
+      @targets = 8
+
+      def node? : Bool
+        (@nodes -= 1) >= 0
+      end
+
+      def target? : Bool
+        (@targets -= 1) >= 0
+      end
+    end
+
+    private def self.valid_choice?(
+      origin : ProjectNativeInstanceChoiceOrigin,
+      plan : ProjectNativeInstanceEmissionPlan,
+      calls : Hash(Int32, ProjectNativeInstanceInvocation),
+      constructions : Set(Int32),
+      budget : ChoiceBudget,
+    ) : Bool
+      producer = origin.producer
+      return false unless calls[producer.result_id]?.try(&.same?(producer))
+      return false unless producer.method_ir.return_choice && plan.invocation_root_slot(producer.result_id)
+      return false if origin.targets.empty? || !budget.node?
+      origin.targets.all? do |ordinal, target|
+        next false unless ordinal >= 0 && ordinal < producer.method_ir.allocation_count
+        if target.is_a?(ProjectNativeInstanceChoiceOrigin)
+          valid_choice?(target, plan, calls, constructions, budget)
+        else
+          next false unless budget.target?
+          case target
+          when Int32
+            target >= 0 && target < producer.method_ir.allocation_count
+          when ProjectNativeInstanceRootRef
+            constructions.includes?(target.slot)
+          when ProjectNativeInstanceResultRef
+            calls.has_key?(target.value_id) && !plan.invocation_result_root_slot(target.value_id).nil?
+          else
+            false
+          end
+        end
+      end
+    end
 
     # Keep the dynamic proof separate from the single-allocation schedule.
     # Physical slot projection is checked by the emitter after scalarization.
@@ -339,25 +382,7 @@ module AdamasV2
         next unless call = instruction.as?(ProjectNativeInstanceInvocation)
         if call.direct_reference_getter? && !plan.invocation_root_slot(call.result_id)
           if origin = flow.origin_of_result(call)
-            producer = origin.producer
-            valid = calls[producer.result_id]?.try(&.same?(producer)) &&
-                    producer.method_ir.return_choice && plan.invocation_root_slot(producer.result_id) &&
-                    !origin.targets.empty? && origin.targets.size <= MAX_CHOICE_TARGETS
-            if valid
-              valid = origin.targets.all? do |ordinal, target|
-                ordinal >= 0 && ordinal < producer.method_ir.allocation_count &&
-                  case target
-                  when Int32
-                    target >= 0 && target < producer.method_ir.allocation_count
-                  when ProjectNativeInstanceRootRef
-                    constructions.includes?(target.slot)
-                  when ProjectNativeInstanceResultRef
-                    calls.has_key?(target.value_id) && !plan.invocation_result_root_slot(target.value_id).nil?
-                  else
-                    false
-                  end
-              end
-            end
+            valid = valid_choice?(origin, plan, calls, constructions, ChoiceBudget.new)
             forwards[call] = origin if valid
           end
         end

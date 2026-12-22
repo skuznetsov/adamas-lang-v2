@@ -677,6 +677,70 @@ describe "partial graph placement" do
     end
   end
 
+  it "keeps independent factory choices scoped to their producer through a saved link and alias writes" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-independent-factories/main.cr"))
+    source = source.split("b = factory.wrap", 2).first + <<-CRYSTAL
+      chosen = a.item(0)
+      saved = chosen.link(0)
+      puts(chosen.replace(owner, 0))
+      current = chosen.link(0)
+      puts(left.link(0).read(1))
+      puts(right.link(0).read(1))
+      puts(saved.read(1))
+      puts(current.read(1))
+      CRYSTAL
+    program = build_foreign_graph_variant(source)
+    factories = program.invocations.select(&.method_ir.return_choice)
+    getters = program.invocations.select(&.direct_reference_getter?)
+    factories.size.should eq(3)
+    getters.size.should eq(5)
+    flow = AdamasV2::ProjectNativeInstanceChoiceFlow.new(program, 64)
+    saved = flow.origin_of_result(getters[1]).not_nil!
+    saved.producer.same?(factories.last).should be_true
+    saved.targets.keys.sort.should eq([0, 1])
+    # Both children use the same constructor ordinals in different calls.
+    # The link follows the opposite member of each two-node cycle.
+    {0, 1}.each do |i|
+      child = saved.targets[i].as(AdamasV2::ProjectNativeInstanceChoiceOrigin)
+      child.producer.same?(factories[i]).should be_true
+      child.targets.should eq({1 => 2, 2 => 1})
+    end
+    short = AdamasV2::ProjectNativeInstanceChoiceFlow.new(program, saved.cost - 1)
+    short.origin_of_result(getters.first).nil?.should be_false
+    short.origin_of_result(getters[1]).nil?.should be_true
+    current = flow.origin_of_result(getters[2]).not_nil!
+    root = AdamasV2::ProjectNativeInstanceRootRef.new(0)
+    current.targets.should eq({0 => root, 1 => root})
+    # Either original receiver could have been written through chosen.
+    flow.origin_of_result(getters[3]).nil?.should be_true
+    flow.origin_of_result(getters[4]).nil?.should be_true
+  end
+
+  it "bounds independent factory choices across the complete getter projection" do
+    original = File.read(File.join(__DIR__, "fixtures/instance-bridge-independent-factories/main.cr"))
+    {4, 5}.each do |count|
+      nodes = (0...count).map { |i| "    n#{i} = ::Node.new(#{i})" }.join("\n")
+      choice = (1...count).reduce("n0") { |arm, i| "if value > #{i}\n  n#{i}\nelse\n  #{arm}\nend" }
+      source = original.sub(/    dead = .*?\n  end/m, "#{nodes}\n#{choice}\n  end")
+        .split("b = factory.wrap", 2).first + "puts(a.item(0).read(1))\n"
+      program = build_foreign_graph_variant(source)
+      getter = program.invocations.find!(&.direct_reference_getter?)
+      origin = AdamasV2::ProjectNativeInstanceChoiceFlow.new(program, 64).origin_of_result(getter).not_nil!
+      leaves = origin.targets.values.sum { |arm| arm.as(AdamasV2::ProjectNativeInstanceChoiceOrigin).targets.size }
+      leaves.should eq(count * 2)
+      with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+        scheduled = AdamasV2::NativeInstanceOptimizationSchedule.choice_forwards(plan, mode)
+        scheduled.has_key?(getter).should eq(count == 4)
+        llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+        symbol = plan.method_symbol(getter.method_ir)
+        llvm.includes?("%value_#{getter.result_id} = call ptr @#{symbol}(").should eq(count == 5)
+        llvm.includes?("%choice_root_#{getter.result_id}_").should eq(count == 4)
+      end
+    end
+  end
+
   it "rejects dynamic return choices with missing, effectful or nonlocal arms and unsupported comparisons" do
     source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
     {"if value > 11\n      first\n    end",

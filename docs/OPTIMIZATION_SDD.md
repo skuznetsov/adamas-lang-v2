@@ -1158,13 +1158,21 @@ Charge allocations inside methods, strong initializers, setters, guards,
 return leaves, forwarded formals and each projected alternative. Reusing
 a stored dynamic selection costs one transfer. Expanding a stored static
 root costs one per candidate. Exhaustion stops the scan and leaves
-completed snapshots available. The
-[schedule](../src/adamas_v2/native/native_instance_optimization.cr)
-admits up to eight distinct returned ordinals per getter. Reuse the
-selected slot for an identity projection and a single slot for a common
-target. Other projections need at most seven pointer comparisons and
-selects. Fall back to the call on incomplete coverage, including an
-unresolved mixture of independent choices.
+completed snapshots available. Separately limit each projection, alias
+walk and origin export to 64 edges. An incomplete alias walk clears all
+current field facts.
+The [schedule](../src/adamas_v2/native/native_instance_optimization.cr)
+admits up to eight terminal paths and sixteen selection nodes per getter
+across all producers. Charge unary nodes and repeated paths through a
+shared child even when emission reuses its instructions. Each nested
+selection uses the slot returned by its own invocation, even when
+both arms call the same factory with overlapping allocation ordinals.
+Follow only stored edges. A holder choosing between two independently
+selected pairs has four paths, without a Cartesian product of guard
+histories. A repeated producer on a path uses its existing binding.
+Reuse the selected slot for an identity projection and a single slot for
+a common target. Keep the original getter on incomplete coverage, missing
+roots or budget exhaustion. Publish no partial projection instructions.
 
 The [product tests](../spec/native/native_instance_product_integration_spec.cr)
 compare two invocations of the same factory against pinned Crystal.
@@ -1174,6 +1182,16 @@ A self link followed by an item getter chooses between an object rooted
 by main and one rooted by an earlier method call. Check the later
 receiver reload as well as the initial load. These counts describe the
 input to LLVM and make no claim about latency.
+
+In the [independent factory fixture](../spec/native/fixtures/instance-bridge-independent-factories/main.cr)
+two calls each select a node from a distinct cycle. Two more calls choose
+holders pointing into those cycles. Reverse both levels of selection on
+a second input. Save a link, overwrite the selected node's link through
+another getter, then allocate before reading the saved and current values.
+Forward four holder getters and three link getters. Keep both reads of
+the original cycle selections since either could have been overwritten.
+The [collection probe](MEMORY_SDD.md#strong-reference-fields-and-shadow-retention)
+exercises the compacted slots in both modes.
 
 The [two-holder fixture](../spec/native/fixtures/instance-bridge-field-flow/main.cr)
 starts both fields at object 0, saves a getter result, overwrites one
