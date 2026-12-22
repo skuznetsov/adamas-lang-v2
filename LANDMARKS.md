@@ -468,20 +468,28 @@ seven inputs. Thirteen calls and two main objects keep 54 physical roots.
 Recheck on changes to comparison order, operand identity, limits or
 root layout. No runtime speedup is inferred.
 
-For [repeated field reads](spec/native/fixtures/instance-bridge-read-ranges/main.cr),
-reuse the selected Int32 only after matching the full ordered vector
-of receiver and definition identities. Clear the table on allocation,
-scalar write or link setter. Replacing an x guard with a y guard can
-leave the vector unchanged. The [plan tests](spec/native/project_native_instance_program_spec.cr)
-reject stale reuse and a first-receiver key. At 16 maps two vectors
-fit the 32-entry limit. At 32 only the first fits.
-Against `f829943`, the [product test](spec/native/native_instance_product_integration_spec.cr)
-drops from four scalar selects to two before LLVM and keeps four
-checked additions on the selected fields. Either discarded read can
-still trap independently. A [forced collection](spec/native/fixtures/instance-bridge-local-choice/root_order.c)
-separates the shared reads from a fresh selection. Clearing the selected
-child's root after the shared reads failed before request five. Recheck on changes
-to the straight-line caller, leaf effects, link maps or root layout.
+For [repeated field reads](docs/OPTIMIZATION_SDD.md#choosing-a-scalar-at-a-read),
+track every allocation and field read along each path, even when two
+paths share one selected Int32. Invalidate affected paths on writes
+through any alias and clear all on allocation. Match ordered definitions
+only within one selector. Across link stores reuse only a surviving
+identical path. The [plan tests](spec/native/project_native_instance_program_spec.cr)
+catch a change from x to y with identical leaves and a write visible
+only in a later map. Ignoring map order in the
+[two-input example](spec/native/fixtures/instance-bridge-reordered-maps/main.cr)
+printed 25 instead of 35 for (23, -4) and 35 instead of 25 for (-1, 87).
+Count all retained definitions against 32, even
+when an unrelated setter shrinks the next vector from 32 to 16.
+
+Against `b3e38c0`, [independent writes](spec/native/fixtures/instance-bridge-selective-writes/main.cr)
+drop from four scalar selects to two before LLVM in internal SROA.
+The [product tests](spec/native/native_instance_product_integration_spec.cr)
+keep four checked additions and trap on a discarded read after an alias
+update. The [GC observer](spec/native/fixtures/instance-bridge-local-choice/root_order.c)
+checks the updated holder and both children across forced collection
+before request five. Omitting the holder writeback exposed 10 instead
+of 11 before collection. Recheck on changes to getter purity, straight-line
+evaluation, field witnesses, map order or root layout.
 
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer

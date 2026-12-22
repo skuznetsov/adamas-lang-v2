@@ -4889,9 +4889,14 @@ describe "range-equivalent local reference guards" do
     hub.link(0).read(7)
     a.step(1)
     hub.link(0).read(8)
+    barrier.replace(d, 0)
+    hub.link(0).read(9)
+    b_alias.replace(d, 0)
+    hub.link(0).read(10)
     b_alias.step(3)
     a.link(0).link(0).read(3)
-    hub.replace(d, 0)
+    hub_alias = hub
+    hub_alias.replace(d, 0)
     a.link(0).link(0).read(4)
     if y > 20
       hub2.replace(b, 0)
@@ -4913,18 +4918,21 @@ describe "range-equivalent local reference guards" do
         AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
       proof.scalarized?(ir).should be_true
       reads = ir.operations.select { |op| op.scalar_call.try(&.projection) && op.scalar_call.not_nil!.target.method.name == "read" }
-      reads.size.should eq(8)
-      first, repeated, other_path, allocation, unrelated_write, scalar_write, link_write, other_axis = reads
+      reads.size.should eq(10)
+      first, repeated, other_path, allocation, unrelated_write, unrelated_link, target_link, scalar_write, link_write, other_axis = reads
       proof.forwards[first].selections.map(&.guard.threshold).sort.should eq([0, 20])
       proof.forwards[repeated].selection_origin.try(&.result_id).should eq(first.result_id)
       proof.forwards[repeated].selections.should eq(proof.forwards[first].selections)
       proof.forwards[other_path].selection_origin.try(&.result_id).should eq(first.result_id)
-      # Even an allocation or a write outside the projection ends reuse.
+      # Allocations remain barriers. A scalar write to a different field does not.
       proof.forwards[allocation].selection_origin.try(&.result_id).should be_nil
-      proof.forwards[unrelated_write].selection_origin.try(&.result_id).should be_nil
+      proof.forwards[unrelated_write].selection_origin.try(&.result_id).should eq(allocation.result_id)
+      proof.forwards[unrelated_link].selection_origin.try(&.result_id).should eq(allocation.result_id)
+      # The selected node's link is independent of its projected scalar value.
+      proof.forwards[target_link].selection_origin.try(&.result_id).should eq(allocation.result_id)
       llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan,
         AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
-      # Both hits must consume the root of the two-cut schedule.
+      # Each hit must consume the root of the two-cut schedule.
       {1, 2, 5}.each do |delta|
         llvm.should contain("@llvm.sadd.with.overflow.i32(i32 %linked_scalar_#{first.result_id}_1, i32 #{delta})")
       end
@@ -4935,6 +4943,85 @@ describe "range-equivalent local reference guards" do
       proof.forwards[other_axis].selection_origin.try(&.result_id).should be_nil
       proof.forwards[other_axis].selections.map(&.guard.parameter_id).uniq.should eq([2])
       proof.forwards[other_axis].selections.map(&.guard.threshold).sort.should eq([0, 20])
+    end
+  end
+
+  {"b_alias", "c_alias"}.each do |alias_name|
+    it "retains independent proofs across a map reshape and refreshes a write through #{alias_name}" do
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+      start = source.index("    a.replace(d, 0)").not_nil!
+      finish = source.index("  end\nend\n\nowner", start).not_nil!
+      branch = <<-CODE
+    if x > 0
+      hub.replace(b, 0)
+    else
+      hub.replace(c, 0)
+    end
+    if x > 0
+      hub2.replace(c, 0)
+    else
+      hub2.replace(d, 0)
+    end
+    hub.link(0).read(1)
+    hub2.link(0).read(2)
+    if y > 0
+      hub2.replace(b, 0)
+    else
+      hub2.replace(d, 0)
+    end
+    hub.link(0).read(3)
+    hub2.link(0).read(4)
+    hub2.link(0).read(5)
+    #{alias_name}.step(1)
+    hub.link(0).read(6)
+    hub.link(0).read(7)
+    hub2.link(0).read(8)
+    CODE
+      program = build_foreign_graph_variant(source[0, start] + branch + "\n" + source[finish..])
+      with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+          AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        proof.scalarized?(ir).should be_true
+        reads = ir.operations.select { |op| op.scalar_call.try(&.projection) && op.scalar_call.not_nil!.target.method.name == "read" }
+        reads.size.should eq(8)
+        first, dependent, surviving, refreshed, repeated, alias_write, alias_repeat, last = reads
+        proof.forwards[first].selection_origin.try(&.result_id).should be_nil
+        proof.forwards[dependent].selection_origin.try(&.result_id).should be_nil
+        proof.forwards[first].selections.map(&.guard.parameter_id).uniq.should eq([1])
+        proof.forwards[dependent].selections.map(&.guard.parameter_id).uniq.should eq([1])
+        proof.forwards[surviving].selection_origin.try(&.result_id).should eq(first.result_id)
+        proof.forwards[refreshed].selection_origin.try(&.result_id).should be_nil
+        proof.forwards[refreshed].selections.map(&.guard.parameter_id).uniq.should eq([2])
+        proof.forwards[repeated].selection_origin.try(&.result_id).should eq(refreshed.result_id)
+        proof.forwards[alias_write].selection_origin.try(&.result_id).should be_nil
+        proof.forwards[alias_repeat].selection_origin.try(&.result_id).should eq(alias_write.result_id)
+        # Both choices can reach b, only the first can still reach c.
+        proof.forwards[last].selection_origin.try(&.result_id).should eq(alias_name == "c_alias" ? refreshed.result_id : nil)
+      end
+    end
+  end
+
+  it "distinguishes identical definition vectors after a setter reorders the maps" do
+    # The first read sees b,b,c,c in x-major order. Repeating the y
+    # setter makes the same vector select by y instead.
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-reordered-maps")
+    _, program = build_instance_program(File.realpath(fixture), "reordered-maps")
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+        AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      proof.scalarized?(ir).should be_true
+      first, shorter, second, last, again = ir.operations.select { |op| op.scalar_call.try(&.projection) }
+      proof.forwards[first].selections.map(&.guard.parameter_id).should eq([1])
+      proof.forwards[shorter].selection_origin.try(&.result_id).should eq(first.result_id)
+      proof.forwards[second].selection_origin.try(&.result_id).should be_nil
+      proof.forwards[second].selections.map(&.guard.parameter_id).should eq([2])
+      # The shorter path remains valid even when the producer's first edge changes.
+      proof.forwards[last].selection_origin.try(&.result_id).should eq(first.result_id)
+      proof.forwards[again].selection_origin.try(&.result_id).should eq(second.result_id)
     end
   end
 
@@ -5479,6 +5566,14 @@ describe "independent local reference guards" do
       # At 16 maps both vectors fit. At 32 only the first remains reusable.
       if count <= 5
         calls = [0, 1, 1, 0].map { |i| "    receiver#{i}.link(0).read(1)" }
+        if count == 5
+          # Merging maps leaves a live 32-entry proof. A new 16-entry
+          # proof fits only after a write invalidates that original one.
+          calls << "    receiver4.replace(b, 0)"
+          calls.concat([1, 1, 0].map { |i| "    receiver#{i}.link(0).read(1)" })
+          calls << "    b_alias.step(1)"
+          calls << "    receiver1.link(0).read(1)" << "    receiver1.link(0).read(1)"
+        end
         source = source.sub("    a.link(0).link(0).read(1)", calls.join("\n"))
       end
       source = source[0, source.index("owner = Node.new").not_nil!] +
@@ -5515,10 +5610,13 @@ describe "independent local reference guards" do
         proof.scalarized?(ir).should eq(count <= 5)
         if count <= 5
           reads = ir.operations.select { |op| op.scalar_call.try(&.projection) }
-          reads.size.should eq(4)
-          reads.map { |op| proof.forwards[op].selection_origin.try(&.result_id) }.should eq(
-            [nil, nil, count == 4 ? reads[1].result_id : nil, reads[0].result_id])
-          reads.map { |op| proof.forwards[op].selections.first.guard.parameter_id }.should eq([1, 2, 2, 1])
+          reads.size.should eq(count == 4 ? 4 : 9)
+          origins = reads.map { |op| proof.forwards[op].selection_origin.try(&.result_id) }
+          origins.first(4).should eq([nil, nil, count == 4 ? reads[1].result_id : nil, reads[0].result_id])
+          reads.first(4).map { |op| proof.forwards[op].selections.first.guard.parameter_id }.should eq([1, 2, 2, 1])
+          if count == 5
+            origins.last(5).should eq([nil, nil, reads[0].result_id, nil, reads[7].result_id])
+          end
         end
         with_scalar_policy_manifest("bdwgc-8.2.12-virtual-graph-locals-v1") do |path|
           graph_facts = AdamasV2::NativeInstanceRuntimeFacts.load(path)

@@ -980,13 +980,35 @@ earlier read's last select. Keep the checked add at each read, including
 discarded calls. An equal first receiver or equal Int32 payloads alone
 cannot justify reuse.
 
-Clear all projections on allocation, scalar write or link setter, even
-through an alias. A setter can change the deciding parameter from x to y
-while preserving the ordered leaves. The method's reuse table holds at
-most 32 definitions across its keys. All keys have the same length
-between resets. At capacity keep existing proofs and build each miss
-locally without caching it. The [four-read example](../spec/native/fixtures/instance-bridge-read-ranges/main.cr)
-needs one select before the alias update and one after it.
+Record every link and scalar location in the read's validated trace,
+including receivers reached only in later maps. A location pairs the
+allocation origin with the field declaration. A write through any alias
+invalidates every proof containing that pair. For example, writing a
+holder's scalar leaves a choice through its link intact unless the holder
+is itself a possible scalar receiver. Two paths sharing one SSA result
+retain separate dependencies. Allocation still clears all proofs.
+
+The trace cursor after the most recent link store identifies the current
+selector within the method. Each setter consumes at least one write.
+Even an unrelated setter can merge, split or reorder maps. In the
+[reordering example](../spec/native/fixtures/instance-bridge-reordered-maps/main.cr),
+the same ordered leaves are controlled first by x and then by y. Across
+that boundary reuse only a surviving path with the same starting receiver,
+ordered getter methods and scalar leaf method. The first changed edge on
+such a path would have invalidated its proof. All getters are pure reads
+that ignore their literal argument. The scalar add still uses the current
+call's argument.
+
+Sum the lengths of retained vectors, which can now differ. Allow at most
+32 definitions per method, charging each path even when it shares a
+producer. At capacity retain existing proofs and emit misses locally.
+Each dependency set comes from a disjoint interval of the already
+budgeted access trace. A lookup compares at most 32 definitions and
+checks at most 32 paths, each no longer than the current read when
+comparing getter steps. A store tests one location per live proof.
+The [selective write example](../spec/native/fixtures/instance-bridge-selective-writes/main.cr)
+shares one select across unrelated scalar and link writes and computes
+a fresh one after the alias changes a possible leaf.
 
 Visit both arms before their parent. Keep connected ranges pending
 until a boundary or the root requires a value. Reuse identical inputs
@@ -1089,7 +1111,8 @@ still uses space proportional to nesting depth. The multi-input transfer
 keeps its separate bounds of 32 leaf occurrences, 4096 visits and depth 64.
 Never infer a method's domain from observed calls. Only the
 [validated projection](#choosing-a-scalar-at-a-read) may carry a range
-decision to another read. No such decision survives a write.
+decision to another read. A write invalidates the paths that depend on
+the written location.
 
 The [adjacent example](../spec/native/fixtures/instance-bridge-equivalent-guards/main.cr)
 drops the comparison at 15 even though inputs 15 and 16 reach opposite

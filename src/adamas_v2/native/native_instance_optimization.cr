@@ -628,10 +628,44 @@ module AdamasV2
       true
     end
 
+    # A projection depends on every traversed edge and scalar leaf, including
+    # those absent from the first map. The sealed trace already identifies
+    # each location by allocation and field declaration, through any alias.
+    private class ProjectionProof
+      getter projection : NativeInstanceFieldProjection
+      getter definitions : Array(NativeInstanceFieldDefinition)
+      getter last_link_store : Int32
+      @locations = Set(Tuple(ProjectHirNodeHandle, ProjectHirNodeHandle)).new
+
+      def initialize(@read : ProjectNativeInstanceIROperation, @projection, @definitions, @last_link_store, accesses, first, limit)
+        # Each admitted read owns a disjoint slice of the budgeted trace.
+        (first...limit).each do |i|
+          witness = accesses[i].witness
+          @locations << {witness.receiver_origin, witness.field_declaration}
+        end
+      end
+
+      def depends_on?(allocation, field) : Bool
+        @locations.includes?({allocation.source, field.declaration})
+      end
+
+      # Pure getters ignore their literal argument. The checked scalar add
+      # still uses this call's argument, even on a hit.
+      def same_path?(op) : Bool
+        return false unless @read.receiver_id == op.receiver_id
+        a = @read.scalar_call.not_nil!
+        b = op.scalar_call.not_nil!
+        return false unless a.target.method.same?(b.target.method)
+        left, right = a.projection.not_nil!, b.projection.not_nil!
+        left.size == right.size && left.each_with_index.all? { |step, i| step.target.method.same?(right[i].target.method) }
+      end
+    end
+
     # One trace cursor per method and one field map per object. Publish only after the complete chain
     # has matched the sealed access trace, including discarded calls.
     private class FieldTracker
-      @projections : Hash(Array(NativeInstanceFieldDefinition), NativeInstanceFieldProjection)?
+      @projections : Array(ProjectionProof)?
+      @last_link_store = 0
       getter external_receivers = {} of ProjectNativeInstanceIROperation => Int32
       @current = FieldState.new
       @cursor = 0
@@ -708,13 +742,14 @@ module AdamasV2
                 @cursor += 1
               end
               return unless visited
-              # A different selector may have the same ordered leaf vector.
-              @projections = nil
+              invalidate(store.field)
+              @last_link_store = @cursor
               links.store(id, store.field, child, call.choice)
               return if links.exhausted?
               next
             end
             projection = call.projection
+            first_access = @cursor
             if projection
               first = resolve_projection(op, links.first, states, scalar_count, ir, leaf)
               return unless first
@@ -741,7 +776,7 @@ module AdamasV2
                 return unless other
                 definitions << NativeInstanceFieldDefinition.new(second, other)
               end
-              if selected = project_read(op, links, definitions)
+              if selected = project_read(op, links, definitions, first_access)
                 forward = forward.with_projection(selected)
               end
             end
@@ -765,18 +800,31 @@ module AdamasV2
         chain
       end
 
-      # Every lookup follows a full replay of this read's sealed trace.
-      # Until the next mutation, all vectors use the same ordered maps
-      # and signed ranges. Bound the total retained keys to 32 definitions.
-      private def project_read(op, links, definitions) : NativeInstanceFieldProjection?
-        proofs = @projections ||= {} of Array(NativeInstanceFieldDefinition) => NativeInstanceFieldProjection
-        if prior = proofs[definitions]?
-          return prior
+      private def invalidate(field) : Nil
+        @projections.try(&.reject! { |proof| proof.depends_on?(@allocation, field) })
+      end
+
+      # A setter can split, merge or reorder maps even on another holder.
+      # Compare vectors only within one selector. Across setters only a
+      # surviving path proves the same choice under the new numbering.
+      private def project_read(op, links, definitions, first_access) : NativeInstanceFieldProjection?
+        proofs = @projections ||= [] of ProjectionProof
+        retained = 0
+        projection = nil
+        proofs.each do |proof|
+          retained += proof.definitions.size
+          if proof.last_link_store == @last_link_store
+            next unless proof.definitions == definitions
+            projection = proof.projection
+          end
+          return proof.projection if proof.same_path?(op)
         end
-        projection = NativeInstanceFieldProjection.new(op, links, definitions)
+        projection ||= NativeInstanceFieldProjection.new(op, links, definitions)
         return if projection.size.zero?
-        if definitions.size <= ProjectNativeInstanceLinkStates::MAX_INDEPENDENT_STATES // (proofs.size + 1)
-          proofs[definitions] = projection
+        # Two paths can share one SSA producer but lose different proofs
+        # on the next store. Charge each path its own vector length.
+        if retained + definitions.size <= ProjectNativeInstanceLinkStates::MAX_INDEPENDENT_STATES
+          proofs << ProjectionProof.new(op, projection, definitions, @last_link_store, @accesses, first_access, @cursor)
         end
         projection
       end
@@ -886,7 +934,7 @@ module AdamasV2
                           matches?(field, source_op)
             @cursor += 1
             if op.kind.field_write?
-              @projections = nil
+              invalidate(field)
               @current[field] = NativeInstanceFieldWrite.new(call, op)
             else
               sources[op] = @current[field]

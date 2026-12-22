@@ -16,6 +16,7 @@ static unsigned refuse;
 static int large_input;
 static int32_t input = 10;
 static int same_child;
+static int update_holder;
 
 static void check_object(unsigned index, int32_t value, unsigned link_index) {
   uintptr_t address = ~addresses[index];
@@ -42,7 +43,7 @@ static void check_fields(void) {
   if (requests >= 1) check_object(0, 10, 0);
   if (requests >= 2) {
     unsigned selected = requests >= 4 ? (same_child || input > 0 ? 2 : 3) : 1;
-    check_object(1, input, selected);
+    check_object(1, input + (update_holder && requests >= 4), selected);
   }
   if (requests >= 3)
     check_object(2, large_input ? INT32_MAX - (requests >= 4 ? 0 : 3) : requests >= 4 ? 23 : 20, 2);
@@ -75,6 +76,7 @@ int main(int argc, char **argv) {
     if (strstr(argv[2], "negative")) input = -10;
     if (strcmp(argv[2], "zero") == 0) input = 0;
     same_child = strstr(argv[2], "same") != NULL;
+    update_holder = strcmp(argv[2], "updated-holder") == 0;
   }
   refuse = (unsigned)strtoul(argv[1], NULL, 10);
   setvbuf(stdout, NULL, _IONBF, 0);
