@@ -1026,8 +1026,11 @@ It does not time the unmodified product executable.
 The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
 shares comparisons within a method. For physical graphs it evaluates pure pointer selects
 over already rooted children and calls the original strong setter once
-per tree. The physical pointer is selected from the source tree in
-both schedules. SROA selects the scalar from the map for the entire getter path.
+per tree. Schedules with field forwarding reuse an identical SSA pointer
+on both sides of a setter or return branch. This also folds nested
+branches bottom up. Keep the authenticated guards, the physical setter,
+and any outer choice between different operands. Direct emission retains
+the original tree. SROA selects the scalar from the map for the entire getter path.
 This separation lets a C observer detect a wrong physical edge even
 when the scalar result is correct.
 
@@ -1043,7 +1046,7 @@ uses `if value > 0` to store either `b` or `c` in `a`.
 In the [product tests](../spec/native/native_instance_product_integration_spec.cr)
 the two children become 23 and 34. The result is 24 for a positive
 input and 35 for zero or a negative input. Selecting the same child
-in both arms removes the scalar select. The
+in both arms removes both the scalar and pointer selections under SROA. The
 [C observer](../spec/native/fixtures/instance-bridge-local-choice/root_order.c)
 checks the physical link and both values across forced collections.
 The overflow variant puts the first child at `Int32::MAX` and still
@@ -1183,6 +1186,24 @@ targets and reloads the reference from the resulting slot. Main has a
 single success path, so every published predicate dominates its later
 uses. If main gains control-flow joins, restrict reuse to dominating
 definitions or clear the cache at those boundaries.
+
+For each non-identity projection, group arms by the exact target slot
+expression after resolving every key and target. The producer returns
+exactly one of the covered slots. Use the largest group as the default,
+breaking ties in reverse arm order. Combine the comparisons for each
+other group with `or i1` and emit one pointer `select` for that group.
+All-distinct targets retain the old order. Equal field values cannot
+merge distinct slots. Different dynamic expressions may still select
+the same slot at runtime. No grouping reduces the analysis charge or
+publishes a projected value before validation.
+
+The [repeated-target fixture](../spec/native/fixtures/instance-bridge-repeated-choice/main.cr)
+projects `[A, B, B]` and `[A, A, B]` from each of three calls. Each getter
+uses one comparison and one pointer selection. The two getters need
+different predicates even though they share the same candidate slots.
+The [five-arm test](../spec/native/project_native_instance_program_spec.cr)
+projects `[A, B, A, B, A]` onto equal-valued objects. Two comparisons
+feed a single disjunction and one pointer selection.
 
 The [product tests](../spec/native/native_instance_product_integration_spec.cr)
 compare two invocations of the same factory against pinned Crystal.

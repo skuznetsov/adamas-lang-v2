@@ -1174,6 +1174,17 @@ call and discards all new predicates from that projection. The
 [forwarding limits](OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
 apply independently of the placement budgets.
 
+A getter may group return arms only when their projected target slot
+expressions match. Validate every physical key and target first, including
+arms whose comparisons will be omitted. Preserve all root publications,
+strong writes and per-use volatile reloads. In the
+[repeated-target program](../spec/native/fixtures/instance-bridge-repeated-choice/main.cr)
+three factory calls exercise all three arms. Save six getter results,
+force collection at the final allocation and reload each receiver through
+its selected address. The [probe](../spec/native/fixtures/instance-bridge-independent-factories/choice_roots.c)
+checks thirteen distinct survivors after worker exit and detects the loss
+of just the last object when its slot is cleared.
+
 The [independent choice probe](../spec/native/fixtures/instance-bridge-independent-factories/choice_roots.c)
 checks membership of every prior allocation in the root table before
 forcing each subsequent collection. The [program](../spec/native/fixtures/instance-bridge-independent-factories/main.cr)

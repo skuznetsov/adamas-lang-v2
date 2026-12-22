@@ -388,6 +388,17 @@ checks eleven survivors and detects loss of the isolated final node
 when its slot is cleared. Check the
 [limits](docs/OPTIMIZATION_SDD.md#strong-reference-field-forwarding)
 and per-use reloads after any change to aliasing or root compaction.
+
+[Repeated targets](spec/native/fixtures/instance-bridge-repeated-choice/main.cr)
+need one pointer selection per distinct non-default slot expression at
+each getter projection. Check all original arms before grouping. The
+six three-way getters use six selections instead of twelve. The
+[scattered five-arm test](spec/native/project_native_instance_program_spec.cr)
+needs one selection even though both targets repeat. It also guards
+against merging distinct objects with equal fields. Inside a factory,
+fold identical pointer operands while retaining the strong setter and
+the distinct outer choice. Rerun the [GC probe](docs/MEMORY_SDD.md#strong-reference-fields-and-shadow-retention)
+when changing slot identity or lifetime. These counts measure LLVM input.
 Recheck both modes and the [partition tests](spec/native/project_native_instance_program_spec.cr)
 when changing the escape walk, field trace, ABI, GC or placement rules.
 

@@ -758,6 +758,104 @@ describe "partial graph placement" do
     end
   end
 
+  it "groups scattered equal targets by root slot even when distinct nodes hold the same value" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("    first = ", 2).first
+    source = prefix + <<-CRYSTAL
+        a = ::Node.new(7)
+        b = ::Node.new(7)
+        c = ::Node.new(7)
+        d = ::Node.new(7)
+        e = ::Node.new(7)
+        c.replace(a, 0)
+        d.replace(b, 0)
+        e.replace(a, 0)
+        if value > 3
+          a
+        else
+          if value > 2
+            b
+          else
+            if value > 1
+              c
+            else
+              if value > 0
+                d
+              else
+                e
+              end
+            end
+          end
+        end
+      end
+    end
+
+    owner = Node.new(10)
+    chosen = owner.local(1)
+    puts(chosen.link(0).read(1))
+    CRYSTAL
+    program = build_foreign_graph_variant(source)
+    choice = program.invocations.find!(&.method_ir.return_choice)
+    getter = program.invocations.find!(&.direct_reference_getter?)
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+      # Slots 1, 3 and 5 lead to a. Only 2 and 4 lead to b.
+      comparisons = ir.scan(/(%\w+) = icmp eq ptr %selected_root_#{choice.result_id}, %root_slot_(\d+)\n/)
+      comparisons.map { |m| m[2] }.sort.should eq(["2", "4"])
+      either = ir.match(/(%\w+) = or i1 (%\w+), (%\w+)\n/).not_nil!
+      [either[2], either[3]].sort.should eq(comparisons.map { |m| m[1] }.sort)
+      selects = ir.scan(/(%choice_root_#{getter.result_id}_select_\d+) = select i1 (%\w+), ptr (%\w+), ptr (%\w+)\n/)
+      selects.size.should eq(1)
+      result = selects.first
+      {result[2], result[3], result[4]}.should eq({either[1], "%root_slot_2", "%root_slot_1"})
+      ir.should contain("%value_#{getter.result_id} = load volatile ptr, ptr #{result[1]}\n")
+    end
+  end
+
+  it "folds identical link and return arms without dropping the strong store or the outer choice" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("    first = ", 2).first
+    source = prefix + <<-CRYSTAL
+        a = ::Node.new(value)
+        same = a
+        b = ::Node.new(value)
+        if value > 0
+          b.replace(a, 0)
+        else
+          b.replace(same, 0)
+        end
+        if value > 5
+          b
+        else
+          if value > 1
+            a
+          else
+            same
+          end
+        end
+      end
+    end
+
+    owner = Node.new(10)
+    chosen = owner.local(1)
+    puts(chosen.link(0).read(1))
+    CRYSTAL
+    program = build_foreign_graph_variant(source)
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      setter = plan.method_irs.find! { |entry| entry.method.name == "replace" }
+      {AdamasV2::NativeInstanceOptimizationMode::Direct,
+       AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |mode|
+        ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+        ir.scan(/%link_argument_\d+ = select i1 /).size.should eq(mode.direct? ? 1 : 0)
+        ir.scan(/%return_root_\d+(?:_\d+)? = select i1 /).size.should eq(mode.direct? ? 2 : 1)
+        ir.scan(/ = icmp sgt i32 /).size.should eq(3)
+        ir.scan(/call i32 @#{plan.method_symbol(setter)}\(/).size.should eq(1)
+        ir.scan(/call ptr @GC_malloc\(/).size.should eq(3)
+      end
+    end
+  end
+
   it "bounds independent factory choices across the complete getter projection" do
     original = File.read(File.join(__DIR__, "fixtures/instance-bridge-independent-factories/main.cr"))
     {4, 5}.each do |count|

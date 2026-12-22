@@ -6730,7 +6730,63 @@ describe "ProductCompiler partial graph GC" do
   end
 end
 
+private def check_choice_roots(output : String, mode : String, expected_stdout : String, roots : Int32) : Nil
+  executable = File.join(output, "bundle", "bin", "program")
+  {0 => {0, "independent factory roots preserved #{roots}\n"},
+   1 => {7, "lost unrooted physical object #{roots - 1}\n"}}.each do |probe, (code, diagnostic)|
+    stdout, stderr = IO::Memory.new, IO::Memory.new
+    status = Process.run(executable, [probe.to_s, roots.to_s], clear_env: true, output: stdout, error: stderr)
+    status.exit_code?.should eq(code), "#{mode} probe #{probe}: #{status} #{stderr}"
+    stdout.to_s.should eq(expected_stdout)
+    stderr.to_s.should eq(diagnostic)
+  end
+end
+
 describe "ProductCompiler dynamic graph returns" do
+  it "projects repeated targets without losing predicates needed by later getters" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-repeated-choice")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("repeated-choice") do |scratch|
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("12\n72\n72\n13\n13\n73\n100\n")
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-independent-factories/choice_roots.c"))
+      manifest = partial_graph_test_manifest(scratch)
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields,
+          manifest: manifest, transform_ir: ->(ir : String) { instrument_partial_graph_roots(ir) }, link_object: host)
+        plan = observed.report.not_nil!.instance_plan
+        ir = observed.assembler_input.not_nil!
+        calls = plan.program.invocations
+        producers = calls.select { |call| call.method_ir.method.name == "choose" }
+        items = calls.select { |call| call.method_ir.method.name == "item" }
+        links = calls.select { |call| call.method_ir.method.name == "link" }
+        reads = calls.select { |call| call.method_ir.method.name == "read" }
+        producers.size.should eq(3)
+        items.size.should eq(3)
+        links.size.should eq(3)
+        ir.should contain("@instance_roots = internal global [13 x ptr]")
+        # The item targets are [left, right, right] and the link targets
+        # are [left, left, right]. Each needs a different predicate.
+        producers.each do |producer|
+          ir.scan(/icmp eq ptr %selected_root_#{producer.result_id}, %root_slot_\d+\n/).size.should eq(2)
+        end
+        barrier = ir.rindex("call ptr @adamas_spec_allocate(").not_nil!
+        (items + links).each_with_index do |getter, index|
+          prefix = "%choice_root_#{getter.result_id}"
+          ir.scan(/#{prefix}_cmp_\d+ = icmp eq ptr /).size.should eq(1)
+          selects = ir.scan(/(#{prefix}_select_\d+) = select i1 /)
+          selects.size.should eq(1)
+          slot = selects.first[1]
+          ir.index("%value_#{getter.result_id} = load volatile ptr, ptr #{slot}\n").not_nil!.should be < barrier
+          ir.index("%receiver_#{reads[index].result_id} = load volatile ptr, ptr #{slot}\n").not_nil!.should be > barrier
+        end
+        check_choice_roots(output, mode, oracle[:stdout], 13)
+      end
+    end
+  end
+
   it "combines independent factory choices and reloads the saved selection after collection" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-independent-factories")
     original = File.read(File.join(fixture, "main.cr"))
@@ -6821,14 +6877,7 @@ describe "ProductCompiler dynamic graph returns" do
               native_reference_program_output(output).should eq(oracle[:stdout])
               next
             end
-            executable = File.join(output, "bundle", "bin", "program")
-            {0 => "independent factory roots preserved 11\n", 7 => "lost unrooted physical object 10\n"}.each do |code, diagnostic|
-              stdout, stderr = IO::Memory.new, IO::Memory.new
-              status = Process.run(executable, [code == 0 ? "0" : "1"], clear_env: true, output: stdout, error: stderr)
-              status.exit_code?.should eq(code), "#{mode} #{variant} #{status}: #{stderr}"
-              stdout.to_s.should eq(oracle[:stdout])
-              stderr.to_s.should eq(diagnostic)
-            end
+            check_choice_roots(output, "#{mode} #{variant}", oracle[:stdout], 11)
           end
         end
       end

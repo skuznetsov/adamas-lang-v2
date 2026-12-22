@@ -15,7 +15,7 @@ int adamas_spec_program(void);
 void **adamas_spec_root_slots(void);
 size_t adamas_spec_root_count(void);
 
-enum { OBJECTS = 11 };
+static unsigned expected_objects;
 static void **weak;
 static unsigned requests, probe;
 
@@ -31,14 +31,14 @@ static int prior_slots_valid(void) {
   for (unsigned i = 0; i < requests; ++i) {
     if (!weak[i]) return 0;
     size_t j = 0;
-    for (; j < OBJECTS; ++j) if (slots[j] == weak[i]) break;
-    if (j == OBJECTS) return 0;
+    for (; j < expected_objects; ++j) if (slots[j] == weak[i]) break;
+    if (j == expected_objects) return 0;
   }
   return 1;
 }
 
 void *adamas_spec_allocate(size_t bytes) {
-  if (!bytes || requests >= OBJECTS || adamas_spec_root_count() != OBJECTS) exit(15);
+  if (!bytes || requests >= expected_objects || adamas_spec_root_count() != expected_objects) exit(15);
   if (!prior_slots_valid()) {
     fprintf(stderr, "invalid prior root before request %u\n", requests + 1);
     exit(8);
@@ -54,34 +54,35 @@ void *adamas_spec_allocate(size_t bytes) {
 
 static void *run_program(void *status) {
   *(int *)status = adamas_spec_program();
-  if (requests != OBJECTS || !prior_slots_valid()) exit(8);
+  if (requests != expected_objects || !prior_slots_valid()) exit(8);
   if (probe == 1) {
-    /* The final node links only to itself. Remove its root before this thread exits. */
+    /* No other object refers to the final node. Remove its root before this thread exits. */
     void **slots = adamas_spec_root_slots();
-    for (size_t i = 0; i < OBJECTS; ++i) if (slots[i] == weak[OBJECTS - 1]) slots[i] = NULL;
+    for (size_t i = 0; i < expected_objects; ++i) if (slots[i] == weak[expected_objects - 1]) slots[i] = NULL;
   }
   return NULL;
 }
 
 int main(int argc, char **argv) {
-  if (argc != 2) return 2;
+  if (argc != 3) return 2;
   probe = (unsigned)strtoul(argv[1], NULL, 10);
-  if (probe > 1) return 2;
+  expected_objects = (unsigned)strtoul(argv[2], NULL, 10);
+  if (probe > 1 || !expected_objects || expected_objects != adamas_spec_root_count()) return 2;
   setvbuf(stdout, NULL, _IONBF, 0);
   GC_init();
-  weak = GC_malloc_atomic_uncollectable(OBJECTS * sizeof(*weak));
+  weak = GC_malloc_atomic_uncollectable(expected_objects * sizeof(*weak));
   if (!weak) return 5;
-  for (unsigned i = 0; i < OBJECTS; ++i) weak[i] = NULL;
+  for (unsigned i = 0; i < expected_objects; ++i) weak[i] = NULL;
   pthread_t worker;
   int status = -1;
   if (GC_pthread_create(&worker, NULL, run_program, &status) ||
-      GC_pthread_join(worker, NULL) || status || requests != OBJECTS) return 6;
+      GC_pthread_join(worker, NULL) || status || requests != expected_objects) return 6;
 
   /* The worker stack is gone and the atomic weak array cannot retain objects. */
   collect();
-  if (adamas_spec_root_count() != OBJECTS) return 8;
-  for (unsigned i = 0; i < OBJECTS; ++i) {
-    if (probe == 1 && i == OBJECTS - 1) {
+  if (adamas_spec_root_count() != expected_objects) return 8;
+  for (unsigned i = 0; i < expected_objects; ++i) {
+    if (probe == 1 && i == expected_objects - 1) {
       if (weak[i]) return 10;
       continue;
     }
@@ -92,7 +93,7 @@ int main(int argc, char **argv) {
     for (unsigned j = 0; j < i; ++j) if (weak[i] == weak[j]) return 8;
   }
   if (probe == 1) {
-    fprintf(stderr, "lost unrooted physical object %u\n", OBJECTS - 1);
+    fprintf(stderr, "lost unrooted physical object %u\n", expected_objects - 1);
     return 7;
   }
   if (!prior_slots_valid()) return 8;

@@ -335,6 +335,12 @@ module AdamasV2
       guards.reverse_each.with_index do |guard, index|
         high = guard.then_choice ? pending.pop : value(targets, guard.then_id)
         low = guard.else_choice ? pending.pop : value(targets, guard.else_id)
+        # Keep the guard and the physical store. Only the pointer choice
+        # disappears when both arms already name the same SSA operand.
+        if @optimization.field_forwarding_enabled? && high == low
+          pending << high
+          next
+        end
         selected = "%#{prefix}_#{result_id}"
         selected += "_#{index}" unless guard.same?(choice)
         @lines << "  #{selected} = select i1 #{link_condition(guard)}, ptr #{high}, ptr #{low}"
@@ -862,18 +868,32 @@ module AdamasV2
       elsif alternatives.all? { |entry| entry[2] == alternatives.first[2] }
         root = alternatives.first[2]
       else
-        root = alternatives.last[2]
-        alternatives[0...-1].reverse_each do |entry|
-          ordinal, key, target = entry
-          comparison_key = {producer.result_id, ordinal}
-          comparison = @choice_comparisons[comparison_key]? || comparisons[comparison_key]?
-          unless comparison
-            comparison = "#{prefix}_cmp_#{ordinal}"
-            lines << "  #{comparison} = icmp eq ptr #{selected}, #{key}"
-            comparisons[comparison_key] = comparison
+        # Exactly one key matches. Use the largest group as the default,
+        # keeping the old last-arm default when all targets are distinct.
+        # Group by the resolved slot expression, never by an object load.
+        groups = alternatives.reverse_each.group_by(&.[2])
+        default = groups.max_by { |_, arms| arms.size }[0]
+        root = default
+        groups.each do |target, arms|
+          next if target == default
+          condition = nil
+          arms.each do |ordinal, key, _|
+            comparison_key = {producer.result_id, ordinal}
+            comparison = @choice_comparisons[comparison_key]? || comparisons[comparison_key]?
+            unless comparison
+              comparison = "#{prefix}_cmp_#{ordinal}"
+              lines << "  #{comparison} = icmp eq ptr #{selected}, #{key}"
+              comparisons[comparison_key] = comparison
+            end
+            if previous = condition
+              condition = "#{prefix}_or_#{ordinal}"
+              lines << "  #{condition} = or i1 #{previous}, #{comparison}"
+            else
+              condition = comparison
+            end
           end
-          merged = "#{prefix}_select_#{ordinal}"
-          lines << "  #{merged} = select i1 #{comparison}, ptr #{target}, ptr #{root}"
+          merged = "#{prefix}_select_#{arms.first[0]}"
+          lines << "  #{merged} = select i1 #{condition}, ptr #{target}, ptr #{root}"
           root = merged
         end
       end
