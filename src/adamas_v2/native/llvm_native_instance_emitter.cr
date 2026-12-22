@@ -25,7 +25,7 @@ module AdamasV2
   class LLVMNativeInstanceEmitter
     @plan : ProjectNativeInstanceEmissionPlan
     @program : ProjectNativeInstanceProgram
-    @lines : Array(String)
+    @lines : Array(String?)
     @main_values : Hash(Int32, String)
     @selected_roots : Hash(Int32, String)
     # Main has one success path. Earlier slot expressions dominate later
@@ -54,7 +54,8 @@ module AdamasV2
     @choice_values = SlotValues.new
     @next_check : Int32
     @next_field_branch : Int32
-    @link_conditions = {} of Tuple(Int32, Int32) => String
+    private record LinkCondition, name : String, line : Int32, definition : String
+    @link_conditions = {} of Tuple(Int32, Int32) => LinkCondition
     @current_block : String
 
     def self.emit(
@@ -81,7 +82,7 @@ module AdamasV2
       @optimization : NativeInstanceOptimizationMode,
     )
       @program = @plan.program
-      @lines = [] of String
+      @lines = [] of String?
       @main_values = {} of Int32 => String
       @selected_roots = {} of Int32 => String
       @next_check = 0
@@ -137,7 +138,9 @@ module AdamasV2
       emit_methods
       emit_thread_entry(joined_thread) if joined_thread
       emit_main
-      @lines.join("\n") + "\n"
+      String.build do |io|
+        @lines.each { |line| io << line << '\n' if line }
+      end
     end
 
     private def emit_methods : Nil
@@ -251,7 +254,7 @@ module AdamasV2
                 # dead literal result. Later scalar selections still need the
                 # comparisons at this original control point.
                 if choice = call.choice
-                  emit_link_conditions(ir, values, choice)
+                  register_link_conditions(ir, values, choice)
                 end
                 next
               end
@@ -349,7 +352,7 @@ module AdamasV2
       targets : Hash(Int32, String) = values,
     ) : String
       # Validate the full tree before using path facts, even for dead arms.
-      emit_link_conditions(ir, values, choice)
+      register_link_conditions(ir, values, choice)
       simplify = @optimization.field_forwarding_enabled?
       full = ProjectNativeInstanceLinkStates::GuardRange.new
       path = Hash(Int32, ProjectNativeInstanceLinkStates::GuardRange).new(full)
@@ -395,21 +398,27 @@ module AdamasV2
       operands.pop
     end
 
-    private def emit_link_conditions(ir : ProjectNativeInstanceMethodIR, values : Hash(Int32, String), choice : ProjectNativeInstanceIRReferenceChoice) : Nil
+    # Validate even unreachable guards. Reserve the original dominating
+    # position so a later scalar selection can reuse a folded setter's guard.
+    private def register_link_conditions(ir : ProjectNativeInstanceMethodIR, values : Hash(Int32, String), choice : ProjectNativeInstanceIRReferenceChoice) : Nil
       choice.each_guard do |guard|
         unless guard.comparison.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "local link choice lacks authenticated Int32 comparison authority")
         end
         @link_conditions[{guard.parameter_id, guard.threshold}] ||= begin
           name = "%link_condition_#{@link_conditions.size + 1}"
-          @lines << "  #{name} = icmp sgt i32 #{value(values, guard.parameter_id)}, #{guard.threshold}"
-          name
+          definition = "  #{name} = icmp sgt i32 #{value(values, guard.parameter_id)}, #{guard.threshold}"
+          condition = LinkCondition.new(name, @lines.size, definition)
+          @lines << (@optimization.field_forwarding_enabled? ? nil : definition)
+          condition
         end
       end
     end
 
     private def link_condition(choice : ProjectNativeInstanceIRReferenceChoice) : String
-      @link_conditions[{choice.parameter_id, choice.threshold}]
+      condition = @link_conditions[{choice.parameter_id, choice.threshold}]
+      @lines[condition.line] ||= condition.definition
+      condition.name
     end
 
     private def emit_forwarded_leaf(

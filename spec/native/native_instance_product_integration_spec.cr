@@ -6222,7 +6222,14 @@ describe "ProductCompiler virtual graph locals" do
           body.should_not contain("@GC_malloc(")
           body.should_not contain("%result_root")
           body.should_not match(/select i1 [^\n]+, ptr /)
-          body.should contain("select i1")
+          # Virtual pointers disappear, but comparisons feeding scalar
+          # selections must still be emitted and shared by their consumers.
+          comparisons = body.scan(/(%link_condition_\d+) = icmp sgt i32 ([^,\n]+), (-?\d+)\n/)
+          conditions = comparisons.map(&.[1])
+          scalar_guards = body.scan(/= select i1 (%link_condition_\d+), i32 /).map(&.[1])
+          scalar_guards.should_not be_empty
+          comparisons.map { |match| {match[2], match[3]} }.uniq.size.should eq(comparisons.size)
+          scalar_guards.uniq.sort.should eq(conditions.sort)
           body.should contain("@llvm.sadd.with.overflow.i32")
           native_reference_program_output(output).should eq(oracle[:stdout])
         end
@@ -6785,7 +6792,7 @@ describe "ProductCompiler dynamic graph returns" do
   it "reduces implied threshold guards without losing physical roots" do
     check_factory_guards("threshold-guards", "12\n23\n23\n23\n34\n34\n100\n", roots: 26) do |body, slots, direct|
       comparisons = body.scan(/(%link_condition_\d+) = icmp sgt i32 %argument, (\d+)\n/)
-      comparisons.map(&.[2]).sort.should eq(%w(10 15 20))
+      comparisons.map(&.[2]).sort.should eq(direct ? %w(10 15 20) : %w(10 20))
       body.scan(/= select i1 %link_condition_\d+, ptr /).size.should eq(direct ? 4 : 2)
       unless direct
         conditions = comparisons.to_h { |match| {match[2], match[1]} }

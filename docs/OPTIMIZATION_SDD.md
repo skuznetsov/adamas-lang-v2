@@ -739,8 +739,8 @@ through sharing, self links, cycles and later rewrites. Keep the existing
 bounds on link maps and paths. A failed proof cannot retire even a
 prefix of a method's roots. In a virtual graph, omit every constructor
 request, root argument, field store, pointer select and setter call.
-Keep the authenticated Int32 comparisons at the original choices so
-the remaining scalar selects have dominating predicates. Preserve
+Validate all original Int32 comparisons. Emit the predicates used by
+remaining scalar selects at their original dominating choices. Preserve
 checked reads even when their values are discarded before a rewire.
 
 The [product test](../spec/native/native_instance_product_integration_spec.cr)
@@ -1041,13 +1041,23 @@ below `Int32::MIN` keeps that endpoint reachable. A setter guarded by
 
 The iterative walk visits each reachable node once with path storage
 proportional to nesting depth. It also folds identical SSA operands
-bottom up. Direct and empty schedules keep the full tree. Comparison
-emission still covers every distinct formal and threshold, including
-dead arms. The [nested guard example](../spec/native/fixtures/instance-bridge-nested-guards/main.cr)
+bottom up. Direct and empty schedules keep the full tree.
+
+Validate the comparison binding of every original guard before pruning,
+including guards in unreachable arms. Reserve one definition per method
+and (formal, threshold) pair at its first source choice. With field
+forwarding, fill that position only when emitting a pointer or scalar
+`select` that reads the predicate. This preserves dominance across
+later reads even when the setter itself disappears. Omit unused positions
+when writing the module. A missing predicate must never justify skipping
+a store, a checked operation or a root publication.
+
+The [nested guard example](../spec/native/fixtures/instance-bridge-nested-guards/main.cr)
 reduces three pointer selects to one before LLVM. In the
 [threshold example](../spec/native/fixtures/instance-bridge-threshold-guards/main.cr),
 `x > 20` implies `x > 10` and `x <= 10` implies `x <= 15`. Four selects
-become two. All allocations and root slots remain in the plan.
+become two. The comparisons at 10 and 20 remain and the one at 15
+disappears. All allocations and root slots remain in the plan.
 
 SROA selects the scalar from the map for the entire getter path.
 This separation lets a C observer detect a wrong physical edge even

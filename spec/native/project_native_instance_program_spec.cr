@@ -1022,16 +1022,21 @@ describe "partial graph placement" do
     chosen = owner.local(1)
     puts(chosen.link(0).read(1))
     CRYSTAL
+    # Even a comparison whose arms denote the same object needs source authority.
+    expect_raises(Exception, /UnsupportedReferenceReturn/) do
+      build_foreign_graph_variant(source.sub("if value > 1", "if value < 1"))
+    end
     program = build_foreign_graph_variant(source)
     with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
       plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
       setter = plan.method_irs.find! { |entry| entry.method.name == "replace" }
-      {AdamasV2::NativeInstanceOptimizationMode::Direct,
-       AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |mode|
+      AdamasV2::NativeInstanceOptimizationMode.values.each do |mode|
+        original = mode.direct? || mode.empty_schedule?
         ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
-        ir.scan(/%link_argument_\d+ = select i1 /).size.should eq(mode.direct? ? 1 : 0)
-        ir.scan(/%return_root_\d+(?:_\d+)? = select i1 /).size.should eq(mode.direct? ? 2 : 1)
-        ir.scan(/ = icmp sgt i32 /).size.should eq(3)
+        ir.scan(/%link_argument_\d+ = select i1 /).size.should eq(original ? 1 : 0)
+        ir.scan(/%return_root_\d+(?:_\d+)? = select i1 /).size.should eq(original ? 2 : 1)
+        cuts = ir.scan(/%link_condition_\d+ = icmp sgt i32 %argument, (\d+)\n/).map(&.[1])
+        cuts.sort.should eq(original ? %w(0 1 5) : %w(5))
         ir.scan(/call i32 @#{plan.method_symbol(setter)}\(/).size.should eq(1)
         ir.scan(/call ptr @GC_malloc\(/).size.should eq(3)
       end
@@ -1080,8 +1085,10 @@ describe "partial graph placement" do
         selects.size.should eq(original ? 5 : 3)
         llvm.scan(/call i32 @#{plan.method_symbol(setter)}\(/).size.should eq(1)
         llvm.scan(/call ptr @GC_malloc\(/).size.should eq(8)
+        comparisons = llvm.scan(/(%link_condition_\d+) = icmp sgt i32 %argument, (-?\d+)/)
+        comparisons.map(&.[2].to_i).sort.should eq(original ? [0, 5, 10, 20] : [0, 10, 20])
         next if original
-        conditions = llvm.scan(/(%link_condition_\d+) = icmp sgt i32 %argument, (-?\d+)/).to_h { |m| {m[2], m[1]} }
+        conditions = comparisons.to_h { |m| {m[2], m[1]} }
         high = selects.find! { |m| m[2] == conditions["20"] && m[3] == b && m[4] == c }
         low = selects.find! { |m| m[2] == conditions["0"] && m[3] == d && m[4] == b }
         root = selects.find! { |m| m[2] == conditions["10"] && m[3] == high[1] && m[4] == low[1] }
@@ -4440,6 +4447,34 @@ class AdamasV2::ProjectNativeInstanceIRReferenceChoice
 end
 
 describe "conditional local reference paths" do
+  it "keeps a guard shared by a folded setter and a later scalar selection" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-choice/main.cr"))
+      .sub("    if value > 0", <<-CRYSTAL)
+          if value > 0
+            b.replace(b, 0)
+          else
+            b.replace(b_alias, 0)
+          end
+          if value > 0
+        CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("shared-link-guard") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(File.realpath(scratch), "shared-link-guard")
+      local = program.method_irs.find! { |entry| entry.method.name == "local" }
+      local.operations.count { |op| op.scalar_call.try(&.choice) }.should eq(2)
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+      conditions = llvm.scan(/(%link_condition_\d+) = icmp sgt i32 %argument, 0\n/)
+      conditions.size.should eq(1)
+      setter = plan.method_irs.find! { |entry| entry.method.name == "replace" }
+      first_store = llvm.index("call i32 @#{plan.method_symbol(setter)}(").not_nil!
+      conditions.first.begin.should be < first_store
+      llvm.should match(/select i1 #{conditions.first[1]}, i32 /)
+    end
+  end
+
   it "covers both conditional local origins and selects their latest definitions at the exact budget" do
     project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-choice"))
     _, program = build_instance_program(project, "local-choice-proof")
@@ -4665,7 +4700,7 @@ describe "sequential local reference choices" do
         schedule.run(plan, mode).scalarized?(ir).should eq(count == 24)
         schedule.run(plan, mode, max_escape_operations: cost - 1, max_field_operations: cost).scalarized?(ir).should be_false
         llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
-        llvm.scan(/= icmp sgt i32 %argument, /).size.should eq(thresholds.uniq.size)
+        llvm.scan(/= icmp sgt i32 %argument, /).size.should eq(thresholds.reject { |cut| cut == Int32::MAX }.uniq.size)
         selects = /= select i1 %link_condition_\d+, ptr /
         AdamasV2::LLVMNativeInstanceEmitter.emit(plan).scan(selects).size.should eq(count)
         llvm.scan(selects).size.should eq(thresholds.count { |cut| cut < Int32::MAX })

@@ -432,7 +432,11 @@ Keep bounds local to one formal on the current path. Starting the true
 arm from the false arm's narrowed range dropped a required select in
 both [setter controls](spec/native/project_native_instance_program_spec.cr).
 Restoring the parent range reduces five setter selects to three and
-four factory selects to two before LLVM. The
+four factory selects to two before LLVM. Reserve each validated guard
+at its first choice and emit it only for a surviving pointer or scalar
+select under field forwarding. This removes the factory comparison at
+15 while keeping 10 and 20. Ignoring scalar uses in a virtual graph
+left an undefined predicate at `llvm-as`. The
 [product control](spec/native/native_instance_product_integration_spec.cr)
 checks 26 physical roots, including the six unselectable `d` objects.
 Returning the first slot while keeping the correct selects failed the
