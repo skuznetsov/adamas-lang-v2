@@ -6388,3 +6388,84 @@ describe "range proofs across conditional write series" do
     origins[20..].all?(&.nil?).should be_true
   end
 end
+
+private def proof_order_root_scaling_ir(count : Int32) : NamedTuple(ir: String, symbol: String)
+  template = File.read(File.join(__DIR__, "fixtures/instance-bridge-proof-order/main.cr"))
+  definitions = template.split("owner = Node.new", 2).first
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-root-scaling") do |scratch|
+    examples = template.lines.select(&.starts_with?("puts(owner.local("))
+    examples.size.should eq(6)
+    calls = (0...count).map { |index| examples[index % examples.size] }.join("\n") + "\n"
+    File.write(File.join(scratch, "main.cr"), definitions + "owner = Node.new(0)\n" + calls)
+    _, program = build_instance_program(scratch, "native-root-scaling")
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+    method_ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+    method_ir.allocation_count.should eq(6)
+    plan.root_slot_count.should eq(1 + 6 * count)
+    {ir: AdamasV2::LLVMNativeInstanceEmitter.emit(plan), symbol: plan.method_symbol(method_ir)}
+  end
+end
+
+describe "native instance root maintenance scaling" do
+  it "uses only surviving slots when a returned cycle shares the table with virtual locals" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+    program = build_foreign_graph_variant(source + <<-CRYSTAL
+
+      three = owner.local(21)
+      four = owner.local(31)
+      puts(three.read(1))
+      puts(four.read(1))
+      CRYSTAL
+    )
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      plan.root_slot_count.should eq(25)
+      # Each factory retains the three-node cycle and retires three private objects.
+      ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      ir.should contain("@instance_roots = internal global [13 x ptr]")
+      ir.scan(/call void @instance_republish_roots\(i64 (\d+)\)/).map(&.[1].to_i).should eq([10])
+      ir.scan(/call void @instance_reload_roots\(i64 (\d+)\)/).map(&.[1].to_i).should eq([10, 13])
+    end
+  end
+
+  it "keeps emitted IR linear and passes the complete physical prefix at each call" do
+    sizes = {6, 18, 108}
+    outputs = sizes.map { |count| proof_order_root_scaling_ir(count) }
+    bytes = outputs.map { |output| output[:ir].bytesize }
+    lines = outputs.map { |output| output[:ir].count('\n') }
+    # The larger interval has 7.5 times as many calls. Allow headroom for
+    # decimal identifier growth while rejecting quadratic prefix expansion.
+    (bytes[2] - bytes[1]).should be <= (bytes[1] - bytes[0]) * 10,
+      "IR bytes for #{sizes}: #{bytes}"
+    (lines[2] - lines[1]).should be <= (lines[1] - lines[0]) * 10,
+      "IR lines for #{sizes}: #{lines}"
+
+    outputs.each_with_index do |output, index|
+      ir = output[:ir]
+      count = sizes[index]
+      ir_lines = ir.lines
+      ir_lines.select(&.matches?(/^define .*@instance_(republish|reload)_roots\(/)).should eq([
+        "define internal void @instance_republish_roots(i64 %count) noinline {",
+        "define internal void @instance_reload_roots(i64 %count) noinline {",
+      ])
+      call_index = 0
+      ir_lines.each_with_index do |line, line_index|
+        next unless line.includes?("call i32 @#{output[:symbol]}(")
+        first = 1 + 6 * call_index
+        after = first + 6
+        line.should contain("ptr %root_slot_#{first})")
+        if first > 8
+          ir_lines[line_index - 1].should eq("  call void @instance_republish_roots(i64 #{first})")
+        end
+        if after > 8
+          ir_lines[line_index + 1].should eq("  call void @instance_reload_roots(i64 #{after})")
+        end
+        call_index += 1
+      end
+      call_index.should eq(count)
+      ir.scan(/call void @instance_republish_roots\(/).size.should eq(count - 2)
+      ir.scan(/call void @instance_reload_roots\(/).size.should eq(count - 1)
+    end
+  end
+end

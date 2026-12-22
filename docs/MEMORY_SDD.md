@@ -289,6 +289,33 @@ root. Slot observations during invocation cover roots that are cleared
 on return.
 The source profile still refuses explicit collection calls.
 
+### Bounded root maintenance in LLVM IR
+
+The [instance emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
+uses the physical slot prefix after placement. At a construction or an
+allocating method call in main, let `p` be the first new physical slot
+and `k` the number of surviving allocations. Before the operation, visit
+`[0, p)` in ascending order, loading and immediately storing each pointer
+back to the same slot. After successful publication, load `[0, p + k)`
+in order. All these accesses are volatile. Each physical allocation keeps
+its null check and original publication point. A fully virtual call adds
+no roots or walks. The collector, registration, and lifetime rules stay
+the same.
+
+Prefixes of up to eight slots stay inline. Longer prefixes call one of
+two shared, non-allocating `noinline` loops with the exclusive end.
+The module has one slot address per physical root and bounded IR per
+site. Execution still visits every required slot, so the number of
+accesses can grow quadratically.
+
+The [scaling checks](../spec/native/project_native_instance_program_spec.cr)
+cover growing calls and a partial graph with 13 physical slots for 25
+logical allocations. The [product test](../spec/native/native_instance_product_integration_spec.cr)
+and [C observer](../spec/native/fixtures/instance-root-walk.c) force a
+collection before each of twelve allocations and trace the loaded or
+stored object and slot across the inline boundary. Redirecting stores
+to slot zero changes the trace even when the printed result survives.
+
 ### First returned method allocation
 
 A two-statement factory returns its exact absolute owner type. It takes

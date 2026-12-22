@@ -327,6 +327,8 @@ private def project_native_instance_stack_trial(
   *,
   keep_checked_request : Bool = false,
 ) : String
+  # This test-only rewrite renumbers individual instructions, never loop bounds.
+  ir.should_not match(/call void @instance_(republish|reload)_roots\(/)
   plan = projection.plan
   local = projection.method_ir
   symbol = plan.method_symbol(local)
@@ -7939,6 +7941,113 @@ describe "ProductCompiler disjoint ranges" do
       .sub("input > 10 ? 2 : 5", "(input > 10 || input <= 0) ? 2 : 5")
     check_physical_link_roots(source, observer, {5, 3}) do |adds|
       adds.map(&.[2]).should eq(["1", "2", "3"])
+    end
+  end
+end
+
+# Trace the actual volatile operations, including the loop body. Each allocation
+# forces a collection, and the observer compares values with encoded addresses.
+private def instrument_native_root_walk(ir : String, wrong_store : Bool) : String
+  ir = ir.gsub("@GC_malloc(", "@adamas_spec_allocate(")
+  if wrong_store
+    original = "  store volatile ptr %root, ptr %slot"
+    ir.scan(/#{Regex.escape(original)}/).size.should eq(1)
+    ir = ir.sub(original, "  store volatile ptr %root, ptr @instance_roots")
+  end
+
+  helper = nil.as(Char?)
+  lines = [] of String
+  ir.each_line do |line|
+    if line.starts_with?("define internal void @instance_republish_roots(")
+      helper = 'R'
+    elsif line.starts_with?("define internal void @instance_reload_roots(")
+      helper = 'P'
+    elsif line == "}"
+      helper = nil
+    end
+    lines << line
+    if helper
+      if match = line.match(/\A  (%\w+) = load volatile ptr, ptr (%\w+)\z/)
+        lines << "  call void @adamas_spec_root_event(i32 #{helper.ord}, ptr #{match[2]}, ptr #{match[1]})"
+      elsif match = line.match(/\A  store volatile ptr (%\w+), ptr (%\w+|@instance_roots)\z/)
+        lines << "  call void @adamas_spec_root_event(i32 #{'S'.ord}, ptr #{match[2]}, ptr #{match[1]})"
+      end
+    elsif match = line.match(/\A  (%pre_root_\w+) = load volatile ptr, ptr (%root_slot_\d+)\z/)
+      lines << "  call void @adamas_spec_root_event(i32 #{'R'.ord}, ptr #{match[2]}, ptr #{match[1]})"
+    elsif match = line.match(/\A  store volatile ptr (%pre_root_\w+), ptr (%root_slot_\d+)\z/)
+      lines << "  call void @adamas_spec_root_event(i32 #{'S'.ord}, ptr #{match[2]}, ptr #{match[1]})"
+    elsif match = line.match(/\A  (%post_root_\w+) = load volatile ptr, ptr (%root_slot_\d+)\z/)
+      lines << "  call void @adamas_spec_root_event(i32 #{'P'.ord}, ptr #{match[2]}, ptr #{match[1]})"
+    end
+  end
+  lines.join("\n") + <<-LLVM
+
+    declare void @adamas_spec_root_event(i32, ptr, ptr)
+    define ptr @adamas_spec_root_slots() {
+    entry:
+      ret ptr @instance_roots
+    }
+
+    LLVM
+end
+
+private def expected_native_root_walk(count : Int32) : String
+  String.build do |io|
+    count.times do |allocation|
+      allocation.times do |slot|
+        io << "R #{slot} #{slot}\nS #{slot} #{slot}\n"
+      end
+      io << "A #{allocation}\n"
+      (allocation + 1).times do |slot|
+        io << "P #{slot} #{slot}\n"
+      end
+    end
+  end
+end
+
+describe "Native instance root walk" do
+  it "visits and republishes every physical slot in order across collections" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-root-walk") do |scratch|
+      count = 12
+      source = <<-CRYSTAL
+        class Counter
+          def initialize(@value : ::Int32)
+          end
+
+          def bump(delta : ::Int32) : ::Int32
+            @value + delta
+          end
+        end
+
+        CRYSTAL
+      count.times { |i| source += "counter_#{i} = Counter.new(#{i})\n" }
+      source += "puts(counter_#{count - 1}.bump(0))\n"
+      File.write(File.join(scratch, "main.cr"), source)
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-root-walk.c"))
+      expected = expected_native_root_walk(count)
+
+      {"debug", "release"}.each do |mode|
+        {false, true}.each do |wrong_store|
+          output = File.join(scratch, "#{mode}-#{wrong_store}")
+          transform = ->(ir : String) { instrument_native_root_walk(ir, wrong_store) }
+          observe_native_instance_emission(scratch, output, mode: mode, transform_ir: transform, link_object: host)
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(File.join(output, "bundle/bin/program"), clear_env: true, output: stdout, error: stderr)
+          status.success?.should be_true, stderr.to_s
+          stdout.to_s.should eq("#{count - 1}\n")
+          if wrong_store
+            expected_lines = expected.lines
+            actual_lines = stderr.to_s.lines
+            mismatch = (0...expected_lines.size).find { |index| expected_lines[index] != actual_lines[index]? }
+            mismatch.should_not be_nil
+            expected_lines[mismatch.not_nil!].should eq("S 1 1")
+            actual_lines[mismatch.not_nil!]?.should eq("S 0 1")
+          else
+            stderr.to_s.should eq(expected)
+          end
+        end
+      end
     end
   end
 end

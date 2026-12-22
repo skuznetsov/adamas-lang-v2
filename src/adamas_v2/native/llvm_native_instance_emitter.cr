@@ -23,6 +23,10 @@ module AdamasV2
   # target/layout/runtime plan. No fixture names, values, paths, or object
   # counts are recognized here.
   class LLVMNativeInstanceEmitter
+    # Bound expansion at each allocation site. Larger physical prefixes
+    # share a loop per direction, preserving the same volatile accesses.
+    private INLINE_ROOT_LIMIT = 8
+
     @plan : ProjectNativeInstanceEmissionPlan
     @program : ProjectNativeInstanceProgram
     @lines : Array(String?)
@@ -137,6 +141,10 @@ module AdamasV2
       @lines << ""
       emit_methods
       emit_thread_entry(joined_thread) if joined_thread
+      if root_count > INLINE_ROOT_LIMIT
+        emit_root_walk(republish: true)
+        emit_root_walk(republish: false)
+      end
       emit_main
       String.build do |io|
         @lines.each { |line| io << line << '\n' if line }
@@ -1087,7 +1095,34 @@ module AdamasV2
       end
     end
 
+    # Only the exclusive end varies by site. Keep the loop out of main
+    # even when LLVM knows the exact prefix length at every call.
+    private def emit_root_walk(*, republish : Bool) : Nil
+      name = republish ? "instance_republish_roots" : "instance_reload_roots"
+      @lines << "define internal void @#{name}(i64 %count) noinline {"
+      @lines << "entry:"
+      @lines << "  br label %test"
+      @lines << "test:"
+      @lines << "  %index = phi i64 [ 0, %entry ], [ %next, %visit ]"
+      @lines << "  %more = icmp ult i64 %index, %count"
+      @lines << "  br i1 %more, label %visit, label %done"
+      @lines << "visit:"
+      @lines << "  %slot = getelementptr inbounds ptr, ptr @instance_roots, i64 %index"
+      @lines << "  %root = load volatile ptr, ptr %slot"
+      @lines << "  store volatile ptr %root, ptr %slot" if republish
+      @lines << "  %next = add i64 %index, 1"
+      @lines << "  br label %test"
+      @lines << "done:"
+      @lines << "  ret void"
+      @lines << "}"
+      @lines << ""
+    end
+
     private def emit_prior_root_stores(count : Int32, suffix : String) : Nil
+      if count > INLINE_ROOT_LIMIT
+        @lines << "  call void @instance_republish_roots(i64 #{count})"
+        return
+      end
       count.times do |slot|
         prior_value = "%pre_root_#{suffix}_#{slot}"
         @lines << "  #{prior_value} = load volatile ptr, ptr %root_slot_#{slot}"
@@ -1112,6 +1147,10 @@ module AdamasV2
     end
 
     private def emit_root_reloads(count : Int32, suffix : String) : Nil
+      if count > INLINE_ROOT_LIMIT
+        @lines << "  call void @instance_reload_roots(i64 #{count})"
+        return
+      end
       count.times do |slot|
         @lines << "  %post_root_#{suffix}_#{slot} = load volatile ptr, ptr %root_slot_#{slot}"
       end

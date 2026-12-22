@@ -23,6 +23,10 @@ profiles invalidates previously issued runtime facts.
 
 Root policy `registered-static-root-table-store-reload-after-may-collect-v1` describes a bounded module-static pointer table sized from the program's maximum simultaneous live references. Initialization order is `GC_init`, register the whole `[low, high)` table once with `GC_add_roots`, then allocate. Before every call that may collect, the emitter stores all live object references in volatile root slots; after the call it reloads the references from those slots. Registration and slots remain valid until process exit. Early removal, table reuse, unsound SSA-only roots, and skipped null checks are refused.
 
+The [bounded root walks](MEMORY_SDD.md#bounded-root-maintenance-in-llvm-ir)
+implement this policy using the same physical table and the same ordered
+volatile accesses for inline and shared loops.
+
 Facts expose the pinned collector path, digest, C symbol names, profile and root-policy identifiers, plus the proposed executable-relative bundle install name and rpath. They do not load the collector, call its symbols, allocate objects, create native handles, stage files, or assert that an Adamas-produced object has run.
 
 `assert_current!` rejects a changed manifest, target snapshot, collector bytes, collector architecture/build metadata, install name, dependency list, or required symbol set. The loader checks the collector C ABI signature profile and compares collector minimum OS to the target deployment minimum; it independently retains the collector SDK version reported by the pinned dylib. `vtool -show-build` output is parsed as exactly one `platform`, `minos`, and `sdk` field, each with one value; missing, duplicate, or multi-token fields fail closed. This avoids accepting a manifest SDK such as `26` or `2` when the dylib reports `26.2`. Because adding this extension changes the manifest digest and target key, both `NativeTargetFacts` and runtime facts must be loaded from the same final manifest.

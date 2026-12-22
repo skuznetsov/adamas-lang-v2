@@ -577,13 +577,21 @@ Accepting any two intersections returned 17 instead of 32 in the gap.
 With collection, check all six roots and the physical link, then rebuild
 all twelve choices. Recheck on changes to allocation barriers or roots.
 
-Keep large input grids for this example in batches. With one owner
-and six physical allocations per call, the [emitter](src/adamas_v2/native/llvm_native_instance_emitter.cr)
-stores all prior roots before each call and reloads all roots after it.
-For `n` calls that emits `9*n*n` volatile instructions around calls.
-The 18-call probe had 2,916 and the 108-call probe had 104,976. The
-latter stopped at llc. This cost is outside the projection visit budget.
-Recheck if the physical slot count or root protocol changes.
+At `b81217c` one owner and six physical allocations per call expanded
+`9*n*n` volatile instructions around `n` calls. The [emitter](src/adamas_v2/native/llvm_native_instance_emitter.cr)
+now shares [root walks](docs/MEMORY_SDD.md#bounded-root-maintenance-in-llvm-ir)
+above eight slots. For the proof-order fixture with scalar replacement,
+use a single main printing `owner.local(x, y, (x + q + y) % 2, q)` for
+`x = -1,0,1,10,11,16`, `y = 1,2`, `q = 0,1,10,11,20,21,25,26,27`
+in that nesting order. ProductCompiler input to llvm-as fell from
+106,275 lines (6,772,933 bytes) to 1,568 (117,842 bytes). The debug
+and release executables matched all 108 Crystal 1.21.1 results. LLVM
+22.1.8 at O2 and O3 kept two loops and 213 calls. With only the first
+call the emitted IR was byte-identical to `b81217c`.
+The number of executed root accesses is unchanged and
+outside the projection visit budget. Recheck the [scaling test](spec/native/project_native_instance_program_spec.cr)
+and the [GC trace](spec/native/fixtures/instance-root-walk.c) on changes
+to placement, root policy, emission or the LLVM toolchain.
 
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
