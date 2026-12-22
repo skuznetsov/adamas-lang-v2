@@ -1029,17 +1029,25 @@ over already rooted children and calls the original strong setter once
 per tree. Normalize `unless` by exchanging the two source arms under
 the original positive comparison. Validate every arm before optimization.
 
-Schedules with field forwarding remember the truth of each comparison
-on the current path through a setter or return tree. Only the same
-immutable formal and threshold share a comparison within a method.
-A repeated test takes the known arm, including when the fact is false.
-Discard the binding at the introducing join. Siblings and later trees
-inherit no facts from completed branches. The iterative walk enters each
-reachable node once and uses space proportional to nesting depth.
-It also folds identical SSA operands bottom up. Direct and empty schedules
-keep the full tree. The [nested guard example](../spec/native/fixtures/instance-bridge-nested-guards/main.cr)
-reduces three pointer selects to one in the input to LLVM. This
-simplification leaves the original allocation and root plan intact.
+Schedules with field forwarding track a signed interval `(lower, upper]`
+per immutable Int32 formal on each path through a setter or return tree.
+Use the same [guard range](../src/adamas_v2/semantic/project_native_instance_link_states.cr)
+as the independent-input transfer. For `x > k`, take only the true arm
+when `lower >= k` and only the false arm when `upper <= k`. Otherwise
+split at `k`. Each arm starts from the parent interval. Restore it at
+the join and start each tree with the full domain. The Int64 sentinel
+below `Int32::MIN` keeps that endpoint reachable. A setter guarded by
+`x > Int32::MAX` still runs once with the false arm's argument.
+
+The iterative walk visits each reachable node once with path storage
+proportional to nesting depth. It also folds identical SSA operands
+bottom up. Direct and empty schedules keep the full tree. Comparison
+emission still covers every distinct formal and threshold, including
+dead arms. The [nested guard example](../spec/native/fixtures/instance-bridge-nested-guards/main.cr)
+reduces three pointer selects to one before LLVM. In the
+[threshold example](../spec/native/fixtures/instance-bridge-threshold-guards/main.cr),
+`x > 20` implies `x > 10` and `x <= 10` implies `x <= 15`. Four selects
+become two. All allocations and root slots remain in the plan.
 
 SROA selects the scalar from the map for the entire getter path.
 This separation lets a C observer detect a wrong physical edge even

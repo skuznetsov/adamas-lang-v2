@@ -426,6 +426,19 @@ reduces three return selects to one before LLVM and checks fourteen
 roots, including the unselectable objects. Recheck on changes to
 guard identity, method arguments, placement or slot lifetime.
 
+For [different thresholds](spec/native/fixtures/instance-bridge-threshold-guards/main.cr),
+share the signed interval rule between field analysis and pointer selection.
+Keep bounds local to one formal on the current path. Starting the true
+arm from the false arm's narrowed range dropped a required select in
+both [setter controls](spec/native/project_native_instance_program_spec.cr).
+Restoring the parent range reduces five setter selects to three and
+four factory selects to two before LLVM. The
+[product control](spec/native/native_instance_product_integration_spec.cr)
+checks 26 physical roots, including the six unselectable `d` objects.
+Returning the first slot while keeping the correct selects failed the
+output comparison with pinned Crystal. Recheck when changing comparison
+semantics, traversal order or rooting.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

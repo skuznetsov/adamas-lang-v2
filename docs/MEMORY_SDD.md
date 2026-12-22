@@ -1201,6 +1201,14 @@ after worker exit. Its negative control clears the slot for the last
 `d`, a self-linked object on an impossible return path. Only that weak
 link may disappear.
 
+The [threshold fixture](../spec/native/fixtures/instance-bridge-threshold-guards/main.cr)
+selects three of four possible slot addresses over six calls just below,
+at and above 10 and 20. Even though no input can select `d`, keep its
+allocation and root on every call. The same probe checks all 26 roots,
+including the two main objects, and detects loss of only the last `d`
+when its slot is cleared. Compare output against pinned Crystal in
+debug and release with direct emission and field scalar replacement.
+
 The [inverse selection fixture](../spec/native/fixtures/instance-bridge-inverted-choice/main.cr)
 keeps fourteen physical roots. Its second getter may reuse the first
 getter's slot selection inside an outer choice after collection. This

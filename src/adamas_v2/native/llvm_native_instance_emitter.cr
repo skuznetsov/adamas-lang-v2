@@ -351,39 +351,43 @@ module AdamasV2
       # Validate the full tree before using path facts, even for dead arms.
       emit_link_conditions(ir, values, choice)
       simplify = @optimization.field_forwarding_enabled?
-      path = {} of String => Bool
-      pending = [{choice, :enter}]
+      full = ProjectNativeInstanceLinkStates::GuardRange.new
+      path = Hash(Int32, ProjectNativeInstanceLinkStates::GuardRange).new(full)
+      pending = [{choice, :enter, full}]
       operands = [] of String
       index = 0
       until pending.empty?
-        guard, phase = pending.pop
-        condition = link_condition(guard)
+        guard, phase, prior = pending.pop
+        axis = guard.parameter_id
         if phase == :merge
-          path.delete(condition) if simplify
+          if simplify
+            path[axis] = prior
+            path.delete(axis) if prior == full
+          end
           high, low = operands.pop, operands.pop
           if simplify && high == low
             operands << high
           else
             selected = "%#{prefix}_#{result_id}"
             selected += "_#{index}" unless guard.same?(choice)
-            @lines << "  #{selected} = select i1 #{condition}, ptr #{high}, ptr #{low}"
+            @lines << "  #{selected} = select i1 #{link_condition(guard)}, ptr #{high}, ptr #{low}"
             operands << selected
           end
           index += 1
           next
         end
 
-        # Visit the false arm first, as in reverse preorder. Only the frame
-        # that introduced a binding may flip it or remove it at the join.
-        taken = phase == :enter ? path[condition]? : nil
+        # Both arms start from the parent's interval. An implied test
+        # creates no binding and needs no join. Visit the false arm first.
+        taken = simplify && phase == :enter ? prior.decide(guard.threshold) : nil
         if taken.nil?
           taken = phase == :then
-          pending << {guard, taken ? :merge : :then}
-          path[condition] = taken if simplify
+          pending << {guard, taken ? :merge : :then, prior}
+          path[axis] = prior.branch(guard.threshold, taken) if simplify
         end
         child = taken ? guard.then_choice : guard.else_choice
         if child
-          pending << {child, :enter}
+          pending << {child, :enter, path[child.parameter_id]}
         else
           operands << value(targets, taken ? guard.then_id : guard.else_id)
         end

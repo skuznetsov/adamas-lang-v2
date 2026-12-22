@@ -6742,37 +6742,55 @@ private def check_choice_roots(output : String, mode : String, expected_stdout :
   end
 end
 
+private def check_factory_guards(name : String, expected : String, *, roots : Int32, &)
+  fixture = File.join(__DIR__, "fixtures/instance-bridge-#{name}")
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch(name) do |scratch|
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq(expected)
+    host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-independent-factories/choice_roots.c"))
+    manifest = partial_graph_test_manifest(scratch)
+    %w(debug release).each do |mode|
+      {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each_with_index do |schedule, index|
+        output = File.join(scratch, "#{mode}-#{index}")
+        observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
+          instance_optimization: schedule, manifest: manifest,
+          transform_ir: ->(ir : String) { instrument_partial_graph_roots(ir) }, link_object: host)
+        plan = observed.report.not_nil!.instance_plan
+        factory = plan.method_irs.find! { |entry| entry.method.name == "choose" }
+        body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(factory), "ptr")
+        slots = body.scan(/store volatile ptr %\w+, ptr (%result_root(?:_\d+)?)\n/).map(&.[1])
+        slots.size.should eq(4)
+        yield body, slots, schedule.direct?
+        check_choice_roots(output, "#{mode} #{schedule}", oracle[:stdout], roots)
+      end
+    end
+  end
+end
+
 describe "ProductCompiler dynamic graph returns" do
   it "reduces repeated and inverted factory guards while retaining every physical root" do
-    fixture = File.join(__DIR__, "fixtures/instance-bridge-nested-guards")
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("nested-guards") do |scratch|
-      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
-      oracle[:success].should be_true, oracle[:stderr]
-      oracle[:stdout].should eq("12\n34\n34\n100\n")
-      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-independent-factories/choice_roots.c"))
-      manifest = partial_graph_test_manifest(scratch)
-      %w(debug release).each do |mode|
-        {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each_with_index do |schedule, index|
-          output = File.join(scratch, "#{mode}-#{index}")
-          observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
-            instance_optimization: schedule, manifest: manifest,
-            transform_ir: ->(ir : String) { instrument_partial_graph_roots(ir) }, link_object: host)
-          plan = observed.report.not_nil!.instance_plan
-          factory = plan.method_irs.find! { |entry| entry.method.name == "choose" }
-          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(factory), "ptr")
-          conditions = body.scan(/(%link_condition_\d+) = icmp sgt i32 %argument, 0\n/)
-          conditions.size.should eq(1)
-          selections = body.scan(/= select i1 (%link_condition_\d+), ptr /)
-          selections.size.should eq(index == 0 ? 3 : 1)
-          selections.each { |selection| selection[1].should eq(conditions.first[1]) }
-          # The chosen arms must be the first and third physical allocations.
-          roots = body.scan(/store volatile ptr %\w+, ptr (%result_root(?:_\d+)?)\n/).map(&.[1])
-          roots.size.should eq(4)
-          if index == 1
-            body.should match(/select i1 #{conditions.first[1]}, ptr #{roots[0]}, ptr #{roots[2]}\n/)
-          end
-          check_choice_roots(output, mode, oracle[:stdout], 14)
-        end
+    check_factory_guards("nested-guards", "12\n34\n34\n100\n", roots: 14) do |body, slots, direct|
+      conditions = body.scan(/(%link_condition_\d+) = icmp sgt i32 %argument, 0\n/)
+      conditions.size.should eq(1)
+      selections = body.scan(/= select i1 (%link_condition_\d+), ptr /)
+      selections.size.should eq(direct ? 3 : 1)
+      selections.each { |selection| selection[1].should eq(conditions.first[1]) }
+      unless direct
+        body.should match(/select i1 #{conditions.first[1]}, ptr #{slots[0]}, ptr #{slots[2]}\n/)
+      end
+    end
+  end
+
+  it "reduces implied threshold guards without losing physical roots" do
+    check_factory_guards("threshold-guards", "12\n23\n23\n23\n34\n34\n100\n", roots: 26) do |body, slots, direct|
+      comparisons = body.scan(/(%link_condition_\d+) = icmp sgt i32 %argument, (\d+)\n/)
+      comparisons.map(&.[2]).sort.should eq(%w(10 15 20))
+      body.scan(/= select i1 %link_condition_\d+, ptr /).size.should eq(direct ? 4 : 2)
+      unless direct
+        conditions = comparisons.to_h { |match| {match[2], match[1]} }
+        middle = body.match(/(%\w+) = select i1 #{conditions["10"]}, ptr #{slots[1]}, ptr #{slots[2]}\n/).not_nil![1]
+        body.should match(/select i1 #{conditions["20"]}, ptr #{slots[0]}, ptr #{middle}\n/)
       end
     end
   end

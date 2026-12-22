@@ -4,6 +4,21 @@ module AdamasV2
     MAX_TRANSFER_VISITS    = 4096
     MAX_TRANSFER_DEPTH     =   64
 
+    # Signed values in (lower, upper]. The sentinel below MIN keeps MIN
+    # reachable without ever computing the successor of a source threshold.
+    record GuardRange, lower : Int64 = Int32::MIN.to_i64 - 1, upper : Int64 = Int32::MAX.to_i64 do
+      def decide(cut : Int32) : Bool?
+        return true if lower >= cut
+        return false if upper <= cut
+        nil
+      end
+
+      # Only an undecided guard splits the interval.
+      def branch(cut : Int32, above : Bool) : self
+        above ? copy_with(lower: cut.to_i64) : copy_with(upper: cut.to_i64)
+      end
+    end
+
     # A leaf indexes one complete map. Distinct paths may name the same
     # leaf. Count occurrences too, so sharing cannot hide an unbounded
     # number of predicates at a later projection.
@@ -129,7 +144,7 @@ module AdamasV2
     private class Transfer
       getter maps = [] of ProjectNativeInstanceLocalLinks
       getter remaining : Int32
-      @ranges = {} of Int32 => Tuple(Int64, Int64)
+      @ranges = Hash(Int32, GuardRange).new(GuardRange.new)
       @branches = {} of Tuple(Int32, Int32, Branch | Int32, Branch | Int32) => Branch
 
       def initialize(@old : Array(ProjectNativeInstanceLocalLinks),
@@ -153,20 +168,19 @@ module AdamasV2
         end
 
         axis = guard.parameter_id
-        cut = guard.threshold.to_i64
-        # (lower, upper] with a sentinel below Int32::MIN. Never add one
-        # to a source threshold, including Int32::MAX.
-        lower, upper = @ranges[axis]? || {Int32::MIN.to_i64 - 1, Int32::MAX.to_i64}
-        return apply(*high, depth + 1) if lower >= cut
-        return apply(*low, depth + 1) if upper <= cut
+        cut = guard.threshold
+        prior = @ranges[axis]
+        taken = prior.decide(cut)
+        return apply(*high, depth + 1) if taken
+        return apply(*low, depth + 1) if taken == false
 
-        @ranges[axis] = {cut, upper}
+        @ranges[axis] = prior.branch(cut, true)
         yes = apply(*high, depth + 1)
         return unless yes
-        @ranges[axis] = {lower, cut}
+        @ranges[axis] = prior.branch(cut, false)
         no = apply(*low, depth + 1)
         return unless no
-        @ranges[axis] = {lower, upper}
+        @ranges[axis] = prior
         return yes if yes == no
         paths = (yes.is_a?(Branch) ? yes.paths : 1) + (no.is_a?(Branch) ? no.paths : 1)
         return if paths > MAX_INDEPENDENT_STATES

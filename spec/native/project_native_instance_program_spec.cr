@@ -1038,6 +1038,58 @@ describe "partial graph placement" do
     end
   end
 
+  it "narrows nested setter thresholds and restores the sibling interval" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    start = source.index("    a.replace(d, 0)").not_nil!
+    finish = source.index("    b_alias.step", start).not_nil!
+    branch = <<-CRYSTAL
+        if x > 10
+          if x > 20
+            hub.replace(b, 0)
+          else
+            if x > 5
+              hub.replace(c, 0)
+            else
+              hub.replace(d, 0)
+            end
+          end
+        else
+          if x > 20
+            hub.replace(d, 0)
+          else
+            if x > 0
+              hub.replace(d, 0)
+            else
+              hub.replace(b, 0)
+            end
+          end
+        end
+      CRYSTAL
+    program = build_foreign_graph_variant(source[0, start] + branch + "\n" + source[finish..])
+    # Keep the setter physical even under scalar replacement.
+    with_scalar_policy_manifest("bdwgc-8.2.12-scanned-instance-v1") do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      method_ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      op = method_ir.operations.find! { |entry| entry.scalar_call.try(&.choice) }
+      setter = op.scalar_call.not_nil!.target
+      _, b, c, d, hub = method_ir.allocations.map { |entry| "%value_#{entry.result_id}" }
+      AdamasV2::NativeInstanceOptimizationMode.values.each do |mode|
+        original = mode.direct? || mode.empty_schedule?
+        llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+        selects = llvm.scan(/(%link_argument_\d+(?:_\d+)?) = select i1 (%\w+), ptr (%\w+), ptr (%\w+)/)
+        selects.size.should eq(original ? 5 : 3)
+        llvm.scan(/call i32 @#{plan.method_symbol(setter)}\(/).size.should eq(1)
+        llvm.scan(/call ptr @GC_malloc\(/).size.should eq(8)
+        next if original
+        conditions = llvm.scan(/(%link_condition_\d+) = icmp sgt i32 %argument, (-?\d+)/).to_h { |m| {m[2], m[1]} }
+        high = selects.find! { |m| m[2] == conditions["20"] && m[3] == b && m[4] == c }
+        low = selects.find! { |m| m[2] == conditions["0"] && m[3] == d && m[4] == b }
+        root = selects.find! { |m| m[2] == conditions["10"] && m[3] == high[1] && m[4] == low[1] }
+        llvm.should match(/call i32 @#{plan.method_symbol(setter)}\(ptr #{hub}, ptr #{root[1]}, i32 0\)/)
+      end
+    end
+  end
+
   it "keeps independent predicates and restores them between nested setter arms" do
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
     start = source.index("    if x > 0\n      if y > 0").not_nil!
@@ -4549,7 +4601,7 @@ describe "sequential local reference choices" do
     it "bounds the link frontier and preserves each store for #{count} guards" do
       source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-choice/main.cr"))
       thresholds = if count == 24
-                     [5, -2, 8, 5, 0, Int32::MAX] * 4
+                     [5, -2, 8, 5, Int32::MIN, Int32::MAX] * 4
                    else
                      (0...count).map { |index| ((index * 13) % count) - 16 }
                    end
@@ -4614,7 +4666,13 @@ describe "sequential local reference choices" do
         schedule.run(plan, mode, max_escape_operations: cost - 1, max_field_operations: cost).scalarized?(ir).should be_false
         llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
         llvm.scan(/= icmp sgt i32 %argument, /).size.should eq(thresholds.uniq.size)
-        llvm.scan(/= select i1 %link_condition_\d+, ptr /).size.should eq(count)
+        selects = /= select i1 %link_condition_\d+, ptr /
+        AdamasV2::LLVMNativeInstanceEmitter.emit(plan).scan(selects).size.should eq(count)
+        llvm.scan(selects).size.should eq(thresholds.count { |cut| cut < Int32::MAX })
+        setter = plan.method_symbol(choices.first.scalar_call.not_nil!.target)
+        llvm.scan(/call i32 @#{setter}\(/).size.should eq(count)
+        # The MAX guards are all odd-indexed stores. Their false arm stores a in b.
+        llvm.scan(/call i32 @#{setter}\(ptr %value_#{b.result_id}, ptr %value_#{a.result_id}, i32 0\)/).size.should eq(thresholds.count(Int32::MAX))
       end
     end
   end
