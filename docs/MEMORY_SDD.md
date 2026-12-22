@@ -1190,6 +1190,15 @@ the [probe](../spec/native/fixtures/instance-bridge-independent-factories/choice
 checks thirteen distinct survivors after worker exit and detects the loss
 of just the last object when its slot is cleared.
 
+The [inverse selection fixture](../spec/native/fixtures/instance-bridge-inverted-choice/main.cr)
+keeps fourteen physical roots. Its second getter may reuse the first
+getter's slot selection inside an outer choice after collection. This
+requires the same producer and both exchanged slot addresses. Check
+every default key, including keys in a disjunction, and retain the
+outer choice. Check fresh getter and receiver loads in the assembler input.
+After worker exit the probe checks survival with all slots intact and
+loss of only the isolated final node when its slot is cleared.
+
 The [independent choice probe](../spec/native/fixtures/instance-bridge-independent-factories/choice_roots.c)
 checks membership of every prior allocation in the root table before
 forcing each subsequent collection. The [program](../spec/native/fixtures/instance-bridge-independent-factories/main.cr)

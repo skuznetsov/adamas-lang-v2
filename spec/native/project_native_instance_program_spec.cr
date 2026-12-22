@@ -835,6 +835,105 @@ describe "partial graph placement" do
     end
   end
 
+  it "keeps the original outer selection when an inverse appears between identical reads" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-inverted-choice/main.cr"))
+      .split("b = factory.choose", 2).first + <<-CRYSTAL
+      puts(a.link(0).read(1))
+      puts(a.item(0).read(1))
+      puts(a.link(0).read(2))
+      CRYSTAL
+    program = build_foreign_graph_variant(source)
+    first, _, last = program.invocations.select(&.direct_reference_getter?)
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      slot = ir.match(/%value_#{first.result_id} = load volatile ptr, ptr (%\w+)\n/).not_nil![1]
+      ir.should contain("%value_#{last.result_id} = load volatile ptr, ptr #{slot}\n")
+      ir.scan(/%choice_root_\w+ = select i1 /).size.should eq(3)
+    end
+  end
+
+  it "limits inverse reuse to the keys masked by the enclosing selection" do
+    # Fields across A..F map to YYYYXX, ZZYYXX and ZXYYXX. For the last
+    # field B is no longer masked, so reusing the first selection would
+    # return Y instead of X. The inner C/D test must be emitted there.
+    prefix = File.read(File.join(__DIR__, "fixtures/instance-bridge-inverted-choice/main.cr")).split("class Holder", 2).first
+    source = prefix + <<-CRYSTAL
+    class Holder
+      def initialize(@item : ::Node, @link : ::Node, @other : ::Node)
+      end
+
+      def choose(x : ::Node, y : ::Node, z : ::Node, choice : ::Int32) : ::Holder
+        a = ::Holder.new(y, z, z)
+        b = ::Holder.new(y, z, x)
+        c = ::Holder.new(y, y, y)
+        d = ::Holder.new(y, y, y)
+        e = ::Holder.new(x, x, x)
+        f = ::Holder.new(x, x, x)
+        if choice > 4
+          a
+        else
+          if choice > 3
+            b
+          else
+            if choice > 2
+              c
+            else
+              if choice > 1
+                d
+              else
+                if choice > 0
+                  e
+                else
+                  f
+                end
+              end
+            end
+          end
+        end
+      end
+
+      def item(unused : ::Int32) : ::Node
+        @item
+      end
+
+      def link(unused : ::Int32) : ::Node
+        @link
+      end
+
+      def other(unused : ::Int32) : ::Node
+        @other
+      end
+    end
+
+    x = Node.new(11)
+    y = Node.new(71)
+    z = Node.new(91)
+    factory = Holder.new(x, y, z)
+    chosen = factory.choose(x, y, z, 4)
+    puts(chosen.item(0).read(0))
+    puts(chosen.link(0).read(0))
+    puts(chosen.other(0).read(0))
+    puts(chosen.link(0).read(1))
+    CRYSTAL
+    program = build_foreign_graph_variant(source)
+    item, link, other, again = program.invocations.select(&.direct_reference_getter?)
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+      first = ir.match(/%value_#{item.result_id} = load volatile ptr, ptr (%\w+)\n/).not_nil![1]
+      ir.scan(/%choice_root_#{item.result_id}_\w+ = or i1 /).size.should eq(1)
+      ir.scan(/%choice_root_#{link.result_id}_\w+ = select i1 /).size.should eq(1)
+      ir.should match(/%choice_root_#{link.result_id}_select_\d+ = select i1 %\w+, ptr %\w+, ptr #{first}\n/)
+      ir.scan(/%choice_root_#{other.result_id}_\w+ = select i1 /).size.should eq(2)
+      ir.scan(/%choice_root_#{other.result_id}_\w+ = or i1 /).size.should eq(1)
+      # The newly available direct C/D choice must not displace the inverse.
+      slot = ir.match(/%value_#{link.result_id} = load volatile ptr, ptr (%\w+)\n/).not_nil![1]
+      ir.should contain("%value_#{again.result_id} = load volatile ptr, ptr #{slot}\n")
+    end
+  end
+
   it "folds identical link and return arms without dropping the strong store or the outer choice" do
     prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("    first = ", 2).first
     source = prefix + <<-CRYSTAL

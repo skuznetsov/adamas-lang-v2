@@ -6743,6 +6743,56 @@ private def check_choice_roots(output : String, mode : String, expected_stdout :
 end
 
 describe "ProductCompiler dynamic graph returns" do
+  it "reuses a masked inverse selection across a collecting allocation" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-inverted-choice")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("inverted-choice") do |scratch|
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(fixture)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("72\n72\n12\n93\n73\n13\n100\n")
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-bridge-independent-factories/choice_roots.c"))
+      manifest = partial_graph_test_manifest(scratch)
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(fixture, output, mode, report_enabled: true,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields,
+          manifest: manifest, transform_ir: ->(ir : String) { instrument_partial_graph_roots(ir) }, link_object: host)
+        calls = observed.report.not_nil!.instance_plan.program.invocations
+        ir = observed.assembler_input.not_nil!
+        producers = calls.select { |call| call.method_ir.method.name == "choose" }
+        items = calls.select { |call| call.method_ir.method.name == "item" }
+        links = calls.select { |call| call.method_ir.method.name == "link" }
+        reads = calls.select { |call| call.method_ir.method.name == "read" }
+        producers.size.should eq(3)
+        items.size.should eq(3)
+        links.size.should eq(3)
+        reads.size.should eq(7)
+        ir.should contain("@instance_roots = internal global [14 x ptr]")
+        ir.scan(/%choice_root_\w+ = select i1 /).size.should eq(6)
+        barrier = ir.rindex("call ptr @adamas_spec_allocate(").not_nil!
+        producers.each_with_index do |producer, index|
+          # A and B both yield Y for item. The link's inner choice
+          # distinguishes B from C, where the item predicate is inverted.
+          comparisons = ir.scan(/(%\w+) = icmp eq ptr %selected_root_#{producer.result_id}, %root_slot_\d+\n/)
+          comparisons.size.should eq(2)
+          item = items[index]
+          link = links[index]
+          item_slot = ir.match(/%value_#{item.result_id} = load volatile ptr, ptr (%\w+)\n/).not_nil![1]
+          link_slot = ir.match(/%value_#{link.result_id} = load volatile ptr, ptr (%\w+)\n/).not_nil![1]
+          item_select = ir.match(/#{item_slot} = select i1 (%\w+), ptr %\w+, ptr %\w+\n/).not_nil!
+          outer = ir.match(/#{link_slot} = select i1 (%\w+), ptr %\w+, ptr #{item_slot}\n/).not_nil!
+          item_select[1].should_not eq(outer[1])
+          comparisons.map(&.[1]).should contain(item_select[1])
+          comparisons.map(&.[1]).should contain(outer[1])
+          ir.index("%value_#{item.result_id} = load volatile ptr, ptr #{item_slot}\n").not_nil!.should be < barrier
+          ir.index("%value_#{link.result_id} = load volatile ptr, ptr #{link_slot}\n").not_nil!.should be > barrier
+          ir.should contain("%receiver_#{reads[index].result_id} = load volatile ptr, ptr #{item_slot}\n")
+          ir.should contain("%receiver_#{reads[index + 3].result_id} = load volatile ptr, ptr #{link_slot}\n")
+        end
+        check_choice_roots(output, mode, oracle[:stdout], 14)
+      end
+    end
+  end
+
   it "projects repeated targets without losing predicates needed by later getters" do
     fixture = File.join(__DIR__, "fixtures/instance-bridge-repeated-choice")
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("repeated-choice") do |scratch|

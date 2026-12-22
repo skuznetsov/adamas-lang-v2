@@ -405,6 +405,15 @@ when changing slot identity or lifetime. These counts measure LLVM input.
 Recheck both modes and the [partition tests](spec/native/project_native_instance_program_spec.cr)
 when changing the escape walk, field trace, ABI, GC or placement rules.
 
+[Inverse choices](spec/native/fixtures/instance-bridge-inverted-choice/main.cr)
+share six getter selections instead of nine across three factory calls.
+Only exchange the innermost two groups where all other keys are masked.
+A global complement would misroute a third key. Keep the first available
+definition stable across reads in either order. Recheck the
+[grouped case](spec/native/project_native_instance_program_spec.cr)
+and [fourteen-root control](spec/native/native_instance_product_integration_spec.cr)
+if grouping, dominance or physical slot projection changes.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

@@ -1200,6 +1200,24 @@ merge distinct slots. Different dynamic expressions may still select
 the same slot at runtime. No grouping reduces the analysis charge or
 publishes a projected value before validation.
 
+At the innermost pair of groups, also look up the default group's
+complete predicate with the two target slots exchanged. Every other
+group has an outer selection that masks this pair. On the remaining
+keys exactly one of the pair matches. Reuse the earlier definition if
+both orientations exist, so a later getter cannot change the operand
+of an already shared outer selection. A lookup miss emits nothing.
+Never cache the two predicates as global complements.
+
+The [inverse fixture](../spec/native/fixtures/instance-bridge-inverted-choice/main.cr)
+maps three possible holders A, B, C to `[Y, Y, X]` and `[Z, Y, X]`.
+The first read computes `select(C, X, Y)`. The second can use it instead
+of `select(B, Y, X)` under the outer choice for A. On A the inner
+expressions disagree. Across three calls this saves three comparisons
+and three pointer selections before LLVM. The
+[grouped test](../spec/native/project_native_instance_program_spec.cr)
+also checks disjunctions. Changing one outer key to the default group
+makes the old inverse insufficient and requires a separate selection.
+
 The [repeated-target fixture](../spec/native/fixtures/instance-bridge-repeated-choice/main.cr)
 projects `[A, B, B]` and `[A, A, B]` from each of three calls. Each getter
 uses one comparison and one pointer selection. The two getters need

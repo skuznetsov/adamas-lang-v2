@@ -49,7 +49,8 @@ module AdamasV2
     end
 
     private alias SlotExpression = SlotComparison | SlotDisjunction | SlotSelection
-    private alias SlotValues = Hash(SlotExpression, String)
+    private record SlotDefinition, name : String, order : Int32
+    private alias SlotValues = Hash(SlotExpression, SlotDefinition)
     @choice_values = SlotValues.new
     @next_check : Int32
     @next_field_branch : Int32
@@ -850,17 +851,47 @@ module AdamasV2
       true
     end
 
+    private def known_slot_expression(staged : SlotValues, expression : SlotExpression) : SlotDefinition?
+      @choice_values[expression]? || staged[expression]?
+    end
+
     private def emit_slot_expression(
       lines : Array(String),
       staged : SlotValues,
       expression : SlotExpression,
       name : String,
     ) : String
-      if existing = @choice_values[expression]? || staged[expression]?
-        return existing
+      if existing = known_slot_expression(staged, expression)
+        return existing.name
       end
       lines << "  #{name} = #{expression.llvm}"
-      staged[expression] = name
+      staged[expression] = SlotDefinition.new(name, @choice_values.size + staged.size)
+      name
+    end
+
+    # Walk exactly the same predicate for lookup and emission. A lookup
+    # miss must not leave a partial comparison or disjunction in the IR.
+    private def slot_group_condition(selected, arms, &) : String?
+      condition = nil
+      arms.each do |ordinal, key, _|
+        comparison = yield SlotComparison.new(selected, key), ordinal
+        return unless comparison
+        if previous = condition
+          condition = yield SlotDisjunction.new(previous, comparison), ordinal
+          return unless condition
+        else
+          condition = comparison
+        end
+      end
+      condition
+    end
+
+    private def known_slot_selection(selected, arms, on_true, on_false, staged) : SlotDefinition?
+      condition = slot_group_condition(selected, arms) do |expression, _|
+        known_slot_expression(staged, expression).try(&.name)
+      end
+      return unless condition
+      known_slot_expression(staged, SlotSelection.new(condition, on_true, on_false))
     end
 
     private def project_choice_root(
@@ -904,18 +935,23 @@ module AdamasV2
         # keeping the old last-arm default when all targets are distinct.
         # Group by the resolved slot expression, never by an object load.
         groups = alternatives.reverse_each.group_by(&.[2])
-        default = groups.max_by { |_, arms| arms.size }[0]
+        default, fallback = groups.max_by { |_, arms| arms.size }
         root = default
         groups.each do |target, arms|
           next if target == default
-          condition = nil
-          arms.each do |ordinal, key, _|
-            comparison = emit_slot_expression(lines, staged, SlotComparison.new(selected, key), "#{prefix}_cmp_#{ordinal}")
-            if previous = condition
-              condition = emit_slot_expression(lines, staged, SlotDisjunction.new(previous, comparison), "#{prefix}_or_#{ordinal}")
-            else
-              condition = comparison
-            end
+          # Only the innermost pair remains when every outer group misses.
+          # On that domain the default predicate is the exact inverse. Never
+          # publish this masked equivalence as an unconditional expression.
+          if root == default && (inverse = known_slot_selection(selected, fallback, default, target, staged))
+            # Keep the first representative even if the other orientation
+            # becomes available later. Outer selections key on its SSA name.
+            direct = known_slot_selection(selected, arms, target, default, staged)
+            root = direct && direct.order < inverse.order ? direct.name : inverse.name
+            next
+          end
+          condition = slot_group_condition(selected, arms) do |expression, ordinal|
+            op = expression.is_a?(SlotComparison) ? "cmp" : "or"
+            emit_slot_expression(lines, staged, expression, "#{prefix}_#{op}_#{ordinal}")
           end
           selection = SlotSelection.new(condition.not_nil!, target, root)
           root = emit_slot_expression(lines, staged, selection, "#{prefix}_select_#{arms.first[0]}")
