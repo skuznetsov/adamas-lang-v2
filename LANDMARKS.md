@@ -526,6 +526,17 @@ on changes to selector order, ranges, barriers or root layout. Preserve
 the complete access trace and checked adds. The shifted case must retain
 six physical roots across collection and start a fresh read afterwards.
 
+Against `1f5fffa`, [disjoint ranges](spec/native/fixtures/instance-bridge-disjoint-ranges/main.cr)
+allow internal SROA to use five scalar selects instead of six before LLVM.
+The old interval hull included the gap where the link changed. Preserve
+each path's bounds together and require one earlier scalar to match them
+all. Shifting the first cut to 11 must keep six selects. The
+[proof cases](spec/native/project_native_instance_program_spec.cr) reject
+mixing two producers across three ranges and skipping a shared visit
+in the 4096-visit budget. Recheck these and the
+[physical observer](spec/native/native_instance_product_integration_spec.cr)
+when changing selector normalization, budget accounting, barriers or roots.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

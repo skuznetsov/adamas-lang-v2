@@ -5684,6 +5684,113 @@ private def partial_projection_source(branch, third_input = false)
 end
 
 describe "partial projected scalar graph reuse" do
+  {false, true}.each do |different|
+    it "checks a shared selection on correlated paths with a changed leaf #{different}" do
+      branch = <<-CODE
+    if z > 0
+      hub.replace(b, 0)
+    else
+      hub.replace(c, 0)
+    end
+    if z > 0
+      hub2.replace(c, 0)
+    else
+      hub2.replace(b, 0)
+    end
+    if x > 0
+      a.replace(hub, 0)
+    else
+      if y > 0
+        a.replace(d, 0)
+      else
+        a.replace(#{different ? "hub2" : "hub"}, 0)
+      end
+    end
+    a.link(0).link(0).read(1)
+    if x > 0
+      a.replace(hub, 0)
+    else
+      if y > 0
+        a.replace(hub2, 0)
+      else
+        a.replace(hub, 0)
+      end
+    end
+    a.link(0).link(0).read(2)
+    a.link(0).link(0).read(3)
+    CODE
+      with_series_projections(partial_projection_source(branch, third_input: true)) do |proof, reads|
+        first, changed, repeated = reads
+        fresh = proof.forwards[changed]
+        # The same z selection is reached from x > 0 and from
+        # x <= 0, y <= 0. Their interval hull also includes x <= 0, y > 0,
+        # where the prior producer has a different value.
+        fresh.selections.map(&.guard.parameter_id).should eq([3, 3, 2, 1])
+        fresh.selections.flat_map { |s| [s.high, s.low] }.count { |input| input == 1 }.should eq(2)
+        fresh.selection_reuse(1).try(&.producer.result_id).should eq(different ? nil : first.result_id)
+        fresh.selections.each_with_index do |_, index|
+          fresh.selection_reuse(index).should be_nil if different || index != 1
+        end
+        proof.forwards[repeated].selection_origin.should eq(changed)
+        unless different
+          old = proof.forwards[first].projection_for_spec
+          current = fresh.projection_for_spec
+          # Each proof charges five path occurrences and 22 comparison visits.
+          { {27, [false, false]}, {28, [true, false]},
+           {54, [true, false]}, {55, [true, true]} }.each do |budget, expected|
+            AdamasV2::NativeInstanceOptimizationSchedule.partial_twice_for_spec(old, current, budget).should eq(expected)
+          end
+        end
+      end
+    end
+  end
+
+  {true, false}.each do |complete|
+    it "requires one producer across three disjoint ranges with complete coverage #{complete}" do
+      branch = <<-CODE
+    if y > 0
+      hub.replace(b, 0)
+    else
+      hub.replace(c, 0)
+    end
+    CODE
+      # The newer candidate agrees only in the middle. The first agrees
+      # at both extremes and, in the positive case, also in the middle.
+      {"hub", "d", "hub"}.each_with_index do |outer, i|
+        middle = i.zero? && !complete ? "d" : "hub"
+        gap = i == 2 ? "hub2" : "d"
+        branch += "\n" + <<-CODE
+    if x > 30
+      a.replace(#{outer}, 0)
+    else
+      if x > 20
+        a.replace(#{gap}, 0)
+      else
+        if x > 10
+          a.replace(#{middle}, 0)
+        else
+          if x > 0
+            a.replace(#{gap}, 0)
+          else
+            a.replace(#{outer}, 0)
+          end
+        end
+      end
+    end
+    a.link(0).link(0).read(#{i + 1})
+    CODE
+      end
+      with_series_projections(partial_projection_source(branch)) do |proof, reads|
+        first, _, last = reads
+        fresh = proof.forwards[last]
+        choices = fresh.selections
+        choices.map(&.guard.parameter_id).should eq([2, 1, 1, 1, 1])
+        choices.count { |choice| choice.high == 0 || choice.low == 0 }.should eq(3)
+        fresh.selection_reuse(0).try(&.producer.result_id).should eq(complete ? first.result_id : nil)
+      end
+    end
+  end
+
   it "revalidates the full logical tree after reusing a multi-cut suffix" do
     # The outer and alternate holders can use their initial self links.
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-partial-restoration/main.cr"))

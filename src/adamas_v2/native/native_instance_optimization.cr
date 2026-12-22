@@ -696,7 +696,8 @@ module AdamasV2
     # The visit budget belongs to the method, including failed comparisons.
     private class ProjectionEquivalence
       private alias Range = ProjectNativeInstanceLinkStates::GuardRange
-      @ranges = Hash(Int32, Range).new(Range.new)
+      private alias Scope = Hash(Int32, Range)
+      @ranges = Scope.new(Range.new)
 
       def initialize(@remaining : Int32 = ProjectNativeInstanceLinkStates::MAX_TRANSFER_VISITS)
       end
@@ -720,25 +721,38 @@ module AdamasV2
           reuse[root - 1] = suffix
         end
 
-        # Reverse postorder collects every live incoming edge before its
-        # child. A matched child never makes its own inputs live.
-        scopes = Array(Hash(Int32, Range)?).new(choices.size, nil)
-        scopes[root] = Hash(Int32, Range).new(Range.new)
+        # Reverse postorder gathers all live paths before visiting a shared
+        # node. Keep each path's bounds together so gaps and correlations
+        # between formals survive the join.
+        return fresh if @remaining.zero?
+        @remaining -= 1
+        scopes = Array(Array(Scope)?).new(choices.size, nil)
+        scopes[root] = [Scope.new(Range.new)]
+        occurrences = 1
         live = 0_u32
         root.downto(0) do |i|
-          next unless scope = scopes[i]
-          next if reuse.has_key?(i)
-          return fresh if @remaining.zero?
-          @remaining -= 1
-          @ranges = scope
-          if i != root && (hit = match_branch(candidates, choices, i))
+          next unless incoming = scopes[i]
+          if i != root && (hit = match_branch(candidates, choices, i, incoming))
             reuse[i] = hit
             next
           end
           live |= 1_u32 << i
           choice = choices[i]
-          propagate(scopes, choice.high, choice.guard, true)
-          propagate(scopes, choice.low, choice.guard, false)
+          {choice.high, choice.low}.each_with_index do |input, side|
+            next unless input.is_a?(Int32)
+            next if reuse.has_key?(input)
+            # A binary selector with N leaf occurrences has N-1 internal
+            # occurrences. Charge each one before copying its path.
+            occurrences += incoming.size
+            return fresh if occurrences >= ProjectNativeInstanceLinkStates::MAX_INDEPENDENT_STATES
+            if @remaining < incoming.size
+              @remaining = 0
+              return fresh
+            end
+            @remaining -= incoming.size
+            target = scopes[input] ||= [] of Scope
+            return fresh unless propagate(target, incoming, choice.guard, side.zero?)
+          end
         end
         return fresh if reuse.empty? || @remaining.zero?
         NativeInstanceFieldProjection.new(fresh.producer, choices, reuse, live)
@@ -751,9 +765,9 @@ module AdamasV2
         root.times do |i|
           return if @remaining.zero?
           guard = choices[i].guard
-          @ranges.clear
-          @ranges[guard.parameter_id] = Range.new.branch(guard.threshold, false)
-          next unless hit = match_branch(candidates, choices, root)
+          scope = Scope.new(Range.new)
+          scope[guard.parameter_id] = Range.new.branch(guard.threshold, false)
+          next unless hit = match_branch(candidates, choices, root, [scope])
           pivot = choices.delete_at(i)
           # The suffix starts at the pivot's low leaf. Its shifted
           # internal indices remain local to this read's logical tree.
@@ -765,31 +779,30 @@ module AdamasV2
         nil
       end
 
-      private def match_branch(candidates, choices, index) : NativeInstanceSelectedScalar?
+      private def match_branch(candidates, choices, index, incoming) : NativeInstanceSelectedScalar?
+        # One emitted operand must agree on every path to this node.
         candidates.each do |old|
           return if @remaining.zero?
-          if compare(old, choices, old.size - 1, index, 0)
-            return NativeInstanceSelectedScalar.new(old.producer, old.size - 1)
+          matches = incoming.all? do |scope|
+            @ranges = scope.dup
+            compare(old, choices, old.size - 1, index, 0)
           end
+          return NativeInstanceSelectedScalar.new(old.producer, old.size - 1) if matches
         end
         nil
       end
 
-      private def propagate(scopes, input, guard, above) : Nil
-        return unless input.is_a?(Int32)
-        scope = @ranges.dup
-        prior = scope[guard.parameter_id]
-        scope[guard.parameter_id] = prior.branch(guard.threshold, above) if prior.decide(guard.threshold).nil?
-        if seen = scopes[input]
-          # One interval per formal covers every incoming path. An
-          # absent bound means the full domain. Never enumerate paths.
-          seen.each do |axis, bound|
-            incoming = scope[axis]
-            seen[axis] = Range.new(Math.min(bound.lower, incoming.lower), Math.max(bound.upper, incoming.upper))
-          end
-        else
-          scopes[input] = scope
+      private def propagate(target, incoming, guard, above) : Bool
+        incoming.each do |scope|
+          prior = scope[guard.parameter_id]
+          # Transfer prunes decided guards. Never drop an input of a live
+          # select if a schedule fails that invariant.
+          return false unless prior.decide(guard.threshold).nil?
+          child = scope.dup
+          child[guard.parameter_id] = prior.branch(guard.threshold, above)
+          target << child
         end
+        true
       end
 
       private def compare(left, right, old : NativeInstanceFieldInput, fresh : NativeInstanceFieldInput, depth : Int32) : Bool

@@ -7505,24 +7505,26 @@ describe "ProductCompiler repeated projected field reads" do
 end
 
 private def check_link_restoration_at_collection(fixture : String, before : Int32, partial : Bool = false, &)
-  observer = File.join(__DIR__, "fixtures/instance-bridge-guarded-write/observe.c")
+  observer = File.read(File.join(__DIR__, "fixtures/instance-bridge-guarded-write/observe.c"))
   last = "    a.link(0).link(0).read(#{before})"
   source = File.read(File.join(__DIR__, "fixtures", fixture, "main.cr")).sub(last,
     "#{last}\n    barrier = ::Node.new(99)\n    a.link(0).link(0).read(#{before + 1})")
   if partial
     source = source.sub("if value > 10\n      hub.replace(b, 0)", "if value > 11\n      hub.replace(b, 0)")
+    observer = observer.sub("input > 10 ? 2 : 5", "input > 11 ? 2 : 5")
   end
+  check_physical_link_roots(source, observer, partial ? {3, 2} : nil) { |adds| yield adds }
+end
+
+private def check_physical_link_roots(source, observer_source, select_counts, &)
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("guarded-link-gc") do |scratch|
     project = File.join(scratch, "source")
     Dir.mkdir(project)
     File.write(File.join(project, "main.cr"), source)
     oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
     oracle[:success].should be_true, oracle[:stderr]
-    if partial
-      observer_source = File.read(observer).sub("input > 10 ? 2 : 5", "input > 11 ? 2 : 5")
-      observer = File.join(scratch, "observe.c")
-      File.write(observer, observer_source)
-    end
+    observer = File.join(scratch, "observe.c")
+    File.write(observer, observer_source)
     host = compile_native_instance_probe_host(scratch, observer)
     %w(debug release).each do |mode|
       output = File.join(scratch, mode)
@@ -7536,12 +7538,12 @@ private def check_link_restoration_at_collection(fixture : String, before : Int3
       local = plan.method_irs.find! { |entry| entry.method.name == "local" }
       body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
       adds = body.scan(/@llvm\.sadd\.with\.overflow\.i32\(i32 (%linked_scalar_\d+(?:_\d+)?), i32 (\d+)\)/)
-      if partial
+      if select_counts
         barrier = body.rindex(" = call ptr @adamas_spec_allocate(") || raise "missing collection allocation"
         prior = body[0...barrier].scan(/(%linked_scalar_\d+(?:_\d+)?) = select/).map(&.[1])
-        prior.size.should eq(3), body
+        prior.size.should eq(select_counts[0]), body
         after = body[barrier..]
-        after.scan(/= select i1 %link_condition_\d+, i32 /).size.should eq(2), body
+        after.scan(/= select i1 %link_condition_\d+, i32 /).size.should eq(select_counts[1]), body
         after.scan(/i32 (%linked_scalar_\d+(?:_\d+)?)/).each do |operand|
           prior.should_not contain(operand[1]), body
         end
@@ -7794,6 +7796,62 @@ describe "ProductCompiler compensating link writes" do
         status.exit_signal?.should eq(Signal::TRAP), stderr.to_s
         stdout.to_s.should be_empty
       end
+    end
+  end
+end
+
+describe "ProductCompiler disjoint ranges" do
+  it "preserves shared projections and a boundary mismatch" do
+    fixture = File.join(__DIR__, "fixtures/instance-bridge-disjoint-ranges")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("disjoint-ranges") do |scratch|
+      source = File.read(File.join(fixture, "main.cr"))
+      near = File.join(scratch, "near")
+      Dir.mkdir(near)
+      # At x == 11 the old projection now reaches d instead of hub.
+      File.write(File.join(near, "main.cr"), source.sub("if x > 10", "if x > 11"))
+      {fixture, near}.each_with_index do |project, index|
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq("32\n22\n52\n52\n32\n22\n")
+        %w(debug release).each do |mode|
+          output = File.join(scratch, "#{index}-#{mode}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields,
+            manifest: partial_graph_test_manifest(scratch))
+          plan = observed.report.not_nil!.instance_plan
+          local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+          body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+          selects = body.scan(/(%linked_scalar_\d+(?:_\d+)?) = select i1 (%link_condition_\d+), i32 ([^,\n]+), i32 ([^\n]+)/)
+          selects.size.should eq(index == 0 ? 5 : 6), body
+          # The old root represents hub on both outer ranges and d in the middle.
+          # The new projection may reuse it on both outer ranges only when
+          # x == 11 still reaches hub in the old projection.
+          old_root = selects[2][1]
+          if index == 0
+            selects[3][4].should eq(old_root), body
+            selects[4][3].should eq(old_root), body
+            selects[4][4].should eq(selects[3][1]), body
+          else
+            selects[3..].none? { |choice| choice[3] == old_root || choice[4] == old_root }.should be_true, body
+          end
+          native_reference_program_output(output).should eq(oracle[:stdout])
+        end
+      end
+    end
+  end
+
+  it "preserves six roots and recomputes the entire selection after allocation" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-disjoint-ranges/main.cr"))
+    # The observer reads x from the first object and the link from the second.
+    source = source.sub("    a = ::Node.new(1)", "    d = ::Node.new(x)\n    a = ::Node.new(1)")
+      .sub("    d = ::Node.new(40)\n", "")
+      .sub("    a.link(0).link(0).read(2)", "    a.link(0).link(0).read(2)\n    barrier = ::Node.new(99)\n    a.link(0).link(0).read(3)")
+    source = source.split("\nowner = ", 2).first + "\nowner = Node.new(0)\nputs(owner.local(-1, 1))\nputs(owner.local(1, 1))\nputs(owner.local(11, -1))\n"
+    observer = File.read(File.join(__DIR__, "fixtures/instance-bridge-guarded-write/observe.c"))
+      .sub("input != 10 + (int32_t)barriers", "barriers >= 3 || input != ((int32_t[]){-1, 1, 11})[barriers]")
+      .sub("input > 10 ? 2 : 5", "(input > 10 || input <= 0) ? 2 : 5")
+    check_physical_link_roots(source, observer, {5, 3}) do |adds|
+      adds.map(&.[2]).should eq(["1", "2", "3"])
     end
   end
 end

@@ -680,8 +680,11 @@ this read's checked arithmetic. A write through an alias affects every
 path that reads the allocation and field in any map. An unconditional
 write drops the affected proofs. After a conditional write, reuse
 requires the same receiver and scalar definition on every signed interval
-reaching the reused part of the read. A shared subtree must satisfy
-every incoming path. The optimizer still consumes the full access trace.
+reaching the reused part of the read. For a shared subtree, one producer
+must match all [disjoint incoming ranges](../spec/native/fixtures/instance-bridge-disjoint-ranges/main.cr),
+including their constraints on other formals. A gap can exclude a
+changed field from that comparison. The optimizer still consumes the
+full access trace and preserves every physical link and root obligation.
 Refresh the entire dependency set even when a new intermediate holder
 leads to the same leaf. Independent paths can keep their selected scalar.
 An intervening read with a different result leaves older proofs suspended
@@ -708,6 +711,10 @@ With the final threshold raised to 11, the third read reuses the middle
 scalar only at or below 11. The observer checks the changed physical
 link at 11 and the same six roots across collection. Both scalar selects
 after allocation are fresh, including the previously reusable subtree.
+For [disjoint ranges](../spec/native/fixtures/instance-bridge-disjoint-ranges/main.cr),
+the observer checks the physical link on both outer ranges and in the gap.
+All six roots must survive collection. Five scalar selects precede the
+allocation and the next read computes three fresh selects.
 This grants no permission to discard a physical link, setter, allocation,
 root or writeback. Ordinary calls and unconditional stores still count once.
 A post-choice external receiver lacks a local proof. Exhausting the escape

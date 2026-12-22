@@ -1030,12 +1030,19 @@ definition of `b` above 11 and the second read's input at or below 11.
 
 If no whole producer matches, try the suspended producers of the same
 path on each live subtree of the fresh selection. Visit parents before
-children. Narrow the signed intervals on each edge. For a shared child,
-take the smallest enclosing interval on each formal across all live
-incoming edges. An absent bound means the full domain. This can admit
-extra combinations and prevent reuse, but cannot omit a reachable input.
-Only substitute a prior scalar if the same comparison used for whole
-reads succeeds everywhere in that domain. Stop descending at a match.
+children. Keep a separate set of signed intervals for each live path
+to a shared node. Narrow only the tested formal on each edge. An absent
+bound means the full domain. Keeping the formals together preserves
+correlations between them. Substitute one earlier scalar only when it
+passes the whole-read comparison under every incoming set of bounds.
+Stop descending at a match. A path through a replaced parent contributes
+no further constraints to its children.
+
+In the [disjoint ranges](../spec/native/fixtures/instance-bridge-disjoint-ranges/main.cr)
+example, both `x <= 0` and `x > 10` reach the same choice on `y`. The
+change from `d` to `e` in the gap affects neither use. Both can use the
+first read's final scalar. Moving just the first upper cut to 11 makes
+that substitution wrong at 11 and keeps the shared choice live.
 
 For one input, the fresh selection is a descending chain of cuts.
 It exposes subtrees for the upper intervals. A single rotation can also
@@ -1066,12 +1073,16 @@ budgeted access trace. A lookup compares at most 32 definitions and
 checks at most 32 paths, each no longer than the current read when
 comparing getter steps. A store tests one location per live proof.
 Revalidation has a separate limit of 4096 visits across the method and
-depth 64. Whole comparisons, suffix probes, live node visits and subtree
-comparisons share this budget across reads, including failed comparisons
-and any retry with physical placement. Discard a tentative partial schedule
-on exhaustion. A cached producer has at most 31 selects from its original
-admission under the 32-definition limit. Skip comparison if the fresh
-schedule has more than 31 selects. Single-input reads can still emit
+depth 64. Whole comparisons, suffix probes, live path occurrences and
+subtree comparisons share this budget across reads, including failed
+comparisons and any retry with physical placement. Charge the root and
+each incoming occurrence before copying bounds. A selector with at most
+32 leaf occurrences has at most 31 internal occurrences, even when nodes
+are shared. Discard a tentative partial schedule if either limit runs out
+or if a guard on a propagated edge is already decided. The original
+32-definition limit admits at most 31 selects per cached producer.
+Skip comparison if the fresh schedule has more than 31 selects.
+Single-input reads can still emit
 larger schedules. An unknown result or exhausted comparison
 budget keeps the current read's own selection. The link transfer and full
 access trace retain their independent limits.
