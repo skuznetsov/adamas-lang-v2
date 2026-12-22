@@ -675,6 +675,12 @@ still need both traces. Disconnected paths with identical maps share
 one trace and retain their positions in the reference selector.
 Only after matching all traces may the optimizer
 [combine scalar choices for this read](OPTIMIZATION_SDD.md#choosing-a-scalar-at-a-read).
+Sharing an earlier select still charges the full trace and evaluates
+this read's checked arithmetic. An allocation or any field write ends
+reuse. The [product probe](../spec/native/native_instance_product_integration_spec.cr)
+repeats a read before the fifth heap request and rebuilds its selection
+afterwards. The [C observer](../spec/native/fixtures/instance-bridge-local-choice/root_order.c)
+checks the roots, physical links and updated fields around forced collections.
 This grants no permission to discard a physical link, setter, allocation,
 root or writeback. Ordinary calls and unconditional stores still count once.
 A post-choice external receiver lacks a local proof. Exhausting either

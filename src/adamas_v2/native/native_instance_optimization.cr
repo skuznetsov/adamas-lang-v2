@@ -113,8 +113,7 @@ module AdamasV2
     def self.build(links : ProjectNativeInstanceLinkStates, definitions : Array(NativeInstanceFieldDefinition)) : Array(self)
       selects = [] of self
       if links.multi_input?
-        # Reuse is local to one read. An intervening write can change a
-        # definition without changing any edge in the reference selector.
+        # Indices in this table belong to one complete projection.
         seen = {} of Tuple(Int32, Int32, NativeInstanceFieldInput, NativeInstanceFieldInput) => Int32
         root = project(links.root, definitions, selects, seen)
         intern(root, selects, seen) if root.is_a?(Pending)
@@ -151,18 +150,48 @@ module AdamasV2
     end
   end
 
+  # A pure projected read has one scalar input before its checked add.
+  # Share the schedule and the dominating input, never the add's result.
+  class NativeInstanceFieldProjection
+    getter producer : ProjectNativeInstanceIROperation
+
+    def initialize(@producer, links : ProjectNativeInstanceLinkStates, definitions : Array(NativeInstanceFieldDefinition))
+      @choices = NativeInstanceFieldSelect.build(links, definitions)
+    end
+
+    def selections : Array(NativeInstanceFieldSelect)
+      @choices.dup
+    end
+
+    def each_selection(& : NativeInstanceFieldSelect, Int32 ->) : Nil
+      @choices.each_with_index { |choice, index| yield choice, index }
+    end
+
+    def size : Int32
+      @choices.size
+    end
+  end
+
   class NativeInstanceForwardedField
     # The scalar receiver can differ from the holder of a projected link.
     getter receiver_id : Int32
     getter leaf : ProjectNativeInstanceMethodIR
-    @selections : Array(NativeInstanceFieldSelect)?
+
+    def selection_origin : ProjectNativeInstanceIROperation?
+      return unless projection = @projection
+      projection.producer unless projection.producer.same?(@call)
+    end
+
+    def last_selection_index : Int32
+      @projection.not_nil!.size - 1
+    end
 
     def selections : Array(NativeInstanceFieldSelect)
-      @selections.try(&.dup) || [] of NativeInstanceFieldSelect
+      @projection.try(&.selections) || [] of NativeInstanceFieldSelect
     end
 
     def each_selection(& : NativeInstanceFieldSelect, Int32 ->) : Nil
-      @selections.try(&.each_with_index { |choice, index| yield choice, index })
+      @projection.try(&.each_selection { |choice, index| yield choice, index })
     end
 
     protected def initialize(
@@ -172,11 +201,10 @@ module AdamasV2
       @sources : Hash(ProjectNativeInstanceIROperation, NativeInstanceFieldSource),
       @merges : NativeInstanceLiveMerges,
       @required_stores : NativeInstanceRequiredStores?,
-      selections : Array(NativeInstanceFieldSelect)? = nil,
+      @projection : NativeInstanceFieldProjection? = nil,
     )
       # A later read can make an earlier call's merge live. Record it at
       # its producer, including nested merges needed only by another phi.
-      @selections = selections.try(&.dup)
       pending = @sources.values
       each_selection do |choice, _|
         {choice.high, choice.low}.each do |input|
@@ -200,8 +228,8 @@ module AdamasV2
       @sources[read]
     end
 
-    def with_selections(others : Array(NativeInstanceFieldSelect)) : self
-      self.class.new(@call, @receiver_id, @leaf, @sources, @merges, @required_stores, others)
+    def with_projection(projection : NativeInstanceFieldProjection) : self
+      self.class.new(@call, @receiver_id, @leaf, @sources, @merges, @required_stores, projection)
     end
 
     def store_required?(write : ProjectNativeInstanceIROperation) : Bool
@@ -603,6 +631,7 @@ module AdamasV2
     # One trace cursor per method and one field map per object. Publish only after the complete chain
     # has matched the sealed access trace, including discarded calls.
     private class FieldTracker
+      @projections : Hash(Array(NativeInstanceFieldDefinition), NativeInstanceFieldProjection)?
       getter external_receivers = {} of ProjectNativeInstanceIROperation => Int32
       @current = FieldState.new
       @cursor = 0
@@ -632,6 +661,7 @@ module AdamasV2
           when .allocate?
             id = op.result_id
             return unless id && !states.has_key?(id)
+            @projections = nil
             mark_boundary(states, op) unless @partial.try(&.includes?(id))
             states[id] = {op, FieldState.new}
           when .initialize_field?
@@ -678,6 +708,8 @@ module AdamasV2
                 @cursor += 1
               end
               return unless visited
+              # A different selector may have the same ordered leaf vector.
+              @projections = nil
               links.store(id, store.field, child, call.choice)
               return if links.exhausted?
               next
@@ -709,8 +741,9 @@ module AdamasV2
                 return unless other
                 definitions << NativeInstanceFieldDefinition.new(second, other)
               end
-              selections = NativeInstanceFieldSelect.build(links, definitions)
-              forward = forward.with_selections(selections) unless selections.empty?
+              if selected = project_read(op, links, definitions)
+                forward = forward.with_projection(selected)
+              end
             end
             chain[op] = forward
             last_call = op
@@ -730,6 +763,22 @@ module AdamasV2
         end
         return unless (last_call || @partial) && @cursor == @accesses.size && states.values.all? { |state| state[1].size == scalar_count }
         chain
+      end
+
+      # Every lookup follows a full replay of this read's sealed trace.
+      # Until the next mutation, all vectors use the same ordered maps
+      # and signed ranges. Bound the total retained keys to 32 definitions.
+      private def project_read(op, links, definitions) : NativeInstanceFieldProjection?
+        proofs = @projections ||= {} of Array(NativeInstanceFieldDefinition) => NativeInstanceFieldProjection
+        if prior = proofs[definitions]?
+          return prior
+        end
+        projection = NativeInstanceFieldProjection.new(op, links, definitions)
+        return if projection.size.zero?
+        if definitions.size <= ProjectNativeInstanceLinkStates::MAX_INDEPENDENT_STATES // (proofs.size + 1)
+          proofs[definitions] = projection
+        end
+        projection
       end
 
       # Repeated edges and cycles are finite because the source path has a fixed length.
@@ -837,6 +886,7 @@ module AdamasV2
                           matches?(field, source_op)
             @cursor += 1
             if op.kind.field_write?
+              @projections = nil
               @current[field] = NativeInstanceFieldWrite.new(call, op)
             else
               sources[op] = @current[field]

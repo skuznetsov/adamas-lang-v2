@@ -468,6 +468,21 @@ seven inputs. Thirteen calls and two main objects keep 54 physical roots.
 Recheck on changes to comparison order, operand identity, limits or
 root layout. No runtime speedup is inferred.
 
+For [repeated field reads](spec/native/fixtures/instance-bridge-read-ranges/main.cr),
+reuse the selected Int32 only after matching the full ordered vector
+of receiver and definition identities. Clear the table on allocation,
+scalar write or link setter. Replacing an x guard with a y guard can
+leave the vector unchanged. The [plan tests](spec/native/project_native_instance_program_spec.cr)
+reject stale reuse and a first-receiver key. At 16 maps two vectors
+fit the 32-entry limit. At 32 only the first fits.
+Against `f829943`, the [product test](spec/native/native_instance_product_integration_spec.cr)
+drops from four scalar selects to two before LLVM and keeps four
+checked additions on the selected fields. Either discarded read can
+still trap independently. A [forced collection](spec/native/fixtures/instance-bridge-local-choice/root_order.c)
+separates the shared reads from a fresh selection. Clearing the selected
+child's root after the shared reads failed before request five. Recheck on changes
+to the straight-line caller, leaf effects, link maps or root layout.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

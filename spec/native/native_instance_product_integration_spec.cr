@@ -7344,3 +7344,97 @@ describe "ProductCompiler dynamic graph returns" do
     end
   end
 end
+
+describe "ProductCompiler repeated projected field reads" do
+  it "shares field selection until an alias writes the selected field" do
+    project = File.join(__DIR__, "fixtures", "instance-bridge-read-ranges")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+    oracle[:success].should be_true, oracle[:stderr]
+    oracle[:stdout].should eq("27\n34\n34\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("read-ranges") do |scratch|
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        plan = observed.report.not_nil!.instance_plan
+        local = plan.method_irs.find! { |entry| entry.method.name == "local" }
+        body = native_instance_function(observed.assembler_input.not_nil!, plan.method_symbol(local))
+        selected = body.scan(/(%linked_scalar_\d+) = select i1 %link_condition_\d+, i32 /).map(&.[1])
+        selected.size.should eq(2)
+        # Each read keeps its own checked add. The alias update also adds 3.
+        adds = body.scan(/@llvm\.sadd\.with\.overflow\.i32\(i32 (%linked_scalar_\d+), i32 (\d+)\)/)
+        adds.map { |m| {m[1], m[2].to_i} }.should eq([
+          {selected[0], 1}, {selected[0], 2}, {selected[1], 3}, {selected[1], 4},
+        ])
+        body.scan(/call ptr @GC_malloc\(/).size.should eq(4)
+        native_reference_program_output(output).should eq(oracle[:stdout])
+      end
+    end
+  end
+
+  it "publishes both link targets before collection after a shared read" do
+    fixture = File.join(__DIR__, "fixtures", "instance-bridge-local-choice")
+    source = File.read(File.join(fixture, "main.cr")).sub("    barrier =",
+      "    a.link(0).read(2)\n    a.link(0).read(3)\n    barrier =")
+    # The longer trace needs the nested-choice budget. Preserve the
+    # observer's positive/negative split for every input.
+    source = source.sub("      a.replace(b, 0)",
+      "      if value > 5\n        a.replace(b, 0)\n      else\n        a.replace(b, 0)\n      end")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("read-ranges-gc") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(fixture, "root_order.c"))
+      project = File.join(scratch, "source")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+          transform_ir: ->(ir : String) { expose_native_root_slots(ir) }, link_object: host,
+          instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+        plan = observed.report.not_nil!.instance_plan
+        plan.root_slot_count.should eq(5)
+        # Two reads before the fifth request share one selection. The last
+        # read must rebuild it after the allocation and forced collection.
+        observed.assembler_input.not_nil!.scan(/= select i1 %link_condition_\d+, i32 /).size.should eq(2)
+        executable = File.join(output, "bundle", "bin", "program")
+        stdout, stderr = IO::Memory.new, IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(executable, args: ["0"], output: stdout, error: stderr)
+        status.success?.should be_true, stderr.to_s
+        stdout.to_s.should eq(oracle[:stdout])
+        stderr.to_s.should be_empty
+      end
+    end
+  end
+
+  it "traps in either discarded checked read even when the final read is safe" do
+    fixture = File.join(__DIR__, "fixtures", "instance-bridge-read-ranges")
+    source = File.read(File.join(fixture, "main.cr")).sub("b = ::Node.new(20)", "b = ::Node.new(2147483646)")
+    # No later alias update or read may account for the expected trap.
+    source = source.sub("    b_alias.step(3)\n    a.link(0).read(3)\n    a.link(0).read(4)", "    a.link(0).read(0)")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("read-ranges-overflow") do |scratch|
+      {1, 2}.each do |first|
+        project = File.join(scratch, "source-#{first}")
+        Dir.mkdir(project)
+        variant = source.sub("    a.link(0).read(1)\n    a.link(0).read(2)",
+          "    a.link(0).read(#{first})\n    a.link(0).read(#{3 - first})")
+        File.write(File.join(project, "main.cr"), variant)
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_false
+        oracle[:stderr].should contain("OverflowError")
+        %w(debug release).each do |mode|
+          output = File.join(scratch, "#{mode}-#{first}")
+          observed = observe_native_instance_emission(project, output, mode, report_enabled: true,
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+          llvm = observed.assembler_input.not_nil!
+          llvm.scan(/= select i1 %link_condition_\d+, i32 /).size.should eq(1)
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle", "bin", "program"),
+            output: stdout, error: stderr)
+          status.exit_signal?.should eq(Signal::TRAP), stderr.to_s
+          stdout.to_s.should be_empty
+        end
+      end
+    end
+  end
+end

@@ -970,8 +970,23 @@ projects the reference selector onto the definitions for this read.
 Each leaf names the final receiver allocation and its exact initializer,
 call-site write or merge. This permits two different physical link maps
 to select one definition. The complete link maps remain available to
-later reads. Rebuild the scalar choices at each read because even an
-unchanged graph can have newer writes.
+later reads.
+
+Within a straight-line local graph, replay every read's complete access
+trace before looking up the ordered vector of these definitions. While
+the selector is unchanged, equal vectors prove the same signed intervals
+choose the same scalar. Even different getter paths can then reuse the
+earlier read's last select. Keep the checked add at each read, including
+discarded calls. An equal first receiver or equal Int32 payloads alone
+cannot justify reuse.
+
+Clear all projections on allocation, scalar write or link setter, even
+through an alias. A setter can change the deciding parameter from x to y
+while preserving the ordered leaves. The method's reuse table holds at
+most 32 definitions across its keys. All keys have the same length
+between resets. At capacity keep existing proofs and build each miss
+locally without caching it. The [four-read example](../spec/native/fixtures/instance-bridge-read-ranges/main.cr)
+needs one select before the alias update and one after it.
 
 Visit both arms before their parent. Keep connected ranges pending
 until a boundary or the root requires a value. Reuse identical inputs
@@ -1072,8 +1087,9 @@ takes constant work. Each pending node is emitted or skipped once.
 There is no product of paths, and the containing pointer traversal
 still uses space proportional to nesting depth. The multi-input transfer
 keeps its separate bounds of 32 leaf occurrences, 4096 visits and depth 64.
-Never infer a method's domain from observed calls or transfer a range
-across a write or a different read.
+Never infer a method's domain from observed calls. Only the
+[validated projection](#choosing-a-scalar-at-a-read) may carry a range
+decision to another read. No such decision survives a write.
 
 The [adjacent example](../spec/native/fixtures/instance-bridge-equivalent-guards/main.cr)
 drops the comparison at 15 even though inputs 15 and 16 reach opposite

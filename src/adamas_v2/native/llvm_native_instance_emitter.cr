@@ -458,6 +458,12 @@ module AdamasV2
             merges[merge] = result
           end
         when .field_read?
+          if origin = forwarded.selection_origin
+            # Only the selected input dominates this read. Replay its own
+            # checked arithmetic even when the caller discards the result.
+            values[op.result_id.not_nil!] = linked_scalar_name(origin.result_id.not_nil!, forwarded.last_selection_index)
+            next
+          end
           source = forwarded.source_for(op)
           scalar = forwarded_source_value(source, caller_values, writes, merges)
           # All children precede their uses. Select the definition before

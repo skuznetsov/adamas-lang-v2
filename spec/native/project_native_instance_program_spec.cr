@@ -4824,6 +4824,120 @@ describe "multiple local link proofs" do
 end
 
 describe "range-equivalent local reference guards" do
+  it "rebuilds a projected proof when a setter changes only its guard axis" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    start = source.index("    a.replace(d, 0)").not_nil!
+    finish = source.index("  end\nend\n\nowner", start).not_nil!
+    branch = <<-CODE
+    a.replace(hub, 0)
+    if x > 0
+      hub.replace(b, 0)
+    else
+      hub.replace(c, 0)
+    end
+    a.link(0).link(0).read(1)
+    if y > 0
+      hub.replace(b, 0)
+    else
+      hub.replace(c, 0)
+    end
+    a.link(0).link(0).read(2)
+    CODE
+    program = build_foreign_graph_variant(source[0, start] + branch + "\n" + source[finish..])
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+        AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      proof.scalarized?(ir).should be_true
+      reads = ir.operations.select { |op| op.scalar_call.try(&.projection) && op.scalar_call.not_nil!.target.method.name == "read" }
+      reads.size.should eq(2)
+      first, second = reads.map { |op| proof.forwards[op] }
+      first.selection_origin.try(&.result_id).should be_nil
+      second.selection_origin.try(&.result_id).should be_nil
+      first.selections.map(&.guard.parameter_id).should eq([1])
+      second.selections.map(&.guard.parameter_id).should eq([2])
+      first.selections.map(&.guard.threshold).should eq([0])
+      second.selections.map(&.guard.threshold).should eq([0])
+    end
+  end
+
+  it "reuses a signed projection proof only until an alias write changes its graph" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    start = source.index("    a.replace(d, 0)").not_nil!
+    finish = source.index("  end\nend\n\nowner", start).not_nil!
+    # Adjacent intervals select the same object on either side of x = 10.
+    branch = <<-CODE
+    a.replace(hub, 0)
+    if x > 10
+      if x > 20
+        hub.replace(b, 0)
+      else
+        hub.replace(c, 0)
+      end
+    else
+      if x > 0
+        hub.replace(c, 0)
+      else
+        hub.replace(d, 0)
+      end
+    end
+    a.link(0).link(0).read(1)
+    a.link(0).link(0).read(2)
+    hub.link(0).read(5)
+    barrier = ::Node.new(99)
+    hub.link(0).read(7)
+    a.step(1)
+    hub.link(0).read(8)
+    b_alias.step(3)
+    a.link(0).link(0).read(3)
+    hub.replace(d, 0)
+    a.link(0).link(0).read(4)
+    if y > 20
+      hub2.replace(b, 0)
+    else
+      if y > 0
+        hub2.replace(c, 0)
+      else
+        hub2.replace(d, 0)
+      end
+    end
+    a.replace(hub2, 0)
+    a.link(0).link(0).read(6)
+    CODE
+    program = build_foreign_graph_variant(source[0, start] + branch + "\n" + source[finish..])
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan,
+        AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      proof.scalarized?(ir).should be_true
+      reads = ir.operations.select { |op| op.scalar_call.try(&.projection) && op.scalar_call.not_nil!.target.method.name == "read" }
+      reads.size.should eq(8)
+      first, repeated, other_path, allocation, unrelated_write, scalar_write, link_write, other_axis = reads
+      proof.forwards[first].selections.map(&.guard.threshold).sort.should eq([0, 20])
+      proof.forwards[repeated].selection_origin.try(&.result_id).should eq(first.result_id)
+      proof.forwards[repeated].selections.should eq(proof.forwards[first].selections)
+      proof.forwards[other_path].selection_origin.try(&.result_id).should eq(first.result_id)
+      # Even an allocation or a write outside the projection ends reuse.
+      proof.forwards[allocation].selection_origin.try(&.result_id).should be_nil
+      proof.forwards[unrelated_write].selection_origin.try(&.result_id).should be_nil
+      llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan,
+        AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      # Both hits must consume the root of the two-cut schedule.
+      {1, 2, 5}.each do |delta|
+        llvm.should contain("@llvm.sadd.with.overflow.i32(i32 %linked_scalar_#{first.result_id}_1, i32 #{delta})")
+      end
+      proof.forwards[scalar_write].selection_origin.try(&.result_id).should be_nil
+      proof.forwards[scalar_write].selections.map(&.guard.threshold).sort.should eq([0, 20])
+      proof.forwards[link_write].selection_origin.try(&.result_id).should be_nil
+      proof.forwards[link_write].selections.should be_empty
+      proof.forwards[other_axis].selection_origin.try(&.result_id).should be_nil
+      proof.forwards[other_axis].selections.map(&.guard.parameter_id).uniq.should eq([2])
+      proof.forwards[other_axis].selections.map(&.guard.threshold).sort.should eq([0, 20])
+    end
+  end
+
   it "propagates signed ranges through both nested arms of a local reference selection" do
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
     start = source.index("    a.replace(d, 0)").not_nil!
@@ -5349,7 +5463,7 @@ describe "independent local reference guards" do
     end
   end
 
-  {5, 6, 24}.each do |count|
+  {4, 5, 6, 24}.each do |count|
     it "bounds independent guard states for #{count} formals" do
       source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
       formals = (0...count).map { |i| "p#{i} : ::Int32" }.join(", ")
@@ -5361,6 +5475,12 @@ describe "independent local reference guards" do
       start = source.index("    if x > 0").not_nil!
       finish = source.index("    b_alias.step", start).not_nil!
       source = source[0, start] + receivers + "\n" + branches + "\n" + source[finish..]
+      # Both holders choose b in the first map, but differ in later maps.
+      # At 16 maps both vectors fit. At 32 only the first remains reusable.
+      if count <= 5
+        calls = [0, 1, 1, 0].map { |i| "    receiver#{i}.link(0).read(1)" }
+        source = source.sub("    a.link(0).link(0).read(1)", calls.join("\n"))
+      end
       source = source[0, source.index("owner = Node.new").not_nil!] +
                "owner = Node.new(10)\nputs(owner.local(#{Array.new(count, 1).join(", ")}))\n"
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("independent-choice-budget") do |scratch|
@@ -5392,13 +5512,20 @@ describe "independent local reference guards" do
         end
         mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
         proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode, max_escape_operations: 4096, max_field_operations: 4096)
-        proof.scalarized?(ir).should eq(count == 5)
+        proof.scalarized?(ir).should eq(count <= 5)
+        if count <= 5
+          reads = ir.operations.select { |op| op.scalar_call.try(&.projection) }
+          reads.size.should eq(4)
+          reads.map { |op| proof.forwards[op].selection_origin.try(&.result_id) }.should eq(
+            [nil, nil, count == 4 ? reads[1].result_id : nil, reads[0].result_id])
+          reads.map { |op| proof.forwards[op].selections.first.guard.parameter_id }.should eq([1, 2, 2, 1])
+        end
         with_scalar_policy_manifest("bdwgc-8.2.12-virtual-graph-locals-v1") do |path|
           graph_facts = AdamasV2::NativeInstanceRuntimeFacts.load(path)
           graph_plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, graph_facts)
           graph = AdamasV2::NativeInstanceOptimizationSchedule.run(graph_plan, mode, max_escape_operations: 4096, max_field_operations: 4096)
-          graph.virtualized?(ir).should eq(count == 5)
-          graph.physical_root_count.should eq(count == 5 ? 1 : graph_plan.root_slot_count)
+          graph.virtualized?(ir).should eq(count <= 5)
+          graph.physical_root_count.should eq(count <= 5 ? 1 : graph_plan.root_slot_count)
         end
         if count > 5
           proof.forwards.should be_empty
