@@ -792,11 +792,11 @@ the first survivor in its own range. The [emitter](../src/adamas_v2/native/llvm_
 advances its root pointer and reload count by the physical allocation count.
 A static return maps one original slot through this compaction.
 
-For a terminal `if/else`, the private method returns a pointer to the
-selected caller-owned slot. Compare immutable Int32 parameters and select
-between surviving slot addresses after the ordered body. Only the pure
-comparisons and selects may run for both arms. No extra root is needed.
-Keep the selected slot per invocation, propagate it through elided
+For a terminal `if/else` or `unless/else`, the private method returns a
+pointer to the selected caller-owned slot. Compare immutable Int32
+parameters and select between surviving slot addresses after the ordered
+body. Only pure comparisons and selects may run for both arms. No extra
+root is needed. Keep the selected slot per invocation, propagate it through elided
 `keep` and `pick`, and load the object through it at each use. A runtime
 choice cannot authorize substitution of a particular constructor's fields.
 Direct emission uses the same selection with the full range of slots.
@@ -869,10 +869,10 @@ Recheck after changes to the admitted calls, emitter, layout or toolchain.
 
 ### Conditional local links
 
-An allocating method can use a sequence of explicit `if/else` trees
-to set strong reference fields. Each guard is an authenticated signed
-`>` comparison of an immutable Int32 parameter with a decimal
-Int32 literal. Each arm is another tree or a single setter call. All
+An allocating method can use a sequence of explicit `if/else` or
+`unless/else` trees to set strong reference fields. Each guard is an
+authenticated signed `>` comparison of an immutable Int32 parameter with
+a decimal Int32 literal. Each arm is another tree or a single setter call. All
 leaves of one tree share the same fresh receiver, setter and scalar
 literal. A leaf chooses a previously constructed local or alias.
 Different trees may update different holders. The
@@ -1026,11 +1026,22 @@ It does not time the unmodified product executable.
 The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
 shares comparisons within a method. For physical graphs it evaluates pure pointer selects
 over already rooted children and calls the original strong setter once
-per tree. Schedules with field forwarding reuse an identical SSA pointer
-on both sides of a setter or return branch. This also folds nested
-branches bottom up. Keep the authenticated guards, the physical setter,
-and any outer choice between different operands. Direct emission retains
-the original tree. SROA selects the scalar from the map for the entire getter path.
+per tree. Normalize `unless` by exchanging the two source arms under
+the original positive comparison. Validate every arm before optimization.
+
+Schedules with field forwarding remember the truth of each comparison
+on the current path through a setter or return tree. Only the same
+immutable formal and threshold share a comparison within a method.
+A repeated test takes the known arm, including when the fact is false.
+Discard the binding at the introducing join. Siblings and later trees
+inherit no facts from completed branches. The iterative walk enters each
+reachable node once and uses space proportional to nesting depth.
+It also folds identical SSA operands bottom up. Direct and empty schedules
+keep the full tree. The [nested guard example](../spec/native/fixtures/instance-bridge-nested-guards/main.cr)
+reduces three pointer selects to one in the input to LLVM. This
+simplification leaves the original allocation and root plan intact.
+
+SROA selects the scalar from the map for the entire getter path.
 This separation lets a C observer detect a wrong physical edge even
 when the scalar result is correct.
 

@@ -541,8 +541,8 @@ Revisit both cases before admitting a publishing call or an external store.
 
 [Conditional links](OPTIMIZATION_SDD.md#conditional-local-links) choose
 among already rooted local children. Keep one physical strong store per
-top-level setter tree in source order. A scalar select grants no authority
-to retire any child's slot or remove an allocation. Both the
+top-level setter tree in source order. Simplifying a scalar or pointer
+select grants no authority to retire a slot or remove an allocation. Both the
 [single-guard](../spec/native/fixtures/instance-bridge-local-choice/root_order.c)
 and [nested](../spec/native/fixtures/instance-bridge-local-branches/root_order.c)
 observers check prior root membership, exact links and scalar values
@@ -1058,8 +1058,10 @@ own slot after compaction. A retired prefix can move the range start,
 and a retained predecessor can make the result differ from that start.
 Neither changes the invocation's logical identity or creates another root.
 
-A factory can end with an explicit `if/else`. Each arm names a previously
-constructed local or alias, or contains another complete `if/else`.
+A factory can end with an explicit `if/else` or `unless/else`. Each arm
+names a previously constructed local or alias, or contains another
+complete choice. Normalize both forms to the positive guard and retain
+the exact source of each arm.
 Each guard compares an Int32 parameter with a decimal Int32 literal using
 the authorized `>` operation. Reject missing arms, nonlocal references
 and effects inside the arms. Validate each guard and leaf against the
@@ -1189,6 +1191,15 @@ pair loads separately through the same selected address. In both variants
 the [probe](../spec/native/fixtures/instance-bridge-independent-factories/choice_roots.c)
 checks thirteen distinct survivors after worker exit and detects the loss
 of just the last object when its slot is cleared.
+
+In the [nested guard fixture](../spec/native/fixtures/instance-bridge-nested-guards/main.cr)
+only two of the four slots per call can be selected. Keep all four in
+each of three calls, plus both objects created by main. The
+[probe](../spec/native/fixtures/instance-bridge-independent-factories/choice_roots.c)
+checks the prior slots before every allocation and all fourteen objects
+after worker exit. Its negative control clears the slot for the last
+`d`, a self-linked object on an impossible return path. Only that weak
+link may disappear.
 
 The [inverse selection fixture](../spec/native/fixtures/instance-bridge-inverted-choice/main.cr)
 keeps fourteen physical roots. Its second getter may reuse the first

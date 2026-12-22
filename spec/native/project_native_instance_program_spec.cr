@@ -934,6 +934,67 @@ describe "partial graph placement" do
     end
   end
 
+  it "restricts repeated guards separately on both paths and preserves the strong store" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("    first = ", 2).first
+    source = prefix + <<-CRYSTAL
+        a = ::Node.new(11)
+        b = ::Node.new(71)
+        c = ::Node.new(91)
+        if value > 0
+          if value > 0
+            a.replace(b, 0)
+          else
+            a.replace(c, 0)
+          end
+        else
+          if value > 0
+            a.replace(c, 0)
+          else
+            a.replace(b, 0)
+          end
+        end
+        if value > 0
+          if value > 0
+            a
+          else
+            b
+          end
+        else
+          if value > 0
+            b
+          else
+            c
+          end
+        end
+      end
+    end
+
+    owner = Node.new(10)
+    chosen = owner.local(1)
+    puts(chosen.link(0).read(1))
+    CRYSTAL
+    # Inverting both levels keeps b. Inverting only the outer setter picks c.
+    variants = {source => 3, source.gsub("if value > 0", "unless value > 0") => 3,
+                source.sub("if value > 0", "unless value > 0") => 4}
+    variants.each do |variant, target|
+      program = build_foreign_graph_variant(variant)
+      with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        setter = plan.method_irs.find! { |entry| entry.method.name == "replace" }
+        AdamasV2::NativeInstanceOptimizationMode.values.each do |mode|
+          ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+          ir.scan(/%link_argument_\d+(?:_\d+)? = select i1 /).size.should eq(mode.field_forwarding_enabled? ? 0 : 3)
+          ir.scan(/%return_root_\d+(?:_\d+)? = select i1 /).size.should eq(mode.field_forwarding_enabled? ? 1 : 3)
+          ir.scan(/call i32 @#{plan.method_symbol(setter)}\(/).size.should eq(1)
+          ir.scan(/call ptr @GC_malloc\(/).size.should eq(4)
+          if mode.field_forwarding_enabled?
+            ir.should contain("call i32 @#{plan.method_symbol(setter)}(ptr %value_2, ptr %value_#{target}, i32 0)")
+          end
+        end
+      end
+    end
+  end
+
   it "folds identical link and return arms without dropping the strong store or the outer choice" do
     prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("    first = ", 2).first
     source = prefix + <<-CRYSTAL
@@ -973,6 +1034,54 @@ describe "partial graph placement" do
         ir.scan(/ = icmp sgt i32 /).size.should eq(3)
         ir.scan(/call i32 @#{plan.method_symbol(setter)}\(/).size.should eq(1)
         ir.scan(/call ptr @GC_malloc\(/).size.should eq(3)
+      end
+    end
+  end
+
+  it "keeps independent predicates and restores them between nested setter arms" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-independent/main.cr"))
+    start = source.index("    if x > 0\n      if y > 0").not_nil!
+    finish = source.index("    b_alias.step", start).not_nil!
+    branch = <<-CRYSTAL
+        if x > 10
+          if y > 10
+            unless x > 10
+              hub.replace(d, 0)
+            else
+              hub.replace(b, 0)
+            end
+          else
+            if x > 20
+              hub.replace(d, 0)
+            else
+              hub.replace(c, 0)
+            end
+          end
+        else
+          if y > 10
+            hub.replace(d, 0)
+          else
+            hub.replace(c, 0)
+          end
+        end
+      CRYSTAL
+    source = source[0, start] + branch + "\n" + source[finish..]
+    # The first d store is impossible, but its source still needs a valid setter.
+    expect_raises(Exception, /MethodRejected:UnsupportedLocalAllocationCall/) do
+      build_foreign_graph_variant(source.sub("hub.replace(d, 0)", "hub.step(0)"))
+    end
+    program = build_foreign_graph_variant(source)
+    with_scalar_policy_manifest(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      method_ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      op = method_ir.operations.select { |entry| entry.scalar_call.try(&.choice) }[1]
+      {AdamasV2::NativeInstanceOptimizationMode::Direct,
+       AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields}.each do |mode|
+        llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+        selects = llvm.scan(/%link_argument_#{op.result_id}(?:_\d+)? = select i1 (%\w+), ptr /).map(&.[1])
+        selects.size.should eq(mode.direct? ? 5 : 4)
+        # y > 10 is live on each side of x > 10. x > 20 is a separate test.
+        selects.uniq.size.should eq(3)
       end
     end
   end

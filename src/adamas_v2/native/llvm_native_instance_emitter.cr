@@ -348,41 +348,60 @@ module AdamasV2
       prefix : String = "link_argument",
       targets : Hash(Int32, String) = values,
     ) : String
-      guards = emit_link_conditions(ir, values, choice)
-
-      # Reverse preorder finishes the else subtree before the then subtree.
-      pending = [] of String
-      guards.reverse_each.with_index do |guard, index|
-        high = guard.then_choice ? pending.pop : value(targets, guard.then_id)
-        low = guard.else_choice ? pending.pop : value(targets, guard.else_id)
-        # Keep the guard and the physical store. Only the pointer choice
-        # disappears when both arms already name the same SSA operand.
-        if @optimization.field_forwarding_enabled? && high == low
-          pending << high
+      # Validate the full tree before using path facts, even for dead arms.
+      emit_link_conditions(ir, values, choice)
+      simplify = @optimization.field_forwarding_enabled?
+      path = {} of String => Bool
+      pending = [{choice, :enter}]
+      operands = [] of String
+      index = 0
+      until pending.empty?
+        guard, phase = pending.pop
+        condition = link_condition(guard)
+        if phase == :merge
+          path.delete(condition) if simplify
+          high, low = operands.pop, operands.pop
+          if simplify && high == low
+            operands << high
+          else
+            selected = "%#{prefix}_#{result_id}"
+            selected += "_#{index}" unless guard.same?(choice)
+            @lines << "  #{selected} = select i1 #{condition}, ptr #{high}, ptr #{low}"
+            operands << selected
+          end
+          index += 1
           next
         end
-        selected = "%#{prefix}_#{result_id}"
-        selected += "_#{index}" unless guard.same?(choice)
-        @lines << "  #{selected} = select i1 #{link_condition(guard)}, ptr #{high}, ptr #{low}"
-        pending << selected
+
+        # Visit the false arm first, as in reverse preorder. Only the frame
+        # that introduced a binding may flip it or remove it at the join.
+        taken = phase == :enter ? path[condition]? : nil
+        if taken.nil?
+          taken = phase == :then
+          pending << {guard, taken ? :merge : :then}
+          path[condition] = taken if simplify
+        end
+        child = taken ? guard.then_choice : guard.else_choice
+        if child
+          pending << {child, :enter}
+        else
+          operands << value(targets, taken ? guard.then_id : guard.else_id)
+        end
       end
-      pending.pop
+      operands.pop
     end
 
-    private def emit_link_conditions(ir : ProjectNativeInstanceMethodIR, values : Hash(Int32, String), choice : ProjectNativeInstanceIRReferenceChoice) : Array(ProjectNativeInstanceIRReferenceChoice)
-      guards = [] of ProjectNativeInstanceIRReferenceChoice
+    private def emit_link_conditions(ir : ProjectNativeInstanceMethodIR, values : Hash(Int32, String), choice : ProjectNativeInstanceIRReferenceChoice) : Nil
       choice.each_guard do |guard|
         unless guard.comparison.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "local link choice lacks authenticated Int32 comparison authority")
         end
-        guards << guard
         @link_conditions[{guard.parameter_id, guard.threshold}] ||= begin
           name = "%link_condition_#{@link_conditions.size + 1}"
           @lines << "  #{name} = icmp sgt i32 #{value(values, guard.parameter_id)}, #{guard.threshold}"
           name
         end
       end
-      guards
     end
 
     private def link_condition(choice : ProjectNativeInstanceIRReferenceChoice) : String

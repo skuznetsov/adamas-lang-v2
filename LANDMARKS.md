@@ -358,7 +358,8 @@ split if a physical store could point at a virtual object. The
 [two-call fixture](spec/native/fixtures/instance-bridge-partial-graphs/main.cr)
 keeps seven of thirteen roots. After thread exit the [GC probe](spec/native/fixtures/instance-bridge-partial-graphs/partial_graph_roots.c)
 distinguishes retention via links alone from loss after cutting the edge.
-For a terminal `if/else`, [lowering](src/adamas_v2/semantic/project_native_instance_ir.cr)
+For a terminal `if/else` or `unless/else`,
+[lowering](src/adamas_v2/semantic/project_native_instance_ir.cr)
 binds each leaf to a fresh local and [emission](src/adamas_v2/native/llvm_native_instance_emitter.cr)
 selects the address of a surviving slot per call. Never assign the first
 leaf's identity to a dynamic result. The same-cycle case keeps seven
@@ -413,6 +414,17 @@ definition stable across reads in either order. Recheck the
 [grouped case](spec/native/project_native_instance_program_spec.cr)
 and [fourteen-root control](spec/native/native_instance_product_integration_spec.cr)
 if grouping, dominance or physical slot projection changes.
+
+[Nested factory guards](spec/native/fixtures/instance-bridge-nested-guards/main.cr)
+reuse the same immutable Int32 comparison along one path. Normalize
+`unless` by swapping arms, then forget the comparison at its introducing
+join. The [setter tests](spec/native/project_native_instance_program_spec.cr)
+reduce three selects to zero while keeping one strong store. Losing
+the reset across siblings yielded two selects where four are required.
+The [product control](spec/native/native_instance_product_integration_spec.cr)
+reduces three return selects to one before LLVM and checks fourteen
+roots, including the unselectable objects. Recheck on changes to
+guard identity, method arguments, placement or slot lifetime.
 
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer

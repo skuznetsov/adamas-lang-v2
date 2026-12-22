@@ -63,8 +63,8 @@ module AdamasV2
     end
   end
 
-  # Each arm identifies its exact source and its leftmost reference. Nested
-  # choices retain their own guards and source handles without copying subtrees.
+  # Arms always follow the positive comparison, including for unless. Each
+  # carries its original source and the first reference in that ordering.
   class ProjectNativeInstanceIRReferenceChoice
     getter parameter_id : Int32
     getter else_id : Int32
@@ -761,7 +761,7 @@ module AdamasV2
             next_id += 1
           end
         else
-          if statement.kind.if?
+          if ProjectNativeLocalChoiceSource.choice?(statement)
             validate_local_choice!(origin, statement, locals, states, cursor, next_id)
             has_choice = true
           else
@@ -776,7 +776,7 @@ module AdamasV2
         raise ArgumentError.new("multiple scalar formals require a local reference choice")
       end
       returned = @operations[cursor]? || raise ArgumentError.new("missing allocation return")
-      if returns_reference && terminal.kind.if?
+      if returns_reference && ProjectNativeLocalChoiceSource.choice?(terminal)
         choice = returned.return_choice || raise ArgumentError.new("missing allocated return choice")
         validate_choice_arms!(origin, terminal, choice, returning: true) do |node, id|
           unless node.kind.var? && node.children.empty? && node.name.try { |name| locals[name]? } == id
@@ -952,6 +952,7 @@ module AdamasV2
         if choice
           condition, yes, no = ProjectNativeLocalChoiceSource.parts(origin, node, returning: returning) ||
                                raise ArgumentError.new("local choice requires two explicit arms")
+          yes, no = no, yes if node.kind.unless?
           guard = ProjectNativeLocalChoiceSource.guard(condition, origin, @formals) ||
                   raise ArgumentError.new("local choice requires an Int32 formal compared with a decimal Int32")
           unless choice.class == ProjectNativeInstanceIRReferenceChoice &&
@@ -1228,14 +1229,18 @@ module AdamasV2
   # Recognize an explicit block with one statement in each arm. An arm may
   # itself be an explicit block; elsif shares its parent's end and is rejected.
   private module ProjectNativeLocalChoiceSource
+    def self.choice?(node : SyntaxNode) : Bool
+      node.kind.if? || node.kind.unless?
+    end
+
     def self.parts(origin : ProjectSourceOrigin, node : SyntaxNode, *, returning : Bool = false) : Tuple(SyntaxNode, SyntaxNode, SyntaxNode)?
       ending = node.end_span
-      return nil unless node.kind.if? && ending && node.children.size == 3
+      return nil unless choice?(node) && ending && node.children.size == 3
       condition, yes, no = node.children.map { |ref| origin.tree.resolve(ref) }
       return nil unless no.span.end_byte <= ending.start_byte
       yes = origin.tree.resolve(yes.children.first) if yes.kind.expressions? && yes.children.size == 1
       no = origin.tree.resolve(no.children.first) if no.kind.expressions? && no.children.size == 1
-      return nil unless {yes, no}.all? { |arm| arm.kind.if? || (returning ? arm.kind.var? : arm.kind.call?) }
+      return nil unless {yes, no}.all? { |arm| choice?(arm) || (returning ? arm.kind.var? : arm.kind.call?) }
       {condition, yes, no}
     end
 
@@ -1637,7 +1642,7 @@ module AdamasV2
             next_id += 1
           end
         else
-          if statement.kind.if?
+          if ProjectNativeLocalChoiceSource.choice?(statement)
             operation = lower_local_choice(origin, statement, source, formals, locals, next_id, targets)
             choice = operation.scalar_call.not_nil!.choice.not_nil!
             has_choice = true
@@ -1654,7 +1659,7 @@ module AdamasV2
       if !returns_reference && ProjectNativeInstanceMethodIR.scalar_signature?(@method) && @method.parameters.size > 1 && !has_choice
         raise refusal("UnsupportedInstanceMethodSignature", "multiple scalar formals require a local reference choice", @method.declaration)
       end
-      if returns_reference && result.kind.if?
+      if returns_reference && ProjectNativeLocalChoiceSource.choice?(result)
         choice = lower_return_choice(origin, result, formals, locals)
         operations << ProjectNativeInstanceIROperation.return_choice(choice, result_handle)
         return operations
@@ -1686,9 +1691,10 @@ module AdamasV2
       until pending.empty?
         node, expanded = pending.pop
         handle = bridge.to_hir(origin.ref(node.ref))
-        if node.kind.if?
+        if ProjectNativeLocalChoiceSource.choice?(node)
           condition, yes, no = ProjectNativeLocalChoiceSource.parts(origin, node, returning: true) ||
                                raise refusal("UnsupportedReferenceReturn", "return choice requires two explicit local reference arms", handle)
+          yes, no = no, yes if node.kind.unless?
           unless expanded
             pending << {node, true}
             pending << {no, false}
@@ -1821,9 +1827,10 @@ module AdamasV2
       until pending.empty?
         node, expanded = pending.pop
         handle = bridge.to_hir(origin.ref(node.ref))
-        if node.kind.if?
+        if ProjectNativeLocalChoiceSource.choice?(node)
           condition, yes, no = ProjectNativeLocalChoiceSource.parts(origin, node) ||
                                raise refusal("UnsupportedLocalAllocationCall", "local choice requires two explicit setter arms", handle)
+          yes, no = no, yes if node.kind.unless?
           unless expanded
             pending << {node, true}
             pending << {no, false}
