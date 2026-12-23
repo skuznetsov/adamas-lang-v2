@@ -108,7 +108,7 @@ describe "ProductCompiler hybrid ARC" do
     end
   end
 
-  it "falls back to the collector for reference-containing shapes and the default profile" do
+  it "falls back to the collector for recursive field mutation and the default profile" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("arc-fallback") do |scratch|
       manifest = ArcProduct.arc_manifest(scratch)
       { {ArcProduct::ARC_REFERENCE_FIXTURE, manifest}, {ArcProduct::ARC_THREAD_FIXTURE, ArcProduct::ARC_PRODUCT_MANIFEST} }.each_with_index do |(project, profile), index|

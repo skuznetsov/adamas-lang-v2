@@ -50,7 +50,7 @@ describe AdamasV2::NativeInstanceOwnership do
     end
   end
 
-  it "rejects reference-bearing objects and indirect thread captures" do
+  it "rejects mutable method-local objects and indirect thread captures" do
     {"instance-bridge-mixed-locals", "instance-bridge-thread-forward"}.each do |fixture|
       _, program = AdamasV2::SpecSupport::NativeInstanceProgram.build(ownership_fixture(fixture), "ownership-reject-#{fixture}")
       with_ownership_profile("bdwgc-8.2.12-hybrid-arc-v1") do |facts|

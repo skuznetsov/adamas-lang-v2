@@ -1170,6 +1170,7 @@ module AdamasV2
       suffix = logical_id.to_s
       if ownership = @ownership
         raw = ownership.allocate(logical_id, planned.layout.size_bytes) { |base| emit_null_check(base, suffix) }
+        ownership.retain_fields(logical_id)
       else
         raw = "%allocated_#{suffix}"
         original = @plan.construction_root_slot(logical_id)

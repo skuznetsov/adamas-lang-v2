@@ -19,8 +19,9 @@ module AdamasV2
       counters(atomic: true) if joined
     end
 
-    # The only extra owners are local aliases and a single joined capture.
-    # Even Int32::MAX instructions cannot overflow a 64-bit count.
+    # Extra owners are local aliases, immutable field edges or a joined
+    # capture. Even Int32::MAX constructions with Int32::MAX fields each
+    # plus one alias per instruction fit in a signed 64-bit count.
     private def counters(*, atomic : Bool) : Nil
       name = atomic ? "atomic" : "arc"
       {"retain", "release"}.each do |operation|
@@ -69,7 +70,15 @@ module AdamasV2
 
     def retain(reference : ProjectNativeInstanceReference) : Nil
       return if @elide
-      id = @proof.origin(reference)
+      retain_owner(@proof.origin(reference))
+    end
+
+    def retain_fields(id : Int32) : Nil
+      return if @elide
+      @proof.each_child(id) { |child| retain_owner(child) }
+    end
+
+    private def retain_owner(id : Int32) : Nil
       family = @proof.atomic?(id) ? "atomic" : "arc"
       @lines << "  call void @adamas_#{family}_retain(ptr #{pointer(id)})"
     end
@@ -86,6 +95,11 @@ module AdamasV2
           family = @proof.atomic?(id) ? "atomic" : "arc"
           # Release aliases and the dominating owner after all uses and joins.
           (aliases + 1).times { @lines << "  call void @adamas_#{family}_release(ptr #{pointer(id)})" }
+          # A holder dies after all incoming owners. Its immutable outgoing
+          # references are known before emission, so no freed memory is read.
+          @proof.each_child(id) do |child|
+            @lines << "  call void @adamas_arc_release(ptr #{pointer(child)})"
+          end
         end
       end
     end

@@ -13,8 +13,17 @@ stay live through the call. Only the returned origin follows the borrow.
 The [CLI](spec/cli/native_instance_ownership_cli_spec.cr) keeps counters
 in debug and requests elision in release. A dominating owner through the
 last use or join lets the emitter omit the counts, prefix and collector
-dependency. The tracked manifest still selects GC. Reference fields and
-unknown effects keep the entire program on the collector path.
+dependency. The tracked manifest still selects GC.
+
+For [immutable graphs built in main](spec/native/native_instance_ownership_graph_spec.cr),
+every strong field targets an earlier construction. Propagate last uses
+backwards in construction order, then drop holders before children.
+The [product control](spec/native/native_instance_arc_graph_spec.cr)
+reads a shared child after both holders die and guards against early
+release. Mutation, cycles, unknown effects and combining strong fields
+with a joined worker still keep the whole program on the collector path.
+Before widening publication, distinguish the receiver from the child
+reached by a getter and check both lifetimes across join.
 
 The [Rust comparison](tools/benchmarks/field_access/README.md) found
 identical arm64 instructions for the field read and wrapping addition.

@@ -7,11 +7,18 @@ module AdamasV2
   # live through the last use, including the complete joined-thread region.
   class NativeInstanceOwnership
     @atomic : Set(Int32)
-    @drops : Array(Tuple(Int32, Int32)?)
+    @drops : Array(Array(Tuple(Int32, Int32))?)
     @roots : Set(Int32)
     @origins : Hash(Int32, Int32)
+    @children : Hash(Int32, Hash(Int32, Int32))
 
-    private def initialize(@atomic : Set(Int32), @drops : Array(Tuple(Int32, Int32)?), @roots : Set(Int32), @origins : Hash(Int32, Int32))
+    private def initialize(
+      @atomic : Set(Int32),
+      @drops : Array(Array(Tuple(Int32, Int32))?),
+      @roots : Set(Int32),
+      @origins : Hash(Int32, Int32),
+      @children : Hash(Int32, Hash(Int32, Int32)),
+    )
     end
 
     # Only a freshly validated, exact emission plan can issue this proof. Any
@@ -33,7 +40,7 @@ module AdamasV2
         fields = entry.klass.fields
         layout = entry.layout
         alignment = layout.alignment_bytes
-        return if fields.empty? || !fields.all?(&.value_type.kind.int32?) ||
+        return if fields.empty? || !fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? } ||
                   entry.klass.methods.any? { |method| method.name == "finalize" } ||
                   alignment == 0 || 8_u32 % alignment != 0 || layout.size_bytes > UInt64::MAX - 8_u64
         classes[entry.klass.type_key] = entry
@@ -42,6 +49,9 @@ module AdamasV2
 
       instructions = plan.program.instructions
       roots = {} of Int32 => ProjectNativeInstanceClass
+      construction_order = [] of Int32
+      children = {} of Int32 => Hash(Int32, Int32)
+      has_join = false
       origins = {} of Int32 => Int32
       last_use = {} of Int32 => Int32
       aliases = Hash(Int32, Int32).new(0)
@@ -57,7 +67,8 @@ module AdamasV2
         return unless entry && fields &&
                       ((ir.method.result_type.kind.int32? &&
                       ir.method.parameters.size == 1 && ir.method.parameters.first.value_type.kind.int32? &&
-                      scalar_leaf?(ir, entry.klass, fields)) || forwarding_leaf?(ir))
+                      scalar_leaf?(ir, entry.klass, fields)) || forwarding_leaf?(ir) ||
+                      getter_leaf?(ir, entry.klass, fields))
       end
 
       instructions.each_with_index do |instruction, index|
@@ -65,9 +76,35 @@ module AdamasV2
         when ProjectNativeInstanceConstructInstruction
           id = instruction.logical_object_id
           entry = classes[instruction.klass.type_key]?
-          return unless entry && entry.klass.same?(instruction.klass) &&
-                        !roots.has_key?(id) && instruction.initial_values.all? { |value| value.is_a?(Int32) }
+          return unless entry && entry.klass.same?(instruction.klass) && !roots.has_key?(id)
+          initializer = instruction.initializer
+          return unless initializer.klass.same?(instruction.klass) &&
+                        ProjectNativeInstanceConstructInstruction.supported_initializer?(instruction.klass, initializer)
+          arguments = instruction.initial_values
+          formals = initializer.formals
+          return unless formals.size == arguments.size + 1
+          field_links = nil.as(Hash(Int32, Int32)?)
+          initializer.field_writes.each do |write|
+            field = write.field
+            # A self write would create a cycle. Only earlier main roots may
+            # supply a reference; the sealed write identifies its formal.
+            return unless write.receiver_id == 0 && write.value_id > 0 &&
+                          (formal = formals[write.value_id]?) && formal.value_id == write.value_id &&
+                          formal.value_type.same_type?(field.value_type)
+            argument = arguments[write.value_id - 1]?
+            if field.value_type.kind.int32?
+              return unless argument.is_a?(Int32)
+            elsif field.value_type.kind.reference?
+              return unless argument.is_a?(ProjectNativeInstanceRootRef) && (child = roots[argument.slot]?) &&
+                            field.value_type.same_type?(ProjectNativeInstanceValueType.reference(child.type_key))
+              (field_links ||= {} of Int32 => Int32)[field.index] = argument.slot
+            else
+              return
+            end
+          end
+          children[id] = field_links if field_links
           roots[id] = instruction.klass
+          construction_order << id
           last_use[id] = index
         when ProjectNativeInstanceAliasInstruction
           id = resolve(instruction.reference, roots, origins)
@@ -88,12 +125,19 @@ module AdamasV2
             last_use[id] = index
             last_use[arg_id] = index
             origins[instruction.result_id] = formal.value_id == 0 ? id : arg_id
+          elsif read = instruction.method_ir.reference_getter_read
+            return unless getter_call?(instruction, klass, methods, plan) &&
+                          (field = read.field) && (child = children[id]?.try(&.[field.index]?))
+            last_use[id] = index
+            last_use[child] = index
+            origins[instruction.result_id] = child
           else
             return unless scalar_call?(instruction, klass, methods, scalars) &&
                           scalars.add?(instruction.result_id)
             last_use[id] = index
           end
         when ProjectNativeInstanceJoinedThreadInstruction
+          has_join = true
           # A capture may be a proven forwarded result. Join completes
           # before the originating owner's last-use cleanup can run.
           call = instruction.invocation
@@ -114,14 +158,19 @@ module AdamasV2
         end
       end
 
-      drops = Array(Tuple(Int32, Int32)?).new(instructions.size, nil)
-      last_use.each do |id, index|
-        # A forwarded result always has a later consumer in this subset.
-        # Fall back if a future instruction ends two owners at once.
-        return if drops[index]
-        drops[index] = {id, aliases[id]}
+      return if has_join && !children.empty?
+      # Edges point strictly backwards in construction order. One reverse
+      # pass extends every child through every parent's last use, including
+      # transitive parents. The same order destroys parents before children.
+      drops = Array(Array(Tuple(Int32, Int32))?).new(instructions.size, nil)
+      construction_order.reverse_each do |id|
+        index = last_use[id]
+        children[id]?.try &.each_value do |child|
+          last_use[child] = Math.max(last_use[child], index)
+        end
+        (drops[index] ||= [] of Tuple(Int32, Int32)) << {id, aliases[id]}
       end
-      new(atomic, drops, roots.keys.to_set, origins)
+      new(atomic, drops, roots.keys.to_set, origins, children)
     end
 
     # True for the exact construction whose address is published to the
@@ -133,8 +182,13 @@ module AdamasV2
     # Yield the construction ID and its acquired local alias count after the
     # instruction completes. No mutable schedule storage escapes this object.
     def each_drop(index : Int32, & : Int32, Int32 ->) : Nil
-      return unless index >= 0 && (drop = @drops[index]?)
-      yield drop[0], drop[1]
+      return unless index >= 0 && (drops = @drops[index]?)
+      drops.each { |drop| yield drop[0], drop[1] }
+    end
+
+    # Each strong field owns one reference, including repeated targets.
+    def each_child(logical_id : Int32, & : Int32 ->) : Nil
+      @children[logical_id]?.try &.each_value { |child| yield child }
     end
 
     # Resolve only references proved in this program's forward walk.
@@ -169,6 +223,33 @@ module AdamasV2
       formals.size == 2 && formals[formal.value_id].same?(formal) &&
         formals.all? { |item| item.value_type.same_type?(ir.method.result_type) } &&
         ir.method.result_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner))
+    end
+
+    private def self.getter_leaf?(
+      ir : ProjectNativeInstanceMethodIR,
+      klass : ProjectNativeInstanceClass,
+      fields : Array(ProjectNativeInstanceField),
+    ) : Bool
+      return false if ir.allocation_count != 0 || ir.reference_tail
+      method = ir.method
+      return false unless method.result_type.kind.reference? && method.parameters.size == 1 &&
+                          !method.parameters.first.instance_variable && method.parameters.first.value_type.kind.int32?
+      read = ir.reference_getter_read
+      return false unless read && (field = read.field) && field.value_type.kind.reference? &&
+                          field.owner.same_type?(klass.type_key) && fields[field.index]?.try(&.same?(field))
+      returned = ir.operations.last
+      returned.return_choice.nil? && returned.left_id == read.result_id
+    end
+
+    private def self.getter_call?(
+      call : ProjectNativeInstanceInvocation,
+      klass : ProjectNativeInstanceClass,
+      methods : Set(ProjectNativeInstanceMethodIR),
+      plan : ProjectNativeInstanceEmissionPlan,
+    ) : Bool
+      ir = call.method_ir
+      call.direct_reference_getter? && methods.includes?(ir) && ir.method.owner.same_type?(klass.type_key) &&
+        call.argument_count == 1 && plan.invocation_root_slot(call.result_id).nil?
     end
 
     private def self.forwarding_call?(

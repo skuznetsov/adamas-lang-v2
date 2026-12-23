@@ -868,19 +868,23 @@ entire GC schedule, including the selected root policy. No allocation
 crosses heaps.
 
 * Require the measured arm64 Darwin target, alignment dividing eight,
-  checked room for an eight-byte prefix, scalar constructors in main and
-  initialized Int32 fields. Only the validated initializer writes fields.
+  checked room for an eight-byte prefix, constructors in main and fully
+  initialized Int32 or strong reference fields. Only the validated
+  initializer writes fields.
   Neither padding nor uninitialized storage is observable.
 * Follow construction IDs through local aliases in straight-line main.
   Admit scalar literals, checked addition, output and direct calls to
   leaf methods that read Int32 fields, add and return an Int32.
   A reference leaf can return its receiver or its sole same-class argument
   if the validated body contains exactly that return. Check the whole
-  emitted method catalog. Reject finalizers, reference fields, mutators,
+  emitted method catalog. A direct getter may read one immutable reference
+  field and return it. Reject finalizers, self links, mutators,
   allocating methods, indirect captures, foreign retention and unknown
   instructions from this proof.
-* The only permitted publication is the existing direct, read-only
-  joined worker. Its context belongs to main through successful join.
+* Programs with a strong field cannot publish to a thread in this proof.
+  In a scalar-only program the only permitted publication is the existing
+  direct, read-only joined worker. Its context belongs to main through
+  successful join.
   Publish initialized fields before create and consume the result after
   join. The thread API provides ordering. Atomic reference counts alone
   cannot protect mutable fields.
@@ -890,12 +894,15 @@ uses one checked `malloc` per construction. A private i64 at the base
 starts at one. The object following it keeps the measured class header
 and field offsets. Each alias adds one reference. At every normal
 instruction boundary the count of a live object equals one plus the
-aliases introduced so far. During publication the worker temporarily
+aliases introduced so far and the number of incoming fields in live
+holders. During publication the worker temporarily
 owns one additional reference, acquired before create and dropped after
 its last access. Only this receiver uses atomic operations, with monotonic
-retain and acquire-release decrement. Even one alias per instruction
-plus a capture fits i64. Only the final decrement frees the allocation
-base. No callback can observe the reference count.
+retain and acquire-release decrement. The instruction and field counts
+are each bounded by Int32. Even if every field of every construction
+targets one object, its count including aliases and a capture fits i64.
+Only the final decrement frees the allocation base. No callback can
+observe the reference count.
 
 The proof records each construction, alias and operand use in program
 order. Both operands must survive a forwarding call. Its SSA result borrows
@@ -905,11 +912,30 @@ The emitter passes the actual returned pointer to the next call. Retains,
 atomic classification and drops use the proved origin. Only a new named
 alias adds an owner. A joined instruction ends after join.
 
-In this subset every reference result has a later consumer, so at most
-the unselected owner can end at the forwarding call. A collision in
-the drop schedule declines the proof. Release all aliases and the owner
-at the last use, including an unused
-construction at its initializer. The owner dominates every borrowed
+For an immutable reference field, resolve the initializer's source formal
+against the constructor arguments. Accept only a root already constructed
+in main, with the exact field type. The field index identifies the stored
+edge. Multiple fields can own the same child. A getter result borrows
+that child and can outlive its holder. A self edge or a write through a
+method invalidates the whole proof.
+
+Start with each construction's last direct or borrowed use. For each edge
+`parent → child`, extend the child's end to at least the parent's end.
+Construction order is topological because an edge can only target an
+earlier object. One reverse walk therefore visits each edge once after
+all incoming extensions are known. Bucket drops in that order so a
+parent dies first at a shared boundary. Even an unobserved field holds a
+live child until its holder dies. This step costs linear space and work
+in instructions, objects and reference fields with expected constant-time
+map operations. It has no recursive traversal or path enumeration.
+
+In counted mode acquire an owner per field after successful allocation
+and before initialization. Release every outgoing owner immediately after
+the last release of its holder, using the known child pointers. The
+destructor needs no load from freed memory. In elided mode free each
+construction once in the same order. Release all aliases and the owner
+at the last use, including an unused construction at its initializer
+unless a holder extends its lifetime. The owner dominates every borrowed
 use, and no alias or outstanding worker exists beyond that group.
 Consequently `ElideLocalOwnership` may erase all increments, decrements
 and the prefix and free the object directly at the same point. This
@@ -933,12 +959,14 @@ release bitcode before code generation and interpose a [C observer](../spec/nati
 on separate builds. Check balance, distinct local and atomic families,
 worker lifetime, later uses after join, missing releases, null allocation,
 thread failures and GC fallback. The [forwarding controls](../spec/native/native_instance_arc_forwarding_spec.cr)
-check both operands at method entry. An intentionally early logical
+check both operands at method entry. The [graph controls](../spec/native/native_instance_arc_graph_spec.cr)
+check a shared child read after both holders die. The [drop schedule tests](../spec/native/native_instance_ownership_graph_spec.cr)
+exercise transitive, repeated and unobserved fields. An intentionally early logical
 release must fail before a stale field can be read. That negative control
 keeps the bytes allocated until process exit. Requalify on changes to accepted
 instructions, initialization, alias binding, layout, target, publication
 or cleanup. This argument covers the stated finite language. General
-borrows, mixed object graphs, cycles, asynchronous publication and
+borrows, mutable or cyclic graphs, asynchronous publication and
 equivalence to Rust's memory safety guarantees remain open.
 
 ### First returned method allocation
