@@ -12,6 +12,8 @@ The current v2 native instance path provides a source-backed GC baseline for
 the first shadow slice. The baseline retains slot contents until exit.
 The opt-in [last-use policy](#last-use-of-native-roots) shortens binding
 lifetimes without changing placement or table registration.
+The opt-in [reuse policy](#reuse-of-retired-root-slots) also lets
+non-overlapping bindings share table space.
 The legacy `../adamas` checkout is dirty/in-progress.
 The legacy excerpts below establish inspected source shape.
 
@@ -364,9 +366,9 @@ against accidental retention by the running thread.
 
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
-It changes how long a published pointer must remain in its slot. Only
-this policy permits an explicit volatile null store after the last
-proven use. It grants no slot reuse, direct deallocation or additional
+It changes how long a published pointer must remain in its slot. Both
+v3 and v4 permit an explicit volatile null store after the last
+proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
 Use whole instructions on main's single normal path. An allocating
@@ -402,6 +404,41 @@ collection and uses the saved getter afterwards, with 13 direct slots
 and 11 after partial virtualization.
 Conservative stack roots can keep a dead object alive. Clearing a slot
 only removes that root, with no guarantee of immediate collection.
+
+### Reuse of retired root slots
+
+The opt-in `registered-static-root-table-reuse-v4` policy retains the v3
+lifetime proof, allocation effects and process-long registration. A slot
+can change owners only between complete instructions. Reserve a contiguous
+range for all surviving allocations of a call before releasing any of its
+operands. Keep callee offsets in allocation order after partial SROA.
+Use the same projection for publication, volatile loads, selected slot
+addresses and retirement. A slot address identifies its owner only during
+that generation. No later write can revive an old alias.
+
+The [layout planner](../src/adamas_v2/native/native_instance_root_reuse.cr)
+uses a segment tree to find the leftmost free run wide enough for each
+instruction. A clear must match the logical owner of the physical slot.
+For I instructions, L logical allocations and P surviving allocations,
+layout takes O(I + L + P log(P + 1)) time. The tree and owner map take
+O(P) space. The emitted program performs no search. Fragmentation can
+leave holes, so capacity can exceed peak occupancy.
+
+Unknown lifetimes keep the original distinct slots published. Joined
+thread and foreign-retention programs retain the v3 layout and clearing
+rules. An assignment that overlaps a live generation, clears its successor
+or breaks a callee range must fail the layout or execution checks.
+This changes static storage only. It grants no additional placement,
+allocation elimination, ownership transfer or explicit deallocation.
+
+The [product observer](../spec/native/fixtures/instance-root-reuse.c)
+checks the owner of each slot across collections before allocation and
+after publication. Disappearing links check reachability after the
+producer thread has exited. Negative controls in the [product tests](../spec/native/native_instance_product_integration_spec.cr)
+alter the slot, stored value, publication or clear. The [layout tests](../spec/native/project_native_instance_program_spec.cr)
+also replace a valid retirement with one from a previous generation.
+Recheck before widening the instruction set, reference transfers,
+placement rules, collector contract or callee root offsets.
 
 ### First returned method allocation
 

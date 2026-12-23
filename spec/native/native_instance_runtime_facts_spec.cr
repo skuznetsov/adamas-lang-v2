@@ -346,6 +346,8 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
       legacy = AdamasV2::NativeInstanceRuntimeFacts.load(path)
       legacy.publishes_roots_once?.should be_false
       legacy.clears_roots_after_last_use?.should be_false
+      legacy.reuses_root_slots?.should be_false
+      selective.reuses_root_slots?.should be_false
       selective.clears_roots_after_last_use?.should be_false
       legacy.profile_id.should eq(selective.profile_id)
       legacy.allocation_effects.should eq(selective.allocation_effects)
@@ -364,11 +366,26 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
       last_use = AdamasV2::NativeInstanceRuntimeFacts.load(path)
       last_use.publishes_roots_once?.should be_true
       last_use.clears_roots_after_last_use?.should be_true
+      last_use.reuses_root_slots?.should be_false
       last_use.root_table_lifetime.should eq("process")
       last_use.profile_id.should eq(permanent.profile_id)
       last_use.allocation_effects.should eq(AdamasV2::NativeInstanceAllocationEffect.flags(LastUseRootLifetime, NullTrapBeforeInitialization, MayCollect))
       last_use.target_key_sha256.should_not eq(permanent.target_key_sha256)
       expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { permanent.assert_current! }
+
+      rewrite_native_instance_runtime_manifest(path) do |document|
+        native_instance_runtime_extension(document)["root_policy"].as_h["id"] =
+          JSON::Any.new("registered-static-root-table-reuse-v4")
+      end
+      reuse = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      reuse.publishes_roots_once?.should be_true
+      reuse.clears_roots_after_last_use?.should be_true
+      reuse.reuses_root_slots?.should be_true
+      reuse.root_table_lifetime.should eq("process")
+      reuse.profile_id.should eq(last_use.profile_id)
+      reuse.allocation_effects.should eq(last_use.allocation_effects)
+      reuse.target_key_sha256.should_not eq(last_use.target_key_sha256)
+      expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { last_use.assert_current! }
     end
   end
 
@@ -380,7 +397,7 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
           policy = native_instance_runtime_extension(document)["root_policy"].as_h
           policy[key] = JSON::Any.new(!policy[key].as_bool)
         end
-        {"registered-static-root-table-publish-once-v2", "registered-static-root-table-last-use-v3"}.each do |id|
+        {"registered-static-root-table-publish-once-v2", "registered-static-root-table-last-use-v3", "registered-static-root-table-reuse-v4"}.each do |id|
           rewrite_native_instance_runtime_manifest(path) do |document|
             native_instance_runtime_extension(document)["root_policy"].as_h["id"] = JSON::Any.new(id)
           end
@@ -401,7 +418,7 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
         collector["library_path"] = JSON::Any.new(copy)
         collector["library_sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(copy)))
       end
-      {"registered-static-root-table-publish-once-v2", "registered-static-root-table-last-use-v3"}.each do |id|
+      {"registered-static-root-table-publish-once-v2", "registered-static-root-table-last-use-v3", "registered-static-root-table-reuse-v4"}.each do |id|
         rewrite_native_instance_runtime_manifest(path) do |document|
           native_instance_runtime_extension(document)["root_policy"].as_h["id"] = JSON::Any.new(id)
         end

@@ -1,9 +1,9 @@
-require "./native_instance_optimization"
+require "./project_native_instance_placement_analysis"
 
 module AdamasV2
   # Main is a straight-line stream of sealed operations. Compute lifetimes in
   # logical slots first, including virtual members of partially lowered graphs.
-  # Only the finished schedule may name a physical slot.
+  # The layout maps these generation identities to physical slots later.
   class NativeInstanceRootLifetime
     @parents : Array(Int32)
     @last : Array(Int32)
@@ -15,13 +15,13 @@ module AdamasV2
       @last = Array(Int32).new(count, -1)
     end
 
-    def self.releases(plan : ProjectNativeInstanceEmissionPlan, projection : NativeInstanceOptimizationResult?) : Hash(Int32, Array(Int32))?
+    def self.releases(plan : ProjectNativeInstanceEmissionPlan) : Hash(Int32, Array(Int32))?
       return unless plan.runtime_facts.clears_roots_after_last_use?
       return if ProjectNativeInstancePlacementAnalysis.implicit_observer(plan)
-      new(plan).schedule(projection)
+      new(plan).schedule
     end
 
-    protected def schedule(projection : NativeInstanceOptimizationResult?) : Hash(Int32, Array(Int32))?
+    protected def schedule : Hash(Int32, Array(Int32))?
       @plan.program.instructions.each_with_index do |instruction, index|
         case instruction
         when ProjectNativeInstanceConstructInstruction
@@ -48,11 +48,9 @@ module AdamasV2
 
       releases = {} of Int32 => Array(Int32)
       @parents.size.times do |slot|
-        physical = projection ? projection.projected_root_slot(slot) : slot
-        next unless physical
         index = @last[root(slot)]
         return if index < 0
-        (releases[index] ||= [] of Int32) << physical
+        (releases[index] ||= [] of Int32) << slot
       end
       releases
     end

@@ -619,6 +619,17 @@ and 108 loads. Capacity and registration stayed unchanged. These counts
 measure root retention, with no timing or resident-memory claim.
 Recheck on changes to reference flow, placement, publication or GC.
 
+The opt-in [v4 layout](docs/MEMORY_SDD.md#reuse-of-retired-root-slots)
+assigns a cleared slot to a later allocation only after the consuming
+instruction has finished. On the same 6, 18 and 108 calls the registered
+table shrank from 37, 109 and 649 slots under v3 to 7 in each v4 run.
+At 108 calls that is 5,192 to 56 bytes of pointer storage on arm64.
+The ProductCompiler observer still counted 649 publications, 108 loads,
+649 clears, peak occupancy 7 and final occupancy 0. Both modes matched
+pinned Crystal. This measures table capacity only. The [GC control](spec/native/fixtures/instance-root-reuse.c)
+checks successive owners across collections and weak links after worker
+exit. Recheck on changes to lifetime proofs, physical projection or GC.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

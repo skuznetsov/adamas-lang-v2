@@ -1,6 +1,5 @@
 require "./project_native_instance_emission_plan"
 require "./native_instance_optimization"
-require "./native_instance_root_lifetime"
 
 module AdamasV2
   class NativeInstanceEmissionError < Exception
@@ -70,7 +69,9 @@ module AdamasV2
         raise NativeInstanceEmissionError.new("InvalidPlan", "native instance emission requires an exact emission plan")
       end
       plan.validate!
-      fields = NativeInstanceOptimizationSchedule.run(plan, optimization) unless optimization.direct?
+      if !optimization.direct? || plan.runtime_facts.clears_roots_after_last_use?
+        fields = NativeInstanceOptimizationSchedule.run(plan, optimization)
+      end
       references = NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization) if optimization.field_forwarding_enabled?
       choices = NativeInstanceOptimizationSchedule.choice_forwards(plan, optimization) if optimization.field_forwarding_enabled?
       new(plan, fields, references, choices, optimization).emit
@@ -86,9 +87,8 @@ module AdamasV2
       @optimization : NativeInstanceOptimizationMode,
     )
       @program = @plan.program
-      # The validated plan assigns disjoint, permanent physical slots.
-      # With v2/v3 each successful allocation publishes directly into its
-      # final slot. Mutating fields cannot dirty an existing root binding.
+      # Each selective policy publishes once per generation. A later
+      # generation can use the same address only after a volatile clear.
       @walk_root_prefix = !@plan.runtime_facts.publishes_roots_once?
       @lines = [] of String?
       @main_values = {} of Int32 => String
@@ -676,7 +676,6 @@ module AdamasV2
       @lines << "  call void @#{@plan.runtime_facts.initialize_symbol}()"
       @lines << "  call void @#{@plan.runtime_facts.root_registration_symbol}(ptr @instance_roots, ptr %root_table_end)"
 
-      releases = NativeInstanceRootLifetime.releases(@plan, @field_schedule)
       @program.instructions.each_with_index do |instruction, index|
         case instruction
         when ProjectNativeInstanceConstructInstruction
@@ -712,8 +711,10 @@ module AdamasV2
         end
         # Only on the normal continuation, after all uses including join
         # or TLS deletion. Trap paths never run lifetime cleanup.
-        if slots = releases.try { |schedule| schedule[index]? }
-          slots.each { |slot| @lines << "  store volatile ptr null, ptr %root_slot_#{slot}" }
+        if schedule = @field_schedule
+          schedule.each_released_root(index) do |slot|
+            @lines << "  store volatile ptr null, ptr %root_slot_#{slot}"
+          end
         end
       end
       @lines << "  ret i32 0"

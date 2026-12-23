@@ -25,7 +25,7 @@ All root policies require a module-static table of physical slots. Call
 `GC_init`, register the full half-open range with `GC_add_roots` once,
 then allocate. Check for null and publish each successful physical
 allocation into its own volatile slot before the next possible collection.
-Registration survives until exit. Slots cannot be reassigned or replaced
+Registration survives until exit. No live slot can be reassigned or replaced
 by SSA-only roots. Under v1 and the shipped v2, contents survive until exit.
 
 The policy ID defines how to satisfy the two mandatory store and reload
@@ -47,6 +47,12 @@ The allocation effect changes from `ProcessRootLifetime` to
 possible collector entry. A plan with the wrong lifetime is rejected.
 When the last use is uncertain the slot stays published.
 
+For [reuse of retired slots](MEMORY_SDD.md#reuse-of-retired-root-slots),
+select `registered-static-root-table-reuse-v4` in that same field.
+It retains the v3 effects, collector pin and mandatory flags. Only v4
+can bind a later generation to an already cleared slot. Changing back
+to v3 restores unique slots while retaining last-use clearing.
+
 Facts expose the pinned collector path, digest, C symbol names, profile and root-policy identifiers, plus the proposed executable-relative bundle install name and rpath. They do not load the collector, call its symbols, allocate objects, create native handles, stage files, or assert that an Adamas-produced object has run.
 
 `assert_current!` rejects a changed manifest, target snapshot, collector bytes, collector architecture/build metadata, install name, dependency list, or required symbol set. The loader checks the collector C ABI signature profile and compares collector minimum OS to the target deployment minimum; it independently retains the collector SDK version reported by the pinned dylib. `vtool -show-build` output is parsed as exactly one `platform`, `minos`, and `sdk` field, each with one value; missing, duplicate, or multi-token fields fail closed. This avoids accepting a manifest SDK such as `26` or `2` when the dylib reports `26.2`. Because adding this extension changes the manifest digest and target key, both `NativeTargetFacts` and runtime facts must be loaded from the same final manifest.
@@ -56,7 +62,7 @@ Facts expose the pinned collector path, digest, C symbol names, profile and root
 - `malloc`, `GC_malloc_atomic`, and guessed host pointer or `size_t` widths are not instance allocation authorities.
 - A live managed pointer held only in LLVM SSA across a may-collect call is not a root.
 - No collector handles, `dlopen`, eager `GC_init`, implicit global runtime load, or parser/LSP initialization are added here.
-- No `GC_remove_roots`, root-table free, slot reuse, multi-threading policy, finalization, or conservative-stack assumption is admitted.
+- No `GC_remove_roots`, root-table free, live slot reuse, multi-threading policy, finalization, or conservative-stack assumption is admitted.
 - No claim is made about Adamas-generated native code, native object execution, complete runtime packaging, `puts`, or bootstrap stage `S1`.
 
 ## Guard-only future

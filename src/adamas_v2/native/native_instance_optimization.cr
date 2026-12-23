@@ -1,4 +1,6 @@
 require "./project_native_instance_placement_analysis"
+require "./native_instance_root_lifetime"
+require "./native_instance_root_reuse"
 require "../semantic/project_native_instance_reference_flow"
 require "../semantic/project_native_instance_choice_flow"
 
@@ -286,6 +288,7 @@ module AdamasV2
 
     getter physical_root_count : Int32
     @physical_slots : Array(Int32?)?
+    @root_releases : Hash(Int32, Array(Int32))?
     @partial : Hash(ProjectNativeInstanceMethodIR, Set(Int32))
 
     protected def initialize(
@@ -298,6 +301,27 @@ module AdamasV2
       @partial = {} of ProjectNativeInstanceMethodIR => Set(Int32),
     )
       @physical_root_count = plan.root_slot_count
+      project_virtual_roots(plan)
+      @root_releases = releases = NativeInstanceRootLifetime.releases(plan)
+      return unless releases && plan.runtime_facts.reuses_root_slots?
+      return if plan.program.joined_thread || plan.program.foreign_retention
+
+      # Keep logical identities through retirement. Every emitter consumer,
+      # including dynamic slot comparisons, sees the same final projection.
+      slots = @physical_slots ||= Array(Int32?).new(@physical_root_count) { |i| i }
+      @physical_root_count = NativeInstanceRootReuse.pack(plan, slots, @physical_root_count, releases)
+    end
+
+    def each_released_root(index : Int32, &) : Nil
+      return unless logical = @root_releases.try { |schedule| schedule[index]? }
+      logical.each do |original|
+        if slot = projected_root_slot(original)
+          yield slot
+        end
+      end
+    end
+
+    private def project_virtual_roots(plan : ProjectNativeInstanceEmissionPlan) : Nil
       return if (@virtualized.nil? || @virtualized.not_nil!.empty?) && @partial.empty?
 
       # Retire exactly the proven virtual sites. Survivors keep allocation order.

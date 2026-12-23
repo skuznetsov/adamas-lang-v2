@@ -452,8 +452,8 @@ module AdamasV2
       @instructions.compact_map { |item| item.as?(ProjectNativeInstancePutsInstruction) }
     end
 
-    # Logical slot capacity before physical projection. Clearing a dead
-    # binding never reassigns its slot to a different allocation.
+    # Logical identities stay unique across virtualization and physical
+    # slot reuse. The backend alone determines the table capacity.
     def root_slot_count : Int32
       constructions.size + invocations.sum { |call| call.method_ir.allocation_count }
     end

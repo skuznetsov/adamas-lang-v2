@@ -8376,3 +8376,225 @@ describe "ProductCompiler last-use root lifetimes" do
     end
   end
 end
+
+private def root_reuse_test_manifest(scratch : String) : String
+  manifest = JSON.parse(File.read(NATIVE_INSTANCE_PRODUCT_ROOT))
+  manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-reuse-v4")
+  path = File.join(scratch, "root-reuse-manifest.json")
+  File.write(path, manifest.to_json)
+  path
+end
+
+# Observe each actual publication, including publications inside allocating
+# methods. The host collects immediately after the volatile store.
+private def instrument_root_reuse(ir : String, variant : Symbol, publications : Int32) : String
+  ir = ir.gsub("@GC_malloc(", "@adamas_spec_allocate(")
+  published = 0
+  cleared = false
+  lines = [] of String
+  ir.each_line do |line|
+    if match = line.match(/\A  store volatile ptr (%\w+), ptr (%root_slot_\d+|%result_root(?:_\d+)?)\z/)
+      published += 1
+      if variant == :wrong_slot && published == 3
+        lines << "  store volatile ptr #{match[1]}, ptr %root_slot_1"
+      elsif variant == :stale_value && published == 3
+        lines << "  %spec_stale_root = load volatile ptr, ptr %root_slot_1"
+        lines << "  store volatile ptr %spec_stale_root, ptr #{match[2]}"
+      elsif variant != :missing_store || published != 3
+        lines << line
+      end
+      if variant == :premature_clear && published == 2
+        lines << "  store volatile ptr null, ptr %root_slot_1"
+      end
+      lines << "  call void @adamas_spec_published()"
+    elsif variant == :missing_clear && !cleared && line == "  store volatile ptr null, ptr %root_slot_0"
+      cleared = true
+    else
+      lines << line
+    end
+  end
+  published.should eq(publications)
+  cleared.should be_true if variant == :missing_clear
+  ir = instrument_partial_graph_roots(lines.join("\n"))
+  start = ir.index("define i32 @adamas_spec_program() {") || raise "missing program"
+  finish = ir.index("\n}", start) || raise "unterminated program"
+  body = ir.byte_slice(start, finish - start)
+  body = replace_native_instance_ir_line(body + "\n", "  ret i32 0",
+    "  call void @adamas_spec_finish()\n  ret i32 0").rstrip
+  ir.sub(ir.byte_slice(start, finish - start), body) + <<-LLVM
+
+    declare void @adamas_spec_published()
+    declare void @adamas_spec_finish()
+
+    LLVM
+end
+
+describe "ProductCompiler reusable root slots" do
+  it "reuses a dead slot while preserving a live alias across collections" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("root-reuse") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), <<-CRYSTAL)
+        class Counter
+          def initialize(@value : ::Int32)
+          end
+
+          def bump(delta : ::Int32) : ::Int32
+            @value + delta
+          end
+        end
+
+        first = Counter.new(11)
+        second = Counter.new(37)
+        alias_second = second
+        puts(first.bump(1))
+        third = Counter.new(53)
+        puts(alias_second.bump(1))
+        puts(third.bump(1))
+        CRYSTAL
+      manifest = root_reuse_test_manifest(scratch)
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-root-reuse.c"))
+      {"debug", "release"}.each do |mode|
+        variants = mode == "debug" ? {:intact, :premature_clear, :wrong_slot, :stale_value, :missing_store, :missing_clear} : {:intact}
+        variants.each do |variant|
+          output = File.join(scratch, "#{mode}-#{variant}")
+          transform = ->(ir : String) { instrument_root_reuse(ir, variant, 3) }
+          observation = observe_native_instance_emission(project, output, mode, manifest: manifest,
+            transform_ir: transform, link_object: host)
+          ir = observation.assembler_input.not_nil!
+          ir.should contain("@instance_roots = internal global [2 x ptr]")
+          stores = ir.scan(/store volatile ptr %allocated_\d+, ptr %root_slot_(\d+)/)
+          expected_slots = case variant
+                           when :stale_value, :missing_store then ["0", "1"]
+                           when :wrong_slot                  then ["0", "1", "1"]
+                           else                                   ["0", "1", "0"]
+                           end
+          stores.map(&.[1]).should eq(expected_slots)
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = Process.run(File.join(output, "bundle/bin/program"), clear_env: true, output: stdout, error: stderr)
+          case variant
+          when :premature_clear
+            status.exit_code?.should eq(13), stderr.to_s
+            stderr.to_s.should eq("invalid slot 1 at publication 2\n")
+          when :wrong_slot, :stale_value, :missing_store
+            status.exit_code?.should eq(13), stderr.to_s
+            stderr.to_s.should eq("invalid slot 0 at publication 3\n")
+          when :missing_clear
+            status.exit_code?.should eq(13), stderr.to_s
+            stderr.to_s.should eq("invalid slot 0 at allocation 2\n")
+          else
+            status.success?.should be_true, stderr.to_s
+            stderr.to_s.should be_empty
+            stdout.to_s.should eq("12\n38\n54\nall generations collected\n")
+          end
+        end
+      end
+    end
+  end
+
+  it "reuses a contiguous range across allocating method calls" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("method-root-reuse") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), <<-CRYSTAL)
+        class Node
+          def initialize(@value : ::Int32)
+            @link = self
+          end
+
+          def replace(other : ::Node, unused : ::Int32) : ::Int32
+            @link = other
+            17
+          end
+
+          def link(unused : ::Int32) : ::Node
+            @link
+          end
+
+          def read(delta : ::Int32) : ::Int32
+            @value + delta
+          end
+
+          def local(value : ::Int32) : ::Node
+            first = ::Node.new(value)
+            second = ::Node.new(30)
+            first.replace(second, 0)
+            first
+          end
+        end
+
+        owner = Node.new(10)
+        one = owner.local(11)
+        puts(one.read(1))
+        puts(one.link(0).read(1))
+        two = owner.local(71)
+        puts(two.read(1))
+        puts(two.link(0).read(1))
+        puts(owner.read(1))
+        CRYSTAL
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("12\n31\n72\n31\n11\n")
+      manifest = root_reuse_test_manifest(scratch)
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-root-reuse.c"))
+      {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+        {"debug", "release"}.each do |mode|
+          output = File.join(scratch, "#{schedule}-#{mode}")
+          transform = ->(ir : String) { instrument_root_reuse(ir, :intact, 3) }
+          observation = observe_native_instance_emission(project, output, mode, manifest: manifest,
+            instance_optimization: schedule, transform_ir: transform, link_object: host)
+          ir = observation.assembler_input.not_nil!
+          ir.should contain("@instance_roots = internal global [3 x ptr]")
+          ir.should contain("getelementptr inbounds ptr, ptr %result_root, i64 1")
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = Process.run(File.join(output, "bundle/bin/program"), clear_env: true, output: stdout, error: stderr)
+          status.success?.should be_true, stderr.to_s
+          stderr.to_s.should be_empty
+          stdout.to_s.should eq(oracle[:stdout] + "all generations collected\n")
+        end
+      end
+    end
+  end
+end
+
+describe "ProductCompiler root reuse fallback" do
+  it "keeps distinct roots when construction has an implicit observer" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("root-reuse-observer") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), <<-CRYSTAL)
+        class Counter
+          def initialize(@value : ::Int32)
+          end
+
+          def finalize : ::Int32
+            0
+          end
+
+          def bump(delta : ::Int32) : ::Int32
+            @value + delta
+          end
+        end
+
+        first = Counter.new(11)
+        second = Counter.new(37)
+        puts(first.bump(1))
+        third = Counter.new(53)
+        puts(second.bump(1))
+        puts(third.bump(1))
+        CRYSTAL
+      manifest = root_reuse_test_manifest(scratch)
+      {"debug", "release"}.each do |mode|
+        output = File.join(scratch, mode)
+        observation = observe_native_instance_emission(project, output, mode, report_enabled: true, manifest: manifest)
+        report = observation.report.not_nil!
+        AdamasV2::ProjectNativeInstancePlacementAnalysis.implicit_observer(report.instance_plan).should_not be_nil
+        ir = observation.assembler_input.not_nil!
+        ir.should contain("@instance_roots = internal global [3 x ptr]")
+        ir.scan(/store volatile ptr %allocated_\d+, ptr %root_slot_(\d+)/).map(&.[1]).should eq(["0", "1", "2"])
+        ir.should_not contain("store volatile ptr null, ptr %root_slot_")
+        native_reference_program_output(output).should eq("12\n38\n54\n")
+      end
+    end
+  end
+end
