@@ -80,7 +80,13 @@ before reserving visits. Only deadlines inside qualifying runs count.
 This can leave more visits for replay when free slots are interleaved
 with live objects. Actual reuse still requires the exact search.
 
-For v7 through v15, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
+The opt-in [v16 policy](MEMORY_SDD.md#pricing-individual-slot-lifetimes)
+compares projected donor deadlines with the lower bound for each
+borrower offset. One request must fit every arm. Share the comparison
+allowance across candidates and keep v15's price for an unresolved
+width. This changes only how many visits to reserve for exact search.
+
+For v7 through v16, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
 to skip lenders and starting positions that cannot meet the width or
 first deadline. Preserve newest-lender and lowest-offset order. Budget
 inconclusive searches as well as exact matches. Index maintenance belongs

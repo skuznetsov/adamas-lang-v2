@@ -1,3 +1,4 @@
+require "bit_array"
 require "./project_native_instance_emission_plan"
 
 module AdamasV2
@@ -5,12 +6,18 @@ module AdamasV2
   # require exact replay of both endpoints and a match on every arm.
   class NativeInstanceRootLoanRequests
     private record Request, first : Int32, deadline : Int32
+    private record OffsetRequest, first : Int32, deadlines : Array(Int32)
 
     @by_width = {} of Int32 => Array(Request)
+    @offsets : Hash(Int32, Array(OffsetRequest))?
 
     def initialize(plan : ProjectNativeInstanceEmissionPlan, projection : Array(Int32?)?)
       @price_fragments = plan.runtime_facts.prices_root_fragments?
       @projection = projection
+      if plan.runtime_facts.prices_root_offsets?
+        @offsets = {} of Int32 => Array(OffsetRequest)
+        origins = {} of ProjectNativeInstanceMethodIR => BitArray
+      end
       uses = {} of ProjectNativeInstanceReference => Int32
       instructions = plan.program.instructions
       (instructions.size - 1).downto(0) do |index|
@@ -35,6 +42,17 @@ module AdamasV2
             # member must therefore last through a direct use of the result.
             count = ir.allocation_count
             width = projection ? (first...(first + count)).count { |slot| projection[slot] } : count
+            if origins && width > 1
+              # Scalar dominance does not imply dominance at each offset.
+              # Keep all vectors in reverse call order, before pruning.
+              returned = origins[ir] ||= returned_origins(ir)
+              bounds = Array(Int32).new(width)
+              count.times do |offset|
+                next if projection && !projection[first + offset]
+                bounds << (returned[offset] ? deadline : index)
+              end
+              (@offsets.not_nil![width] ||= [] of OffsetRequest) << OffsetRequest.new(first, bounds)
+            end
             record_request(first, width, deadline) if width > 0
           elsif formal = ir.forwarded_reference_formal
             # Both operands were used now. Only the forwarded one is
@@ -46,8 +64,27 @@ module AdamasV2
       end
     end
 
-    # A later request of equal width with an earlier or equal deadline
-    # dominates this one for every lender. Both keys decrease strictly.
+    # Replay touches every possible returned origin on each direct use.
+    # Other members can die at creation. Do not infer indirect uses here.
+    private def returned_origins(ir : ProjectNativeInstanceMethodIR) : BitArray
+      returned = BitArray.new(ir.allocation_count)
+      if choice = ir.return_choice
+        ids = Set(Int32).new
+        choice.each_guard do |guard|
+          ids << guard.then_id unless guard.then_choice
+          ids << guard.else_id unless guard.else_choice
+        end
+        ir.allocations.each_with_index do |op, i|
+          returned[i] = ids.includes?(op.result_id.not_nil!)
+        end
+      elsif ordinal = ir.returned_allocation_index
+        returned[ordinal] = true
+      end
+      returned
+    end
+
+    # Only for the scalar prefilter, a later request of equal width with
+    # an earlier or equal deadline dominates this one for every lender.
     private def record_request(first, width, deadline) : Nil
       entries = @by_width[width] ||= [] of Request
       return if (previous = entries.last?) && previous.deadline <= deadline
@@ -62,12 +99,43 @@ module AdamasV2
       limit = arms.each_value.min_of(&.size)
       return if limit < 2
       limits = run_deadlines(arms, last, limit) if @price_fragments
+      offsets = @offsets
+      remaining = offsets ? arms.each_value.sum(&.size) : 0
       2.upto(limit) do |width|
         bound = limits ? limits[width] : deadline
         break if bound < 0
-        return width if later_request?(first, width, bound)
+        next unless later_request?(first, width, bound)
+        return width unless offsets
+        # Share one comparison per charged drop across all widths, starts
+        # and requests. An inconclusive window keeps the coarse price.
+        offsets[width].each do |request|
+          break if request.first <= first
+          fits = fits_each_arm?(request.deadlines, arms, last) do
+            return width if remaining == 0
+            remaining -= 1
+          end
+          return width if fits
+        end
       end
       nil
+    end
+
+    # One request must fit all arms, but its starting rank can vary.
+    private def fits_each_arm?(deadlines, arms, last, & : ->) : Bool
+      arms.each_value.all? do |drops|
+        (0..(drops.size - deadlines.size)).any? do |start|
+          base = rank(drops[start])
+          deadlines.each_with_index.all? do |required, offset|
+            yield
+            slot = drops[start + offset]
+            rank(slot) == base + offset && last[slot] >= required
+          end
+        end
+      end
+    end
+
+    private def rank(slot : Int32) : Int32
+      (projection = @projection) ? projection[slot].not_nil! : slot
     end
 
     private def later_request?(first, width, deadline) : Bool
@@ -82,7 +150,6 @@ module AdamasV2
     private def run_deadlines(arms, last, limit) : Array(Int32)
       limits = Array.new(limit + 1, Int32::MAX)
       best = Array.new(limit + 1, -1)
-      projection = @projection
       arms.each_value do |drops|
         best.fill(-1)
         length = 0
@@ -91,8 +158,7 @@ module AdamasV2
           length += 1
           peak = Math.max(peak, last[slot])
           if following = drops[i + 1]?
-            rank = projection ? projection[slot].not_nil! : slot
-            next if rank + 1 == (projection ? projection[following] : following)
+            next if rank(slot) + 1 == rank(following)
           end
           2.upto(Math.min(length, limit)) { |width| best[width] = Math.max(best[width], peak) }
           length = 0

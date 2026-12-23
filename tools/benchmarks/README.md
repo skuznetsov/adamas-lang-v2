@@ -18,6 +18,7 @@ export TMPDIR="$out" CRYSTAL_CACHE_DIR="$out/cache"
 "$out/indexed" fragmented 72 v13
 "$out/indexed" fragmented 72 v14
 "$out/indexed" striped 72 v15
+"$out/indexed" striped 72 v16
 ```
 
 To compare the preceding linear scan with the index, build the same probe
@@ -59,8 +60,9 @@ by default. Use the optional third argument `v10` for the
 Use `v11` for [component replay](../../docs/MEMORY_SDD.md#independent-root-components)
 or `v12` for [reuse between proved components](../../docs/MEMORY_SDD.md#loans-between-proved-components).
 Use `v13` for [budgeted replay](../../docs/MEMORY_SDD.md#reserving-root-search-visits),
-`v14` for [borrower deadlines](../../docs/MEMORY_SDD.md#pricing-borrower-lifetimes)
-or `v15` for [contiguous donors](../../docs/MEMORY_SDD.md#pricing-contiguous-donor-runs).
+`v14` for [borrower deadlines](../../docs/MEMORY_SDD.md#pricing-borrower-lifetimes),
+`v15` for [contiguous donors](../../docs/MEMORY_SDD.md#pricing-contiguous-donor-runs)
+or `v16` for [individual slot lifetimes](../../docs/MEMORY_SDD.md#pricing-individual-slot-lifetimes).
 All policies retain the same 4,096-visit cap.
 The Python comparison sweep uses v9 so it can still run older planners.
 Timing starts after the builder returns. Each process measures repeated
@@ -138,6 +140,13 @@ policies, the [striped replay test](../../spec/native/project_native_instance_pr
 uses 316 interleaved four-object factories followed by a single two-slot
 request. With 4,096 visits v15 proves 240 branch schedules against 170
 under v14. Both make zero loans. This measures replay coverage only.
+
+The same 15 release configurations under v16 matched v15. To exercise
+the multi-slot estimate, the [saved-child test](../../spec/native/project_native_instance_program_spec.cr)
+keeps one child per factory alive after the parent expires. The later
+pair requires two live offsets. At 4,096 visits the planner completes
+178 of 316 branch schedules under v16 and 136 under v15, with zero loans
+in both. The extra coverage allows earlier retirement on proved arms.
 
 ## Measurements
 

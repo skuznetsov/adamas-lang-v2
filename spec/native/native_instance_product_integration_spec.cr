@@ -9827,14 +9827,14 @@ describe "ProductCompiler deadline-aware root loans" do
         partial = !optimization.direct?
         mode = partial ? "release" : "debug"
         previous : String? = nil
-        {false, true}.each do |deadline|
-          output = File.join(scratch, "#{mode}-#{deadline}")
+        {"budget-reuse-v13", "deadline-reuse-v14", "offset-reuse-v16"}.each do |policy|
+          output = File.join(scratch, "#{mode}-#{policy}")
           transform = ->(original : String) do
             plan = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!.instance_plan
             ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, optimization, max_choice_visits: 24)
             proved_root_count(ir).should eq(7)
             ir.scan(/%borrowed_root_\d+ = phi ptr/).size.should eq(1)
-            if deadline
+            if previous
               ir.should eq(previous)
             else
               previous = ir
@@ -9842,14 +9842,84 @@ describe "ProductCompiler deadline-aware root loans" do
             instrument_dynamic_reuse(ir)
           end
           observe_native_instance_emission(project, output, mode, report_enabled: true,
-            manifest: proved_root_loan_manifest(scratch, partial: partial, policy: deadline ? "deadline-reuse-v14" : "budget-reuse-v13"),
+            manifest: proved_root_loan_manifest(scratch, partial: partial, policy: policy),
             instance_optimization: optimization, transform_ir: transform, link_object: host)
           stdout, stderr = IO::Memory.new, IO::Memory.new
           status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"),
             args: ["11"], output: stdout, error: stderr)
-          status.success?.should be_true, "#{mode} #{deadline} (#{status}): #{stderr}"
+          status.success?.should be_true, "#{mode} #{policy} (#{status}): #{stderr}"
           stderr.to_s.should be_empty
           stdout.to_s.should eq(oracle[:stdout] + "all proved roots collected\n")
+        end
+      end
+    end
+  end
+end
+
+private def offset_root_loan_source : String
+  <<-CRYSTAL
+    #{proved_root_loan_node}
+    picked = owner.wide(11)
+    saved = picked.link(0)
+    made = owner.pick(80)
+    extra = owner.wide(80)
+    puts(made.read(1))
+    puts(extra.read(1))
+    puts(extra.link(0).read(1))
+    puts(saved.read(1))
+    puts(owner.read(1))
+    CRYSTAL
+end
+
+describe "ProductCompiler offset-aware root loans" do
+  it "avoids reserving an impossible contiguous loan while keeping saved children rooted" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("offset-root-loan") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-proved-reuse.c"))
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), offset_root_loan_source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("81\n81\n31\n61\n11\n")
+      {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |optimization|
+        partial = !optimization.direct?
+        mode = partial ? "release" : "debug"
+        {"fragment-reuse-v15", "offset-reuse-v16"}.each do |policy|
+          output = File.join(scratch, "#{mode}-#{policy}")
+          transform = ->(original : String) do
+            plan = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!.instance_plan
+            ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, optimization, max_choice_visits: 34)
+            proved_root_count(ir).should eq(11)
+            ir.scan(/^retire_\d+_\d+:$/m).size.should eq(policy == "offset-reuse-v16" ? 4 : 2)
+            ir.should_not match(/%borrowed_root_\d+ = phi ptr/)
+            instrument_dynamic_reuse(ir)
+          end
+          observe_native_instance_emission(project, output, mode, report_enabled: true,
+            manifest: proved_root_loan_manifest(scratch, partial: partial, policy: policy),
+            instance_optimization: optimization, transform_ir: transform, link_object: host)
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"),
+            args: ["11", policy == "offset-reuse-v16" ? "offset-retire" : "offset"], output: stdout, error: stderr)
+          status.success?.should be_true, "#{mode} #{policy} (#{status}): #{stderr}"
+          stderr.to_s.should be_empty
+          stdout.to_s.should eq(oracle[:stdout] + "all proved roots collected\n")
+
+          next unless optimization.direct? && policy == "offset-reuse-v16"
+          broken = File.join(scratch, "missing-offset-clears")
+          mutate = ->(original : String) do
+            plan = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!.instance_plan
+            ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, optimization, max_choice_visits: 34)
+            instrument_dynamic_reuse(omit_component_clears(ir))
+          end
+          observe_native_instance_emission(project, broken, mode, report_enabled: true,
+            manifest: proved_root_loan_manifest(scratch, partial: partial, policy: policy),
+            instance_optimization: optimization, transform_ir: mutate, link_object: host)
+          bad_out, bad_err = IO::Memory.new, IO::Memory.new
+          rejected = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(broken, "bundle/bin/program"),
+            args: ["11", "offset-retire"], output: bad_out, error: bad_err)
+          rejected.exit_code?.should eq(23), bad_err.to_s
+          bad_err.to_s.should contain("offset discarded child")
+          bad_out.to_s.should be_empty
         end
       end
     end

@@ -28,6 +28,9 @@ The opt-in [component policy](#independent-root-components) isolates
 budget exhaustion during lifetime analysis itself.
 The opt-in [proved reuse policy](#loans-between-proved-components)
 allows completed components to exchange root slots after such exhaustion.
+The [reservation policies](#reserving-root-search-visits) preserve a bounded
+search allowance. The latest [offset policy](#pricing-individual-slot-lifetimes)
+checks each borrower's minimum lifetime at its actual projected position.
 The shipped policy still retains bindings until exit.
 The legacy `../adamas` checkout is dirty/in-progress.
 The legacy excerpts below establish inspected source shape.
@@ -382,7 +385,7 @@ against accidental retention by the running thread.
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
 It changes how long a published pointer must remain in its slot.
-Policies v3 through v15 permit an explicit volatile null store after the last
+Policies v3 through v16 permit an explicit volatile null store after the last
 proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
@@ -611,7 +614,7 @@ choices, including after SROA, and that an expired member blocks the loan.
 
 ### Searching cleared root ranges
 
-For v7 through v15, index the earlier lenders in reverse call order and
+For v7 through v16, index the earlier lenders in reverse call order and
 each arm's possible starts in ascending projected order. A free start
 supplies its contiguous projected width and the first donor's deadline.
 Take componentwise maxima over alternatives and minima across required
@@ -815,6 +818,41 @@ authorize a clear or a loan.
 Distinguish striped and contiguous donors under the same budget. Check
 unequal arm limits, a projected gap that closes, and collection before
 the next allocation with a deliberately omitted retirement.
+
+### Pricing individual slot lifetimes
+
+The opt-in `registered-static-root-table-offset-reuse-v16` policy
+refines the v15 estimate for multi-slot loans. A long-lived child can
+keep a run's peak high even after its parent expires. A later factory
+that needs both slots through a read cannot use that pair.
+
+In the [request index](../src/adamas_v2/native/native_instance_root_loan_requests.cr),
+map every possible returned allocation to its allocation ordinal once
+per distinct method IR. Include all leaves of a dynamic return. Skip
+virtual objects when building the ordered request. Each remaining
+offset requires the creation visit. Extend each possible returned
+origin through the latest direct use, including forwarded references,
+as required by lifetime replay. Indirect uses can extend these bounds.
+Keep every multi-slot vector in reverse call order. An earlier request
+dominated on peak lifetime can still fit at different offsets.
+
+Keep the singleton fast path and the v15 width and peak prefilter.
+For each surviving width, seek one strictly later request with a
+consecutive window on every arm. Window starts can differ between
+arms. Each donor slot must reach its paired lower bound. Count every
+offset comparison, including a gap or a failed deadline. Share one
+comparison per projected drop of this lender across all starts,
+requests and widths. On exhaustion keep the current coarse price.
+Reject a width only if all candidates were ruled out. The extra work
+is bounded by the charged arm matrix plus linear index construction
+and storage. The 4,096 replay and search visits remain shared.
+
+Reservation alone never authorizes borrowing or clearing. Exact replay
+and search still check actual lifetimes, occupation and component
+eligibility. Check a saved child across forced collection, an omitted
+retirement, a successful loan at its budget boundary and incompatible
+per-arm requests. Revisit these bounds if replay stops touching every
+possible returned origin on each direct use.
 
 ### First returned method allocation
 

@@ -21,7 +21,7 @@ static uintptr_t encoded[11];
 static int first_slot[11];
 static int allocations, publications, choice;
 /* A second pick follows either a pair or two interleaved parent/child pairs. */
-static int two_picks, striped, second_choice, release_second, expected;
+static int two_picks, striped, offset_case, offset_retire, second_choice, release_second, expected;
 
 static void collect(void) {
   uintptr_t before = GC_get_gc_no();
@@ -56,6 +56,22 @@ static void check_roots(void) {
 /* The first factory proves both alternatives. The wide factory exhausts
    replay and must retain every alternative through its final use. */
 static void check_allocation_boundary(void) {
+  if (offset_case) {
+    if (allocations == 5) {
+      expect_slot(first_slot[0], 0, "offset owner");
+      expect_slot(first_slot[1], -1, "offset discarded root");
+      expect_slot(first_slot[2], -1, "offset discarded child");
+      expect_slot(first_slot[3], -1, "offset expired root");
+      expect_slot(first_slot[4], 4, "offset saved child");
+    }
+    if (allocations == 7) {
+      expect_slot(first_slot[0], 0, "offset owner after pick");
+      expect_slot(first_slot[4], 4, "offset saved child after pick");
+      expect_slot(first_slot[5], 5, "offset selected pick");
+      expect_slot(first_slot[6], offset_retire ? -1 : 6, "offset discarded pick");
+    }
+    return;
+  }
   int wide = striped ? 7 : expected - 5;
   if (allocations != wide && allocations != expected - 1 && !(striped && allocations == 5)) return;
   int selected = choice > 30 ? 1 : 2;
@@ -92,7 +108,7 @@ void adamas_spec_root_event(void **slot) {
     }
     first_slot[id] = index;
     ++publications;
-    if (!two_picks && id == 7) {
+    if (!two_picks && !offset_case && id == 7) {
       int donor = first_slot[choice > 30 ? 2 : 1];
       if (index != donor) {
         fprintf(stderr, "last used slot %d, expected proved donor %d\n", index, donor);
@@ -102,7 +118,7 @@ void adamas_spec_root_event(void **slot) {
   }
   collect();
   check_roots();
-  if (!two_picks && id == 7) {
+  if (!two_picks && !offset_case && id == 7) {
     expect_slot(first_slot[choice > 30 ? 1 : 2], choice > 30 ? 1 : 2, "selected after publication");
     expect_slot(first_slot[7], 7, "borrower after publication");
     for (int i = 3; i < 7; ++i) expect_slot(first_slot[i], i, "conservative wide after publication");
@@ -138,14 +154,16 @@ static void *run_program(void *opaque) {
 
 int main(int argc, char **argv) {
   striped = argc == 5 && strcmp(argv[4], "striped") == 0;
-  if (argc != 2 && argc != 4 && !striped) return 2;
+  offset_retire = argc == 3 && strcmp(argv[2], "offset-retire") == 0;
+  offset_case = offset_retire || (argc == 3 && strcmp(argv[2], "offset") == 0);
+  if (argc != 2 && argc != 4 && !striped && !offset_case) return 2;
   choice = atoi(argv[1]);
   two_picks = argc >= 4;
   if (two_picks) {
     second_choice = atoi(argv[2]);
     release_second = atoi(argv[3]);
   }
-  expected = striped ? 11 : (two_picks ? 10 : 8);
+  expected = (striped || offset_case) ? 11 : (two_picks ? 10 : 8);
   if (striped && adamas_spec_root_count() != (size_t)expected) return 3;
   for (int i = 0; i < expected; ++i) first_slot[i] = -1;
   GC_init();

@@ -811,6 +811,18 @@ observes the second retirement before the wide call in Direct debug and
 partial SROA release. Recheck after changes to arm order, projection,
 request deadlines, visit accounting or root publication.
 
+The opt-in [v16 policy](docs/MEMORY_SDD.md#pricing-individual-slot-lifetimes)
+compares individual donor deadlines to the same projected request on
+every arm. It falls back to v15 pricing when the comparison allowance
+runs out. The [saved-child control](spec/native/project_native_instance_program_spec.cr)
+completes 178 branch schedules against 136 at 4,096 visits. Neither
+layout borrows. At 34 visits [ProductCompiler](spec/native/native_instance_product_integration_spec.cr)
+retires the second unselected alternative before the next allocation.
+The [forced GC observer](spec/native/fixtures/instance-proved-reuse.c)
+still sees the saved child and rejects a missing clear. The 24-visit
+loan retains identical IR. Recheck after changes to origin mapping,
+projection, direct-use replay, budgeting or publication.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self
