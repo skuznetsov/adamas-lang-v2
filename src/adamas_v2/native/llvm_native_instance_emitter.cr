@@ -859,7 +859,7 @@ module AdamasV2
       # source allocation was virtual. The returned object can be later.
       if !virtualized?(instruction.method_ir) && (slot = @plan.invocation_root_slot(result_id))
         if schedule = @field_schedule
-          slot = schedule.invocation_physical_root_slot(@plan, instruction) ||
+          slot = schedule.invocation_root_base(@plan, instruction) ||
                  raise NativeInstanceEmissionError.new("MissingRoot", "allocating method has no physical allocation")
         end
       end
@@ -878,10 +878,10 @@ module AdamasV2
             args << ", ptr " << reference_operand(argument, name)
           end
         end
-        args << ", ptr %root_slot_#{slot}" if slot
+        args << ", ptr " << root_address(slot) if slot
       end
       suffix = "call_#{result_id}"
-      emit_prior_root_stores(slot, suffix) if slot && @walk_root_prefix
+      emit_prior_root_stores(physical_root_slot(slot), suffix) if slot && @walk_root_prefix
       result_type = llvm_type(instruction.method_ir.method.result_type)
       if slot && instruction.method_ir.return_choice
         selected = "%selected_root_#{result_id}"
@@ -897,7 +897,7 @@ module AdamasV2
       end
       if slot && @walk_root_prefix
         count = @field_schedule.try(&.physical_allocation_count(instruction.method_ir)) || instruction.method_ir.allocation_count
-        emit_root_reloads(slot + count, suffix)
+        emit_root_reloads(physical_root_slot(slot) + count, suffix)
       end
     end
 
@@ -905,17 +905,17 @@ module AdamasV2
     # Compare addresses without touching object values or replaying guards.
     # An unmatched address authorizes neither a clear nor a loan.
     private def emit_branch_releases(result_id : Int32, selected : String) : Nil
-      arms = @field_schedule.try(&.branch_releases(result_id)) || return
+      arms = @field_schedule.try(&.logical_branch_releases(result_id)) || return
       borrowers = @field_schedule.try(&.borrowed_roots(result_id))
       done = "retire_done_#{result_id}"
       unmatched = borrowers ? "retire_invalid_#{result_id}" : done
       arms.each_with_index do |(selector, slots), index|
         arm = "retire_#{result_id}_#{index}"
         miss = index + 1 == arms.size ? unmatched : "#{arm}_next"
-        @lines << "  %#{arm}_matches = icmp eq ptr #{selected}, %root_slot_#{selector}"
+        @lines << "  %#{arm}_matches = icmp eq ptr #{selected}, #{root_address(selector)}"
         @lines << "  br i1 %#{arm}_matches, label %#{arm}, label %#{miss}"
         @lines << "#{arm}:"
-        slots.each { |slot| @lines << "  store volatile ptr null, ptr %root_slot_#{slot}" }
+        slots.each { |slot| @lines << "  store volatile ptr null, ptr #{root_address(slot)}" }
         @lines << "  br label %#{done}"
         @lines << "#{miss}:" unless miss == unmatched
       end
@@ -928,7 +928,7 @@ module AdamasV2
       return unless borrowers
       borrowers.each do |logical, donors|
         incoming = arms.keys.map_with_index do |selector, index|
-          "[ %root_slot_#{donors[selector]}, %retire_#{result_id}_#{index} ]"
+          "[ #{root_address(donors[selector])}, %retire_#{result_id}_#{index} ]"
         end
         @lines << "  %borrowed_root_#{logical} = phi ptr #{incoming.join(", ")}"
       end
@@ -1014,21 +1014,21 @@ module AdamasV2
       return unless selected && first && !choice.targets.empty?
       alternatives = [] of Tuple(Int32, String, String)
       choice.targets.each do |ordinal, target|
-        key_slot = projected_slot?(first + ordinal)
+        key_slot = root_address?(first + ordinal)
         return unless key_slot
         target_root = case target
                       when ProjectNativeInstanceChoiceOrigin
                         project_choice_root("#{prefix}_arm_#{ordinal}", target, lines, memo, staged)
                       when Int32
-                        projected_slot?(first + target).try { |slot| "%root_slot_#{slot}" }
+                        root_address?(first + target)
                       when ProjectNativeInstanceRootRef
                         root_address?(@plan.construction_root_slot(target.slot))
                       when ProjectNativeInstanceResultRef
                         original = @plan.invocation_result_root_slot(target.value_id)
-                        original.try { |slot| projected_slot?(slot) }.try { |slot| "%root_slot_#{slot}" }
+                        original.try { |slot| root_address?(slot) }
                       end
         return unless target_root
-        alternatives << {ordinal, "%root_slot_#{key_slot}", target_root}
+        alternatives << {ordinal, key_slot, target_root}
       end
       if alternatives.all? { |entry| entry[1] == entry[2] }
         root = selected

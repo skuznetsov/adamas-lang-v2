@@ -31,7 +31,8 @@ module AdamasV2
     private GRAPH_ROOTS         = "registered-static-root-table-graph-v5"
     private BRANCH_ROOTS        = "registered-static-root-table-branch-v6"
     private DYNAMIC_REUSE_ROOTS = "registered-static-root-table-dynamic-reuse-v7"
-    private SELECTIVE_ROOTS     = {PUBLISH_ONCE_ROOTS, LAST_USE_ROOTS, REUSE_ROOTS, GRAPH_ROOTS, BRANCH_ROOTS, DYNAMIC_REUSE_ROOTS}
+    private FACTORY_REUSE_ROOTS = "registered-static-root-table-factory-reuse-v8"
+    private SELECTIVE_ROOTS     = {PUBLISH_ONCE_ROOTS, LAST_USE_ROOTS, REUSE_ROOTS, GRAPH_ROOTS, BRANCH_ROOTS, DYNAMIC_REUSE_ROOTS, FACTORY_REUSE_ROOTS}
     # Changing the collector under the same ABI needs a new review of
     # address stability and process-long static root registration.
     private PUBLISH_ONCE_COLLECTOR_SHA256 = "5f74d1a03ba7a27860463522d16a9b4cbc6a648e93a5bb915c79652584443073"
@@ -481,7 +482,11 @@ module AdamasV2
     end
 
     def reuses_unselected_roots? : Bool
-      @root_policy_id == DYNAMIC_REUSE_ROOTS
+      @root_policy_id == DYNAMIC_REUSE_ROOTS || reuses_factory_roots?
+    end
+
+    def reuses_factory_roots? : Bool
+      @root_policy_id == FACTORY_REUSE_ROOTS
     end
 
     def required_allocation_effects : NativeInstanceAllocationEffect

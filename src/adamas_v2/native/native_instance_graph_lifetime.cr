@@ -5,7 +5,7 @@ module AdamasV2
   record NativeInstanceRootLoan, result_id : Int32, donors : Hash(Int32, Int32)
 
   # Static packing reserves each logical donor until its unconditional
-  # deadline, even when a later construction borrows it.
+  # deadline, even when a later construction or factory borrows it.
   struct NativeInstanceRootSchedule
     alias Releases = Hash(Int32, Array(Int32))
 
@@ -32,7 +32,8 @@ module AdamasV2
     @results = {} of Int32 => Targets
     @branches = {} of Int32 => NativeInstanceRootSchedule::Releases
 
-    private def initialize(@plan : ProjectNativeInstanceEmissionPlan, @remaining : Int32)
+    private def initialize(@plan : ProjectNativeInstanceEmissionPlan, @remaining : Int32,
+                           @projection : Array(Int32?)?)
       @last = Array(Int32).new(@plan.root_slot_count, -1)
     end
 
@@ -42,10 +43,11 @@ module AdamasV2
     end
 
     def self.analyze(plan : ProjectNativeInstanceEmissionPlan, *,
+                     projection : Array(Int32?)? = nil,
                      max_choice_visits : Int32 = MAX_CHOICE_VISITS) : NativeInstanceRootSchedule?
       raise ArgumentError.new("graph choice budget must be nonnegative") if max_choice_visits < 0
       return if plan.program.joined_thread || plan.program.foreign_retention
-      new(plan, Math.min(max_choice_visits, MAX_CHOICE_VISITS)).schedule
+      new(plan, Math.min(max_choice_visits, MAX_CHOICE_VISITS), projection).schedule
     end
 
     protected def schedule : NativeInstanceRootSchedule?
@@ -77,35 +79,76 @@ module AdamasV2
     private def plan_loans(loans : Hash(Int32, NativeInstanceRootLoan)) : Bool
       sources = [] of Int32
       busy = {} of Tuple(Int32, Int32) => Int32
+      factories = @plan.runtime_facts.reuses_factory_roots?
       @plan.program.instructions.each_with_index do |instruction, index|
         case instruction
         when ProjectNativeInstanceInvocation
           id = instruction.result_id
+          if factories && !sources.empty? && instruction.method_ir.method.result_type.kind.reference? &&
+             (first = @plan.invocation_root_slot(id))
+            members = (first...(first + instruction.method_ir.allocation_count)).select { |slot| rank(slot) }
+            unless members.empty?
+              return false unless lend(members, index, sources, busy, loans)
+              # Re-lending would require a product of independent choices.
+              next if loans.has_key?(members.first)
+            end
+          end
           next unless arms = @branches[id]?
           origins = @results[id]?.as?(Set(Int32)) || return false
           # The branch schedule omits arms with no conditional clears.
           sources << id if arms.size == origins.size
         when ProjectNativeInstanceConstructInstruction
+          next if sources.empty?
           borrower = @plan.construction_root_slot(instruction.logical_object_id)
-          sources.reverse_each do |id|
-            return false unless charge
-            donors = {} of Int32 => Int32
-            arms = @branches[id]
-            arms.each do |selector, drops|
-              return false unless charge
-              donor = drops.find do |candidate|
-                return false unless charge
-                @last[candidate] >= @last[borrower] && (busy[{selector, candidate}]? || -1) < index
-              end
-              break unless donor
-              donors[selector] = donor
-            end
-            next unless donors.size == arms.size
-            donors.each { |selector, donor| busy[{selector, donor}] = @last[borrower] }
-            loans[borrower] = NativeInstanceRootLoan.new(id, donors)
-            break
-          end
+          return false unless lend([borrower], index, sources, busy, loans)
         end
+      end
+      true
+    end
+
+    # Before packing, surviving allocation ranks are dense in publication
+    # order. A gap between dropped ranks belongs to a different live root.
+    private def rank(slot : Int32) : Int32?
+      if projection = @projection
+        projection[slot]
+      else
+        slot
+      end
+    end
+
+    # Commit the entire range only after finding a run on every arm. A
+    # miss leaves it static. A failed charge discards the whole schedule.
+    private def lend(members, index, sources, busy, loans) : Bool
+      sources.reverse_each do |id|
+        return false unless charge
+        starts = {} of Int32 => Int32
+        arms = @branches[id]
+        arms.each do |selector, drops|
+          return false unless charge
+          break if drops.size < members.size
+          start = (0..(drops.size - members.size)).find do |pos|
+            base = rank(drops[pos]).not_nil!
+            members.each_with_index.all? do |member, offset|
+              return false unless charge
+              donor = drops[pos + offset]
+              rank(donor) == base + offset && @last[donor] >= @last[member] &&
+                (busy[{selector, donor}]? || -1) < index
+            end
+          end
+          break unless start
+          starts[selector] = start
+        end
+        next unless starts.size == arms.size
+        members.each_with_index do |member, offset|
+          donors = {} of Int32 => Int32
+          starts.each do |selector, start|
+            donor = arms[selector][start + offset]
+            busy[{selector, donor}] = @last[member]
+            donors[selector] = donor
+          end
+          loans[member] = NativeInstanceRootLoan.new(id, donors)
+        end
+        break
       end
       true
     end
@@ -336,7 +379,7 @@ module AdamasV2
       end
       arms = NativeInstanceRootSchedule::Releases.new
       reachable.each do |origin, seen|
-        drops = fresh.select { |slot| candidates.includes?(slot) && !seen.includes?(slot) }
+        drops = fresh.select { |slot| candidates.includes?(slot) && !seen.includes?(slot) && rank(slot) }
         arms[origin] = drops unless drops.empty?
       end
       @branches[call.result_id] = arms unless arms.empty?

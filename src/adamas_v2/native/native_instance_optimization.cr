@@ -289,7 +289,7 @@ module AdamasV2
     getter physical_root_count : Int32
     @physical_slots : Array(Int32?)?
     @root_schedule : NativeInstanceRootSchedule?
-    # Call result -> logical construction -> physical selector/donor pairs.
+    # Keep selectors, borrowers and donors logical until address emission.
     private alias Borrowers = Hash(Int32, Hash(Int32, Int32))
     @loans_by_call = {} of Int32 => Borrowers
     @partial : Hash(ProjectNativeInstanceMethodIR, Set(Int32))
@@ -305,7 +305,8 @@ module AdamasV2
     )
       @physical_root_count = plan.root_slot_count
       project_virtual_roots(plan)
-      @root_schedule = schedule = NativeInstanceRootLifetime.analyze(plan)
+      projection = @physical_slots if plan.runtime_facts.reuses_factory_roots?
+      @root_schedule = schedule = NativeInstanceRootLifetime.analyze(plan, projection: projection)
       return unless schedule && plan.runtime_facts.reuses_root_slots?
       return if plan.program.joined_thread || plan.program.foreign_retention
 
@@ -325,15 +326,32 @@ module AdamasV2
       end
       capacity = NativeInstanceRootReuse.pack(plan, trial, count, schedule.releases)
       return unless capacity < @physical_root_count
+      return if plan.runtime_facts.reuses_factory_roots? && !contiguous_factory_loans?(plan, slots, trial, schedule.loans)
       @physical_slots = trial
       @physical_root_count = capacity
       schedule.loans.each do |borrower, loan|
-        addresses = {} of Int32 => Int32
-        loan.donors.each do |selector, donor|
-          addresses[trial[selector].not_nil!] = trial[donor].not_nil!
-        end
-        (@loans_by_call[loan.result_id] ||= Borrowers.new)[borrower] = addresses
+        (@loans_by_call[loan.result_id] ||= Borrowers.new)[borrower] = loan.donors
       end
+    end
+
+    # The callee uses base + offset. Check the packed layout independently
+    # of the ranks used during search, including any holes left by SROA.
+    private def contiguous_factory_loans?(plan, original, trial, loans) : Bool
+      plan.program.invocations.each do |call|
+        first = plan.invocation_root_slot(call.result_id) || next
+        members = (first...(first + call.method_ir.allocation_count)).select { |slot| original[slot] }
+        next unless members.any? { |slot| loans.has_key?(slot) }
+        base = loans[members.first]? || return false
+        members.each_with_index do |member, offset|
+          loan = loans[member]? || return false
+          return false unless loan.result_id == base.result_id && loan.donors.size == base.donors.size
+          base.donors.each do |selector, start|
+            donor = loan.donors[selector]? || return false
+            return false unless trial[donor] == trial[start].not_nil! + offset
+          end
+        end
+      end
+      true
     end
 
     def borrowed_roots(result_id : Int32) : Borrowers?
@@ -351,13 +369,13 @@ module AdamasV2
 
     # Project all address guards before emitting any stores. A virtual
     # member needs no clear. An unprojectable selector invalidates the call.
-    def branch_releases(result_id : Int32) : NativeInstanceRootSchedule::Releases?
+    def logical_branch_releases(result_id : Int32) : NativeInstanceRootSchedule::Releases?
       arms = @root_schedule.try { |schedule| schedule.branch_releases[result_id]? } || return
       projected = NativeInstanceRootSchedule::Releases.new
       arms.each do |origin, drops|
-        selector = projected_root_slot(origin) || return
-        slots = drops.compact_map { |slot| projected_root_slot(slot) }
-        projected[selector] = slots unless slots.empty?
+        return unless borrowed_root?(origin) || projected_root_slot(origin)
+        slots = drops.select { |slot| borrowed_root?(slot) || projected_root_slot(slot) }
+        projected[origin] = slots unless slots.empty?
       end
       projected unless projected.empty?
     end
@@ -421,18 +439,17 @@ module AdamasV2
       end
     end
 
-    # The callee receives the first surviving root in its own range.
-    def invocation_physical_root_slot(plan : ProjectNativeInstanceEmissionPlan, call : ProjectNativeInstanceInvocation) : Int32?
-      first = plan.invocation_root_slot(call.result_id)
-      return unless first
-      slots = @physical_slots
-      return first unless slots
-      (first...(first + call.method_ir.allocation_count)).each do |original|
-        if slot = slots[original]
-          return slot
-        end
+    # The first surviving logical root may have a runtime address.
+    def invocation_root_base(plan : ProjectNativeInstanceEmissionPlan, call : ProjectNativeInstanceInvocation) : Int32?
+      first = plan.invocation_root_slot(call.result_id) || return
+      return first unless @physical_slots
+      (first...(first + call.method_ir.allocation_count)).find do |original|
+        borrowed_root?(original) || projected_root_slot(original)
       end
-      nil
+    end
+
+    def invocation_physical_root_slot(plan : ProjectNativeInstanceEmissionPlan, call : ProjectNativeInstanceInvocation) : Int32?
+      invocation_root_base(plan, call).try { |slot| projected_root_slot(slot) }
     end
 
     def external_receiver(op : ProjectNativeInstanceIROperation) : Int32?

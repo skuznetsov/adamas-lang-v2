@@ -7889,3 +7889,291 @@ describe "dynamic root slot loans" do
     end
   end
 end
+
+private FACTORY_REUSE_ROOT_POLICY = "registered-static-root-table-factory-reuse-v8"
+
+private def factory_root_loan_program(*, fragmented : Bool = false, early_child : Bool = false,
+                                      overlapping : Bool = false, virtual : Bool = false, choice : Bool = false)
+  prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+  middle = virtual ? "unused = ::Node.new(19)\n        unused.step(1)" : ""
+  donor = if early_child
+            <<-CRYSTAL
+              a = ::Node.new(11)
+              b = ::Node.new(23)
+              c = ::Node.new(37)
+              d = ::Node.new(53)
+              b.replace(a, 0)
+              d.replace(c, 0)
+              if flag > 0
+                b
+              else
+                d
+              end
+            CRYSTAL
+          elsif fragmented
+            <<-CRYSTAL
+              a = ::Node.new(11)
+              b = ::Node.new(23)
+              c = ::Node.new(37)
+              if flag > 1
+                a
+              else
+                if flag > 0
+                  b
+                else
+                  c
+                end
+              end
+            CRYSTAL
+          else
+            <<-CRYSTAL
+              a = ::Node.new(11)
+              #{middle}
+              b = ::Node.new(23)
+              c = ::Node.new(37)
+              d = ::Node.new(53)
+              a.replace(b, 0)
+              c.replace(d, 0)
+              if flag > 0
+                a
+              else
+                c
+              end
+            CRYSTAL
+          end
+  result = choice ? "if flag > 0\n          a\n        else\n          b\n        end" : "a.replace(b, 0)\n        a"
+  build_foreign_graph_variant(prefix + <<-CRYSTAL)
+      def choose(flag : ::Int32) : ::Node
+        #{donor}
+      end
+
+      def fresh(flag : ::Int32) : ::Node
+        a = ::Node.new(71)
+        #{middle}
+        b = ::Node.new(83)
+        #{result}
+      end
+    end
+
+    owner = Node.new(1)
+    selected = owner.choose(0)
+    #{early_child ? "child = selected.link(0)" : ""}
+    made = owner.fresh(1)
+    #{overlapping ? "other = owner.fresh(0)" : ""}
+    #{choice ? "later = Node.new(42)\nputs(later.read(1))" : ""}
+    saved = made.link(0)
+    puts(saved.read(1))
+    #{overlapping ? "puts(other.read(1))" : ""}
+    #{early_child ? "puts(child.read(1))" : "puts(selected.read(1))\nputs(selected.link(0).read(1))"}
+    puts(owner.read(1))
+    CRYSTAL
+end
+
+describe "factory root slot loans" do
+  it "passes an arm-specific contiguous range to a later factory and reads its child" do
+    program = factory_root_loan_program
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, FACTORY_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      donor, factory = {"choose", "fresh"}.map { |name| program.invocations.find! { |call| call.method_ir.method.name == name } }
+      base = plan.invocation_root_slot(factory.result_id).not_nil!
+      donor_base = plan.invocation_root_slot(donor.result_id).not_nil!
+      factory.method_ir.allocation_count.should eq(2)
+      {0, 1}.each do |offset|
+        loan = schedule.loans[base + offset]
+        loan.result_id.should eq(donor.result_id)
+        loan.donors.should eq({donor_base => donor_base + 2 + offset, donor_base + 2 => donor_base + offset})
+      end
+      mode = AdamasV2::NativeInstanceOptimizationMode::Direct
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode))
+      {0, 1}.each do |offset|
+        proof.borrowed_root?(base + offset).should be_true
+        proof.projected_root_slot(base + offset).should be_nil
+        main.should contain("%borrowed_root_#{base + offset} = phi ptr")
+        main.should contain("store volatile ptr null, ptr %borrowed_root_#{base + offset}")
+      end
+      main.should contain("ptr %borrowed_root_#{base})")
+      getter = program.invocations.find! { |call| call.method_ir.method.name == "link" }
+      main.should contain("%receiver_#{getter.result_id} = load volatile ptr, ptr %borrowed_root_#{base}")
+      main.should contain("%value_#{getter.result_id} = call ptr")
+    end
+  end
+
+  it "rejects fragmented donors and a range whose child expires before its borrower" do
+    {factory_root_loan_program(fragmented: true), factory_root_loan_program(early_child: true)}.each do |program|
+      with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, FACTORY_REUSE_ROOT_POLICY) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        factory = program.invocations.find! { |call| call.method_ir.method.name == "fresh" }
+        base = plan.invocation_root_slot(factory.result_id).not_nil!
+        schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+        {0, 1}.each { |offset| schedule.loans.has_key?(base + offset).should be_false }
+      end
+    end
+  end
+
+  it "never lends overlapping ranges to two factories" do
+    program = factory_root_loan_program(overlapping: true)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, FACTORY_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      factories = program.invocations.select { |call| call.method_ir.method.name == "fresh" }
+      bases = factories.map { |call| plan.invocation_root_slot(call.result_id).not_nil! }
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      schedule.loans.has_key?(bases[0]).should be_true
+      schedule.loans.has_key?(bases[1]).should be_false
+    end
+  end
+
+  it "matches surviving publication order across virtual sites in both factories" do
+    program = factory_root_loan_program(virtual: true)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, FACTORY_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      donor = program.invocations.find! { |call| call.method_ir.method.name == "choose" }
+      factory = program.invocations.find! { |call| call.method_ir.method.name == "fresh" }
+      base = plan.invocation_root_slot(factory.result_id).not_nil!
+      donor.method_ir.allocation_count.should eq(5)
+      factory.method_ir.allocation_count.should eq(3)
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      proof.physical_allocation_count(donor.method_ir).should eq(4)
+      proof.physical_root_count.should eq(5)
+      proof.borrowed_root?(base).should be_true
+      proof.borrowed_root?(base + 1).should be_false
+      proof.borrowed_root?(base + 2).should be_true
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode))
+      {base, base + 2}.each { |slot| main.should contain("%borrowed_root_#{slot} = phi ptr") }
+      main.should contain("ptr %borrowed_root_#{base})")
+      main.should_not contain("%borrowed_root_#{base + 1}")
+    end
+  end
+
+  it "rolls back all graph and factory loans at the shared budget boundary" do
+    program = factory_root_loan_program
+    replay = 0
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      replay = (0..256).find! do |budget|
+        !AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: budget).not_nil!.branch_releases.empty?
+      end
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, FACTORY_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      # One earlier factory, two possible return arms and two slots per arm.
+      limit = replay + 1 + 2 + 2 * 2
+      full = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: limit).not_nil!
+      full.loans.size.should eq(2)
+      full.branch_releases.should_not be_empty
+      short = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: limit - 1).not_nil!
+      short.loans.should be_empty
+      short.branch_releases.should be_empty
+      with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, REUSABLE_ROOT_POLICY) do |fallback_path|
+        fallback = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(fallback_path))
+        short.releases.should eq(AdamasV2::NativeInstanceRootLifetime.analyze(fallback).not_nil!.releases)
+      end
+    end
+  end
+
+  it "forwards a borrowed choice but never lends its conditional clears again" do
+    program = factory_root_loan_program(choice: true)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, FACTORY_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      factory = program.invocations.find! { |call| call.method_ir.method.name == "fresh" }
+      factory.method_ir.return_choice.should_not be_nil
+      base = plan.invocation_root_slot(factory.result_id).not_nil!
+      mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      {base, base + 1}.each { |slot| proof.borrowed_root?(slot).should be_true }
+      later = plan.construction_root_slot(program.constructions.last.logical_object_id)
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      schedule.branch_releases[factory.result_id].size.should eq(2)
+      schedule.loans.has_key?(later).should be_false
+      getter = program.invocations.find! { |call| call.method_ir.method.name == "link" }
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode))
+      main.should contain("%value_#{getter.result_id} = load volatile ptr, ptr %selected_root_#{factory.result_id}")
+      {base, base + 1}.each do |slot|
+        main.should contain("icmp eq ptr %selected_root_#{factory.result_id}, %borrowed_root_#{slot}")
+        main.scan("store volatile ptr null, ptr %borrowed_root_#{slot}\n").size.should eq(2)
+      end
+    end
+  end
+
+  it "projects a borrowed factory result as the target of a later choice getter" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-inverted-choice/main.cr"))
+    definitions = template.split("x = Node.new", 2).first.sub("class Node", <<-CRYSTAL)
+      class Node
+        def fresh(value : ::Int32) : ::Node
+          result = ::Node.new(value)
+          result
+        end
+      CRYSTAL
+    program = build_foreign_graph_variant(definitions + <<-CRYSTAL)
+      x = Node.new(11)
+      y = Node.new(71)
+      z = Node.new(91)
+      factory = Holder.new(x, y)
+      first = factory.choose(x, y, z, 1)
+      later = x.fresh(19)
+      second = factory.choose(later, y, z, 0)
+      saved = second.item(0)
+      puts(saved.read(1))
+      puts(first.item(0).read(1))
+      CRYSTAL
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, FACTORY_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      factory = program.invocations.find! { |call| call.method_ir.method.name == "fresh" }
+      borrower = plan.invocation_result_root_slot(factory.result_id).not_nil!
+      getter = program.invocations.find! { |call| call.method_ir.method.name == "item" }
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode))
+      main.should match(/%choice_root_#{getter.result_id}_select_\d+ = select i1 [^\n]*ptr %borrowed_root_#{borrower}/)
+    end
+  end
+
+  it "requires a usable run on every arm even when one arm has a valid pair" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+    program = build_foreign_graph_variant(prefix + <<-CRYSTAL)
+        def choose(flag : ::Int32) : ::Node
+          grand = ::Node.new(11)
+          child = ::Node.new(23)
+          root = ::Node.new(37)
+          other_child = ::Node.new(53)
+          other_root = ::Node.new(71)
+          child.replace(grand, 0)
+          root.replace(child, 0)
+          other_root.replace(other_child, 0)
+          if flag > 0
+            root
+          else
+            other_root
+          end
+        end
+
+        def fresh(flag : ::Int32) : ::Node
+          a = ::Node.new(83)
+          b = ::Node.new(97)
+          a.replace(b, 0)
+          a
+        end
+      end
+
+      owner = Node.new(1)
+      selected = owner.choose(0)
+      child = selected.link(0)
+      grand = child.link(0)
+      made = owner.fresh(1)
+      puts(made.link(0).read(1))
+      puts(child.read(1))
+      puts(grand.read(1))
+      puts(owner.read(1))
+      CRYSTAL
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, FACTORY_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      donor = program.invocations.find! { |call| call.method_ir.method.name == "choose" }
+      factory = program.invocations.find! { |call| call.method_ir.method.name == "fresh" }
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      schedule.branch_releases[donor.result_id].size.should eq(2)
+      base = plan.invocation_root_slot(factory.result_id).not_nil!
+      {base, base + 1}.each { |slot| schedule.loans.has_key?(slot).should be_false }
+    end
+  end
+end

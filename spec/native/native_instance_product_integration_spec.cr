@@ -9077,3 +9077,148 @@ describe "ProductCompiler dynamically reused root slots" do
     end
   end
 end
+
+private def factory_reuse_source(choice : Int32, second : Int32? = nil) : String
+  result = second ? "if value > 70\n      child\n    else\n      result\n    end" : "result.replace(child, 0)\n    result"
+  <<-CRYSTAL
+    class Node
+      def initialize(@value : ::Int32)
+        @link = self
+      end
+
+      def replace(other : ::Node, unused : ::Int32) : ::Int32
+        @link = other
+        17
+      end
+
+      def link(unused : ::Int32) : ::Node
+        @link
+      end
+
+      def read(delta : ::Int32) : ::Int32
+        @value + delta
+      end
+
+      def choose(value : ::Int32) : ::Node
+        first = ::Node.new(value)
+        child = ::Node.new(30)
+        second = ::Node.new(40)
+        other = ::Node.new(50)
+        first.replace(child, 0)
+        second.replace(other, 0)
+        if value > 30
+          first
+        else
+          second
+        end
+      end
+
+      def make(value : ::Int32) : ::Node
+        child = ::Node.new(value)
+        result = ::Node.new(60)
+        #{result}
+      end
+    end
+
+    owner = Node.new(10)
+    chosen = owner.choose(#{choice})
+    made = owner.make(#{second || 80})
+    child = made.link(0)
+    puts(made.read(1))
+    puts(child.read(1))
+    puts(chosen.read(1))
+    puts(chosen.link(0).read(1))
+    puts(owner.read(1))
+    CRYSTAL
+end
+
+private def factory_reuse_manifest(scratch : String, *, partial : Bool) : String
+  manifest = JSON.parse(File.read(dynamic_reuse_manifest(scratch, partial: partial)))
+  manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-factory-reuse-v8")
+  path = File.join(scratch, "factory-reuse-manifest.json")
+  File.write(path, manifest.to_json)
+  path
+end
+
+describe "ProductCompiler reused factory root ranges" do
+  it "retires only the unselected borrower before the first read on all four return paths" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("factory-choice") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-factory-reuse.c"))
+      {11, 71}.each do |choice|
+        {20, 80}.each do |second|
+          project = File.join(scratch, "project-#{choice}-#{second}")
+          Dir.mkdir(project)
+          File.write(File.join(project, "main.cr"), factory_reuse_source(choice, second))
+          oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+          oracle[:success].should be_true, oracle[:stderr]
+          output = File.join(scratch, "selected-#{choice}-#{second}")
+          observe_native_instance_emission(project, output, "release",
+            manifest: factory_reuse_manifest(scratch, partial: true),
+            instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields,
+            transform_ir: ->(ir : String) {
+              input = instrument_dynamic_reuse(ir)
+              selected = input.lines.select(&.starts_with?("  %selected_root_")).select(&.includes?(" = call ptr @instance_method_"))
+              selected.size.should eq(2)
+              slot = selected.last.split(" = ").first.strip
+              read = input.lines.find!(&.ends_with?(" = load volatile ptr, ptr #{slot}"))
+              replace_native_instance_ir_line(input, read, "  call void @adamas_spec_first_read()\n#{read}") +
+              "\ndeclare void @adamas_spec_first_read()\n"
+            }, link_object: host)
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"),
+            args: [choice.to_s, second > 70 ? "5" : "6"], output: stdout, error: stderr)
+          status.success?.should be_true, "#{choice} #{second} (#{status}): #{stderr}"
+          stderr.to_s.should be_empty
+          stdout.to_s.should eq(oracle[:stdout] + "all factory roots collected\n")
+        end
+      end
+    end
+  end
+
+  it "borrows the selected contiguous donor range for every later factory survivor" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("factory-reuse") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-factory-reuse.c"))
+      {11, 71}.each do |choice|
+        project = File.join(scratch, "project-#{choice}")
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), factory_reuse_source(choice))
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        expected = choice == 11 ? "61\n81\n41\n51\n11\n" : "61\n81\n72\n31\n11\n"
+        oracle[:stdout].should eq(expected)
+        {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+          partial = !schedule.direct?
+          {"debug", "release"}.each do |mode|
+            baseline = observe_native_instance_emission(project, File.join(scratch, "v7-#{choice}-#{schedule}-#{mode}"), mode,
+              manifest: dynamic_reuse_manifest(scratch, partial: partial), instance_optimization: schedule)
+            output = File.join(scratch, "v8-#{choice}-#{schedule}-#{mode}")
+            observation = observe_native_instance_emission(project, output, mode, report_enabled: true,
+              manifest: factory_reuse_manifest(scratch, partial: partial), instance_optimization: schedule,
+              transform_ir: ->(ir : String) { instrument_dynamic_reuse(ir) }, link_object: host)
+            count = ->(ir : String) { ir.match(/@instance_roots = internal global \[(\d+) x ptr\]/).not_nil![1].to_i }
+            count.call(baseline.assembler_input.not_nil!).should eq(7)
+            count.call(observation.assembler_input.not_nil!).should eq(5)
+            observation.assembler_input.not_nil!.scan(/%borrowed_root_\d+ = phi ptr/).size.should be >= 2
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"),
+              args: [choice.to_s], output: stdout, error: stderr)
+            status.success?.should be_true, "#{choice} #{schedule} #{mode} (#{status}): #{stderr}"
+            stderr.to_s.should be_empty
+            stdout.to_s.should eq(expected + "all factory roots collected\n")
+            if choice == 11 && schedule.direct? && mode == "debug"
+              broken = File.join(scratch, "wrong-factory-base")
+              observe_native_instance_emission(project, broken, mode,
+                manifest: factory_reuse_manifest(scratch, partial: partial), instance_optimization: schedule,
+                transform_ir: ->(ir : String) { instrument_dynamic_reuse(corrupt_dynamic_reuse(ir)) }, link_object: host)
+              broken_stdout, broken_stderr = IO::Memory.new, IO::Memory.new
+              broken_status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(broken, "bundle/bin/program"),
+                args: [choice.to_s], output: broken_stdout, error: broken_stderr)
+              broken_status.exit_code?.should eq(21), broken_stderr.to_s
+              broken_stderr.to_s.should contain("factory object")
+            end
+          end
+        end
+      end
+    end
+  end
+end

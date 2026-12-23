@@ -372,7 +372,7 @@ against accidental retention by the running thread.
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
 It changes how long a published pointer must remain in its slot.
-Policies v3 through v7 permit an explicit volatile null store after the last
+Policies v3 through v8 permit an explicit volatile null store after the last
 proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
@@ -552,6 +552,27 @@ Check both outcomes with overlapping borrowers, an extra allocation and
 saved references. Inspect the table before collection and after last use.
 Reject a donor that retires too soon, an uncovered arm and an overlapping
 second borrower of the same slot. A forced wrong address must be observable.
+
+### Reusing a cleared range in a later factory
+
+The opt-in `registered-static-root-table-factory-reuse-v8` policy extends
+v7 to later factory calls in main. Keep the existing callee ABI. Every arm
+of one earlier invocation must offer a contiguous run for **all** surviving
+allocations in callee publication order. Match each slot against its own
+propagated deadline and exclude overlapping loans. Do not lend a borrowed
+range again through a second dynamic choice. A borrowed factory can still
+retire its own unselected roots.
+
+Use logical identities for graph replay and remove virtual sites only when
+matching the physical run. Charge the search to the same 4,096 visits and
+fall back to v4 on exhaustion. Verify continuity after packing. The caller
+must pass the selected base, reload results and forwarded children through
+the corresponding addresses, and clear each surviving slot at last use.
+Check fragmented donors, a late child, and the budget boundary. Force GC
+between callee publications on both arms. A wrong base must fail even if
+conservative stack scanning keeps the overwritten object alive. When the
+borrower itself chooses a result, check the selected and unselected slots
+before its first read on every combination of the two choices.
 
 ### First returned method allocation
 

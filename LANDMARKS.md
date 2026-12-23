@@ -684,6 +684,20 @@ The 4,096-visit limit still covers replay and loan search together.
 Recheck on changes to fresh-object stores, call returns, projection,
 packing, deadlines or collector policy.
 
+The opt-in [v8 policy](docs/MEMORY_SDD.md#reusing-a-cleared-range-in-a-later-factory)
+lets a later factory publish into a cleared range. Each possible return
+of the earlier factory must supply consecutive slots for all surviving
+allocations, with a sufficient deadline for each slot. Check contiguity
+again after packing. A borrowed range cannot lend through another choice.
+Exhausting the shared 4,096 visits still falls back to v4.
+The [collector probe](spec/native/fixtures/instance-factory-reuse.c)
+observed seven allocations in five slots instead of seven on both arms
+with direct and partial SROA emission in debug and release. Reversing
+the base failed at publication. With two dynamic choices, all four paths
+passed in release with partial SROA. Suppressing the second branch clear
+left an extra root at the first read. Recheck on changes to projection,
+callee publication order, choice forwarding, lifetime or collector policy.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self
