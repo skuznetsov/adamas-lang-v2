@@ -629,6 +629,13 @@ Exhaustion of either limit discards the entire dynamic schedule. A single
 request can examine several candidates. Check crossed bounds, occupied
 and expired donors, and reuse after retirement under forced collection.
 
+Measure [planner time and memory](../tools/benchmarks/README.md) separately
+from the visit bound. Match logical size and check both arms of the wide
+factory before attributing changes to fragmentation. Report conservative
+fallback separately because it gives up loans and skips trial packing.
+The number of physical roots describes generated storage. It does not
+measure compiler heap usage.
+
 ### First returned method allocation
 
 A two-statement factory returns its exact absolute owner type. It takes

@@ -1,0 +1,136 @@
+# GC root planning cost
+
+Run from the repository root with `ADAMAS_CRYSTAL` pointing to the pinned
+Crystal 1.21.1 executable under `source/.build`. The probe uses the native
+runtime manifest and accepts the same `ADAMAS_TEST_TOOLCHAIN_MANIFEST`
+override as the [test launcher](../../README.md#development).
+
+```sh
+pin=$(cd "$(dirname "$ADAMAS_CRYSTAL")/.." && pwd -P)
+export CRYSTAL_PATH="$pin/lib:$pin/src"
+out=$(mktemp -d)
+export TMPDIR="$out" CRYSTAL_CACHE_DIR="$out/cache"
+"$ADAMAS_CRYSTAL" build --release --no-debug tools/benchmarks/root_loan_planning.cr -o "$out/indexed"
+"$out/indexed" fragmented 16
+```
+
+To compare the preceding linear scan with the index, build the same probe
+in an archive of the old source. Keep the archive until the sweep ends
+because the pinned source authority is relative to the bridge at build time.
+Omit `--baseline` for a single revision.
+
+```sh
+mkdir -p "$out/old/tools/benchmarks"
+git archive be4692b src spec/compiler/fixtures/pinned-crystal-profile \
+  spec/support/native_instance_bridge.cr tools/oracle/oracle-manifest.json \
+  tools/native/toolchain-manifest.json | tar -x -C "$out/old"
+cp tools/benchmarks/*.cr "$out/old/tools/benchmarks/"
+(cd "$out/old" && "$ADAMAS_CRYSTAL" build --release --no-debug \
+  tools/benchmarks/root_loan_planning.cr -o "$out/linear")
+python3 tools/benchmarks/measure_root_loans.py "$out/indexed" \
+  --baseline "$out/linear" > "$out/results.jsonl"
+```
+
+## What the probe measures
+
+Each group adds 15 logical slots alongside one shared owner. The 8-, 4- and
+2-object factories select a return at runtime. A final construction needs
+one slot. All four results stay live until all groups have been built.
+Each arm of the first factory frees four slots. The three workloads change
+the links between objects while keeping the allocation count fixed.
+
+| Workload | Free runs on each wide arm | Free runs on each middle arm | Borrowed slots per group under v9 |
+|---|---|---|---:|
+| `chain` | 4 | 2 | 7 |
+| `fragmented` | 2 + 2 | 2 | 3 |
+| `striped` | 1 + 1 + 1 + 1 | 1 + 1 | 1 |
+
+The [input builder](root_loan_input.cr) parses and seals generated source,
+builds the native program and emission plan, and privately selects the
+[v9 policy](../../docs/MEMORY_SDD.md#relending-a-range-through-dynamic-factories).
+It returns before timing. Each process measures repeated calls on that
+plan with automatic GC enabled. No LLVM or generated program runs.
+
+* `analysis` times `NativeInstanceRootLifetime.analyze`, including graph
+  replay, loan search and any conservative retry.
+* `direct` times `NativeInstanceOptimizationSchedule.run` in Direct mode.
+  This includes analysis, static packing and, when loans exist, trial
+  packing, validation and publication. The two measurements overlap.
+* Each timing batch consumes a count from each result. Divide elapsed
+  monotonic time and the change in `GC.stats.total_bytes` by the number
+  of calls (`floor(1024 / groups)`). The latter measures allocation traffic.
+  The JSON includes GC collections per batch. Discard two warm-up batches
+  and take the median of eleven. The sweep runs four fresh processes per
+  point in shuffled order, alternating which revision runs first.
+* `retained.estimated_bytes` measures the change in `heap_size - free_bytes`
+  across forced collections divided by the number of simultaneously held
+  Direct results sharing one input. Heap blocks, fragmentation and
+  conservative roots introduce noise. This signed estimate can be negative
+  near zero. Neither memory metric measures peak RSS.
+
+The probe checks the graph schedule, free runs on both wide arms, loan
+counts and publication outside the timer. A rejected graph must yield the complete
+zero-budget schedule. The sweep compares fingerprints of the physical
+slots, donors and releases for matching workloads and policies. Compare
+timings only when both revisions publish the same layout. A shorter retry
+can simply reflect skipped work and a larger root table.
+
+## Measurements
+
+Apple M2 Max, macOS 26.7.3 arm64, Crystal 1.21.1, LLVM 22.1.8 on 2026-12-23.
+Both probes used the release flags above and a private manifest with the
+local linker digest. The sweep covered 49 configurations in 196 serial
+processes. Each table reports the median of the four process medians,
+or the median of four estimates for held memory. The host was shared.
+Treat small timing differences as inconclusive when process ranges overlap.
+
+The indexed planner at `96fac66` produced the following results. Times are
+microseconds per call. Memory is KiB per Direct call or held Direct result.
+
+| Workload | Logical slots | Physical slots | Analysis µs | Direct µs | Allocated KiB | Held KiB (est.) |
+|---|---:|---:|---:|---:|---:|---:|
+| chain | 16 | 9 | 14.8 | 21.0 | 25.8 | 4.5 |
+| chain | 121 | 65 | 111.0 | 158.6 | 192.4 | 31.7 |
+| chain | 241 | 129 | 236.9 | 343.2 | 383.6 | 64.7 |
+| chain | 481 | 257 | 472.1 | 714.5 | 760.4 | 128.1 |
+| chain | 721 | 385 | 691.1 | 1070.6 | 1183.0 | 211.5 |
+| fragmented | 16 | 13 | 13.6 | 18.9 | 24.3 | 4.0 |
+| fragmented | 121 | 97 | 106.3 | 154.2 | 178.5 | 22.9 |
+| fragmented | 241 | 193 | 215.3 | 335.0 | 356.3 | 47.4 |
+| fragmented | 481 | 385 | 425.5 | 664.3 | 706.6 | 95.9 |
+| fragmented | 721 | 577 | 625.7 | 997.8 | 1095.4 | 148.6 |
+| striped | 16 | 15 | 13.1 | 18.7 | 23.4 | 3.3 |
+| striped | 121 | 113 | 98.7 | 150.0 | 169.9 | 19.1 |
+| striped | 241 | 225 | 200.6 | 310.7 | 338.6 | 37.2 |
+| striped | 481 | 449 | 395.9 | 626.8 | 671.2 | 78.4 |
+| striped | 721 | 673 | 596.6 | 976.0 | 1039.7 | 108.1 |
+
+At 241 logical slots all three layouts matched the preceding scan at
+`be4692b`. Brackets give the range of process medians.
+
+| Workload | Scan Direct µs | Index Direct µs | Scan → index allocated KiB |
+|---|---:|---:|---:|
+| chain | 327.3 [319.7–343.2] | 343.2 [339.2–357.3] | 368.4 → 383.6 |
+| fragmented | 337.9 [332.8–341.7] | 335.0 [330.2–341.2] | 376.1 → 356.3 |
+| striped | 359.4 [356.2–366.9] | 310.7 [305.5–316.7] | 416.9 → 338.6 |
+
+The index costs extra on small graphs. At 16 slots each family took
+1.5–2.5 µs longer and allocated more. At 241 slots the striped workload
+took 13.6% less time and allocated 18.8% less. Fragmentation also reduces
+the number of loans to validate and publish. These are end-to-end planner
+measurements on three families, so they do not isolate lookup latency
+or establish asymptotic complexity.
+
+| Workload | Scan last v9 → first v4 (groups) | Index last v9 → first v4 (groups) | Index visits needed at those two sizes |
+|---|---:|---:|---:|
+| chain | 26 → 27 | 51 → 52 | 4080 → 4160 |
+| fragmented | 20 → 21 | 59 → 60 | 4071 → 4140 |
+| striped | 16 → 17 | 66 → 67 | 4092 → 4154 |
+
+All timed builds kept the 4096-visit limit. In separate untimed source
+copies, raising only the graph cap to 8192 restored the expected loans
+at all six first-fallback points. Binary search on `max_choice_visits`
+gave the minimum budgets above. At 51 → 52 chain groups Direct fell from
+1121.3 to 945.3 µs, but physical slots rose from 409 to 781 and all
+loans disappeared. Report those paths separately. Refresh after changes
+to the collector, toolchain, workload, analysis, search limits or packing.

@@ -719,6 +719,16 @@ SROA release. The probe checked the live ancestor and sibling during
 forced collection. Recheck on changes to projection, ordering, budget,
 packing, callee ABI or GC.
 
+The [root planning benchmark](tools/benchmarks/README.md#measurements)
+compared `be4692b` and `96fac66` on the same source graphs and checked
+matching layouts before comparing times. At 241 slots on M2 Max, four
+isolated free slots per wide arm gave 359.4 → 310.7 µs for Direct planning
+and 416.9 → 338.6 KiB allocated. Timing ranges overlapped for contiguous
+slots and pairs. The last admitted group counts rose from 26/20/16 to
+51/59/66 for contiguous runs, pairs and singletons. Keep v4 fallback out
+of v9 timing comparisons. Recheck after workload, budget, toolchain,
+collector or planner changes.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self
