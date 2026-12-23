@@ -1,0 +1,55 @@
+require "json"
+require "../../../src/adamas_v2"
+require "../../../spec/support/native_instance_bridge"
+require "../../../spec/support/native_instance_emission_observation"
+
+# Record the sealed symbol before the backend emits it.
+class AdamasV2::SpecSupport::NativeInstanceEmissionObservation
+  class_property leaf_symbol : String = ""
+
+  def read_plan(plan : AdamasV2::ProjectNativeInstanceEmissionPlan) : Nil
+    leaf = plan.method_irs.find! { |ir| ir.method.owner.qualified_name == "ThreadCounter" && ir.method.name == "bump" }
+    layout = plan.class_for(leaf.method.owner).layout
+    raise "unexpected object layout" unless layout.header_offset_bytes == 0 && layout.field_offsets_bytes == [4_u64] && layout.size_bytes == 8
+    self.class.leaf_symbol = plan.method_symbol(leaf)
+  end
+end
+
+class AdamasV2::LLVMNativeInstanceBackend
+  private def run_tool!(name : String, arguments : Array(String)) : Nil
+    previous_def
+    # ProductCompiler removes its staging work directory after publishing.
+    File.copy(arguments.last, ENV["ADAMAS_FIELD_OBJECT"]) if name == "llc"
+  end
+end
+
+project, output, manifest = ARGV
+configuration = AdamasV2::SpecSupport::NativeInstanceBridge.pinned_environment
+session = AdamasV2::CompileSession.new(
+  source_provider: AdamasV2::FileSourceProvider.new(project_root: project, workspace_id: "field-bench", resolution_root_id: "field-bench-root"),
+  unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
+  pinned_configuration: configuration,
+  budget: AdamasV2::CompileSessionBudget.new(max_units: 8, max_require_edges: 16, max_dependency_depth: 4,
+    max_file_bytes: 16_384_i64, max_aggregate_bytes: 65_536_i64, parse_budget: AdamasV2::ParseBudget.new(128, 20_000, 256)),
+)
+compiler = AdamasV2::ProductCompiler.new(session: session,
+  native_compiler: AdamasV2::NativeSliceCompiler.new(manifest, configuration,
+    instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership))
+transform = ->(ir : String) do
+  symbol = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.leaf_symbol
+  declaration = "define internal i32 @#{symbol}(ptr %receiver, i32 %argument) {"
+  raise "leaf signature missing" unless ir.includes?(declaration)
+  raise "main missing" unless ir.includes?("define i32 @main() {")
+  raise "expected compact allocation" unless ir.includes?("call ptr @malloc(i64 8)")
+  raise "unexpected ownership operations" if ir.includes?("@adamas_arc_") || ir.includes?("@adamas_atomic_")
+  # Export the exact emitted leaf. The runner renames main in the linked object.
+  ir.sub(declaration, "define i32 @#{symbol}(ptr %receiver, i32 %argument) {")
+    .gsub("@#{symbol}(", "@adamas_bump(")
+end
+observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(false, false, transform)
+result = observation.capture do
+  compiler.compile(root_path: File.join(project, "main.cr"), output_directory: output,
+    target: AdamasV2::PinnedCrystalProfileLock::TARGET, mode: "release")
+end
+raise "product compilation failed: #{result.native_result.try(&.diagnostic).try(&.message)}" unless result.compiled?
+puts AdamasV2::SpecSupport::NativeInstanceEmissionObservation.leaf_symbol

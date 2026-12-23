@@ -1,4 +1,9 @@
-# GC root planning cost
+# Native memory benchmarks
+
+The [field access comparison](field_access/README.md) runs a matched
+Adamas and Rust leaf on hot and shuffled objects.
+
+## GC root planning cost
 
 Run from the repository root with `ADAMAS_CRYSTAL` pointing to the pinned
 Crystal 1.21.1 executable under `source/.build`. The probe uses the native
