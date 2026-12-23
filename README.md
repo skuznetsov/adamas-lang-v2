@@ -10,6 +10,20 @@ Use Crystal 1.21.1 and install the project's Shards dependencies with `shards in
 
 This is a compiler development project, not a general-purpose Crystal compiler. Check [FEATURES.md](FEATURES.md) before relying on a syntax or runtime capability; behavior outside the recorded slices remains unsupported or unverified.
 
+### Experimental hybrid ownership
+
+On the pinned arm64 macOS target, set `native_instance_runtime.profile_id`
+to `bdwgc-8.2.12-hybrid-arc-v1` in a private copy of the toolchain
+manifest and pass its path to the CLI with `--toolchain-manifest`. Keep the
+oracle layout and all tool and collector pins intact. The tracked manifest
+continues to use the scanned GC profile.
+
+For [proved local owners and joined borrows](docs/MEMORY_SDD.md#counted-local-ownership-and-joined-borrows),
+`--mode debug` keeps ARC and AtomicARC counts. `--mode release` removes
+the counters and their header. Both preserve checked allocation and free
+at the last use. If the compiler cannot prove ownership for the whole
+program, it retains the collector. Invalid manifests still fail compilation.
+
 ## Development
 
 Run the full suite with `python3 scripts/test.py`. On POSIX, the launcher

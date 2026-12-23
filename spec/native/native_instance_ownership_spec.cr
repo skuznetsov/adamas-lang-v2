@@ -15,12 +15,21 @@ private def ownership_fixture(name : String)
   File.realpath(File.join(__DIR__, "fixtures", name))
 end
 
+private def check_collector_fallback(plan : AdamasV2::ProjectNativeInstanceEmissionPlan)
+  direct = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan)
+  direct[:requires_collector].should be_true
+  direct[:ir].should contain("@GC_malloc")
+  request = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership)
+  request.should eq(direct)
+end
+
 describe AdamasV2::NativeInstanceOwnership do
   it "requires the hybrid profile and schedules direct scalar owners through join" do
     _, program = AdamasV2::SpecSupport::NativeInstanceProgram.build(ownership_fixture("instance-bridge-thread-publication"), "ownership-join")
     with_ownership_profile("bdwgc-8.2.12-scanned-instance-v1") do |facts|
       plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
       AdamasV2::NativeInstanceOwnership.build(plan).should be_nil
+      check_collector_fallback(plan)
     end
     with_ownership_profile("bdwgc-8.2.12-hybrid-arc-v1") do |facts|
       plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
@@ -47,6 +56,7 @@ describe AdamasV2::NativeInstanceOwnership do
       with_ownership_profile("bdwgc-8.2.12-hybrid-arc-v1") do |facts|
         plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
         AdamasV2::NativeInstanceOwnership.build(plan).should be_nil
+        check_collector_fallback(plan)
       end
     end
   end

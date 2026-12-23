@@ -57,6 +57,14 @@ The [closed ownership proof](MEMORY_SDD.md#counted-local-ownership-and-joined-bo
 
 On the collector path the backend rewrites the executable’s load command. After the final binary mutation, strictly verify the actual executable and shipped collector with `codesign --verify --strict --verbose=2` before publication. Separate private bridge runs passed this check; that is not a composed ProductCompiler packaging gate. Do not add a signature-repair mutation without a demonstrated failure. If a later backend change makes verification fail, the backend owner should make a bounded fix driven by that failing check. Runtime dependency, rpath, architecture, and deployment target checks also apply to the final staged artifact.
 
+The [CLI](../bin/adamas-v2.cr) requests `ElideLocalOwnership` in release
+and `Direct` in debug. The public API default stays `Direct`. Only the
+hybrid profile and a successful proof permit count removal. On a declined
+proof, normalize the release request to `Direct` before selecting the
+collector schedule. Keep root clearing and reuse selected by the runtime
+profile. [Exercise the built CLI](../spec/cli/native_instance_ownership_cli_spec.cr)
+with both modes, a graph outside the proof, and the scanned profile.
+
 ## Implementation ownership in the private composition
 
 **Integrated paths:** `src/adamas_v2/native/project_native_instance_source_selector.cr` (pure bounded source selection), `src/adamas_v2/native/project_native_instance_slice_compiler.cr` (tri-state orchestration), `src/adamas_v2/native/native_slice.cr`, `src/adamas_v2.cr`, `bin/adamas-v2.cr`, and the public selector/product specs and source fixtures. The CLI passes the same pinned environment used by `CompileSession`; the tested composition preserves snapshot contents and product gates.

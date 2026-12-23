@@ -86,6 +86,9 @@ module AdamasV2
       # Validate the sealed input before either storage strategy emits code.
       ownership = NativeInstanceOwnership.build(plan)
       unless ownership
+        # Release requests ownership elision. Without a proof, preserve the
+        # exact collector schedule, including any profile-specific root work.
+        optimization = NativeInstanceOptimizationMode::Direct if optimization.elide_local_ownership?
         if !optimization.direct? || plan.runtime_facts.clears_roots_after_last_use?
           fields = NativeInstanceOptimizationSchedule.run(plan, optimization, max_choice_visits: max_choice_visits)
         end

@@ -8,9 +8,18 @@ Build an Adamas compiler that reaches a correct `S0 → S1 → S2 → S3` self-b
 
 The [hybrid profile](docs/MEMORY_SDD.md#counted-local-ownership-and-joined-borrows)
 uses ARC for closed scalar objects and AtomicARC for a receiver published
-to a joined worker. A dominating owner through the last use or join lets
-`ElideLocalOwnership` remove the counts and their header. Reference fields
-and unknown effects keep the entire program on the collector path.
+to a joined worker. Both operands of a [forwarding method](spec/native/native_instance_arc_forwarding_spec.cr)
+stay live through the call. Only the returned origin follows the borrow.
+The [CLI](spec/cli/native_instance_ownership_cli_spec.cr) keeps counters
+in debug and requests elision in release. A dominating owner through the
+last use or join lets the emitter omit the counts, prefix and collector
+dependency. The tracked manifest still selects GC. Reference fields and
+unknown effects keep the entire program on the collector path.
+
+The [Rust comparison](tools/benchmarks/field_access/README.md) found
+identical arm64 instructions for the field read and wrapping addition.
+The measured hot and shuffled workloads establish no speed advantage.
+Measure whole lifetimes separately, including allocation and publication.
 
 The [product control](spec/native/native_instance_arc_product_spec.cr)
 inspects the unmodified release bitcode handed to `llc`. With LLVM 22.1.8,
