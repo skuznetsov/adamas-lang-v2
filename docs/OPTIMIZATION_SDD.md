@@ -20,8 +20,12 @@ slots. This also applies to the direct schedule. The opt-in
 proof to share table space between non-overlapping lifetimes after
 virtual allocations have been removed. The opt-in
 [v5 directed lifetimes](MEMORY_SDD.md#directed-graph-root-lifetimes)
-use exact references and definite overwrites to retire individual members
-of a graph. The same projection and slot packing apply in both policies.
+track possible owners and field targets across dynamic factory returns.
+Only a definite overwrite can kill an old edge. Unrelated members may
+retire while the selected subgraph is still in use. The lifetime budget
+is separate from SROA and getter forwarding. Exhausting it restores the
+whole v4 lifetime schedule. Both policies use the same physical projection
+and slot packing.
 
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.

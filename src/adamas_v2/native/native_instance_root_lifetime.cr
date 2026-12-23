@@ -16,13 +16,14 @@ module AdamasV2
       @last = Array(Int32).new(count, -1)
     end
 
-    def self.releases(plan : ProjectNativeInstanceEmissionPlan) : Hash(Int32, Array(Int32))?
+    def self.releases(plan : ProjectNativeInstanceEmissionPlan, *,
+                      max_choice_visits : Int32 = NativeInstanceGraphLifetime::MAX_CHOICE_VISITS) : Hash(Int32, Array(Int32))?
       return unless plan.runtime_facts.clears_roots_after_last_use?
       return if ProjectNativeInstancePlacementAnalysis.implicit_observer(plan)
       if plan.runtime_facts.tracks_graph_lifetimes?
         # Never combine a partial replay with a conservative component.
-        if exact = NativeInstanceGraphLifetime.releases(plan)
-          return exact
+        if graph = NativeInstanceGraphLifetime.releases(plan, max_choice_visits: max_choice_visits)
+          return graph
         end
       end
       new(plan).schedule

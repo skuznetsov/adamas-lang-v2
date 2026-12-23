@@ -444,7 +444,7 @@ placement rules, collector contract or callee root offsets.
 
 The opt-in `registered-static-root-table-graph-v5` policy keeps v4's
 allocation effects, collector pin, publication and reuse rules. On sealed
-straight-line programs replay exact reference transfers in logical slots.
+straight-line programs replay reference transfers in logical slots.
 A getter captures the target at the read, even across later overwrites.
 Keep the old target through the complete replacing call and both operands
 through forwarding. For the remaining field edges propagate the latest
@@ -459,17 +459,43 @@ and reference operand stays protected until the call returns. Only the
 final edges can extend a deadline beyond these boundaries. Visit seeds
 in descending instruction order and follow final edges iteratively.
 The first propagation to a slot gives its latest possible deadline, so
-cycles require no repeated scans. Work is linear in the replayed operations,
-operands, instructions, logical slots and edges.
+cycles require no repeated scans.
+
+For a runtime factory return collect the possible fresh slots from all
+leaves of the sealed choice, independently for each invocation. Use the
+same rule for a conditional store to a fresh local. Keep every candidate
+through a use of the selection. A getter takes a snapshot of the union of
+the current field targets. A store through a single proven owner replaces
+the edge. Through multiple possible owners it adds the new targets to
+each owner's previous targets because a given owner might be untouched.
+Keep sets of logical slots and never enumerate combinations of conditions.
+This permits earlier retirement of unrelated members. It does not clear
+the unselected arm at runtime or prove a unique origin for forwarding.
+
+Bound choice expansion separately from placement and getter forwarding.
+Charge each guard and each visit to a member of a multi-target set, including
+merges and final propagation. Spend at most 4,096 such visits across the
+whole replay. Exact transfers need no choice budget. Work is linear in
+replayed operations, operands, instructions, logical slots, exact edges
+and charged visits.
 
 Compute deadlines in logical slots. Project only surviving allocations
 when packing generations. Discard the entire replay on unresolved transfers,
-dynamic factory choices, recursive stores, foreign retention or joined
+choice budget exhaustion, recursive stores, foreign retention or joined
 threads. Use the conservative v4 schedule in those cases. An implicit
 observer such as a finalizer still disables early retirement. Clearing a
 root permits collection without promising a time of reclamation or granting
 placement or deallocation authority. Recheck the proof when adding aliasing
 writes, reference transfers, observers or control flow to the sealed program.
+
+The [logical tests](../spec/native/project_native_instance_program_spec.cr)
+cover nested returns, a getter saved before an ambiguous store, budget
+exhaustion during final propagation and repeated writes across the hard
+limit. The [collector probe](../spec/native/fixtures/instance-choice-lifetime.c)
+checks that both candidate graphs survive until the getter, that a saved
+child outlives its owner and that later allocations reuse retired slots.
+Compare v4 and v5 under identical placement policies, in direct and
+partial SROA schedules, and check weak links after the worker exits.
 
 ### First returned method allocation
 

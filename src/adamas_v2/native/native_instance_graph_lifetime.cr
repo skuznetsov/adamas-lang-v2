@@ -1,20 +1,28 @@
 require "./project_native_instance_emission_plan"
 
 module AdamasV2
-  # Replay exact references in logical allocation slots, before SROA and
+  # Replay possible references in logical allocation slots, before SROA and
   # physical slot packing. Calls are indivisible with respect to retirement.
   class NativeInstanceGraphLifetime
-    @last : Array(Int32)
-    @fields = {} of Int32 => Hash(Int32, Int32)
-    @results = {} of Int32 => Int32
+    MAX_CHOICE_VISITS = ProjectNativeInstanceLinkStates::MAX_TRANSFER_VISITS
 
-    private def initialize(@plan : ProjectNativeInstanceEmissionPlan)
+    # A singleton is exact. Published sets are immutable snapshots, so a
+    # later store cannot change a previously read getter or forwarded alias.
+    private alias Targets = Int32 | Set(Int32)
+
+    @last : Array(Int32)
+    @fields = {} of Int32 => Hash(Int32, Targets)
+    @results = {} of Int32 => Targets
+
+    private def initialize(@plan : ProjectNativeInstanceEmissionPlan, @remaining : Int32)
       @last = Array(Int32).new(@plan.root_slot_count, -1)
     end
 
-    def self.releases(plan : ProjectNativeInstanceEmissionPlan) : Hash(Int32, Array(Int32))?
+    def self.releases(plan : ProjectNativeInstanceEmissionPlan, *,
+                      max_choice_visits : Int32 = MAX_CHOICE_VISITS) : Hash(Int32, Array(Int32))?
+      raise ArgumentError.new("graph choice budget must be nonnegative") if max_choice_visits < 0
       return if plan.program.joined_thread || plan.program.foreign_retention
-      new(plan).schedule
+      new(plan, Math.min(max_choice_visits, MAX_CHOICE_VISITS)).schedule
     end
 
     protected def schedule : Hash(Int32, Array(Int32))?
@@ -49,30 +57,80 @@ module AdamasV2
           ref = arguments[write.value_id - 1].as?(ProjectNativeInstanceRootRef) || return false
           target = @plan.construction_root_slot(ref.slot)
         end
-        (@fields[slot] ||= {} of Int32 => Int32)[write.field.index] = target
+        (@fields[slot] ||= {} of Int32 => Targets)[write.field.index] = target
       end
       true
     end
 
-    private def origin(reference : ProjectNativeInstanceReference) : Int32?
+    private def origin(reference : ProjectNativeInstanceReference) : Targets?
       case reference
       when ProjectNativeInstanceRootRef   then @plan.construction_root_slot(reference.slot)
       when ProjectNativeInstanceResultRef then @results[reference.value_id]?
       end
     end
 
+    # Charge before expanding a set, including repeated visits after joins.
+    # Exact programs keep the original linear replay with no choice cost.
+    private def visit(targets : Targets, & : Int32 ->) : Bool
+      if targets.is_a?(Int32)
+        yield targets
+      else
+        return false if targets.size > @remaining
+        @remaining -= targets.size
+        targets.each { |slot| yield slot }
+      end
+      true
+    end
+
+    private def touch(targets : Targets, index : Int32) : Bool
+      visit(targets) { |slot| @last[slot] = index }
+    end
+
+    private def compact(slots : Set(Int32)) : Targets
+      slots.size == 1 ? slots.first : slots
+    end
+
+    private def read_field(owners : Targets, field : Int32) : Targets?
+      return @fields[owners]?.try(&.[field]?) if owners.is_a?(Int32)
+      found = Set(Int32).new
+      complete = visit(owners) do |owner|
+        targets = @fields[owner]?.try(&.[field]?) || return
+        return unless visit(targets) { |slot| found << slot }
+      end
+      compact(found) if complete
+    end
+
+    private def write_field(owners : Targets, field : Int32, value : Targets, index : Int32) : Bool
+      visit(owners) do |owner|
+        fields = @fields[owner]? || return false
+        old = fields[field]? || return false
+        if owners.is_a?(Int32)
+          # The replaced edge was live through the complete setter.
+          return false unless touch(old, index)
+          fields[field] = value
+        else
+          # Only one candidate is actually written. Any other one keeps
+          # its old edge. A later definite store may kill both possibilities.
+          merged = Set(Int32).new
+          return false unless visit(old) { |slot| merged << slot }
+          return false unless visit(value) { |slot| merged << slot }
+          fields[field] = compact(merged)
+        end
+      end
+    end
+
     private def invoke(call : ProjectNativeInstanceInvocation, index : Int32) : Bool
       receiver = origin(call.receiver) || return false
-      @last[receiver] = index
+      return false unless touch(receiver, index)
       ir = call.method_ir
       first = @plan.invocation_root_slot(call.result_id)
       argument = nil
       call.argument_count.times do |i|
         value = call.argument_at(i)
         next unless value.is_a?(ProjectNativeInstanceReference)
-        slot = origin(value) || return false
-        @last[slot] = index
-        argument = slot if i == 0
+        slots = origin(value) || return false
+        return false unless touch(slots, index)
+        argument = slots if i == 0
         return false unless first || ir.reference_tail || ir.forwarded_reference_formal
       end
 
@@ -84,35 +142,45 @@ module AdamasV2
       elsif tail = ir.reference_tail
         return false if tail.call
         if store = tail.store
-          fields = @fields[receiver]? || return false
-          old = fields[store.field.index]? || return false
-          # The setter uses the owner at the very end of this edge's
-          # lifetime. No earlier use can extend the old target past it.
-          @last[old] = index
-          fields[store.field.index] = argument || return false
+          return false unless argument && write_field(receiver, store.field.index, argument, index)
         end
       elsif formal = ir.forwarded_reference_formal
         @results[call.result_id] = formal.value_id == 0 ? receiver : (argument || return false)
       elsif read = ir.reference_getter_read
         # Snapshot the identity now. Re-reading the field at a later SSA
         # use would follow a replacement instead of the saved reference.
-        fields = @fields[receiver]? || return false
-        target = fields[read.field.not_nil!.index]? || return false
+        target = read_field(receiver, read.field.not_nil!.index) || return false
         @results[call.result_id] = target
-        @last[target] = index
+        return false unless touch(target, index)
       elsif ir.method.result_type.kind.reference?
         return false
       end
       true
     end
 
+    # The sealed arms name fresh allocations in this invocation. Internal
+    # branch IDs are representatives only. Follow every leaf, even when
+    # several tests use the same parameter or name the same allocation.
+    private def alternatives(choice : ProjectNativeInstanceIRReferenceChoice, values : Hash(Int32, Targets)) : Targets?
+      slots = Set(Int32).new
+      choice.each_guard do |guard|
+        return if @remaining == 0
+        @remaining -= 1
+        unless guard.then_choice
+          slots << (values[guard.then_id]?.as?(Int32) || return)
+        end
+        unless guard.else_choice
+          slots << (values[guard.else_id]?.as?(Int32) || return)
+        end
+      end
+      compact(slots) unless slots.empty?
+    end
+
     # Map the method's sealed SSA namespace into this invocation's logical
     # range. All intermediate targets are protected until the call returns.
     private def factory(call : ProjectNativeInstanceInvocation, first : Int32) : Bool
       ir = call.method_ir
-      return false if ir.return_choice
-      result = @plan.invocation_result_root_slot(call.result_id) || return false
-      values = {} of Int32 => Int32
+      values = {} of Int32 => Targets
       call.argument_count.times do |i|
         arg = call.argument_at(i)
         if arg.is_a?(ProjectNativeInstanceReference)
@@ -128,25 +196,33 @@ module AdamasV2
         when .initialize_field?
           field = op.field.not_nil!
           next unless field.value_type.kind.reference?
-          owner = values[op.receiver_id.not_nil!]? || return false
+          owner = values[op.receiver_id.not_nil!]?.as?(Int32) || return false
           target = values[op.left_id.not_nil!]? || return false
-          (@fields[owner] ||= {} of Int32 => Int32)[field.index] = target
+          (@fields[owner] ||= {} of Int32 => Targets)[field.index] = target
         when .call_int32?
           nested = op.scalar_call.not_nil!
-          return false if nested.choice
           next unless id = nested.reference_id
           store = nested.target.local_reference_setter || return false
-          owner = values[op.receiver_id.not_nil!]? || return false
-          target = values[id]? || return false
+          owner = values[op.receiver_id.not_nil!]?.as?(Int32) || return false
+          target = if choice = nested.choice
+                     alternatives(choice, values) || return false
+                   else
+                     values[id]? || return false
+                   end
           fields = @fields[owner]? || return false
           fields[store.field.index] = target
         when .return_value?
-          return false unless values[op.left_id.not_nil!]? == result
+          if choice = op.return_choice
+            @results[call.result_id] = alternatives(choice, values) || return false
+          else
+            result = @plan.invocation_result_root_slot(call.result_id) || return false
+            return false unless values[op.left_id.not_nil!]? == result
+            @results[call.result_id] = result
+          end
         else
           return false
         end
       end
-      @results[call.result_id] = result
       true
     end
 
@@ -165,10 +241,13 @@ module AdamasV2
           slot = pending.pop
           next if @last[slot] > index
           next unless fields = @fields[slot]?
-          fields.each_value do |target|
-            next if @last[target] >= index
-            @last[target] = index
-            pending << target
+          fields.each_value do |targets|
+            complete = visit(targets) do |target|
+              next if @last[target] >= index
+              @last[target] = index
+              pending << target
+            end
+            return unless complete
           end
         end
       end

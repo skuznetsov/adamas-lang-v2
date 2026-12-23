@@ -641,6 +641,21 @@ reuse of its former owner's slot with direct emission and partial SROA.
 These controls measure root retention and capacity. Recheck on changes
 to reference transfers, physical projection, lifetime observers or GC.
 
+For dynamic factory returns the same [v5 replay](src/adamas_v2/native/native_instance_graph_lifetime.cr)
+keeps all possible return slots and propagates their directed field edges.
+An ambiguous store can leave each candidate untouched. Replacing every
+candidate's edge retired a needed root at instruction 8 instead of 11 in
+the [saved-owner test](spec/native/project_native_instance_program_spec.cr).
+The 4,096-visit budget spans all calls and final propagation. On the
+two-owner control 60 successive writes fit and 61 restored the full v4
+schedule. The [product probe](spec/native/fixtures/instance-choice-lifetime.c)
+checks root identities before later allocations, reuse and weak links
+after worker exit. Across both runtime choices in debug and release, the
+physical table shrank from 9 to 7 slots for direct emission and from 7 to
+6 with partial SROA. Neither case proves immediate collection of an
+unselected arm. Recheck on changes to choice lowering, field effects,
+the visit budget, slot packing or collector policy.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

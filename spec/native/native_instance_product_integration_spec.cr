@@ -8377,8 +8377,8 @@ describe "ProductCompiler last-use root lifetimes" do
   end
 end
 
-private def root_reuse_test_manifest(scratch : String) : String
-  manifest = JSON.parse(File.read(NATIVE_INSTANCE_PRODUCT_ROOT))
+private def root_reuse_test_manifest(scratch : String, *, partial : Bool = false) : String
+  manifest = JSON.parse(File.read(partial ? partial_graph_test_manifest(scratch) : NATIVE_INSTANCE_PRODUCT_ROOT))
   manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-reuse-v4")
   path = File.join(scratch, "root-reuse-manifest.json")
   File.write(path, manifest.to_json)
@@ -8773,6 +8773,127 @@ describe "ProductCompiler graph root lifetimes" do
               stderr.to_s.should be_empty
               stdout.to_s.should eq(oracle[:stdout] + "all graph links collected\n")
             end
+          end
+        end
+      end
+    end
+  end
+end
+
+private def choice_graph_lifetime_source(choice : Int32) : String
+  <<-CRYSTAL
+    class Node
+      def initialize(@value : ::Int32)
+        @link = self
+      end
+
+      def replace(other : ::Node, unused : ::Int32) : ::Int32
+        @link = other
+        17
+      end
+
+      def link(unused : ::Int32) : ::Node
+        @link
+      end
+
+      def read(delta : ::Int32) : ::Int32
+        @value + delta
+      end
+
+      def choose(value : ::Int32) : ::Node
+        dead = ::Node.new(20)
+        first = ::Node.new(value)
+        child = ::Node.new(30)
+        second = ::Node.new(40)
+        other = ::Node.new(50)
+        incoming = ::Node.new(60)
+        first.replace(child, 0)
+        second.replace(other, 0)
+        incoming.replace(first, 0)
+        dead.replace(incoming, 0)
+        if value > 30
+          first
+        else
+          second
+        end
+      end
+    end
+
+    owner = Node.new(10)
+    chosen = owner.choose(#{choice})
+    saved = chosen.link(0)
+    later = Node.new(80)
+    puts(chosen.read(1))
+    newest = Node.new(90)
+    puts(saved.read(1))
+    puts(later.read(1))
+    puts(newest.read(1))
+    puts(owner.read(1))
+    CRYSTAL
+end
+
+# Collect at each real publication and retirement, including factory-local
+# stores through the caller's result-root pointer.
+private def instrument_choice_graph_lifetimes(ir : String) : String
+  ir = ir.gsub("@GC_malloc(", "@adamas_spec_allocate(")
+  stores = 0
+  lines = [] of String
+  ir.each_line do |line|
+    lines << line
+    if match = line.match(/\A  store volatile ptr (?:%[\w.]+|null), ptr (%(?:root_slot_\d+|result_root(?:_\d+)?))\z/)
+      lines << "  call void @adamas_spec_root_event(ptr #{match[1]})"
+      stores += 1
+    end
+  end
+  stores.should be > 0
+  ir = instrument_partial_graph_roots(lines.join("\n"))
+  start = ir.index("define i32 @adamas_spec_program() {") || raise "missing program"
+  finish = ir.index("\n}", start) || raise "unterminated program"
+  body = ir.byte_slice(start, finish - start)
+  body = replace_native_instance_ir_line(body + "\n", "  ret i32 0",
+    "  call void @adamas_spec_finish()\n  ret i32 0").rstrip
+  ir.sub(ir.byte_slice(start, finish - start), body) + <<-LLVM
+
+    declare void @adamas_spec_root_event(ptr)
+    declare void @adamas_spec_finish()
+
+    LLVM
+end
+
+describe "ProductCompiler dynamic graph root lifetimes" do
+  it "retires incoming factory nodes while preserving both possible graphs and a saved getter" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("choice-graph-lifetimes") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-choice-lifetime.c"))
+      {11, 71}.each do |choice|
+        project = File.join(scratch, "project-#{choice}")
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), choice_graph_lifetime_source(choice))
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq(choice == 11 ? "41\n51\n81\n91\n11\n" : "72\n31\n81\n91\n11\n")
+        {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+          partial = !schedule.direct?
+          manifest = graph_lifetime_test_manifest(scratch, partial: partial)
+          {"debug", "release"}.each do |mode|
+            output = File.join(scratch, "#{choice}-#{schedule}-#{mode}")
+            observation = observe_native_instance_emission(project, output, mode, report_enabled: true,
+              manifest: manifest, instance_optimization: schedule,
+              transform_ir: ->(ir : String) { instrument_choice_graph_lifetimes(ir) }, link_object: host)
+            ir = observation.assembler_input.not_nil!
+            physical = ->(input : String) { input.match(/@instance_roots = internal global \[(\d+) x ptr\]/).not_nil![1].to_i }
+            roots = physical.call(ir)
+            baseline = observe_native_instance_emission(project, File.join(scratch, "v4-#{choice}-#{schedule}-#{mode}"), mode,
+              report_enabled: true, manifest: root_reuse_test_manifest(scratch, partial: partial), instance_optimization: schedule)
+            baseline_roots = physical.call(baseline.assembler_input.not_nil!)
+            {baseline_roots, roots}.should eq(partial ? {7, 6} : {9, 7})
+            ir.should contain("icmp sgt i32 %argument, 30")
+            ir.should match(/select i1 %link_condition_\d+, ptr %result_root(?:_\d+)?, ptr %result_root(?:_\d+)?/)
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"),
+              args: [partial ? "1" : "0"], output: stdout, error: stderr)
+            status.success?.should be_true, "#{choice} #{schedule} #{mode} (#{status}): #{stderr}"
+            stderr.to_s.should be_empty
+            stdout.to_s.should eq(oracle[:stdout] + "all choice links collected\n")
           end
         end
       end

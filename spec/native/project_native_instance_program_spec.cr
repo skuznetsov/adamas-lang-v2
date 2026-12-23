@@ -7126,7 +7126,207 @@ private def graph_release_index(releases : Hash(Int32, Array(Int32)), slot : Int
   releases.find! { |_, slots| slots.includes?(slot) }[0]
 end
 
+private def graph_budget_program(*, writes : Int32 = 0, dynamic : Bool = true)
+  prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+  result = dynamic ? "if flag > 0\n      a\n    else\n      b\n    end" : "a"
+  stores = (0...writes).join("\n") do |i|
+    "value#{i} = Node.new(#{i})\nputs(selected.replace(value#{i}, 0))"
+  end
+  build_foreign_graph_variant(prefix + <<-CRYSTAL)
+      def choose(flag : ::Int32) : ::Node
+        dead = ::Node.new(flag)
+        a = ::Node.new(11)
+        b = ::Node.new(37)
+        #{result}
+      end
+    end
+
+    owner = Node.new(1)
+    selected = owner.choose(0)
+    #{stores}
+    barrier = Node.new(99)
+    puts(selected.read(1))
+    puts(barrier.read(1))
+    CRYSTAL
+end
+
 describe "direct graph root lifetimes" do
+  it "falls back completely one visit below the choice budget" do
+    program = graph_budget_program
+    with_last_use_root_policy(policy: GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      exact = AdamasV2::NativeInstanceGraphLifetime.releases(plan, max_choice_visits: 3).not_nil!
+      AdamasV2::NativeInstanceGraphLifetime.releases(plan, max_choice_visits: 2).should be_nil
+      expect_raises(ArgumentError) { AdamasV2::NativeInstanceGraphLifetime.releases(plan, max_choice_visits: -1) }
+      expect_raises(ArgumentError) { AdamasV2::NativeInstanceRootLifetime.releases(plan, max_choice_visits: -1) }
+      short = AdamasV2::NativeInstanceRootLifetime.releases(plan, max_choice_visits: 2).not_nil!
+      AdamasV2::NativeInstanceRootLifetime.releases(plan, max_choice_visits: 3).should eq(exact)
+      with_last_use_root_policy(policy: REUSABLE_ROOT_POLICY) do |fallback_path|
+        fallback = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(fallback_path))
+        short.should eq(AdamasV2::NativeInstanceRootLifetime.releases(fallback).not_nil!)
+      end
+      short.should_not eq(exact)
+    end
+    exact_program = graph_budget_program(dynamic: false)
+    with_last_use_root_policy(policy: GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(exact_program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      AdamasV2::NativeInstanceGraphLifetime.releases(plan, max_choice_visits: 0).should_not be_nil
+    end
+  end
+
+  it "caps repeated weak updates even when a caller requests a larger budget" do
+    # Each write adds a fresh candidate to both owners' possible edges.
+    # Sixty writes fit in 4,096 visits. One more exceeds the global cap.
+    with_last_use_root_policy(policy: GRAPH_ROOT_POLICY) do |path|
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      within = AdamasV2::ProjectNativeInstanceEmissionPlan.build(graph_budget_program(writes: 60), facts)
+      AdamasV2::NativeInstanceGraphLifetime.releases(within).should_not be_nil
+
+      program = graph_budget_program(writes: 61)
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      AdamasV2::NativeInstanceGraphLifetime.releases(plan).should be_nil
+      AdamasV2::NativeInstanceGraphLifetime.releases(plan, max_choice_visits: Int32::MAX).should be_nil
+      with_last_use_root_policy(policy: REUSABLE_ROOT_POLICY) do |fallback_path|
+        fallback = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(fallback_path))
+        AdamasV2::NativeInstanceRootLifetime.releases(plan).should eq(AdamasV2::NativeInstanceRootLifetime.releases(fallback).not_nil!)
+      end
+    end
+  end
+
+  it "keeps the untouched owner's edges after a store through a dynamic result" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+    program = build_foreign_graph_variant(prefix + <<-CRYSTAL)
+        def choose(flag : ::Int32) : ::Node
+          dead = ::Node.new(flag)
+          a = ::Node.new(11)
+          b = ::Node.new(37)
+          c = ::Node.new(53)
+          if flag > 2
+            a.replace(b, 0)
+          else
+            a.replace(c, 0)
+          end
+          b.replace(a, 0)
+          c.replace(a, 0)
+          if flag > 0
+            a
+          else
+            b
+          end
+        end
+      end
+
+      owner = Node.new(1)
+      selected = owner.choose(0)
+      saved = selected.link(0)
+      replacement = Node.new(72)
+      puts(selected.replace(replacement, 0))
+      after = saved.link(0)
+      barrier = Node.new(91)
+      puts(after.read(1))
+      puts(barrier.read(1))
+      CRYSTAL
+    with_last_use_root_policy(policy: GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      releases = AdamasV2::NativeInstanceGraphLifetime.releases(plan).not_nil!
+      factory = program.invocations.first
+      first = plan.invocation_root_slot(factory.result_id).not_nil!
+      read = program.invocations.find! { |call| call.method_ir.method.name == "read" }
+      graph_release_index(releases, first).should eq(program.instructions.index!(factory))
+      # For flag = 0 the saved owner is a. The write changes b, so
+      # the next getter still reads c. A strong update would lose c.
+      (1..3).each do |offset|
+        graph_release_index(releases, first + offset).should eq(program.instructions.index!(read))
+      end
+      replacement = plan.construction_root_slot(program.constructions[1].logical_object_id)
+      graph_release_index(releases, replacement).should eq(program.instructions.index!(read))
+    end
+  end
+
+  it "charges conditional edges across calls even when only final propagation expands them" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+    program = build_foreign_graph_variant(prefix + <<-CRYSTAL)
+        def choose(flag : ::Int32) : ::Node
+          root = ::Node.new(flag)
+          x = ::Node.new(11)
+          y = ::Node.new(37)
+          if flag > 0
+            root.replace(x, 0)
+          else
+            root.replace(y, 0)
+          end
+          root
+        end
+      end
+
+      owner = Node.new(1)
+      first = owner.choose(3)
+      second = owner.choose(0)
+      puts(first.read(1))
+      puts(second.read(1))
+      CRYSTAL
+    with_last_use_root_policy(policy: GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      releases = AdamasV2::NativeInstanceGraphLifetime.releases(plan, max_choice_visits: 6).not_nil!
+      AdamasV2::NativeInstanceGraphLifetime.releases(plan, max_choice_visits: 5).should be_nil
+      calls = program.invocations
+      calls.first(2).each_with_index do |call, index|
+        first = plan.invocation_root_slot(call.result_id).not_nil!
+        3.times do |offset|
+          graph_release_index(releases, first + offset).should eq(program.instructions.index!(calls[index + 2]))
+        end
+      end
+    end
+  end
+
+  it "tracks nested factory choices independently and snapshots the selected getter" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-inverted-choice/main.cr"))
+    prefix = template.split("x = Node.new", 2).first
+      .sub("    a = ::Holder.new(y, z)", "    dead = ::Holder.new(z, z)\n    a = ::Holder.new(y, z)")
+      .sub("  def read(delta", "  def keep(other : ::Node) : ::Node\n    self\n  end\n\n  def read(delta")
+    program = build_foreign_graph_variant(prefix + <<-CRYSTAL)
+      x = Node.new(11)
+      y = Node.new(71)
+      z = Node.new(91)
+      factory = Holder.new(x, y)
+      first = factory.choose(x, y, z, 2)
+      saved = first.item(0)
+      second = factory.choose(x, y, z, 0)
+      other = second.item(0)
+      forwarded = saved.keep(z)
+      barrier = Node.new(99)
+      puts(forwarded.read(1))
+      puts(other.read(1))
+      puts(barrier.read(1))
+      CRYSTAL
+    with_last_use_root_policy(policy: GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      releases = AdamasV2::NativeInstanceRootLifetime.releases(plan).not_nil!
+      calls = program.invocations
+      choices = calls.select { |call| call.method_ir.method.name == "choose" }
+      getters = calls.select { |call| call.method_ir.method.name == "item" }
+      forward = calls.find! { |call| call.method_ir.method.name == "keep" }
+      reads = calls.select { |call| call.method_ir.method.name == "read" }
+      choices.size.should eq(2)
+      choices.each_with_index do |call, index|
+        call.method_ir.allocation_count.should eq(4)
+        first = plan.invocation_root_slot(call.result_id).not_nil!
+        graph_release_index(releases, first).should eq(program.instructions.index!(call))
+        (1..3).each do |offset|
+          graph_release_index(releases, first + offset).should eq(program.instructions.index!(getters[index]))
+        end
+      end
+      x, y, z, factory, _ = program.constructions
+      release = ->(item : AdamasV2::ProjectNativeInstanceConstructInstruction) do
+        graph_release_index(releases, plan.construction_root_slot(item.logical_object_id))
+      end
+      release.call(factory).should eq(program.instructions.index!(choices.last))
+      release.call(x).should eq(program.instructions.index!(reads[1]))
+      release.call(y).should eq(program.instructions.index!(reads[1]))
+      release.call(z).should eq(program.instructions.index!(forward))
+    end
+  end
+
   it "keeps a shared target through the remaining holder after an overwrite" do
     template = File.read(File.join(__DIR__, "fixtures/instance-bridge-thread-forward/main.cr"))
     program = build_foreign_graph_variant(template.split("first = Payload.new", 2).first + <<-CRYSTAL)
@@ -7278,8 +7478,8 @@ describe "direct graph root lifetimes" do
     end
   end
 
-  it "preserves the v4 layout for opaque observers, recursive effects and runtime choices" do
-    {"foreign-self", "thread-publication", "recursive-retention", "inverted-choice"}.each do |fixture|
+  it "preserves the v4 layout for opaque observers and recursive effects" do
+    {"foreign-self", "thread-publication", "recursive-retention"}.each do |fixture|
       source = File.read(File.join(__DIR__, "fixtures/instance-bridge-#{fixture}/main.cr"))
       program = build_foreign_graph_variant(source)
       layouts = {REUSABLE_ROOT_POLICY, GRAPH_ROOT_POLICY}.map do |policy|
