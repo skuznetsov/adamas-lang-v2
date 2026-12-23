@@ -17,6 +17,7 @@ export TMPDIR="$out" CRYSTAL_CACHE_DIR="$out/cache"
 "$out/indexed" fragmented 72 v12
 "$out/indexed" fragmented 72 v13
 "$out/indexed" fragmented 72 v14
+"$out/indexed" striped 72 v15
 ```
 
 To compare the preceding linear scan with the index, build the same probe
@@ -57,8 +58,9 @@ by default. Use the optional third argument `v10` for the
 [prefix policy](../../docs/MEMORY_SDD.md#preserving-completed-root-loans).
 Use `v11` for [component replay](../../docs/MEMORY_SDD.md#independent-root-components)
 or `v12` for [reuse between proved components](../../docs/MEMORY_SDD.md#loans-between-proved-components).
-Use `v13` for [budgeted replay](../../docs/MEMORY_SDD.md#reserving-root-search-visits)
-or `v14` for [borrower deadlines](../../docs/MEMORY_SDD.md#pricing-borrower-lifetimes).
+Use `v13` for [budgeted replay](../../docs/MEMORY_SDD.md#reserving-root-search-visits),
+`v14` for [borrower deadlines](../../docs/MEMORY_SDD.md#pricing-borrower-lifetimes)
+or `v15` for [contiguous donors](../../docs/MEMORY_SDD.md#pricing-contiguous-donor-runs).
 All policies retain the same 4,096-visit cap.
 The Python comparison sweep uses v9 so it can still run older planners.
 Timing starts after the builder returns. Each process measures repeated
@@ -128,6 +130,14 @@ the release probe on 2026-12-23. The [460-pick test](../../spec/native/project_n
 instead reads the sole singleton last among potential borrowers. With
 4,096 visits the planner proves 372 branch schedules under v14 and 256
 under v13. Neither policy grants a loan on that input.
+
+The same 15 release runs under v15 matched the v14 layout fingerprints.
+Even `striped` has a later singleton that can use an isolated slot, so
+these runs exercise the single-slot fast path. To distinguish the
+policies, the [striped replay test](../../spec/native/project_native_instance_program_spec.cr)
+uses 316 interleaved four-object factories followed by a single two-slot
+request. With 4,096 visits v15 proves 240 branch schedules against 170
+under v14. Both make zero loans. This measures replay coverage only.
 
 ## Measurements
 

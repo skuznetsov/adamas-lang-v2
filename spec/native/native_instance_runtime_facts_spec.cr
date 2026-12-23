@@ -19,6 +19,7 @@ private SELECTIVE_INSTANCE_ROOT_POLICIES = {
   "registered-static-root-table-proved-reuse-v12",
   "registered-static-root-table-budget-reuse-v13",
   "registered-static-root-table-deadline-reuse-v14",
+  "registered-static-root-table-fragment-reuse-v15",
 }
 
 private def native_instance_runtime_manifest_path : String
@@ -546,6 +547,20 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
       deadline.allocation_effects.should eq(budget.allocation_effects)
       deadline.target_key_sha256.should_not eq(budget.target_key_sha256)
       expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { budget.assert_current! }
+
+      rewrite_native_instance_runtime_manifest(path) do |document|
+        native_instance_runtime_extension(document)["root_policy"].as_h["id"] =
+          JSON::Any.new("registered-static-root-table-fragment-reuse-v15")
+      end
+      fragment = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      deadline.prices_root_fragments?.should be_false
+      fragment.prices_root_fragments?.should be_true
+      fragment.prices_root_deadlines?.should be_true
+      fragment.reserves_root_search?.should be_true
+      fragment.reuses_proved_roots?.should be_true
+      fragment.allocation_effects.should eq(deadline.allocation_effects)
+      fragment.target_key_sha256.should_not eq(deadline.target_key_sha256)
+      expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { deadline.assert_current! }
     end
   end
 

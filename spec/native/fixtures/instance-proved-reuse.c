@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 void GC_init(void);
 void *GC_malloc(size_t);
@@ -16,11 +17,11 @@ void **adamas_spec_root_slots(void);
 size_t adamas_spec_root_count(void);
 
 static void **weak;
-static uintptr_t encoded[10];
-static int first_slot[10];
+static uintptr_t encoded[11];
+static int first_slot[11];
 static int allocations, publications, choice;
-/* One pick and an eligible borrower, or two picks and a late singleton. */
-static int two_picks, second_choice, release_second, expected;
+/* A second pick follows either a pair or two interleaved parent/child pairs. */
+static int two_picks, striped, second_choice, release_second, expected;
 
 static void collect(void) {
   uintptr_t before = GC_get_gc_no();
@@ -55,16 +56,21 @@ static void check_roots(void) {
 /* The first factory proves both alternatives. The wide factory exhausts
    replay and must retain every alternative through its final use. */
 static void check_allocation_boundary(void) {
-  int wide = expected - 5;
-  if (allocations != wide && allocations != expected - 1) return;
+  int wide = striped ? 7 : expected - 5;
+  if (allocations != wide && allocations != expected - 1 && !(striped && allocations == 5)) return;
   int selected = choice > 30 ? 1 : 2;
   int discarded = choice > 30 ? 2 : 1;
   expect_slot(first_slot[0], 0, "owner");
   expect_slot(first_slot[selected], selected, "selected");
   expect_slot(first_slot[discarded], -1, "proved donor");
+  if (striped) {
+    expect_slot(first_slot[selected + 2], selected + 2, "selected child");
+    expect_slot(first_slot[discarded + 2], -1, "discarded child");
+    if (allocations == 5) return;
+  }
   if (two_picks) {
-    int live = second_choice > 30 ? 3 : 4;
-    int other = second_choice > 30 ? 4 : 3;
+    int live = wide - (second_choice > 30 ? 2 : 1);
+    int other = wide - (second_choice > 30 ? 1 : 2);
     expect_slot(first_slot[live], live, "second selected");
     expect_slot(first_slot[other], release_second ? -1 : other,
                 allocations == wide ? "second discarded before wide" : "second discarded before last");
@@ -80,6 +86,10 @@ void adamas_spec_root_event(void **slot) {
   int id = object_id(*slot);
   if (id >= 0) {
     if (first_slot[id] >= 0) exit(18);
+    if (striped && index != id) {
+      fprintf(stderr, "publication %d used slot %d, expected %d\n", id, index, id);
+      exit(21);
+    }
     first_slot[id] = index;
     ++publications;
     if (!two_picks && id == 7) {
@@ -127,14 +137,16 @@ static void *run_program(void *opaque) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 2 && argc != 4) return 2;
+  striped = argc == 5 && strcmp(argv[4], "striped") == 0;
+  if (argc != 2 && argc != 4 && !striped) return 2;
   choice = atoi(argv[1]);
-  two_picks = argc == 4;
+  two_picks = argc >= 4;
   if (two_picks) {
     second_choice = atoi(argv[2]);
     release_second = atoi(argv[3]);
   }
-  expected = two_picks ? 10 : 8;
+  expected = striped ? 11 : (two_picks ? 10 : 8);
+  if (striped && adamas_spec_root_count() != (size_t)expected) return 3;
   for (int i = 0; i < expected; ++i) first_slot[i] = -1;
   GC_init();
   weak = GC_malloc_atomic_uncollectable(expected * sizeof(*weak));

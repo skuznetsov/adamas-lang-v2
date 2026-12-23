@@ -382,7 +382,7 @@ against accidental retention by the running thread.
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
 It changes how long a published pointer must remain in its slot.
-Policies v3 through v14 permit an explicit volatile null store after the last
+Policies v3 through v15 permit an explicit volatile null store after the last
 proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
@@ -611,7 +611,7 @@ choices, including after SROA, and that an expired member blocks the loan.
 
 ### Searching cleared root ranges
 
-For v7 through v14, index the earlier lenders in reverse call order and
+For v7 through v15, index the earlier lenders in reverse call order and
 each arm's possible starts in ascending projected order. A free start
 supplies its contiguous projected width and the first donor's deadline.
 Take componentwise maxima over alternatives and minima across required
@@ -788,6 +788,33 @@ Check both a lost replay and a useful reservation at the budget boundary.
 Force collection on the emitted path and observe the discarded root before
 the next allocation. A missed clear must fail even if all slots are empty
 at program exit.
+
+### Pricing contiguous donor runs
+
+The opt-in `registered-static-root-table-fragment-reuse-v15` policy
+refines v14 before setting aside search visits. Two isolated free slots
+cannot serve a two-slot borrower. Split each arm's ordered drops into
+maximal runs of consecutive ranks after SROA. A virtual allocation
+between two survivors leaves no gap. A retained physical slot does.
+
+For width W, take the latest deadline in any run of length at least W
+on each arm, then the earliest of those arm limits. A missing run on
+any arm rules out W. Every member of a qualifying run lies in some
+W-slot window. One such member must live through the request's lower
+bound on the latest use, even when the other members die earlier.
+Never borrow a deadline from an isolated slot to qualify a longer run.
+Use the v14 request index to price the narrowest eligible width.
+
+Processing a run of length L for at most L widths keeps the extra work
+linear in the charged branch matrix. Bound scratch space by the smallest
+arm's drop count. Keep the 4,096 visit cap, exact per-offset search,
+component fallback, publication and packing checks. An occupied offset
+or mismatched deadlines may still prevent a loan. The estimate cannot
+authorize a clear or a loan.
+
+Distinguish striped and contiguous donors under the same budget. Check
+unequal arm limits, a projected gap that closes, and collection before
+the next allocation with a deliberately omitted retirement.
 
 ### First returned method allocation
 

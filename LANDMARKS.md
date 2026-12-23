@@ -799,6 +799,18 @@ checks two conditional retirements instead of one at 30 visits and
 preserves the seven-slot loan at 24. Recheck after changes to forwarding,
 projected return origins, charging, root lifetimes or the collector.
 
+The opt-in [v15 policy](docs/MEMORY_SDD.md#pricing-contiguous-donor-runs)
+prices each width using deadlines from contiguous projected runs on every
+arm. In the [striped control](spec/native/project_native_instance_program_spec.cr)
+v14 reserved seven visits per lender for a pair that could never fit.
+At 4,096 visits v15 proves 240 branch schedules against 170, with zero
+loans in both. A contiguous pair still lends at 35 visits, as does a
+pair separated by a virtual object at 37. All 15 [singleton controls](tools/benchmarks/README.md#budgeted-component-replay)
+matched v14. At 32 visits the [forced GC control](spec/native/fixtures/instance-proved-reuse.c)
+observes the second retirement before the wide call in Direct debug and
+partial SROA release. Recheck after changes to arm order, projection,
+request deadlines, visit accounting or root publication.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

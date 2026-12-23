@@ -8185,9 +8185,11 @@ private COMPONENT_REUSE_ROOT_POLICY = "registered-static-root-table-component-re
 private PROVED_REUSE_ROOT_POLICY    = "registered-static-root-table-proved-reuse-v12"
 private BUDGET_REUSE_ROOT_POLICY    = "registered-static-root-table-budget-reuse-v13"
 private DEADLINE_REUSE_ROOT_POLICY  = "registered-static-root-table-deadline-reuse-v14"
+private FRAGMENT_REUSE_ROOT_POLICY  = "registered-static-root-table-fragment-reuse-v15"
 
 # The factories return one of two disjoint lists of width 4, 2 or 1.
-private def root_loan_factories(*, virtual_pick_prefix : Bool = false, forwarders : Bool = false, & : String::Builder ->)
+private def root_loan_factories(*, virtual_pick_prefix : Bool = false, forwarders : Bool = false,
+                                striped_middle : Bool = false, virtual_middle_gap : Bool = false, & : String::Builder ->)
   prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
   source = String.build do |io|
     io << prefix
@@ -8200,13 +8202,23 @@ private def root_loan_factories(*, virtual_pick_prefix : Bool = false, forwarder
       if virtual_pick_prefix && name == "pick"
         io << "      unused = ::Node.new(19)\n      unused.step(1)\n"
       end
-      count.times { |i| io << "      n#{i} = ::Node.new(#{i + 10})\n" }
-      half = count // 2
-      2.times do |arm|
-        start = arm * half
-        (half - 1).times { |offset| io << "      n#{start + offset}.replace(n#{start + offset + 1}, 0)\n" }
+      count.times do |i|
+        if virtual_middle_gap && name == "middle" && i == 1
+          io << "      unused = ::Node.new(19)\n      unused.step(1)\n"
+        end
+        io << "      n#{i} = ::Node.new(#{i + 10})\n"
       end
-      io << "      if flag > 0\n        n0\n      else\n        n#{half}\n      end\n    end\n"
+      half = count // 2
+      if striped_middle && name == "middle"
+        2.times { |arm| io << "      n#{arm}.replace(n#{arm + 2}, 0)\n" }
+        io << "      if flag > 0\n        n0\n      else\n        n1\n      end\n    end\n"
+      else
+        2.times do |arm|
+          start = arm * half
+          (half - 1).times { |offset| io << "      n#{start + offset}.replace(n#{start + offset + 1}, 0)\n" }
+        end
+        io << "      if flag > 0\n        n0\n      else\n        n#{half}\n      end\n    end\n"
+      end
     end
     io << "  end\nowner = Node.new(1)\n"
     yield io
@@ -9259,7 +9271,7 @@ describe "budgeted proved root slot loans after scalar replacement" do
       io << "a = owner.middle(0)\nb = owner.pick(1)\nf = owner.wide(1)\n"
       io << "puts(f.read(1))\nputs(b.read(1))\nputs(a.read(1))\n"
     end
-    results = [PROVED_REUSE_ROOT_POLICY, BUDGET_REUSE_ROOT_POLICY, DEADLINE_REUSE_ROOT_POLICY].map do |policy|
+    results = [PROVED_REUSE_ROOT_POLICY, BUDGET_REUSE_ROOT_POLICY, DEADLINE_REUSE_ROOT_POLICY, FRAGMENT_REUSE_ROOT_POLICY].map do |policy|
       result = nil
       with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, policy) do |path|
         plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
@@ -9282,6 +9294,7 @@ describe "budgeted proved root slot loans after scalar replacement" do
     end
     results[0][0].loans.should be_empty
     results[2].should eq(results[1])
+    results[3].should eq(results[2])
     schedule, base, pick_id, middle_id = results[2]
     schedule.loans.keys.sort.should eq([base + 1, base + 2])
     (base + 1..base + 2).each do |slot|
@@ -9442,7 +9455,7 @@ describe "deadline-aware root search reservations" do
 
     small = chained_root_loan_program(1)
     full_fit = budget_root_schedule(small, PROVED_REUSE_ROOT_POLICY, 4096)
-    [BUDGET_REUSE_ROOT_POLICY, DEADLINE_REUSE_ROOT_POLICY].each do |policy|
+    [BUDGET_REUSE_ROOT_POLICY, DEADLINE_REUSE_ROOT_POLICY, FRAGMENT_REUSE_ROOT_POLICY].each do |policy|
       budget_root_schedule(small, policy, 4096).should eq(full_fit)
     end
   end
@@ -9480,6 +9493,113 @@ describe AdamasV2::NativeInstanceRootLoanRequests do
       last[right.last] = x_end
       requests.minimum_width_after(first, arms, last).should eq(1)
       requests.minimum_width_after(x, arms, last).should be_nil
+    end
+  end
+
+  it "keeps a run's deadline separate from an isolated donor on the same arm" do
+    program = root_loan_factories do |io|
+      io << "a = owner.wide(1)\nm = owner.middle(0)\nb = owner.pick(0)\n"
+      io << "puts(m.read(1))\nputs(b.read(1))\nputs(a.read(1))\n"
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, FRAGMENT_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      requests = AdamasV2::NativeInstanceRootLoanRequests.new(plan, nil)
+      full = AdamasV2::NativeInstanceGraphLifetime.analyze(plan).not_nil!
+      wide, middle, pick = program.invocations.first(3)
+      first = plan.invocation_root_slot(wide.result_id).not_nil!
+      middle_end = graph_release_index(full.releases, plan.invocation_root_slot(middle.result_id).not_nil!)
+      pair_end = graph_release_index(full.releases, plan.invocation_root_slot(pick.result_id).not_nil!)
+      arms = full.branch_releases[wide.result_id].transform_values(&.dup)
+      left, right = arms.values
+      # Only the wider request ends early enough for these intact runs.
+      last = Array.new(plan.root_slot_count, 0)
+      last[left.last] = last[right.last] = middle_end
+      requests.minimum_width_after(first, arms, last).should eq(4)
+      # Model a retained third slot. Only the last slot of each arm
+      # lasts long enough, but on the left it stands alone.
+      left.delete_at(2)
+      last[left.last] = last[right.last] = pair_end
+      requests.minimum_width_after(first, arms, last).should be_nil
+      last[left[1]] = pair_end
+      requests.minimum_width_after(first, arms, last).should eq(2)
+    end
+  end
+end
+
+describe "fragmentation-aware root search reservations" do
+  it "reserves a pair across a gap removed by scalar replacement" do
+    program = root_loan_factories(virtual_middle_gap: true) do |io|
+      io << "a = owner.middle(0)\nb = owner.pick(1)\nf = owner.wide(1)\n"
+      io << "puts(f.read(1))\nputs(b.read(1))\nputs(a.read(1))\n"
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, FRAGMENT_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      middle, pick = program.invocations.first(2)
+      first = plan.invocation_root_slot(middle.result_id).not_nil!
+      pair = plan.invocation_root_slot(pick.result_id).not_nil!
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      projection = root_loan_projection(plan, proof)
+      projection[first + 1].should be_nil
+      AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 37).not_nil!.loans.should be_empty
+      # After replay (19 + 11), all seven remaining visits are needed
+      # for the two projected offsets on both arms.
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan, projection: projection, max_choice_visits: 37).not_nil!
+      schedule.loans.keys.sort.should eq([pair, pair + 1])
+      schedule.loans[pair].donors.values.should contain(first)
+      schedule.loans[pair + 1].donors.values.should contain(first + 2)
+    end
+  end
+
+  it "retains replay credit when alternating donor slots cannot fit a pair" do
+    program = root_loan_factories(striped_middle: true) do |io|
+      io << "a = owner.middle(1)\np = owner.pick(1)\nf = owner.wide(1)\n"
+      io << "puts(f.read(1))\nputs(p.read(1))\nputs(a.read(1))\n"
+    end
+    middle, pick, wide = program.invocations.first(3)
+    old = budget_root_schedule(program, DEADLINE_REUSE_ROOT_POLICY, 30)
+    current = budget_root_schedule(program, FRAGMENT_REUSE_ROOT_POLICY, 30)
+    old.branch_releases.keys.should eq([middle.result_id])
+    current.branch_releases.keys.should eq([middle.result_id, pick.result_id])
+    current.branch_releases.has_key?(wide.result_id).should be_false
+    current.loans.should be_empty
+  end
+
+  it "spends the shared cap on striped replay instead of impossible pair searches" do
+    count = 316
+    program = root_loan_factories(striped_middle: true) do |io|
+      count.times { |i| io << "m#{i} = owner.middle(1)\n" }
+      io << "p = owner.pick(1)\nputs(p.read(1))\n"
+      count.times { |i| io << "puts(m#{i}.read(1))\n" }
+    end
+    middles = program.invocations.select { |call| call.method_ir.method.name == "middle" }
+    old = budget_root_schedule(program, DEADLINE_REUSE_ROOT_POLICY, 4096)
+    current = budget_root_schedule(program, FRAGMENT_REUSE_ROOT_POLICY, 4096)
+    # Each middle costs 17 visits. A futile pair reservation would
+    # hold another seven visits per completed middle under pressure.
+    old.branch_releases.keys.should eq(middles.first(4096 // 24).map(&.result_id))
+    current.branch_releases.keys.should eq(middles.first(4096 // 17).map(&.result_id))
+    budget_root_schedule(program, FRAGMENT_REUSE_ROOT_POLICY, Int32::MAX).should eq(current)
+    old.loans.should be_empty
+    current.loans.should be_empty
+  end
+
+  it "lends each arm's contiguous pair through the borrower deadline" do
+    program = root_loan_factories do |io|
+      io << "a = owner.middle(1)\np = owner.pick(1)\nf = owner.wide(1)\n"
+      io << "puts(f.read(1))\nputs(p.read(1))\nputs(a.read(1))\n"
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, FRAGMENT_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      middle, pick, wide = program.invocations.first(3)
+      base = plan.invocation_root_slot(pick.result_id).not_nil!
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 35).not_nil!
+      schedule.branch_releases.has_key?(wide.result_id).should be_false
+      arms = schedule.branch_releases[middle.result_id]
+      2.times do |offset|
+        loan = schedule.loans[base + offset]
+        loan.result_id.should eq(middle.result_id)
+        loan.donors.should eq(arms.transform_values { |drops| drops[offset] })
+      end
     end
   end
 end
