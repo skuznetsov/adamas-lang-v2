@@ -756,6 +756,21 @@ debug and partial SROA release. Removing the first component's clears
 left a discarded graph rooted at the next allocation. Recheck on changes
 to reference transfers, budgets, projection, packing or GC.
 
+The opt-in [v12 policy](docs/MEMORY_SDD.md#loans-between-proved-components)
+allows proved components to exchange dynamic slots using only the visits
+left by replay. An interrupted component cannot lend or borrow, even if
+a later store connected an earlier allocation or SROA removed its first slot.
+In the [irregular planner case](spec/native/project_native_instance_program_spec.cr),
+replay spent 4,081 of 4,096 visits. A four-slot loan reduced the Direct
+table from 1,080 to 1,076 slots. It first fits at 4,092 visits. The
+[uniform controls](tools/benchmarks/README.md#component-replay) at 72
+and 128 groups retained v11 layouts. With a test budget of 25 visits,
+the [product probe](spec/native/fixtures/instance-proved-reuse.c) checked
+all four choices under forced GC in Direct debug and partial SROA release.
+The table shrank from eight slots to seven. Swapping the borrowed address
+to the live arm failed the slot check. Recheck after changes to partitioning,
+budgets, projection, packing, the collector or the root ABI.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

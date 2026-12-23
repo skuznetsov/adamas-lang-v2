@@ -16,6 +16,7 @@ private SELECTIVE_INSTANCE_ROOT_POLICIES = {
   "registered-static-root-table-chain-reuse-v9",
   "registered-static-root-table-prefix-reuse-v10",
   "registered-static-root-table-component-reuse-v11",
+  "registered-static-root-table-proved-reuse-v12",
 }
 
 private def native_instance_runtime_manifest_path : String
@@ -505,6 +506,19 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
       components.allocation_effects.should eq(prefix.allocation_effects)
       components.target_key_sha256.should_not eq(prefix.target_key_sha256)
       expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { prefix.assert_current! }
+
+      rewrite_native_instance_runtime_manifest(path) do |document|
+        native_instance_runtime_extension(document)["root_policy"].as_h["id"] =
+          JSON::Any.new("registered-static-root-table-proved-reuse-v12")
+      end
+      proved = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      components.reuses_proved_roots?.should be_false
+      proved.reuses_proved_roots?.should be_true
+      proved.replays_root_components?.should be_true
+      proved.preserves_root_loan_prefix?.should be_true
+      proved.allocation_effects.should eq(components.allocation_effects)
+      proved.target_key_sha256.should_not eq(components.target_key_sha256)
+      expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { components.assert_current! }
     end
   end
 

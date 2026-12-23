@@ -14,6 +14,7 @@ export TMPDIR="$out" CRYSTAL_CACHE_DIR="$out/cache"
 "$out/indexed" fragmented 16
 "$out/indexed" fragmented 60 v10
 "$out/indexed" fragmented 72 v11
+"$out/indexed" fragmented 72 v12
 ```
 
 To compare the preceding linear scan with the index, build the same probe
@@ -53,6 +54,7 @@ builds the native program and emission plan, and privately selects
 by default. Use the optional third argument `v10` for the
 [prefix policy](../../docs/MEMORY_SDD.md#preserving-completed-root-loans).
 Use `v11` for [component replay](../../docs/MEMORY_SDD.md#independent-root-components)
+or `v12` for [reuse between proved components](../../docs/MEMORY_SDD.md#loans-between-proved-components)
 with the same shared visit cap.
 The Python comparison sweep uses v9 so it can still run older planners.
 Timing starts after the builder returns. Each process measures repeated
@@ -175,6 +177,15 @@ each completed factory's ID and arm slots. The JSON policy is
 publishes zero loans. Complete replay may still produce `v11-prefix`
 when loan search exhausts its budget. Compare timings only alongside the
 reported layout and branch counts.
+
+For `v12`, the probe checks the layout fingerprint against `v11` for
+every size. These uniform workloads are a control. After 71 groups plus
+one wide and one middle call, the next guard leaves only two visits.
+The matrix charge fails and even a singleton loan needs five visits.
+The mixed schedule reports `v12-components`. For a positive control,
+the [planner spec](../../spec/native/project_native_instance_program_spec.cr)
+adds three picks and a wide call after 71 groups. The failed wide leaves
+15 visits, enough to borrow four slots from the first wide call.
 
 On 2026-12-23 the release probe above ran `chain` in four fresh processes
 per policy and size on Apple M2 Max with Crystal 1.21.1 and a private

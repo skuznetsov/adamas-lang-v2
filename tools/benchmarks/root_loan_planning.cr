@@ -68,7 +68,9 @@ module RootLoanPlanning
     raise "wrong logical size" unless plan.root_slot_count == 15 * groups + 1
     graph = AdamasV2::NativeInstanceGraphLifetime.analyze(plan)
     full = {"chain" => 7, "fragmented" => 3, "striped" => 1}[family] * groups
-    mixed = version == "v11" && groups >= 72
+    # After 215 complete factories, the next guard leaves only two
+    # visits. Even v12 cannot afford a two-arm singleton loan here.
+    mixed = {"v11", "v12"}.includes?(version) && groups >= 72
     expected = mixed ? 0 : (version == "v9" ? full : expected_prefix(family, groups))
     if graph.nil?
       raise "lost completed replay" if version != "v9" && expected
@@ -84,7 +86,7 @@ module RootLoanPlanning
       raise "packing did not publish the expected loans"
     end
     return "v4-fallback" unless graph
-    return "v11-components" if mixed
+    return "#{version}-components" if mixed
     schedule.loans.size == full ? version : "#{version}-prefix"
   end
 
@@ -149,22 +151,24 @@ module RootLoanPlanning
 
   def self.run(family, groups, manifest, version)
     raise "expected 1..128 groups" unless (1..128).includes?(groups)
-    policy_id = {
+    policies = {
       "v9"  => "registered-static-root-table-chain-reuse-v9",
       "v10" => "registered-static-root-table-prefix-reuse-v10",
       "v11" => "registered-static-root-table-component-reuse-v11",
-    }[version]
-    plan = RootLoanInput.build(RootLoanWorkloads.source(family, groups), manifest, policy_id)
+      "v12" => "registered-static-root-table-proved-reuse-v12",
+    }
+    source = RootLoanWorkloads.source(family, groups)
+    plan = RootLoanInput.build(source, manifest, policies[version])
     schedule = Lifetime.analyze(plan).not_nil!
     result = layout(plan)
     policy = check(plan, family, groups, schedule, result, version)
-    if version == "v11" && groups <= 71
-      # Complete replay must preserve v10's actual layout and donor mappings.
-      baseline = RootLoanInput.build(RootLoanWorkloads.source(family, groups), manifest, "registered-static-root-table-prefix-reuse-v10")
+    if version == "v12" || (version == "v11" && groups <= 71)
+      reference = version == "v12" ? "v11" : "v10"
+      baseline = RootLoanInput.build(source, manifest, policies[reference])
       old_schedule = Lifetime.analyze(baseline).not_nil!
       old_result = layout(baseline)
-      check(baseline, family, groups, old_schedule, old_result, "v10")
-      raise "v10 layout changed" unless fingerprint(plan, schedule, result) == fingerprint(baseline, old_schedule, old_result)
+      check(baseline, family, groups, old_schedule, old_result, reference)
+      raise "#{reference} layout changed" unless fingerprint(plan, schedule, result) == fingerprint(baseline, old_schedule, old_result)
     end
     analysis = measure(groups, schedule) { Lifetime.analyze(plan).not_nil! }
     direct = measure(groups, result) { layout(plan) }
@@ -179,8 +183,8 @@ module RootLoanPlanning
   end
 end
 
-unless (2..3).includes?(ARGV.size) && {"v9", "v10", "v11"}.includes?(ARGV[2]? || "v9")
-  abort "usage: root_loan_planning chain|fragmented|striped GROUPS [v9|v10|v11]"
+unless (2..3).includes?(ARGV.size) && {"v9", "v10", "v11", "v12"}.includes?(ARGV[2]? || "v9")
+  abort "usage: root_loan_planning chain|fragmented|striped GROUPS [v9|v10|v11|v12]"
 end
 manifest = ENV.fetch("ADAMAS_TEST_TOOLCHAIN_MANIFEST", "tools/native/toolchain-manifest.json")
 RootLoanPlanning.run(ARGV[0], ARGV[1].to_i, manifest, ARGV[2]? || "v9")

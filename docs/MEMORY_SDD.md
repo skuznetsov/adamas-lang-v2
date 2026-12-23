@@ -26,6 +26,8 @@ The opt-in [prefix policy](#preserving-completed-root-loans) keeps
 completed loans if search runs out of visits after full lifetime analysis.
 The opt-in [component policy](#independent-root-components) isolates
 budget exhaustion during lifetime analysis itself.
+The opt-in [proved reuse policy](#loans-between-proved-components)
+allows completed components to exchange root slots after such exhaustion.
 The shipped policy still retains bindings until exit.
 The legacy `../adamas` checkout is dirty/in-progress.
 The legacy excerpts below establish inspected source shape.
@@ -380,7 +382,7 @@ against accidental retention by the running thread.
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
 It changes how long a published pointer must remain in its slot.
-Policies v3 through v11 permit an explicit volatile null store after the last
+Policies v3 through v12 permit an explicit volatile null store after the last
 proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
@@ -609,7 +611,7 @@ choices, including after SROA, and that an expired member blocks the loan.
 
 ### Searching cleared root ranges
 
-For v7 through v11, index the earlier lenders in reverse call order and
+For v7 through v12, index the earlier lenders in reverse call order and
 each arm's possible starts in ascending projected order. A free start
 supplies its contiguous projected width and the first donor's deadline.
 Take componentwise maxima over alternatives and minima across required
@@ -689,6 +691,28 @@ Check exhaustion at the last use and during propagation, a late store
 joining previously separate factories, an exact component after a failed
 one, and agreement with v10 when replay fits. Force collection between a
 proved factory and a conservative one and check root identity on both arms.
+
+### Loans between proved components
+
+The opt-in `registered-static-root-table-proved-reuse-v12` policy permits
+dynamic reuse on a mixed v11 schedule. Only completed components publish
+lenders. Mark every logical slot of an interrupted component, including
+slots removed by SROA. Exclude these borrowers before searching for donors.
+The first logical slot identifies the whole fresh range because partitioning
+joins all allocations of each call. A later strong edge can therefore
+exclude an earlier construction or factory from borrowing.
+
+Reopen a reserved slot immediately after its borrower's last use, even
+when the next instruction is skipped. Use only unspent visits for the v10
+search, including chains.
+Keep conservative slots in the combined static packing. Require a strict
+capacity reduction and validate the entire trial layout before emission.
+The collector, allocation effects, observer exclusions and default policy
+are unchanged.
+
+Check both sides of the remaining search budget, a late edge to a failed
+component, and a later independent borrower. Check both outcomes of the
+donor call under forced collection, including the conservative roots.
 
 ### First returned method allocation
 

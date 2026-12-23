@@ -1,3 +1,4 @@
+require "bit_array"
 require "./native_instance_root_loan_index"
 require "./native_instance_root_components"
 
@@ -53,7 +54,7 @@ module AdamasV2
     end
 
     protected def schedule : NativeInstanceRootSchedule?
-      mixed = false
+      unproved = nil
       if @plan.runtime_facts.replays_root_components?
         components = NativeInstanceRootComponents.build(@plan).try(&.partition) || return
         committed = {} of Int32 => NativeInstanceRootSchedule::Releases
@@ -69,8 +70,11 @@ module AdamasV2
             # Only exhausted visits permit local fallback. Do not publish
             # early clears, even if the last charge failed in propagation.
             return unless @charge_failed
-            mixed = true
-            component.slots.each { |slot| @last[slot] = component.deadline }
+            excluded = unproved ||= BitArray.new(@last.size)
+            component.slots.each do |slot|
+              @last[slot] = component.deadline
+              excluded[slot] = true
+            end
           end
           # Hash#clear scans retained capacity. Do not pay for a large
           # earlier component again at every subsequent singleton.
@@ -100,8 +104,9 @@ module AdamasV2
       releases = NativeInstanceRootSchedule::Releases.new
       @last.each_with_index { |index, slot| (releases[index] ||= [] of Int32) << slot }
       loans = {} of Int32 => NativeInstanceRootLoan
-      if !mixed && @plan.runtime_facts.reuses_unselected_roots? && !@branches.empty?
-        return unless plan_loans(loans)
+      if (unproved.nil? || @plan.runtime_facts.reuses_proved_roots?) &&
+         @plan.runtime_facts.reuses_unselected_roots? && !@branches.empty?
+        return unless plan_loans(loans, unproved)
       end
       NativeInstanceRootSchedule.new(releases, @branches, loans)
     end
@@ -134,7 +139,7 @@ module AdamasV2
     # One offset is reserved on every arm through the same instruction.
     private record Reservation, lender : Int32, starts : Hash(Int32, Int32), offset : Int32
 
-    private def plan_loans(loans : Hash(Int32, NativeInstanceRootLoan)) : Bool
+    private def plan_loans(loans : Hash(Int32, NativeInstanceRootLoan), unproved : BitArray?) : Bool
       # Bound refinement even when the width and deadline maxima repeatedly
       # come from different slots. One full singleton search per logical
       # root pays for one lender, each arm and one exact match per arm.
@@ -162,6 +167,9 @@ module AdamasV2
           id = instruction.result_id
           if factories && next_lender < lenders.size && instruction.method_ir.method.result_type.kind.reference? &&
              (first = @plan.invocation_root_slot(id))
+            # Partitioning joins the entire fresh range, even if SROA
+            # removes its first slot. Only committed branches can lend.
+            next if unproved.try(&.[first])
             members = (first...(first + instruction.method_ir.allocation_count)).select { |slot| rank(slot) }
             unless members.empty?
               return @plan.runtime_facts.preserves_root_loan_prefix? unless lend_within_budget?(members, index, lenders, reopen, loans)
@@ -179,6 +187,7 @@ module AdamasV2
         when ProjectNativeInstanceConstructInstruction
           next if next_lender == lenders.size
           borrower = @plan.construction_root_slot(instruction.logical_object_id)
+          next if unproved.try(&.[borrower])
           return @plan.runtime_facts.preserves_root_loan_prefix? unless lend_within_budget?([borrower], index, lenders, reopen, loans)
         end
       end

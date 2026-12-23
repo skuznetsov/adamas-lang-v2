@@ -9519,3 +9519,149 @@ describe "ProductCompiler independent root components" do
     end
   end
 end
+
+private def proved_root_loan_source(choice : Int32, wide : Int32) : String
+  <<-CRYSTAL
+    class Node
+      def initialize(@value : ::Int32)
+        @link = self
+      end
+
+      def replace(other : ::Node, unused : ::Int32) : ::Int32
+        @link = other
+        17
+      end
+
+      def link(unused : ::Int32) : ::Node
+        @link
+      end
+
+      def read(delta : ::Int32) : ::Int32
+        @value + delta
+      end
+
+      def pick(value : ::Int32) : ::Node
+        first = ::Node.new(value)
+        second = ::Node.new(40)
+        if value > 30
+          first
+        else
+          second
+        end
+      end
+
+      def wide(value : ::Int32) : ::Node
+        first = ::Node.new(value)
+        child = ::Node.new(30)
+        second = ::Node.new(50)
+        other = ::Node.new(60)
+        first.replace(child, 0)
+        second.replace(other, 0)
+        if value > 70
+          first
+        else
+          second
+        end
+      end
+
+      def single(value : ::Int32) : ::Node
+        result = ::Node.new(value)
+        result
+      end
+    end
+
+    owner = Node.new(10)
+    picked = owner.pick(#{choice})
+    made = owner.wide(#{wide})
+    last = owner.single(90)
+    puts(last.read(1))
+    puts(made.read(1))
+    puts(made.link(0).read(1))
+    puts(picked.read(1))
+    puts(picked.link(0).read(1))
+    puts(owner.read(1))
+    CRYSTAL
+end
+
+private def proved_root_loan_manifest(scratch : String, *, partial : Bool) : String
+  manifest = JSON.parse(File.read(component_reuse_manifest(scratch, partial: partial)))
+  manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-proved-reuse-v12")
+  path = File.join(scratch, "proved-reuse-manifest.json")
+  File.write(path, manifest.to_json)
+  path
+end
+
+private def proved_root_count(ir : String) : Int32
+  ir.match(/@instance_roots = internal global \[(\d+) x ptr\]/).not_nil![1].to_i
+end
+
+describe "ProductCompiler proved root loans" do
+  it "borrows from a completed component across an interrupted wide replay" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("proved-root-loans") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-proved-reuse.c"))
+      {11, 71}.each do |choice|
+        {20, 80}.each do |wide|
+          project = File.join(scratch, "project-#{choice}-#{wide}")
+          Dir.mkdir(project)
+          File.write(File.join(project, "main.cr"), proved_root_loan_source(choice, wide))
+          oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+          oracle[:success].should be_true, oracle[:stderr]
+          expected = "91\n#{wide > 70 ? "81\n31" : "51\n61"}\n#{choice > 30 ? 72 : 41}\n#{choice > 30 ? 72 : 41}\n11\n"
+          oracle[:stdout].should eq(expected)
+          {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |optimization|
+            partial = !optimization.direct?
+            mode = partial ? "release" : "debug"
+            # The same budget proves pick, interrupts wide, and leaves enough
+            # visits to lend one of pick's cleared slots to single.
+            budget = 25
+            baseline_output = File.join(scratch, "v11-#{choice}-#{wide}-#{mode}")
+            baseline = ->(original : String) do
+              plan = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!.instance_plan
+              ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, optimization, max_choice_visits: budget)
+              proved_root_count(ir).should eq(8)
+              ir.scan(/^retire_\d+_\d+:$/m).size.should eq(2)
+              ir.should_not match(/%borrowed_root_\d+ = phi ptr/)
+              ir
+            end
+            observe_native_instance_emission(project, baseline_output, mode, report_enabled: true,
+              manifest: component_reuse_manifest(scratch, partial: partial), instance_optimization: optimization,
+              transform_ir: baseline)
+            native_reference_program_output(baseline_output).should eq(oracle[:stdout])
+
+            output = File.join(scratch, "v12-#{choice}-#{wide}-#{mode}")
+            transform = ->(original : String) do
+              plan = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!.instance_plan
+              ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, optimization, max_choice_visits: budget)
+              proved_root_count(ir).should eq(7)
+              ir.scan(/^retire_\d+_\d+:$/m).size.should eq(2)
+              ir.scan(/%borrowed_root_\d+ = phi ptr/).size.should eq(1)
+              instrument_dynamic_reuse(ir)
+            end
+            observe_native_instance_emission(project, output, mode, report_enabled: true,
+              manifest: proved_root_loan_manifest(scratch, partial: partial), instance_optimization: optimization,
+              transform_ir: transform, link_object: host)
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"),
+              args: [choice.to_s], output: stdout, error: stderr)
+            status.success?.should be_true, "#{choice} #{wide} #{mode} (#{status}): #{stderr}"
+            stderr.to_s.should be_empty
+            stdout.to_s.should eq(oracle[:stdout] + "all proved roots collected\n")
+
+            next unless choice == 11 && wide == 20 && optimization.direct?
+            broken = File.join(scratch, "wrong-donor")
+            mutate = ->(original : String) { corrupt_dynamic_reuse(transform.call(original)) }
+            observe_native_instance_emission(project, broken, mode, report_enabled: true,
+              manifest: proved_root_loan_manifest(scratch, partial: partial), instance_optimization: optimization,
+              transform_ir: mutate, link_object: host)
+            bad_out, bad_err = IO::Memory.new, IO::Memory.new
+            rejected = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(broken, "bundle/bin/program"),
+              args: [choice.to_s], output: bad_out, error: bad_err)
+            rejected.exit_code?.should eq(21), bad_err.to_s
+            bad_err.to_s.should contain("last used slot")
+            bad_out.to_s.should be_empty
+          end
+        end
+      end
+    end
+  end
+end

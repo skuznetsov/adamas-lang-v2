@@ -57,7 +57,12 @@ and propagation to one budget without refunds. An interrupted component
 keeps its v4 deadlines and has no conditional clears. Pack mixed schedules
 statically. Only complete replay permits the v10 loan search.
 
-For v7 through v11, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
+The opt-in [v12 policy](MEMORY_SDD.md#loans-between-proved-components)
+admits loans between fully replayed components on mixed schedules. Exclude
+failed components on both sides before searching with the remaining budget.
+Revalidate the complete packing, including conservative roots.
+
+For v7 through v12, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
 to skip lenders and starting positions that cannot meet the width or
 first deadline. Preserve newest-lender and lowest-offset order. Budget
 inconclusive searches as well as exact matches. Index maintenance belongs
