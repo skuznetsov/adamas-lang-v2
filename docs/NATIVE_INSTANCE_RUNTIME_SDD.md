@@ -2,7 +2,7 @@
 
 **Status:** The runtime-facts implementation is integrated and **VERIFIED within manifest/profile metadata-validation and pinned full-regression scope** for the module/spec/manifest bytes from the frozen overlay-03 run. The SDD and FEATURES edits below are post-gate prose only. This does not establish collector-call emission, object retention, staged deployment, native object execution, or S1.
 
-**Current frontier:** Manifest-bound BDWGC scanned allocation and registered-root policy metadata for the first AArch64 macOS native instance lane.
+**Current frontier:** Manifest-bound BDWGC scanned allocation and versioned static root maintenance for the AArch64 macOS native instance lane.
 
 **Bounded context:** Runtime profile facts consumed by the native instance emitter. Semantic owner identity, field inventory, layout, allocation operations, root-slot emission, object execution, and deployment packaging remain separate obligations.
 
@@ -21,11 +21,22 @@ retire private objects alongside a physical graph returned to the caller.
 Every physical allocation still has the original effects. Changing
 profiles invalidates previously issued runtime facts.
 
-Root policy `registered-static-root-table-store-reload-after-may-collect-v1` describes a bounded module-static pointer table sized from the program's maximum simultaneous live references. Initialization order is `GC_init`, register the whole `[low, high)` table once with `GC_add_roots`, then allocate. Before every call that may collect, the emitter stores all live object references in volatile root slots; after the call it reloads the references from those slots. Registration and slots remain valid until process exit. Early removal, table reuse, unsound SSA-only roots, and skipped null checks are refused.
+Both root policies require a module-static table of physical slots. Call
+`GC_init`, register the full half-open range with `GC_add_roots` once,
+then allocate. Check for null and publish each successful physical
+allocation into its own volatile slot before the next possible collection.
+Registration and contents survive until exit. Slots cannot be reassigned,
+cleared, or replaced by SSA-only roots.
 
-The [bounded root walks](MEMORY_SDD.md#bounded-root-maintenance-in-llvm-ir)
-implement this policy using the same physical table and the same ordered
-volatile accesses for inline and shared loops.
+The policy ID defines how to satisfy the two mandatory store and reload
+flags. With `registered-static-root-table-store-reload-after-may-collect-v1`,
+main republishes the old prefix before each collecting operation and
+reloads the resulting prefix afterwards, using [bounded root walks](MEMORY_SDD.md#bounded-root-maintenance-in-llvm-ir).
+With `registered-static-root-table-publish-once-v2`, an unchanged
+publication remains in force. Load a slot with volatile access at its
+next actual use. The [selective policy](MEMORY_SDD.md#selective-root-maintenance)
+requires the reviewed non-moving collector build and distinct permanent
+slots. A change to placement permission alone cannot enable it.
 
 Facts expose the pinned collector path, digest, C symbol names, profile and root-policy identifiers, plus the proposed executable-relative bundle install name and rpath. They do not load the collector, call its symbols, allocate objects, create native handles, stage files, or assert that an Adamas-produced object has run.
 
@@ -84,6 +95,12 @@ This gate establishes regression and metadata-validation behavior for the frozen
 
 ## Risk and rollback
 
-The highest risk is confusing a validated symbol/profile declaration with correct roots in emitted LLVM. The profile is not complete until emitted operations preserve the register-store-reload sequence under optimization and a native two-object instance program consumes both objects after forced collections. The omitted-registration runtime probe's pass is explicitly inconclusive; the operation-level IR check must catch a missing root registration or store/reload.
+Root metadata alone cannot establish retention. Test registration and the
+stores and loads required by each policy in emitted LLVM, then consume the
+objects after forced collections. This collector also scans the static
+segment, so survival cannot establish that registration ran. Switching
+back to the v1 policy in the manifest restores the prefix walks and
+invalidates cached target facts.
 
-Rollback is local and atomic: remove the runtime facts module and focused spec, remove the `native_instance_runtime` manifest extension, and remove this SDD. The previously integrated target/layout slice remains independently usable; target keys must be recomputed from the manifest after any rollback.
+The original overlay-03 evidence above applies only to the archived
+metadata gate. Recheck both policies on emitter or runtime changes.

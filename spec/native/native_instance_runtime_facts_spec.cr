@@ -60,7 +60,8 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
     facts.root_registration_signature.should eq("void(void*,void*)")
     facts.target_facts.class.should eq(AdamasV2::NativeTargetFacts)
     facts.target_facts.target_key_sha256.should eq(facts.target_key_sha256)
-    facts.root_policy_id.should eq("registered-static-root-table-store-reload-after-may-collect-v1")
+    facts.root_policy_id.should eq("registered-static-root-table-publish-once-v2")
+    facts.publishes_roots_once?.should be_true
     facts.root_table_storage.should eq("module-static-pointer-table")
     facts.root_table_lifetime.should eq("process")
     facts.store_before_may_collect?.should be_true
@@ -332,6 +333,52 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
         AdamasV2::NativeInstanceRuntimeFacts.load(path)
       end
       error.message.not_nil!.should contain("unsupported collector ABI profile")
+    end
+  end
+
+  it "binds selective publication to the root policy independently of placement" do
+    with_native_instance_runtime_manifest_copy("root-policy-switch") do |path|
+      selective = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      rewrite_native_instance_runtime_manifest(path) do |document|
+        native_instance_runtime_extension(document)["root_policy"].as_h["id"] =
+          JSON::Any.new("registered-static-root-table-store-reload-after-may-collect-v1")
+      end
+      legacy = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      legacy.publishes_roots_once?.should be_false
+      legacy.profile_id.should eq(selective.profile_id)
+      legacy.allocation_effects.should eq(selective.allocation_effects)
+      legacy.target_key_sha256.should_not eq(selective.target_key_sha256)
+      expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { selective.assert_current! }
+    end
+  end
+
+  it "refuses selective publication with weakened root obligations" do
+    {"store_before_may_collect", "reload_after_may_collect", "register_before_first_allocation",
+     "unregister_before_exit"}.each do |key|
+      with_native_instance_runtime_manifest_copy("changed-#{key}") do |path|
+        rewrite_native_instance_runtime_manifest(path) do |document|
+          policy = native_instance_runtime_extension(document)["root_policy"].as_h
+          policy[key] = JSON::Any.new(!policy[key].as_bool)
+        end
+        expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /unsupported instance root policy/) do
+          AdamasV2::NativeInstanceRuntimeFacts.load(path)
+        end
+      end
+    end
+  end
+
+  it "rejects a different collector build even when the manifest authenticates its bytes" do
+    with_native_instance_runtime_manifest_copy("unreviewed-build") do |path|
+      rewrite_native_instance_runtime_manifest(path) do |document|
+        collector = native_instance_runtime_extension(document)["collector"].as_h
+        copy = File.join(File.dirname(path), "unreviewed.dylib")
+        File.write(copy, File.read(collector["library_path"].as_s) + "changed")
+        collector["library_path"] = JSON::Any.new(copy)
+        collector["library_sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(copy)))
+      end
+      expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /selective root publication requires/) do
+        AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      end
     end
   end
 

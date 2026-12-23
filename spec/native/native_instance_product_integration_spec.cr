@@ -399,8 +399,11 @@ private def instrument_native_heap_root_lifetime(
   calls.each_with_index do |call, index|
     slot = plan.invocation_root_slot(call.result_id).not_nil!
     address = "%root_slot_#{slot}"
-    rooted = "%post_root_call_#{call.result_id}_#{slot}"
-    reload = "  #{rooted} = load volatile ptr, ptr #{address}"
+    # Anchor the lifetime intervention to the call that owns this slot.
+    # Selective publication has no synthetic post-allocation loads.
+    calls_to_slot = ir.lines.select { |line| line.includes?("call ") && line.ends_with?("ptr #{address})") }
+    calls_to_slot.size.should eq(1), "expected one allocating call for #{address}"
+    boundary = calls_to_slot.first
     clear = "  store volatile ptr null, ptr #{address}"
     if index == calls.size - 1
       return_line = "  ret i32 0"
@@ -409,12 +412,14 @@ private def instrument_native_heap_root_lifetime(
         ir = replace_native_instance_ir_line(ir, return_line, "#{clear}\n#{return_line}")
         next
       when :hidden_second_root
+        rooted = "%adamas_spec_saved_root"
+        clear = "  #{rooted} = load volatile ptr, ptr #{address}\n#{clear}"
         retain = "  store volatile ptr #{rooted}, ptr @adamas_spec_extra_root"
         ir = replace_native_instance_ir_line(ir, return_line, "#{retain}\n#{return_line}")
         ir += "\n@adamas_spec_extra_root = internal global ptr null\n"
       end
     end
-    ir = replace_native_instance_ir_line(ir, reload, "#{reload}\n#{clear}")
+    ir = replace_native_instance_ir_line(ir, boundary, "#{boundary}\n#{clear}")
   end
 
   ir = redirect_native_local_allocation(ir, projection, "adamas_spec_refuse_second_local") if variant == :failed_allocation
@@ -8025,12 +8030,17 @@ describe "Native instance root walk" do
       File.write(File.join(scratch, "main.cr"), source)
       host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-root-walk.c"))
       expected = expected_native_root_walk(count)
+      # The legacy policy remains available as a quadratic negative control.
+      manifest = JSON.parse(File.read(NATIVE_INSTANCE_PRODUCT_ROOT))
+      manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-store-reload-after-may-collect-v1")
+      legacy_manifest = File.join(scratch, "legacy-manifest.json")
+      File.write(legacy_manifest, manifest.to_json)
 
       {"debug", "release"}.each do |mode|
         {false, true}.each do |wrong_store|
           output = File.join(scratch, "#{mode}-#{wrong_store}")
           transform = ->(ir : String) { instrument_native_root_walk(ir, wrong_store) }
-          observe_native_instance_emission(scratch, output, mode: mode, transform_ir: transform, link_object: host)
+          observe_native_instance_emission(scratch, output, mode: mode, transform_ir: transform, link_object: host, manifest: legacy_manifest)
           stdout = IO::Memory.new
           stderr = IO::Memory.new
           status = Process.run(File.join(output, "bundle/bin/program"), clear_env: true, output: stdout, error: stderr)
@@ -8047,6 +8057,166 @@ describe "Native instance root walk" do
             stderr.to_s.should eq(expected)
           end
         end
+      end
+    end
+  end
+end
+
+# Observe every volatile root access on this straight-line construction/use
+# path. The allocator and each use force a collection and check live slots.
+private def instrument_selective_native_roots(ir : String, variant : Symbol) : String
+  ir = ir.gsub("@GC_malloc(", "@adamas_spec_allocate(")
+  if variant == :wrong_store
+    ir = replace_native_instance_ir_line(ir,
+      "  store volatile ptr %allocated_1, ptr %root_slot_1",
+      "  store volatile ptr %allocated_0, ptr %root_slot_1")
+  elsif variant == :wrong_use
+    line = ir.lines.find! { |entry| entry.matches?(/%receiver_\d+ = load volatile ptr, ptr %root_slot_1\z/) }
+    ir = replace_native_instance_ir_line(ir, line, line.sub("%root_slot_1", "%root_slot_0"))
+  end
+
+  count = ir.match(/@instance_roots = internal global \[(\d+) x ptr\]/).not_nil![1]
+  lines = [] of String
+  stores = 0
+  loads = 0
+  ir.each_line do |line|
+    if match = line.match(/\A  (%\w+) = load volatile ptr, ptr (%root_slot_\d+)\z/)
+      lines << "  call void @adamas_spec_before_use()"
+      lines << line
+      lines << "  call void @adamas_spec_root_event(i32 #{'U'.ord}, ptr #{match[2]}, ptr #{match[1]})"
+      loads += 1
+    elsif match = line.match(/\A  store volatile ptr (%\w+), ptr (%root_slot_\d+|%result_root(?:_\d+)?)\z/)
+      lines << line
+      lines << "  call void @adamas_spec_root_event(i32 #{'S'.ord}, ptr #{match[2]}, ptr #{match[1]})"
+      stores += 1
+    else
+      line.includes?("load volatile ptr").should be_false, "unobserved root load: #{line}"
+      line.includes?("store volatile ptr").should be_false, "unobserved root store: #{line}"
+      lines << line
+    end
+  end
+  stores.should be > 0
+  loads.should be > 0
+  lines.join("\n") + <<-LLVM
+
+    declare void @adamas_spec_before_use()
+    declare void @adamas_spec_root_event(i32, ptr, ptr)
+    define ptr @adamas_spec_root_slots() {
+    entry:
+      ret ptr @instance_roots
+    }
+    define i64 @adamas_spec_root_count() {
+    entry:
+      ret i64 #{count}
+    }
+
+    LLVM
+end
+
+private def expected_selective_native_roots(count : Int32) : String
+  String.build do |io|
+    count.times do |index|
+      io << "G A #{index}\nA #{index}\nS #{index} #{index}\n"
+    end
+    count.times do |index|
+      io << "G U #{count}\nU #{index} #{index}\n"
+    end
+  end
+end
+
+describe "ProductCompiler selective root publication" do
+  it "publishes once and loads only at use across forced collections" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-selective-roots") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-selective-root.c"))
+      {8, 16}.each do |count|
+        project = File.join(scratch, "project-#{count}")
+        FileUtils.mkdir_p(project)
+        source = <<-CRYSTAL
+          class Counter
+            def initialize(@value : ::Int32)
+            end
+
+            def bump(delta : ::Int32) : ::Int32
+              @value + delta
+            end
+          end
+
+          CRYSTAL
+        count.times { |i| source += "counter_#{i} = Counter.new(#{i})\n" }
+        count.times { |i| source += "puts(counter_#{i}.bump(0))\n" }
+        File.write(File.join(project, "main.cr"), source)
+        expected = expected_selective_native_roots(count)
+        expected_output = (0...count).join("\n") + "\n"
+
+        {"debug", "release"}.each do |mode|
+          variants = count == 8 ? {:intact, :wrong_store, :wrong_use} : {:intact}
+          variants.each do |variant|
+            output = File.join(scratch, "#{count}-#{mode}-#{variant}")
+            transform = ->(ir : String) { instrument_selective_native_roots(ir, variant) }
+            observe_native_instance_emission(project, output, mode: mode, transform_ir: transform, link_object: host)
+            stdout = IO::Memory.new
+            stderr = IO::Memory.new
+            status = Process.run(File.join(output, "bundle/bin/program"), clear_env: true, output: stdout, error: stderr)
+            case variant
+            when :wrong_store
+              status.exit_code?.should eq(13), stderr.to_s
+              stderr.to_s.should contain("invalid live root 1 at A 2")
+            when :wrong_use
+              status.success?.should be_true, stderr.to_s
+              stderr.to_s.should eq(expected.sub("U 1 1\n", "U 0 0\n"))
+              stdout.to_s.should eq(expected_output.sub("1\n", "0\n"))
+            else
+              status.success?.should be_true, stderr.to_s
+              stdout.to_s.should eq(expected_output)
+              stderr.to_s.should eq(expected)
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+describe "ProductCompiler selective factory roots" do
+  it "publishes callee allocations into caller slots and reloads receivers at use" do
+    project = File.join(__DIR__, "fixtures/instance-bridge-method-allocation")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-selective-factory") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-selective-root.c"))
+      expected = <<-TRACE
+        G A 0
+        A 0
+        S 0 0
+        G U 1
+        U 0 0
+        G A 1
+        A 1
+        S 1 1
+        G A 2
+        A 2
+        S 2 2
+        G U 3
+        U 0 0
+        G A 3
+        A 3
+        S 3 3
+        G U 4
+        U 1 1
+        G U 4
+        U 3 3
+        G U 4
+        U 2 2
+
+        TRACE
+      {"debug", "release"}.each do |mode|
+        output = File.join(scratch, mode)
+        transform = ->(ir : String) { instrument_selective_native_roots(ir, :intact) }
+        observe_native_instance_emission(project, output, mode: mode, transform_ir: transform, link_object: host)
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        status = Process.run(File.join(output, "bundle/bin/program"), clear_env: true, output: stdout, error: stderr)
+        status.success?.should be_true, stderr.to_s
+        stdout.to_s.should eq("12\n38\n24\n")
+        stderr.to_s.should eq(expected)
       end
     end
   end

@@ -23,6 +23,12 @@ module AdamasV2
     private VIRTUAL_GRAPH_PROFILE  = "bdwgc-8.2.12-virtual-graph-locals-v1"
     private PARTIAL_GRAPH_PROFILE  = "bdwgc-8.2.12-partial-graph-locals-v1"
 
+    private PREFIX_ROOTS       = "registered-static-root-table-store-reload-after-may-collect-v1"
+    private PUBLISH_ONCE_ROOTS = "registered-static-root-table-publish-once-v2"
+    # Changing the collector under the same ABI needs a new review of
+    # address stability and process-long static root registration.
+    private PUBLISH_ONCE_COLLECTOR_SHA256 = "5f74d1a03ba7a27860463522d16a9b4cbc6a648e93a5bb915c79652584443073"
+
     getter allocation_effects : NativeInstanceAllocationEffect
 
     # This permits SSA placement before committing to a heap request.
@@ -231,7 +237,7 @@ module AdamasV2
       reload_after_may_collect = root_policy["reload_after_may_collect"].as_bool
       register_before_first_allocation = root_policy["register_before_first_allocation"].as_bool
       unregister_before_exit = root_policy["unregister_before_exit"].as_bool
-      unless root_policy_id == "registered-static-root-table-store-reload-after-may-collect-v1" &&
+      unless {PREFIX_ROOTS, PUBLISH_ONCE_ROOTS}.includes?(root_policy_id) &&
              root_table_storage == "module-static-pointer-table" &&
              registration_range == "low-inclusive-high-exclusive" &&
              root_table_lifetime == "process" &&
@@ -272,6 +278,9 @@ module AdamasV2
 
       verify_library_path!(library_path)
       verify_sha256!(library_path, library_sha256)
+      if root_policy_id == PUBLISH_ONCE_ROOTS && library_sha256 != PUBLISH_ONCE_COLLECTOR_SHA256
+        mismatch("selective root publication requires the reviewed non-moving collector build")
+      end
       verify_architecture!(library_path, architecture)
       verify_build_version!(library_path, minimum_macos_version, sdk_version)
       verify_install_name!(library_path, library_install_name)
@@ -444,6 +453,10 @@ module AdamasV2
       @root_policy_id.dup
     end
 
+    def publishes_roots_once? : Bool
+      @root_policy_id == PUBLISH_ONCE_ROOTS
+    end
+
     def root_table_storage : String
       @root_table_storage.dup
     end
@@ -452,6 +465,9 @@ module AdamasV2
       @root_table_lifetime.dup
     end
 
+    # Both policies require publication before collection and a reload
+    # for each subsequent root use. Only v1 requires an immediate walk
+    # of the entire prefix, including roots that are never read again.
     def store_before_may_collect? : Bool
       @store_before_may_collect
     end

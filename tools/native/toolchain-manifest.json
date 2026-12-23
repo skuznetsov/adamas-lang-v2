@@ -120,7 +120,7 @@
       }
     },
     "root_policy": {
-      "id": "registered-static-root-table-store-reload-after-may-collect-v1",
+      "id": "registered-static-root-table-publish-once-v2",
       "storage": "module-static-pointer-table",
       "registration_range": "low-inclusive-high-exclusive",
       "lifetime": "process",

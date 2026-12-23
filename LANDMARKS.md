@@ -579,7 +579,7 @@ all twelve choices. Recheck on changes to allocation barriers or roots.
 
 At `b81217c` one owner and six physical allocations per call expanded
 `9*n*n` volatile instructions around `n` calls. The [emitter](src/adamas_v2/native/llvm_native_instance_emitter.cr)
-now shares [root walks](docs/MEMORY_SDD.md#bounded-root-maintenance-in-llvm-ir)
+at `78a9f33` shares [root walks](docs/MEMORY_SDD.md#bounded-root-maintenance-in-llvm-ir)
 above eight slots. For the proof-order fixture with scalar replacement,
 use a single main printing `owner.local(x, y, (x + q + y) % 2, q)` for
 `x = -1,0,1,10,11,16`, `y = 1,2`, `q = 0,1,10,11,20,21,25,26,27`
@@ -588,10 +588,25 @@ in that nesting order. ProductCompiler input to llvm-as fell from
 and release executables matched all 108 Crystal 1.21.1 results. LLVM
 22.1.8 at O2 and O3 kept two loops and 213 calls. With only the first
 call the emitted IR was byte-identical to `b81217c`.
-The number of executed root accesses is unchanged and
+The number of executed root accesses under v1 is unchanged and
 outside the projection visit budget. Recheck the [scaling test](spec/native/project_native_instance_program_spec.cr)
 and the [GC trace](spec/native/fixtures/instance-root-walk.c) on changes
 to placement, root policy, emission or the LLVM toolchain.
+
+The shipped [v2 policy](docs/MEMORY_SDD.md#selective-root-maintenance)
+publishes each physical allocation once. On prefixes of 6, 18 and 108
+calls from the same grid, instrumenting every volatile pointer load and
+store in ProductCompiler's assembler input counted 368, 3,044 and
+105,734 accesses under v1. Under v2 the counts were 43, 127 and 757.
+For this fixture each call adds six publications and one receiver
+load. The total including the owner falls from `9*n*n + 7*n + 2` to
+`7*n + 1` for `n` calls.
+At 108 calls, 649 stores published the owner and six objects per call,
+and 108 loads read the owner. Debug and release matched pinned Crystal.
+With LLVM 22.1.8 at O2 the 213 prefix-walk calls disappeared. Seven
+allocation sites and seven trap sites remained in both modules.
+The counters exclude collector internals. Recheck on changes to the
+collector build, physical slot ownership, use lowering or root lifetime.
 
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer

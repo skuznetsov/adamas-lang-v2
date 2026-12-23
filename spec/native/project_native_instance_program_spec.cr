@@ -6389,7 +6389,18 @@ describe "range proofs across conditional write series" do
   end
 end
 
-private def proof_order_root_scaling_ir(count : Int32) : NamedTuple(ir: String, symbol: String)
+private def with_legacy_root_policy_manifest(&block : String ->) : Nil
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-legacy-roots") do |scratch|
+    manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
+    policy = manifest["native_instance_runtime"].as_h["root_policy"].as_h
+    policy["id"] = JSON::Any.new("registered-static-root-table-store-reload-after-may-collect-v1")
+    path = File.join(scratch, "toolchain-manifest.json")
+    File.write(path, manifest.to_json)
+    yield path
+  end
+end
+
+private def proof_order_root_scaling_ir(count : Int32, manifest_path : String = AdamasV2::SpecSupport.toolchain_manifest_path) : NamedTuple(ir: String, symbol: String)
   template = File.read(File.join(__DIR__, "fixtures/instance-bridge-proof-order/main.cr"))
   definitions = template.split("owner = Node.new", 2).first
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-root-scaling") do |scratch|
@@ -6398,7 +6409,7 @@ private def proof_order_root_scaling_ir(count : Int32) : NamedTuple(ir: String, 
     calls = (0...count).map { |index| examples[index % examples.size] }.join("\n") + "\n"
     File.write(File.join(scratch, "main.cr"), definitions + "owner = Node.new(0)\n" + calls)
     _, program = build_instance_program(scratch, "native-root-scaling")
-    facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+    facts = AdamasV2::NativeInstanceRuntimeFacts.load(manifest_path)
     plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
     method_ir = plan.method_irs.find! { |entry| entry.method.name == "local" }
     method_ir.allocation_count.should eq(6)
@@ -6424,18 +6435,40 @@ describe "native instance root maintenance scaling" do
       # Each factory retains the three-node cycle and retires three private objects.
       ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
       ir.should contain("@instance_roots = internal global [13 x ptr]")
-      ir.scan(/call void @instance_republish_roots\(i64 (\d+)\)/).map(&.[1].to_i).should eq([10])
-      ir.scan(/call void @instance_reload_roots\(i64 (\d+)\)/).map(&.[1].to_i).should eq([10, 13])
+      ir.should_not contain("@instance_republish_roots")
+      ir.should_not contain("@instance_reload_roots")
+      # The surviving three-node cycle is published once per call. Virtual
+      # allocations do not acquire root slots or trigger synthetic traffic.
+      ir.scan(/store volatile ptr %value_\d+, ptr %result_root(?:_\d+)?\n/).size.should eq(3)
+      ir.scan(/store volatile ptr %allocated_\d+, ptr %root_slot_\d+\n/).size.should eq(1)
+      factory = plan.method_irs.find! { |entry| entry.method.name == "local" }
+      bases = ir.scan(/call void @#{plan.method_symbol(factory)}\([^\n]+, ptr %root_slot_(\d+)\)/)
+      bases.map(&.[1].to_i).should eq([1, 4, 7, 10])
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      reads = program.invocations.select do |call|
+        call.method_ir.method.name == "read" &&
+          call.receiver.is_a?(AdamasV2::ProjectNativeInstanceResultRef) &&
+          !plan.invocation_result_root_slot(call.receiver.as(AdamasV2::ProjectNativeInstanceResultRef).value_id).nil?
+      end
+      reads.size.should eq(4)
+      reads.each do |call|
+        result = call.receiver.as(AdamasV2::ProjectNativeInstanceResultRef)
+        original = plan.invocation_result_root_slot(result.value_id).not_nil!
+        slot = proof.physical_root_slot(original)
+        # Reload the live returned object at its use, including objects that
+        # survived later allocations and the removal of interleaved locals.
+        ir.should contain("%receiver_#{call.result_id} = load volatile ptr, ptr %root_slot_#{slot}\n")
+        ir.should contain("call i32 @#{plan.method_symbol(call.method_ir)}(ptr %receiver_#{call.result_id},")
+      end
     end
   end
 
-  it "keeps emitted IR linear and passes the complete physical prefix at each call" do
+  it "publishes each physical allocation once and reloads roots at actual uses" do
     sizes = {6, 18, 108}
     outputs = sizes.map { |count| proof_order_root_scaling_ir(count) }
     bytes = outputs.map { |output| output[:ir].bytesize }
     lines = outputs.map { |output| output[:ir].count('\n') }
-    # The larger interval has 7.5 times as many calls. Allow headroom for
-    # decimal identifier growth while rejecting quadratic prefix expansion.
+    # Allow decimal identifier growth while rejecting quadratic prefix expansion.
     (bytes[2] - bytes[1]).should be <= (bytes[1] - bytes[0]) * 10,
       "IR bytes for #{sizes}: #{bytes}"
     (lines[2] - lines[1]).should be <= (lines[1] - lines[0]) * 10,
@@ -6444,28 +6477,37 @@ describe "native instance root maintenance scaling" do
     outputs.each_with_index do |output, index|
       ir = output[:ir]
       count = sizes[index]
-      ir_lines = ir.lines
-      ir_lines.select(&.matches?(/^define .*@instance_(republish|reload)_roots\(/)).should eq([
-        "define internal void @instance_republish_roots(i64 %count) noinline {",
-        "define internal void @instance_reload_roots(i64 %count) noinline {",
-      ])
-      call_index = 0
-      ir_lines.each_with_index do |line, line_index|
-        next unless line.includes?("call i32 @#{output[:symbol]}(")
-        first = 1 + 6 * call_index
-        after = first + 6
-        line.should contain("ptr %root_slot_#{first})")
-        if first > 8
-          ir_lines[line_index - 1].should eq("  call void @instance_republish_roots(i64 #{first})")
-        end
-        if after > 8
-          ir_lines[line_index + 1].should eq("  call void @instance_reload_roots(i64 #{after})")
-        end
-        call_index += 1
-      end
-      call_index.should eq(count)
-      ir.scan(/call void @instance_republish_roots\(/).size.should eq(count - 2)
-      ir.scan(/call void @instance_reload_roots\(/).size.should eq(count - 1)
+      ir.should_not contain("@instance_republish_roots")
+      ir.should_not contain("@instance_reload_roots")
+      ir.should_not contain("%pre_root_")
+      ir.should_not contain("%post_root_")
+      # Six allocations occur inside the callee for each dynamic invocation.
+      # Each has exactly one destination, including the five offset roots.
+      method = ir.match(/define internal [^\n]+ @#{output[:symbol]}\([^\n]+\) \{\n.*?\n\}/m).not_nil![0]
+      stores = method.scan(/store volatile ptr (%value_\d+), ptr (%result_root(?:_\d+)?)\n/)
+      stores.size.should eq(6)
+      stores.map(&.[1]).uniq.size.should eq(6)
+      offsets = method.scan(/(%result_root_\d+) = getelementptr inbounds ptr, ptr %result_root, i64 (\d+)\n/)
+      offsets.map(&.[2].to_i).should eq((1...6).to_a)
+      stores.map(&.[2]).should eq(["%result_root"] + offsets.map(&.[1]))
+      ir.scan(/store volatile ptr %allocated_\d+, ptr %root_slot_\d+\n/).size.should eq(1)
+      ir.scan(/store volatile ptr /).size.should eq(7)
+      ir.scan(/load volatile ptr,/).size.should eq(count)
+      receivers = ir.scan(/(%receiver_\d+) = load volatile ptr, ptr %root_slot_0\n/).map(&.[1])
+      calls = ir.scan(/call i32 @#{output[:symbol]}\(ptr (%receiver_\d+), [^\n]+, ptr %root_slot_(\d+)\)/)
+      calls.map(&.[1]).should eq(receivers)
+      calls.map(&.[2].to_i).should eq(Array.new(count) { |i| 1 + 6 * i })
+    end
+  end
+
+  it "retains the explicit prefix walk for the v1 runtime contract" do
+    with_legacy_root_policy_manifest do |path|
+      output = proof_order_root_scaling_ir(6, path)
+      ir = output[:ir]
+      ir.should contain("define internal void @instance_republish_roots(i64 %count) noinline {")
+      ir.should contain("define internal void @instance_reload_roots(i64 %count) noinline {")
+      ir.scan(/call void @instance_republish_roots\(i64 (\d+)\)/).map(&.[1].to_i).should eq([13, 19, 25, 31])
+      ir.scan(/call void @instance_reload_roots\(i64 (\d+)\)/).map(&.[1].to_i).should eq([13, 19, 25, 31, 37])
     end
   end
 end

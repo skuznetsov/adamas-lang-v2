@@ -291,6 +291,7 @@ The source profile still refuses explicit collection calls.
 
 ### Bounded root maintenance in LLVM IR
 
+The original v1 policy remains available for existing manifests.
 The [instance emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
 uses the physical slot prefix after placement. At a construction or an
 allocating method call in main, let `p` be the first new physical slot
@@ -308,13 +309,53 @@ The module has one slot address per physical root and bounded IR per
 site. Execution still visits every required slot, so the number of
 accesses can grow quadratically.
 
-The [scaling checks](../spec/native/project_native_instance_program_spec.cr)
-cover growing calls and a partial graph with 13 physical slots for 25
-logical allocations. The [product test](../spec/native/native_instance_product_integration_spec.cr)
+The [v1 compatibility test](../spec/native/project_native_instance_program_spec.cr)
+checks the exact walk bounds for six allocating calls.
+The [product test](../spec/native/native_instance_product_integration_spec.cr)
 and [C observer](../spec/native/fixtures/instance-root-walk.c) force a
 collection before each of twelve allocations and trace the loaded or
 stored object and slot across the inline boundary. Redirecting stores
 to slot zero changes the trace even when the printed result survives.
+
+### Selective root maintenance
+
+The shipped [root policy](NATIVE_INSTANCE_RUNTIME_SDD.md#admitted-surface)
+is `registered-static-root-table-publish-once-v2`. The checked collector
+build is non-moving. Each physical allocation has a distinct, permanent
+slot in one registered table. The only change to a slot is its transition
+from null to the newly allocated object. A field write, a new alias or
+selection between existing slots cannot change that binding.
+
+Register the whole table before the first allocation. On success, main
+or the allocating method publishes the pointer with a volatile store
+immediately after the null check, before the next possible collection.
+Methods publish into the caller's reserved physical range. Partial
+virtualization compacts that range before emission. Retired objects need
+no slots. Root-backed operands load from their actual slot with volatile
+access at use, including the slot chosen by a dynamic return. References
+carried in SSA still require reachable backing storage and stable addresses.
+Strong field stores, traps, external retention and thread handoffs keep
+their own obligations.
+
+This gives one publication per physical allocation and one load per
+root read. No live-prefix scan or dirty bitmap is needed. The bound
+excludes work inside the collector, including scanning the registered
+table. Revisit the proof before changing collector builds, moving objects,
+reusing slots, shortening root lifetimes or allowing concurrent writers.
+An unreviewed collector digest fails validation under v2. An explicit v1
+manifest retains the original walk. Neither policy licenses eliding an
+allocation or changing a placement decision.
+
+The [scaling tests](../spec/native/project_native_instance_program_spec.cr)
+check 6, 18 and 108 calls and a partial graph that retains 13 physical
+slots for 25 logical allocations. The call bases in the compacted table
+are 1, 4, 7 and 10. The [product tests](../spec/native/native_instance_product_integration_spec.cr)
+and [observer](../spec/native/fixtures/instance-selective-root.c) record
+publications and uses around forced collections. The observer checks
+all prior slots for identity. Its own scans are test instrumentation.
+Redirect a store or a receiver load to distinguish a wrong live set
+from a wrong read. Separate weak-link checks after producer exit guard
+against accidental retention by the running thread.
 
 ### First returned method allocation
 

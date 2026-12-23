@@ -23,8 +23,7 @@ module AdamasV2
   # target/layout/runtime plan. No fixture names, values, paths, or object
   # counts are recognized here.
   class LLVMNativeInstanceEmitter
-    # Bound expansion at each allocation site. Larger physical prefixes
-    # share a loop per direction, preserving the same volatile accesses.
+    # Only v1 walks the physical prefix. Bound its per-site IR expansion.
     private INLINE_ROOT_LIMIT = 8
 
     @plan : ProjectNativeInstanceEmissionPlan
@@ -86,6 +85,10 @@ module AdamasV2
       @optimization : NativeInstanceOptimizationMode,
     )
       @program = @plan.program
+      # The validated plan assigns disjoint, permanent physical slots.
+      # With v2 each successful allocation publishes directly into its
+      # final slot. Mutating fields cannot dirty an existing root binding.
+      @walk_root_prefix = !@plan.runtime_facts.publishes_roots_once?
       @lines = [] of String?
       @main_values = {} of Int32 => String
       @selected_roots = {} of Int32 => String
@@ -141,7 +144,7 @@ module AdamasV2
       @lines << ""
       emit_methods
       emit_thread_entry(joined_thread) if joined_thread
-      if root_count > INLINE_ROOT_LIMIT
+      if @walk_root_prefix && root_count > INLINE_ROOT_LIMIT
         emit_root_walk(republish: true)
         emit_root_walk(republish: false)
       end
@@ -868,7 +871,7 @@ module AdamasV2
         args << ", ptr %root_slot_#{slot}" if slot
       end
       suffix = "call_#{result_id}"
-      emit_prior_root_stores(slot, suffix) if slot
+      emit_prior_root_stores(slot, suffix) if slot && @walk_root_prefix
       result_type = llvm_type(instruction.method_ir.method.result_type)
       if slot && instruction.method_ir.return_choice
         selected = "%selected_root_#{result_id}"
@@ -881,8 +884,10 @@ module AdamasV2
         @lines << "  #{result} = call #{result_type} @#{method_symbol}(#{arguments})"
         @main_values[result_id] = result
       end
-      count = @field_schedule.try(&.physical_allocation_count(instruction.method_ir)) || instruction.method_ir.allocation_count
-      emit_root_reloads(slot + count, suffix) if slot
+      if slot && @walk_root_prefix
+        count = @field_schedule.try(&.physical_allocation_count(instruction.method_ir)) || instruction.method_ir.allocation_count
+        emit_root_reloads(slot + count, suffix)
+      end
     end
 
     # A choice-returning callee returns the address of its selected root slot.
@@ -1068,10 +1073,10 @@ module AdamasV2
       slot = physical_root_slot(@plan.construction_root_slot(logical_id))
       suffix = logical_id.to_s
       raw = "%allocated_#{suffix}"
-      emit_prior_root_stores(slot, suffix)
+      emit_prior_root_stores(slot, suffix) if @walk_root_prefix
       emit_allocation(planned.layout, raw, suffix)
       @lines << "  store volatile ptr #{raw}, ptr %root_slot_#{slot}"
-      emit_root_reloads(slot + 1, suffix)
+      emit_root_reloads(slot + 1, suffix) if @walk_root_prefix
       initial_values = instruction.initial_values
       operands = initial_values.map_with_index do |argument, index|
         if argument.is_a?(ProjectNativeInstanceRootRef)
