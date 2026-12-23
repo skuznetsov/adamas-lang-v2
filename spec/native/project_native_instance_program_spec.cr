@@ -7119,3 +7119,208 @@ describe "last-use roots through optimized reference choices" do
     end
   end
 end
+
+private GRAPH_ROOT_POLICY = "registered-static-root-table-graph-v5"
+
+private def graph_release_index(releases : Hash(Int32, Array(Int32)), slot : Int32) : Int32
+  releases.find! { |_, slots| slots.includes?(slot) }[0]
+end
+
+describe "direct graph root lifetimes" do
+  it "keeps a shared target through the remaining holder after an overwrite" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-thread-forward/main.cr"))
+    program = build_foreign_graph_variant(template.split("first = Payload.new", 2).first + <<-CRYSTAL)
+      first = Payload.new(11)
+      second = Payload.new(37)
+      left = Holder.new(first)
+      right = Holder.new(first)
+      puts(left.replace(second, 0))
+      barrier = Payload.new(91)
+      puts(right.item(0).bump(1))
+      puts(left.item(0).bump(2))
+      puts(barrier.bump(3))
+      CRYSTAL
+    with_last_use_root_policy(policy: GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      releases = AdamasV2::NativeInstanceRootLifetime.releases(plan).not_nil!
+      first, second, left, right, _ = program.constructions
+      slot = ->(entry : AdamasV2::ProjectNativeInstanceConstructInstruction) { plan.construction_root_slot(entry.logical_object_id) }
+      calls = program.invocations
+      overwrite = calls.find! { |call| call.method_ir.method.name == "replace" }
+      bumps = calls.select { |call| call.method_ir.method.name == "bump" }
+      getters = calls.select { |call| call.method_ir.method.name == "item" }
+      graph_release_index(releases, slot.call(first)).should eq(program.instructions.index!(bumps[0]))
+      graph_release_index(releases, slot.call(second)).should eq(program.instructions.index!(bumps[1]))
+      graph_release_index(releases, slot.call(left)).should eq(program.instructions.index!(getters[1]))
+      graph_release_index(releases, slot.call(right)).should eq(program.instructions.index!(getters[0]))
+      program.instructions.index!(overwrite).should be < graph_release_index(releases, slot.call(first))
+    end
+  end
+
+  it "retires a detached cycle at the setter while preserving the new target" do
+    program = build_foreign_graph_variant(<<-CRYSTAL)
+      class Node
+        def initialize(@value : ::Int32)
+          @link = self
+        end
+
+        def replace(other : ::Node, unused : ::Int32) : ::Int32
+          @link = other
+          17
+        end
+
+        def link(unused : ::Int32) : ::Node
+          @link
+        end
+
+        def read(delta : ::Int32) : ::Int32
+          @value &+ delta
+        end
+      end
+
+      entry = Node.new(10)
+      a = Node.new(20)
+      b = Node.new(30)
+      replacement = Node.new(40)
+      puts(entry.replace(a, 0))
+      puts(a.replace(b, 0))
+      puts(b.replace(a, 0))
+      puts(entry.replace(replacement, 0))
+      barrier = Node.new(99)
+      puts(entry.link(0).read(1))
+      puts(barrier.read(1))
+      CRYSTAL
+    with_last_use_root_policy(policy: GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      releases = AdamasV2::NativeInstanceRootLifetime.releases(plan).not_nil!
+      entry, a, b, replacement, _ = program.constructions
+      setters = program.invocations.select { |call| call.method_ir.method.name == "replace" }
+      getter = program.invocations.find! { |call| call.method_ir.method.name == "link" }
+      read = program.invocations.find! { |call| call.method_ir.method.name == "read" }
+      release = ->(item : AdamasV2::ProjectNativeInstanceConstructInstruction) do
+        graph_release_index(releases, plan.construction_root_slot(item.logical_object_id))
+      end
+      detach = program.instructions.index!(setters[3])
+      release.call(a).should eq(detach)
+      release.call(b).should eq(detach)
+      release.call(entry).should eq(program.instructions.index!(getter))
+      release.call(replacement).should eq(program.instructions.index!(read))
+      detach.should be < program.instructions.index!(program.constructions.last)
+    end
+  end
+
+  it "releases incoming links and a detached cycle at factory return before SROA projection" do
+    _, program = build_instance_program(PARTIAL_GRAPH_PROJECT, "graph-lifetime-partial")
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      releases = AdamasV2::NativeInstanceRootLifetime.releases(plan).not_nil!
+      calls = program.invocations.select { |call| call.method_ir.method.name == "local" }
+      reads = program.invocations.select { |call| call.method_ir.method.name == "read" }
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode))
+      calls.size.should eq(2)
+      calls.each_with_index do |call, group|
+        base = plan.invocation_root_slot(call.result_id).not_nil!
+        {1, 3, 5}.each do |offset|
+          graph_release_index(releases, base + offset).should eq(program.instructions.index!(call))
+          proof.projected_root_slot(base + offset).should be_nil
+        end
+        last = reads[3 * group + 2]
+        use = main.index("%value_#{last.result_id} = call i32").not_nil!
+        {0, 2, 4}.each do |offset|
+          graph_release_index(releases, base + offset).should eq(program.instructions.index!(last))
+          physical = proof.physical_root_slot(base + offset)
+          main.index(root_clear(physical)).not_nil!.should be > use
+        end
+      end
+      proof.physical_root_count.should eq(7)
+    end
+  end
+
+  it "retains an unread factory argument through a live holder but releases the factory itself" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-factory-fields/main.cr"))
+    program = build_foreign_graph_variant(template.split("first_payload = Payload.new", 2).first + <<-CRYSTAL)
+      seed = Payload.new(11)
+      input = Payload.new(37)
+      factory = Holder.new(seed, 99)
+      made = factory.fresh(input)
+      barrier = Payload.new(71)
+      puts(made.tag(0))
+      puts(barrier.bump(1))
+      CRYSTAL
+    with_last_use_root_policy(policy: GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      releases = AdamasV2::NativeInstanceRootLifetime.releases(plan).not_nil!
+      seed, input, factory, _ = program.constructions
+      fresh, tag, _ = program.invocations
+      {seed, factory}.each do |object|
+        graph_release_index(releases, plan.construction_root_slot(object.logical_object_id)).should eq(program.instructions.index!(fresh))
+      end
+      made = plan.invocation_result_root_slot(fresh.result_id).not_nil!
+      {made, plan.construction_root_slot(input.logical_object_id)}.each do |slot|
+        graph_release_index(releases, slot).should eq(program.instructions.index!(tag))
+      end
+    end
+  end
+
+  it "withholds graph retirement, reuse and virtualization in the presence of a finalizer" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+    source = source.sub("  def initialize", "  def finalize : ::Int32\n    0\n  end\n\n  def initialize")
+    program = build_foreign_graph_variant(source)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      AdamasV2::NativeInstanceRootLifetime.releases(plan).should be_nil
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      proof.physical_root_count.should eq(plan.root_slot_count)
+      last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)).should_not contain("store volatile ptr null, ptr %root_slot_")
+    end
+  end
+
+  it "preserves the v4 layout for opaque observers, recursive effects and runtime choices" do
+    {"foreign-self", "thread-publication", "recursive-retention", "inverted-choice"}.each do |fixture|
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-#{fixture}/main.cr"))
+      program = build_foreign_graph_variant(source)
+      layouts = {REUSABLE_ROOT_POLICY, GRAPH_ROOT_POLICY}.map do |policy|
+        ir = ""
+        with_last_use_root_policy(policy: policy) do |path|
+          plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+          ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan)
+        end
+        ir
+      end
+      layouts.first.should eq(layouts.last)
+    end
+  end
+
+  it "keeps a saved getter through forwarding after its owner is released" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-forwarded-receivers/main.cr"))
+    program = build_foreign_graph_variant(template.split("first = Payload.new", 2).first + <<-CRYSTAL)
+      first = Payload.new(11)
+      second = Payload.new(37)
+      holder = Holder.new(first)
+      saved = holder.item(0)
+      puts(holder.replace(second, 0))
+      forwarded = saved.keep(second)
+      barrier = Payload.new(71)
+      puts(forwarded.add(1))
+      puts(barrier.add(1))
+      CRYSTAL
+    with_last_use_root_policy(policy: GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      releases = AdamasV2::NativeInstanceRootLifetime.releases(plan).not_nil!
+      first, second, holder, _ = program.constructions
+      calls = program.invocations
+      setter = calls.find! { |call| call.method_ir.method.name == "replace" }
+      forward = calls.find! { |call| call.method_ir.method.name == "keep" }
+      use = calls.find! { |call| call.method_ir.method.name == "add" }
+      release = ->(item : AdamasV2::ProjectNativeInstanceConstructInstruction) do
+        graph_release_index(releases, plan.construction_root_slot(item.logical_object_id))
+      end
+      release.call(holder).should eq(program.instructions.index!(setter))
+      release.call(second).should eq(program.instructions.index!(forward))
+      release.call(first).should eq(program.instructions.index!(use))
+    end
+  end
+end

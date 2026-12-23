@@ -8598,3 +8598,184 @@ describe "ProductCompiler root reuse fallback" do
     end
   end
 end
+
+private def graph_lifetime_test_manifest(scratch : String, *, partial : Bool = false) : String
+  manifest = JSON.parse(File.read(partial ? partial_graph_test_manifest(scratch) : NATIVE_INSTANCE_PRODUCT_ROOT))
+  manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-graph-v5")
+  path = File.join(scratch, "graph-lifetime-manifest.json")
+  File.write(path, manifest.to_json)
+  path
+end
+
+# Observe the actual publications. The second setter has a unique
+# argument so the overwrite boundary is independent of generated method IDs.
+private def instrument_graph_lifetimes(ir : String, variant : Symbol) : String
+  setters = ir.lines.select { |line| line.includes?("@instance_method_") && line.includes?("i32 71)") }
+  setters.size.should eq(1)
+  setter = setters.first
+  if variant == :late_clear
+    start = ir.index(setter).not_nil! + setter.bytesize
+    finish = ir.index("call ptr @GC_malloc(", start) || raise "missing allocation after overwrite"
+    between = ir.byte_slice(start, finish - start)
+    clear = "  store volatile ptr null, ptr %root_slot_1"
+    between.lines.count { |line| line == clear }.should eq(1)
+    ir = ir.sub(between, between.sub(clear, ""))
+  end
+
+  before = variant == :early_clear ? "  store volatile ptr null, ptr %root_slot_1\n" : ""
+  ir = replace_native_instance_ir_line(ir, setter, "#{before}  call void @adamas_spec_before_overwrite()\n#{setter}")
+  ir = ir.gsub("@GC_malloc(", "@adamas_spec_allocate(")
+  publications = 0
+  lines = [] of String
+  ir.each_line do |line|
+    lines << line
+    if line.matches?(/\A  store volatile ptr %allocated_\d+, ptr %root_slot_\d+\z/)
+      if variant == :early_saved && publications == 3
+        lines << "  store volatile ptr null, ptr %root_slot_1"
+      end
+      lines << "  call void @adamas_spec_published()"
+      publications += 1
+    end
+  end
+  publications.should eq(4)
+  ir = instrument_partial_graph_roots(lines.join("\n"))
+  start = ir.index("define i32 @adamas_spec_program() {") || raise "missing program"
+  finish = ir.index("\n}", start) || raise "unterminated program"
+  body = ir.byte_slice(start, finish - start)
+  body = replace_native_instance_ir_line(body + "\n", "  ret i32 0",
+    "  call void @adamas_spec_finish()\n  ret i32 0").rstrip
+  ir.sub(ir.byte_slice(start, finish - start), body) + <<-LLVM
+
+    declare void @adamas_spec_before_overwrite()
+    declare void @adamas_spec_published()
+    declare void @adamas_spec_finish()
+
+    LLVM
+end
+
+describe "ProductCompiler graph root lifetimes" do
+  it "keeps a saved descendant across two cuts, slot reuse and collection with partial SROA" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("graph-cuts") do |scratch|
+      manifest = graph_lifetime_test_manifest(scratch, partial: true)
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      template = File.read(File.join(__DIR__, "fixtures/instance-bridge-partial-graphs/main.cr"))
+      File.write(File.join(project, "main.cr"), template.split("owner = Node.new", 2).first + <<-CRYSTAL)
+        owner = Node.new(10)
+        first = owner.local(11)
+        second = first.link(0)
+        saved = second.link(0)
+        replacement = Node.new(37)
+        puts(first.replace(replacement, 7))
+        puts(second.replace(replacement, 8))
+        later = Node.new(91)
+        puts(saved.read(1))
+        puts(saved.link(0).link(0).read(1))
+        puts(later.read(1))
+        puts(owner.read(1))
+        CRYSTAL
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("17\n17\n51\n38\n92\n11\n")
+      {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+        second, saved = schedule.direct? ? {3, 5} : {2, 3}
+        publish = "  store volatile ptr %allocated_2, ptr %root_slot_#{second}"
+        transform = ->(ir : String) do
+          replace_native_instance_ir_line(ir, publish, "#{publish}\n  call void @GC_gcollect()") + "\ndeclare void @GC_gcollect()\n"
+        end
+        output = File.join(scratch, schedule.to_s)
+        observation = observe_native_instance_emission(project, output, "release", manifest: manifest,
+          instance_optimization: schedule, transform_ir: transform)
+        ir = observation.assembler_input.not_nil!
+        ir.should contain("@instance_roots = internal global [#{schedule.direct? ? 7 : 5} x ptr]")
+        reuse = ir.index(publish).not_nil!
+        ir.index("store volatile ptr null, ptr %root_slot_#{second}").not_nil!.should be < reuse
+        ir.index("store volatile ptr null, ptr %root_slot_#{saved}").not_nil!.should be > reuse
+        native_reference_program_output(output).should eq(oracle[:stdout])
+      end
+    end
+  end
+
+  it "reuses an overwritten target's slot while retaining saved getter results" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("graph-lifetimes") do |scratch|
+      manifest = graph_lifetime_test_manifest(scratch)
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-graph-lifetime.c"))
+      {false, true}.each do |saved|
+        project = File.join(scratch, saved ? "saved" : "plain")
+        Dir.mkdir(project)
+        save = saved ? "saved = holder.link(0)" : ""
+        read = saved ? "puts(saved.read(1))" : ""
+        File.write(File.join(project, "main.cr"), <<-CRYSTAL)
+          class Node
+            def initialize(@value : ::Int32)
+              @link = self
+            end
+
+            def replace(other : ::Node, unused : ::Int32) : ::Int32
+              @link = other
+              17
+            end
+
+            def link(unused : ::Int32) : ::Node
+              @link
+            end
+
+            def read(delta : ::Int32) : ::Int32
+              @value + delta
+            end
+          end
+
+          holder = Node.new(10)
+          old = Node.new(20)
+          puts(holder.replace(old, 70))
+          #{save}
+          replacement = Node.new(30)
+          puts(holder.replace(replacement, 71))
+          later = Node.new(40)
+          puts(holder.link(0).read(1))
+          #{read}
+          puts(later.read(1))
+          CRYSTAL
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq(saved ? "17\n17\n31\n21\n41\n" : "17\n17\n31\n41\n")
+        unless saved
+          baseline = observe_native_instance_emission(project, File.join(scratch, "v4"),
+            manifest: root_reuse_test_manifest(scratch))
+          baseline.assembler_input.not_nil!.should contain("@instance_roots = internal global [4 x ptr]")
+        end
+        {"debug", "release"}.each do |mode|
+          variants = mode == "release" ? {:intact} : (saved ? {:intact, :early_saved} : {:intact, :early_clear, :late_clear})
+          variants.each do |variant|
+            output = File.join(scratch, "#{saved}-#{mode}-#{variant}")
+            transform = ->(ir : String) { instrument_graph_lifetimes(ir, variant) }
+            observation = observe_native_instance_emission(project, output, mode, manifest: manifest,
+              transform_ir: transform, link_object: host)
+            ir = observation.assembler_input.not_nil!
+            roots = saved ? 4 : 3
+            ir.should contain("@instance_roots = internal global [#{roots} x ptr]")
+            stores = ir.scan(/store volatile ptr %allocated_\d+, ptr %root_slot_(\d+)/).map(&.[1])
+            stores.should eq(saved ? ["0", "1", "2", "3"] : ["0", "1", "2", "1"])
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = Process.run(File.join(output, "bundle/bin/program"), clear_env: true, output: stdout, error: stderr)
+            case variant
+            when :early_clear
+              status.exit_code?.should eq(13), stderr.to_s
+              stderr.to_s.should eq("invalid slot 1 at overwrite 3\n")
+            when :late_clear
+              status.exit_code?.should eq(13), stderr.to_s
+              stderr.to_s.should eq("invalid slot 1 at allocation 3\n")
+            when :early_saved
+              status.exit_code?.should eq(13), stderr.to_s
+              stderr.to_s.should eq("invalid slot 1 at publication 4\n")
+            else
+              status.success?.should be_true, stderr.to_s
+              stderr.to_s.should be_empty
+              stdout.to_s.should eq(oracle[:stdout] + "all graph links collected\n")
+            end
+          end
+        end
+      end
+    end
+  end
+end

@@ -366,8 +366,8 @@ against accidental retention by the running thread.
 
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
-It changes how long a published pointer must remain in its slot. Both
-v3 and v4 permit an explicit volatile null store after the last
+It changes how long a published pointer must remain in its slot.
+Policies v3 through v5 permit an explicit volatile null store after the last
 proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
@@ -439,6 +439,37 @@ alter the slot, stored value, publication or clear. The [layout tests](../spec/n
 also replace a valid retirement with one from a previous generation.
 Recheck before widening the instruction set, reference transfers,
 placement rules, collector contract or callee root offsets.
+
+### Directed graph root lifetimes
+
+The opt-in `registered-static-root-table-graph-v5` policy keeps v4's
+allocation effects, collector pin, publication and reuse rules. On sealed
+straight-line programs replay exact reference transfers in logical slots.
+A getter captures the target at the read, even across later overwrites.
+Keep the old target through the complete replacing call and both operands
+through forwarding. For the remaining field edges propagate the latest
+use from owner to target, never backwards. A detached cycle can retire as
+a unit. A shared child stays protected through its last live owner or use.
+
+The [graph analysis](../src/adamas_v2/native/native_instance_graph_lifetime.cr)
+can discard an overwritten edge because the setter consumes its owner
+and protects the displaced target through that instruction. Every earlier
+use of the edge ends by then. Within a factory, every fresh allocation
+and reference operand stays protected until the call returns. Only the
+final edges can extend a deadline beyond these boundaries. Visit seeds
+in descending instruction order and follow final edges iteratively.
+The first propagation to a slot gives its latest possible deadline, so
+cycles require no repeated scans. Work is linear in the replayed operations,
+operands, instructions, logical slots and edges.
+
+Compute deadlines in logical slots. Project only surviving allocations
+when packing generations. Discard the entire replay on unresolved transfers,
+dynamic factory choices, recursive stores, foreign retention or joined
+threads. Use the conservative v4 schedule in those cases. An implicit
+observer such as a finalizer still disables early retirement. Clearing a
+root permits collection without promising a time of reclamation or granting
+placement or deallocation authority. Recheck the proof when adding aliasing
+writes, reference transfers, observers or control flow to the sealed program.
 
 ### First returned method allocation
 

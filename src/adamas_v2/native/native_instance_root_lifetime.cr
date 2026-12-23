@@ -1,4 +1,5 @@
 require "./project_native_instance_placement_analysis"
+require "./native_instance_graph_lifetime"
 
 module AdamasV2
   # Main is a straight-line stream of sealed operations. Compute lifetimes in
@@ -18,6 +19,12 @@ module AdamasV2
     def self.releases(plan : ProjectNativeInstanceEmissionPlan) : Hash(Int32, Array(Int32))?
       return unless plan.runtime_facts.clears_roots_after_last_use?
       return if ProjectNativeInstancePlacementAnalysis.implicit_observer(plan)
+      if plan.runtime_facts.tracks_graph_lifetimes?
+        # Never combine a partial replay with a conservative component.
+        if exact = NativeInstanceGraphLifetime.releases(plan)
+          return exact
+        end
+      end
       new(plan).schedule
     end
 

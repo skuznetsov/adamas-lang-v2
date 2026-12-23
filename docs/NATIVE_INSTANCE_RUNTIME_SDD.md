@@ -49,9 +49,11 @@ When the last use is uncertain the slot stays published.
 
 For [reuse of retired slots](MEMORY_SDD.md#reuse-of-retired-root-slots),
 select `registered-static-root-table-reuse-v4` in that same field.
-It retains the v3 effects, collector pin and mandatory flags. Only v4
-can bind a later generation to an already cleared slot. Changing back
-to v3 restores unique slots while retaining last-use clearing.
+For [directed graph lifetimes](MEMORY_SDD.md#directed-graph-root-lifetimes),
+select `registered-static-root-table-graph-v5`. Both v4 and v5 retain
+the v3 effects, collector pin and mandatory flags. They can bind a later
+generation to an already cleared slot. Changing back to v4 restores
+component lifetimes. Changing back to v3 also restores unique slots.
 
 Facts expose the pinned collector path, digest, C symbol names, profile and root-policy identifiers, plus the proposed executable-relative bundle install name and rpath. They do not load the collector, call its symbols, allocate objects, create native handles, stage files, or assert that an Adamas-produced object has run.
 

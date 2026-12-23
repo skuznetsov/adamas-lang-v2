@@ -630,6 +630,17 @@ pinned Crystal. This measures table capacity only. The [GC control](spec/native/
 checks successive owners across collections and weak links after worker
 exit. Recheck on changes to lifetime proofs, physical projection or GC.
 
+The opt-in [v5 graph policy](docs/MEMORY_SDD.md#directed-graph-root-lifetimes)
+retires an overwritten target after its last use. In the four-object
+[ProductCompiler test](spec/native/native_instance_product_integration_spec.cr)
+this reduced table capacity from four v4 slots to three. Keeping the old
+getter result live still requires four. The [GC observer](spec/native/fixtures/instance-graph-lifetime.c)
+checks slot identity across forced collections and weak links after worker
+exit. In a second graph a saved descendant survived two overwrites and
+reuse of its former owner's slot with direct emission and partial SROA.
+These controls measure root retention and capacity. Recheck on changes
+to reference transfers, physical projection, lifetime observers or GC.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self
