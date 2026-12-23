@@ -14,9 +14,9 @@ module AdamasV2::SpecSupport::ArcProduct
   ARC_REFERENCE_FIXTURE = File.join(File.expand_path("../native/fixtures", __DIR__), "instance-bridge-recursive-retention")
   ARC_OBSERVER          = File.join(File.expand_path("../native/fixtures", __DIR__), "instance-arc-observer.c")
 
-  def arc_manifest(scratch : String) : String
+  def arc_manifest(scratch : String, profile : String = "bdwgc-8.2.12-hybrid-arc-v1") : String
     document = JSON.parse(File.read(ARC_PRODUCT_MANIFEST))
-    document["native_instance_runtime"].as_h["profile_id"] = JSON::Any.new("bdwgc-8.2.12-hybrid-arc-v1")
+    document["native_instance_runtime"].as_h["profile_id"] = JSON::Any.new(profile)
     path = File.join(scratch, "hybrid-manifest.json")
     File.write(path, document.to_json)
     path
@@ -33,6 +33,7 @@ module AdamasV2::SpecSupport::ArcProduct
     observer : String? = nil,
     collector : Bool = false,
     expected_allocations : Int32 = 2,
+    inspect_optimized : Proc(String, Nil)? = nil,
   ) : String
     configuration = AdamasV2::SpecSupport::NativeInstanceBridge.pinned_environment
     provider = AdamasV2::FileSourceProvider.new(
@@ -63,12 +64,16 @@ module AdamasV2::SpecSupport::ArcProduct
         text = IO::Memory.new
         Process.run(opt, ["-S", path, "-o", "-"], output: text).success?.should be_true
         optimized = text.to_s
-        optimized.scan(/call .*?ptr @malloc\(/).size.should eq(expected_allocations), optimized
-        optimized.should contain("call void @llvm.trap(")
-        optimized.should contain("call void @free(")
-        if optimization.elide_local_ownership?
-          optimized.should_not contain("atomicrmw")
-          optimized.scan(/call void @free\(/).size.should eq(expected_allocations)
+        if inspect_optimized
+          inspect_optimized.call(optimized)
+        else
+          optimized.scan(/call .*?ptr @malloc\(/).size.should eq(expected_allocations), optimized
+          optimized.should contain("call void @llvm.trap(")
+          optimized.should contain("call void @free(")
+          if optimization.elide_local_ownership?
+            optimized.should_not contain("atomicrmw")
+            optimized.scan(/call void @free\(/).size.should eq(expected_allocations)
+          end
         end
         inspected = true
         nil

@@ -13,7 +13,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 EXPECTED = 55
-IMPLEMENTATIONS = ("elided", "counted", "rust")
+IMPLEMENTATIONS = ("elided", "counted", "stack", "rust")
 
 
 def run(*args, **kwargs):
@@ -50,6 +50,9 @@ def benchmark(out, assembly):
     document["native_instance_runtime"]["profile_id"] = "bdwgc-8.2.12-hybrid-arc-v1"
     profile = out / "hybrid.json"
     profile.write_text(json.dumps(document))
+    document["native_instance_runtime"]["profile_id"] = "bdwgc-8.2.12-hybrid-stack-v1"
+    stack_profile = out / "stack.json"
+    stack_profile.write_text(json.dumps(document))
     clang = document["tools"]["clang"]["path"]
     llc = Path(document["tools"]["llc"]["path"])
     objdump = llc.with_name("llvm-objdump")
@@ -77,7 +80,9 @@ def benchmark(out, assembly):
         if name == "rust":
             run(*rust, "--cfg", "measured", "--crate-type=lib", "--emit=obj", "-o", raw, env=env)
         else:
-            executable = run(driver, project, out / name, profile, name, raw, env=env).strip()
+            selected = stack_profile if name == "stack" else profile
+            schedule = "counted" if name == "counted" else "elided"
+            executable = run(driver, project, out / name, selected, schedule, raw, env=env).strip()
             check_output(executable)
             renames.extend(["--redefine-sym", f"_main=_adamas_{name}"])
         run(objcopy, *renames, raw, renamed)
@@ -85,6 +90,10 @@ def benchmark(out, assembly):
         calls = re.findall(r"ARM64_RELOC_BRANCH26\s+_(\w+)", listing)
         if calls.count("graph_sink") != 1 or "printf" in calls:
             raise RuntimeError(f"unexpected output calls in {name}: {calls}")
+        if name in ("counted", "elided") and (calls.count("malloc") != 3 or calls.count("free") < 3):
+            raise RuntimeError(f"missing heap work in {name}: {calls}")
+        if name == "stack" and ("malloc" in calls or "free" in calls):
+            raise RuntimeError(f"stack placement was declined: {calls}")
         print(f"call_sites,{name},malloc={calls.count('malloc')},free={calls.count('free')}")
         if assembly:
             print(listing)

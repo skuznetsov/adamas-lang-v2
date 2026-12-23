@@ -13,6 +13,7 @@
 
 extern int adamas_elided(void);
 extern int adamas_counted(void);
+extern int adamas_stack(void);
 extern int rust_graph(void);
 
 typedef int (*graph_fn)(void);
@@ -69,19 +70,21 @@ static int wrong_graph(void) {
 
 int main(int argc, char **argv) {
     const uint64_t iterations = UINT64_C(250000);
-    const char *names[] = {"elided", "counted", "rust"};
-    graph_fn functions[] = {adamas_elided, adamas_counted, rust_graph};
-    const unsigned order[6][3] = {
-        {0, 1, 2}, {1, 2, 0}, {2, 0, 1},
-        {2, 1, 0}, {1, 0, 2}, {0, 2, 1}
+    const char *names[] = {"elided", "counted", "stack", "rust"};
+    graph_fn functions[] = {adamas_elided, adamas_counted, adamas_stack, rust_graph};
+    /* Each implementation occupies each position and precedes each other
+       implementation equally often over the four measured orders. */
+    const unsigned order[4][4] = {
+        {0, 1, 3, 2}, {1, 2, 0, 3},
+        {2, 3, 1, 0}, {3, 0, 2, 1}
     };
     if (argc == 2 && strcmp(argv[1], "--wrong") == 0)
         return (int)graph_run_batch(wrong_graph, 1);
     if (argc != 1) return 2;
 
     for (int sample = -2; sample < 12; ++sample) {
-        unsigned row = (unsigned)(sample + 2) % 6;
-        for (unsigned turn = 0; turn < 3; ++turn) {
+        unsigned row = (unsigned)(sample + 2) % 4;
+        for (unsigned turn = 0; turn < 4; ++turn) {
             unsigned implementation = order[row][turn];
             calls = 0;
             checksum = 0;

@@ -7,9 +7,11 @@ module AdamasV2
     private PREFIX_BYTES = 8_u64
 
     def initialize(@proof : NativeInstanceOwnership, @elide : Bool, @lines : Array(String?))
+      @stack = @elide && @proof.main_stack?
     end
 
     def declarations(joined : Bool) : Nil
+      return if @stack
       # LLVM 22 can still infer allocator semantics and fold away the
       # null trap if nobuiltin appears only at the call sites.
       @lines << "declare ptr @malloc(i64) nobuiltin"
@@ -50,8 +52,18 @@ module AdamasV2
       end
     end
 
+    def begin_main : Nil
+      return unless @stack
+      # Separate entry allocas give each object a distinct origin. A single
+      # arena with interior pointers retained dead stores after LLVM O2.
+      @proof.each_main_stack_object do |id, bytes|
+        @lines << "  #{pointer(id)} = alloca i8, i64 #{bytes}, align 8"
+      end
+    end
+
     def allocate(id : Int32, bytes : UInt64, &check : String ->) : String
       object = pointer(id)
+      return object if @stack
       base = @elide ? object : "%counted_#{id}"
       size = @elide ? bytes : bytes + PREFIX_BYTES
       # Keep the allocator and its checked failure observable at O2.
@@ -95,6 +107,7 @@ module AdamasV2
     end
 
     def finish_instruction(index : Int32) : Nil
+      return if @stack
       @proof.each_drop(index) do |id, aliases|
         if @elide
           @lines << "  call void @free(ptr #{pointer(id)})"

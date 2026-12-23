@@ -708,7 +708,11 @@ module AdamasV2
     private def emit_main : Nil
       @lines << "define i32 @main() {"
       @lines << "entry:"
-      emit_root_registration unless @ownership
+      if ownership = @ownership
+        ownership.begin_main
+      else
+        emit_root_registration
+      end
 
       @program.instructions.each_with_index do |instruction, index|
         case instruction

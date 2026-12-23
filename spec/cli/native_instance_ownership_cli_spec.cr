@@ -44,6 +44,19 @@ describe "CLI hybrid ownership selection" do
       gc = compile.call(fallback, hybrid, "release", "gc")
       default = compile.call(fixture, manifest, "release", "default")
 
+      document["native_instance_runtime"].as_h["profile_id"] = JSON::Any.new("bdwgc-8.2.12-hybrid-stack-v1")
+      stack = File.join(scratch, "stack.json")
+      File.write(stack, document.to_json)
+      graph = File.join(root, "tools/benchmarks/graph_lifetime")
+      executable = compile.call(graph, stack, "release", "stack")
+      imports = IO::Memory.new
+      Process.run("/usr/bin/nm", ["-u", executable], output: imports).success?.should be_true
+      imports.to_s.should contain("_printf")
+      imports.to_s.should_not match(/_(?:malloc|free|GC_)/)
+      output = IO::Memory.new
+      Process.run(executable, output: output).success?.should be_true
+      output.to_s.should eq("55\n")
+
       # Inspect actual arm64 allocation arguments. The Int32 object occupies
       # 8 bytes, and counted ARC adds an 8-byte prefix.
       { {debug, "0x10"}, {release, "0x8"} }.each do |executable, size|

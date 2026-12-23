@@ -9,10 +9,10 @@ private def graph_program(source : String, name : String)
   raise "scratch did not yield a program"
 end
 
-private def with_graph_plan(program : AdamasV2::ProjectNativeInstanceProgram, & : AdamasV2::ProjectNativeInstanceEmissionPlan ->) : Nil
+private def with_graph_plan(program : AdamasV2::ProjectNativeInstanceProgram, profile = "bdwgc-8.2.12-hybrid-arc-v1", & : AdamasV2::ProjectNativeInstanceEmissionPlan ->) : Nil
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("ownership-graph-profile") do |scratch|
     manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
-    manifest["native_instance_runtime"].as_h["profile_id"] = JSON::Any.new("bdwgc-8.2.12-hybrid-arc-v1")
+    manifest["native_instance_runtime"].as_h["profile_id"] = JSON::Any.new(profile)
     path = File.join(scratch, "toolchain-manifest.json")
     File.write(path, manifest.to_json)
     facts = AdamasV2::NativeInstanceRuntimeFacts.load(path)
@@ -55,6 +55,117 @@ private GRAPH_DEFINITIONS = <<-CRYSTAL
   CRYSTAL
 
 describe "hybrid immutable instance ownership graphs" do
+  it "declines implicit base observers before choosing either owned placement" do
+    %w(Object Reference).each do |base|
+      source = GRAPH_DEFINITIONS.gsub("Payload", base) + "a = #{base}.new(11)\nputs(a.read(1))\n"
+      program = graph_program(source, "ownership-observer-#{base}")
+      %w(bdwgc-8.2.12-hybrid-arc-v1 bdwgc-8.2.12-hybrid-stack-v1).each do |profile|
+        with_graph_plan(program, profile) do |plan|
+          AdamasV2::NativeInstanceOwnership.build(plan).should be_nil
+          emitted = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership)
+          emitted[:requires_collector].should be_true
+          emitted[:ir].should contain("call ptr @GC_malloc(")
+        end
+      end
+    end
+  end
+
+  it "reserves later objects in entry but initializes them only after checked arithmetic" do
+    program = graph_program(GRAPH_DEFINITIONS + <<-CRYSTAL, "ownership-stack-order")
+      a = Payload.new(11)
+      puts(a.read(1) + a.read(2))
+      b = Payload.new(37)
+      puts(b.read(3))
+      CRYSTAL
+    with_graph_plan(program, "bdwgc-8.2.12-hybrid-stack-v1") do |plan|
+      main = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership).split("define i32 @main() {").last
+      main.index!("%allocated_1 = alloca").should be < main.index!("%header_0 =")
+      main.index!("%header_1 =").should be > main.index!("main_overflow_ok_0:")
+    end
+  end
+
+  it "bounds stack placement by the sum of individually rounded construction sizes" do
+    {false, true}.each do |extra|
+      source = <<-CRYSTAL
+        class Pair
+          def initialize(@first : ::Int32, @second : ::Int32)
+          end
+        end
+
+        class Payload
+          def initialize(@value : ::Int32)
+          end
+
+          def read(delta : ::Int32) : ::Int32
+            @value &+ delta
+          end
+        end
+
+        class Box
+          def initialize(@child : ::Payload)
+          end
+
+          def child(unused : ::Int32) : ::Payload
+            @child
+          end
+        end
+        CRYSTAL
+      source += "\n" + (0...254).map { |i| "pair#{i} = Pair.new(1, 2)" }.join("\n") + "\n"
+      source += <<-CRYSTAL
+        child = Payload.new(11)
+        box = Box.new(child)
+        spare = Payload.new(37)
+        CRYSTAL
+      source += "\nextra = Payload.new(1)\n" if extra
+      source += "\nsaved = box.child(0)\nputs(saved.read(1))\nputs(spare.read(2))\n"
+      program = graph_program(source, "ownership-stack-bound-#{extra}")
+      with_graph_plan(program, "bdwgc-8.2.12-hybrid-stack-v1") do |plan|
+        # The first 254 objects occupy 12 bytes each, rounded to 16.
+        # Payload, Box and the spare payload contribute 8 + 16 + 8.
+        proof = AdamasV2::NativeInstanceOwnership.build(plan).not_nil!
+        proof.main_stack?.should eq(!extra)
+        proof.main_stack_bytes.should eq(extra ? 0_u64 : 4096_u64)
+        objects = [] of Tuple(Int32, UInt64)
+        proof.each_main_stack_object { |id, bytes| objects << {id, bytes} }
+        if extra
+          objects.should be_empty
+          emitted = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership)
+          emitted[:requires_collector].should be_false
+          emitted[:ir].scan(/call ptr @malloc\(/).size.should eq(258)
+          emitted[:ir].should_not contain("alloca i8")
+        else
+          objects.map(&.[0]).should eq(program.constructions.map(&.logical_object_id))
+          objects.map(&.[1]).should eq(Array.new(254, 12_u64) + [8_u64, 16_u64, 8_u64])
+        end
+      end
+      unless extra
+        with_graph_plan(program) do |plan|
+          proof = AdamasV2::NativeInstanceOwnership.build(plan).not_nil!
+          proof.main_stack?.should be_false
+          proof.main_stack_bytes.should eq(0_u64)
+        end
+      end
+    end
+  end
+
+  it "keeps joined ownership on the heap under the stack profile" do
+    program = graph_program(GRAPH_DEFINITIONS + <<-CRYSTAL, "ownership-stack-joined")
+      child = Payload.new(11)
+      holder = Holder.new(child, 7, child)
+      result = 0
+      ::Thread.new { result = holder.first(0).read(1) }.join
+      puts(result)
+      CRYSTAL
+    with_graph_plan(program, "bdwgc-8.2.12-hybrid-stack-v1") do |plan|
+      proof = AdamasV2::NativeInstanceOwnership.build(plan).not_nil!
+      proof.main_stack?.should be_false
+      proof.main_stack_bytes.should eq(0_u64)
+      emitted = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership)
+      emitted[:requires_collector].should be_false
+      emitted[:ir].should contain("call ptr @malloc(")
+    end
+  end
+
   it "tracks shared duplicate edges and a saved nested getter beyond both holders" do
     program = graph_program(GRAPH_DEFINITIONS + <<-CRYSTAL, "ownership-graph-shared")
       a = Payload.new(11)
@@ -250,11 +361,13 @@ describe "hybrid immutable instance ownership graphs" do
       puts(result)
       puts(node.read(2))
       CRYSTAL
-    with_graph_plan(program) do |plan|
-      AdamasV2::NativeInstanceOwnership.build(plan).should be_nil
-      emitted = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan)
-      emitted[:requires_collector].should be_true
-      emitted[:ir].should contain("call ptr @GC_malloc(")
+    {"bdwgc-8.2.12-hybrid-arc-v1", "bdwgc-8.2.12-hybrid-stack-v1"}.each do |profile|
+      with_graph_plan(program, profile) do |plan|
+        AdamasV2::NativeInstanceOwnership.build(plan).should be_nil
+        emitted = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan)
+        emitted[:requires_collector].should be_true
+        emitted[:ir].should contain("call ptr @GC_malloc(")
+      end
     end
   end
 

@@ -24,6 +24,7 @@ module AdamasV2
     private VIRTUAL_GRAPH_PROFILE  = "bdwgc-8.2.12-virtual-graph-locals-v1"
     private PARTIAL_GRAPH_PROFILE  = "bdwgc-8.2.12-partial-graph-locals-v1"
     private HYBRID_ARC_PROFILE     = "bdwgc-8.2.12-hybrid-arc-v1"
+    private HYBRID_STACK_PROFILE   = "bdwgc-8.2.12-hybrid-stack-v1"
 
     private PREFIX_ROOTS          = "registered-static-root-table-store-reload-after-may-collect-v1"
     private PUBLISH_ONCE_ROOTS    = "registered-static-root-table-publish-once-v2"
@@ -51,7 +52,13 @@ module AdamasV2
     # A closed program can choose owned storage before any GC request is
     # issued. All other programs keep the complete authenticated GC path.
     def permits_local_arc? : Bool
-      @profile_id == HYBRID_ARC_PROFILE
+      @profile_id == HYBRID_ARC_PROFILE || permits_main_stack?
+    end
+
+    # Authorize bounded frame storage before issuing any heap request.
+    # The effects of actual heap allocations stay unchanged on fallback.
+    def permits_main_stack? : Bool
+      @profile_id == HYBRID_STACK_PROFILE
     end
 
     # This permits SSA placement before committing to a heap request.
@@ -194,7 +201,7 @@ module AdamasV2
       end
 
       profile_id = runtime["profile_id"].as_s
-      unless {"bdwgc-8.2.12-scanned-instance-v1", VIRTUAL_SCALAR_PROFILE, VIRTUAL_GRAPH_PROFILE, PARTIAL_GRAPH_PROFILE, HYBRID_ARC_PROFILE}.includes?(profile_id)
+      unless {"bdwgc-8.2.12-scanned-instance-v1", VIRTUAL_SCALAR_PROFILE, VIRTUAL_GRAPH_PROFILE, PARTIAL_GRAPH_PROFILE, HYBRID_ARC_PROFILE, HYBRID_STACK_PROFILE}.includes?(profile_id)
         mismatch("unsupported native instance runtime profile")
       end
 

@@ -24,6 +24,13 @@ the counters and their header. Both preserve checked allocation and free
 at the last use. If the compiler cannot prove ownership for the whole
 program, it retains the collector. Invalid manifests still fail compilation.
 
+The separate `bdwgc-8.2.12-hybrid-stack-v1` profile lets release builds
+place [closed graphs in main](docs/MEMORY_SDD.md#bounded-main-stack-placement)
+on the stack. It permits skipping heap requests and their failure checks
+for up to 4096 bytes of aligned object storage. Larger proved graphs and
+joined workers use the owned heap. Debug keeps counted allocation.
+The cap excludes other frame data. Stack exhaustion follows the host OS.
+
 ## Development
 
 Run the full suite with `python3 scripts/test.py`. On POSIX, the launcher

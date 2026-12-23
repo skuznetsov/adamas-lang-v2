@@ -59,7 +59,9 @@ On the collector path the backend rewrites the executable’s load command. Afte
 
 The [CLI](../bin/adamas-v2.cr) requests `ElideLocalOwnership` in release
 and `Direct` in debug. The public API default stays `Direct`. Only the
-hybrid profile and a successful proof permit count removal. On a declined
+hybrid profiles and a successful proof permit count removal. Only the
+[bounded stack profile](MEMORY_SDD.md#bounded-main-stack-placement)
+also allows the elided schedule to omit main's heap requests. On a declined
 proof, normalize the release request to `Direct` before selecting the
 collector schedule. Keep root clearing and reuse selected by the runtime
 profile. [Exercise the built CLI](../spec/cli/native_instance_ownership_cli_spec.cr)

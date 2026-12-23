@@ -11,6 +11,8 @@ The product target includes a hybrid stack of slab allocation, ARC, atomic ARC, 
 The experimental [ownership profile](#counted-local-ownership-and-joined-borrows)
 supports local ARC, atomic ARC and count elision for closed objects,
 including immutable acyclic graphs and one joined worker.
+The [bounded stack profile](#bounded-main-stack-placement) can also omit
+heap requests for small graphs confined to main.
 The current v2 native instance path provides a source-backed GC baseline for
 the first shadow slice. The baseline retains slot contents until exit.
 The opt-in [last-use policy](#last-use-of-native-roots) shortens binding
@@ -879,7 +881,8 @@ crosses heaps.
   A reference leaf can return its receiver or its sole same-class argument
   if the validated body contains exactly that return. Check the whole
   emitted method catalog. A direct getter may read one immutable reference
-  field and return it. Reject finalizers, self links, mutators,
+  field and return it. Reject source contributions to the implicit bases
+  `Object` and `Reference`, finalizers, self links, mutators,
   allocating methods, indirect captures, foreign retention and unknown
   instructions from this proof.
 * Permit one read-only worker joined by main. It may call a scalar leaf
@@ -982,6 +985,49 @@ instructions, initialization, alias binding, layout, target, publication
 or cleanup. This argument covers the stated finite language. General
 borrows, mutable or cyclic graphs, asynchronous publication and
 equivalence to Rust's memory safety guarantees remain open.
+
+### Bounded main stack placement
+
+The separate manifest profile `bdwgc-8.2.12-hybrid-stack-v1` permits
+`ElideLocalOwnership` to select frame storage **before** issuing any heap
+request. `Direct` retains counted heap allocation. The CLI requests
+elision only in release. Both profiles still authenticate the collector,
+its root contract and the required effects of every fallback allocation.
+The stack profile changes failure semantics for eligible graphs. There is
+no heap request or null check for those objects. Stack exhaustion follows
+host behavior. A caller that needs checked heap allocation can select
+the ARC profile.
+
+First require the [whole ownership proof](#counted-local-ownership-and-joined-borrows).
+Decline frame storage for publication or foreign retention. Every accepted
+reference originates in a construction in main. Neither a borrow returned
+by a method nor a field points into a callee's frame. All uses finish
+before main returns. No address reaches another thread, an unknown call,
+observable identity operation or finalizer. Keeping the storage through
+the end of main therefore covers every proved lifetime.
+
+Charge each nonempty measured layout rounded up to eight bytes. Compare
+the unrounded size with the remaining aligned capacity before adding it.
+The 4096-byte limit covers all constructions, including dead ones, and
+bounds the placement list to 512 entries. It excludes spills, other
+frame contents and callees. If any object exceeds the remaining allowance,
+discard the whole list and keep proving the ordinary heap schedule.
+A failed ownership proof keeps every object on the collector.
+
+The [emitter](../src/adamas_v2/native/llvm_native_instance_ownership.cr)
+reserves a distinct eight-aligned entry alloca per construction. Header
+and field initialization, calls, checked arithmetic and output stay in
+source order. A single arena with interior pointers retained stores at O2
+on the shared graph. Separate objects let LLVM remove those stores.
+The [proof tests](../spec/native/native_instance_ownership_graph_spec.cr)
+check 4096 versus 4104 aligned bytes, implicit observers, join and
+initialization after a checked expression. The [product tests](../spec/native/native_instance_stack_product_spec.cr)
+compare output with pinned Crystal, inspect the actual release bitcode
+passed to code generation, trigger overflow and exercise both fallbacks.
+Recheck these boundaries on changes to layout, stack budget, address
+observability, publication, method effects or target. The [constant graph
+benchmark](../tools/benchmarks/graph_lifetime/README.md) measures the
+result of folding the entire computation, including the common sink.
 
 ### First returned method allocation
 
@@ -1530,7 +1576,7 @@ an explicit materialization rule before it can be admitted. Keep direct
 field storage for escaping allocations under the default contract.
 [Partial graph placement](#partial-graph-placement) permits deferred scalar
 stores on physical objects up to those boundaries. Pointer edges still
-block stack placement. Scalar replacement alone grants no authority to
+block stack placement for these method-local objects. Scalar replacement alone grants no authority to
 remove a GC root or change a write barrier.
 
 ### Shadow check for stack placement

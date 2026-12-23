@@ -32,11 +32,17 @@ the collector path.
 The [Rust comparison](tools/benchmarks/field_access/README.md) found
 identical arm64 instructions for the field read and wrapping addition.
 The measured hot and shuffled workloads establish no speed advantage.
-The [whole graph comparison](tools/benchmarks/graph_lifetime/README.md)
-measured 68.730 ns counted, 60.310 ns elided and 2.100 ns in Rust on the
-M2 Max. Rust folded the constant graph. Both Adamas schedules retained
-three checked heap requests. Recheck placement separately from counter
-elision. Publication costs remain unmeasured.
+
+The [bounded stack profile](docs/MEMORY_SDD.md#bounded-main-stack-placement)
+permits release builds to skip heap requests for a proved main-only graph
+within 4096 aligned bytes. A single arena retained stores through interior
+pointers at O2. Separate entry allocas let LLVM fold the [shared graph](spec/native/native_instance_stack_product_spec.cr)
+to the result 55. The [four-way comparison](tools/benchmarks/graph_lifetime/README.md)
+on the M2 Max measured 70.260 ns counted, 65.548 ns elided on the heap,
+2.086 ns with stack placement and 2.092 ns in Rust per constant graph
+including the common sink. The last two ranges overlap. Recheck the
+optimized bitcode and both heap controls on changes to placement or LLVM.
+Runtime-dependent graphs and publication costs remain separate questions.
 
 The [product control](spec/native/native_instance_arc_product_spec.cr)
 inspects the unmodified release bitcode handed to `llc`. With LLVM 22.1.8,

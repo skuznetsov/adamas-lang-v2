@@ -1,11 +1,17 @@
 require "set"
 require "./project_native_instance_emission_plan"
+require "./project_native_instance_placement_analysis"
 
 module AdamasV2
   # A closed, straight-line ownership proof for the hybrid runtime profile.
   # The proof permits owned storage without a GC allocation. One owner remains
   # live through the last use, including the complete joined-thread region.
   class NativeInstanceOwnership
+    # Limit object storage, including alignment padding, independently of
+    # LLVM's choice of spills and other frame contents.
+    private MAIN_STACK_LIMIT = 4096_u64
+    getter main_stack_bytes : UInt64
+
     @atomic : Set(Int32)
     @drops : Array(Array(Tuple(Int32, Int32))?)
     @roots : Set(Int32)
@@ -18,6 +24,8 @@ module AdamasV2
       @roots : Set(Int32),
       @origins : Hash(Int32, Int32),
       @children : Hash(Int32, Hash(Int32, Int32)),
+      @main_stack_objects : Array(Tuple(Int32, UInt64))?,
+      @main_stack_bytes : UInt64,
     )
     end
 
@@ -29,6 +37,7 @@ module AdamasV2
       end
       plan.validate!
       return unless plan.runtime_facts.permits_local_arc?
+      return if ProjectNativeInstancePlacementAnalysis.implicit_observer(plan)
       target = plan.runtime_facts.target_facts
       return unless target.declared_target == "aarch64-apple-darwin25.6.0" &&
                     target.normalized_llvm_triple == "arm64-apple-macosx26.0.0" &&
@@ -41,13 +50,16 @@ module AdamasV2
         layout = entry.layout
         alignment = layout.alignment_bytes
         return if fields.empty? || !fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? } ||
-                  entry.klass.methods.any? { |method| method.name == "finalize" } ||
-                  alignment == 0 || 8_u32 % alignment != 0 || layout.size_bytes > UInt64::MAX - 8_u64
+                  alignment == 0 || 8_u32 % alignment != 0 || layout.size_bytes == 0 || layout.size_bytes > UInt64::MAX - 8_u64
         classes[entry.klass.type_key] = entry
         fields_by_class[entry.klass.type_key] = fields
       end
 
       instructions = plan.program.instructions
+      stack_bytes = 0_u64
+      if plan.runtime_facts.permits_main_stack? && !plan.program.joined_thread && !plan.program.foreign_retention
+        stack_objects = [] of Tuple(Int32, UInt64)
+      end
       roots = {} of Int32 => ProjectNativeInstanceClass
       construction_order = [] of Int32
       children = {} of Int32 => Hash(Int32, Int32)
@@ -76,6 +88,19 @@ module AdamasV2
           id = instruction.logical_object_id
           entry = classes[instruction.klass.type_key]?
           return unless entry && entry.klass.same?(instruction.klass) && !roots.has_key?(id)
+          if objects = stack_objects
+            bytes = entry.layout.size_bytes
+            # Remaining capacity is always a multiple of eight. Compare
+            # before rounding. If the graph does not fit, discard the entire
+            # layout and continue proving the ordinary heap schedule.
+            if bytes <= MAIN_STACK_LIMIT - stack_bytes
+              objects << {id, bytes}
+              stack_bytes += (bytes + 7_u64) & ~7_u64
+            else
+              stack_objects = nil
+              stack_bytes = 0_u64
+            end
+          end
           initializer = instruction.initializer
           return unless initializer.klass.same?(instruction.klass) &&
                         ProjectNativeInstanceConstructInstruction.supported_initializer?(instruction.klass, initializer)
@@ -172,7 +197,15 @@ module AdamasV2
         end
         (drops[index] ||= [] of Tuple(Int32, Int32)) << {id, aliases[id]}
       end
-      new(atomic, drops, roots.keys.to_set, origins, children)
+      new(atomic, drops, roots.keys.to_set, origins, children, stack_objects, stack_bytes)
+    end
+
+    def main_stack? : Bool
+      @main_stack_bytes > 0
+    end
+
+    def each_main_stack_object(& : Int32, UInt64 ->) : Nil
+      @main_stack_objects.try &.each { |id, bytes| yield id, bytes }
     end
 
     # True for the exact construction whose address is published to the
