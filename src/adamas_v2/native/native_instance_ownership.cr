@@ -51,7 +51,6 @@ module AdamasV2
       roots = {} of Int32 => ProjectNativeInstanceClass
       construction_order = [] of Int32
       children = {} of Int32 => Hash(Int32, Int32)
-      has_join = false
       origins = {} of Int32 => Int32
       last_use = {} of Int32 => Int32
       aliases = Hash(Int32, Int32).new(0)
@@ -125,9 +124,9 @@ module AdamasV2
             last_use[id] = index
             last_use[arg_id] = index
             origins[instruction.result_id] = formal.value_id == 0 ? id : arg_id
-          elsif read = instruction.method_ir.reference_getter_read
-            return unless getter_call?(instruction, klass, methods, plan) &&
-                          (field = read.field) && (child = children[id]?.try(&.[field.index]?))
+          elsif instruction.method_ir.reference_getter_read
+            return unless plan.invocation_root_slot(instruction.result_id).nil? &&
+                          (child = getter_target(instruction, klass, methods, children[id]?))
             last_use[id] = index
             last_use[child] = index
             origins[instruction.result_id] = child
@@ -137,14 +136,18 @@ module AdamasV2
             last_use[id] = index
           end
         when ProjectNativeInstanceJoinedThreadInstruction
-          has_join = true
-          # A capture may be a proven forwarded result. Join completes
-          # before the originating owner's last-use cleanup can run.
+          # Resolve only the captured pointer in main. The worker's getter
+          # result lives in a separate SSA namespace and borrows its field.
+          id = resolve(instruction.capture.receiver, roots, origins)
+          return unless id && (owner = roots[id]?)
+          if getter = instruction.getter_call
+            child = getter_target(getter, owner, methods, children[id]?)
+            return unless child && (owner = roots[child]?)
+          end
           call = instruction.invocation
-          id = resolve(call.receiver, roots, origins)
-          return unless instruction.getter_call.nil? && id && (klass = roots[id]?) &&
-                        call.argument.is_a?(Int32) &&
-                        scalar_call?(call, klass, methods, scalars)
+          return unless call.argument.is_a?(Int32) && scalar_call?(call, owner, methods, scalars)
+          # Only the capture acquires a worker owner. The reverse walk
+          # below keeps its entire immutable graph live through join.
           atomic << id
           last_use[id] = index
         when ProjectNativeInstanceCheckedAddInstruction
@@ -158,7 +161,6 @@ module AdamasV2
         end
       end
 
-      return if has_join && !children.empty?
       # Edges point strictly backwards in construction order. One reverse
       # pass extends every child through every parent's last use, including
       # transitive parents. The same order destroys parents before children.
@@ -241,15 +243,17 @@ module AdamasV2
       returned.return_choice.nil? && returned.left_id == read.result_id
     end
 
-    private def self.getter_call?(
+    private def self.getter_target(
       call : ProjectNativeInstanceInvocation,
       klass : ProjectNativeInstanceClass,
       methods : Set(ProjectNativeInstanceMethodIR),
-      plan : ProjectNativeInstanceEmissionPlan,
-    ) : Bool
+      fields : Hash(Int32, Int32)?,
+    ) : Int32?
       ir = call.method_ir
-      call.direct_reference_getter? && methods.includes?(ir) && ir.method.owner.same_type?(klass.type_key) &&
-        call.argument_count == 1 && plan.invocation_root_slot(call.result_id).nil?
+      return unless fields && call.direct_reference_getter? && call.argument_count == 1 &&
+                    methods.includes?(ir) && ir.method.owner.same_type?(klass.type_key) &&
+                    (field = ir.reference_getter_read.try(&.field))
+      fields[field.index]?
     end
 
     private def self.forwarding_call?(

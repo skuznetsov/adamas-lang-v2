@@ -7,7 +7,7 @@ Build an Adamas compiler that reaches a correct `S0 → S1 → S2 → S3` self-b
 ## Closed ownership and joined borrows, 2026-12-23
 
 The [hybrid profile](docs/MEMORY_SDD.md#counted-local-ownership-and-joined-borrows)
-uses ARC for closed scalar objects and AtomicARC for a receiver published
+uses ARC for closed objects and AtomicARC for a receiver published
 to a joined worker. Both operands of a [forwarding method](spec/native/native_instance_arc_forwarding_spec.cr)
 stay live through the call. Only the returned origin follows the borrow.
 The [CLI](spec/cli/native_instance_ownership_cli_spec.cr) keeps counters
@@ -20,10 +20,14 @@ every strong field targets an earlier construction. Propagate last uses
 backwards in construction order, then drop holders before children.
 The [product control](spec/native/native_instance_arc_graph_spec.cr)
 reads a shared child after both holders die and guards against early
-release. Mutation, cycles, unknown effects and combining strong fields
-with a joined worker still keep the whole program on the collector path.
-Before widening publication, distinguish the receiver from the child
-reached by a getter and check both lifetimes across join.
+release. The [joined graph control](spec/native/native_instance_arc_joined_graph_spec.cr)
+distinguishes capturing a getter result in main from borrowing a child
+inside the worker. Only the capture needs atomic counting. All incoming
+edges to it must use that family even when their holders die before
+publication. Keep the worker's result IDs separate from main and
+propagate the capture's last use through the graph until join.
+Mutation, cycles and unknown effects still keep the whole program on
+the collector path.
 
 The [Rust comparison](tools/benchmarks/field_access/README.md) found
 identical arm64 instructions for the field read and wrapping addition.

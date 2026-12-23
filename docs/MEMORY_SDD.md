@@ -9,7 +9,8 @@
 The product target includes a hybrid stack of slab allocation, ARC, atomic ARC, and GC, selected using analyses that reduce manual ownership/lifetime work and may reduce compile-time and LLVM optimization work. The intended convenience and any advantage over Rust's borrowing model are hypotheses: compare representative programs and explicit guarantees. Runtime speed, compile time, LLVM time, memory use, and LSP latency are separate measures. No source label or selected analysis fact proves a benefit.
 
 The experimental [ownership profile](#counted-local-ownership-and-joined-borrows)
-supports local ARC, atomic ARC and count elision for closed scalar objects.
+supports local ARC, atomic ARC and count elision for closed objects,
+including immutable acyclic graphs and one joined worker.
 The current v2 native instance path provides a source-backed GC baseline for
 the first shadow slice. The baseline retains slot contents until exit.
 The opt-in [last-use policy](#last-use-of-native-roots) shortens binding
@@ -881,10 +882,9 @@ crosses heaps.
   field and return it. Reject finalizers, self links, mutators,
   allocating methods, indirect captures, foreign retention and unknown
   instructions from this proof.
-* Programs with a strong field cannot publish to a thread in this proof.
-  In a scalar-only program the only permitted publication is the existing
-  direct, read-only joined worker. Its context belongs to main through
-  successful join.
+* Permit one read-only worker joined by main. It may call a scalar leaf
+  on the capture or read one immutable reference field and call the leaf
+  on that child. Its context belongs to main through successful join.
   Publish initialized fields before create and consume the result after
   join. The thread API provides ordering. Atomic reference counts alone
   cannot protect mutable fields.
@@ -897,8 +897,9 @@ instruction boundary the count of a live object equals one plus the
 aliases introduced so far and the number of incoming fields in live
 holders. During publication the worker temporarily
 owns one additional reference, acquired before create and dropped after
-its last access. Only this receiver uses atomic operations, with monotonic
-retain and acquire-release decrement. The instruction and field counts
+its last access. All owners of the capture, including incoming field edges
+and earlier aliases, use atomic operations with monotonic retain and
+acquire-release decrement. The instruction and field counts
 are each bounded by Int32. Even if every field of every construction
 targets one object, its count including aliases and a capture fits i64.
 Only the final decrement frees the allocation base. No callback can
@@ -918,6 +919,15 @@ in main, with the exact field type. The field index identifies the stored
 edge. Multiple fields can own the same child. A getter result borrows
 that child and can outlive its holder. A self edge or a write through a
 method invalidates the whole proof.
+
+Resolve the capture in main before inspecting the worker. For a getter
+evaluated in main, the returned child itself can be the capture. For a
+getter executed by the worker, the holder is the capture. The worker's
+result zero is local to that worker even when main also has a result zero.
+Follow the sealed field edge to type-check the leaf. The worker borrows
+the child without touching its count. Main keeps the holder and its
+entire immutable graph live until join, so only the holder needs an
+atomic count in this case.
 
 Start with each construction's last direct or borrowed use. For each edge
 `parent → child`, extend the child's end to at least the parent's end.
@@ -960,7 +970,11 @@ on separate builds. Check balance, distinct local and atomic families,
 worker lifetime, later uses after join, missing releases, null allocation,
 thread failures and GC fallback. The [forwarding controls](../spec/native/native_instance_arc_forwarding_spec.cr)
 check both operands at method entry. The [graph controls](../spec/native/native_instance_arc_graph_spec.cr)
-check a shared child read after both holders die. The [drop schedule tests](../spec/native/native_instance_ownership_graph_spec.cr)
+check a shared child read after both holders die. The [joined graph controls](../spec/native/native_instance_arc_joined_graph_spec.cr)
+distinguish the two getter positions, check the counter family on field
+release and read a shared child again after join. The observer tracks
+allocation generations through publication and both sides of join.
+The [drop schedule tests](../spec/native/native_instance_ownership_graph_spec.cr)
 exercise transitive, repeated and unobserved fields. An intentionally early logical
 release must fail before a stale field can be read. That negative control
 keeps the bytes allocated until process exit. Requalify on changes to accepted

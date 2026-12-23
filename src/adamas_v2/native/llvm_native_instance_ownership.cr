@@ -79,8 +79,15 @@ module AdamasV2
     end
 
     private def retain_owner(id : Int32) : Nil
-      family = @proof.atomic?(id) ? "atomic" : "arc"
-      @lines << "  call void @adamas_#{family}_retain(ptr #{pointer(id)})"
+      @lines << "  call void @adamas_#{family(id)}_retain(ptr #{pointer(id)})"
+    end
+
+    private def release_owner(id : Int32) : Nil
+      @lines << "  call void @adamas_#{family(id)}_release(ptr #{pointer(id)})"
+    end
+
+    private def family(id : Int32) : String
+      @proof.atomic?(id) ? "atomic" : "arc"
     end
 
     def drop_capture : Nil
@@ -92,14 +99,11 @@ module AdamasV2
         if @elide
           @lines << "  call void @free(ptr #{pointer(id)})"
         else
-          family = @proof.atomic?(id) ? "atomic" : "arc"
           # Release aliases and the dominating owner after all uses and joins.
-          (aliases + 1).times { @lines << "  call void @adamas_#{family}_release(ptr #{pointer(id)})" }
+          (aliases + 1).times { release_owner(id) }
           # A holder dies after all incoming owners. Its immutable outgoing
           # references are known before emission, so no freed memory is read.
-          @proof.each_child(id) do |child|
-            @lines << "  call void @adamas_arc_release(ptr #{pointer(child)})"
-          end
+          @proof.each_child(id) { |child| release_owner(child) }
         end
       end
     end

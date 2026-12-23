@@ -132,8 +132,8 @@ describe "hybrid immutable instance ownership graphs" do
     end
   end
 
-  it "rejects a joined region when the program also owns reference fields" do
-    program = graph_program(GRAPH_DEFINITIONS + <<-CRYSTAL, "ownership-graph-join")
+  it "publishes only the child returned by a main-thread getter" do
+    program = graph_program(GRAPH_DEFINITIONS + <<-CRYSTAL, "ownership-graph-join-child")
       child = Payload.new(11)
       holder = Holder.new(child, 7, child)
       saved = holder.first(0)
@@ -142,7 +142,119 @@ describe "hybrid immutable instance ownership graphs" do
       puts(result)
       CRYSTAL
     with_graph_plan(program) do |plan|
+      proof = AdamasV2::NativeInstanceOwnership.build(plan).not_nil!
+      child, holder = program.constructions
+      getter = program.invocations.find! { |call| call.method_ir.method.name == "first" }
+      joined = program.instructions.index!(&.is_a?(AdamasV2::ProjectNativeInstanceJoinedThreadInstruction))
+      proof.origin(AdamasV2::ProjectNativeInstanceResultRef.new(getter.result_id)).should eq(child.logical_object_id)
+      proof.atomic?(child.logical_object_id).should be_true
+      proof.atomic?(holder.logical_object_id).should be_false
+      drops = [] of Int32
+      proof.each_drop(joined) { |id, _| drops << id }
+      drops.should eq([child.logical_object_id])
+    end
+  end
+
+  it "publishes the holder and keeps its repeated child until the join" do
+    program = graph_program(GRAPH_DEFINITIONS + <<-CRYSTAL, "ownership-graph-join-holder")
+      child = Payload.new(11)
+      holder = Holder.new(child, 7, child)
+      result = 0
+      ::Thread.new { result = holder.first(0).read(1) }.join
+      puts(result)
+      CRYSTAL
+    with_graph_plan(program) do |plan|
+      proof = AdamasV2::NativeInstanceOwnership.build(plan).not_nil!
+      child, holder = program.constructions
+      joined = program.instructions.index!(&.is_a?(AdamasV2::ProjectNativeInstanceJoinedThreadInstruction))
+      proof.atomic?(holder.logical_object_id).should be_true
+      proof.atomic?(child.logical_object_id).should be_false
+      drops = [] of Int32
+      proof.each_drop(joined) { |id, _| drops << id }
+      drops.should eq([holder.logical_object_id, child.logical_object_id])
+    end
+  end
+
+  it "keeps main origins separate from worker SSA and preserves shared children used after join" do
+    program = graph_program(GRAPH_DEFINITIONS + <<-CRYSTAL, "ownership-graph-join-shared")
+      child = Payload.new(11)
+      other = Payload.new(37)
+      holder = Holder.new(child, 7, child)
+      shared = Holder.new(other, 8, child)
+      selected = shared.first(0)
+      result = 0
+      ::Thread.new { result = holder.first(0).read(1) }.join
+      puts(result)
+      saved = shared.second(0)
+      puts(saved.read(2))
+      puts(selected.read(3))
+      CRYSTAL
+    with_graph_plan(program) do |plan|
+      proof = AdamasV2::NativeInstanceOwnership.build(plan).not_nil!
+      child, other, holder, shared = program.constructions
+      selected = program.invocations.find! { |call| call.method_ir.method.name == "first" }
+      saved = program.invocations.find! { |call| call.method_ir.method.name == "second" }
+      joined = program.instructions.index!(&.is_a?(AdamasV2::ProjectNativeInstanceJoinedThreadInstruction))
+      worker = program.instructions[joined].as(AdamasV2::ProjectNativeInstanceJoinedThreadInstruction)
+      selected.result_id.should eq(0)
+      worker.getter_call.not_nil!.result_id.should eq(0)
+      proof.origin(AdamasV2::ProjectNativeInstanceResultRef.new(selected.result_id)).should eq(other.logical_object_id)
+      proof.origin(AdamasV2::ProjectNativeInstanceResultRef.new(saved.result_id)).should eq(child.logical_object_id)
+      proof.atomic?(holder.logical_object_id).should be_true
+      [child, other, shared].each { |construction| proof.atomic?(construction.logical_object_id).should be_false }
+      drops = {} of Int32 => Int32
+      program.instructions.size.times { |i| proof.each_drop(i) { |id, _| drops[id] = i } }
+      drops[holder.logical_object_id].should eq(joined)
+      drops[child.logical_object_id].should be > joined
+      drops[shared.logical_object_id].should be > joined
+      drops[other.logical_object_id].should be > joined
+    end
+  end
+
+  it "keeps an unrelated graph local during scalar publication" do
+    program = graph_program(GRAPH_DEFINITIONS + <<-CRYSTAL, "ownership-graph-join-unrelated")
+      child = Payload.new(11)
+      holder = Holder.new(child, 7, child)
+      published = Payload.new(37)
+      result = 0
+      ::Thread.new { result = published.read(1) }.join
+      puts(result)
+      saved = holder.first(0)
+      puts(saved.read(2))
+      CRYSTAL
+    with_graph_plan(program) do |plan|
+      proof = AdamasV2::NativeInstanceOwnership.build(plan).not_nil!
+      child, holder, published = program.constructions
+      proof.atomic?(published.logical_object_id).should be_true
+      proof.atomic?(child.logical_object_id).should be_false
+      proof.atomic?(holder.logical_object_id).should be_false
+    end
+  end
+
+  it "keeps a joined program with a self-linked graph on the collector" do
+    program = graph_program(GRAPH_DEFINITIONS + <<-CRYSTAL, "ownership-graph-join-cycle")
+      class Node
+        def initialize(@value : ::Int32)
+          @link = self
+        end
+
+        def read(delta : ::Int32) : ::Int32
+          @value &+ delta
+        end
+      end
+
+      node = Node.new(11)
+      published = Payload.new(37)
+      result = 0
+      ::Thread.new { result = published.read(1) }.join
+      puts(result)
+      puts(node.read(2))
+      CRYSTAL
+    with_graph_plan(program) do |plan|
       AdamasV2::NativeInstanceOwnership.build(plan).should be_nil
+      emitted = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan)
+      emitted[:requires_collector].should be_true
+      emitted[:ir].should contain("call ptr @GC_malloc(")
     end
   end
 

@@ -14,7 +14,8 @@ static struct allocation allocations[64];
 static int allocation_count;
 static int joined_count;
 static size_t prefix_size;
-static void *published;
+static int published = -1;
+static int borrowed = -1;
 
 static void fail(const char *message) {
   fprintf(stderr, "arc observer: %s\n", message);
@@ -29,12 +30,12 @@ static int live_index(void *address) {
   return -1;
 }
 
-static int object_live(void *object) {
+static int object_index(void *object) {
   for (int i = allocation_count - 1; i >= 0; --i) {
     if (allocations[i].live &&
-        (char *)allocations[i].address + prefix_size == object) return 1;
+        (char *)allocations[i].address + prefix_size == object) return i;
   }
-  return 0;
+  return -1;
 }
 
 void adamas_spec_begin(int prefix) {
@@ -69,7 +70,16 @@ void adamas_spec_free(void *address) {
 
 void adamas_spec_borrow(void *object) {
   pthread_mutex_lock(&lock);
-  if (!object_live(object)) fail("borrow after release");
+  if (object_index(object) < 0) fail("borrow after release");
+  pthread_mutex_unlock(&lock);
+}
+
+/* Keep the allocation generation, so an address reused before join
+   cannot make a dead borrow look live. */
+void adamas_spec_expect_borrow(void *object) {
+  pthread_mutex_lock(&lock);
+  borrowed = object_index(object);
+  if (borrowed < 0) fail("expected a live child");
   pthread_mutex_unlock(&lock);
 }
 
@@ -87,19 +97,24 @@ int adamas_spec_pthread_create(pthread_t *thread, const pthread_attr_t *attribut
                                void *(*entry)(void *), void *context) {
   /* The first context field is the receiver pointer. */
   pthread_mutex_lock(&lock);
-  memcpy(&published, context, sizeof(published));
-  if (!object_live(published)) fail("receiver dead at publication");
+  void *receiver;
+  memcpy(&receiver, context, sizeof(receiver));
+  published = object_index(receiver);
+  if (published < 0) fail("receiver dead at publication");
+  if (borrowed >= 0 && !allocations[borrowed].live) fail("borrowed child dead at publication");
   pthread_mutex_unlock(&lock);
   return pthread_create(thread, attributes, entry, context);
 }
 
 int adamas_spec_pthread_join(pthread_t thread, void **result) {
   pthread_mutex_lock(&lock);
-  if (!object_live(published)) fail("receiver dead before join");
+  if (published < 0 || !allocations[published].live) fail("receiver dead before join");
+  if (borrowed >= 0 && !allocations[borrowed].live) fail("borrowed child dead before join");
   pthread_mutex_unlock(&lock);
   int status = pthread_join(thread, result);
   pthread_mutex_lock(&lock);
-  if (!object_live(published)) fail("receiver dead during join");
+  if (!allocations[published].live) fail("receiver dead during join");
+  if (borrowed >= 0 && !allocations[borrowed].live) fail("borrowed child dead during join");
   if (status == 0) ++joined_count;
   pthread_mutex_unlock(&lock);
   return status;
