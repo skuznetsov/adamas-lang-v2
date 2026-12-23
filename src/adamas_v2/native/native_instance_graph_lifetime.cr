@@ -1,5 +1,5 @@
 require "./native_instance_root_loan_index"
-require "./project_native_instance_emission_plan"
+require "./native_instance_root_components"
 
 module AdamasV2
   # Each possible result slot maps to one cleared donor in the same call.
@@ -28,6 +28,7 @@ module AdamasV2
     # later store cannot change a previously read getter or forwarded alias.
     private alias Targets = Int32 | Set(Int32)
 
+    @charge_failed = false
     @last : Array(Int32)
     @fields = {} of Int32 => Hash(Int32, Targets)
     @results = {} of Int32 => Targets
@@ -52,26 +53,72 @@ module AdamasV2
     end
 
     protected def schedule : NativeInstanceRootSchedule?
-      instructions = @plan.program.instructions
-      instructions.each_with_index do |instruction, index|
-        case instruction
-        when ProjectNativeInstanceConstructInstruction
-          return unless construct(instruction, index)
-        when ProjectNativeInstanceInvocation
-          return unless invoke(instruction, index)
-        when ProjectNativeInstanceAliasInstruction, ProjectNativeInstanceInt32LiteralInstruction,
-             ProjectNativeInstanceCheckedAddInstruction, ProjectNativeInstancePutsInstruction
-          # Alias operands already name the original root or SSA result.
-        else
-          return
+      mixed = false
+      if @plan.runtime_facts.replays_root_components?
+        components = NativeInstanceRootComponents.build(@plan).try(&.partition) || return
+        committed = {} of Int32 => NativeInstanceRootSchedule::Releases
+        origins = {} of Int32 => Targets
+        components.each do |component|
+          @charge_failed = false
+          if replay_component(component)
+            @branches.each do |id, arms|
+              committed[id] = arms
+              origins[id] = @results[id]
+            end
+          else
+            # Only exhausted visits permit local fallback. Do not publish
+            # early clears, even if the last charge failed in propagation.
+            return unless @charge_failed
+            mixed = true
+            component.slots.each { |slot| @last[slot] = component.deadline }
+          end
+          # Hash#clear scans retained capacity. Do not pay for a large
+          # earlier component again at every subsequent singleton.
+          @branches = {} of Int32 => NativeInstanceRootSchedule::Releases
+          @fields = {} of Int32 => Hash(Int32, Targets)
+          @results = {} of Int32 => Targets
         end
+        @branches = committed
+        @results = origins
+      else
+        instructions = @plan.program.instructions
+        instructions.each_with_index do |instruction, index|
+          case instruction
+          when ProjectNativeInstanceConstructInstruction
+            return unless construct(instruction, index)
+          when ProjectNativeInstanceInvocation
+            return unless invoke(instruction, index)
+          when ProjectNativeInstanceAliasInstruction, ProjectNativeInstanceInt32LiteralInstruction,
+               ProjectNativeInstanceCheckedAddInstruction, ProjectNativeInstancePutsInstruction
+            # Alias operands already name the original root or SSA result.
+          else
+            return
+          end
+        end
+        return unless propagate(0...@last.size, (instructions.size - 1).downto(0))
       end
-      releases = propagate(instructions.size) || return
+      releases = NativeInstanceRootSchedule::Releases.new
+      @last.each_with_index { |index, slot| (releases[index] ||= [] of Int32) << slot }
       loans = {} of Int32 => NativeInstanceRootLoan
-      if @plan.runtime_facts.reuses_unselected_roots? && !@branches.empty?
+      if !mixed && @plan.runtime_facts.reuses_unselected_roots? && !@branches.empty?
         return unless plan_loans(loans)
       end
       NativeInstanceRootSchedule.new(releases, @branches, loans)
+    end
+
+    private def replay_component(component : NativeInstanceRootComponents::Component) : Bool
+      component.steps.each do |step|
+        case op = step.operation
+        when ProjectNativeInstanceReference
+          targets = origin(op) || return false
+          return false unless touch(targets, step.index)
+        when ProjectNativeInstanceConstructInstruction
+          return false unless construct(op, step.index)
+        when ProjectNativeInstanceInvocation
+          return false unless transfer(op, step.index)
+        end
+      end
+      propagate(component.slots, component.steps.reverse_each.map(&.index))
     end
 
     private alias Index = NativeInstanceRootLoanIndex
@@ -234,7 +281,10 @@ module AdamasV2
     end
 
     private def charge(count : Int = 1) : Bool
-      return false if count > @remaining
+      if count > @remaining
+        @charge_failed = true
+        return false
+      end
       @remaining -= count.to_i32
       true
     end
@@ -294,17 +344,21 @@ module AdamasV2
       return false unless touch(receiver, index)
       ir = call.method_ir
       first = @plan.invocation_root_slot(call.result_id)
-      argument = nil
       call.argument_count.times do |i|
         value = call.argument_at(i)
         next unless value.is_a?(ProjectNativeInstanceReference)
         slots = origin(value) || return false
         return false unless touch(slots, index)
-        argument = slots if i == 0
         return false unless first || ir.reference_tail || ir.forwarded_reference_formal
       end
+      transfer(call, index)
+    end
 
-      if first
+    # Operand uses are accounted for separately. Resolve only references
+    # consumed by this transfer, since other components can replay later.
+    private def transfer(call : ProjectNativeInstanceInvocation, index : Int32) : Bool
+      ir = call.method_ir
+      if first = @plan.invocation_root_slot(call.result_id)
         ir.allocation_count.times { |offset| @last[first + offset] = index }
         # Scalar-returning methods only link fresh objects inside this call.
         return true unless ir.method.result_type.kind.reference?
@@ -312,13 +366,19 @@ module AdamasV2
       elsif tail = ir.reference_tail
         return false if tail.call
         if store = tail.store
-          return false unless argument && write_field(receiver, store.field.index, argument, index)
+          receiver = origin(call.receiver) || return false
+          argument = call.argument.as?(ProjectNativeInstanceReference) || return false
+          value = origin(argument) || return false
+          return false unless write_field(receiver, store.field.index, value, index)
         end
       elsif formal = ir.forwarded_reference_formal
-        @results[call.result_id] = formal.value_id == 0 ? receiver : (argument || return false)
+        input = formal.value_id == 0 ? call.receiver : call.argument
+        return false unless input.is_a?(ProjectNativeInstanceReference)
+        @results[call.result_id] = origin(input) || return false
       elsif read = ir.reference_getter_read
         # Snapshot the identity now. Re-reading the field at a later SSA
         # use would follow a replacement instead of the saved reference.
+        receiver = origin(call.receiver) || return false
         target = read_field(receiver, read.field.not_nil!.index) || return false
         @results[call.result_id] = target
         return false unless touch(target, index)
@@ -443,14 +503,15 @@ module AdamasV2
     # Only final edges remain. Both endpoints were live when each edge
     # was installed. Visit the latest seeds first, so each reachable slot
     # (including a cycle) has its maximum deadline on the first visit.
-    private def propagate(size : Int32) : Hash(Int32, Array(Int32))?
+    private def propagate(slots, indices) : Bool
       seeds = {} of Int32 => Array(Int32)
-      @last.each_with_index do |index, slot|
-        return if index < 0
+      slots.each do |slot|
+        index = @last[slot]
+        return false if index < 0
         (seeds[index] ||= [] of Int32) << slot
       end
-      (size - 1).downto(0) do |index|
-        next unless pending = seeds[index]?
+      indices.each do |index|
+        next unless pending = seeds.delete(index)
         until pending.empty?
           slot = pending.pop
           next if @last[slot] > index
@@ -461,13 +522,11 @@ module AdamasV2
               @last[target] = index
               pending << target
             end
-            return unless complete
+            return false unless complete
           end
         end
       end
-      releases = {} of Int32 => Array(Int32)
-      @last.each_with_index { |index, slot| (releases[index] ||= [] of Int32) << slot }
-      releases
+      seeds.empty?
     end
   end
 end

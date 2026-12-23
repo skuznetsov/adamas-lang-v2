@@ -50,7 +50,14 @@ next loan. Compute all lifetimes first. Keep that request and its suffix
 in the static packing and revalidate every earlier loan against the
 combined layout. Incomplete graph replay still falls back to v4.
 
-For v7 through v10, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
+The opt-in [v11 policy](MEMORY_SDD.md#independent-root-components)
+retains completed lifetime proofs across independent components. Partition
+using every historical strong edge, including late writes. Charge replay
+and propagation to one budget without refunds. An interrupted component
+keeps its v4 deadlines and has no conditional clears. Pack mixed schedules
+statically. Only complete replay permits the v10 loan search.
+
+For v7 through v11, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
 to skip lenders and starting positions that cannot meet the width or
 first deadline. Preserve newest-lender and lowest-offset order. Budget
 inconclusive searches as well as exact matches. Index maintenance belongs

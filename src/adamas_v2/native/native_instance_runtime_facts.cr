@@ -24,17 +24,18 @@ module AdamasV2
     private VIRTUAL_GRAPH_PROFILE  = "bdwgc-8.2.12-virtual-graph-locals-v1"
     private PARTIAL_GRAPH_PROFILE  = "bdwgc-8.2.12-partial-graph-locals-v1"
 
-    private PREFIX_ROOTS        = "registered-static-root-table-store-reload-after-may-collect-v1"
-    private PUBLISH_ONCE_ROOTS  = "registered-static-root-table-publish-once-v2"
-    private LAST_USE_ROOTS      = "registered-static-root-table-last-use-v3"
-    private REUSE_ROOTS         = "registered-static-root-table-reuse-v4"
-    private GRAPH_ROOTS         = "registered-static-root-table-graph-v5"
-    private BRANCH_ROOTS        = "registered-static-root-table-branch-v6"
-    private DYNAMIC_REUSE_ROOTS = "registered-static-root-table-dynamic-reuse-v7"
-    private FACTORY_REUSE_ROOTS = "registered-static-root-table-factory-reuse-v8"
-    private CHAIN_REUSE_ROOTS   = "registered-static-root-table-chain-reuse-v9"
-    private PREFIX_REUSE_ROOTS  = "registered-static-root-table-prefix-reuse-v10"
-    private SELECTIVE_ROOTS     = {PUBLISH_ONCE_ROOTS, LAST_USE_ROOTS, REUSE_ROOTS, GRAPH_ROOTS, BRANCH_ROOTS, DYNAMIC_REUSE_ROOTS, FACTORY_REUSE_ROOTS, CHAIN_REUSE_ROOTS, PREFIX_REUSE_ROOTS}
+    private PREFIX_ROOTS          = "registered-static-root-table-store-reload-after-may-collect-v1"
+    private PUBLISH_ONCE_ROOTS    = "registered-static-root-table-publish-once-v2"
+    private LAST_USE_ROOTS        = "registered-static-root-table-last-use-v3"
+    private REUSE_ROOTS           = "registered-static-root-table-reuse-v4"
+    private GRAPH_ROOTS           = "registered-static-root-table-graph-v5"
+    private BRANCH_ROOTS          = "registered-static-root-table-branch-v6"
+    private DYNAMIC_REUSE_ROOTS   = "registered-static-root-table-dynamic-reuse-v7"
+    private FACTORY_REUSE_ROOTS   = "registered-static-root-table-factory-reuse-v8"
+    private CHAIN_REUSE_ROOTS     = "registered-static-root-table-chain-reuse-v9"
+    private PREFIX_REUSE_ROOTS    = "registered-static-root-table-prefix-reuse-v10"
+    private COMPONENT_REUSE_ROOTS = "registered-static-root-table-component-reuse-v11"
+    private SELECTIVE_ROOTS       = {PUBLISH_ONCE_ROOTS, LAST_USE_ROOTS, REUSE_ROOTS, GRAPH_ROOTS, BRANCH_ROOTS, DYNAMIC_REUSE_ROOTS, FACTORY_REUSE_ROOTS, CHAIN_REUSE_ROOTS, PREFIX_REUSE_ROOTS, COMPONENT_REUSE_ROOTS}
     # Changing the collector under the same ABI needs a new review of
     # address stability and process-long static root registration.
     private PUBLISH_ONCE_COLLECTOR_SHA256 = "5f74d1a03ba7a27860463522d16a9b4cbc6a648e93a5bb915c79652584443073"
@@ -496,7 +497,11 @@ module AdamasV2
     end
 
     def preserves_root_loan_prefix? : Bool
-      @root_policy_id == PREFIX_REUSE_ROOTS
+      @root_policy_id == PREFIX_REUSE_ROOTS || replays_root_components?
+    end
+
+    def replays_root_components? : Bool
+      @root_policy_id == COMPONENT_REUSE_ROOTS
     end
 
     def required_allocation_effects : NativeInstanceAllocationEffect

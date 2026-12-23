@@ -9439,3 +9439,83 @@ describe "ProductCompiler bounded root loans" do
     end
   end
 end
+
+private def component_reuse_manifest(scratch : String, *, partial : Bool) : String
+  manifest = JSON.parse(File.read(chain_reuse_manifest(scratch, partial: partial)))
+  manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-component-reuse-v11")
+  path = File.join(scratch, "component-reuse-manifest.json")
+  File.write(path, manifest.to_json)
+  path
+end
+
+# Delete only the first component's conditional clears. The later allocation
+# must observe the discarded graph still rooted, even if conservative GC would
+# otherwise hide the missing retirement.
+private def omit_component_clears(ir : String) : String
+  first = ir.match(/^retire_\d+_\d+:$/m) || raise "missing first component retirement"
+  result_id = first[0].match(/retire_(\d+)_/).not_nil![1]
+  start = first.begin(0)
+  finish = ir.index("retire_done_#{result_id}:", start) || raise "missing retirement end"
+  section = ir.byte_slice(start, finish - start)
+  clears = section.lines.select(&.starts_with?("  store volatile ptr null, ptr "))
+  clears.size.should eq(4)
+  clears.each { |line| section = section.sub("#{line}\n", "") }
+  ir.sub(ir.byte_slice(start, finish - start), section)
+end
+
+describe "ProductCompiler independent root components" do
+  it "keeps a proved component when the next factory exhausts the shared budget" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("independent-components") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-component-lifetime.c"))
+      {11, 71}.each do |choice|
+        {20, 80}.each do |second|
+          project = File.join(scratch, "project-#{choice}-#{second}")
+          Dir.mkdir(project)
+          File.write(File.join(project, "main.cr"), chain_reuse_source(choice, second, reopen: false))
+          oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+          oracle[:success].should be_true, oracle[:stderr]
+          {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |optimization|
+            partial = !optimization.direct?
+            mode = partial ? "release" : "debug"
+            manifest = component_reuse_manifest(scratch, partial: partial)
+            output = File.join(scratch, "mixed-#{choice}-#{second}-#{mode}")
+            transform = ->(original : String) do
+              plan = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!.instance_plan
+              # The first component needs 25 visits and the second needs 11 more.
+              ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, optimization, max_choice_visits: 30)
+              ir.scan(/^retire_\d+_\d+:$/m).size.should eq(2)
+              ir.should_not match(/%borrowed_root_\d+ = phi ptr/)
+              baseline = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, optimization, max_choice_visits: 0)
+              baseline.should_not match(/^retire_\d+_\d+:$/m)
+              instrument_dynamic_reuse(ir)
+            end
+            observe_native_instance_emission(project, output, mode, report_enabled: true, manifest: manifest,
+              instance_optimization: optimization, transform_ir: transform, link_object: host)
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"),
+              args: [choice.to_s], output: stdout, error: stderr)
+            status.success?.should be_true, "#{choice} #{second} #{mode} (#{status}): #{stderr}"
+            stderr.to_s.should be_empty
+            stdout.to_s.should eq(oracle[:stdout] + "all component roots collected\n")
+            next unless choice == 11 && second == 20 && optimization.direct?
+
+            broken = File.join(scratch, "missing-clears")
+            mutate = ->(original : String) do
+              plan = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!.instance_plan
+              ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, optimization, max_choice_visits: 30)
+              instrument_dynamic_reuse(omit_component_clears(ir))
+            end
+            observe_native_instance_emission(project, broken, mode, report_enabled: true, manifest: manifest,
+              instance_optimization: optimization, transform_ir: mutate, link_object: host)
+            bad_out, bad_err = IO::Memory.new, IO::Memory.new
+            rejected = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(broken, "bundle/bin/program"),
+              args: [choice.to_s], output: bad_out, error: bad_err)
+            rejected.exit_code?.should eq(23), bad_err.to_s
+            bad_err.to_s.should contain("discarded first component")
+            bad_out.to_s.should be_empty
+          end
+        end
+      end
+    end
+  end
+end

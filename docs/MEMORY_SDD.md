@@ -24,6 +24,8 @@ The opt-in [chain policy](#relending-a-range-through-dynamic-factories)
 allows a factory to lend a borrowed range on its own return.
 The opt-in [prefix policy](#preserving-completed-root-loans) keeps
 completed loans if search runs out of visits after full lifetime analysis.
+The opt-in [component policy](#independent-root-components) isolates
+budget exhaustion during lifetime analysis itself.
 The shipped policy still retains bindings until exit.
 The legacy `../adamas` checkout is dirty/in-progress.
 The legacy excerpts below establish inspected source shape.
@@ -378,7 +380,7 @@ against accidental retention by the running thread.
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
 It changes how long a published pointer must remain in its slot.
-Policies v3 through v10 permit an explicit volatile null store after the last
+Policies v3 through v11 permit an explicit volatile null store after the last
 proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
@@ -393,7 +395,7 @@ published group through a successful join or TLS key deletion. Failure
 paths still terminate. An unsupported reference transfer must withhold
 the clearing schedule.
 
-The [analysis](../src/adamas_v2/native/native_instance_root_lifetime.cr)
+The [component analysis](../src/adamas_v2/native/native_instance_root_components.cr)
 unites logical slots by size with path halving. It records the latest
 instruction per component and projects only surviving slots through the
 sealed placement decision. This keeps compile-time work near linear.
@@ -492,8 +494,9 @@ and charged visits.
 
 Compute deadlines in logical slots. Project only surviving allocations
 when packing generations. Discard the entire replay on unresolved transfers,
-choice budget exhaustion, recursive stores, foreign retention or joined
-threads. Use the conservative v4 schedule in those cases. An implicit
+recursive stores, foreign retention or joined threads. Through v10,
+choice budget exhaustion during replay also discards the entire proof.
+Use the conservative v4 schedule in those cases. An implicit
 observer such as a finalizer still disables early retirement. Clearing a
 root permits collection without promising a time of reclamation or granting
 placement or deallocation authority. Recheck the proof when adding aliasing
@@ -606,7 +609,7 @@ choices, including after SROA, and that an expired member blocks the loan.
 
 ### Searching cleared root ranges
 
-For v7 through v10, index the earlier lenders in reverse call order and
+For v7 through v11, index the earlier lenders in reverse call order and
 each arm's possible starts in ascending projected order. A free start
 supplies its contiguous projected width and the first donor's deadline.
 Take componentwise maxima over alternatives and minima across required
@@ -660,6 +663,32 @@ Check every visit boundary in a three-hop chain and the production cap
 on growing graphs. Force collection with a borrowed range followed by a
 static allocation. Check both ancestors, publication, clears and worker
 exit under direct emission and partial SROA.
+
+### Independent root components
+
+For `registered-static-root-table-component-reuse-v11`, first build the
+conservative v4 components over the entire sealed program. Include all
+historical strong edges, reference arguments retained by returned graphs,
+and every fresh slot in one call. A common receiver alone does not link
+separate fresh results. Record every operand use at its original instruction,
+even for a forwarding call that returns the other operand. Group slots
+and steps only after the final union. Scan each group's steps forward
+for transfers and backward for propagation, without rescanning the
+program for each component.
+
+Replay in order of first logical slot. Use one visit budget across all
+components, including failed attempts, final propagation and loan search.
+Publish exact deadlines and branch clears only for a whole component.
+If a charge fails, replace every deadline in that component with its v4
+deadline and discard all its conditional clears. Other components may
+still finish with the unspent budget. Skip dynamic loans on a mixed
+schedule. After complete replay use the v10 search and packing checks.
+Placement, publication, observer and collector requirements do not change.
+
+Check exhaustion at the last use and during propagation, a late store
+joining previously separate factories, an exact component after a failed
+one, and agreement with v10 when replay fits. Force collection between a
+proved factory and a conservative one and check root identity on both arms.
 
 ### First returned method allocation
 

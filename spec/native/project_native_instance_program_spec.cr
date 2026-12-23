@@ -8178,8 +8178,9 @@ describe "factory root slot loans" do
   end
 end
 
-private CHAIN_REUSE_ROOT_POLICY  = "registered-static-root-table-chain-reuse-v9"
-private PREFIX_REUSE_ROOT_POLICY = "registered-static-root-table-prefix-reuse-v10"
+private CHAIN_REUSE_ROOT_POLICY     = "registered-static-root-table-chain-reuse-v9"
+private PREFIX_REUSE_ROOT_POLICY    = "registered-static-root-table-prefix-reuse-v10"
+private COMPONENT_REUSE_ROOT_POLICY = "registered-static-root-table-component-reuse-v11"
 
 # The factories return one of two disjoint lists of width 4, 2 or 1.
 private def root_loan_factories(& : String::Builder ->)
@@ -8652,7 +8653,7 @@ describe "prefix factory root slot loans" do
     {"foreign-self", "thread-publication", "recursive-retention"}.each do |fixture|
       source = File.read(File.join(__DIR__, "fixtures/instance-bridge-#{fixture}/main.cr"))
       program = build_foreign_graph_variant(source)
-      layouts = {REUSABLE_ROOT_POLICY, PREFIX_REUSE_ROOT_POLICY}.map do |policy|
+      layouts = [REUSABLE_ROOT_POLICY, PREFIX_REUSE_ROOT_POLICY, COMPONENT_REUSE_ROOT_POLICY].map do |policy|
         ir = ""
         with_last_use_root_policy(policy: policy) do |path|
           plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
@@ -8660,7 +8661,7 @@ describe "prefix factory root slot loans" do
         end
         ir
       end
-      layouts[0].should eq(layouts[1])
+      layouts.uniq.size.should eq(1)
     end
   end
 
@@ -8668,13 +8669,273 @@ describe "prefix factory root slot loans" do
     source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
     source = source.sub("  def initialize", "  def finalize : ::Int32\n    0\n  end\n\n  def initialize")
     program = build_foreign_graph_variant(source)
+    {PREFIX_REUSE_ROOT_POLICY, COMPONENT_REUSE_ROOT_POLICY}.each do |policy|
+      with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, policy) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        AdamasV2::NativeInstanceRootLifetime.analyze(plan).should be_nil
+        mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+        proof.physical_root_count.should eq(plan.root_slot_count)
+        last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)).should_not contain("store volatile ptr null, ptr %root_slot_")
+      end
+    end
+  end
+end
+
+describe "component factory root lifetimes" do
+  it "keeps complete components at every shared replay boundary" do
+    program = chained_root_loan_program(1)
+    full = nil
+    fallback = nil
     with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, PREFIX_REUSE_ROOT_POLICY) do |path|
       plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
-      AdamasV2::NativeInstanceRootLifetime.analyze(plan).should be_nil
-      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
-      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
-      proof.physical_root_count.should eq(plan.root_slot_count)
-      last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)).should_not contain("store volatile ptr null, ptr %root_slot_")
+      full = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, REUSABLE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      fallback = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, COMPONENT_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      calls = {"wide", "middle", "pick"}.map do |name|
+        program.invocations.find! { |call| call.method_ir.method.name == name }
+      end
+      full.not_nil!.branch_releases.keys.to_set.should eq(calls.map(&.result_id).to_set)
+      # Replay costs 29, 17 and 11 visits. A component interrupted on its
+      # final visit must publish none of its branch clears.
+      {0, 28, 29, 45, 46, 56, 57}.each do |budget|
+        count = budget < 29 ? 0 : (budget < 46 ? 1 : (budget < 57 ? 2 : 3))
+        schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: budget).not_nil!
+        ids = calls.first(count).map(&.result_id).to_set
+        schedule.branch_releases.should eq(full.not_nil!.branch_releases.select { |id, _| ids.includes?(id) })
+        calls.each_with_index do |call, index|
+          first = plan.invocation_root_slot(call.result_id).not_nil!
+          call.method_ir.allocation_count.times do |offset|
+            slot = first + offset
+            expected = index < count ? full.not_nil!.releases : fallback.not_nil!.releases
+            graph_release_index(schedule.releases, slot).should eq(graph_release_index(expected, slot))
+            schedule.loans.has_key?(slot).should be_false if index >= count
+          end
+        end
+      end
+      complete = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      complete.releases.should eq(full.not_nil!.releases)
+      complete.branch_releases.should eq(full.not_nil!.branch_releases)
+      complete.loans.should eq(full.not_nil!.loans)
+    end
+  end
+
+  it "retains 215 complete factory schedules at the global cap" do
+    program = chained_root_loan_program(72)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, COMPONENT_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      picks = program.invocations.select { |call| call.method_ir.method.name == "pick" }
+      wide = program.invocations.select { |call| call.method_ir.method.name == "wide" }
+      middle = program.invocations.select { |call| call.method_ir.method.name == "middle" }
+      expected = (wide + middle + picks.first(71)).map(&.result_id).to_set
+      schedule.branch_releases.keys.to_set.should eq(expected)
+      schedule.branch_releases.has_key?(picks.last.result_id).should be_false
+      AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: Int32::MAX).should eq(schedule)
+    end
+  end
+
+  it "retires dead allocations precisely only in completed components" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+    program = build_foreign_graph_variant(prefix + <<-CRYSTAL)
+        def choose(flag : ::Int32) : ::Node
+          dead = ::Node.new(flag)
+          a = ::Node.new(11)
+          b = ::Node.new(37)
+          if flag > 0
+            a
+          else
+            b
+          end
+        end
+      end
+      owner = Node.new(1)
+      a = owner.choose(0)
+      b = owner.choose(1)
+      extra = Node.new(99)
+      puts(a.read(1))
+      puts(b.read(1))
+      puts(extra.read(1))
+      puts(owner.read(1))
+      CRYSTAL
+    replay = 0
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, PREFIX_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      # Both invocations have the same sealed body and replay cost.
+      replay = (0..256).find! do |budget|
+        AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: budget).not_nil!.branch_releases.size == 2
+      end
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, COMPONENT_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      calls = program.invocations.select { |call| call.method_ir.method.name == "choose" }
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: replay // 2).not_nil!
+      schedule.branch_releases.keys.to_set.should eq(Set{calls[0].result_id})
+      first, second = calls.map { |call| plan.invocation_root_slot(call.result_id).not_nil! }
+      graph_release_index(schedule.releases, first).should eq(program.instructions.index!(calls[0]))
+      graph_release_index(schedule.releases, second).should be > program.instructions.index!(calls[1])
+
+      direct = AdamasV2::NativeInstanceOptimizationMode::Direct
+      conservative = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, direct, max_choice_visits: 0)
+      mixed = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, direct, max_choice_visits: replay // 2)
+      conservative.physical_root_count.should eq(8)
+      mixed.physical_root_count.should eq(7)
+      extra = plan.construction_root_slot(program.constructions.last.logical_object_id)
+      mixed.projected_root_slot(extra).should eq(mixed.projected_root_slot(first))
+    end
+  end
+
+  it "includes late overwritten edges when deciding whether a component fits" do
+    {false, true}.each do |connect|
+      program = root_loan_factories do |io|
+        io << "independent = owner.pick(0)\na = owner.wide(0)\nb = owner.pick(0)\n"
+        if connect
+          io << "puts(a.replace(b, 0))\nsaved = a.link(0)\n"
+          io << "replacement = Node.new(99)\nputs(a.replace(replacement, 0))\nputs(saved.read(1))\n"
+        else
+          io << "puts(b.read(1))\n"
+        end
+        io << "puts(a.read(1))\nputs(independent.read(1))\n"
+      end
+      with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, COMPONENT_REUSE_ROOT_POLICY) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        calls = program.invocations.select { |call| {"wide", "pick"}.includes?(call.method_ir.method.name) }
+        schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 40).not_nil!
+        expected = connect ? [calls[0].result_id] : [calls[0].result_id, calls[1].result_id]
+        schedule.branch_releases.keys.to_set.should eq(expected.to_set)
+      end
+    end
+  end
+
+  it "uses the unspent visits after rejecting an oversized matrix without refunding its guard" do
+    program = root_loan_factories do |io|
+      io << "large = owner.wide(0)\nsmall = owner.pick(1)\nputs(large.read(1))\nputs(small.read(1))\n"
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, COMPONENT_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      pick = program.invocations.find! { |call| call.method_ir.method.name == "pick" }
+      # Wide pays for its guard but cannot reserve its 16-entry matrix.
+      # Only the second run has the 11 visits needed by the later pick.
+      short = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 11).not_nil!
+      short.branch_releases.should be_empty
+      exact = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 12).not_nil!
+      exact.branch_releases.keys.should eq([pick.result_id])
+      exact.loans.should be_empty
+    end
+  end
+
+  it "withholds even an affordable loan when another component failed replay" do
+    program = root_loan_factories do |io|
+      io << "a = owner.pick(0)\nextra = Node.new(99)\nb = owner.wide(1)\n"
+      io << "puts(extra.read(1))\nputs(b.read(1))\nputs(a.read(1))\n"
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, COMPONENT_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      extra = plan.construction_root_slot(program.constructions.last.logical_object_id)
+      full = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      full.loans.has_key?(extra).should be_true
+      # Pick finishes in 11 visits. Wide spends one on its guard and
+      # cannot reserve its matrix. The remaining 11 could fund a loan.
+      mixed = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 23).not_nil!
+      mixed.branch_releases.keys.should eq([full.loans[extra].result_id])
+      mixed.loans.should be_empty
+    end
+  end
+
+  it "rolls back a failed final propagation and still proves an exact later call" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+    program = build_foreign_graph_variant(prefix + <<-CRYSTAL)
+        def choose(flag : ::Int32) : ::Node
+          dead = ::Node.new(10)
+          root = ::Node.new(flag)
+          x = ::Node.new(11)
+          y = ::Node.new(37)
+          if flag > 0
+            root.replace(x, 0)
+          else
+            root.replace(y, 0)
+          end
+          root
+        end
+
+        def steady(flag : ::Int32) : ::Node
+          dead = ::Node.new(20)
+          result = ::Node.new(flag)
+          result
+        end
+      end
+      owner = Node.new(1)
+      first = owner.choose(0)
+      second = owner.steady(1)
+      puts(first.read(1))
+      puts(second.read(1))
+      CRYSTAL
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, COMPONENT_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      choose, steady, read = program.invocations
+      first = plan.invocation_root_slot(choose.result_id).not_nil!
+      second = plan.invocation_root_slot(steady.result_id).not_nil!
+      # One guard visit followed by two final-edge visits. At two visits
+      # the first dead slot must revert to the component's last use.
+      {0, 2, 3}.each do |budget|
+        releases = AdamasV2::NativeInstanceRootLifetime.releases(plan, max_choice_visits: budget).not_nil!
+        graph_release_index(releases, first).should eq(program.instructions.index!(budget == 3 ? choose : read))
+        (1..3).each do |offset|
+          graph_release_index(releases, first + offset).should eq(program.instructions.index!(read))
+        end
+        graph_release_index(releases, second).should eq(program.instructions.index!(steady))
+      end
+    end
+  end
+
+  it "charges both forwarding operands and resolves only the chosen result across components" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+    {"left.keep(right)", "right.pick(left)"}.each do |forward|
+      program = build_foreign_graph_variant(prefix + <<-CRYSTAL)
+          def choose(flag : ::Int32) : ::Node
+            a = ::Node.new(11)
+            b = ::Node.new(37)
+            if flag > 0
+              a
+            else
+              b
+            end
+          end
+
+          def keep(other : ::Node) : ::Node
+            self
+          end
+
+          def pick(other : ::Node) : ::Node
+            other
+          end
+        end
+        owner = Node.new(1)
+        left = owner.choose(1)
+        right = owner.choose(0)
+        saved = #{forward}
+        puts(saved.read(1))
+        CRYSTAL
+      with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, COMPONENT_REUSE_ROOT_POLICY) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        left, right, call, read = program.invocations
+        {12, 13, 23, 24}.each do |budget|
+          schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: budget).not_nil!
+          schedule.branch_releases.has_key?(left.result_id).should eq(budget >= 13)
+          schedule.branch_releases.has_key?(right.result_id).should eq(budget >= 24)
+          {left => read, right => call}.each do |factory, last|
+            first = plan.invocation_root_slot(factory.result_id).not_nil!
+            2.times do |offset|
+              graph_release_index(schedule.releases, first + offset).should eq(program.instructions.index!(last))
+            end
+          end
+        end
+      end
     end
   end
 end

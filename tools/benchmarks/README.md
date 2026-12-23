@@ -13,6 +13,7 @@ export TMPDIR="$out" CRYSTAL_CACHE_DIR="$out/cache"
 "$ADAMAS_CRYSTAL" build --release --no-debug tools/benchmarks/root_loan_planning.cr -o "$out/indexed"
 "$out/indexed" fragmented 16
 "$out/indexed" fragmented 60 v10
+"$out/indexed" fragmented 72 v11
 ```
 
 To compare the preceding linear scan with the index, build the same probe
@@ -51,6 +52,8 @@ builds the native program and emission plan, and privately selects
 [v9](../../docs/MEMORY_SDD.md#relending-a-range-through-dynamic-factories)
 by default. Use the optional third argument `v10` for the
 [prefix policy](../../docs/MEMORY_SDD.md#preserving-completed-root-loans).
+Use `v11` for [component replay](../../docs/MEMORY_SDD.md#independent-root-components)
+with the same shared visit cap.
 The Python comparison sweep uses v9 so it can still run older planners.
 Timing starts after the builder returns. Each process measures repeated
 calls on that plan with automatic GC enabled. No LLVM or generated
@@ -73,9 +76,9 @@ program runs.
   conservative roots introduce noise. This signed estimate can be negative
   near zero. Neither memory metric measures peak RSS.
 
-The probe checks the graph schedule, free runs on both wide arms, loan
-counts and publication outside the timer. A rejected graph must yield the complete
-zero-budget schedule. The sweep compares fingerprints of the physical
+The probe checks the graph schedule, factory IDs, both arms and their free
+runs, loan counts and publication outside the timer. A rejected graph must
+yield the complete zero-budget schedule. The sweep compares fingerprints of the physical
 slots, donors and releases for matching workloads and policies. Compare
 timings only when both revisions publish the same layout. A shorter retry
 can simply reflect skipped work and a larger root table.
@@ -160,3 +163,32 @@ group earlier the layout hashes agree. At 72 groups replay needs 4,104
 visits, so both policies fall back to v4. The counts measure root table
 capacity only. Recheck after changing the generator, search order, visit
 charges, cap, projection or packing.
+
+## Component replay
+
+For `v11`, the probe builds a matching `v10` plan and compares layout
+fingerprints for 1 through 71 groups. At 72 through 128 groups the shared
+4,096-visit cap completes 215 factories in allocation order, comprising
+71 full groups and the next wide and middle factories. The probe checks
+each completed factory's ID and arm slots. The JSON policy is
+`v11-components` for this mixed schedule. It retains branch releases and
+publishes zero loans. Complete replay may still produce `v11-prefix`
+when loan search exhausts its budget. Compare timings only alongside the
+reported layout and branch counts.
+
+On 2026-12-23 the release probe above ran `chain` in four fresh processes
+per policy and size on Apple M2 Max with Crystal 1.21.1 and a private
+manifest using the local linker digest. Alternate which policy goes first
+in each pair. Each row reports the median of the four Direct medians.
+
+| Groups | Policy | Branch schedules | Physical slots | Direct µs | Allocated KiB |
+|---:|---|---:|---:|---:|---:|
+| 71 | v10 | 213 | 1052 | 1333.9 | 1358.4 |
+| 71 | v11 | 213 | 1052 | 1136.8 | 1570.7 |
+| 72 | v10 | 0 | 1081 | 982.4 | 1056.1 |
+| 72 | v11 | 215 | 1081 | 1153.1 | 1269.9 |
+
+The layout fingerprints match at 71 groups. At 72 groups v10 discards
+all conditional releases, so the rows measure different work. Component
+replay increases allocation traffic at both sizes. These figures measure
+planning only. Recheck after changes to partitioning, budget or packing.

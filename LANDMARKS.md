@@ -741,6 +741,21 @@ in direct debug and partial SROA release under forced GC. Redirecting the
 last allocation into a live borrowed slot failed the address check.
 Recheck on lifetime, budget, projection, packing, ABI or collector changes.
 
+The opt-in [v11 policy](docs/MEMORY_SDD.md#independent-root-components)
+partitions by all historical strong edges before spending one shared
+replay budget. Keep exact deadlines and branch clears only for completed
+components. Mixed plans use static packing without loans. At 72 groups
+the [three workloads](tools/benchmarks/README.md#component-replay)
+retain 215 of 216 branch schedules at 4,096 visits. The chain under v10
+retained none. Both chain tables still use 1,081 slots. In a separate
+[dead allocation case](spec/native/project_native_instance_program_spec.cr),
+one precise deadline permits static reuse and reduces eight slots to seven.
+The [product control](spec/native/fixtures/instance-component-lifetime.c)
+checked both components under forced GC for all four choices in Direct
+debug and partial SROA release. Removing the first component's clears
+left a discarded graph rooted at the next allocation. Recheck on changes
+to reference transfers, budgets, projection, packing or GC.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

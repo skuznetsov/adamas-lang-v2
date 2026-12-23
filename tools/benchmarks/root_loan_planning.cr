@@ -27,39 +27,65 @@ module RootLoanPlanning
     count
   end
 
+  # The generated factories have two arms. Check the actual logical IDs
+  # and all drop offsets, including the last completed mixed component.
+  private def self.check_branches(plan, family, groups, schedule, completed)
+    calls = plan.program.invocations.select { |call| {"wide", "middle", "pick"}.includes?(call.method_ir.method.name) }
+    raise "wrong factory count" unless calls.size == 3 * groups
+    raise "wrong branch IDs" unless schedule.branch_releases.keys.to_set == calls.first(completed).map(&.result_id).to_set
+    calls.first(completed).each_with_index do |call, index|
+      name = call.method_ir.method.name
+      raise "wrong factory order" unless name == {"wide", "middle", "pick"}[index % 3]
+      base = plan.invocation_root_slot(call.result_id).not_nil!
+      width = call.method_ir.allocation_count
+      drops = if family == "striped"
+                {(0...width).select(&.odd?), (0...width).select(&.even?)}
+              elsif family == "fragmented" && name == "wide"
+                {[2, 3, 6, 7], [0, 1, 4, 5]}
+              else
+                {((width // 2)...width).to_a, (0...(width // 2)).to_a}
+              end
+      second = family == "striped" ? 1 : width // 2
+      second = 2 if family == "fragmented" && name == "wide"
+      expected = {base => drops[0].map { |offset| base + offset }, base + second => drops[1].map { |offset| base + offset }}
+      arms = schedule.branch_releases[call.result_id]
+      raise "wrong arm slots" unless arms == expected
+      runs = if family == "striped"
+               width // 2
+             elsif family == "fragmented" && name == "wide"
+               2
+             else
+               1
+             end
+      arms.each_value do |slots|
+        actual = 1 + (1...slots.size).count { |i| slots[i] != slots[i - 1] + 1 }
+        raise "unexpected fragmentation" unless actual == runs
+      end
+    end
+  end
+
   private def self.check(plan, family, groups, schedule, result, version)
     raise "wrong logical size" unless plan.root_slot_count == 15 * groups + 1
     graph = AdamasV2::NativeInstanceGraphLifetime.analyze(plan)
     full = {"chain" => 7, "fragmented" => 3, "striped" => 1}[family] * groups
-    expected = version == "v10" ? expected_prefix(family, groups) : full
+    mixed = version == "v11" && groups >= 72
+    expected = mixed ? 0 : (version == "v9" ? full : expected_prefix(family, groups))
     if graph.nil?
-      raise "lost completed replay" if version == "v10" && expected
+      raise "lost completed replay" if version != "v9" && expected
       raise "incomplete fallback" unless schedule == Lifetime.analyze(plan, max_choice_visits: 0)
     else
       raise "graph schedule changed" unless graph == schedule
-      raise "partial branches" unless schedule.branch_releases.size == 3 * groups
+      completed = mixed ? 215 : 3 * groups
+      check_branches(plan, family, groups, schedule, completed)
       raise "expected #{expected} loans, got #{schedule.loans.size}" unless schedule.loans.size == expected
-      # All logical allocations survive Direct. Check actual gaps in both
-      # arms of every wide call before attributing costs to fragmentation.
-      expected_runs = {"chain" => 1, "fragmented" => 2, "striped" => 4}[family]
-      wide = plan.program.invocations.select { |call| call.method_ir.method.name == "wide" }
-      raise "wrong factory count" unless wide.size == groups
-      wide.each do |call|
-        arms = schedule.branch_releases[call.result_id]
-        raise "missing arm" unless arms.size == 2
-        arms.each_value do |slots|
-          raise "unexpected drop count" unless slots.size == 4
-          runs = 1 + (1...slots.size).count { |i| slots[i] != slots[i - 1] + 1 }
-          raise "unexpected fragmentation" unless runs == expected_runs
-        end
-      end
     end
     unless result.physical_root_count == plan.root_slot_count - schedule.loans.size &&
            (0...plan.root_slot_count).all? { |i| result.borrowed_root?(i) == schedule.loans.has_key?(i) }
       raise "packing did not publish the expected loans"
     end
     return "v4-fallback" unless graph
-    schedule.loans.size == full ? version : "v10-prefix"
+    return "v11-components" if mixed
+    schedule.loans.size == full ? version : "#{version}-prefix"
   end
 
   # Compare the actual assignments, including each arm, across revisions.
@@ -126,11 +152,20 @@ module RootLoanPlanning
     policy_id = {
       "v9"  => "registered-static-root-table-chain-reuse-v9",
       "v10" => "registered-static-root-table-prefix-reuse-v10",
+      "v11" => "registered-static-root-table-component-reuse-v11",
     }[version]
     plan = RootLoanInput.build(RootLoanWorkloads.source(family, groups), manifest, policy_id)
     schedule = Lifetime.analyze(plan).not_nil!
     result = layout(plan)
     policy = check(plan, family, groups, schedule, result, version)
+    if version == "v11" && groups <= 71
+      # Complete replay must preserve v10's actual layout and donor mappings.
+      baseline = RootLoanInput.build(RootLoanWorkloads.source(family, groups), manifest, "registered-static-root-table-prefix-reuse-v10")
+      old_schedule = Lifetime.analyze(baseline).not_nil!
+      old_result = layout(baseline)
+      check(baseline, family, groups, old_schedule, old_result, "v10")
+      raise "v10 layout changed" unless fingerprint(plan, schedule, result) == fingerprint(baseline, old_schedule, old_result)
+    end
     analysis = measure(groups, schedule) { Lifetime.analyze(plan).not_nil! }
     direct = measure(groups, result) { layout(plan) }
     held = retained(groups, result) { layout(plan) }
@@ -144,8 +179,8 @@ module RootLoanPlanning
   end
 end
 
-unless (2..3).includes?(ARGV.size) && {"v9", "v10"}.includes?(ARGV[2]? || "v9")
-  abort "usage: root_loan_planning chain|fragmented|striped GROUPS [v9|v10]"
+unless (2..3).includes?(ARGV.size) && {"v9", "v10", "v11"}.includes?(ARGV[2]? || "v9")
+  abort "usage: root_loan_planning chain|fragmented|striped GROUPS [v9|v10|v11]"
 end
 manifest = ENV.fetch("ADAMAS_TEST_TOOLCHAIN_MANIFEST", "tools/native/toolchain-manifest.json")
 RootLoanPlanning.run(ARGV[0], ARGV[1].to_i, manifest, ARGV[2]? || "v9")
