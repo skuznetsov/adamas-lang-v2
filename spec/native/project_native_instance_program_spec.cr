@@ -6511,3 +6511,308 @@ describe "native instance root maintenance scaling" do
     end
   end
 end
+
+private LAST_USE_ROOT_POLICY = "registered-static-root-table-last-use-v3"
+
+private def with_last_use_root_policy(profile : String? = nil, &block : String ->) : Nil
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-last-use-roots") do |scratch|
+    manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
+    runtime = manifest["native_instance_runtime"].as_h
+    runtime["root_policy"].as_h["id"] = JSON::Any.new(LAST_USE_ROOT_POLICY)
+    runtime["profile_id"] = JSON::Any.new(profile) if profile
+    path = File.join(scratch, "toolchain-manifest.json")
+    File.write(path, manifest.to_json)
+    yield path
+  end
+end
+
+private def last_use_main(ir : String) : String
+  ir.split("define i32 @main()", 2).last
+end
+
+private def root_clear(slot : Int32) : String
+  "  store volatile ptr null, ptr %root_slot_#{slot}\n"
+end
+
+describe "native last-use root retirement" do
+  it "retires aliases only after their final complete consuming instruction" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-stack-trial/main.cr"))
+    definitions = template.split("owner = Counter.new", 2).first
+    source = definitions + <<-CRYSTAL
+      owner = Counter.new(7)
+      owner_alias = owner
+      first = owner_alias.fresh(11)
+      saved = first
+      bridge = Counter.new(23)
+      second = owner.fresh(37)
+      puts(saved.bump(1))
+      puts(second.bump(1))
+      puts(bridge.bump(1))
+      CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("last-use-alias") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(scratch, "last-use-alias")
+      with_last_use_root_policy do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan))
+        owner, bridge = program.constructions
+        first, second = program.invocations.select { |call| call.method_ir.method.name == "fresh" }
+        bumps = program.invocations.select { |call| call.method_ir.method.name == "bump" }
+        bumps.size.should eq(3)
+        slots = [
+          plan.construction_root_slot(owner.logical_object_id),
+          plan.invocation_result_root_slot(first.result_id).not_nil!,
+          plan.invocation_result_root_slot(second.result_id).not_nil!,
+          plan.construction_root_slot(bridge.logical_object_id),
+        ]
+        final_uses = [second, bumps[0], bumps[1], bumps[2]]
+        slots.each_with_index do |slot, index|
+          clear = root_clear(slot)
+          call = final_uses[index]
+          call_text = index == 0 ? "ptr %root_slot_#{slots[2]})\n" : "%value_#{call.result_id} = call i32"
+          call_line = main.index(call_text).not_nil!
+          clear_line = main.index(clear).not_nil!
+          main.scan(clear).size.should eq(1)
+          clear_line.should be > call_line
+          # A final receiver must be loaded before its consuming call.
+          if index > 0
+            main.index("%receiver_#{call.result_id} = load volatile ptr, ptr %root_slot_#{slot}").not_nil!.should be < call_line
+          end
+        end
+        # The saved alias must retain the first result across the second allocation.
+        second_call = main.index("ptr %root_slot_#{slots[2]})\n").not_nil!
+        main.index(root_clear(slots[1])).not_nil!.should be > second_call
+      end
+    end
+  end
+
+  it "clears an unused construction after initialization and leaves the v2 policy unchanged" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-stack-trial/main.cr"))
+    definitions = template.split("owner = Counter.new", 2).first
+    source = definitions + <<-CRYSTAL
+      unused = Counter.new(99)
+      owner = Counter.new(7)
+      puts(owner.bump(1))
+      CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("last-use-unused") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(scratch, "last-use-unused")
+      with_last_use_root_policy do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        unused, owner = program.constructions
+        slot = plan.construction_root_slot(unused.logical_object_id)
+        main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan))
+        initialized = main.index("%constructor_field_#{unused.logical_object_id}_0").not_nil!
+        cleared = main.index(root_clear(slot)).not_nil!
+        next_allocation = main.index("%allocated_#{owner.logical_object_id} =").not_nil!
+        initialized.should be < cleared
+        cleared.should be < next_allocation
+        main.scan(root_clear(slot)).size.should eq(1)
+      end
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path))
+      last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan)).should_not contain("store volatile ptr null")
+    end
+  end
+
+  it "emits linear clearing for every physical allocation of repeated scalar-producing calls" do
+    sizes = {6, 18, 108}
+    outputs = [] of String
+    with_last_use_root_policy do |path|
+      sizes.each do |count|
+        output = proof_order_root_scaling_ir(count, path)
+        ir = output[:ir]
+        main = last_use_main(ir)
+        outputs << ir
+        calls = main.scan(/call i32 @#{output[:symbol]}\(ptr %receiver_\d+, [^\n]+, ptr %root_slot_(\d+)\)/)
+        calls.size.should eq(count)
+        main.scan(/store volatile ptr null, ptr %root_slot_\d+\n/).size.should eq(1 + 6 * count)
+        calls.each_with_index do |call, index|
+          base = call[1].to_i
+          base.should eq(1 + 6 * index)
+          after_call = main[(call.end(0))...((index + 1 < count) ? main.index(calls[index + 1][0]).not_nil! : main.size)]
+          6.times { |offset| after_call.scan(root_clear(base + offset)).size.should eq(1) }
+          if index + 1 < count
+            after_call.should_not contain(root_clear(0))
+          else
+            after_call.should contain(root_clear(0))
+          end
+        end
+      end
+    end
+    bytes = outputs.map(&.bytesize)
+    lines = outputs.map(&.count('\n'))
+    (bytes[2] - bytes[1]).should be <= (bytes[1] - bytes[0]) * 10
+    (lines[2] - lines[1]).should be <= (lines[1] - lines[0]) * 10
+  end
+end
+
+describe "last-use roots across reference boundaries" do
+  it "preserves a saved getter across an overwrite and another allocation" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-thread-forward/main.cr"))
+    definitions = template.split("first = Payload.new", 2).first
+    source = definitions + <<-CRYSTAL
+      first = Payload.new(11)
+      second = Payload.new(37)
+      holder = Holder.new(first)
+      saved = holder.item(0)
+      alias_saved = saved
+      puts(holder.replace(second, 0))
+      later = first.fresh(71)
+      puts(alias_saved.bump(1))
+      current = holder.item(0)
+      puts(current.bump(1))
+      puts(later.bump(1))
+      CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("last-use-getter") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(scratch, "last-use-getter")
+      with_last_use_root_policy do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan))
+        first = program.constructions.first
+        slot = plan.construction_root_slot(first.logical_object_id)
+        saved_use = program.invocations.find! { |call| call.method_ir.method.name == "bump" }
+        clear = main.index(root_clear(slot)).not_nil!
+        overwrite = program.invocations.find! { |call| call.method_ir.method.name == "replace" }
+        main.index("%value_#{overwrite.result_id} = call i32").not_nil!.should be < clear
+        main.index("%value_#{saved_use.result_id} = call i32").not_nil!.should be < clear
+        main.scan(root_clear(slot)).size.should eq(1)
+      end
+    end
+  end
+
+  it "uses compacted physical slots for returned graphs after later allocations" do
+    _, program = build_instance_program(PARTIAL_GRAPH_PROJECT, "last-use-partial-graph")
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      proof.physical_root_count.should be < plan.root_slot_count
+      factory = program.invocations.find! { |call| call.method_ir.method.name == "local" }
+      original = plan.invocation_result_root_slot(factory.result_id).not_nil!
+      physical = proof.physical_root_slot(original)
+      reads = program.invocations.select { |call| call.method_ir.method.name == "read" }
+      reads.size.should eq(7)
+      ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+      main = last_use_main(ir)
+      # The first graph is used after a second factory has allocated its graph.
+      last_first_read = main.index("%value_#{reads[2].result_id} = call i32").not_nil!
+      clear = main.index(root_clear(physical)).not_nil!
+      clear.should be > last_first_read
+      main.scan(root_clear(physical)).size.should eq(1)
+      ir.should contain("@instance_roots = internal global [#{proof.physical_root_count} x ptr]")
+    end
+  end
+
+  it "retains joined-thread captures through the joined output" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-thread-publication"))
+    _, program = build_instance_program(project, "last-use-thread")
+    with_last_use_root_policy do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan))
+      selected = program.constructions[1]
+      slot = plan.construction_root_slot(selected.logical_object_id)
+      output = main.index("i32 %worker_joined_result)").not_nil!
+      main.index(root_clear(slot)).not_nil!.should be > output
+      main.scan(root_clear(slot)).size.should eq(1)
+    end
+  end
+
+  it "retains foreign borrowed and retained roots through the TLS operation" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-foreign-self"))
+    _, program = build_instance_program(project, "last-use-foreign")
+    with_last_use_root_policy do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan))
+      complete = main.index("foreign_retention_complete:").not_nil!
+      program.constructions.first(2).each do |construction|
+        slot = plan.construction_root_slot(construction.logical_object_id)
+        main.index(root_clear(slot)).not_nil!.should be > complete
+        main.scan(root_clear(slot)).size.should eq(1)
+      end
+    end
+  end
+end
+
+describe "last-use roots through optimized reference choices" do
+  it "retains every dynamic factory alternative through a saved forwarded getter" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-inverted-choice/main.cr"))
+    definitions = template.split("x = Node.new", 2).first.sub("  def read",
+      "  def keep(other : ::Node) : ::Node\n    self\n  end\n\n  def read")
+    program = build_foreign_graph_variant(definitions + <<-CRYSTAL)
+      x = Node.new(11)
+      y = Node.new(71)
+      z = Node.new(91)
+      factory = Holder.new(x, y)
+      selected = factory.choose(x, y, z, 1)
+      saved = selected.item(0)
+      forwarded = saved.keep(z)
+      barrier = Node.new(99)
+      puts(forwarded.read(1))
+      puts(barrier.read(1))
+      CRYSTAL
+    with_last_use_root_policy do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      schedule = AdamasV2::NativeInstanceOptimizationSchedule
+      proof = schedule.run(plan, mode)
+      factory = program.invocations.find! { |call| call.method_ir.method.name == "choose" }
+      getter = program.invocations.find! { |call| call.method_ir.method.name == "item" }
+      keep = program.invocations.find! { |call| call.method_ir.method.name == "keep" }
+      read = program.invocations.find! { |call| call.method_ir.method.name == "read" }
+      factory.method_ir.return_choice.should_not be_nil
+      schedule.choice_forwards(plan, mode).has_key?(getter).should be_true
+      schedule.forwarded_formal(plan, mode, keep).should_not be_nil
+      first = plan.invocation_root_slot(factory.result_id).not_nil!
+      slots = (0...factory.method_ir.allocation_count).compact_map { |offset| proof.projected_root_slot(first + offset) }
+      slots.size.should eq(3)
+      # The result can also reach objects allocated by the caller.
+      program.constructions.first(3).each do |entry|
+        slots << proof.physical_root_slot(plan.construction_root_slot(entry.logical_object_id))
+      end
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode))
+      read_line = main.index("%value_#{read.result_id} = call i32").not_nil!
+      slots.each do |slot|
+        main.index(root_clear(slot)).not_nil!.should be > read_line
+        main.scan(root_clear(slot)).size.should eq(1)
+      end
+    end
+  end
+
+  it "retires the unselected formal after evaluating both operands of a pure forwarder" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-forwarded-receivers/main.cr"))
+    definitions = template.split("first = Payload.new", 2).first
+    {"keep", "pick"}.each do |method|
+      program = build_foreign_graph_variant(definitions + <<-CRYSTAL)
+        first = Payload.new(11)
+        second = Payload.new(37)
+        selected = first.#{method}(second)
+        barrier = Payload.new(71)
+        puts(selected.add(1))
+        puts(barrier.add(1))
+        CRYSTAL
+      with_last_use_root_policy do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+        call = program.invocations.find! { |entry| entry.method_ir.method.name == method }
+        formal = AdamasV2::NativeInstanceOptimizationSchedule.forwarded_formal(plan, mode, call).not_nil!
+        formal.value_id.should eq(method == "keep" ? 0 : 1)
+        first, second, barrier = program.constructions
+        selected, discarded = method == "keep" ? {first, second} : {second, first}
+        live_slot = plan.construction_root_slot(selected.logical_object_id)
+        dead_slot = plan.construction_root_slot(discarded.logical_object_id)
+        main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode))
+        receiver = main.index("%receiver_#{call.result_id} = load volatile ptr").not_nil!
+        argument = main.index("%argument_#{call.result_id} = load volatile ptr").not_nil!
+        retired = main.index(root_clear(dead_slot)).not_nil!
+        barrier_line = main.index("%allocated_#{barrier.logical_object_id} =").not_nil!
+        use = program.invocations.find! { |entry| entry.method_ir.method.name == "add" }
+        use_line = main.index("%value_#{use.result_id} = call i32").not_nil!
+        receiver.should be < retired
+        argument.should be < retired
+        retired.should be < barrier_line
+        main.index(root_clear(live_slot)).not_nil!.should be > use_line
+      end
+    end
+  end
+end

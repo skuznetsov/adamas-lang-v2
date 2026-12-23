@@ -13,6 +13,7 @@ module AdamasV2
     ProcessRootLifetime
     NullTrapBeforeInitialization
     MayCollect
+    LastUseRootLifetime
   end
 
   # Immutable metadata for the BDWGC-backed native instance runtime profiles.
@@ -25,6 +26,8 @@ module AdamasV2
 
     private PREFIX_ROOTS       = "registered-static-root-table-store-reload-after-may-collect-v1"
     private PUBLISH_ONCE_ROOTS = "registered-static-root-table-publish-once-v2"
+    private LAST_USE_ROOTS     = "registered-static-root-table-last-use-v3"
+    private SELECTIVE_ROOTS    = {PUBLISH_ONCE_ROOTS, LAST_USE_ROOTS}
     # Changing the collector under the same ABI needs a new review of
     # address stability and process-long static root registration.
     private PUBLISH_ONCE_COLLECTOR_SHA256 = "5f74d1a03ba7a27860463522d16a9b4cbc6a648e93a5bb915c79652584443073"
@@ -147,7 +150,7 @@ module AdamasV2
       @executable_rpath : String,
     )
       @dependency_install_names = dependency_install_names.dup
-      @allocation_effects = NativeInstanceAllocationEffect.flags(ProcessRootLifetime, NullTrapBeforeInitialization, MayCollect)
+      @allocation_effects = required_allocation_effects
     end
 
     def self.load(manifest_path : String) : NativeInstanceRuntimeFacts
@@ -237,7 +240,7 @@ module AdamasV2
       reload_after_may_collect = root_policy["reload_after_may_collect"].as_bool
       register_before_first_allocation = root_policy["register_before_first_allocation"].as_bool
       unregister_before_exit = root_policy["unregister_before_exit"].as_bool
-      unless {PREFIX_ROOTS, PUBLISH_ONCE_ROOTS}.includes?(root_policy_id) &&
+      unless (root_policy_id == PREFIX_ROOTS || SELECTIVE_ROOTS.includes?(root_policy_id)) &&
              root_table_storage == "module-static-pointer-table" &&
              registration_range == "low-inclusive-high-exclusive" &&
              root_table_lifetime == "process" &&
@@ -278,7 +281,7 @@ module AdamasV2
 
       verify_library_path!(library_path)
       verify_sha256!(library_path, library_sha256)
-      if root_policy_id == PUBLISH_ONCE_ROOTS && library_sha256 != PUBLISH_ONCE_COLLECTOR_SHA256
+      if SELECTIVE_ROOTS.includes?(root_policy_id) && library_sha256 != PUBLISH_ONCE_COLLECTOR_SHA256
         mismatch("selective root publication requires the reviewed non-moving collector build")
       end
       verify_architecture!(library_path, architecture)
@@ -454,7 +457,16 @@ module AdamasV2
     end
 
     def publishes_roots_once? : Bool
-      @root_policy_id == PUBLISH_ONCE_ROOTS
+      SELECTIVE_ROOTS.includes?(@root_policy_id)
+    end
+
+    def clears_roots_after_last_use? : Bool
+      @root_policy_id == LAST_USE_ROOTS
+    end
+
+    def required_allocation_effects : NativeInstanceAllocationEffect
+      lifetime = clears_roots_after_last_use? ? NativeInstanceAllocationEffect::LastUseRootLifetime : NativeInstanceAllocationEffect::ProcessRootLifetime
+      lifetime | NativeInstanceAllocationEffect.flags(NullTrapBeforeInitialization, MayCollect)
     end
 
     def root_table_storage : String

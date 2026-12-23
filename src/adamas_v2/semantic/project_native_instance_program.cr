@@ -452,8 +452,8 @@ module AdamasV2
       @instructions.compact_map { |item| item.as?(ProjectNativeInstancePutsInstruction) }
     end
 
-    # This is a conservative process-lifetime root count, not a liveness or
-    # no-escape result. The runtime profile retains every allocated object.
+    # Logical slot capacity before physical projection. Clearing a dead
+    # binding never reassigns its slot to a different allocation.
     def root_slot_count : Int32
       constructions.size + invocations.sum { |call| call.method_ir.allocation_count }
     end

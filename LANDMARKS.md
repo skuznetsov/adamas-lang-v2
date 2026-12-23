@@ -608,6 +608,17 @@ allocation sites and seven trap sites remained in both modules.
 The counters exclude collector internals. Recheck on changes to the
 collector build, physical slot ownership, use lowering or root lifetime.
 
+The opt-in [v3 last-use policy](docs/MEMORY_SDD.md#last-use-of-native-roots)
+clears a physical slot once after its last proven use on main's normal
+path. On the same 6, 18 and 108 calls, a test-only observer counted
+non-null slots after every volatile root access in ProductCompiler's
+assembler input. Peaks fell from 37, 109 and 649 under v2 to 7 in
+each v3 run. At exit v3 had zero occupied slots. Both modes matched
+pinned Crystal. The 108-call run added 649 clears to 649 publications
+and 108 loads. Capacity and registration stayed unchanged. These counts
+measure root retention, with no timing or resident-memory claim.
+Recheck on changes to reference flow, placement, publication or GC.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

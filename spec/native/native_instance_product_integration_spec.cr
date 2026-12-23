@@ -2314,7 +2314,9 @@ describe "ProductCompiler native instance integration" do
       candidate.stack_proof_gaps.should eq(NATIVE_INSTANCE_PENDING_STACK_GAPS)
 
       effects = plan.runtime_facts.allocation_effects
+      last_use = AdamasV2::NativeInstanceRuntimeFacts.load(last_use_test_manifest(scratch))
       {
+        last_use.allocation_effects,
         effects & ~AdamasV2::NativeInstanceAllocationEffect::ProcessRootLifetime,
         effects & ~AdamasV2::NativeInstanceAllocationEffect::NullTrapBeforeInitialization,
         effects & ~AdamasV2::NativeInstanceAllocationEffect::MayCollect,
@@ -2326,6 +2328,13 @@ describe "ProductCompiler native instance integration" do
         end
         error.code.should eq("UnsupportedAllocationEffects"), "replacement effects #{replacement.value}"
       end
+
+      expect_raises(AdamasV2::ProjectNativeInstanceEmissionPlanError, /selected slot lifetime/) do
+        AdamasV2::ProjectNativeInstanceEmissionPlan.build(plan.program, last_use.with_allocation_effects_for_spec(effects))
+      end
+      last_use_plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(plan.program, last_use)
+      placements = AdamasV2::ProjectNativeInstancePlacementAnalysis.query(last_use_plan, max_escape_operations: nil, max_field_operations: nil)
+      placements.find!(&.escape.escape.no_escape?).stack_proof_gaps.should eq(NATIVE_INSTANCE_PENDING_STACK_GAPS)
     end
   end
 
@@ -2373,6 +2382,9 @@ describe "ProductCompiler native instance integration" do
                     klass.method("finalize", 0).not_nil!.declaration
                   end
         assessment.observability_blocker.should eq(blocker), owner
+        last_use = AdamasV2::NativeInstanceRuntimeFacts.load(last_use_test_manifest(scratch))
+        conservative = AdamasV2::ProjectNativeInstanceEmissionPlan.build(report.program, last_use)
+        AdamasV2::LLVMNativeInstanceEmitter.emit(conservative).should eq(observation.assembler_input), owner
         assessment.stack_proof_gaps.observability?.should be_true, owner
         assessment.stack_proof_gaps.root_transitions?.should be_true, owner
         assessment.root_projection.should be_nil, owner
@@ -8217,6 +8229,149 @@ describe "ProductCompiler selective factory roots" do
         status.success?.should be_true, stderr.to_s
         stdout.to_s.should eq("12\n38\n24\n")
         stderr.to_s.should eq(expected)
+      end
+    end
+  end
+end
+
+private def last_use_test_manifest(scratch : String, *, partial : Bool = false) : String
+  manifest = JSON.parse(File.read(partial ? partial_graph_test_manifest(scratch) : NATIVE_INSTANCE_PRODUCT_ROOT))
+  manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-last-use-v3")
+  path = File.join(scratch, "last-use-manifest.json")
+  File.write(path, manifest.to_json)
+  path
+end
+
+# Check the actual published slots before allocations and at program exit.
+# The host also observes disappearing links after the producer thread exits.
+private def instrument_last_use_native_roots(ir : String, variant : Symbol) : String
+  first_clear = "  store volatile ptr null, ptr %root_slot_0"
+  final_clear = "  store volatile ptr null, ptr %root_slot_2"
+  ir.lines.count { |line| line == first_clear }.should eq(1)
+  ir.lines.count { |line| line == final_clear }.should eq(1)
+  case variant
+  when :wrong_clear
+    ir = replace_native_instance_ir_line(ir, first_clear, "  store volatile ptr null, ptr %root_slot_1")
+  when :clear_live
+    ir = replace_native_instance_ir_line(ir, first_clear, "#{first_clear}\n  store volatile ptr null, ptr %root_slot_1")
+  when :missing_clear
+    ir = replace_native_instance_ir_line(ir, first_clear, "")
+  when :missing_final, :retain_final
+    ir = replace_native_instance_ir_line(ir, final_clear, "")
+  when :empty_read
+    load = ir.lines.find! { |line| line.ends_with?(" = load volatile ptr, ptr %root_slot_1") }
+    ir = replace_native_instance_ir_line(ir, load, "  store volatile ptr null, ptr %root_slot_1\n#{load}")
+  end
+  ir = instrument_partial_graph_roots(ir)
+  loads = ir.scan(/load volatile ptr/).size
+  loads.should be > 0
+  ir = ir.gsub(/  (%\w+) = load volatile ptr, ptr %\w+(?=\n)/) do |line, match|
+    "#{line}\n  call void @adamas_spec_check_load(ptr #{match[1]})"
+  end
+  ir.scan(/call void @adamas_spec_check_load/).size.should eq(loads)
+  start = ir.index("define i32 @adamas_spec_program() {") || raise "missing program"
+  finish = ir.index("\n}", start) || raise "unterminated program"
+  body = ir.byte_slice(start, finish - start)
+  before_exit = variant == :retain_final ? "  call void @adamas_spec_expect_retained()\n" : ""
+  body = replace_native_instance_ir_line(body + "\n", "  ret i32 0",
+    "#{before_exit}  call void @adamas_spec_finish()\n  ret i32 0").rstrip
+  ir.sub(ir.byte_slice(start, finish - start), body) + <<-LLVM
+
+    declare void @adamas_spec_finish()
+    declare void @adamas_spec_check_load(ptr)
+    declare void @adamas_spec_expect_retained()
+
+    LLVM
+end
+
+describe "ProductCompiler last-use root lifetimes" do
+  it "keeps saved dynamic choices rooted across a field overwrite and collection" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("last-use-choices") do |scratch|
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-independent-factories/main.cr"))
+      source = source.sub("later = Node.new(10)\n", "").sub("puts(saved.read(1))", "later = Node.new(10)\nputs(saved.read(1))")
+      File.write(File.join(project, "main.cr"), source)
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      oracle[:stdout].should eq("17\n12\n75\n72\n15\n11\n11\n72\n13\n14\n11\n")
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-last-use.c"))
+      manifest = last_use_test_manifest(scratch, partial: true)
+      {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+        roots = schedule.direct? ? 13 : 11
+        {"debug", "release"}.each do |mode|
+          output = File.join(scratch, "#{mode}-#{roots}")
+          transform = ->(ir : String) { instrument_last_use_native_roots(ir, :intact) }
+          observation = observe_native_instance_emission(project, output, mode, manifest: manifest,
+            instance_optimization: schedule, transform_ir: transform, link_object: host)
+          ir = observation.assembler_input.not_nil!
+          ir.should contain("@instance_roots = internal global [#{roots} x ptr]")
+          ir.scan(/store volatile ptr null, ptr %root_slot_\d+\n/).size.should eq(roots)
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = Process.run(File.join(output, "bundle/bin/program"), clear_env: true, output: stdout, error: stderr)
+          status.success?.should be_true, "#{mode} #{schedule} #{status}: #{stderr}"
+          stderr.to_s.should be_empty
+          stdout.to_s.should eq(oracle[:stdout] + "all links collected\n")
+        end
+      end
+    end
+  end
+
+  it "retires dead roots while preserving a live alias across collection" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-last-use") do |scratch|
+      project = File.join(scratch, "project")
+      FileUtils.mkdir_p(project)
+      File.write(File.join(project, "main.cr"), <<-CRYSTAL)
+        class Counter
+          def initialize(@value : ::Int32)
+          end
+
+          def bump(delta : ::Int32) : ::Int32
+            @value + delta
+          end
+        end
+
+        first = Counter.new(11)
+        second = Counter.new(37)
+        alias_second = second
+        puts(first.bump(1))
+        third = Counter.new(53)
+        puts(alias_second.bump(1))
+        puts(third.bump(1))
+        CRYSTAL
+      manifest_path = last_use_test_manifest(scratch)
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-last-use.c"))
+      {"debug", "release"}.each do |mode|
+        variants = mode == "debug" ? {:intact, :wrong_clear, :clear_live, :missing_clear, :missing_final, :empty_read, :retain_final} : {:intact, :retain_final}
+        variants.each do |variant|
+          output = File.join(scratch, "#{mode}-#{variant}")
+          transform = ->(ir : String) { instrument_last_use_native_roots(ir, variant) }
+          observation = observe_native_instance_emission(project, output, mode: mode, report_enabled: true,
+            transform_ir: transform, link_object: host, manifest: manifest_path)
+          observation.report.not_nil!.instance_plan.root_slot_count.should eq(3)
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(File.join(output, "bundle/bin/program"), clear_env: true, output: stdout, error: stderr)
+          case variant
+          when :wrong_clear, :missing_clear
+            status.exit_code?.should eq(13), stderr.to_s
+            stderr.to_s.should eq("invalid root slot 0 at allocation 2\n")
+          when :clear_live
+            status.exit_code?.should eq(13), stderr.to_s
+            stderr.to_s.should eq("invalid root slot 1 at allocation 2\n")
+          when :missing_final
+            status.exit_code?.should eq(13), stderr.to_s
+            stderr.to_s.should eq("invalid root slot 2 at exit 3\n")
+          when :empty_read
+            status.exit_code?.should eq(20), stderr.to_s
+            stderr.to_s.should eq("empty root read after 3 allocations\n")
+          else
+            status.success?.should be_true, stderr.to_s
+            stderr.to_s.should be_empty
+            link_result = variant == :retain_final ? "retained final link" : "all links collected"
+            stdout.to_s.should eq("12\n38\n54\n#{link_result}\n")
+          end
+        end
       end
     end
   end

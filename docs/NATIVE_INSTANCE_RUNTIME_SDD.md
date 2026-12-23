@@ -21,12 +21,12 @@ retire private objects alongside a physical graph returned to the caller.
 Every physical allocation still has the original effects. Changing
 profiles invalidates previously issued runtime facts.
 
-Both root policies require a module-static table of physical slots. Call
+All root policies require a module-static table of physical slots. Call
 `GC_init`, register the full half-open range with `GC_add_roots` once,
 then allocate. Check for null and publish each successful physical
 allocation into its own volatile slot before the next possible collection.
-Registration and contents survive until exit. Slots cannot be reassigned,
-cleared, or replaced by SSA-only roots.
+Registration survives until exit. Slots cannot be reassigned or replaced
+by SSA-only roots. Under v1 and the shipped v2, contents survive until exit.
 
 The policy ID defines how to satisfy the two mandatory store and reload
 flags. With `registered-static-root-table-store-reload-after-may-collect-v1`,
@@ -38,6 +38,15 @@ next actual use. The [selective policy](MEMORY_SDD.md#selective-root-maintenance
 requires the reviewed non-moving collector build and distinct permanent
 slots. A change to placement permission alone cannot enable it.
 
+To opt in to [last-use clearing](MEMORY_SDD.md#last-use-of-native-roots),
+set `native_instance_runtime.root_policy.id` to
+`registered-static-root-table-last-use-v3` in an alternate manifest.
+Keep the same table lifetime, collector digest and policy flags as v2.
+The allocation effect changes from `ProcessRootLifetime` to
+`LastUseRootLifetime`. Both require root transitions, null trapping and
+possible collector entry. A plan with the wrong lifetime is rejected.
+When the last use is uncertain the slot stays published.
+
 Facts expose the pinned collector path, digest, C symbol names, profile and root-policy identifiers, plus the proposed executable-relative bundle install name and rpath. They do not load the collector, call its symbols, allocate objects, create native handles, stage files, or assert that an Adamas-produced object has run.
 
 `assert_current!` rejects a changed manifest, target snapshot, collector bytes, collector architecture/build metadata, install name, dependency list, or required symbol set. The loader checks the collector C ABI signature profile and compares collector minimum OS to the target deployment minimum; it independently retains the collector SDK version reported by the pinned dylib. `vtool -show-build` output is parsed as exactly one `platform`, `minos`, and `sdk` field, each with one value; missing, duplicate, or multi-token fields fail closed. This avoids accepting a manifest SDK such as `26` or `2` when the dylib reports `26.2`. Because adding this extension changes the manifest digest and target key, both `NativeTargetFacts` and runtime facts must be loaded from the same final manifest.
@@ -47,7 +56,7 @@ Facts expose the pinned collector path, digest, C symbol names, profile and root
 - `malloc`, `GC_malloc_atomic`, and guessed host pointer or `size_t` widths are not instance allocation authorities.
 - A live managed pointer held only in LLVM SSA across a may-collect call is not a root.
 - No collector handles, `dlopen`, eager `GC_init`, implicit global runtime load, or parser/LSP initialization are added here.
-- No `GC_remove_roots`, root-table free, dynamic root-slot reclamation, multi-threading policy, finalization, or conservative-stack assumption is admitted.
+- No `GC_remove_roots`, root-table free, slot reuse, multi-threading policy, finalization, or conservative-stack assumption is admitted.
 - No claim is made about Adamas-generated native code, native object execution, complete runtime packaging, `puts`, or bootstrap stage `S1`.
 
 ## Guard-only future
@@ -99,8 +108,8 @@ Root metadata alone cannot establish retention. Test registration and the
 stores and loads required by each policy in emitted LLVM, then consume the
 objects after forced collections. This collector also scans the static
 segment, so survival cannot establish that registration ran. Switching
-back to the v1 policy in the manifest restores the prefix walks and
-invalidates cached target facts.
+back to v2 restores process-long contents. Switching to v1 also restores
+prefix walks. Either change invalidates cached target facts.
 
 The original overlay-03 evidence above applies only to the archived
-metadata gate. Recheck both policies on emitter or runtime changes.
+metadata gate. Recheck all policies on emitter or runtime changes.

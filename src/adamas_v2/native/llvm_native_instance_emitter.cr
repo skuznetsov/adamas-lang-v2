@@ -1,5 +1,6 @@
 require "./project_native_instance_emission_plan"
 require "./native_instance_optimization"
+require "./native_instance_root_lifetime"
 
 module AdamasV2
   class NativeInstanceEmissionError < Exception
@@ -86,7 +87,7 @@ module AdamasV2
     )
       @program = @plan.program
       # The validated plan assigns disjoint, permanent physical slots.
-      # With v2 each successful allocation publishes directly into its
+      # With v2/v3 each successful allocation publishes directly into its
       # final slot. Mutating fields cannot dirty an existing root binding.
       @walk_root_prefix = !@plan.runtime_facts.publishes_roots_once?
       @lines = [] of String?
@@ -675,7 +676,8 @@ module AdamasV2
       @lines << "  call void @#{@plan.runtime_facts.initialize_symbol}()"
       @lines << "  call void @#{@plan.runtime_facts.root_registration_symbol}(ptr @instance_roots, ptr %root_table_end)"
 
-      @program.instructions.each do |instruction|
+      releases = NativeInstanceRootLifetime.releases(@plan, @field_schedule)
+      @program.instructions.each_with_index do |instruction, index|
         case instruction
         when ProjectNativeInstanceConstructInstruction
           emit_construction(instruction)
@@ -707,6 +709,11 @@ module AdamasV2
           @lines << "  call i32 (ptr, ...) @printf(ptr #{format_pointer}, i32 #{argument})"
         else
           raise NativeInstanceEmissionError.new("UnsupportedProgramOperation", "source program operation is outside the native instance emitter")
+        end
+        # Only on the normal continuation, after all uses including join
+        # or TLS deletion. Trap paths never run lifetime cleanup.
+        if slots = releases.try { |schedule| schedule[index]? }
+          slots.each { |slot| @lines << "  store volatile ptr null, ptr %root_slot_#{slot}" }
         end
       end
       @lines << "  ret i32 0"

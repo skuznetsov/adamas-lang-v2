@@ -12,7 +12,10 @@ A runtime benefit after LLVM optimization remains open.
 Root maintenance is a separate [runtime policy](MEMORY_SDD.md#selective-root-maintenance)
 shared by all instance schedules. Historical instance instruction counts
 and object sizes below use the v1 prefix walks. Re-measure them before
-drawing conclusions about the shipped v2 policy.
+drawing conclusions about the shipped v2 policy. The opt-in
+[v3 lifetime analysis](MEMORY_SDD.md#last-use-of-native-roots) groups
+logical references before mapping their last use to surviving physical
+slots. This also applies to the direct schedule.
 
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.

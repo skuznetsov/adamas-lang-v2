@@ -345,10 +345,30 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
       end
       legacy = AdamasV2::NativeInstanceRuntimeFacts.load(path)
       legacy.publishes_roots_once?.should be_false
+      legacy.clears_roots_after_last_use?.should be_false
+      selective.clears_roots_after_last_use?.should be_false
       legacy.profile_id.should eq(selective.profile_id)
       legacy.allocation_effects.should eq(selective.allocation_effects)
       legacy.target_key_sha256.should_not eq(selective.target_key_sha256)
       expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { selective.assert_current! }
+    end
+  end
+
+  it "separates last-use slot contents from registration and placement permission" do
+    with_native_instance_runtime_manifest_copy("root-lifetime-switch") do |path|
+      permanent = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      rewrite_native_instance_runtime_manifest(path) do |document|
+        native_instance_runtime_extension(document)["root_policy"].as_h["id"] =
+          JSON::Any.new("registered-static-root-table-last-use-v3")
+      end
+      last_use = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      last_use.publishes_roots_once?.should be_true
+      last_use.clears_roots_after_last_use?.should be_true
+      last_use.root_table_lifetime.should eq("process")
+      last_use.profile_id.should eq(permanent.profile_id)
+      last_use.allocation_effects.should eq(AdamasV2::NativeInstanceAllocationEffect.flags(LastUseRootLifetime, NullTrapBeforeInitialization, MayCollect))
+      last_use.target_key_sha256.should_not eq(permanent.target_key_sha256)
+      expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { permanent.assert_current! }
     end
   end
 
@@ -360,8 +380,13 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
           policy = native_instance_runtime_extension(document)["root_policy"].as_h
           policy[key] = JSON::Any.new(!policy[key].as_bool)
         end
-        expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /unsupported instance root policy/) do
-          AdamasV2::NativeInstanceRuntimeFacts.load(path)
+        {"registered-static-root-table-publish-once-v2", "registered-static-root-table-last-use-v3"}.each do |id|
+          rewrite_native_instance_runtime_manifest(path) do |document|
+            native_instance_runtime_extension(document)["root_policy"].as_h["id"] = JSON::Any.new(id)
+          end
+          expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /unsupported instance root policy/) do
+            AdamasV2::NativeInstanceRuntimeFacts.load(path)
+          end
         end
       end
     end
@@ -376,8 +401,13 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
         collector["library_path"] = JSON::Any.new(copy)
         collector["library_sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(copy)))
       end
-      expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /selective root publication requires/) do
-        AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      {"registered-static-root-table-publish-once-v2", "registered-static-root-table-last-use-v3"}.each do |id|
+        rewrite_native_instance_runtime_manifest(path) do |document|
+          native_instance_runtime_extension(document)["root_policy"].as_h["id"] = JSON::Any.new(id)
+        end
+        expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /selective root publication requires/) do
+          AdamasV2::NativeInstanceRuntimeFacts.load(path)
+        end
       end
     end
   end

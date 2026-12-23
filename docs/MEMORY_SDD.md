@@ -9,7 +9,10 @@
 The product target includes a hybrid stack of slab allocation, ARC, atomic ARC, and GC, selected using analyses that reduce manual ownership/lifetime work and may reduce compile-time and LLVM optimization work. The intended convenience and any advantage over Rust's borrowing model are hypotheses: compare representative programs and explicit guarantees. Runtime speed, compile time, LLVM time, memory use, and LSP latency are separate measures. No source label or selected analysis fact proves a benefit.
 
 The current v2 native instance path provides a source-backed GC baseline for
-the first shadow slice. The legacy `../adamas` checkout is dirty/in-progress.
+the first shadow slice. The baseline retains slot contents until exit.
+The opt-in [last-use policy](#last-use-of-native-roots) shortens binding
+lifetimes without changing placement or table registration.
+The legacy `../adamas` checkout is dirty/in-progress.
 The legacy excerpts below establish inspected source shape.
 
 | Bounded observation | Pressure on this design |
@@ -356,6 +359,49 @@ all prior slots for identity. Its own scans are test instrumentation.
 Redirect a store or a receiver load to distinguish a wrong live set
 from a wrong read. Separate weak-link checks after producer exit guard
 against accidental retention by the running thread.
+
+### Last use of native roots
+
+The opt-in `registered-static-root-table-last-use-v3` policy keeps the
+v2 collector, static registration and immediate publication contract.
+It changes how long a published pointer must remain in its slot. Only
+this policy permits an explicit volatile null store after the last
+proven use. It grants no slot reuse, direct deallocation or additional
+placement permissions. The table remains registered until process exit.
+
+Use whole instructions on main's single normal path. An allocating
+method owns its entire physical range until it returns. A scalar result
+cannot carry any of those local references. A reference result can carry
+any surviving member, including a runtime selection. Count both operands
+of a forwarding call but follow only the returned formal. Keep each
+strongly linked group together across getters, field replacement and
+cycles. A saved getter can outlive the original field value. Hold a
+published group through a successful join or TLS key deletion. Failure
+paths still terminate. An unsupported reference transfer must withhold
+the clearing schedule.
+
+The [analysis](../src/adamas_v2/native/native_instance_root_lifetime.cr)
+unites logical slots by size with path halving. It records the latest
+instruction per component and projects only surviving slots through the
+sealed placement decision. This keeps compile-time work near linear.
+An entire component can live longer than an individual member, even
+after a strong edge is overwritten. A contribution to `Object` or
+`Reference`, or an allocated class with a finalizer, disables clearing
+for the program. Revisit this gate when adding reference transfers,
+implicit observers, nonlocal exits or a moving collector.
+
+The [IR tests](../spec/native/project_native_instance_program_spec.cr)
+check one clear per physical allocation on the normal path, with no
+runtime traversal. The [product observer](../spec/native/fixtures/instance-last-use.c)
+checks slot identity at intervening allocations and weak links after
+the producing thread exits. Early, missing and wrong-slot clears fail
+the alias control. A load of an empty slot fails before dereference.
+Retaining the final slot keeps its weak link alive.
+The dynamic factory control overwrites a field before the next
+collection and uses the saved getter afterwards, with 13 direct slots
+and 11 after partial virtualization.
+Conservative stack roots can keep a dead object alive. Clearing a slot
+only removes that root, with no guarantee of immediate collection.
 
 ### First returned method allocation
 
@@ -1122,8 +1168,9 @@ entry, null check or process root. This can change allocation ordinals,
 exhaustion and collection timing compared with the scanned-instance
 profile. Checked arithmetic, evaluation order and source outputs remain
 obligations. Every surviving heap request retains all three runtime
-effects and a distinct process-lifetime slot, installed before the next
-possible collection. The default manifest and Direct mode retain all
+effects and a distinct slot, published before the next possible
+collection for the lifetime required by the selected root policy.
+The default manifest and Direct mode retain all
 requests. No escape or field proof alone grants this permission.
 
 The [allocation schedule](OPTIMIZATION_SDD.md#eliminating-local-scalar-allocations)

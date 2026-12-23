@@ -221,8 +221,8 @@ module AdamasV2
     def validate! : Nil
       raise ProjectNativeInstanceEmissionPlanError.new("InvalidProgram", "plan lost its exact program or runtime facts") unless @program.class == ProjectNativeInstanceProgram && @runtime_facts.class == NativeInstanceRuntimeFacts
       NativeInstanceRuntimeFacts.assert_issued_current!(@runtime_facts)
-      unless @runtime_facts.allocation_effects == NativeInstanceAllocationEffect.flags(ProcessRootLifetime, NullTrapBeforeInitialization, MayCollect)
-        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedAllocationEffects", "instance emission requires process roots, a null trap before initialization, and possible collector entry")
+      unless @runtime_facts.allocation_effects == @runtime_facts.required_allocation_effects
+        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedAllocationEffects", "instance emission requires process roots with the selected slot lifetime, a null trap before initialization, and possible collector entry")
       end
       validate_root_slots!
       unless @runtime_facts.target_facts.class == NativeTargetFacts &&

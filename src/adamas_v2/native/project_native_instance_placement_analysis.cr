@@ -89,7 +89,9 @@ module AdamasV2
 
       effects = plan.runtime_facts.allocation_effects
       runtime_gaps = ProjectNativeInstanceStackProofGap::None
-      runtime_gaps |= ProjectNativeInstanceStackProofGap::RootTransitions if effects.process_root_lifetime?
+      if effects.process_root_lifetime? || effects.last_use_root_lifetime?
+        runtime_gaps |= ProjectNativeInstanceStackProofGap::RootTransitions
+      end
       runtime_gaps |= ProjectNativeInstanceStackProofGap::AllocationFailure if effects.null_trap_before_initialization?
       runtime_gaps |= ProjectNativeInstanceStackProofGap::CollectorEntry if effects.may_collect?
 
@@ -134,7 +136,11 @@ module AdamasV2
       if boundary = program.joined_thread || program.foreign_retention
         return boundary.source
       end
+      implicit_observer(plan)
+    end
 
+    def self.implicit_observer(plan : ProjectNativeInstanceEmissionPlan) : ProjectHirNodeHandle?
+      program = plan.program
       # A source contribution to an implicit base can add an observer
       # without adding a call to the sealed method body.
       if base = program.inventory.class_for_path(["Object"]) || program.inventory.class_for_path(["Reference"])
