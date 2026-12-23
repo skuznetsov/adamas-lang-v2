@@ -8178,7 +8178,8 @@ describe "factory root slot loans" do
   end
 end
 
-private CHAIN_REUSE_ROOT_POLICY = "registered-static-root-table-chain-reuse-v9"
+private CHAIN_REUSE_ROOT_POLICY  = "registered-static-root-table-chain-reuse-v9"
+private PREFIX_REUSE_ROOT_POLICY = "registered-static-root-table-prefix-reuse-v10"
 
 # The factories return one of two disjoint lists of width 4, 2 or 1.
 private def root_loan_factories(& : String::Builder ->)
@@ -8349,6 +8350,14 @@ describe "chained factory root slot loans" do
       schedule.branch_releases.should be_empty
       schedule.loans.should be_empty
     end
+    # The refinement limit stops this search before any request fits.
+    # Its exhaustion cannot revoke the already proven branch clears.
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, PREFIX_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      schedule.branch_releases.size.should eq(108)
+      schedule.loans.should be_empty
+    end
   end
 
   it "re-lends only surviving offsets after SROA leaves holes in both factories" do
@@ -8480,6 +8489,192 @@ describe "chained factory root slot loans" do
         fallback = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(fallback_path))
         exhausted.releases.should eq(AdamasV2::NativeInstanceRootLifetime.analyze(fallback).not_nil!.releases)
       end
+    end
+  end
+end
+
+describe "prefix factory root slot loans" do
+  it "publishes only complete ranges at every search boundary after complete replay" do
+    program = chained_root_loan_program(1)
+    replay = 0
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      replay = (0..256).find! do |budget|
+        !AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: budget).not_nil!.branch_releases.empty?
+      end
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      full = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      calls = {"middle", "pick"}.map { |name| program.invocations.find! { |call| call.method_ir.method.name == name } }
+      middle, pick = calls.map { |call| plan.invocation_root_slot(call.result_id).not_nil! }
+      last = plan.construction_root_slot(program.constructions.last.logical_object_id)
+      middle_slots = (middle...(middle + 4)).to_a
+      pick_slots = (pick...(pick + 2)).to_a
+      full.loans.keys.to_set.should eq((middle_slots + pick_slots + [last]).to_set)
+      with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, PREFIX_REUSE_ROOT_POLICY) do |prefix_path|
+        prefix = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(prefix_path))
+        with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, REUSABLE_ROOT_POLICY) do |fallback_path|
+          fallback = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(fallback_path))
+          v4 = AdamasV2::NativeInstanceRootLifetime.analyze(fallback).not_nil!
+          {0, replay - 1}.each do |budget|
+            incomplete = AdamasV2::NativeInstanceRootLifetime.analyze(prefix, max_choice_visits: budget).not_nil!
+            incomplete.releases.should eq(v4.releases)
+            incomplete.branch_releases.should be_empty
+            incomplete.loans.should be_empty
+          end
+        end
+        # One search for each factory and the final object: 11, 7 and 5
+        # visits. The intermediate factory must publish neither offset if
+        # the last arm or last offset runs out of budget.
+        (0..23).each do |search_budget|
+          schedule = AdamasV2::NativeInstanceRootLifetime.analyze(prefix, max_choice_visits: replay + search_budget).not_nil!
+          expected = if search_budget < 11
+                       [] of Int32
+                     elsif search_budget < 18
+                       middle_slots
+                     elsif search_budget < 23
+                       middle_slots + pick_slots
+                     else
+                       middle_slots + pick_slots + [last]
+                     end
+          schedule.loans.should eq(full.loans.select { |slot, _| expected.includes?(slot) })
+          schedule.releases.should eq(full.releases)
+          schedule.branch_releases.should eq(full.branch_releases)
+        end
+      end
+    end
+  end
+
+  it "packs the completed prefix of a capped chain and leaves the suffix static" do
+    program = chained_root_loan_program(52)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, PREFIX_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      wide = program.invocations.select { |call| call.method_ir.method.name == "wide" }
+      middle = program.invocations.select { |call| call.method_ir.method.name == "middle" }
+      picks = program.invocations.select { |call| call.method_ir.method.name == "pick" }
+      last = program.constructions.skip(1).map { |c| plan.construction_root_slot(c.logical_object_id) }
+      middle.size.should eq(52)
+      picks.size.should eq(52)
+      last.size.should eq(52)
+      expected = {} of Int32 => Int32
+      49.times do |i|
+        middle_base = plan.invocation_root_slot(middle[i].result_id).not_nil!
+        pick_base = plan.invocation_root_slot(picks[i].result_id).not_nil!
+        4.times { |offset| expected[middle_base + offset] = wide[i].result_id }
+        2.times { |offset| expected[pick_base + offset] = middle[i].result_id }
+        expected[last[i]] = picks[i].result_id
+      end
+      schedule.loans.transform_values(&.result_id).should eq(expected)
+      schedule.loans.each_value { |loan| loan.donors.size.should eq(2) }
+      schedule.branch_releases.size.should eq(156)
+      AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: Int32::MAX).should eq(schedule)
+      mode = AdamasV2::NativeInstanceOptimizationMode::Direct
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      proof.physical_root_count.should eq(438)
+      expected.each_key do |slot|
+        proof.borrowed_root?(slot).should be_true
+        proof.projected_root_slot(slot).should be_nil
+      end
+      last.skip(49).each do |slot|
+        proof.borrowed_root?(slot).should be_false
+        proof.projected_root_slot(slot).should_not be_nil
+      end
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode))
+      phis = main.scan(/%borrowed_root_(\d+) = phi ptr/).map { |match| match[1].to_i }
+      phis.sort.should eq(expected.keys.sort)
+    end
+  end
+
+  it "preserves complete plans and emitted layout when the search fits" do
+    program = factory_root_loan_program(virtual: true, choice: true)
+    baseline = nil
+    baseline_ir = ""
+    baseline_count = 0
+    mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      baseline = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      baseline_count = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode).physical_root_count
+      baseline_ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, PREFIX_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      schedule.releases.should eq(baseline.not_nil!.releases)
+      schedule.branch_releases.should eq(baseline.not_nil!.branch_releases)
+      schedule.loans.should eq(baseline.not_nil!.loans)
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      proof.physical_root_count.should eq(baseline_count)
+      projection = Array(Int32?).new(plan.root_slot_count) { |i| i }
+      program.invocations.each do |call|
+        first = plan.invocation_root_slot(call.result_id) || next
+        call.method_ir.allocations.each_with_index do |allocation, offset|
+          projection[first + offset] = nil if proof.virtual_allocation?(call.method_ir, allocation.result_id.not_nil!)
+        end
+      end
+      rank = 0
+      projection.each_index do |slot|
+        next if projection[slot].nil?
+        projection[slot] = rank
+        rank += 1
+      end
+      projected = AdamasV2::NativeInstanceRootLifetime.analyze(plan, projection: projection).not_nil!
+      factory = program.invocations.find! { |call| call.method_ir.method.name == "fresh" }
+      base = plan.invocation_root_slot(factory.result_id).not_nil!
+      {base, base + 2}.each do |slot|
+        schedule.loans.has_key?(slot).should be_false
+        projected.loans.has_key?(slot).should be_true
+        proof.borrowed_root?(slot).should be_true
+      end
+      projection[base + 1].should be_nil
+      proof.borrowed_root?(base + 1).should be_false
+      ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
+      ir.should eq(baseline_ir)
+      main = last_use_main(ir)
+      projected.loans.each_key { |slot| main.should contain("%borrowed_root_#{slot} = phi ptr") }
+
+      # Stop one visit short of lending the final singleton. The two
+      # surviving offsets still form one complete projected factory run.
+      last = plan.construction_root_slot(program.constructions.last.logical_object_id)
+      complete = (1..128).find! do |budget|
+        AdamasV2::NativeInstanceRootLifetime.analyze(plan, projection: projection, max_choice_visits: budget).not_nil!.loans.has_key?(last)
+      end
+      bounded = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode, max_choice_visits: complete - 1)
+      bounded.physical_root_count.should eq(6)
+      bounded.projected_root_slot(last).should_not be_nil
+      (0...plan.root_slot_count).select { |slot| bounded.borrowed_root?(slot) }.should eq([base, base + 2])
+    end
+  end
+
+  it "keeps opaque observers and recursive effects on the conservative layout" do
+    {"foreign-self", "thread-publication", "recursive-retention"}.each do |fixture|
+      source = File.read(File.join(__DIR__, "fixtures/instance-bridge-#{fixture}/main.cr"))
+      program = build_foreign_graph_variant(source)
+      layouts = {REUSABLE_ROOT_POLICY, PREFIX_REUSE_ROOT_POLICY}.map do |policy|
+        ir = ""
+        with_last_use_root_policy(policy: policy) do |path|
+          plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+          ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan)
+        end
+        ir
+      end
+      layouts[0].should eq(layouts[1])
+    end
+  end
+
+  it "withholds root retirement when a finalizer can observe lifetime" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+    source = source.sub("  def initialize", "  def finalize : ::Int32\n    0\n  end\n\n  def initialize")
+    program = build_foreign_graph_variant(source)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, PREFIX_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      AdamasV2::NativeInstanceRootLifetime.analyze(plan).should be_nil
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      proof.physical_root_count.should eq(plan.root_slot_count)
+      last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)).should_not contain("store volatile ptr null, ptr %root_slot_")
     end
   end
 end

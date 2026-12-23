@@ -64,13 +64,15 @@ module AdamasV2
     def self.emit(
       plan : ProjectNativeInstanceEmissionPlan,
       optimization : NativeInstanceOptimizationMode = NativeInstanceOptimizationMode::Direct,
+      *,
+      max_choice_visits : Int32 = NativeInstanceGraphLifetime::MAX_CHOICE_VISITS,
     ) : String
       unless plan.class == ProjectNativeInstanceEmissionPlan
         raise NativeInstanceEmissionError.new("InvalidPlan", "native instance emission requires an exact emission plan")
       end
       plan.validate!
       if !optimization.direct? || plan.runtime_facts.clears_roots_after_last_use?
-        fields = NativeInstanceOptimizationSchedule.run(plan, optimization)
+        fields = NativeInstanceOptimizationSchedule.run(plan, optimization, max_choice_visits: max_choice_visits)
       end
       references = NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization) if optimization.field_forwarding_enabled?
       choices = NativeInstanceOptimizationSchedule.choice_forwards(plan, optimization) if optimization.field_forwarding_enabled?

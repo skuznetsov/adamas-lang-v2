@@ -12,6 +12,7 @@ out=$(mktemp -d)
 export TMPDIR="$out" CRYSTAL_CACHE_DIR="$out/cache"
 "$ADAMAS_CRYSTAL" build --release --no-debug tools/benchmarks/root_loan_planning.cr -o "$out/indexed"
 "$out/indexed" fragmented 16
+"$out/indexed" fragmented 60 v10
 ```
 
 To compare the preceding linear scan with the index, build the same probe
@@ -46,10 +47,14 @@ the links between objects while keeping the allocation count fixed.
 | `striped` | 1 + 1 + 1 + 1 | 1 + 1 | 1 |
 
 The [input builder](root_loan_input.cr) parses and seals generated source,
-builds the native program and emission plan, and privately selects the
-[v9 policy](../../docs/MEMORY_SDD.md#relending-a-range-through-dynamic-factories).
-It returns before timing. Each process measures repeated calls on that
-plan with automatic GC enabled. No LLVM or generated program runs.
+builds the native program and emission plan, and privately selects
+[v9](../../docs/MEMORY_SDD.md#relending-a-range-through-dynamic-factories)
+by default. Use the optional third argument `v10` for the
+[prefix policy](../../docs/MEMORY_SDD.md#preserving-completed-root-loans).
+The Python comparison sweep uses v9 so it can still run older planners.
+Timing starts after the builder returns. Each process measures repeated
+calls on that plan with automatic GC enabled. No LLVM or generated
+program runs.
 
 * `analysis` times `NativeInstanceRootLifetime.analyze`, including graph
   replay, loan search and any conservative retry.
@@ -134,3 +139,24 @@ gave the minimum budgets above. At 51 → 52 chain groups Direct fell from
 1121.3 to 945.3 µs, but physical slots rose from 409 to 781 and all
 loans disappeared. Report those paths separately. Refresh after changes
 to the collector, toolchain, workload, analysis, search limits or packing.
+
+## Completed ranges under the same cap
+
+The single-process probe checks the number of complete loans outside
+the timer. Each group costs 57 replay visits in these sources. For each
+matching request of width W, budget one lender, two arms and 2W offsets.
+Stop before an unfinished request. The JSON policy is `v10` for a complete
+search, `v10-prefix` for a partial search and `v4-fallback` when replay
+itself cannot finish.
+
+| Workload | Groups | v9 slots | v10 slots | v10 loans |
+|---|---:|---:|---:|---:|
+| chain | 52 | 781 | 438 | 343 |
+| fragmented | 60 | 901 | 733 | 168 |
+| striped | 67 | 1006 | 951 | 55 |
+
+These are layout counts at the first v9 fallback in each family. One
+group earlier the layout hashes agree. At 72 groups replay needs 4,104
+visits, so both policies fall back to v4. The counts measure root table
+capacity only. Recheck after changing the generator, search order, visit
+charges, cap, projection or packing.

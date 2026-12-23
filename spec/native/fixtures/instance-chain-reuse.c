@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 void GC_init(void);
 void *GC_malloc(size_t);
@@ -18,7 +19,7 @@ size_t adamas_spec_root_count(void);
 static void **weak;
 static uintptr_t encoded[9];
 static int first_slot[9];
-static int allocations, publications, choice, second, reopen;
+static int allocations, publications, choice, second, reopen, conservative;
 static size_t roots;
 
 static void collect(void) {
@@ -100,7 +101,14 @@ void adamas_spec_root_event(void **slot) {
       }
     } else if (id == 7) {
       int donor = first_slot[second > 70 ? 6 : 5];
-      if (index != donor) {
+      if (conservative) {
+        for (int prior = 0; prior < 7; ++prior) {
+          if (index == first_slot[prior]) {
+            fprintf(stderr, "static C reused object %d slot %d\n", prior, index);
+            exit(21);
+          }
+        }
+      } else if (index != donor) {
         fprintf(stderr, "C used slot %d, expected B donor %d\n", index, donor);
         exit(21);
       }
@@ -147,10 +155,11 @@ int main(int argc, char **argv) {
   if (argc != 3 && argc != 4) return 2;
   choice = atoi(argv[1]);
   second = atoi(argv[2]);
-  reopen = argc == 4;
+  reopen = argc == 4 && strcmp(argv[3], "reopen") == 0;
+  conservative = argc == 4 && strcmp(argv[3], "static") == 0;
   roots = adamas_spec_root_count();
-  if (roots != 5) {
-    fprintf(stderr, "expected 5 roots, got %zu\n", roots);
+  if (roots != (conservative ? 6 : 5)) {
+    fprintf(stderr, "expected %d roots, got %zu\n", conservative ? 6 : 5, roots);
     return 3;
   }
   for (int i = 0; i < 9; ++i) first_slot[i] = -1;

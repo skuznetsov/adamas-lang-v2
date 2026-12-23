@@ -4,12 +4,12 @@ require "../../spec/support/native_instance_bridge"
 
 # Build the same source-issued plan and runtime policy as the root-loan specs.
 module RootLoanInput
-  def self.build(source : String, manifest : String) : AdamasV2::ProjectNativeInstanceEmissionPlan
+  def self.build(source : String, manifest : String, policy : String) : AdamasV2::ProjectNativeInstanceEmissionPlan
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("root-loan-input") do |scratch|
       File.write(File.join(scratch, "main.cr"), source)
       document = JSON.parse(File.read(manifest))
       runtime = document["native_instance_runtime"].as_h
-      runtime["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-chain-reuse-v9")
+      runtime["root_policy"].as_h["id"] = JSON::Any.new(policy)
       runtime["profile_id"] = JSON::Any.new("bdwgc-8.2.12-partial-graph-locals-v1")
       policy_path = File.join(scratch, "toolchain-manifest.json")
       File.write(policy_path, document.to_json)

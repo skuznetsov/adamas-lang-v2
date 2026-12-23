@@ -117,7 +117,7 @@ module AdamasV2
              (first = @plan.invocation_root_slot(id))
             members = (first...(first + instruction.method_ir.allocation_count)).select { |slot| rank(slot) }
             unless members.empty?
-              return false unless lend(members, index, lenders, reopen, loans)
+              return @plan.runtime_facts.preserves_root_loan_prefix? unless lend_within_budget?(members, index, lenders, reopen, loans)
               next if !chains && loans.has_key?(members.first)
             end
           end
@@ -132,7 +132,7 @@ module AdamasV2
         when ProjectNativeInstanceConstructInstruction
           next if next_lender == lenders.size
           borrower = @plan.construction_root_slot(instruction.logical_object_id)
-          return false unless lend([borrower], index, lenders, reopen, loans)
+          return @plan.runtime_facts.preserves_root_loan_prefix? unless lend_within_budget?([borrower], index, lenders, reopen, loans)
         end
       end
       true
@@ -158,7 +158,10 @@ module AdamasV2
       Arm.new(slots, Index.new(slots.size) { |i| Bound.new(widths[i], @last[slots[i]]) })
     end
 
-    private def lend(members, index, lenders, reopen, loans) : Bool
+    # Only budget exhaustion returns false. Replay already proved all deadlines,
+    # including uses in the suffix. The interrupted range has no reservations
+    # and stays in the static packing along with every later request.
+    private def lend_within_budget?(members, index, lenders, reopen, loans) : Bool
       width = members.size
       first_deadline = @last[members.first]
       index.each_candidate(width, first_deadline) do |candidate|

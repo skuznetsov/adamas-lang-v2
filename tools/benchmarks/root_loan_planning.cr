@@ -9,16 +9,36 @@ module RootLoanPlanning
     AdamasV2::NativeInstanceOptimizationSchedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::Direct)
   end
 
-  private def self.check(plan, family, groups, schedule, result)
+  # For these sources replay visits 27, 15 and 9 nodes in the three
+  # factories and six alternative receivers in the final reads. Every
+  # eligible request hits the newest lender on its first candidate.
+  private def self.expected_prefix(family, groups)
+    widths = {"chain" => [4, 2, 1], "fragmented" => [2, 1], "striped" => [1]}[family]
+    remaining = 4096 - 57 * groups
+    return if remaining < 0
+    count = 0
+    groups.times do
+      widths.each do |width|
+        remaining -= 3 + 2 * width
+        return count if remaining < 0
+        count += width
+      end
+    end
+    count
+  end
+
+  private def self.check(plan, family, groups, schedule, result, version)
     raise "wrong logical size" unless plan.root_slot_count == 15 * groups + 1
     graph = AdamasV2::NativeInstanceGraphLifetime.analyze(plan)
+    full = {"chain" => 7, "fragmented" => 3, "striped" => 1}[family] * groups
+    expected = version == "v10" ? expected_prefix(family, groups) : full
     if graph.nil?
+      raise "lost completed replay" if version == "v10" && expected
       raise "incomplete fallback" unless schedule == Lifetime.analyze(plan, max_choice_visits: 0)
     else
       raise "graph schedule changed" unless graph == schedule
       raise "partial branches" unless schedule.branch_releases.size == 3 * groups
-      expected = {"chain" => 7, "fragmented" => 3, "striped" => 1}[family]
-      raise "wrong loan count" unless schedule.loans.size == expected * groups
+      raise "expected #{expected} loans, got #{schedule.loans.size}" unless schedule.loans.size == expected
       # All logical allocations survive Direct. Check actual gaps in both
       # arms of every wide call before attributing costs to fragmentation.
       expected_runs = {"chain" => 1, "fragmented" => 2, "striped" => 4}[family]
@@ -38,7 +58,8 @@ module RootLoanPlanning
            (0...plan.root_slot_count).all? { |i| result.borrowed_root?(i) == schedule.loans.has_key?(i) }
       raise "packing did not publish the expected loans"
     end
-    graph ? "v9" : "v4-fallback"
+    return "v4-fallback" unless graph
+    schedule.loans.size == full ? version : "v10-prefix"
   end
 
   # Compare the actual assignments, including each arm, across revisions.
@@ -100,12 +121,16 @@ module RootLoanPlanning
     {copies: copies, estimated_bytes: used / copies}
   end
 
-  def self.run(family, groups, manifest)
+  def self.run(family, groups, manifest, version)
     raise "expected 1..128 groups" unless (1..128).includes?(groups)
-    plan = RootLoanInput.build(RootLoanWorkloads.source(family, groups), manifest)
+    policy_id = {
+      "v9"  => "registered-static-root-table-chain-reuse-v9",
+      "v10" => "registered-static-root-table-prefix-reuse-v10",
+    }[version]
+    plan = RootLoanInput.build(RootLoanWorkloads.source(family, groups), manifest, policy_id)
     schedule = Lifetime.analyze(plan).not_nil!
     result = layout(plan)
-    policy = check(plan, family, groups, schedule, result)
+    policy = check(plan, family, groups, schedule, result, version)
     analysis = measure(groups, schedule) { Lifetime.analyze(plan).not_nil! }
     direct = measure(groups, result) { layout(plan) }
     held = retained(groups, result) { layout(plan) }
@@ -119,6 +144,8 @@ module RootLoanPlanning
   end
 end
 
-abort "usage: root_loan_planning chain|fragmented|striped GROUPS" unless ARGV.size == 2
+unless (2..3).includes?(ARGV.size) && {"v9", "v10"}.includes?(ARGV[2]? || "v9")
+  abort "usage: root_loan_planning chain|fragmented|striped GROUPS [v9|v10]"
+end
 manifest = ENV.fetch("ADAMAS_TEST_TOOLCHAIN_MANIFEST", "tools/native/toolchain-manifest.json")
-RootLoanPlanning.run(ARGV[0], ARGV[1].to_i, manifest)
+RootLoanPlanning.run(ARGV[0], ARGV[1].to_i, manifest, ARGV[2]? || "v9")

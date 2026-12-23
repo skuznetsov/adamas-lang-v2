@@ -22,6 +22,8 @@ The opt-in [factory policy](#reusing-a-cleared-range-in-a-later-factory)
 extends this to whole ranges of surviving factory allocations.
 The opt-in [chain policy](#relending-a-range-through-dynamic-factories)
 allows a factory to lend a borrowed range on its own return.
+The opt-in [prefix policy](#preserving-completed-root-loans) keeps
+completed loans if search runs out of visits after full lifetime analysis.
 The shipped policy still retains bindings until exit.
 The legacy `../adamas` checkout is dirty/in-progress.
 The legacy excerpts below establish inspected source shape.
@@ -376,7 +378,7 @@ against accidental retention by the running thread.
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
 It changes how long a published pointer must remain in its slot.
-Policies v3 through v9 permit an explicit volatile null store after the last
+Policies v3 through v10 permit an explicit volatile null store after the last
 proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
@@ -604,7 +606,7 @@ choices, including after SROA, and that an expired member blocks the loan.
 
 ### Searching cleared root ranges
 
-For v7 through v9, index the earlier lenders in reverse call order and
+For v7 through v10, index the earlier lenders in reverse call order and
 each arm's possible starts in ascending projected order. A free start
 supplies its contiguous projected width and the first donor's deadline.
 Take componentwise maxima over alternatives and minima across required
@@ -625,9 +627,10 @@ slots and `A` is the maximum number of arms in a branch schedule. This
 allows one full singleton match per slot and bounds repeated false hits.
 The 4,096-visit cap still covers replay and search together. The matrix
 charge implies `A ≤ 64` since each return alternative needs a fresh slot.
-Exhaustion of either limit discards the entire dynamic schedule. A single
-request can examine several candidates. Check crossed bounds, occupied
-and expired donors, and reuse after retirement under forced collection.
+In v7 through v9, exhausting either limit discards the entire dynamic
+schedule. A single request can examine several candidates. Check crossed
+bounds, occupied and expired donors, and reuse after retirement under
+forced collection.
 
 Measure [planner time and memory](../tools/benchmarks/README.md) separately
 from the visit bound. Match logical size and check both arms of the wide
@@ -635,6 +638,28 @@ factory before attributing changes to fragmentation. Report conservative
 fallback separately because it gives up loans and skips trial packing.
 The number of physical roots describes generated storage. It does not
 measure compiler heap usage.
+
+### Preserving completed root loans
+
+The opt-in `registered-static-root-table-prefix-reuse-v10` policy uses
+v9's search order and both of its limits. Finish the entire graph replay,
+branch snapshots and final deadline propagation before attempting a loan.
+An incomplete replay still requires v4. A later use or store can extend
+the lifetime of an earlier allocation through an alias or a strong edge.
+
+On search exhaustion, stop at the first unfinished request. Keep the
+complete release schedule and only earlier loans proven on every arm at
+every projected offset. Even a zero-loan result retains the proven clears.
+Pack the unfinished request and suffix statically, then check the entire
+trial packing including all previously borrowed ranges. Publish loans only
+if that packing passes validation and strictly reduces physical capacity.
+Do not retry the search or spend a new budget. A malformed proof still
+fails closed. This grants no new placement, escape or collector authority.
+
+Check every visit boundary in a three-hop chain and the production cap
+on growing graphs. Force collection with a borrowed range followed by a
+static allocation. Check both ancestors, publication, clears and worker
+exit under direct emission and partial SROA.
 
 ### First returned method allocation
 

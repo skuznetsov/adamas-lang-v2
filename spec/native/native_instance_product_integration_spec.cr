@@ -9287,9 +9287,10 @@ private def chain_reuse_source(choice : Int32, second : Int32, *, reopen : Bool)
     CRYSTAL
 end
 
-private def chain_reuse_manifest(scratch : String, *, partial : Bool) : String
+private def chain_reuse_manifest(scratch : String, *, partial : Bool, prefix : Bool = false) : String
   manifest = JSON.parse(File.read(factory_reuse_manifest(scratch, partial: partial)))
-  manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-chain-reuse-v9")
+  policy = prefix ? "registered-static-root-table-prefix-reuse-v10" : "registered-static-root-table-chain-reuse-v9"
+  manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new(policy)
   path = File.join(scratch, "chain-reuse-manifest.json")
   File.write(path, manifest.to_json)
   path
@@ -9377,5 +9378,64 @@ describe "ProductCompiler chained root loans" do
 
   it "reopens an expired donor while the selected sibling and ancestor remain live" do
     check_chain_root_loans(reopen: true)
+  end
+end
+
+describe "ProductCompiler bounded root loans" do
+  it "retains the first factory loan and conservatively publishes the later allocation" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("bounded-chain-loans") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-chain-reuse.c"))
+      {11, 71}.each do |choice|
+        {20, 80}.each do |second|
+          project = File.join(scratch, "project-#{choice}-#{second}")
+          Dir.mkdir(project)
+          File.write(File.join(project, "main.cr"), chain_reuse_source(choice, second, reopen: false))
+          oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+          oracle[:success].should be_true, oracle[:stderr]
+          {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |optimization|
+            partial = !optimization.direct?
+            mode = partial ? "release" : "debug"
+            manifest = chain_reuse_manifest(scratch, partial: partial, prefix: true)
+            output = File.join(scratch, "prefix-#{choice}-#{second}-#{mode}")
+            transform = ->(original : String) do
+              plan = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!.instance_plan
+              original.should contain("@instance_roots = internal global [5 x ptr]")
+              # Replay costs 36 visits. Spend seven to borrow both B slots
+              # and four of the five required to borrow C's single slot.
+              ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, optimization, max_choice_visits: 47)
+              ir.should contain("@instance_roots = internal global [6 x ptr]")
+              ir.scan(/%borrowed_root_\d+ = phi ptr/).size.should eq(2)
+              instrument_dynamic_reuse(ir)
+            end
+            observe_native_instance_emission(project, output, mode, report_enabled: true, manifest: manifest,
+              instance_optimization: optimization, transform_ir: transform, link_object: host)
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"),
+              args: [choice.to_s, second.to_s, "static"], output: stdout, error: stderr)
+            status.success?.should be_true, "#{choice} #{second} #{mode} (#{status}): #{stderr}"
+            stderr.to_s.should be_empty
+            stdout.to_s.should eq(oracle[:stdout] + "all chain roots collected\n")
+            next unless choice == 11 && second == 20 && optimization.direct?
+
+            # Keep the six-slot table but redirect C into B's live slot.
+            # The observer must reject the address before the next read.
+            broken = File.join(scratch, "overlap")
+            overlap = ->(original : String) do
+              ir = transform.call(original)
+              line = ir.lines.find!(&.ends_with?(", i32 90, ptr %root_slot_5)"))
+              replace_native_instance_ir_line(ir, line, line.sub("%root_slot_5", "%borrowed_root_6"))
+            end
+            observe_native_instance_emission(project, broken, mode, report_enabled: true, manifest: manifest,
+              instance_optimization: optimization, transform_ir: overlap, link_object: host)
+            bad_out, bad_err = IO::Memory.new, IO::Memory.new
+            rejected = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(broken, "bundle/bin/program"),
+              args: [choice.to_s, second.to_s, "static"], output: bad_out, error: bad_err)
+            rejected.exit_code?.should eq(21), bad_err.to_s
+            bad_err.to_s.should contain("static C reused object")
+            bad_out.to_s.should be_empty
+          end
+        end
+      end
+    end
   end
 end

@@ -44,8 +44,13 @@ The opt-in [v9 policy](MEMORY_SDD.md#relending-a-range-through-dynamic-factories
 composes those addresses across calls. Verify each new range against one
 already checked lender and reuse its SSA addresses directly. The number
 of phi inputs is the sum of the donor mappings for accepted loans.
+The opt-in [v10 policy](MEMORY_SDD.md#preserving-completed-root-loans)
+retains completed ranges when the remaining visits cannot pay for the
+next loan. Compute all lifetimes first. Keep that request and its suffix
+in the static packing and revalidate every earlier loan against the
+combined layout. Incomplete graph replay still falls back to v4.
 
-For v7 through v9, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
+For v7 through v10, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
 to skip lenders and starting positions that cannot meet the width or
 first deadline. Preserve newest-lender and lowest-offset order. Budget
 inconclusive searches as well as exact matches. Index maintenance belongs

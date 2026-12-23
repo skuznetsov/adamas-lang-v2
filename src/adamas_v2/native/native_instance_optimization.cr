@@ -302,11 +302,13 @@ module AdamasV2
       @materializations : Hash(ProjectNativeInstanceIROperation, Array(NativeInstanceFieldMaterialization))?,
       @virtualized : Set(ProjectNativeInstanceMethodIR)? = nil,
       @partial = {} of ProjectNativeInstanceMethodIR => Set(Int32),
+      *,
+      max_choice_visits : Int32 = NativeInstanceGraphLifetime::MAX_CHOICE_VISITS,
     )
       @physical_root_count = plan.root_slot_count
       project_virtual_roots(plan)
       projection = @physical_slots if plan.runtime_facts.reuses_factory_roots?
-      @root_schedule = schedule = NativeInstanceRootLifetime.analyze(plan, projection: projection)
+      @root_schedule = schedule = NativeInstanceRootLifetime.analyze(plan, projection: projection, max_choice_visits: max_choice_visits)
       return unless schedule && plan.runtime_facts.reuses_root_slots?
       return if plan.program.joined_thread || plan.program.foreign_retention
 
@@ -627,6 +629,7 @@ module AdamasV2
       *,
       max_escape_operations : Int32? = nil,
       max_field_operations : Int32? = nil,
+      max_choice_visits : Int32 = NativeInstanceGraphLifetime::MAX_CHOICE_VISITS,
     ) : NativeInstanceOptimizationResult
       forwards = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
       partial = {} of ProjectNativeInstanceMethodIR => Set(Int32)
@@ -634,7 +637,8 @@ module AdamasV2
       materializations = {} of ProjectNativeInstanceIROperation => Array(NativeInstanceFieldMaterialization) if mode.scalar_replace_local_fields?
       external_receivers = {} of ProjectNativeInstanceIROperation => Int32 if mode.scalar_replace_local_fields?
       unless mode.field_forwarding_enabled?
-        return NativeInstanceOptimizationResult.new(plan, forwards, external_receivers, scalarized, materializations)
+        return NativeInstanceOptimizationResult.new(plan, forwards, external_receivers, scalarized, materializations,
+          max_choice_visits: max_choice_visits)
       end
 
       if mode.scalar_replace_local_fields? && plan.runtime_facts.permits_virtual_scalar_locals?
@@ -711,7 +715,8 @@ module AdamasV2
           end
         end
       end
-      NativeInstanceOptimizationResult.new(plan, forwards, external_receivers, scalarized, materializations, virtualized, partial)
+      NativeInstanceOptimizationResult.new(plan, forwards, external_receivers, scalarized, materializations, virtualized, partial,
+        max_choice_visits: max_choice_visits)
     end
 
     # Check every strong store at its original point, including overwritten and

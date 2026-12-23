@@ -729,6 +729,18 @@ slots and pairs. The last admitted group counts rose from 26/20/16 to
 of v9 timing comparisons. Recheck after workload, budget, toolchain,
 collector or planner changes.
 
+The opt-in [v10 policy](docs/MEMORY_SDD.md#preserving-completed-root-loans)
+keeps completed ranges only after full graph replay. Stop the search at
+the first unpaid visit and pack the entire suffix statically. With 4,096
+visits, [the three first v9 fallback cases](tools/benchmarks/README.md#completed-ranges-under-the-same-cap)
+now use 438/733/951 physical slots instead of 781/901/1006. At 72 groups
+even replay exceeds the cap. The [product probe](spec/native/native_instance_product_integration_spec.cr)
+re-emitted the sealed plan with 47 visits, one short of the final loan.
+All four choices kept the two earlier loans and used a sixth static slot
+in direct debug and partial SROA release under forced GC. Redirecting the
+last allocation into a live borrowed slot failed the address check.
+Recheck on lifetime, budget, projection, packing, ABI or collector changes.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self
