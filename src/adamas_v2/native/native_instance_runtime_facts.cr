@@ -37,7 +37,8 @@ module AdamasV2
     private COMPONENT_REUSE_ROOTS = "registered-static-root-table-component-reuse-v11"
     private PROVED_REUSE_ROOTS    = "registered-static-root-table-proved-reuse-v12"
     private BUDGET_REUSE_ROOTS    = "registered-static-root-table-budget-reuse-v13"
-    private SELECTIVE_ROOTS       = {PUBLISH_ONCE_ROOTS, LAST_USE_ROOTS, REUSE_ROOTS, GRAPH_ROOTS, BRANCH_ROOTS, DYNAMIC_REUSE_ROOTS, FACTORY_REUSE_ROOTS, CHAIN_REUSE_ROOTS, PREFIX_REUSE_ROOTS, COMPONENT_REUSE_ROOTS, PROVED_REUSE_ROOTS, BUDGET_REUSE_ROOTS}
+    private DEADLINE_REUSE_ROOTS  = "registered-static-root-table-deadline-reuse-v14"
+    private SELECTIVE_ROOTS       = {PUBLISH_ONCE_ROOTS, LAST_USE_ROOTS, REUSE_ROOTS, GRAPH_ROOTS, BRANCH_ROOTS, DYNAMIC_REUSE_ROOTS, FACTORY_REUSE_ROOTS, CHAIN_REUSE_ROOTS, PREFIX_REUSE_ROOTS, COMPONENT_REUSE_ROOTS, PROVED_REUSE_ROOTS, BUDGET_REUSE_ROOTS, DEADLINE_REUSE_ROOTS}
     # Changing the collector under the same ABI needs a new review of
     # address stability and process-long static root registration.
     private PUBLISH_ONCE_COLLECTOR_SHA256 = "5f74d1a03ba7a27860463522d16a9b4cbc6a648e93a5bb915c79652584443073"
@@ -511,7 +512,11 @@ module AdamasV2
     end
 
     def reserves_root_search? : Bool
-      @root_policy_id == BUDGET_REUSE_ROOTS
+      @root_policy_id == BUDGET_REUSE_ROOTS || prices_root_deadlines?
+    end
+
+    def prices_root_deadlines? : Bool
+      @root_policy_id == DEADLINE_REUSE_ROOTS
     end
 
     def required_allocation_effects : NativeInstanceAllocationEffect

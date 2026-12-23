@@ -32,9 +32,9 @@ module RootLoanPlanning
     count
   end
 
-  # In this workload each lender has a later singleton. Model the
+  # In this workload each lender outlives a later singleton. Model the
   # guard, atomic matrix, closure visits, origins and final direct read.
-  private def self.expected_v13_replay(groups)
+  private def self.expected_budgeted_replay(groups)
     pending = 43 * groups
     remaining = 4096
     reserved = 0
@@ -97,10 +97,10 @@ module RootLoanPlanning
     raise "wrong logical size" unless plan.root_slot_count == 15 * groups + 1
     graph = AdamasV2::NativeInstanceGraphLifetime.analyze(plan)
     full = {"chain" => 7, "fragmented" => 3, "striped" => 1}[family] * groups
-    mixed = {"v11", "v12", "v13"}.includes?(version) && groups >= 72
+    mixed = {"v11", "v12", "v13", "v14"}.includes?(version) && groups >= 72
     completed = 3 * groups
-    if mixed && version == "v13"
-      completed, remaining = expected_v13_replay(groups)
+    if mixed && {"v13", "v14"}.includes?(version)
+      completed, remaining = expected_budgeted_replay(groups)
       expected = expected_prefix(family, groups, remaining, completed)
     elsif mixed
       # After 215 complete factories the next guard leaves two visits.
@@ -193,6 +193,7 @@ module RootLoanPlanning
       "v11" => "registered-static-root-table-component-reuse-v11",
       "v12" => "registered-static-root-table-proved-reuse-v12",
       "v13" => "registered-static-root-table-budget-reuse-v13",
+      "v14" => "registered-static-root-table-deadline-reuse-v14",
     }
     source = RootLoanWorkloads.source(family, groups)
     plan = RootLoanInput.build(source, manifest, policies[version])
@@ -203,6 +204,7 @@ module RootLoanPlanning
                 when "v11" then "v10" if groups <= 71
                 when "v12" then "v11"
                 when "v13" then "v12" if groups <= 71
+                when "v14" then "v13"
                 end
     if reference
       baseline = RootLoanInput.build(source, manifest, policies[reference])
@@ -224,8 +226,8 @@ module RootLoanPlanning
   end
 end
 
-unless (2..3).includes?(ARGV.size) && {"v9", "v10", "v11", "v12", "v13"}.includes?(ARGV[2]? || "v9")
-  abort "usage: root_loan_planning chain|fragmented|striped GROUPS [v9|v10|v11|v12|v13]"
+unless (2..3).includes?(ARGV.size) && {"v9", "v10", "v11", "v12", "v13", "v14"}.includes?(ARGV[2]? || "v9")
+  abort "usage: root_loan_planning chain|fragmented|striped GROUPS [v9|v10|v11|v12|v13|v14]"
 end
 manifest = ENV.fetch("ADAMAS_TEST_TOOLCHAIN_MANIFEST", "tools/native/toolchain-manifest.json")
 RootLoanPlanning.run(ARGV[0], ARGV[1].to_i, manifest, ARGV[2]? || "v9")

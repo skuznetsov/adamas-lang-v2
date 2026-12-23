@@ -382,7 +382,7 @@ against accidental retention by the running thread.
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
 It changes how long a published pointer must remain in its slot.
-Policies v3 through v13 permit an explicit volatile null store after the last
+Policies v3 through v14 permit an explicit volatile null store after the last
 proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
@@ -611,7 +611,7 @@ choices, including after SROA, and that an expired member blocks the loan.
 
 ### Searching cleared root ranges
 
-For v7 through v13, index the earlier lenders in reverse call order and
+For v7 through v14, index the earlier lenders in reverse call order and
 each arm's possible starts in ascending projected order. A free start
 supplies its contiguous projected width and the first donor's deadline.
 Take componentwise maxima over alternatives and minima across required
@@ -749,6 +749,45 @@ The collector, allocation effects, root ABI and default policy stay unchanged.
 Check exact fit and a one-visit shortfall, an oversized borrower, a
 projected borrower, and the shared cap. Under forced GC check all choices
 of the proved and conservative calls and corrupt the selected donor.
+
+### Pricing borrower lifetimes
+
+The opt-in `registered-static-root-table-deadline-reuse-v14` policy
+refines the v13 reservation estimate. A cheap, narrow request may outlive
+every donor. Holding visits for it can prevent another component from
+finishing replay even though no such loan is possible.
+
+Associate each request's projected width with a lower bound on the
+latest deadline of its surviving members. Count creation and direct
+reference uses, including initializer inputs and forwarded references.
+SROA preserves returned origins. A use of a factory result keeps at least
+one member live. Stop at getters and indirect edges. A component's last
+use can overstate an individual borrower's lifetime after an overwrite.
+
+For each proved lender, every arm needs enough drops and at least one
+drop living through the request's bound. Price the narrowest strictly
+later request meeting both conditions. Keep width and deadline paired.
+An indirect use can extend a lifetime beyond the estimate. A fragmented
+range, an occupied offset or incomplete replay can also defeat the loan.
+Leave exact per-offset checks, charging, packing, root ownership and the
+default policy unchanged.
+
+Build the [request index](../src/adamas_v2/native/native_instance_root_loan_requests.cr)
+in reverse instruction order. Propagate the latest direct use through
+the selected formal of a forwarding call and count both operands at the
+call itself. Within each width discard earlier requests dominated by a
+later request with an equal or earlier deadline. The remaining starts and
+deadlines both decrease strictly. Binary search for the latest start that
+meets the weakest arm's deadline and require it to follow the lender.
+The reverse scan is linear in instructions, operands and logical slots
+with expected constant-time hash access. Storage is linear. The number
+of width probes is bounded by the already charged branch matrix cells,
+each probe taking at most logarithmic time in the request count.
+
+Check both a lost replay and a useful reservation at the budget boundary.
+Force collection on the emitted path and observe the discarded root before
+the next allocation. A missed clear must fail even if all slots are empty
+at program exit.
 
 ### First returned method allocation
 

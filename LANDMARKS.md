@@ -785,6 +785,20 @@ eight slots to seven under forced collection on all four choices in
 Direct debug and partial SROA release. Recheck after changes to sealed
 choices, charging, projection, deadlines, packing or GC.
 
+The opt-in [v14 policy](docs/MEMORY_SDD.md#pricing-borrower-lifetimes)
+pairs each projected request width with a lower bound on the borrower's
+last use. The [index](src/adamas_v2/native/native_instance_root_loan_requests.cr)
+filters reservations only. Exact replay still distinguishes a getter
+returning self from one returning another object. In the
+[460-pick control](spec/native/project_native_instance_program_spec.cr)
+the only singleton outlives all donors. With 4,096 visits v14 proves
+372 branch schedules against 256 under v13. Both retain 922 slots and
+make zero loans. All 15 [eligible workload comparisons](tools/benchmarks/README.md#budgeted-component-replay)
+preserved the v13 layout. The [forced collection control](spec/native/fixtures/instance-proved-reuse.c)
+checks two conditional retirements instead of one at 30 visits and
+preserves the seven-slot loan at 24. Recheck after changes to forwarding,
+projected return origins, charging, root lifetimes or the collector.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

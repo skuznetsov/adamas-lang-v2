@@ -16,6 +16,7 @@ export TMPDIR="$out" CRYSTAL_CACHE_DIR="$out/cache"
 "$out/indexed" fragmented 72 v11
 "$out/indexed" fragmented 72 v12
 "$out/indexed" fragmented 72 v13
+"$out/indexed" fragmented 72 v14
 ```
 
 To compare the preceding linear scan with the index, build the same probe
@@ -56,7 +57,8 @@ by default. Use the optional third argument `v10` for the
 [prefix policy](../../docs/MEMORY_SDD.md#preserving-completed-root-loans).
 Use `v11` for [component replay](../../docs/MEMORY_SDD.md#independent-root-components)
 or `v12` for [reuse between proved components](../../docs/MEMORY_SDD.md#loans-between-proved-components).
-Use `v13` for [budgeted replay](../../docs/MEMORY_SDD.md#reserving-root-search-visits).
+Use `v13` for [budgeted replay](../../docs/MEMORY_SDD.md#reserving-root-search-visits)
+or `v14` for [borrower deadlines](../../docs/MEMORY_SDD.md#pricing-borrower-lifetimes).
 All policies retain the same 4,096-visit cap.
 The Python comparison sweep uses v9 so it can still run older planners.
 Timing starts after the builder returns. Each process measures repeated
@@ -117,6 +119,15 @@ physical slots, with one shared limit of 4,096 visits.
 The smaller tables trade away some early conditional releases. Capacity
 alone cannot establish a reduction in heap retention or planning time.
 Recheck the model after workload, projection, search or replay changes.
+
+Each lender in these three families outlives a later singleton in its
+group. Use them as controls for v14. The probe checks the v13 replay
+model and compares the complete layout fingerprint against v13 before
+timing. All three families matched at 16, 71, 72, 77 and 128 groups in
+the release probe on 2026-12-23. The [460-pick test](../../spec/native/project_native_instance_program_spec.cr)
+instead reads the sole singleton last among potential borrowers. With
+4,096 visits the planner proves 372 branch schedules under v14 and 256
+under v13. Neither policy grants a loan on that input.
 
 ## Measurements
 

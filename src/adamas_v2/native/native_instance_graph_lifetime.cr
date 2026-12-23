@@ -1,5 +1,6 @@
 require "bit_array"
 require "./native_instance_root_loan_index"
+require "./native_instance_root_loan_requests"
 require "./native_instance_root_components"
 
 module AdamasV2
@@ -61,7 +62,11 @@ module AdamasV2
         committed = {} of Int32 => NativeInstanceRootSchedule::Releases
         origins = {} of Int32 => Targets
         if @plan.runtime_facts.reserves_root_search?
-          later_widths = minimum_later_widths
+          if @plan.runtime_facts.prices_root_deadlines?
+            requests = NativeInstanceRootLoanRequests.new(@plan, @projection)
+          else
+            later_widths = minimum_later_widths
+          end
           choices = BitArray.new(@last.size)
           floors = components.map { |component| minimum_replay_visits(component, choices) }
         end
@@ -82,11 +87,16 @@ module AdamasV2
             @branches.each do |id, arms|
               committed[id] = arms
               origins[id] = @results[id]
-              if later_widths && arms.size == @results[id].as(Set(Int32)).size
+              if floors && arms.size == @results[id].as(Set(Int32)).size
                 # Price a first-hit search only if a later request could
                 # fit every arm. Exact deadlines and offsets still apply.
-                width = later_widths[@plan.invocation_root_slot(id).not_nil!]
-                next unless arms.each_value.all? { |drops| drops.size >= width }
+                first = @plan.invocation_root_slot(id).not_nil!
+                if requests
+                  width = requests.minimum_width_after(first, arms, @last) || next
+                else
+                  width = later_widths.not_nil![first]
+                  next unless arms.each_value.all? { |drops| drops.size >= width }
+                end
                 cost = 1 + arms.size * (1 + width)
                 cheapest = Math.min(cheapest, cost)
                 search_cost += cost

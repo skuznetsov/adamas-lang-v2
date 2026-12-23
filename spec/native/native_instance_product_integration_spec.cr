@@ -9520,7 +9520,7 @@ describe "ProductCompiler independent root components" do
   end
 end
 
-private def proved_root_loan_source(choice : Int32, wide : Int32) : String
+private def proved_root_loan_node : String
   <<-CRYSTAL
     class Node
       def initialize(@value : ::Int32)
@@ -9571,6 +9571,12 @@ private def proved_root_loan_source(choice : Int32, wide : Int32) : String
     end
 
     owner = Node.new(10)
+    CRYSTAL
+end
+
+private def proved_root_loan_source(choice : Int32, wide : Int32) : String
+  <<-CRYSTAL
+    #{proved_root_loan_node}
     picked = owner.pick(#{choice})
     made = owner.wide(#{wide})
     last = owner.single(90)
@@ -9583,11 +9589,11 @@ private def proved_root_loan_source(choice : Int32, wide : Int32) : String
     CRYSTAL
 end
 
-private def proved_root_loan_manifest(scratch : String, *, partial : Bool, split_budget : Bool = false) : String
+private def proved_root_loan_manifest(scratch : String, *, partial : Bool, split_budget : Bool = false, deadline : Bool = false) : String
   manifest = JSON.parse(File.read(component_reuse_manifest(scratch, partial: partial)))
-  policy = split_budget ? "registered-static-root-table-budget-reuse-v13" : "registered-static-root-table-proved-reuse-v12"
-  manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new(policy)
-  path = File.join(scratch, "#{split_budget ? "budget" : "proved"}-reuse-manifest.json")
+  policy = deadline ? "deadline-reuse-v14" : (split_budget ? "budget-reuse-v13" : "proved-reuse-v12")
+  manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-#{policy}")
+  path = File.join(scratch, "#{policy}-#{partial}.json")
   File.write(path, manifest.to_json)
   path
 end
@@ -9677,5 +9683,129 @@ describe "ProductCompiler proved root loans" do
 
   it "preserves loan visits when a wide replay exceeds its budget" do
     check_proved_root_loans(split_budget: true)
+  end
+end
+
+private def deadline_root_loan_source(first : Int32, second : Int32, wide : Int32) : String
+  <<-CRYSTAL
+    #{proved_root_loan_node}
+    picked = owner.pick(#{first})
+    picked2 = owner.pick(#{second})
+    made = owner.wide(#{wide})
+    last = owner.single(90)
+    puts(made.read(1))
+    puts(made.link(0).read(1))
+    puts(picked2.read(1))
+    puts(picked.read(1))
+    puts(picked.link(0).read(1))
+    puts(last.read(1))
+    puts(owner.read(1))
+    CRYSTAL
+end
+
+private def omit_second_deadline_clears(ir : String) : String
+  start = ir.index("retire_1_0:") || raise "missing second retirement"
+  finish = ir.index("retire_done_1:", start) || raise "missing second retirement end"
+  section = ir.byte_slice(start, finish - start)
+  clears = section.lines.select(&.starts_with?("  store volatile ptr null, ptr "))
+  clears.size.should eq(2)
+  clears.each { |line| section = section.sub("#{line}\n", "") }
+  ir.sub(ir.byte_slice(start, finish - start), section)
+end
+
+describe "ProductCompiler deadline-aware root search" do
+  it "retires both picks when the later singleton cannot borrow" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("deadline-root-search") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-proved-reuse.c"))
+      { {11, 71, 20}, {71, 11, 80} }.each do |first, second, wide|
+        project = File.join(scratch, "project-#{first}")
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), deadline_root_loan_source(first, second, wide))
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |optimization|
+          partial = !optimization.direct?
+          mode = partial ? "release" : "debug"
+          {false, true}.each do |deadline|
+            manifest = proved_root_loan_manifest(scratch, partial: partial, split_budget: true, deadline: deadline)
+            output = File.join(scratch, "#{first}-#{mode}-#{deadline}")
+            transform = ->(original : String) do
+              plan = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!.instance_plan
+              ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, optimization, max_choice_visits: 30)
+              proved_root_count(ir).should eq(10)
+              ir.scan(/^retire_\d+_\d+:$/m).size.should eq(deadline ? 4 : 2)
+              ir.should_not match(/%borrowed_root_\d+ = phi ptr/)
+              instrument_dynamic_reuse(ir)
+            end
+            observe_native_instance_emission(project, output, mode, report_enabled: true, manifest: manifest,
+              instance_optimization: optimization, transform_ir: transform, link_object: host)
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"),
+              args: [first.to_s, second.to_s, deadline ? "1" : "0"], output: stdout, error: stderr)
+            status.success?.should be_true, "#{first} #{second} #{mode} #{deadline} (#{status}): #{stderr}"
+            stderr.to_s.should be_empty
+            stdout.to_s.should eq(oracle[:stdout] + "all proved roots collected\n")
+
+            next unless first == 11 && optimization.direct? && deadline
+            broken = File.join(scratch, "missing-second-clears")
+            mutate = ->(original : String) do
+              plan = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!.instance_plan
+              ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, optimization, max_choice_visits: 30)
+              instrument_dynamic_reuse(omit_second_deadline_clears(ir))
+            end
+            observe_native_instance_emission(project, broken, mode, report_enabled: true, manifest: manifest,
+              instance_optimization: optimization, transform_ir: mutate, link_object: host)
+            bad_out, bad_err = IO::Memory.new, IO::Memory.new
+            rejected = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(broken, "bundle/bin/program"),
+              args: [first.to_s, second.to_s, "1"], output: bad_out, error: bad_err)
+            rejected.exit_code?.should eq(23), bad_err.to_s
+            bad_err.to_s.should contain("second discarded before wide")
+            bad_out.to_s.should be_empty
+          end
+        end
+      end
+    end
+  end
+end
+
+describe "ProductCompiler deadline-aware root loans" do
+  it "keeps the eligible 24-visit loan layout" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("deadline-eligible-loan") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-proved-reuse.c"))
+      project = File.join(scratch, "project")
+      Dir.mkdir(project)
+      File.write(File.join(project, "main.cr"), proved_root_loan_source(11, 20))
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |optimization|
+        partial = !optimization.direct?
+        mode = partial ? "release" : "debug"
+        previous : String? = nil
+        {false, true}.each do |deadline|
+          output = File.join(scratch, "#{mode}-#{deadline}")
+          transform = ->(original : String) do
+            plan = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.active.not_nil!.report.not_nil!.instance_plan
+            ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, optimization, max_choice_visits: 24)
+            proved_root_count(ir).should eq(7)
+            ir.scan(/%borrowed_root_\d+ = phi ptr/).size.should eq(1)
+            if deadline
+              ir.should eq(previous)
+            else
+              previous = ir
+            end
+            instrument_dynamic_reuse(ir)
+          end
+          observe_native_instance_emission(project, output, mode, report_enabled: true,
+            manifest: proved_root_loan_manifest(scratch, partial: partial, split_budget: true, deadline: deadline),
+            instance_optimization: optimization, transform_ir: transform, link_object: host)
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"),
+            args: ["11"], output: stdout, error: stderr)
+          status.success?.should be_true, "#{mode} #{deadline} (#{status}): #{stderr}"
+          stderr.to_s.should be_empty
+          stdout.to_s.should eq(oracle[:stdout] + "all proved roots collected\n")
+        end
+      end
+    end
   end
 end

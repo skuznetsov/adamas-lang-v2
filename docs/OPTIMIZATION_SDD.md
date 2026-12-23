@@ -68,7 +68,13 @@ later request widths after scalar replacement. Charge actual searches to
 the same budget and retain v12 eligibility and packing checks. Reserving
 visits can reduce the number of exact branch schedules on partial replay.
 
-For v7 through v13, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
+The opt-in [v14 policy](MEMORY_SDD.md#pricing-borrower-lifetimes) reserves
+visits only when a later request of suitable projected width can also
+meet a necessary lifetime bound on every arm. Direct uses follow aliases
+and forwarding calls. Keep indirect liveness, exact donor checks and
+the authority to reuse a slot in the existing replay and search.
+
+For v7 through v14, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
 to skip lenders and starting positions that cannot meet the width or
 first deadline. Preserve newest-lender and lowest-offset order. Budget
 inconclusive searches as well as exact matches. Index maintenance belongs

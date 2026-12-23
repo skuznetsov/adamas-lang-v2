@@ -16,9 +16,11 @@ void **adamas_spec_root_slots(void);
 size_t adamas_spec_root_count(void);
 
 static void **weak;
-static uintptr_t encoded[8];
-static int first_slot[8];
+static uintptr_t encoded[10];
+static int first_slot[10];
 static int allocations, publications, choice;
+/* One pick and an eligible borrower, or two picks and a late singleton. */
+static int two_picks, second_choice, release_second, expected;
 
 static void collect(void) {
   uintptr_t before = GC_get_gc_no();
@@ -52,13 +54,22 @@ static void check_roots(void) {
 
 /* The first factory proves both alternatives. The wide factory exhausts
    replay and must retain every alternative through its final use. */
-static void expect_before_last(void) {
+static void check_allocation_boundary(void) {
+  int wide = expected - 5;
+  if (allocations != wide && allocations != expected - 1) return;
   int selected = choice > 30 ? 1 : 2;
   int discarded = choice > 30 ? 2 : 1;
-  expect_slot(first_slot[0], 0, "owner before last");
-  expect_slot(first_slot[selected], selected, "selected before last");
-  expect_slot(first_slot[discarded], -1, "proved donor before last");
-  for (int id = 3; id < 7; ++id)
+  expect_slot(first_slot[0], 0, "owner");
+  expect_slot(first_slot[selected], selected, "selected");
+  expect_slot(first_slot[discarded], -1, "proved donor");
+  if (two_picks) {
+    int live = second_choice > 30 ? 3 : 4;
+    int other = second_choice > 30 ? 4 : 3;
+    expect_slot(first_slot[live], live, "second selected");
+    expect_slot(first_slot[other], release_second ? -1 : other,
+                allocations == wide ? "second discarded before wide" : "second discarded before last");
+  }
+  for (int id = wide; id < allocations; ++id)
     expect_slot(first_slot[id], id, "conservative wide before last");
 }
 
@@ -71,7 +82,7 @@ void adamas_spec_root_event(void **slot) {
     if (first_slot[id] >= 0) exit(18);
     first_slot[id] = index;
     ++publications;
-    if (id == 7) {
+    if (!two_picks && id == 7) {
       int donor = first_slot[choice > 30 ? 2 : 1];
       if (index != donor) {
         fprintf(stderr, "last used slot %d, expected proved donor %d\n", index, donor);
@@ -81,7 +92,7 @@ void adamas_spec_root_event(void **slot) {
   }
   collect();
   check_roots();
-  if (id == 7) {
+  if (!two_picks && id == 7) {
     expect_slot(first_slot[choice > 30 ? 1 : 2], choice > 30 ? 1 : 2, "selected after publication");
     expect_slot(first_slot[7], 7, "borrower after publication");
     for (int i = 3; i < 7; ++i) expect_slot(first_slot[i], i, "conservative wide after publication");
@@ -89,11 +100,11 @@ void adamas_spec_root_event(void **slot) {
 }
 
 void *adamas_spec_allocate(size_t bytes) {
-  if (allocations >= 8) exit(16);
-  if (allocations == 7) expect_before_last();
+  if (allocations >= expected) exit(16);
+  check_allocation_boundary();
   collect();
   check_roots();
-  if (allocations == 7) expect_before_last();
+  check_allocation_boundary();
   void *object = GC_malloc(bytes + 128 * allocations);
   if (!object) exit(16);
   int id = allocations++;
@@ -104,7 +115,7 @@ void *adamas_spec_allocate(size_t bytes) {
 }
 
 void adamas_spec_finish(void) {
-  if (allocations != 8 || publications != 8) exit(18);
+  if (allocations != expected || publications != expected) exit(18);
   for (size_t i = 0; i < adamas_spec_root_count(); ++i)
     if (adamas_spec_root_slots()[i]) exit(18);
   collect();
@@ -116,11 +127,17 @@ static void *run_program(void *opaque) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 2) return 2;
+  if (argc != 2 && argc != 4) return 2;
   choice = atoi(argv[1]);
-  for (int i = 0; i < 8; ++i) first_slot[i] = -1;
+  two_picks = argc == 4;
+  if (two_picks) {
+    second_choice = atoi(argv[2]);
+    release_second = atoi(argv[3]);
+  }
+  expected = two_picks ? 10 : 8;
+  for (int i = 0; i < expected; ++i) first_slot[i] = -1;
   GC_init();
-  weak = GC_malloc_atomic_uncollectable(8 * sizeof(*weak));
+  weak = GC_malloc_atomic_uncollectable(expected * sizeof(*weak));
   if (!weak) return 3;
   pthread_t worker;
   int status = -1;
