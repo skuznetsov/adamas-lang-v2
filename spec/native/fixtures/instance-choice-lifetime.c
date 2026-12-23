@@ -18,8 +18,16 @@ size_t adamas_spec_root_count(void);
 static void **weak;
 static uintptr_t encoded[9];
 static int first_slot[9];
-static int allocations, publications, reused, partial;
+static int allocations, publications, reused, partial, branch, choice, shared, getter_checked;
 static size_t roots;
+
+static int selected_id(void) {
+  return (partial ? 1 : 2) + (choice == 11 ? 2 : 0);
+}
+
+static int child_id(void) {
+  return shared ? (partial ? 2 : 3) : selected_id() + 1;
+}
 
 static void collect(void) {
   uintptr_t before = GC_get_gc_no();
@@ -57,16 +65,37 @@ static void expect_roots(const int *expected, int count, const char *phase) {
     int id = object_id(slots[i]);
     if (id >= 0) ++present[id];
   }
+  int mismatch = 0;
   for (int i = 0; i < allocations; ++i) {
     int wanted = 0;
     for (int j = 0; j < count; ++j) if (expected[j] == i) wanted = 1;
     if (present[i] != wanted) {
       fprintf(stderr, "%s: object %d has %d roots, expected %d (allocations %d)\n",
               phase, i, present[i], wanted, allocations);
-      exit(14);
+      mismatch = 1;
     }
   }
+  if (mismatch) exit(14);
   check_roots();
+}
+
+static void expect_selected_graph(const char *phase) {
+  int expected[] = {0, selected_id(), child_id(), partial ? 4 : 5};
+  expect_roots(expected, shared ? 4 : 3, phase);
+}
+
+/* Called immediately after the factory's guarded releases, before any getter. */
+void adamas_spec_after_choice(void) {
+  if (branch && allocations == (partial ? 5 : 7)) {
+    expect_selected_graph("before selected getter");
+    collect();
+    check_roots();
+    if (!weak[child_id()] || (shared && !weak[partial ? 4 : 5])) {
+      fputs("selected graph lost a descendant before getter\n", stderr);
+      exit(23);
+    }
+    getter_checked = 1;
+  }
 }
 
 /* The call is inserted immediately after each volatile root store, including
@@ -85,7 +114,7 @@ void adamas_spec_root_event(void **slot) {
        those nodes and reuses a retired candidate slot instead. */
     if (id >= later &&
         (first_slot[1] == index || (!partial && first_slot[6] == index))) reused = 1;
-  } else if (allocations <= later) {
+  } else if (!branch && allocations <= later) {
     /* Both candidate owners and their children must still be rooted when
        the first getter runs. Catch early clears before a null dereference. */
     int first = partial ? 1 : 2;
@@ -105,11 +134,21 @@ void *adamas_spec_allocate(size_t bytes) {
   if (allocations == later) {
     static const int direct[] = {0, 2, 3, 4, 5};
     static const int scalar[] = {0, 1, 2, 3, 4};
-    expect_roots(partial ? scalar : direct, 5, "before later allocation");
+    if (branch) {
+      if (getter_checked != 1) exit(22);
+      expect_selected_graph("before later allocation");
+    } else {
+      expect_roots(partial ? scalar : direct, 5, "before later allocation");
+    }
   } else if (allocations == later + 1) {
     static const int direct[] = {0, 3, 5, 7};
     static const int scalar[] = {0, 2, 4, 5};
-    expect_roots(partial ? scalar : direct, 4, "before newest allocation");
+    if (branch) {
+      int expected[] = {0, child_id(), later, partial ? 4 : 5};
+      expect_roots(expected, shared ? 4 : 3, "before newest allocation");
+    } else {
+      expect_roots(partial ? scalar : direct, 4, "before newest allocation");
+    }
   } else if (allocations > later + 1) {
     exit(16);
   }
@@ -141,8 +180,11 @@ static void *run_program(void *opaque) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 2) return 2;
+  if (argc != 5) return 2;
   partial = atoi(argv[1]);
+  branch = atoi(argv[2]);
+  choice = atoi(argv[3]);
+  shared = atoi(argv[4]);
   roots = adamas_spec_root_count();
   for (int i = 0; i < 9; ++i) first_slot[i] = -1;
   GC_init();

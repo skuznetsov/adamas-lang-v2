@@ -14,6 +14,9 @@ The opt-in [last-use policy](#last-use-of-native-roots) shortens binding
 lifetimes without changing placement or table registration.
 The opt-in [reuse policy](#reuse-of-retired-root-slots) also lets
 non-overlapping bindings share table space.
+The opt-in [branch policy](#runtime-retirement-of-unselected-factory-roots)
+uses the returned slot address to retire roots exclusive to other factory
+results. The shipped policy still retains bindings until exit.
 The legacy `../adamas` checkout is dirty/in-progress.
 The legacy excerpts below establish inspected source shape.
 
@@ -367,7 +370,7 @@ against accidental retention by the running thread.
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
 It changes how long a published pointer must remain in its slot.
-Policies v3 through v5 permit an explicit volatile null store after the last
+Policies v3 through v6 permit an explicit volatile null store after the last
 proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
@@ -496,6 +499,33 @@ checks that both candidate graphs survive until the getter, that a saved
 child outlives its owner and that later allocations reuse retired slots.
 Compare v4 and v5 under identical placement policies, in direct and
 partial SROA schedules, and check weak links after the worker exits.
+
+### Runtime retirement of unselected factory roots
+
+The opt-in `registered-static-root-table-branch-v6` policy inherits the
+v5 collector, placement, publication and packing rules. On normal return
+from a sealed factory, compare its returned slot address with the physical
+slots of the possible fresh results. Clear only fresh slots reachable from
+some result and unreachable from the actual result. Follow all possible
+final strong edges at return, including shared children and cycles. Stop
+at external arguments. The factory can write references only into its own
+fresh objects, so an older object cannot point back into this generation
+at this boundary. A new publication route must invalidate this proof.
+
+Charge each distinct alternative, every traversed edge and the product of
+alternative count and fresh allocation count to the same 4,096-visit
+lifetime budget. Reserve that product before traversing any arm. Discard
+all conditional releases on replay failure and use v4. Project logical
+slots after SROA and slot packing. A missing selector or unmatched address
+authorizes no conditional stores. Static deadlines still govern reuse and
+may clear a null slot again. This policy grants no deallocation or new
+placement permission.
+
+Check both actual selections before the first getter and at subsequent
+allocations. Include a saved shared child whose owner link is overwritten
+before the next allocation. A missing clear must leave an extra root and
+reversing the address test must lose a required root. Check that exhaustion
+after an earlier choice leaves no conditional releases for that choice.
 
 ### First returned method allocation
 

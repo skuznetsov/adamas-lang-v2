@@ -288,7 +288,7 @@ module AdamasV2
 
     getter physical_root_count : Int32
     @physical_slots : Array(Int32?)?
-    @root_releases : Hash(Int32, Array(Int32))?
+    @root_schedule : NativeInstanceRootSchedule?
     @partial : Hash(ProjectNativeInstanceMethodIR, Set(Int32))
 
     protected def initialize(
@@ -302,23 +302,36 @@ module AdamasV2
     )
       @physical_root_count = plan.root_slot_count
       project_virtual_roots(plan)
-      @root_releases = releases = NativeInstanceRootLifetime.releases(plan)
-      return unless releases && plan.runtime_facts.reuses_root_slots?
+      @root_schedule = schedule = NativeInstanceRootLifetime.analyze(plan)
+      return unless schedule && plan.runtime_facts.reuses_root_slots?
       return if plan.program.joined_thread || plan.program.foreign_retention
 
       # Keep logical identities through retirement. Every emitter consumer,
       # including dynamic slot comparisons, sees the same final projection.
       slots = @physical_slots ||= Array(Int32?).new(@physical_root_count) { |i| i }
-      @physical_root_count = NativeInstanceRootReuse.pack(plan, slots, @physical_root_count, releases)
+      @physical_root_count = NativeInstanceRootReuse.pack(plan, slots, @physical_root_count, schedule.releases)
     end
 
     def each_released_root(index : Int32, &) : Nil
-      return unless logical = @root_releases.try { |schedule| schedule[index]? }
+      return unless logical = @root_schedule.try { |schedule| schedule.releases[index]? }
       logical.each do |original|
         if slot = projected_root_slot(original)
           yield slot
         end
       end
+    end
+
+    # Project all address guards before emitting any stores. A virtual
+    # member needs no clear. An unprojectable selector invalidates the call.
+    def branch_releases(result_id : Int32) : NativeInstanceRootSchedule::Releases?
+      arms = @root_schedule.try { |schedule| schedule.branch_releases[result_id]? } || return
+      projected = NativeInstanceRootSchedule::Releases.new
+      arms.each do |origin, drops|
+        selector = projected_root_slot(origin) || return
+        slots = drops.compact_map { |slot| projected_root_slot(slot) }
+        projected[selector] = slots unless slots.empty?
+      end
+      projected unless projected.empty?
     end
 
     private def project_virtual_roots(plan : ProjectNativeInstanceEmissionPlan) : Nil

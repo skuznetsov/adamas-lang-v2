@@ -7120,7 +7120,8 @@ describe "last-use roots through optimized reference choices" do
   end
 end
 
-private GRAPH_ROOT_POLICY = "registered-static-root-table-graph-v5"
+private GRAPH_ROOT_POLICY        = "registered-static-root-table-graph-v5"
+private BRANCH_GRAPH_ROOT_POLICY = "registered-static-root-table-branch-v6"
 
 private def graph_release_index(releases : Hash(Int32, Array(Int32)), slot : Int32) : Int32
   releases.find! { |_, slots| slots.includes?(slot) }[0]
@@ -7468,13 +7469,15 @@ describe "direct graph root lifetimes" do
     source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
     source = source.sub("  def initialize", "  def finalize : ::Int32\n    0\n  end\n\n  def initialize")
     program = build_foreign_graph_variant(source)
-    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, GRAPH_ROOT_POLICY) do |path|
-      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
-      AdamasV2::NativeInstanceRootLifetime.releases(plan).should be_nil
-      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
-      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
-      proof.physical_root_count.should eq(plan.root_slot_count)
-      last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)).should_not contain("store volatile ptr null, ptr %root_slot_")
+    {GRAPH_ROOT_POLICY, BRANCH_GRAPH_ROOT_POLICY}.each do |policy|
+      with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, policy) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        AdamasV2::NativeInstanceRootLifetime.releases(plan).should be_nil
+        mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+        proof.physical_root_count.should eq(plan.root_slot_count)
+        last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)).should_not contain("store volatile ptr null, ptr %root_slot_")
+      end
     end
   end
 
@@ -7482,7 +7485,7 @@ describe "direct graph root lifetimes" do
     {"foreign-self", "thread-publication", "recursive-retention"}.each do |fixture|
       source = File.read(File.join(__DIR__, "fixtures/instance-bridge-#{fixture}/main.cr"))
       program = build_foreign_graph_variant(source)
-      layouts = {REUSABLE_ROOT_POLICY, GRAPH_ROOT_POLICY}.map do |policy|
+      layouts = [REUSABLE_ROOT_POLICY, GRAPH_ROOT_POLICY, BRANCH_GRAPH_ROOT_POLICY].map do |policy|
         ir = ""
         with_last_use_root_policy(policy: policy) do |path|
           plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
@@ -7490,7 +7493,7 @@ describe "direct graph root lifetimes" do
         end
         ir
       end
-      layouts.first.should eq(layouts.last)
+      layouts.uniq.size.should eq(1)
     end
   end
 
@@ -7521,6 +7524,197 @@ describe "direct graph root lifetimes" do
       release.call(holder).should eq(program.instructions.index!(setter))
       release.call(second).should eq(program.instructions.index!(forward))
       release.call(first).should eq(program.instructions.index!(use))
+    end
+  end
+end
+
+describe "branch graph root lifetimes" do
+  it "keeps a fresh shared target for either selected owner" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+    program = build_foreign_graph_variant(prefix + <<-CRYSTAL)
+        def choose(flag : ::Int32) : ::Node
+          a = ::Node.new(11)
+          b = ::Node.new(23)
+          common = ::Node.new(37)
+          a.replace(common, 0)
+          b.replace(common, 0)
+          if flag > 0
+            a
+          else
+            b
+          end
+        end
+      end
+
+      owner = Node.new(1)
+      selected = owner.choose(0)
+      barrier = Node.new(99)
+      puts(selected.link(0).read(1))
+      puts(barrier.read(1))
+      CRYSTAL
+    with_last_use_root_policy(policy: BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      call = program.invocations.find! { |invocation| invocation.method_ir.method.name == "choose" }
+      call.method_ir.allocation_count.should eq(3)
+      first = plan.invocation_root_slot(call.result_id).not_nil!
+      arms = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!.branch_releases[call.result_id]
+      arms.should eq({first => [first + 1], first + 1 => [first]})
+    end
+  end
+
+  it "protects a choice reachable through a conditional edge and merges repeated leaves" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+    program = build_foreign_graph_variant(prefix + <<-CRYSTAL)
+        def choose(flag : ::Int32) : ::Node
+          a = ::Node.new(11)
+          b = ::Node.new(23)
+          if flag > 10
+            a.replace(b, 0)
+          else
+            a.replace(a, 0)
+          end
+          if flag > 1
+            a
+          else
+            if flag > 0
+              a
+            else
+              b
+            end
+          end
+        end
+      end
+
+      owner = Node.new(1)
+      selected = owner.choose(12)
+      barrier = Node.new(99)
+      puts(selected.link(0).read(1))
+      puts(barrier.read(1))
+      CRYSTAL
+    with_last_use_root_policy(policy: BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      call = program.invocations.find! { |invocation| invocation.method_ir.method.name == "choose" }
+      call.method_ir.allocation_count.should eq(2)
+      first = plan.invocation_root_slot(call.result_id).not_nil!
+      arms = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!.branch_releases[call.result_id]
+      # A may point to B, so selecting A must preserve B. B never points
+      # to A, making A the sole releasable root when B is selected.
+      arms.should eq({first + 1 => [first]})
+    end
+  end
+
+  it "retires only the unselected fresh cycle" do
+    prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+    program = build_foreign_graph_variant(prefix + <<-CRYSTAL)
+        def choose(flag : ::Int32) : ::Node
+          a = ::Node.new(11)
+          b = ::Node.new(23)
+          c = ::Node.new(37)
+          d = ::Node.new(53)
+          a.replace(c, 0)
+          c.replace(a, 0)
+          b.replace(d, 0)
+          d.replace(b, 0)
+          if flag > 0
+            a
+          else
+            b
+          end
+        end
+      end
+
+      owner = Node.new(1)
+      selected = owner.choose(0)
+      barrier = Node.new(99)
+      puts(selected.link(0).link(0).read(1))
+      puts(barrier.read(1))
+      CRYSTAL
+    with_last_use_root_policy(policy: BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      call = program.invocations.find! { |invocation| invocation.method_ir.method.name == "choose" }
+      call.method_ir.allocation_count.should eq(4)
+      first = plan.invocation_root_slot(call.result_id).not_nil!
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      arms = schedule.branch_releases[call.result_id]
+      arms.should eq({
+        first     => [first + 1, first + 3],
+        first + 1 => [first, first + 2],
+      })
+      arms.each_value do |slots|
+        slots.includes?(plan.construction_root_slot(program.constructions.first.logical_object_id)).should be_false
+      end
+    end
+  end
+
+  it "keeps independent choices and external aliases separate, and abandons all branches on budget exhaustion" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-inverted-choice/main.cr"))
+    program = build_foreign_graph_variant(template.split("x = Node.new", 2).first + <<-CRYSTAL)
+      x = Node.new(11)
+      y = Node.new(71)
+      z = Node.new(91)
+      factory = Holder.new(x, y)
+      first = factory.choose(x, y, z, 2)
+      second = factory.choose(x, y, z, 0)
+      barrier = Node.new(99)
+      puts(first.item(0).read(1))
+      puts(second.link(0).read(2))
+      puts(barrier.read(1))
+      CRYSTAL
+    with_last_use_root_policy(policy: BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      choices = program.invocations.select { |call| call.method_ir.method.name == "choose" }
+      choices.size.should eq(2)
+      full = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      full.branch_releases.keys.sort.should eq(choices.map(&.result_id).sort)
+      choices.each do |call|
+        call.method_ir.allocation_count.should eq(3)
+        first = plan.invocation_root_slot(call.result_id).not_nil!
+        full.branch_releases[call.result_id].should eq({
+          first     => [first + 1, first + 2],
+          first + 1 => [first, first + 2],
+          first + 2 => [first, first + 1],
+        })
+      end
+      expect_raises(ArgumentError) { AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: -1) }
+
+      # Each invocation spends two guards, nine matrix entries, three
+      # origins and six edges. Fail on the last edge of the second call.
+      short = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 39).not_nil!
+      short.branch_releases.should be_empty
+      with_last_use_root_policy(policy: REUSABLE_ROOT_POLICY) do |fallback_path|
+        fallback = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(fallback_path))
+        short.releases.should eq(AdamasV2::NativeInstanceRootLifetime.releases(fallback).not_nil!)
+      end
+    end
+  end
+
+  it "emits the entire conservative schedule when the hard cap runs out after a choice" do
+    program = graph_budget_program(writes: 61)
+    baseline = ""
+    with_last_use_root_policy(policy: REUSABLE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      baseline = AdamasV2::LLVMNativeInstanceEmitter.emit(plan)
+    end
+    with_last_use_root_policy(policy: BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      AdamasV2::NativeInstanceGraphLifetime.analyze(plan, max_choice_visits: Int32::MAX).should be_nil
+      AdamasV2::LLVMNativeInstanceEmitter.emit(plan).should eq(baseline)
+    end
+  end
+
+  it "preserves the v5 graph schedule and keeps v6 opt-in" do
+    program = graph_budget_program
+    with_last_use_root_policy(policy: GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      schedule.branch_releases.should be_empty
+      schedule.releases.should eq(AdamasV2::NativeInstanceGraphLifetime.releases(plan).not_nil!)
+    end
+    with_last_use_root_policy(policy: BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      # One guard, six matrix entries, two origins, two self-edges and two receiver visits.
+      AdamasV2::NativeInstanceGraphLifetime.analyze(plan, max_choice_visits: 12).should be_nil
+      AdamasV2::NativeInstanceGraphLifetime.analyze(plan, max_choice_visits: 13).should_not be_nil
     end
   end
 end

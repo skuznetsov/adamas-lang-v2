@@ -24,8 +24,13 @@ track possible owners and field targets across dynamic factory returns.
 Only a definite overwrite can kill an old edge. Unrelated members may
 retire while the selected subgraph is still in use. The lifetime budget
 is separate from SROA and getter forwarding. Exhausting it restores the
-whole v4 lifetime schedule. Both policies use the same physical projection
-and slot packing.
+whole v4 lifetime schedule. The opt-in
+[v6 branch policy](MEMORY_SDD.md#runtime-retirement-of-unselected-factory-roots)
+also computes a set of conditional clears per distinct fresh result.
+The emitter compares the returned address with the packed slot addresses
+before the next operation in main. It never re-evaluates the source tests.
+Only unconditional deadlines participate in slot reuse. The same budget
+covers graph replay, alternative traversal and the maximum clear matrix.
 
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.

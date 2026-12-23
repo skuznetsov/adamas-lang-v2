@@ -656,6 +656,21 @@ physical table shrank from 9 to 7 slots for direct emission and from 7 to
 unselected arm. Recheck on changes to choice lowering, field effects,
 the visit budget, slot packing or collector policy.
 
+The opt-in [v6 branch policy](docs/MEMORY_SDD.md#runtime-retirement-of-unselected-factory-roots)
+snapshots the reachable fresh objects for each possible factory result.
+At return, the actual slot address selects which exclusive roots to clear.
+Only static deadlines permit slot reuse. In the [collector probe](spec/native/fixtures/instance-choice-lifetime.c)
+the disjoint case held three roots instead of five before the next
+allocation, with unchanged v5 capacity. The shared case kept four roots,
+including a child saved across an overwrite and its descendant. Both
+choices ran with direct and partial SROA emission in debug and release.
+Omitting the clears left two extra roots before the getter. Reversing
+the guard also lost the selected pair. Clearing common descendants passed
+the disjoint cases and failed the shared probe on both missing roots.
+Exhausting the shared 4,096-visit budget discards the whole graph schedule.
+Recheck on new escape paths, changed field effects, return ABI, slot packing
+or collector policy.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

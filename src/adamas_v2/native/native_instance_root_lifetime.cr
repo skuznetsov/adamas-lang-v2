@@ -18,15 +18,20 @@ module AdamasV2
 
     def self.releases(plan : ProjectNativeInstanceEmissionPlan, *,
                       max_choice_visits : Int32 = NativeInstanceGraphLifetime::MAX_CHOICE_VISITS) : Hash(Int32, Array(Int32))?
+      analyze(plan, max_choice_visits: max_choice_visits).try(&.releases)
+    end
+
+    def self.analyze(plan : ProjectNativeInstanceEmissionPlan, *,
+                     max_choice_visits : Int32 = NativeInstanceGraphLifetime::MAX_CHOICE_VISITS) : NativeInstanceRootSchedule?
       return unless plan.runtime_facts.clears_roots_after_last_use?
       return if ProjectNativeInstancePlacementAnalysis.implicit_observer(plan)
       if plan.runtime_facts.tracks_graph_lifetimes?
         # Never combine a partial replay with a conservative component.
-        if graph = NativeInstanceGraphLifetime.releases(plan, max_choice_visits: max_choice_visits)
+        if graph = NativeInstanceGraphLifetime.analyze(plan, max_choice_visits: max_choice_visits)
           return graph
         end
       end
-      new(plan).schedule
+      new(plan).schedule.try { |releases| NativeInstanceRootSchedule.new(releases) }
     end
 
     protected def schedule : Hash(Int32, Array(Int32))?

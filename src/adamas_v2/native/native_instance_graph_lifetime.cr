@@ -1,6 +1,18 @@
 require "./project_native_instance_emission_plan"
 
 module AdamasV2
+  # Both maps use logical slots. Only unconditional deadlines authorize
+  # reuse. Conditional clears are indexed by call result, then returned slot.
+  struct NativeInstanceRootSchedule
+    alias Releases = Hash(Int32, Array(Int32))
+
+    getter releases : Releases
+    getter branch_releases : Hash(Int32, Releases)
+
+    def initialize(@releases, @branch_releases = {} of Int32 => Releases)
+    end
+  end
+
   # Replay possible references in logical allocation slots, before SROA and
   # physical slot packing. Calls are indivisible with respect to retirement.
   class NativeInstanceGraphLifetime
@@ -13,6 +25,7 @@ module AdamasV2
     @last : Array(Int32)
     @fields = {} of Int32 => Hash(Int32, Targets)
     @results = {} of Int32 => Targets
+    @branches = {} of Int32 => NativeInstanceRootSchedule::Releases
 
     private def initialize(@plan : ProjectNativeInstanceEmissionPlan, @remaining : Int32)
       @last = Array(Int32).new(@plan.root_slot_count, -1)
@@ -20,12 +33,17 @@ module AdamasV2
 
     def self.releases(plan : ProjectNativeInstanceEmissionPlan, *,
                       max_choice_visits : Int32 = MAX_CHOICE_VISITS) : Hash(Int32, Array(Int32))?
+      analyze(plan, max_choice_visits: max_choice_visits).try(&.releases)
+    end
+
+    def self.analyze(plan : ProjectNativeInstanceEmissionPlan, *,
+                     max_choice_visits : Int32 = MAX_CHOICE_VISITS) : NativeInstanceRootSchedule?
       raise ArgumentError.new("graph choice budget must be nonnegative") if max_choice_visits < 0
       return if plan.program.joined_thread || plan.program.foreign_retention
       new(plan, Math.min(max_choice_visits, MAX_CHOICE_VISITS)).schedule
     end
 
-    protected def schedule : Hash(Int32, Array(Int32))?
+    protected def schedule : NativeInstanceRootSchedule?
       instructions = @plan.program.instructions
       instructions.each_with_index do |instruction, index|
         case instruction
@@ -40,7 +58,8 @@ module AdamasV2
           return
         end
       end
-      propagate(instructions.size)
+      releases = propagate(instructions.size) || return
+      NativeInstanceRootSchedule.new(releases, @branches)
     end
 
     private def construct(instruction : ProjectNativeInstanceConstructInstruction, index : Int32) : Bool
@@ -69,14 +88,20 @@ module AdamasV2
       end
     end
 
-    # Charge before expanding a set, including repeated visits after joins.
-    # Exact programs keep the original linear replay with no choice cost.
-    private def visit(targets : Targets, & : Int32 ->) : Bool
+    private def charge(count : Int = 1) : Bool
+      return false if count > @remaining
+      @remaining -= count.to_i32
+      true
+    end
+
+    # Exact transfers are linear and free in the main replay. Inside an
+    # alternative's closure even a singleton edge can be visited repeatedly.
+    private def visit(targets : Targets, *, per_origin : Bool = false, & : Int32 ->) : Bool
       if targets.is_a?(Int32)
+        return false if per_origin && !charge
         yield targets
       else
-        return false if targets.size > @remaining
-        @remaining -= targets.size
+        return false unless charge(targets.size)
         targets.each { |slot| yield slot }
       end
       true
@@ -164,8 +189,7 @@ module AdamasV2
     private def alternatives(choice : ProjectNativeInstanceIRReferenceChoice, values : Hash(Int32, Targets)) : Targets?
       slots = Set(Int32).new
       choice.each_guard do |guard|
-        return if @remaining == 0
-        @remaining -= 1
+        return unless charge
         unless guard.then_choice
           slots << (values[guard.then_id]?.as?(Int32) || return)
         end
@@ -213,7 +237,11 @@ module AdamasV2
           fields[store.field.index] = target
         when .return_value?
           if choice = op.return_choice
-            @results[call.result_id] = alternatives(choice, values) || return false
+            origins = alternatives(choice, values) || return false
+            @results[call.result_id] = origins
+            if @plan.runtime_facts.releases_unselected_roots? && origins.is_a?(Set(Int32))
+              return false unless plan_branches(call, first, origins)
+            end
           else
             result = @plan.invocation_result_root_slot(call.result_id) || return false
             return false unless values[op.left_id.not_nil!]? == result
@@ -223,6 +251,45 @@ module AdamasV2
           return false
         end
       end
+      true
+    end
+
+    # Take the snapshot here, before later setters in main can sever an
+    # edge. Only the selected fresh result escapes this sealed invocation.
+    # All stores have fresh receivers, so older arguments cannot lead back.
+    private def plan_branches(call : ProjectNativeInstanceInvocation, first : Int32, origins : Set(Int32)) : Bool
+      count = call.method_ir.allocation_count
+      # Reserve the full alternatives x fresh slots matrix before expansion.
+      # This also bounds the number of conditional stores in the emitted IR.
+      return false unless charge(count.to_i64 * origins.size)
+      fresh = first...(first + count)
+      reachable = {} of Int32 => Set(Int32)
+      candidates = Set(Int32).new
+      origins.each do |origin|
+        return false unless fresh.includes?(origin)
+        return false unless charge
+        seen = reachable[origin] = Set{origin}
+        pending = [origin]
+        until pending.empty?
+          slot = pending.pop
+          candidates << slot
+          next unless fields = @fields[slot]?
+          fields.each_value do |targets|
+            complete = visit(targets, per_origin: true) do |target|
+              next if target < first
+              return false unless fresh.includes?(target)
+              pending << target if seen.add?(target)
+            end
+            return false unless complete
+          end
+        end
+      end
+      arms = NativeInstanceRootSchedule::Releases.new
+      reachable.each do |origin, seen|
+        drops = fresh.select { |slot| candidates.includes?(slot) && !seen.includes?(slot) }
+        arms[origin] = drops unless drops.empty?
+      end
+      @branches[call.result_id] = arms unless arms.empty?
       true
     end
 

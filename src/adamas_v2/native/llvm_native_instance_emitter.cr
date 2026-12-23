@@ -885,6 +885,7 @@ module AdamasV2
         selected = "%selected_root_#{result_id}"
         @lines << "  #{selected} = call ptr @#{method_symbol}(#{arguments})"
         @selected_roots[result_id] = selected
+        emit_branch_releases(result_id, selected)
       elsif slot && result_type == "ptr"
         @lines << "  call void @#{method_symbol}(#{arguments})"
       else
@@ -896,6 +897,25 @@ module AdamasV2
         count = @field_schedule.try(&.physical_allocation_count(instruction.method_ir)) || instruction.method_ir.allocation_count
         emit_root_reloads(slot + count, suffix)
       end
+    end
+
+    # All allocations of this call still own distinct physical slots here.
+    # Compare addresses without touching object values or replaying guards.
+    # An unmatched address skips all clears, even for the last arm.
+    private def emit_branch_releases(result_id : Int32, selected : String) : Nil
+      arms = @field_schedule.try(&.branch_releases(result_id)) || return
+      done = "retire_done_#{result_id}"
+      arms.each_with_index do |(selector, slots), index|
+        arm = "retire_#{result_id}_#{index}"
+        miss = index + 1 == arms.size ? done : "#{arm}_next"
+        @lines << "  %#{arm}_matches = icmp eq ptr #{selected}, %root_slot_#{selector}"
+        @lines << "  br i1 %#{arm}_matches, label %#{arm}, label %#{miss}"
+        @lines << "#{arm}:"
+        slots.each { |slot| @lines << "  store volatile ptr null, ptr %root_slot_#{slot}" }
+        @lines << "  br label %#{done}"
+        @lines << "#{miss}:" unless miss == done
+      end
+      @lines << "#{done}:"
     end
 
     # A choice-returning callee returns the address of its selected root slot.
