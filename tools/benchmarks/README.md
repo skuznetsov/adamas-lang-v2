@@ -15,6 +15,7 @@ export TMPDIR="$out" CRYSTAL_CACHE_DIR="$out/cache"
 "$out/indexed" fragmented 60 v10
 "$out/indexed" fragmented 72 v11
 "$out/indexed" fragmented 72 v12
+"$out/indexed" fragmented 72 v13
 ```
 
 To compare the preceding linear scan with the index, build the same probe
@@ -54,8 +55,9 @@ builds the native program and emission plan, and privately selects
 by default. Use the optional third argument `v10` for the
 [prefix policy](../../docs/MEMORY_SDD.md#preserving-completed-root-loans).
 Use `v11` for [component replay](../../docs/MEMORY_SDD.md#independent-root-components)
-or `v12` for [reuse between proved components](../../docs/MEMORY_SDD.md#loans-between-proved-components)
-with the same shared visit cap.
+or `v12` for [reuse between proved components](../../docs/MEMORY_SDD.md#loans-between-proved-components).
+Use `v13` for [budgeted replay](../../docs/MEMORY_SDD.md#reserving-root-search-visits).
+All policies retain the same 4,096-visit cap.
 The Python comparison sweep uses v9 so it can still run older planners.
 Timing starts after the builder returns. Each process measures repeated
 calls on that plan with automatic GC enabled. No LLVM or generated
@@ -84,6 +86,37 @@ yield the complete zero-budget schedule. The sweep compares fingerprints of the 
 slots, donors and releases for matching workloads and policies. Compare
 timings only when both revisions publish the same layout. A shorter retry
 can simply reflect skipped work and a larger root table.
+
+## Budgeted component replay
+
+The `v13` probe models the generated factories in allocation
+order. For widths 8, 4 and 2, the replay floors are 21, 13 and 9 visits,
+and full replay costs 29, 17 and 11. The model tracks individual charges,
+holds five search visits per completed two-arm lender when the pending floor
+exceeds the remaining budget and a singleton search is affordable. Every
+lender here has a later singleton. Check the exact completed prefix of
+factory IDs, each arm's slots, the number of loans and the packed capacity.
+Only these workloads predict a prefix. Other inputs can complete a smaller
+factory after an earlier failure.
+
+For complete replay with incomplete loan search the policy reports
+`v13-prefix`. For partial replay it reports `v13-components`. Through 71
+groups the probe also compares the full layout fingerprint against v12.
+The release probe ran all three families at 71 through 77 and 128 groups
+with v13, and at 71, 72 and 128 with v12, on 2026-12-23. The table shows
+physical slots, with one shared limit of 4,096 visits.
+
+| Groups | Policy | Branch schedules | Chain | Fragmented | Striped |
+|---:|---|---:|---:|---:|---:|
+| 71 | v12 and v13 | 213 | 1052 | 1054 | 1057 |
+| 72 | v12 | 215 | 1081 | 1081 | 1081 |
+| 72 | v13 | 214 | 1075 | 1076 | 1077 |
+| 128 | v12 | 215 | 1921 | 1921 | 1921 |
+| 128 | v13 | 170 | 1663 | 1752 | 1864 |
+
+The smaller tables trade away some early conditional releases. Capacity
+alone cannot establish a reduction in heap retention or planning time.
+Recheck the model after workload, projection, search or replay changes.
 
 ## Measurements
 

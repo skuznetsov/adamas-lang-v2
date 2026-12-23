@@ -62,7 +62,13 @@ admits loans between fully replayed components on mixed schedules. Exclude
 failed components on both sides before searching with the remaining budget.
 Revalidate the complete packing, including conservative roots.
 
-For v7 through v12, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
+The opt-in [v13 policy](MEMORY_SDD.md#reserving-root-search-visits)
+protects search credit once complete replay provably cannot fit. Estimate
+later request widths after scalar replacement. Charge actual searches to
+the same budget and retain v12 eligibility and packing checks. Reserving
+visits can reduce the number of exact branch schedules on partial replay.
+
+For v7 through v13, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
 to skip lenders and starting positions that cannot meet the width or
 first deadline. Preserve newest-lender and lowest-offset order. Budget
 inconclusive searches as well as exact matches. Index maintenance belongs

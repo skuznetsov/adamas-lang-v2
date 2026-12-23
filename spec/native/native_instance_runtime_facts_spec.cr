@@ -17,6 +17,7 @@ private SELECTIVE_INSTANCE_ROOT_POLICIES = {
   "registered-static-root-table-prefix-reuse-v10",
   "registered-static-root-table-component-reuse-v11",
   "registered-static-root-table-proved-reuse-v12",
+  "registered-static-root-table-budget-reuse-v13",
 }
 
 private def native_instance_runtime_manifest_path : String
@@ -519,6 +520,18 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
       proved.allocation_effects.should eq(components.allocation_effects)
       proved.target_key_sha256.should_not eq(components.target_key_sha256)
       expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { components.assert_current! }
+
+      rewrite_native_instance_runtime_manifest(path) do |document|
+        native_instance_runtime_extension(document)["root_policy"].as_h["id"] =
+          JSON::Any.new("registered-static-root-table-budget-reuse-v13")
+      end
+      budget = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      proved.reserves_root_search?.should be_false
+      budget.reserves_root_search?.should be_true
+      budget.reuses_proved_roots?.should be_true
+      budget.allocation_effects.should eq(proved.allocation_effects)
+      budget.target_key_sha256.should_not eq(proved.target_key_sha256)
+      expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { proved.assert_current! }
     end
   end
 

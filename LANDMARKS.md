@@ -771,6 +771,20 @@ The table shrank from eight slots to seven. Swapping the borrowed address
 to the live arm failed the slot check. Recheck after changes to partitioning,
 budgets, projection, packing, the collector or the root ABI.
 
+The opt-in [v13 policy](docs/MEMORY_SDD.md#reserving-root-search-visits)
+reserves unspent search visits once a lower bound rules out full replay.
+Price each eligible lender using the narrowest later request after SROA.
+Ignoring width cost an entire branch proof for no loan in the
+[two-pick control](spec/native/project_native_instance_program_spec.cr).
+Under the same 4,096-visit cap the [release probe](tools/benchmarks/README.md#budgeted-component-replay)
+matched v12 layouts at 71 groups. At 128 groups it reduced the chain
+table from 1,921 to 1,663 slots. The number of exact branch schedules
+fell from 215 to 170. At 24 visits the
+[product control](spec/native/fixtures/instance-proved-reuse.c) reduced
+eight slots to seven under forced collection on all four choices in
+Direct debug and partial SROA release. Recheck after changes to sealed
+choices, charging, projection, deadlines, packing or GC.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

@@ -382,7 +382,7 @@ against accidental retention by the running thread.
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
 It changes how long a published pointer must remain in its slot.
-Policies v3 through v12 permit an explicit volatile null store after the last
+Policies v3 through v13 permit an explicit volatile null store after the last
 proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
@@ -611,7 +611,7 @@ choices, including after SROA, and that an expired member blocks the loan.
 
 ### Searching cleared root ranges
 
-For v7 through v12, index the earlier lenders in reverse call order and
+For v7 through v13, index the earlier lenders in reverse call order and
 each arm's possible starts in ascending projected order. A free start
 supplies its contiguous projected width and the first donor's deadline.
 Take componentwise maxima over alternatives and minima across required
@@ -713,6 +713,42 @@ are unchanged.
 Check both sides of the remaining search budget, a late edge to a failed
 component, and a later independent borrower. Check both outcomes of the
 donor call under forced collection, including the conservative roots.
+
+### Reserving root search visits
+
+The opt-in `registered-static-root-table-budget-reuse-v13` policy shares
+the same 4,096 choice visits between component replay and v12 loan search.
+An incomplete replay can otherwise spend the last affordable search visit
+on a guard immediately before a matrix that cannot fit.
+
+Before replay, bound the mandatory work of pending components from below.
+For a flat return choice between two distinct fresh allocations count one
+guard, two rows over all fresh slots, two origins and two visits per direct
+use of that result. Omit indirect uses, nested choices and edge traversal.
+This estimate reads the partitioned steps once. It performs no speculative
+closure walks. Recheck the bound if the sealed choice or charge rules change.
+
+Scan instructions backward for the minimum width of a strictly later
+request. Count a construction as one and a reference factory by its
+surviving slots after projection. Ignore fully virtual ranges. For each
+completed lender with enough drops on every possible arm, price one
+first-hit search at `1 + arms * (1 + width)`. These metadata scans take
+linear work in steps, instructions and logical slots.
+
+At component boundaries, hold the sum of those prices, capped by unspent
+visits, only if pending mandatory work strictly exceeds the remaining
+budget and at least one priced search is affordable. Keep held visits
+unavailable to replay, then release the hold once for actual search.
+Never refund a failed attempt. Apply the v12 eligibility, deadline,
+contiguity, charging and whole-layout checks. A width estimate grants no right
+to reuse a slot. A later borrower may itself fall back or miss a deadline.
+The policy can trade some conditional clears for smaller tables and can
+miss a possible loan. It preserves the v12 schedule when full replay fits.
+The collector, allocation effects, root ABI and default policy stay unchanged.
+
+Check exact fit and a one-visit shortfall, an oversized borrower, a
+projected borrower, and the shared cap. Under forced GC check all choices
+of the proved and conservative calls and corrupt the selected donor.
 
 ### First returned method allocation
 

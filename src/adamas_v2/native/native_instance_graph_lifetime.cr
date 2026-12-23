@@ -30,6 +30,7 @@ module AdamasV2
     private alias Targets = Int32 | Set(Int32)
 
     @charge_failed = false
+    @reserved = 0
     @last : Array(Int32)
     @fields = {} of Int32 => Hash(Int32, Targets)
     @results = {} of Int32 => Targets
@@ -59,12 +60,37 @@ module AdamasV2
         components = NativeInstanceRootComponents.build(@plan).try(&.partition) || return
         committed = {} of Int32 => NativeInstanceRootSchedule::Releases
         origins = {} of Int32 => Targets
-        components.each do |component|
+        if @plan.runtime_facts.reserves_root_search?
+          later_widths = minimum_later_widths
+          choices = BitArray.new(@last.size)
+          floors = components.map { |component| minimum_replay_visits(component, choices) }
+        end
+        pending = floors.try(&.sum(0_i64)) || 0_i64
+        search_cost = 0
+        cheapest = Int32::MAX
+        components.each_with_index do |component, index|
+          if floors
+            # Hold only unspent visits, and only once complete replay is
+            # impossible. A failed charge never returns spent work.
+            if pending > @remaining && @remaining >= cheapest
+              @reserved = Math.min(@remaining, search_cost)
+            end
+            pending -= floors[index]
+          end
           @charge_failed = false
           if replay_component(component)
             @branches.each do |id, arms|
               committed[id] = arms
               origins[id] = @results[id]
+              if later_widths && arms.size == @results[id].as(Set(Int32)).size
+                # Price a first-hit search only if a later request could
+                # fit every arm. Exact deadlines and offsets still apply.
+                width = later_widths[@plan.invocation_root_slot(id).not_nil!]
+                next unless arms.each_value.all? { |drops| drops.size >= width }
+                cost = 1 + arms.size * (1 + width)
+                cheapest = Math.min(cheapest, cost)
+                search_cost += cost
+              end
             end
           else
             # Only exhausted visits permit local fallback. Do not publish
@@ -82,6 +108,7 @@ module AdamasV2
           @fields = {} of Int32 => Hash(Int32, Targets)
           @results = {} of Int32 => Targets
         end
+        @reserved = 0
         @branches = committed
         @results = origins
       else
@@ -109,6 +136,50 @@ module AdamasV2
         return unless plan_loans(loans, unproved)
       end
       NativeInstanceRootSchedule.new(releases, @branches, loans)
+    end
+
+    # Logical ranges follow instruction order. Exclude the factory itself
+    # and wholly virtual calls from the suffix of potential borrowers.
+    private def minimum_later_widths : Array(Int32)
+      widths = Array(Int32).new(@last.size, Int32::MAX)
+      minimum = Int32::MAX
+      @plan.program.instructions.reverse_each do |instruction|
+        case instruction
+        when ProjectNativeInstanceConstructInstruction
+          minimum = 1
+        when ProjectNativeInstanceInvocation
+          next unless instruction.method_ir.method.result_type.kind.reference?
+          first = @plan.invocation_root_slot(instruction.result_id) || next
+          widths[first] = minimum
+          next if minimum == 1
+          count = instruction.method_ir.allocation_count
+          width = @projection ? (first...(first + count)).count { |slot| rank(slot) } : count
+          minimum = width if 0 < width < minimum
+        end
+      end
+      widths
+    end
+
+    # Read only step metadata. A direct choice between distinct fresh
+    # allocations charges a guard, a two-row matrix and two origins.
+    # Its immutable result costs two more visits per direct operand use.
+    # Ignore nested choices, closure edges and indirect uses. Underestimating
+    # can miss a loan but cannot displace a complete replay.
+    private def minimum_replay_visits(component : NativeInstanceRootComponents::Component, choices : BitArray) : Int64
+      visits = 0_i64
+      component.steps.each do |step|
+        case op = step.operation
+        when ProjectNativeInstanceInvocation
+          next unless choice = op.method_ir.return_choice
+          next if choice.then_choice || choice.else_choice || choice.then_id == choice.else_id
+          visits += 3 + 2_i64 * op.method_ir.allocation_count
+          choices[@plan.invocation_root_slot(op.result_id).not_nil!] = true
+        when ProjectNativeInstanceResultRef
+          first = @plan.invocation_root_slot(op.value_id)
+          visits += 2 if first && choices[first]
+        end
+      end
+      visits
     end
 
     private def replay_component(component : NativeInstanceRootComponents::Component) : Bool
@@ -290,7 +361,7 @@ module AdamasV2
     end
 
     private def charge(count : Int = 1) : Bool
-      if count > @remaining
+      if count > @remaining - @reserved
         @charge_failed = true
         return false
       end

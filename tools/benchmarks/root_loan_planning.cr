@@ -12,13 +12,18 @@ module RootLoanPlanning
   # For these sources replay visits 27, 15 and 9 nodes in the three
   # factories and six alternative receivers in the final reads. Every
   # eligible request hits the newest lender on its first candidate.
-  private def self.expected_prefix(family, groups)
+  private def self.expected_prefix(family, groups, remaining = 4096 - 57 * groups, completed = 3 * groups)
     widths = {"chain" => [4, 2, 1], "fragmented" => [2, 1], "striped" => [1]}[family]
-    remaining = 4096 - 57 * groups
     return if remaining < 0
     count = 0
-    groups.times do
+    groups.times do |group|
+      available = completed - 3 * group
+      break if available <= 0
       widths.each do |width|
+        # The final singleton is unconditional. Factory borrowers need
+        # their own completed component as well as a preceding lender.
+        next if width == 4 && available < 2
+        next if width == 2 && available < 3
         remaining -= 3 + 2 * width
         return count if remaining < 0
         count += width
@@ -27,13 +32,37 @@ module RootLoanPlanning
     count
   end
 
+  # In this workload each lender has a later singleton. Model the
+  # guard, atomic matrix, closure visits, origins and final direct read.
+  private def self.expected_v13_replay(groups)
+    pending = 43 * groups
+    remaining = 4096
+    reserved = 0
+    completed = 0
+    ([8, 4, 2] * groups).each_with_index do |width, index|
+      reserved = Math.min(remaining, 5 * completed) if pending > remaining && remaining >= 5
+      pending -= 2 * width + 5
+      charges = [1, 2 * width] + [1] * (width + 2) + [2]
+      complete = charges.all? do |cost|
+        next false if cost > remaining - reserved
+        remaining -= cost
+        true
+      end
+      next unless complete
+      raise "unexpected gap in workload replay" unless completed == index
+      completed += 1
+    end
+    {completed, remaining}
+  end
+
   # The generated factories have two arms. Check the actual logical IDs
   # and all drop offsets, including the last completed mixed component.
   private def self.check_branches(plan, family, groups, schedule, completed)
     calls = plan.program.invocations.select { |call| {"wide", "middle", "pick"}.includes?(call.method_ir.method.name) }
     raise "wrong factory count" unless calls.size == 3 * groups
-    raise "wrong branch IDs" unless schedule.branch_releases.keys.to_set == calls.first(completed).map(&.result_id).to_set
-    calls.first(completed).each_with_index do |call, index|
+    selected = calls.first(completed)
+    raise "wrong branch IDs" unless schedule.branch_releases.keys.to_set == selected.map(&.result_id).to_set
+    selected.each_with_index do |call, index|
       name = call.method_ir.method.name
       raise "wrong factory order" unless name == {"wide", "middle", "pick"}[index % 3]
       base = plan.invocation_root_slot(call.result_id).not_nil!
@@ -68,16 +97,23 @@ module RootLoanPlanning
     raise "wrong logical size" unless plan.root_slot_count == 15 * groups + 1
     graph = AdamasV2::NativeInstanceGraphLifetime.analyze(plan)
     full = {"chain" => 7, "fragmented" => 3, "striped" => 1}[family] * groups
-    # After 215 complete factories, the next guard leaves only two
-    # visits. Even v12 cannot afford a two-arm singleton loan here.
-    mixed = {"v11", "v12"}.includes?(version) && groups >= 72
-    expected = mixed ? 0 : (version == "v9" ? full : expected_prefix(family, groups))
+    mixed = {"v11", "v12", "v13"}.includes?(version) && groups >= 72
+    completed = 3 * groups
+    if mixed && version == "v13"
+      completed, remaining = expected_v13_replay(groups)
+      expected = expected_prefix(family, groups, remaining, completed)
+    elsif mixed
+      # After 215 complete factories the next guard leaves two visits.
+      completed = 215
+      expected = 0
+    else
+      expected = version == "v9" ? full : expected_prefix(family, groups)
+    end
     if graph.nil?
       raise "lost completed replay" if version != "v9" && expected
       raise "incomplete fallback" unless schedule == Lifetime.analyze(plan, max_choice_visits: 0)
     else
       raise "graph schedule changed" unless graph == schedule
-      completed = mixed ? 215 : 3 * groups
       check_branches(plan, family, groups, schedule, completed)
       raise "expected #{expected} loans, got #{schedule.loans.size}" unless schedule.loans.size == expected
     end
@@ -156,14 +192,19 @@ module RootLoanPlanning
       "v10" => "registered-static-root-table-prefix-reuse-v10",
       "v11" => "registered-static-root-table-component-reuse-v11",
       "v12" => "registered-static-root-table-proved-reuse-v12",
+      "v13" => "registered-static-root-table-budget-reuse-v13",
     }
     source = RootLoanWorkloads.source(family, groups)
     plan = RootLoanInput.build(source, manifest, policies[version])
     schedule = Lifetime.analyze(plan).not_nil!
     result = layout(plan)
     policy = check(plan, family, groups, schedule, result, version)
-    if version == "v12" || (version == "v11" && groups <= 71)
-      reference = version == "v12" ? "v11" : "v10"
+    reference = case version
+                when "v11" then "v10" if groups <= 71
+                when "v12" then "v11"
+                when "v13" then "v12" if groups <= 71
+                end
+    if reference
       baseline = RootLoanInput.build(source, manifest, policies[reference])
       old_schedule = Lifetime.analyze(baseline).not_nil!
       old_result = layout(baseline)
@@ -183,8 +224,8 @@ module RootLoanPlanning
   end
 end
 
-unless (2..3).includes?(ARGV.size) && {"v9", "v10", "v11", "v12"}.includes?(ARGV[2]? || "v9")
-  abort "usage: root_loan_planning chain|fragmented|striped GROUPS [v9|v10|v11|v12]"
+unless (2..3).includes?(ARGV.size) && {"v9", "v10", "v11", "v12", "v13"}.includes?(ARGV[2]? || "v9")
+  abort "usage: root_loan_planning chain|fragmented|striped GROUPS [v9|v10|v11|v12|v13]"
 end
 manifest = ENV.fetch("ADAMAS_TEST_TOOLCHAIN_MANIFEST", "tools/native/toolchain-manifest.json")
 RootLoanPlanning.run(ARGV[0], ARGV[1].to_i, manifest, ARGV[2]? || "v9")

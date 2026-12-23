@@ -8182,6 +8182,7 @@ private CHAIN_REUSE_ROOT_POLICY     = "registered-static-root-table-chain-reuse-
 private PREFIX_REUSE_ROOT_POLICY    = "registered-static-root-table-prefix-reuse-v10"
 private COMPONENT_REUSE_ROOT_POLICY = "registered-static-root-table-component-reuse-v11"
 private PROVED_REUSE_ROOT_POLICY    = "registered-static-root-table-proved-reuse-v12"
+private BUDGET_REUSE_ROOT_POLICY    = "registered-static-root-table-budget-reuse-v13"
 
 # The factories return one of two disjoint lists of width 4, 2 or 1.
 private def root_loan_factories(*, virtual_pick_prefix : Bool = false, & : String::Builder ->)
@@ -8951,10 +8952,11 @@ describe "component factory root lifetimes" do
 end
 
 describe "proved component root slot loans" do
-  it "preserves full chained and projected schedules from v10 and v11" do
+  it "preserves full chained and projected schedules from v10 through v13" do
     program = factory_root_loan_program(virtual: true, choice: true)
     mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
-    results = [PREFIX_REUSE_ROOT_POLICY, COMPONENT_REUSE_ROOT_POLICY, PROVED_REUSE_ROOT_POLICY].map do |policy|
+    policies = [PREFIX_REUSE_ROOT_POLICY, COMPONENT_REUSE_ROOT_POLICY, PROVED_REUSE_ROOT_POLICY, BUDGET_REUSE_ROOT_POLICY]
+    results = policies.map do |policy|
       result = nil
       with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, policy) do |path|
         plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
@@ -8966,8 +8968,7 @@ describe "proved component root slot loans" do
       end
       result.not_nil!
     end
-    results[1].should eq(results[0])
-    results[2].should eq(results[0])
+    results.skip(1).each { |result| result.should eq(results.first) }
   end
 
   it "re-lends a proved range even when a later component fails" do
@@ -9142,5 +9143,143 @@ describe "proved component root slot loans" do
       full = AdamasV2::NativeInstanceRootLifetime.analyze(plan, projection: projection).not_nil!
       full.loans[base + 1].result_id.should eq(wide.result_id)
     end
+  end
+end
+
+private def budget_root_schedule(program, policy : String, budget : Int32)
+  result = nil
+  with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, policy) do |path|
+    plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+    result = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: budget).not_nil!
+  end
+  result.not_nil!
+end
+
+describe "budgeted proved root slot loans" do
+  it "reserves one two-arm probe when the next replay cannot fit" do
+    program = root_loan_factories do |io|
+      io << "a = owner.pick(0)\nf = owner.wide(1)\nextra = Node.new(99)\n"
+      io << "puts(extra.read(1))\nputs(f.read(1))\nputs(a.read(1))\n"
+    end
+    pick, wide = program.invocations.first(2)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, PROVED_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      short = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 16).not_nil!
+      exact = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 17).not_nil!
+      short.branch_releases.keys.should eq([pick.result_id])
+      short.loans.should be_empty
+      exact.loans.keys.should eq([plan.construction_root_slot(program.constructions.last.logical_object_id)])
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, BUDGET_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      extra = plan.construction_root_slot(program.constructions.last.logical_object_id)
+      # Eleven replay visits and five search visits are the minimum.
+      {15, 16, 17, 31}.each do |budget|
+        schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: budget).not_nil!
+        schedule.branch_releases.has_key?(pick.result_id).should be_true
+        schedule.branch_releases.has_key?(wide.result_id).should be_false
+        if budget < 16
+          schedule.loans.should be_empty
+        else
+          schedule.loans.keys.should eq([extra])
+          schedule.loans[extra].result_id.should eq(pick.result_id)
+        end
+      end
+    end
+    full = [PROVED_REUSE_ROOT_POLICY, BUDGET_REUSE_ROOT_POLICY].map do |policy|
+      budget_root_schedule(program, policy, 40)
+    end
+    full[0].branch_releases.keys.to_set.should eq(Set{pick.result_id, wide.result_id})
+    full[1].should eq(full[0])
+    # The replay lower bound fits at 39, so the attempted replay spends
+    # its credit before failing. The budget cannot be recovered for search.
+    partial = [PROVED_REUSE_ROOT_POLICY, BUDGET_REUSE_ROOT_POLICY].map do |policy|
+      budget_root_schedule(program, policy, 39)
+    end
+    partial[0].branch_releases.keys.should eq([pick.result_id])
+    partial[0].loans.should be_empty
+    partial[1].should eq(partial[0])
+  end
+
+  it "keeps the full-fit layout at the two-pick boundary" do
+    program = root_loan_factories do |io|
+      io << "a = owner.pick(0)\nb = owner.pick(1)\nextra = Node.new(99)\n"
+      io << "puts(extra.read(1))\nputs(b.read(1))\nputs(a.read(1))\n"
+    end
+    results = [PROVED_REUSE_ROOT_POLICY, BUDGET_REUSE_ROOT_POLICY].map do |policy|
+      budget_root_schedule(program, policy, 22)
+    end
+    results[0].branch_releases.size.should eq(2)
+    results[1].should eq(results[0])
+    # After the first eleven visits, nine remain, exactly the lower
+    # bound for the next pick. Equality must not reserve search credit.
+    partial = [PROVED_REUSE_ROOT_POLICY, BUDGET_REUSE_ROOT_POLICY].map do |policy|
+      budget_root_schedule(program, policy, 20)
+    end
+    partial[0].branch_releases.size.should eq(1)
+    partial[0].loans.should be_empty
+    partial[1].should eq(partial[0])
+  end
+
+  it "keeps complete picks when the only remaining borrower is too wide" do
+    program = root_loan_factories do |io|
+      io << "a = owner.pick(0)\nb = owner.pick(1)\nf = owner.wide(1)\n"
+      io << "puts(f.read(1))\nputs(b.read(1))\nputs(a.read(1))\n"
+    end
+    old = budget_root_schedule(program, PROVED_REUSE_ROOT_POLICY, 22)
+    current = budget_root_schedule(program, BUDGET_REUSE_ROOT_POLICY, 22)
+    old.branch_releases.size.should eq(2)
+    old.loans.should be_empty
+    current.should eq(old)
+  end
+
+  it "uses residual credit for loans at the shared global cap" do
+    program = chained_root_loan_program(72)
+    results = [PROVED_REUSE_ROOT_POLICY, BUDGET_REUSE_ROOT_POLICY].map do |policy|
+      result = budget_root_schedule(program, policy, 4096)
+      budget_root_schedule(program, policy, Int32::MAX).should eq(result)
+      result
+    end
+    results[0].branch_releases.size.should eq(215)
+    results[0].loans.should be_empty
+    results[1].branch_releases.size.should eq(214)
+    results[1].loans.size.should eq(6)
+  end
+end
+
+describe "budgeted proved root slot loans after scalar replacement" do
+  it "prices the surviving width of a projected factory borrower" do
+    program = root_loan_factories(virtual_pick_prefix: true) do |io|
+      io << "a = owner.middle(0)\nb = owner.pick(1)\nf = owner.wide(1)\n"
+      io << "puts(f.read(1))\nputs(b.read(1))\nputs(a.read(1))\n"
+    end
+    results = [PROVED_REUSE_ROOT_POLICY, BUDGET_REUSE_ROOT_POLICY].map do |policy|
+      result = nil
+      with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, policy) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        middle, pick, wide = program.invocations.first(3)
+        base = plan.invocation_root_slot(pick.result_id).not_nil!
+        mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+        projection = root_loan_projection(plan, proof)
+        projection[base].should be_nil
+        projection[base + 1].should_not be_nil
+        projection[base + 2].should_not be_nil
+        # The middle and pick replays cost 17 and 13 visits. Seven
+        # remaining visits fund a two-slot search on both arms.
+        schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan, projection: projection, max_choice_visits: 37).not_nil!
+        schedule.branch_releases.keys.to_set.should eq(Set{middle.result_id, pick.result_id})
+        schedule.branch_releases.has_key?(wide.result_id).should be_false
+        result = {schedule, base, pick.result_id, middle.result_id}
+      end
+      result.not_nil!
+    end
+    results[0][0].loans.should be_empty
+    schedule, base, pick_id, middle_id = results[1]
+    schedule.loans.keys.sort.should eq([base + 1, base + 2])
+    (base + 1..base + 2).each do |slot|
+      schedule.loans[slot].result_id.should eq(middle_id)
+    end
+    schedule.branch_releases.has_key?(pick_id).should be_true
   end
 end
