@@ -32,7 +32,11 @@ the collector path.
 The [Rust comparison](tools/benchmarks/field_access/README.md) found
 identical arm64 instructions for the field read and wrapping addition.
 The measured hot and shuffled workloads establish no speed advantage.
-Measure whole lifetimes separately, including allocation and publication.
+The [whole graph comparison](tools/benchmarks/graph_lifetime/README.md)
+measured 68.730 ns counted, 60.310 ns elided and 2.100 ns in Rust on the
+M2 Max. Rust folded the constant graph. Both Adamas schedules retained
+three checked heap requests. Recheck placement separately from counter
+elision. Publication costs remain unmeasured.
 
 The [product control](spec/native/native_instance_arc_product_spec.cr)
 inspects the unmodified release bitcode handed to `llc`. With LLVM 22.1.8,
