@@ -28,6 +28,7 @@ private def arc_compile(
   *,
   transform : Proc(String, String)? = nil,
   observer : String? = nil,
+  collector : Bool = false,
 ) : String
   configuration = AdamasV2::SpecSupport::NativeInstanceBridge.pinned_environment
   provider = AdamasV2::FileSourceProvider.new(
@@ -79,6 +80,20 @@ private def arc_compile(
     raise "ARC product compilation failed: #{detail}; #{result.snapshot.diagnostics}"
   end
   inspected.should eq(!inspect_bitcode.nil?)
+  bundle = File.join(output, "bundle")
+  Dir.children(bundle).sort.should eq(collector ? %w(bin lib) : %w(bin))
+  expected = ["/usr/lib/libSystem.B.dylib"]
+  if collector
+    File.file?(File.join(bundle, "lib/libgc.1.dylib")).should be_true
+    expected << "@rpath/libgc.1.dylib"
+  end
+  executable = File.join(bundle, "bin/program")
+  dependencies = IO::Memory.new
+  Process.run("/usr/bin/otool", ["-L", executable], output: dependencies).success?.should be_true
+  dependencies.to_s.lines.skip(1).map(&.split.first).to_a.sort.should eq(expected.sort)
+  commands = IO::Memory.new
+  Process.run("/usr/bin/otool", ["-l", executable], output: commands).success?.should be_true
+  commands.to_s.lines.count { |line| line.strip == "cmd LC_RPATH" }.should eq(collector ? 1 : 0)
   observation.assembler_input.not_nil!
 end
 
@@ -260,7 +275,7 @@ describe "ProductCompiler hybrid ARC" do
         oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
         oracle[:success].should be_true, oracle[:stderr]
         output = File.join(scratch, "fallback-#{index}")
-        ir = arc_compile(project, output, profile, "debug", AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership)
+        ir = arc_compile(project, output, profile, "debug", AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership, collector: true)
         ir.should contain("@GC_malloc(")
         ir.should_not contain("@adamas_arc_")
         ir.should_not contain("@adamas_atomic_")

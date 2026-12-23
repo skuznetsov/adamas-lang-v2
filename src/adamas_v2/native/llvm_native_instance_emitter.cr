@@ -69,6 +69,17 @@ module AdamasV2
       *,
       max_choice_visits : Int32 = NativeInstanceGraphLifetime::MAX_CHOICE_VISITS,
     ) : String
+      emit_with_runtime(plan, optimization, max_choice_visits: max_choice_visits)[:ir]
+    end
+
+    # Link exactly the runtime selected by the same validated ownership proof
+    # that emitted the module. No second analysis or inspection of IR text.
+    def self.emit_with_runtime(
+      plan : ProjectNativeInstanceEmissionPlan,
+      optimization : NativeInstanceOptimizationMode = NativeInstanceOptimizationMode::Direct,
+      *,
+      max_choice_visits : Int32 = NativeInstanceGraphLifetime::MAX_CHOICE_VISITS,
+    ) : NamedTuple(ir: String, requires_collector: Bool)
       unless plan.class == ProjectNativeInstanceEmissionPlan
         raise NativeInstanceEmissionError.new("InvalidPlan", "native instance emission requires an exact emission plan")
       end
@@ -83,7 +94,8 @@ module AdamasV2
           choices = NativeInstanceOptimizationSchedule.choice_forwards(plan, optimization)
         end
       end
-      new(plan, fields, references, choices, optimization, ownership).emit
+      ir = new(plan, fields, references, choices, optimization, ownership).emit
+      {ir: ir, requires_collector: ownership.nil?}
     rescue error : ProjectNativeInstanceEmissionPlanError
       raise NativeInstanceEmissionError.new(error.code, error.message.not_nil!)
     end

@@ -165,7 +165,9 @@ module AdamasV2
       executable_relative = validate_artifact!(artifact, staging, facts)
       remove_owned_work!(artifact, staging)
       verify_strict_signature!(artifact.executable_path)
-      verify_strict_signature!(artifact.collector_path)
+      if collector = artifact.collector_path
+        verify_strict_signature!(collector)
+      end
       ProjectNativeInstanceSliceReady.new(artifact, executable_relative)
     rescue error : NativeInstanceRuntimeFactsError | NativeTargetFactsError
       refused(NativeDiagnosticCode::TargetMismatch, "selected instance runtime or target facts were rejected: #{error.message}")
@@ -196,14 +198,21 @@ module AdamasV2
 
       executable_relative = NativeInstanceArtifactPaths.relative_from_backend(stage, artifact.executable_path) ||
                             raise ArgumentError.new("instance executable path escapes its exact stage")
-      collector_relative = NativeInstanceArtifactPaths.relative_from_backend(stage, artifact.collector_path) ||
-                           raise ArgumentError.new("instance collector path escapes its exact stage")
-      expected_collector = File.join("bundle", facts.bundle_relative_library_path)
-      unless executable_relative == File.join("bundle", "bin", "program") && collector_relative == expected_collector
+      unless executable_relative == File.join("bundle", "bin", "program")
         raise ArgumentError.new("instance artifact paths differ from the validated bundle layout")
       end
-
-      {artifact.executable_path, artifact.collector_path}.each do |path|
+      paths = [artifact.executable_path]
+      if collector = artifact.collector_path
+        collector_relative = NativeInstanceArtifactPaths.relative_from_backend(stage, collector) ||
+                             raise ArgumentError.new("instance collector path escapes its exact stage")
+        unless collector_relative == File.join("bundle", facts.bundle_relative_library_path)
+          raise ArgumentError.new("instance artifact paths differ from the validated bundle layout")
+        end
+        paths << collector
+      elsif !facts.permits_local_arc? || Dir.children(File.join(stage, "bundle")) != ["bin"]
+        raise ArgumentError.new("collector-free artifact requires the hybrid profile and an executable-only bundle")
+      end
+      paths.each do |path|
         unless File.file?(path) && !File.symlink?(path)
           raise ArgumentError.new("instance bundle executable or collector is missing or unsafe")
         end

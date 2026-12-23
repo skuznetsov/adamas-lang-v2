@@ -2395,7 +2395,7 @@ describe "whole-source native instance emission" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-program") do |run_root|
       {"release" => "release", "release-o3" => "release-o3"}.each do |label, mode|
         artifact = backend.compile(plan, File.join(run_root, label), mode)
-        [artifact.executable_path, artifact.collector_path].each do |path|
+        [artifact.executable_path, artifact.collector_path.not_nil!].each do |path|
           signature = AdamasV2::SpecSupport::NativeInstanceBridge.verify_strict_signature(path)
           unless signature[:success]
             raise "strict codesign verification failed for #{File.basename(path)} (#{signature[:exit_code]}): #{signature[:stdout]}#{signature[:stderr]}"
@@ -2407,7 +2407,7 @@ describe "whole-source native instance emission" do
         status.success?.should be_true
         stderr.to_s.should eq("")
         stdout.to_s.should eq(pinned[:stdout])
-        File.file?(artifact.collector_path).should be_true
+        File.file?(artifact.collector_path.not_nil!).should be_true
         File.file?(artifact.llvm_ir_path).should be_true
         File.file?(artifact.optimized_bitcode_path).should be_true
       end

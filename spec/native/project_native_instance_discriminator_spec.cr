@@ -122,7 +122,7 @@ describe "source-generic native instance discriminators" do
         stderr.to_s.should eq("")
         stdout.to_s.should eq(pin[:stdout])
         File.file?(artifact.executable_path).should be_true
-        File.file?(artifact.collector_path).should be_true
+        File.file?(artifact.collector_path.not_nil!).should be_true
         File.file?(artifact.optimized_bitcode_path).should be_true
         native_outputs[name] = stdout.to_s
       end

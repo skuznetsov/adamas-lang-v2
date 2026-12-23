@@ -11,7 +11,7 @@ module AdamasV2
     getter bitcode_path : String
     getter optimized_bitcode_path : String
     getter object_path : String
-    getter collector_path : String
+    getter collector_path : String?
     getter optimization : String
 
     def initialize(
@@ -21,7 +21,7 @@ module AdamasV2
       @bitcode_path : String,
       @optimized_bitcode_path : String,
       @object_path : String,
-      @collector_path : String,
+      @collector_path : String?,
       @optimization : String,
     )
     end
@@ -75,18 +75,17 @@ module AdamasV2
       work = File.join(staging, "work")
       bundle_root = File.join(staging, "bundle")
       binary_root = File.join(bundle_root, "bin")
-      library_root = File.join(bundle_root, "lib")
-      {work, binary_root, library_root}.each { |path| Dir.mkdir_p(path) }
+      {work, binary_root}.each { |path| Dir.mkdir_p(path) }
 
       ir_path = File.join(work, "module.ll")
       bitcode_path = File.join(work, "module.bc")
       optimized_path = File.join(work, "module.opt.bc")
       object_path = File.join(work, "module.o")
       executable_path = File.join(binary_root, "program")
-      collector_path = File.join(bundle_root, facts.bundle_relative_library_path)
-      Dir.mkdir_p(File.dirname(collector_path))
-
-      File.write(ir_path, LLVMNativeInstanceEmitter.emit(plan, @instance_optimization))
+      emission = LLVMNativeInstanceEmitter.emit_with_runtime(plan, @instance_optimization)
+      collector_path = File.join(bundle_root, facts.bundle_relative_library_path) if emission[:requires_collector]
+      Dir.mkdir_p(File.dirname(collector_path)) if collector_path
+      File.write(ir_path, emission[:ir])
       run_tool!("llvm_as", [ir_path, "-o", bitcode_path])
       passes = case mode
                when "release"
@@ -100,15 +99,16 @@ module AdamasV2
       target = facts.target_facts.normalized_llvm_triple
       run_tool!("llc", ["-mtriple=#{target}", "-filetype=obj", optimized_path, "-o", object_path])
 
-      File.copy(facts.library_path, collector_path)
-      verify_file_sha256!(collector_path, facts.library_sha256, "bundled collector")
       link_arguments = @manifest["link_arguments"].as_a.map(&.as_s)
-      run_tool!(
-        "clang",
-        [object_path, collector_path, "-o", executable_path] + link_arguments + ["-Wl,-rpath,#{facts.executable_rpath}"],
-      )
-      rewrite_runtime_install_name!(facts, executable_path)
-      verify_bundle!(facts, executable_path)
+      if collector = collector_path
+        File.copy(facts.library_path, collector)
+        verify_file_sha256!(collector, facts.library_sha256, "bundled collector")
+        run_tool!("clang", [object_path, collector, "-o", executable_path] + link_arguments + ["-Wl,-rpath,#{facts.executable_rpath}"])
+        rewrite_runtime_install_name!(facts, executable_path)
+      else
+        run_tool!("clang", [object_path, "-o", executable_path] + link_arguments)
+      end
+      verify_bundle!(facts, executable_path, !collector_path.nil?)
 
       NativeInstanceArtifact.new(
         staging,
@@ -219,15 +219,19 @@ module AdamasV2
       end
     end
 
-    private def verify_bundle!(facts : NativeInstanceRuntimeFacts, executable_path : String) : Nil
+    private def verify_bundle!(facts : NativeInstanceRuntimeFacts, executable_path : String, requires_collector : Bool) : Nil
       dependency_output = run_system! "/usr/bin/otool", ["-L", executable_path]
       dependency_paths = dependency_output.lines.skip(1).map do |line|
         line.strip.split(/\s+/, 2).first? ||
           raise NativeInstanceEmissionError.new("InvalidRuntimeDependency", "executable dependency entry is empty or malformed")
       end.to_a
-      expected_dependencies = (facts.dependency_install_names + [facts.bundle_install_name]).uniq.sort
+      expected_dependencies = if requires_collector
+                                (facts.dependency_install_names + [facts.bundle_install_name]).uniq.sort
+                              else
+                                ["/usr/lib/libSystem.B.dylib"]
+                              end
       unless dependency_paths.sort == expected_dependencies
-        raise NativeInstanceEmissionError.new("InvalidRuntimeDependency", "executable dependency names differ from the bundled collector and its authenticated system dependencies")
+        raise NativeInstanceEmissionError.new("InvalidRuntimeDependency", "executable dependency names differ from the selected runtime profile")
       end
       load_commands = run_system! "/usr/bin/otool", ["-l", executable_path]
       rpaths = [] of String
@@ -247,8 +251,9 @@ module AdamasV2
           raise NativeInstanceEmissionError.new("InvalidRuntimeRPath", "executable LC_RPATH command has no path record")
         end
       end
-      if awaiting_rpath || rpaths != [facts.executable_rpath]
-        raise NativeInstanceEmissionError.new("InvalidRuntimeRPath", "executable rpaths differ from the single manifest-bound bundle path")
+      expected_rpaths = requires_collector ? [facts.executable_rpath] : [] of String
+      if awaiting_rpath || rpaths != expected_rpaths
+        raise NativeInstanceEmissionError.new("InvalidRuntimeRPath", "executable rpaths differ from the selected runtime profile")
       end
       build = run_system! "/usr/bin/vtool", ["-show-build", executable_path]
       parsed = NativeInstanceRuntimeFacts::MachOBuildVersion.parse!(build)

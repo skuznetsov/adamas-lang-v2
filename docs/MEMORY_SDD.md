@@ -909,7 +909,13 @@ of both allocator functions carry `nobuiltin`. Applying it only at call
 sites allowed O2 to discard the null trap on the synchronous fixture.
 Checked arithmetic remains observable.
 Trap and failed create/join terminate the process without running
-normal-path cleanup. The initial delivery still links the collector.
+normal-path cleanup.
+
+The emission decision also controls [packaging](NATIVE_INSTANCE_PRODUCT_INTEGRATION_SDD.md#runtime-and-artifact-boundary).
+The compiler authenticates the runtime manifest, including the collector
+available for fallback. A fully owned executable only links libSystem,
+with no collector file, initialization or runtime search path. If the
+proof declines, the checked collector bundle remains mandatory.
 
 The [product controls](../spec/native/native_instance_arc_product_spec.cr)
 compare uninstrumented outputs with pinned Crystal, inspect the real
