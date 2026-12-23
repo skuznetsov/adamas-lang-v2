@@ -595,14 +595,39 @@ has been checked on every incoming arm. Each new address uses a phi over
 the immediate lender's addresses. Do not expand paths through earlier
 choices or combine unrelated lenders. Keep the v8 strict capacity check
 and the shared 4,096-visit budget with complete v4 fallback on exhaustion.
-Repeated misses can still scan earlier factories and cost quadratic work
-across independent groups until this limit is reached.
 The collector, observer exclusions, placement and callee ABI stay unchanged.
 
 Force collection at publication and check the identities of live ancestors
 on every return path of a three-factory chain. A wrong second-hop address
 must fail. Check that the number of incoming addresses follows the local
 choices, including after SROA, and that an expired member blocks the loan.
+
+### Searching cleared root ranges
+
+For v7 through v9, index the earlier lenders in reverse call order and
+each arm's possible starts in ascending projected order. A free start
+supplies its contiguous projected width and the first donor's deadline.
+Take componentwise maxima over alternatives and minima across required
+arms. These bounds can only rule out candidates. The two maxima can come
+from different starts, and a later offset can still be busy or expire
+too soon. Verify continuity, availability and each member's own deadline
+on every arm before reserving anything. Restore each offset with its
+immediate donor's deadline only after the borrower's last instruction.
+
+Charge each lender, arm and tested offset to the remaining choice budget.
+Also charge a dead end when neither child of a qualifying node qualifies.
+Every descent then leads to a charged visit or stops the search. Index
+updates cost a logarithmic path per lender or reserved and reopened
+position. The earlier branch matrix charge covers building the arm trees.
+
+Limit search to at most `N × (1 + 2A)` visits, where `N` counts logical
+slots and `A` is the maximum number of arms in a branch schedule. This
+allows one full singleton match per slot and bounds repeated false hits.
+The 4,096-visit cap still covers replay and search together. The matrix
+charge implies `A ≤ 64` since each return alternative needs a fresh slot.
+Exhaustion of either limit discards the entire dynamic schedule. A single
+request can examine several candidates. Check crossed bounds, occupied
+and expired donors, and reuse after retirement under forced collection.
 
 ### First returned method allocation
 

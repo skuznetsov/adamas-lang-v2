@@ -16,9 +16,9 @@ void **adamas_spec_root_slots(void);
 size_t adamas_spec_root_count(void);
 
 static void **weak;
-static uintptr_t encoded[8];
-static int first_slot[8];
-static int allocations, publications, choice, second;
+static uintptr_t encoded[9];
+static int first_slot[9];
+static int allocations, publications, choice, second, reopen;
 static size_t roots;
 
 static void collect(void) {
@@ -72,6 +72,10 @@ static void expect_entry(void) {
   } else if (allocations == 7) {
     expect_slot(first_slot[b_selected], b_selected, "selected B");
     expect_slot(first_slot[b_selected == 5 ? 6 : 5], -1, "B donor");
+  } else if (allocations == 8 && reopen) {
+    /* C has cleared its borrowed slot. B and A remain rooted. */
+    expect_slot(first_slot[b_selected], b_selected, "live selected B");
+    expect_slot(first_slot[7], -1, "expired C");
   }
   check_roots();
 }
@@ -100,6 +104,12 @@ void adamas_spec_root_event(void **slot) {
         fprintf(stderr, "C used slot %d, expected B donor %d\n", index, donor);
         exit(21);
       }
+    } else if (id == 8) {
+      int donor = first_slot[7];
+      if (index != donor || index == first_slot[second > 70 ? 5 : 6]) {
+        fprintf(stderr, "D used slot %d, expected expired C donor %d\n", index, donor);
+        exit(21);
+      }
     }
   }
   collect();
@@ -107,7 +117,7 @@ void adamas_spec_root_event(void **slot) {
 }
 
 void *adamas_spec_allocate(size_t bytes) {
-  if (allocations >= 8) exit(16);
+  if (allocations >= (reopen ? 9 : 8)) exit(16);
   if (allocations >= 5) expect_entry();
   collect();
   if (allocations >= 5) expect_entry();
@@ -122,7 +132,7 @@ void *adamas_spec_allocate(size_t bytes) {
 }
 
 void adamas_spec_finish(void) {
-  if (allocations != 8 || publications != 8) exit(18);
+  if (allocations != (reopen ? 9 : 8) || publications != allocations) exit(18);
   for (size_t i = 0; i < roots; ++i)
     if (adamas_spec_root_slots()[i]) exit(18);
   collect();
@@ -134,17 +144,18 @@ static void *run_program(void *opaque) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 3) return 2;
+  if (argc != 3 && argc != 4) return 2;
   choice = atoi(argv[1]);
   second = atoi(argv[2]);
+  reopen = argc == 4;
   roots = adamas_spec_root_count();
   if (roots != 5) {
     fprintf(stderr, "expected 5 roots, got %zu\n", roots);
     return 3;
   }
-  for (int i = 0; i < 8; ++i) first_slot[i] = -1;
+  for (int i = 0; i < 9; ++i) first_slot[i] = -1;
   GC_init();
-  weak = GC_malloc_atomic_uncollectable(8 * sizeof(*weak));
+  weak = GC_malloc_atomic_uncollectable(9 * sizeof(*weak));
   if (!weak) return 3;
   pthread_t worker;
   int status = -1;

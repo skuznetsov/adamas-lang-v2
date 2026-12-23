@@ -705,9 +705,19 @@ before using them in the next call. The [collector probe](spec/native/fixtures/i
 observed eight allocations in five slots (v8 used six) on all four paths
 in direct debug and partial SROA release. A wrong second-hop address and
 a missing clear both failed. Ten independent 8/4/2/1 chains used 81 slots
-and 70 address phis with 140 inputs. Failed searches still cost visits.
-On this workload 26 chains needed 4,030 visits and 27 fell back to v4.
-Recheck on changes to search order, budget, packing, callee ABI or GC.
+and 70 address phis with 140 inputs.
+
+At `be4692b`, 26 such chains needed 4,030 visits and 27 fell back to v4.
+The [indexed search](docs/MEMORY_SDD.md#searching-cleared-root-ranges)
+used 2,080 visits for 26 and 4,080 for 51 (357 loans). At 52 the whole
+schedule fell back to v4. These are analysis visits on this input family.
+The [planner tests](spec/native/project_native_instance_program_spec.cr)
+also cover 48 expired lenders, 65 simultaneous loans and conflicting
+width and deadline bounds. Reopening the last borrowed slot gave nine
+allocations in five slots on all four paths in direct debug and partial
+SROA release. The probe checked the live ancestor and sibling during
+forced collection. Recheck on changes to projection, ordering, budget,
+packing, callee ABI or GC.
 
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer

@@ -45,6 +45,12 @@ composes those addresses across calls. Verify each new range against one
 already checked lender and reuse its SSA addresses directly. The number
 of phi inputs is the sum of the donor mappings for accepted loans.
 
+For v7 through v9, use the [range index](../src/adamas_v2/native/native_instance_root_loan_index.cr)
+to skip lenders and starting positions that cannot meet the width or
+first deadline. Preserve newest-lender and lowest-offset order. Budget
+inconclusive searches as well as exact matches. Index maintenance belongs
+to the planner and adds no operations to the emitted program.
+
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.
 

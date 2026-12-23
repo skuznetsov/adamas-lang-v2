@@ -1,3 +1,4 @@
+require "./native_instance_root_loan_index"
 require "./project_native_instance_emission_plan"
 
 module AdamasV2
@@ -73,42 +74,70 @@ module AdamasV2
       NativeInstanceRootSchedule.new(releases, @branches, loans)
     end
 
-    # A loan occupies each donor through the borrower's own deadline, even
-    # if the borrower clears it earlier. Every subloan fits that same window.
-    # Only siblings on the same arm need a conflict check.
+    private alias Index = NativeInstanceRootLoanIndex
+    private alias Bound = NativeInstanceRootLoanIndex::Bound
+
+    private record Arm, slots : Array(Int32), index : Index
+    private record Lender, id : Int32, arms : Hash(Int32, Arm) do
+      def bound : Bound
+        arms.each_value.map(&.index.bound).reduce { |a, b| a.both(b) }
+      end
+    end
+
+    # One offset is reserved on every arm through the same instruction.
+    private record Reservation, lender : Int32, starts : Hash(Int32, Int32), offset : Int32
+
     private def plan_loans(loans : Hash(Int32, NativeInstanceRootLoan)) : Bool
-      sources = [] of Int32
-      busy = {} of Tuple(Int32, Int32) => Int32
+      # Bound refinement even when the width and deadline maxima repeatedly
+      # come from different slots. One full singleton search per logical
+      # root pays for one lender, each arm and one exact match per arm.
+      max_arms = @branches.each_value.max_of(&.size)
+      @remaining = Math.min(@remaining, @last.size.to_i64 * (1 + 2 * max_arms)).to_i32
+      index = Index.new(@branches.size) { Index::EMPTY }
+      lenders = Array(Lender?).new(@branches.size, nil)
+      reopen = {} of Int32 => Array(Reservation)
+      next_lender = lenders.size
       factories = @plan.runtime_facts.reuses_factory_roots?
       chains = @plan.runtime_facts.relends_factory_roots?
-      @plan.program.instructions.each_with_index do |instruction, index|
+      @plan.program.instructions.each_with_index do |instruction, position|
+        if ready = reopen.delete(position)
+          ready.each do |reservation|
+            lender = lenders[reservation.lender].not_nil!
+            lender.arms.each do |selector, arm|
+              at = reservation.starts[selector] + reservation.offset
+              arm.index[at] = Bound.new(arm.index[at].width, @last[arm.slots[at]])
+            end
+            index[reservation.lender] = lender.bound
+          end
+        end
         case instruction
         when ProjectNativeInstanceInvocation
           id = instruction.result_id
-          if factories && !sources.empty? && instruction.method_ir.method.result_type.kind.reference? &&
+          if factories && next_lender < lenders.size && instruction.method_ir.method.result_type.kind.reference? &&
              (first = @plan.invocation_root_slot(id))
             members = (first...(first + instruction.method_ir.allocation_count)).select { |slot| rank(slot) }
             unless members.empty?
-              return false unless lend(members, index, sources, busy, loans)
-              # The next loan refers only to this call's slot addresses.
+              return false unless lend(members, index, lenders, reopen, loans)
               next if !chains && loans.has_key?(members.first)
             end
           end
           next unless arms = @branches[id]?
           origins = @results[id]?.as?(Set(Int32)) || return false
           # The branch schedule omits arms with no conditional clears.
-          sources << id if arms.size == origins.size
+          next unless arms.size == origins.size
+          lender = Lender.new(id, arms.transform_values { |drops| build_arm(drops) })
+          next_lender -= 1
+          lenders[next_lender] = lender
+          index[next_lender] = lender.bound
         when ProjectNativeInstanceConstructInstruction
-          next if sources.empty?
+          next if next_lender == lenders.size
           borrower = @plan.construction_root_slot(instruction.logical_object_id)
-          return false unless lend([borrower], index, sources, busy, loans)
+          return false unless lend([borrower], index, lenders, reopen, loans)
         end
       end
       true
     end
 
-    # Before packing, surviving allocation ranks are dense in publication
-    # order. A gap between dropped ranks belongs to a different live root.
     private def rank(slot : Int32) : Int32?
       if projection = @projection
         projection[slot]
@@ -117,38 +146,59 @@ module AdamasV2
       end
     end
 
-    # Commit the entire range only after finding a run on every arm. A
-    # miss leaves it static. A failed charge discards the whole schedule.
-    private def lend(members, index, sources, busy, loans) : Bool
-      sources.reverse_each do |id|
-        return false unless charge
-        starts = {} of Int32 => Int32
-        arms = @branches[id]
-        arms.each do |selector, drops|
-          return false unless charge
-          break if drops.size < members.size
-          start = (0..(drops.size - members.size)).find do |pos|
-            base = rank(drops[pos]).not_nil!
-            members.each_with_index.all? do |member, offset|
-              return false unless charge
-              donor = drops[pos + offset]
-              rank(donor) == base + offset && @last[donor] >= @last[member] &&
-                (busy[{selector, donor}]? || -1) < index
-            end
-          end
-          break unless start
-          starts[selector] = start
+    # A gap in projected ranks breaks a run. Busy starts keep their static
+    # width for reopening, but a negative deadline excludes the position.
+    private def build_arm(slots : Array(Int32)) : Arm
+      widths = Array(Int32).new(slots.size, 1)
+      (slots.size - 2).downto(0) do |i|
+        if rank(slots[i]).not_nil! + 1 == rank(slots[i + 1])
+          widths[i] += widths[i + 1]
         end
-        next unless starts.size == arms.size
+      end
+      Arm.new(slots, Index.new(slots.size) { |i| Bound.new(widths[i], @last[slots[i]]) })
+    end
+
+    private def lend(members, index, lenders, reopen, loans) : Bool
+      width = members.size
+      first_deadline = @last[members.first]
+      index.each_candidate(width, first_deadline) do |candidate|
+        return false unless charge
+        next unless candidate
+        lender = lenders[candidate].not_nil!
+        starts = {} of Int32 => Int32
+        lender.arms.each do |selector, arm|
+          return false unless charge
+          arm.index.each_candidate(width, first_deadline) do |pos|
+            unless pos
+              return false unless charge
+              next
+            end
+            base = rank(arm.slots[pos]).not_nil!
+            fits = members.each_with_index.all? do |member, offset|
+              return false unless charge
+              at = pos + offset
+              rank(arm.slots[at]) == base + offset && arm.index[at].deadline >= @last[member]
+            end
+            next unless fits
+            starts[selector] = pos
+            break
+          end
+          break unless starts.has_key?(selector)
+        end
+        next unless starts.size == lender.arms.size
+
+        # Publish atomically after matching every offset on every arm.
         members.each_with_index do |member, offset|
           donors = {} of Int32 => Int32
-          starts.each do |selector, start|
-            donor = arms[selector][start + offset]
-            busy[{selector, donor}] = @last[member]
-            donors[selector] = donor
+          lender.arms.each do |selector, arm|
+            at = starts[selector] + offset
+            donors[selector] = arm.slots[at]
+            arm.index[at] = Bound.new(arm.index[at].width, -1)
           end
-          loans[member] = NativeInstanceRootLoan.new(id, donors)
+          (reopen[@last[member] + 1] ||= [] of Reservation) << Reservation.new(candidate, starts, offset)
+          loans[member] = NativeInstanceRootLoan.new(lender.id, donors)
         end
+        index[candidate] = lender.bound
         break
       end
       true

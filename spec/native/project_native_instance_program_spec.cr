@@ -8180,9 +8180,8 @@ end
 
 private CHAIN_REUSE_ROOT_POLICY = "registered-static-root-table-chain-reuse-v9"
 
-# Each factory returns one of two disjoint linked lists. Keep all results
-# live across the final construction, then consume them in reverse order.
-private def chained_root_loan_program(groups : Int32, *, short_parent : Bool = false, overlap : Bool = false)
+# The factories return one of two disjoint lists of width 4, 2 or 1.
+private def root_loan_factories(& : String::Builder ->)
   prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
   source = String.build do |io|
     io << prefix
@@ -8197,6 +8196,16 @@ private def chained_root_loan_program(groups : Int32, *, short_parent : Bool = f
       io << "      if flag > 0\n        n0\n      else\n        n#{half}\n      end\n    end\n"
     end
     io << "  end\nowner = Node.new(1)\n"
+    yield io
+    io << "puts(owner.read(1))\n"
+  end
+  build_foreign_graph_variant(source)
+end
+
+# Keep all results live across the final construction, then consume
+# the results of each chain in reverse order.
+private def chained_root_loan_program(groups : Int32, *, short_parent : Bool = false, overlap : Bool = false)
+  root_loan_factories do |io|
     groups.times do |i|
       io << "a#{i} = owner.wide(#{i})\nb#{i} = owner.middle(#{i})\nc#{i} = owner.pick(#{i})\nd#{i} = Node.new(99)\n"
       io << "e#{i} = Node.new(101)\n" if overlap
@@ -8208,12 +8217,140 @@ private def chained_root_loan_program(groups : Int32, *, short_parent : Bool = f
       io << "puts(c#{i}.read(1))\n" unless short_parent
       io << "puts(b#{i}.read(1))\nputs(a#{i}.read(1))\n"
     end
-    io << "puts(owner.read(1))\n"
   end
-  build_foreign_graph_variant(source)
+end
+
+# Each pick publishes one slot on each arm. Keep the result deadlines in
+# source order so later picks cannot borrow earlier picks during construction.
+private def indexed_root_loan_program(count : Int32, *, expire : Bool = false)
+  root_loan_factories do |io|
+    (count + 1).times { |i| io << "p#{i} = owner.pick(#{i})\n" }
+    if expire
+      (1..count).each { |i| io << "puts(p#{i}.read(1))\n" }
+      count.times { |i| io << "t#{i} = Node.new(99)\nputs(t#{i}.read(1))\n" }
+      io << "puts(p0.read(1))\n"
+    else
+      (count + 1).times { |i| io << "b#{i} = Node.new(99)\n" }
+      (count + 1).times { |i| io << "puts(b#{i}.read(1))\n" }
+      (count + 1).times { |i| io << "puts(p#{i}.read(1))\n" }
+    end
+  end
 end
 
 describe "chained factory root slot loans" do
+  it "finds an older lender after many same-width sources expire" do
+    program = indexed_root_loan_program(48, expire: true)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      picks = program.invocations.select { |call| call.method_ir.method.name == "pick" }
+      targets = program.constructions.skip(1).map { |construction| plan.construction_root_slot(construction.logical_object_id) }
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 4096).not_nil!
+      targets.size.should eq(48)
+      schedule.branch_releases.size.should eq(49)
+      targets.each { |target| schedule.loans[target].result_id.should eq(picks.first.result_id) }
+    end
+  end
+
+  it "finds older same-width lenders while newer loans remain occupied" do
+    count = 64
+    program = indexed_root_loan_program(count)
+    # Establish that graph replay alone fits the budget. The pressure comes
+    # from selecting lenders, rather than enumerating branch alternatives.
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      replay = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 4096).not_nil!
+      replay.branch_releases.size.should eq(count + 1)
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      picks = program.invocations.select { |call| call.method_ir.method.name == "pick" }
+      borrowers = program.constructions.skip(1).map { |construction| plan.construction_root_slot(construction.logical_object_id) }
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 4096).not_nil!
+      borrowers.size.should eq(count + 1)
+      schedule.branch_releases.size.should eq(count + 1)
+      schedule.loans.size.should eq(count + 1)
+      borrowers.each_with_index do |slot, i|
+        schedule.loans[slot].result_id.should eq(picks[count - i].result_id)
+      end
+    end
+  end
+
+  it "reuses an expired loan while a newer donor remains occupied" do
+    program = root_loan_factories do |io|
+      io << <<-CRYSTAL
+        p0 = owner.pick(0)
+        p1 = owner.pick(1)
+        b0 = Node.new(31)
+        b1 = Node.new(37)
+        puts(b1.read(1))
+        b2 = Node.new(41)
+        puts(b2.read(1))
+        puts(b0.read(1))
+        puts(p0.read(1))
+        puts(p1.read(1))
+        CRYSTAL
+      io << '\n'
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      picks = program.invocations.select { |call| call.method_ir.method.name == "pick" }
+      borrowers = program.constructions.skip(1).map { |construction| plan.construction_root_slot(construction.logical_object_id) }
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      borrowers.map { |slot| schedule.loans[slot].result_id }.should eq([picks[1].result_id, picks[0].result_id, picks[0].result_id])
+      schedule.loans[borrowers[1]].donors.should eq(schedule.loans[borrowers[2]].donors)
+    end
+  end
+
+  it "skips a free start whose next slot is the receiver of the allocating call" do
+    program = root_loan_factories do |io|
+      io << <<-CRYSTAL
+        source = owner.wide(1)
+        first = Node.new(31)
+        second = Node.new(37)
+        puts(first.read(1))
+        pair = second.pick(1)
+        puts(pair.read(1))
+        puts(source.read(1))
+        CRYSTAL
+      io << '\n'
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      source, pair = {"wide", "pick"}.map do |name|
+        call = program.invocations.find! { |c| c.method_ir.method.name == name }
+        plan.invocation_root_slot(call.result_id).not_nil!
+      end
+      borrowers = program.constructions.skip(1).map { |c| plan.construction_root_slot(c.logical_object_id) }
+      # The first loan expires before pick. The second is live through
+      # pick itself, so the pair must use offsets 2 and 3 on both arms.
+      (borrowers + [pair, pair + 1]).each_with_index do |slot, offset|
+        schedule.loans[slot].donors.should eq({source => source + 4 + offset, source + 4 => source + offset})
+      end
+    end
+  end
+
+  it "bounds split width and deadline maxima even below the global visit cap" do
+    # Each pair supplies both bounds, but the wide member expires before
+    # the width-two requests and its long-lived sibling has only one slot.
+    program = root_loan_factories do |io|
+      24.times { |i| io << "a#{i} = owner.middle(1)\nb#{i} = owner.pick(1)\n" }
+      24.times { |i| io << "puts(a#{i}.read(1))\n" }
+      60.times { |i| io << "c#{i} = owner.pick(1)\nputs(c#{i}.read(1))\n" }
+      24.times { |i| io << "puts(b#{i}.read(1))\n" }
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!.branch_releases.size.should eq(108)
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      schedule.branch_releases.should be_empty
+      schedule.loans.should be_empty
+    end
+  end
+
   it "re-lends only surviving offsets after SROA leaves holes in both factories" do
     program = factory_root_loan_program(virtual: true, choice: true)
     with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
@@ -8322,8 +8459,18 @@ describe "chained factory root slot loans" do
     end
   end
 
-  it "keeps the hard cap on repeated misses and falls back to the entire v4 schedule" do
-    program = chained_root_loan_program(27)
+  it "needs only the single-chain budget per group through 51 independent chains" do
+    program = chained_root_loan_program(51)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 51 * 80).not_nil!
+      schedule.loans.size.should eq(51 * 7)
+      schedule.branch_releases.size.should eq(51 * 3)
+    end
+  end
+
+  it "keeps the hard cap on large chains and falls back to the entire v4 schedule" do
+    program = chained_root_loan_program(52)
     with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
       plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
       exhausted = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 100_000).not_nil!
