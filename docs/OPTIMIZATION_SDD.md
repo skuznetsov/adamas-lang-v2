@@ -370,6 +370,17 @@ facts at the assembler handoff and verify that the input bytes are
 unchanged. The local and returned allocation forms below distinguish
 method escape and field effects.
 
+### Local ownership elision
+
+Storage choice precedes local field optimizations. Under the experimental
+[hybrid profile](MEMORY_SDD.md#counted-local-ownership-and-joined-borrows),
+`Direct` emits real ARC and AtomicARC for an eligible closed program.
+`ElideLocalOwnership` uses the same proof and drop points, removing the
+header and all count traffic. Compare against the ordinary manifest to
+measure GC. The other schedules retain explicit counts on this path.
+If the ownership proof declines, the selected collector schedule still
+applies. A count mode alone grants no permission to replace GC.
+
 ### Local field forwarding
 
 The [instance schedule](../src/adamas_v2/native/native_instance_optimization.cr)

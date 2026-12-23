@@ -1,6 +1,6 @@
 require "spec"
 require "../../src/adamas_v2"
-require "../support/native_instance_bridge"
+require "../support/native_instance_program"
 require "../support/toolchain_manifest"
 
 alias SpecInstanceOpKind = AdamasV2::ProjectNativeInstanceIROperationKind
@@ -225,72 +225,8 @@ private def assert_native_field_write(source : AdamasV2::NativeInstanceFieldSour
   definition.write.same?(write).should be_true
 end
 
-private def instance_program_budget : AdamasV2::ProjectNominalIndexBudget
-  AdamasV2::ProjectNominalIndexBudget.new(
-    max_units: 8,
-    max_nodes: 20_000_i64,
-    max_require_edges: 16_i64,
-    max_events: 20_000_i64,
-    max_unit_depth: 4,
-    max_ast_depth: 256,
-    max_total_source_bytes: 65_536_i64,
-  )
-end
-
-private def capture_instance_program_origins(project_root : String, workspace_id : String) : AdamasV2::ProjectSourceOrigins
-  provider = AdamasV2::FileSourceProvider.new(
-    project_root: project_root,
-    workspace_id: workspace_id,
-    resolution_root_id: "#{workspace_id}-root",
-  )
-  session = AdamasV2::CompileSession.new(
-    source_provider: provider,
-    unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
-    budget: AdamasV2::CompileSessionBudget.new(
-      max_units: 8,
-      max_require_edges: 16,
-      max_dependency_depth: 4,
-      # The 460-pick control hits the planner cap in a single source unit.
-      max_file_bytes: 32_768_i64,
-      max_aggregate_bytes: 65_536_i64,
-      parse_budget: AdamasV2::ParseBudget.new,
-    ),
-  )
-  parsed = session.run(root_path: File.expand_path("main.cr", project_root))
-  unless parsed.readiness == AdamasV2::CompileReadiness::ReadyForSemanticPhase
-    detail = parsed.diagnostics.map { |diagnostic| "#{diagnostic.phase}/#{diagnostic.code}: #{diagnostic.message}" }.join("\n")
-    raise "compile session is not ready: #{detail}"
-  end
-  parsed.diagnostic_count.should eq(0)
-  sealed = AdamasV2::ProjectSourceOrigins.seal(parsed, instance_program_budget)
-  sealed.should be_a(AdamasV2::ProjectSourceOriginsSealed)
-  sealed.as(AdamasV2::ProjectSourceOriginsSealed).origins
-end
-
-private def build_instance_program(project_root : String, workspace_id : String) : Tuple(AdamasV2::ProjectSourceOrigins, AdamasV2::ProjectNativeInstanceProgram)
-  origins = capture_instance_program_origins(project_root, workspace_id)
-  built_inventory = AdamasV2::ProjectNativeInstanceInventory.build(origins, instance_program_budget)
-  unless built_inventory.is_a?(AdamasV2::ProjectNativeInstanceInventoryBuilt)
-    rejected = built_inventory.as(AdamasV2::ProjectNativeInstanceInventoryRejected)
-    raise "inventory rejected: #{rejected.code}: #{rejected.message}"
-  end
-  inventory = built_inventory.as(AdamasV2::ProjectNativeInstanceInventoryBuilt).inventory
-  environment = AdamasV2::SpecSupport::NativeInstanceBridge.pinned_environment
-  bindings_result = AdamasV2::ProjectNativeCoreBindingSet.build(environment, inventory)
-  unless bindings_result.is_a?(AdamasV2::ProjectNativeCoreBindingsBuilt)
-    rejected = bindings_result.as(AdamasV2::ProjectNativeCoreBindingsRejected)
-    raise "core bindings rejected: #{rejected.code}: #{rejected.message}"
-  end
-  bindings = bindings_result.as(AdamasV2::ProjectNativeCoreBindingsBuilt).bindings
-  result = AdamasV2::ProjectNativeInstanceProgramBuilder.build(inventory, bindings)
-  case result
-  when AdamasV2::ProjectNativeInstanceProgramBuilt
-    {origins, result.program}
-  when AdamasV2::ProjectNativeInstanceProgramRejected
-    raise "program rejected: #{result.code}: #{result.message}"
-  else
-    raise "program builder returned an unknown result"
-  end
+private def build_instance_program(project_root : String, workspace_id : String)
+  AdamasV2::SpecSupport::NativeInstanceProgram.build(project_root, workspace_id)
 end
 
 private FOREIGN_GRAPH_PROJECT = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-foreign-graph"))
@@ -1032,7 +968,7 @@ describe "partial graph placement" do
       plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
       setter = plan.method_irs.find! { |entry| entry.method.name == "replace" }
       AdamasV2::NativeInstanceOptimizationMode.values.each do |mode|
-        original = mode.direct? || mode.empty_schedule?
+        original = mode.direct? || mode.empty_schedule? || mode.elide_local_ownership?
         ir = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
         ir.scan(/%link_argument_\d+ = select i1 /).size.should eq(original ? 1 : 0)
         ir.scan(/%return_root_\d+(?:_\d+)? = select i1 /).size.should eq(original ? 2 : 1)
@@ -1080,7 +1016,7 @@ describe "partial graph placement" do
       setter = op.scalar_call.not_nil!.target
       _, b, c, d, hub = method_ir.allocations.map { |entry| "%value_#{entry.result_id}" }
       AdamasV2::NativeInstanceOptimizationMode.values.each do |mode|
-        original = mode.direct? || mode.empty_schedule?
+        original = mode.direct? || mode.empty_schedule? || mode.elide_local_ownership?
         llvm = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode)
         selects = llvm.scan(/(%link_argument_\d+(?:_\d+)?) = select i1 (%\w+), ptr (%\w+), ptr (%\w+)/)
         selects.size.should eq(original ? 5 : 3)
@@ -3597,8 +3533,8 @@ describe "local receiver alias IR seal" do
         owner = Counter.new(7, 40)
         puts(owner.good(7))
         CRYSTAL
-      origins = capture_instance_program_origins(File.realpath(scratch), "native-instance-alias-seal")
-      built = AdamasV2::ProjectNativeInstanceInventory.build(origins, instance_program_budget)
+      origins = AdamasV2::SpecSupport::NativeInstanceProgram.capture_instance_program_origins(File.realpath(scratch), "native-instance-alias-seal")
+      built = AdamasV2::ProjectNativeInstanceInventory.build(origins, AdamasV2::SpecSupport::NativeInstanceProgram.instance_program_budget)
       inventory = built.as(AdamasV2::ProjectNativeInstanceInventoryBuilt).inventory
       bindings = AdamasV2::ProjectNativeCoreBindingSet.build(
         AdamasV2::SpecSupport::NativeInstanceBridge.pinned_environment, inventory

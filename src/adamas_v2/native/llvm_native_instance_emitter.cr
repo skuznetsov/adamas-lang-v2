@@ -1,5 +1,6 @@
 require "./project_native_instance_emission_plan"
 require "./native_instance_optimization"
+require "./llvm_native_instance_ownership"
 
 module AdamasV2
   class NativeInstanceEmissionError < Exception
@@ -29,6 +30,7 @@ module AdamasV2
     @plan : ProjectNativeInstanceEmissionPlan
     @program : ProjectNativeInstanceProgram
     @lines : Array(String?)
+    @ownership : LLVMNativeInstanceOwnership?
     @main_values : Hash(Int32, String)
     @selected_roots : Hash(Int32, String)
     # Main has one success path. Earlier slot expressions dominate later
@@ -70,13 +72,18 @@ module AdamasV2
       unless plan.class == ProjectNativeInstanceEmissionPlan
         raise NativeInstanceEmissionError.new("InvalidPlan", "native instance emission requires an exact emission plan")
       end
-      plan.validate!
-      if !optimization.direct? || plan.runtime_facts.clears_roots_after_last_use?
-        fields = NativeInstanceOptimizationSchedule.run(plan, optimization, max_choice_visits: max_choice_visits)
+      # Validate the sealed input before either storage strategy emits code.
+      ownership = NativeInstanceOwnership.build(plan)
+      unless ownership
+        if !optimization.direct? || plan.runtime_facts.clears_roots_after_last_use?
+          fields = NativeInstanceOptimizationSchedule.run(plan, optimization, max_choice_visits: max_choice_visits)
+        end
+        if optimization.field_forwarding_enabled?
+          references = NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization)
+          choices = NativeInstanceOptimizationSchedule.choice_forwards(plan, optimization)
+        end
       end
-      references = NativeInstanceOptimizationSchedule.reference_forwards(plan, optimization) if optimization.field_forwarding_enabled?
-      choices = NativeInstanceOptimizationSchedule.choice_forwards(plan, optimization) if optimization.field_forwarding_enabled?
-      new(plan, fields, references, choices, optimization).emit
+      new(plan, fields, references, choices, optimization, ownership).emit
     rescue error : ProjectNativeInstanceEmissionPlanError
       raise NativeInstanceEmissionError.new(error.code, error.message.not_nil!)
     end
@@ -87,12 +94,14 @@ module AdamasV2
       @forwarded_references : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceReference)?,
       @forwarded_choices : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceChoiceOrigin)?,
       @optimization : NativeInstanceOptimizationMode,
+      ownership : NativeInstanceOwnership?,
     )
       @program = @plan.program
       # Each selective policy publishes once per generation. A later
       # generation can use the same address only after a volatile clear.
-      @walk_root_prefix = !@plan.runtime_facts.publishes_roots_once?
+      @walk_root_prefix = !ownership && !@plan.runtime_facts.publishes_roots_once?
       @lines = [] of String?
+      @ownership = LLVMNativeInstanceOwnership.new(ownership, @optimization.elide_local_ownership?, @lines) if ownership
       @main_values = {} of Int32 => String
       @selected_roots = {} of Int32 => String
       @next_check = 0
@@ -121,18 +130,22 @@ module AdamasV2
       end
       root_count = physical_root_count
       raise NativeInstanceEmissionError.new("EmptyProgram", "instance program has no rooted objects") if root_count <= 0
-      @lines << "@instance_roots = internal global [#{root_count} x ptr] zeroinitializer"
+      @lines << "@instance_roots = internal global [#{root_count} x ptr] zeroinitializer" unless @ownership
       @lines << "@fmt_int32_line = private unnamed_addr constant [4 x i8] c\"%d\\0A\\00\", align 1"
       @lines << ""
-      @lines << "declare void @#{@plan.runtime_facts.initialize_symbol}()"
-      @lines << "declare ptr @#{@plan.runtime_facts.scanned_allocation_symbol}(i64)"
-      @lines << "declare void @#{@plan.runtime_facts.root_registration_symbol}(ptr, ptr)"
+      if ownership = @ownership
+        ownership.declarations(!joined_thread.nil?)
+      else
+        @lines << "declare void @#{@plan.runtime_facts.initialize_symbol}()"
+        @lines << "declare ptr @#{@plan.runtime_facts.scanned_allocation_symbol}(i64)"
+        @lines << "declare void @#{@plan.runtime_facts.root_registration_symbol}(ptr, ptr)"
+      end
       @lines << "declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)"
       @lines << "declare void @llvm.trap()"
       @lines << "declare i32 @printf(ptr, ...)"
       if joined_thread
-        @lines << "declare i32 @GC_pthread_create(ptr, ptr, ptr, ptr)"
-        @lines << "declare i32 @GC_pthread_join(ptr, ptr)"
+        @lines << "declare i32 @#{thread_api}_create(ptr, ptr, ptr, ptr)"
+        @lines << "declare i32 @#{thread_api}_join(ptr, ptr)"
       end
       if foreign_retention
         @lines << "declare ptr @GC_base(ptr)"
@@ -667,23 +680,27 @@ module AdamasV2
       @lines << ""
     end
 
-    private def emit_main : Nil
+    private def emit_root_registration : Nil
       count = physical_root_count
-      @lines << "define i32 @main() {"
-      @lines << "entry:"
       count.times do |index|
         @lines << "  %root_slot_#{index} = getelementptr inbounds [#{count} x ptr], ptr @instance_roots, i64 0, i64 #{index}"
       end
       @lines << "  %root_table_end = getelementptr inbounds [#{count} x ptr], ptr @instance_roots, i64 0, i64 #{count}"
       @lines << "  call void @#{@plan.runtime_facts.initialize_symbol}()"
       @lines << "  call void @#{@plan.runtime_facts.root_registration_symbol}(ptr @instance_roots, ptr %root_table_end)"
+    end
+
+    private def emit_main : Nil
+      @lines << "define i32 @main() {"
+      @lines << "entry:"
+      emit_root_registration unless @ownership
 
       @program.instructions.each_with_index do |instruction, index|
         case instruction
         when ProjectNativeInstanceConstructInstruction
           emit_construction(instruction)
         when ProjectNativeInstanceAliasInstruction
-          # Local bindings reuse a root slot or a previously defined SSA value.
+          @ownership.try(&.retain(instruction.reference))
         when ProjectNativeInstanceInt32LiteralInstruction
           @main_values[instruction.result_id] = instruction.value.to_s
         when ProjectNativeInstanceInvocation
@@ -713,6 +730,7 @@ module AdamasV2
         end
         # Only on the normal continuation, after all uses including join
         # or TLS deletion. Trap paths never run lifetime cleanup.
+        @ownership.try(&.finish_instruction(index))
         if schedule = @field_schedule
           schedule.each_released_logical_root(index) do |original|
             if address = root_address?(original)
@@ -723,6 +741,10 @@ module AdamasV2
       end
       @lines << "  ret i32 0"
       @lines << "}"
+    end
+
+    private def thread_api : String
+      @ownership ? "pthread" : "GC_pthread"
     end
 
     private def emit_thread_entry(instruction : ProjectNativeInstanceJoinedThreadInstruction) : Nil
@@ -741,6 +763,7 @@ module AdamasV2
       @lines << "  %worker_call_result = call i32 @#{method_symbol}(ptr #{receiver}, i32 #{invocation.argument.as(Int32)})"
       @lines << "  %worker_context_result_slot = getelementptr inbounds %thread_context, ptr %opaque_context, i32 0, i32 1"
       @lines << "  store i32 %worker_call_result, ptr %worker_context_result_slot, align 4"
+      @ownership.try(&.drop_capture)
       @lines << "  ret ptr null"
       @lines << "}"
       @lines << ""
@@ -759,7 +782,8 @@ module AdamasV2
       @lines << "  store ptr #{receiver}, ptr %worker_context_receiver_slot, align 8"
       @lines << "  store i32 0, ptr %worker_context_result_slot, align 4"
       @lines << "  %worker_handle = alloca ptr, align 8"
-      @lines << "  %thread_create_status = call i32 @GC_pthread_create(ptr %worker_handle, ptr null, ptr @adamas_thread_entry, ptr %joined_thread_context)"
+      @ownership.try(&.retain(instruction.capture.receiver))
+      @lines << "  %thread_create_status = call i32 @#{thread_api}_create(ptr %worker_handle, ptr null, ptr @adamas_thread_entry, ptr %joined_thread_context)"
       @lines << "  %thread_create_failed = icmp ne i32 %thread_create_status, 0"
       @lines << "  br i1 %thread_create_failed, label %joined_thread_create_error, label %joined_thread_created"
       @lines << "joined_thread_create_error:"
@@ -767,7 +791,7 @@ module AdamasV2
       @lines << "  unreachable"
       @lines << "joined_thread_created:"
       @lines << "  %worker_handle_value = load ptr, ptr %worker_handle, align 8"
-      @lines << "  %thread_join_status = call i32 @GC_pthread_join(ptr %worker_handle_value, ptr null)"
+      @lines << "  %thread_join_status = call i32 @#{thread_api}_join(ptr %worker_handle_value, ptr null)"
       @lines << "  %thread_join_failed = icmp ne i32 %thread_join_status, 0"
       @lines << "  br i1 %thread_join_failed, label %joined_thread_join_error, label %joined_thread_joined"
       @lines << "joined_thread_join_error:"
@@ -1092,6 +1116,9 @@ module AdamasV2
     end
 
     private def reference_operand(reference : ProjectNativeInstanceReference, name : String) : String
+      if ownership = @ownership
+        return ownership.pointer(reference.as(ProjectNativeInstanceRootRef).slot)
+      end
       if reference.is_a?(ProjectNativeInstanceResultRef)
         if root = @selected_roots[reference.value_id]?
           @lines << "  #{name} = load volatile ptr, ptr #{root}"
@@ -1124,14 +1151,18 @@ module AdamasV2
     private def emit_construction(instruction : ProjectNativeInstanceConstructInstruction) : Nil
       logical_id = instruction.logical_object_id
       planned = @plan.class_for(instruction.klass.type_key)
-      original = @plan.construction_root_slot(logical_id)
-      address = root_address(original)
       suffix = logical_id.to_s
-      raw = "%allocated_#{suffix}"
-      emit_prior_root_stores(physical_root_slot(original), suffix) if @walk_root_prefix
-      emit_allocation(planned.layout, raw, suffix)
-      @lines << "  store volatile ptr #{raw}, ptr #{address}"
-      emit_root_reloads(physical_root_slot(original) + 1, suffix) if @walk_root_prefix
+      if ownership = @ownership
+        raw = ownership.allocate(logical_id, planned.layout.size_bytes) { |base| emit_null_check(base, suffix) }
+      else
+        raw = "%allocated_#{suffix}"
+        original = @plan.construction_root_slot(logical_id)
+        address = root_address(original)
+        emit_prior_root_stores(physical_root_slot(original), suffix) if @walk_root_prefix
+        emit_allocation(planned.layout, raw, suffix)
+        @lines << "  store volatile ptr #{raw}, ptr #{address}"
+        emit_root_reloads(physical_root_slot(original) + 1, suffix) if @walk_root_prefix
+      end
       initial_values = instruction.initial_values
       operands = initial_values.map_with_index do |argument, index|
         if argument.is_a?(ProjectNativeInstanceRootRef)
@@ -1217,9 +1248,13 @@ module AdamasV2
     end
 
     private def emit_allocation(layout : ProjectNativeInstanceLayout, raw : String, suffix : String) : Nil
+      @lines << "  #{raw} = call ptr @#{@plan.runtime_facts.scanned_allocation_symbol}(i64 #{layout.size_bytes})"
+      emit_null_check(raw, suffix)
+    end
+
+    private def emit_null_check(raw : String, suffix : String) : Nil
       failed = "allocation_failed_#{suffix}"
       ready = "allocation_ready_#{suffix}"
-      @lines << "  #{raw} = call ptr @#{@plan.runtime_facts.scanned_allocation_symbol}(i64 #{layout.size_bytes})"
       is_null = "%allocation_is_null_#{suffix}"
       @lines << "  #{is_null} = icmp eq ptr #{raw}, null"
       @lines << "  br i1 #{is_null}, label %#{failed}, label %#{ready}"

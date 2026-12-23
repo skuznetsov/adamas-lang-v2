@@ -1,0 +1,115 @@
+#include <errno.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct allocation {
+  void *address;
+  int live;
+};
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static struct allocation allocations[64];
+static int allocation_count;
+static int joined_count;
+static size_t prefix_size;
+static void *published;
+
+static void fail(const char *message) {
+  fprintf(stderr, "arc observer: %s\n", message);
+  fflush(stderr);
+  _Exit(42);
+}
+
+static int live_index(void *address) {
+  for (int i = allocation_count - 1; i >= 0; --i) {
+    if (allocations[i].live && allocations[i].address == address) return i;
+  }
+  return -1;
+}
+
+static int object_live(void *object) {
+  for (int i = allocation_count - 1; i >= 0; --i) {
+    if (allocations[i].live &&
+        (char *)allocations[i].address + prefix_size == object) return 1;
+  }
+  return 0;
+}
+
+void adamas_spec_begin(int prefix) {
+  if (prefix != 0 && prefix != 8) fail("unexpected prefix");
+  prefix_size = (size_t)prefix;
+}
+
+void *adamas_spec_malloc(size_t size) {
+  void *address = malloc(size);
+  if (!address) fail("malloc failed");
+  pthread_mutex_lock(&lock);
+  if (allocation_count == 64) fail("allocation table exhausted");
+  allocations[allocation_count++] = (struct allocation){address, 1};
+  pthread_mutex_unlock(&lock);
+  return address;
+}
+
+void *adamas_spec_fail_malloc(size_t size) {
+  (void)size;
+  return NULL;
+}
+
+void adamas_spec_free(void *address) {
+  if (!address) fail("unexpected null free");
+  pthread_mutex_lock(&lock);
+  int index = live_index(address);
+  if (index < 0) fail("unknown or duplicate free");
+  allocations[index].live = 0;
+  pthread_mutex_unlock(&lock);
+  free(address);
+}
+
+int adamas_spec_pthread_create(pthread_t *thread, const pthread_attr_t *attributes,
+                               void *(*entry)(void *), void *context) {
+  /* The first context field is the receiver pointer. */
+  pthread_mutex_lock(&lock);
+  memcpy(&published, context, sizeof(published));
+  if (!object_live(published)) fail("receiver dead at publication");
+  pthread_mutex_unlock(&lock);
+  return pthread_create(thread, attributes, entry, context);
+}
+
+int adamas_spec_pthread_join(pthread_t thread, void **result) {
+  pthread_mutex_lock(&lock);
+  if (!object_live(published)) fail("receiver dead before join");
+  pthread_mutex_unlock(&lock);
+  int status = pthread_join(thread, result);
+  pthread_mutex_lock(&lock);
+  if (!object_live(published)) fail("receiver dead during join");
+  if (status == 0) ++joined_count;
+  pthread_mutex_unlock(&lock);
+  return status;
+}
+
+void adamas_spec_finish(int expected_allocations, int expected_joins) {
+  pthread_mutex_lock(&lock);
+  if (allocation_count != expected_allocations) fail("allocation count mismatch");
+  if (joined_count != expected_joins) fail("join count mismatch");
+  for (int i = 0; i < allocation_count; ++i) {
+    if (allocations[i].live) fail("allocation still live at exit");
+  }
+  pthread_mutex_unlock(&lock);
+}
+
+int adamas_spec_refuse_create(pthread_t *thread, const pthread_attr_t *attributes,
+                              void *(*entry)(void *), void *context) {
+  (void)thread;
+  (void)attributes;
+  (void)entry;
+  (void)context;
+  return EAGAIN;
+}
+
+int adamas_spec_refuse_join(pthread_t thread, void **result) {
+  /* Reap the real worker before reporting failure to the generated caller. */
+  int status = adamas_spec_pthread_join(thread, result);
+  return status == 0 ? EINVAL : status;
+}

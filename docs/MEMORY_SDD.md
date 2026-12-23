@@ -8,6 +8,8 @@
 
 The product target includes a hybrid stack of slab allocation, ARC, atomic ARC, and GC, selected using analyses that reduce manual ownership/lifetime work and may reduce compile-time and LLVM optimization work. The intended convenience and any advantage over Rust's borrowing model are hypotheses: compare representative programs and explicit guarantees. Runtime speed, compile time, LLVM time, memory use, and LSP latency are separate measures. No source label or selected analysis fact proves a benefit.
 
+The experimental [ownership profile](#counted-local-ownership-and-joined-borrows)
+supports local ARC, atomic ARC and count elision for closed scalar objects.
 The current v2 native instance path provides a source-backed GC baseline for
 the first shadow slice. The baseline retains slot contents until exit.
 The opt-in [last-use policy](#last-use-of-native-roots) shortens binding
@@ -853,6 +855,72 @@ eligibility. Check a saved child across forced collection, an omitted
 retirement, a successful loan at its budget boundary and incompatible
 per-arm requests. Revisit these bounds if replay stops touching every
 possible returned origin on each direct use.
+
+### Counted local ownership and joined borrows
+
+The opt-in runtime profile `bdwgc-8.2.12-hybrid-arc-v1` admits an owned
+heap before committing to a collector request. The shipped manifest stays
+on the scanned heap. [The proof](../src/adamas_v2/native/native_instance_ownership.cr)
+starts with the same exact emission plan, validated against the current
+manifest, layout, source, core bindings and method catalog. A stale plan
+fails compilation. A valid plan outside the following domain keeps its
+entire GC schedule, including the selected root policy. No allocation
+crosses heaps.
+
+* Require the measured arm64 Darwin target, alignment dividing eight,
+  checked room for an eight-byte prefix, scalar constructors in main and
+  initialized Int32 fields. Only the validated initializer writes fields.
+  Neither padding nor uninitialized storage is observable.
+* Follow direct construction IDs through local aliases in straight-line
+  main. Admit scalar literals, checked addition, output and direct calls
+  to leaf methods that read Int32 fields, add and return an Int32. Check
+  the whole emitted method catalog. Reject finalizers, reference fields,
+  mutators, allocating methods, indirect captures, foreign retention and
+  unknown instructions from this proof.
+* The only permitted publication is the existing direct, read-only
+  joined worker. Its context belongs to main through successful join.
+  Publish initialized fields before create and consume the result after
+  join. The thread API provides ordering. Atomic reference counts alone
+  cannot protect mutable fields.
+
+The [counted implementation](../src/adamas_v2/native/llvm_native_instance_ownership.cr)
+uses one checked `malloc` per construction. A private i64 at the base
+starts at one. The object following it keeps the measured class header
+and field offsets. Each alias adds one reference. At every normal
+instruction boundary the count of a live object equals one plus the
+aliases introduced so far. During publication the worker temporarily
+owns one additional reference, acquired before create and dropped after
+its last access. Only this receiver uses atomic operations, with monotonic
+retain and acquire-release decrement. Even one alias per instruction
+plus a capture fits i64. Only the final decrement frees the allocation
+base. No callback can observe the reference count.
+
+The proof records each construction, alias and receiver use in program
+order. A joined instruction ends after join. Every accepted instruction
+uses at most one object, so its final-use slot holds at most one drop
+group. Release all aliases and the owner there, including an unused
+construction at its initializer. The owner dominates every borrowed
+use, and no alias or outstanding worker exists beyond that group.
+Consequently `ElideLocalOwnership` may erase all increments, decrements
+and the prefix and free the object directly at the same point. This
+changes request size. Each mode checks its actual allocation for null
+before initialization and traps on failure. On LLVM 22.1.8 the declarations
+of both allocator functions carry `nobuiltin`. Applying it only at call
+sites allowed O2 to discard the null trap on the synchronous fixture.
+Checked arithmetic remains observable.
+Trap and failed create/join terminate the process without running
+normal-path cleanup. The initial delivery still links the collector.
+
+The [product controls](../spec/native/native_instance_arc_product_spec.cr)
+compare uninstrumented outputs with pinned Crystal, inspect the real
+release bitcode before code generation and interpose a [C observer](../spec/native/fixtures/instance-arc-observer.c)
+on separate builds. Check balance, distinct local and atomic families,
+worker lifetime, later uses after join, missing releases, null allocation,
+thread failures and GC fallback. Requalify on changes to accepted
+instructions, initialization, alias binding, layout, target, publication
+or cleanup. This argument covers the stated finite language. General
+borrows, mixed object graphs, cycles, asynchronous publication and
+equivalence to Rust's memory safety guarantees remain open.
 
 ### First returned method allocation
 

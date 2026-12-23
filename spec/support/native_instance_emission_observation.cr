@@ -83,12 +83,14 @@ module AdamasV2
       getter assembler_input : String? = nil
 
       getter link_object : String?
+      getter inspect_bitcode : Proc(String, Nil)?
 
       def initialize(
         @report_enabled : Bool,
         @add_metadata : Bool,
         @transform_ir : Proc(String, String)? = nil,
         @link_object : String? = nil,
+        @inspect_bitcode : Proc(String, Nil)? = nil,
       )
       end
 
@@ -229,6 +231,8 @@ module AdamasV2
       if observation = SpecSupport::NativeInstanceEmissionObservation.active
         if name == "llvm_as"
           observation.before_assembly(arguments.first)
+        elsif name == "llc" && (inspect_bitcode = observation.inspect_bitcode)
+          inspect_bitcode.call(arguments[arguments.index!("-o") - 1])
         elsif name == "clang" && (object = observation.link_object)
           arguments = arguments + [object]
         end

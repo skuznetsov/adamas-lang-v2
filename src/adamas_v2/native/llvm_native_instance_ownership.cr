@@ -1,0 +1,93 @@
+require "./native_instance_ownership"
+
+module AdamasV2
+  # A counter precedes the measured object, leaving its class header and field
+  # layout intact. No owned pointer crosses into the GC ABI.
+  class LLVMNativeInstanceOwnership
+    private PREFIX_BYTES = 8_u64
+
+    def initialize(@proof : NativeInstanceOwnership, @elide : Bool, @lines : Array(String?))
+    end
+
+    def declarations(joined : Bool) : Nil
+      # LLVM 22 can still infer allocator semantics and fold away the
+      # null trap if nobuiltin appears only at the call sites.
+      @lines << "declare ptr @malloc(i64) nobuiltin"
+      @lines << "declare void @free(ptr) nobuiltin"
+      return if @elide
+      counters(atomic: false)
+      counters(atomic: true) if joined
+    end
+
+    # The only extra owners are local aliases and a single joined capture.
+    # Even Int32::MAX instructions cannot overflow a 64-bit count.
+    private def counters(*, atomic : Bool) : Nil
+      name = atomic ? "atomic" : "arc"
+      {"retain", "release"}.each do |operation|
+        retain = operation == "retain"
+        op = retain ? "add" : "sub"
+        @lines << "define internal void @adamas_#{name}_#{operation}(ptr %object) {"
+        @lines << "  %base = getelementptr inbounds i8, ptr %object, i64 -#{PREFIX_BYTES}"
+        if atomic
+          order = retain ? "monotonic" : "acq_rel"
+          @lines << "  %old = atomicrmw #{op} ptr %base, i64 1 #{order}, align 8"
+        else
+          @lines << "  %old = load i64, ptr %base, align 8"
+          @lines << "  %next = #{op} i64 %old, 1"
+          @lines << "  store i64 %next, ptr %base, align 8"
+        end
+        unless retain
+          @lines << "  %last = icmp eq i64 %old, 1"
+          @lines << "  br i1 %last, label %destroy, label %done"
+          @lines << "destroy:"
+          @lines << "  call void @free(ptr %base)"
+          @lines << "  br label %done"
+          @lines << "done:"
+        end
+        @lines << "  ret void"
+        @lines << "}"
+      end
+    end
+
+    def allocate(id : Int32, bytes : UInt64, &check : String ->) : String
+      object = pointer(id)
+      base = @elide ? object : "%counted_#{id}"
+      size = @elide ? bytes : bytes + PREFIX_BYTES
+      # Keep the allocator and its checked failure observable at O2.
+      @lines << "  #{base} = call ptr @malloc(i64 #{size})"
+      yield base
+      unless @elide
+        @lines << "  store i64 1, ptr #{base}, align 8"
+        @lines << "  #{object} = getelementptr inbounds i8, ptr #{base}, i64 #{PREFIX_BYTES}"
+      end
+      object
+    end
+
+    def pointer(id : Int32) : String
+      "%allocated_#{id}"
+    end
+
+    def retain(reference : ProjectNativeInstanceReference) : Nil
+      return if @elide
+      id = reference.as(ProjectNativeInstanceRootRef).slot
+      family = @proof.atomic?(id) ? "atomic" : "arc"
+      @lines << "  call void @adamas_#{family}_retain(ptr #{pointer(id)})"
+    end
+
+    def drop_capture : Nil
+      @lines << "  call void @adamas_atomic_release(ptr %worker_receiver)" unless @elide
+    end
+
+    def finish_instruction(index : Int32) : Nil
+      @proof.each_drop(index) do |id, aliases|
+        if @elide
+          @lines << "  call void @free(ptr #{pointer(id)})"
+        else
+          family = @proof.atomic?(id) ? "atomic" : "arc"
+          # Release aliases and the dominating owner after all uses and joins.
+          (aliases + 1).times { @lines << "  call void @adamas_#{family}_release(ptr #{pointer(id)})" }
+        end
+      end
+    end
+  end
+end

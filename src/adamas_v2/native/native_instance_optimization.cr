@@ -11,6 +11,7 @@ module AdamasV2
     ForwardLocalFields
     ElideLocalStores
     ScalarReplaceLocalFields
+    ElideLocalOwnership
 
     def field_forwarding_enabled? : Bool
       forward_local_fields? || elide_local_stores? || scalar_replace_local_fields?
