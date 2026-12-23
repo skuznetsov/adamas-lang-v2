@@ -8177,3 +8177,162 @@ describe "factory root slot loans" do
     end
   end
 end
+
+private CHAIN_REUSE_ROOT_POLICY = "registered-static-root-table-chain-reuse-v9"
+
+# Each factory returns one of two disjoint linked lists. Keep all results
+# live across the final construction, then consume them in reverse order.
+private def chained_root_loan_program(groups : Int32, *, short_parent : Bool = false, overlap : Bool = false)
+  prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+  source = String.build do |io|
+    io << prefix
+    {"wide" => 8, "middle" => 4, "pick" => 2}.each do |name, count|
+      io << "    def #{name}(flag : ::Int32) : ::Node\n"
+      count.times { |i| io << "      n#{i} = ::Node.new(#{i + 10})\n" }
+      half = count // 2
+      2.times do |arm|
+        start = arm * half
+        (half - 1).times { |offset| io << "      n#{start + offset}.replace(n#{start + offset + 1}, 0)\n" }
+      end
+      io << "      if flag > 0\n        n0\n      else\n        n#{half}\n      end\n    end\n"
+    end
+    io << "  end\nowner = Node.new(1)\n"
+    groups.times do |i|
+      io << "a#{i} = owner.wide(#{i})\nb#{i} = owner.middle(#{i})\nc#{i} = owner.pick(#{i})\nd#{i} = Node.new(99)\n"
+      io << "e#{i} = Node.new(101)\n" if overlap
+    end
+    groups.times do |i|
+      io << "puts(c#{i}.read(1))\n" if short_parent
+      io << "puts(d#{i}.read(1))\n"
+      io << "puts(e#{i}.read(1))\n" if overlap
+      io << "puts(c#{i}.read(1))\n" unless short_parent
+      io << "puts(b#{i}.read(1))\nputs(a#{i}.read(1))\n"
+    end
+    io << "puts(owner.read(1))\n"
+  end
+  build_foreign_graph_variant(source)
+end
+
+describe "chained factory root slot loans" do
+  it "re-lends only surviving offsets after SROA leaves holes in both factories" do
+    program = factory_root_loan_program(virtual: true, choice: true)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      first, second = {"choose", "fresh"}.map { |name| program.invocations.find! { |call| call.method_ir.method.name == name } }
+      base = plan.invocation_root_slot(second.result_id).not_nil!
+      last = plan.construction_root_slot(program.constructions.last.logical_object_id)
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      proof.physical_allocation_count(first.method_ir).should eq(4)
+      proof.physical_allocation_count(second.method_ir).should eq(2)
+      proof.physical_root_count.should eq(5)
+      proof.borrowed_root?(base + 1).should be_false
+      proof.borrowed_roots(second.result_id).not_nil![last].should eq({base => base + 2, base + 2 => base})
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode))
+      main.should_not contain("%borrowed_root_#{base + 1}")
+      main.should contain("%borrowed_root_#{last} = phi ptr")
+    end
+  end
+
+  it "requires a sufficient immediate deadline even when the original donor lives longer" do
+    program = chained_root_loan_program(1, short_parent: true)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      schedule.loans.size.should eq(6)
+      last = plan.construction_root_slot(program.constructions.last.logical_object_id)
+      schedule.loans.has_key?(last).should be_false
+    end
+  end
+
+  it "excludes overlapping siblings even when both fit the immediate deadline" do
+    program = chained_root_loan_program(1, overlap: true)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      parent = program.invocations.find! { |call| call.method_ir.method.name == "pick" }
+      d, e = program.constructions.last(2).map { |construction| plan.construction_root_slot(construction.logical_object_id) }
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      schedule.loans[d].result_id.should eq(parent.result_id)
+      schedule.loans.has_key?(e).should be_false
+    end
+  end
+
+  it "re-lends multi-slot reservations through four consecutive generations" do
+    program = chained_root_loan_program(1)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      calls = {"wide", "middle", "pick"}.map { |name| program.invocations.find! { |call| call.method_ir.method.name == name } }
+      bases = calls.map { |call| plan.invocation_root_slot(call.result_id).not_nil! }
+      d = plan.construction_root_slot(program.constructions.last.logical_object_id)
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      calls.map(&.method_ir.allocation_count).should eq({8, 4, 2})
+      {1, 2}.each do |generation|
+        count = calls[generation].method_ir.allocation_count
+        count.times do |offset|
+          loan = schedule.loans[bases[generation] + offset]
+          loan.result_id.should eq(calls[generation - 1].result_id)
+          loan.donors.keys.to_set.should eq(Set{bases[generation - 1], bases[generation - 1] + count})
+        end
+      end
+      schedule.loans[d].result_id.should eq(calls[2].result_id)
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::Direct))
+      main.should contain("icmp eq ptr %selected_root_#{calls[2].result_id}, %borrowed_root_#{bases[2]}")
+      main.should contain("ptr %borrowed_root_#{d}")
+      schedule.loans[d].donors.keys.to_set.should eq(Set{bases[2], bases[2] + 1})
+    end
+  end
+
+  it "handles independent deep chains without enumerating their combined choices" do
+    program = chained_root_loan_program(10)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 4096).not_nil!
+      schedule.loans.size.should eq(70)
+      schedule.branch_releases.size.should eq(30)
+      mode = AdamasV2::NativeInstanceOptimizationMode::Direct
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      proof.physical_root_count.should eq(81)
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode))
+      phis = main.lines.select { |line| line.includes?("%borrowed_root_") && line.includes?(" = phi ptr ") }
+      phis.size.should eq(70)
+      phis.sum(&.count('[')).should eq(140)
+      phis.all? { |line| line.count('[') == 2 }.should be_true
+    end
+  end
+
+  it "charges the final hop and discards earlier loans when one visit short" do
+    program = chained_root_loan_program(1)
+    replay = 0
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      replay = (0..256).find! do |budget|
+        !AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: budget).not_nil!.branch_releases.empty?
+      end
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      # Three searches, two arms per search and widths 4, 2 and 1 on each arm.
+      limit = replay + 3 * (1 + 2) + 2 * (4 + 2 + 1)
+      full = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: limit).not_nil!
+      full.loans.size.should eq(7)
+      full.branch_releases.should_not be_empty
+      short = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: limit - 1).not_nil!
+      short.loans.should be_empty
+      short.branch_releases.should be_empty
+    end
+  end
+
+  it "keeps the hard cap on repeated misses and falls back to the entire v4 schedule" do
+    program = chained_root_loan_program(27)
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, CHAIN_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      exhausted = AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: 100_000).not_nil!
+      exhausted.loans.should be_empty
+      exhausted.branch_releases.should be_empty
+      with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, REUSABLE_ROOT_POLICY) do |fallback_path|
+        fallback = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(fallback_path))
+        exhausted.releases.should eq(AdamasV2::NativeInstanceRootLifetime.analyze(fallback).not_nil!.releases)
+      end
+    end
+  end
+end

@@ -321,12 +321,9 @@ module AdamasV2
       # reservation can change fragmentation of later contiguous ranges.
       trial = slots.dup
       schedule.loans.each_key { |borrower| trial[borrower] = nil }
-      schedule.loans.each_value do |loan|
-        return unless loan.donors.all? { |selector, donor| trial[selector] && trial[donor] }
-      end
       capacity = NativeInstanceRootReuse.pack(plan, trial, count, schedule.releases)
       return unless capacity < @physical_root_count
-      return if plan.runtime_facts.reuses_factory_roots? && !contiguous_factory_loans?(plan, slots, trial, schedule.loans)
+      return unless valid_root_loans?(plan, slots, trial, schedule)
       @physical_slots = trial
       @physical_root_count = capacity
       schedule.loans.each do |borrower, loan|
@@ -334,21 +331,53 @@ module AdamasV2
       end
     end
 
-    # The callee uses base + offset. Check the packed layout independently
-    # of the ranks used during search, including any holes left by SROA.
-    private def contiguous_factory_loans?(plan, original, trial, loans) : Bool
-      plan.program.invocations.each do |call|
-        first = plan.invocation_root_slot(call.result_id) || next
-        members = (first...(first + call.method_ir.allocation_count)).select { |slot| original[slot] }
-        next unless members.any? { |slot| loans.has_key?(slot) }
-        base = loans[members.first]? || return false
-        members.each_with_index do |member, offset|
-          loan = loans[member]? || return false
-          return false unless loan.result_id == base.result_id && loan.donors.size == base.donors.size
-          base.donors.each do |selector, start|
-            donor = loan.donors[selector]? || return false
-            return false unless trial[donor] == trial[start].not_nil! + offset
+    private record Lender, positions : Hash(Int32, Int32), drops : Hash(Int32, Set(Int32))
+
+    # Check the final layout in program order. Once every incoming arm
+    # proves base + offset, the offsets alone suffice for the next call.
+    # No ancestor choices or paths are copied into a descendant's proof.
+    private def valid_root_loans?(plan, original, trial, schedule) : Bool
+      loans = schedule.loans
+      lenders = {} of Int32 => Lender
+      plan.program.instructions.each do |instruction|
+        case instruction
+        when ProjectNativeInstanceConstructInstruction
+          slot = plan.construction_root_slot(instruction.logical_object_id)
+          next unless loans.has_key?(slot)
+          return false unless valid_borrowed_run?([slot], loans, lenders)
+        when ProjectNativeInstanceInvocation
+          id = instruction.result_id
+          first = plan.invocation_root_slot(id) || next
+          members = (first...(first + instruction.method_ir.allocation_count)).select { |slot| original[slot] }
+          borrowed = members.any? { |slot| loans.has_key?(slot) }
+          if borrowed
+            return false unless valid_borrowed_run?(members, loans, lenders)
+            next unless plan.runtime_facts.relends_factory_roots?
           end
+          arms = schedule.branch_releases[id]? || next
+          positions = {} of Int32 => Int32
+          members.each_with_index do |slot, offset|
+            positions[slot] = borrowed ? offset : (trial[slot] || return false)
+          end
+          lenders[id] = Lender.new(positions, arms.transform_values(&.to_set))
+        end
+      end
+      true
+    end
+
+    private def valid_borrowed_run?(members, loans, lenders) : Bool
+      base = loans[members.first]? || return false
+      source = lenders[base.result_id]? || return false
+      return false unless base.donors.size == source.drops.size && !base.donors.empty?
+      members.each_with_index do |member, offset|
+        loan = loans[member]? || return false
+        return false unless loan.result_id == base.result_id && loan.donors.size == base.donors.size
+        base.donors.each do |selector, start|
+          return false unless source.positions.has_key?(selector)
+          donor = loan.donors[selector]? || return false
+          return false unless source.drops[selector]?.try(&.includes?(donor))
+          position = source.positions[start]? || return false
+          return false unless source.positions[donor]? == position + offset
         end
       end
       true

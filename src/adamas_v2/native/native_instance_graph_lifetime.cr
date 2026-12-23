@@ -73,13 +73,14 @@ module AdamasV2
       NativeInstanceRootSchedule.new(releases, @branches, loans)
     end
 
-    # Keep each loan inside one factory's static reservation. Its arms are
-    # mutually exclusive, so only borrowers on the same arm can conflict.
-    # Search newest first without enumerating combinations of factories.
+    # A loan occupies each donor through the borrower's own deadline, even
+    # if the borrower clears it earlier. Every subloan fits that same window.
+    # Only siblings on the same arm need a conflict check.
     private def plan_loans(loans : Hash(Int32, NativeInstanceRootLoan)) : Bool
       sources = [] of Int32
       busy = {} of Tuple(Int32, Int32) => Int32
       factories = @plan.runtime_facts.reuses_factory_roots?
+      chains = @plan.runtime_facts.relends_factory_roots?
       @plan.program.instructions.each_with_index do |instruction, index|
         case instruction
         when ProjectNativeInstanceInvocation
@@ -89,8 +90,8 @@ module AdamasV2
             members = (first...(first + instruction.method_ir.allocation_count)).select { |slot| rank(slot) }
             unless members.empty?
               return false unless lend(members, index, sources, busy, loans)
-              # Re-lending would require a product of independent choices.
-              next if loans.has_key?(members.first)
+              # The next loan refers only to this call's slot addresses.
+              next if !chains && loans.has_key?(members.first)
             end
           end
           next unless arms = @branches[id]?

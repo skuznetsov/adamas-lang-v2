@@ -40,6 +40,10 @@ Only accept a contiguous range on every arm, with a separate deadline
 for each surviving allocation. Check the final packing before publishing
 the schedule. Both getter forwarding and branch retirement use the same
 runtime slot addresses as the allocating call.
+The opt-in [v9 policy](MEMORY_SDD.md#relending-a-range-through-dynamic-factories)
+composes those addresses across calls. Verify each new range against one
+already checked lender and reuse its SSA addresses directly. The number
+of phi inputs is the sum of the donor mappings for accepted loans.
 
 **Compatibility base:** Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Keep this pin during ordinary SDD edits; changing it requires an explicit re-pin and refreshed compatibility differentials. Language extensions remain additive and gated.
 **Scope:** Optional Crystal-specific optimization and its handoff to LLVM. This is not a language, inference, layout/ABI, or hybrid-memory implementation specification; those boundaries are linked below.

@@ -9222,3 +9222,148 @@ describe "ProductCompiler reused factory root ranges" do
     end
   end
 end
+
+private def chain_reuse_source(choice : Int32, second : Int32) : String
+  <<-CRYSTAL
+    class Node
+      def initialize(@value : ::Int32)
+        @link = self
+      end
+
+      def replace(other : ::Node, unused : ::Int32) : ::Int32
+        @link = other
+        17
+      end
+
+      def link(unused : ::Int32) : ::Node
+        @link
+      end
+
+      def read(delta : ::Int32) : ::Int32
+        @value + delta
+      end
+
+      def choose(value : ::Int32) : ::Node
+        first = ::Node.new(value)
+        child = ::Node.new(30)
+        second = ::Node.new(40)
+        other = ::Node.new(50)
+        first.replace(child, 0)
+        second.replace(other, 0)
+        if value > 30
+          first
+        else
+          second
+        end
+      end
+
+      def make(value : ::Int32) : ::Node
+        child = ::Node.new(value)
+        result = ::Node.new(60)
+        if value > 70
+          child
+        else
+          result
+        end
+      end
+
+      def single(value : ::Int32) : ::Node
+        result = ::Node.new(value)
+        result
+      end
+    end
+
+    owner = Node.new(10)
+    chosen = owner.choose(#{choice})
+    made = owner.make(#{second})
+    last = owner.single(90)
+    puts(last.read(1))
+    puts(made.read(1))
+    puts(chosen.read(1))
+    puts(chosen.link(0).read(1))
+    puts(owner.read(1))
+    CRYSTAL
+end
+
+private def chain_reuse_manifest(scratch : String, *, partial : Bool) : String
+  manifest = JSON.parse(File.read(factory_reuse_manifest(scratch, partial: partial)))
+  manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-chain-reuse-v9")
+  path = File.join(scratch, "chain-reuse-manifest.json")
+  File.write(path, manifest.to_json)
+  path
+end
+
+# Reverse the two dynamic donors of C. Both addresses dominate its loan
+# selection, but the reversed choice would overwrite B's surviving object.
+private def corrupt_chain_donor(ir : String) : String
+  phi = ir.lines.reverse.find! do |line|
+    line.includes?(" = phi ptr ") && line.split(" = phi ptr ").last.scan(/%borrowed_root_\d+/).map(&.[0]).uniq.size == 2
+  end
+  prefix, incoming = phi.split(" = phi ptr ")
+  donors = incoming.scan(/%borrowed_root_\d+/).map(&.[0]).uniq
+  changed = prefix + " = phi ptr " + incoming.gsub(/%borrowed_root_\d+/) { |name| name == donors[0] ? donors[1] : donors[0] }
+  replace_native_instance_ir_line(ir, phi, changed)
+end
+
+private def omit_chain_clear(ir : String) : String
+  # The two arms retire one B slot each. Preserve the later cleanup so the
+  # probe must detect the missing clear before C is published.
+  clears = ir.lines.select(&.starts_with?("  store volatile ptr null, ptr %borrowed_root_")).first(2)
+  clears.size.should eq(2)
+  clears.each { |line| ir = ir.sub("#{line}\n", "") }
+  ir
+end
+
+describe "ProductCompiler chained root loans" do
+  it "re-lends only the unselected B slot after A lends its unselected range" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("chain-reuse") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-chain-reuse.c"))
+      {11, 71}.each do |choice|
+        {20, 80}.each do |second|
+          project = File.join(scratch, "project-#{choice}-#{second}")
+          Dir.mkdir(project)
+          File.write(File.join(project, "main.cr"), chain_reuse_source(choice, second))
+          oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+          oracle[:success].should be_true, oracle[:stderr]
+          expected = "91\n#{second > 70 ? 81 : 61}\n#{choice > 30 ? "72\n31" : "41\n51"}\n11\n"
+          oracle[:stdout].should eq(expected)
+          {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+            partial = !schedule.direct?
+            mode = partial ? "release" : "debug"
+            old = observe_native_instance_emission(project, File.join(scratch, "v8-#{choice}-#{second}-#{schedule}"), mode,
+              manifest: factory_reuse_manifest(scratch, partial: partial), instance_optimization: schedule)
+            output = File.join(scratch, "v9-#{choice}-#{second}-#{schedule}")
+            observed = observe_native_instance_emission(project, output, mode,
+              manifest: chain_reuse_manifest(scratch, partial: partial), instance_optimization: schedule,
+              transform_ir: ->(ir : String) { instrument_dynamic_reuse(ir) }, link_object: host)
+            count = ->(ir : String) { ir.match(/@instance_roots = internal global \[(\d+) x ptr\]/).not_nil![1].to_i }
+            {count.call(old.assembler_input.not_nil!), count.call(observed.assembler_input.not_nil!)}.should eq({6, 5})
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"),
+              args: [choice.to_s, second.to_s], output: stdout, error: stderr)
+            status.success?.should be_true, "#{choice} #{second} #{schedule} (#{status}): #{stderr}"
+            stderr.to_s.should be_empty
+            stdout.to_s.should eq(expected + "all chain roots collected\n")
+            if choice == 11 && second == 20 && schedule.direct?
+              {
+                {"wrong-donor", ->(ir : String) { corrupt_chain_donor(ir) }, 21, "C used slot"},
+                {"missing-clear", ->(ir : String) { omit_chain_clear(ir) }, 23, "B donor"},
+              }.each do |name, mutate, code, diagnostic|
+                broken = File.join(scratch, name)
+                observe_native_instance_emission(project, broken, mode,
+                  manifest: chain_reuse_manifest(scratch, partial: partial), instance_optimization: schedule,
+                  transform_ir: ->(ir : String) { instrument_dynamic_reuse(mutate.call(ir)) }, link_object: host)
+                broken_stdout, broken_stderr = IO::Memory.new, IO::Memory.new
+                broken_status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(broken, "bundle/bin/program"),
+                  args: [choice.to_s, second.to_s], output: broken_stdout, error: broken_stderr)
+                broken_status.exit_code?.should eq(code), broken_stderr.to_s
+                broken_stderr.to_s.should contain(diagnostic)
+                broken_stdout.to_s.should be_empty
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end

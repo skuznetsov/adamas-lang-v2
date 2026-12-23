@@ -5,6 +5,17 @@ require "random/secure"
 require "../../src/adamas_v2/native/native_instance_runtime_facts"
 require "../support/toolchain_manifest"
 
+private SELECTIVE_INSTANCE_ROOT_POLICIES = {
+  "registered-static-root-table-publish-once-v2",
+  "registered-static-root-table-last-use-v3",
+  "registered-static-root-table-reuse-v4",
+  "registered-static-root-table-graph-v5",
+  "registered-static-root-table-branch-v6",
+  "registered-static-root-table-dynamic-reuse-v7",
+  "registered-static-root-table-factory-reuse-v8",
+  "registered-static-root-table-chain-reuse-v9",
+}
+
 private def native_instance_runtime_manifest_path : String
   AdamasV2::SpecSupport.toolchain_manifest_path
 end
@@ -452,6 +463,19 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
       factory.allocation_effects.should eq(dynamic.allocation_effects)
       factory.target_key_sha256.should_not eq(dynamic.target_key_sha256)
       expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { dynamic.assert_current! }
+
+      rewrite_native_instance_runtime_manifest(path) do |document|
+        native_instance_runtime_extension(document)["root_policy"].as_h["id"] =
+          JSON::Any.new("registered-static-root-table-chain-reuse-v9")
+      end
+      chain = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      factory.relends_factory_roots?.should be_false
+      chain.relends_factory_roots?.should be_true
+      chain.reuses_factory_roots?.should be_true
+      chain.publishes_roots_once?.should be_true
+      chain.allocation_effects.should eq(factory.allocation_effects)
+      chain.target_key_sha256.should_not eq(factory.target_key_sha256)
+      expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { factory.assert_current! }
     end
   end
 
@@ -463,7 +487,7 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
           policy = native_instance_runtime_extension(document)["root_policy"].as_h
           policy[key] = JSON::Any.new(!policy[key].as_bool)
         end
-        {"registered-static-root-table-publish-once-v2", "registered-static-root-table-last-use-v3", "registered-static-root-table-reuse-v4", "registered-static-root-table-graph-v5", "registered-static-root-table-branch-v6", "registered-static-root-table-dynamic-reuse-v7", "registered-static-root-table-factory-reuse-v8"}.each do |id|
+        SELECTIVE_INSTANCE_ROOT_POLICIES.each do |id|
           rewrite_native_instance_runtime_manifest(path) do |document|
             native_instance_runtime_extension(document)["root_policy"].as_h["id"] = JSON::Any.new(id)
           end
@@ -484,7 +508,7 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
         collector["library_path"] = JSON::Any.new(copy)
         collector["library_sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(copy)))
       end
-      {"registered-static-root-table-publish-once-v2", "registered-static-root-table-last-use-v3", "registered-static-root-table-reuse-v4", "registered-static-root-table-graph-v5", "registered-static-root-table-branch-v6", "registered-static-root-table-dynamic-reuse-v7", "registered-static-root-table-factory-reuse-v8"}.each do |id|
+      SELECTIVE_INSTANCE_ROOT_POLICIES.each do |id|
         rewrite_native_instance_runtime_manifest(path) do |document|
           native_instance_runtime_extension(document)["root_policy"].as_h["id"] = JSON::Any.new(id)
         end

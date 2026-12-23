@@ -698,6 +698,17 @@ passed in release with partial SROA. Suppressing the second branch clear
 left an extra root at the first read. Recheck on changes to projection,
 callee publication order, choice forwarding, lifetime or collector policy.
 
+The opt-in [v9 policy](docs/MEMORY_SDD.md#relending-a-range-through-dynamic-factories)
+keeps the original reservation while each factory lends a cleared
+subrange. Prove contiguous offsets on every arm of the immediate lender
+before using them in the next call. The [collector probe](spec/native/fixtures/instance-chain-reuse.c)
+observed eight allocations in five slots (v8 used six) on all four paths
+in direct debug and partial SROA release. A wrong second-hop address and
+a missing clear both failed. Ten independent 8/4/2/1 chains used 81 slots
+and 70 address phis with 140 inputs. Failed searches still cost visits.
+On this workload 26 chains needed 4,030 visits and 27 fell back to v4.
+Recheck on changes to search order, budget, packing, callee ABI or GC.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

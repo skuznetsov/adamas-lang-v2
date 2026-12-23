@@ -18,6 +18,10 @@ The opt-in [branch policy](#runtime-retirement-of-unselected-factory-roots)
 uses the returned slot address to retire roots exclusive to other factory
 results. The opt-in [dynamic reuse policy](#dynamic-reuse-of-branch-slots)
 lets later constructors reuse those slots during the original reservation.
+The opt-in [factory policy](#reusing-a-cleared-range-in-a-later-factory)
+extends this to whole ranges of surviving factory allocations.
+The opt-in [chain policy](#relending-a-range-through-dynamic-factories)
+allows a factory to lend a borrowed range on its own return.
 The shipped policy still retains bindings until exit.
 The legacy `../adamas` checkout is dirty/in-progress.
 The legacy excerpts below establish inspected source shape.
@@ -372,7 +376,7 @@ against accidental retention by the running thread.
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
 It changes how long a published pointer must remain in its slot.
-Policies v3 through v8 permit an explicit volatile null store after the last
+Policies v3 through v9 permit an explicit volatile null store after the last
 proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
@@ -573,6 +577,32 @@ between callee publications on both arms. A wrong base must fail even if
 conservative stack scanning keeps the overwritten object alive. When the
 borrower itself chooses a result, check the selected and unselected slots
 before its first read on every combination of the two choices.
+
+### Relending a range through dynamic factories
+
+The opt-in `registered-static-root-table-chain-reuse-v9` policy allows a
+factory called from main to lend slots that it borrowed and then cleared.
+Choose one earlier invocation for each loan. Each arm must have an
+available contiguous run in that invocation. A child must retire no later
+than its immediate donor at every offset. Keep the parent's reservation
+through its own deadline, even after its conditional clear. This nests
+all descendant lifetimes inside the original reservation and keeps
+overlapping siblings apart.
+
+Validate in program order. A static range supplies packed positions.
+A borrowed range supplies relative offsets only after the entire range
+has been checked on every incoming arm. Each new address uses a phi over
+the immediate lender's addresses. Do not expand paths through earlier
+choices or combine unrelated lenders. Keep the v8 strict capacity check
+and the shared 4,096-visit budget with complete v4 fallback on exhaustion.
+Repeated misses can still scan earlier factories and cost quadratic work
+across independent groups until this limit is reached.
+The collector, observer exclusions, placement and callee ABI stay unchanged.
+
+Force collection at publication and check the identities of live ancestors
+on every return path of a three-factory chain. A wrong second-hop address
+must fail. Check that the number of incoming addresses follows the local
+choices, including after SROA, and that an expired member blocks the loan.
 
 ### First returned method allocation
 
