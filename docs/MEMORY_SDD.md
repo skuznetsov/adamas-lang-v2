@@ -16,7 +16,9 @@ The opt-in [reuse policy](#reuse-of-retired-root-slots) also lets
 non-overlapping bindings share table space.
 The opt-in [branch policy](#runtime-retirement-of-unselected-factory-roots)
 uses the returned slot address to retire roots exclusive to other factory
-results. The shipped policy still retains bindings until exit.
+results. The opt-in [dynamic reuse policy](#dynamic-reuse-of-branch-slots)
+lets later constructors reuse those slots during the original reservation.
+The shipped policy still retains bindings until exit.
 The legacy `../adamas` checkout is dirty/in-progress.
 The legacy excerpts below establish inspected source shape.
 
@@ -370,7 +372,7 @@ against accidental retention by the running thread.
 The opt-in `registered-static-root-table-last-use-v3` policy keeps the
 v2 collector, static registration and immediate publication contract.
 It changes how long a published pointer must remain in its slot.
-Policies v3 through v6 permit an explicit volatile null store after the last
+Policies v3 through v7 permit an explicit volatile null store after the last
 proven use. The v3 policy grants no slot reuse, direct deallocation or additional
 placement permissions. The table remains registered until process exit.
 
@@ -526,6 +528,30 @@ allocations. Include a saved shared child whose owner link is overwritten
 before the next allocation. A missing clear must leave an extra root and
 reversing the address test must lose a required root. Check that exhaustion
 after an earlier choice leaves no conditional releases for that choice.
+
+### Dynamic reuse of branch slots
+
+The opt-in `registered-static-root-table-dynamic-reuse-v7` policy may lend
+a cleared slot to a later single construction in main. Require a distinct
+available slot on **every** possible return arm of one earlier factory.
+An alternative that clears nothing therefore prevents a loan. The borrower's
+final graph use must be no later than the donor's unconditional deadline on
+each arm. Otherwise the old cleanup or static packer could overwrite a live
+root. The next borrower must start strictly after the previous one's last use.
+
+Charge the search for a factory, arm and candidate to the same 4,096 visits.
+Never combine different factories' outcomes into a product. Exhaustion
+discards the whole graph schedule and restores v4. Keep the v6 layout if
+any needed slot is absent after projection or the packed table would not
+shrink. Callee ranges stay contiguous. Select the cleared address on the
+existing return edge and use it for publication, reloads and retirement.
+An impossible unmatched return must trap before a loan can be used.
+Joined threads, foreign retention, placement and reclamation are unchanged.
+
+Check both outcomes with overlapping borrowers, an extra allocation and
+saved references. Inspect the table before collection and after last use.
+Reject a donor that retires too soon, an uncovered arm and an overlapping
+second borrower of the same slot. A forced wrong address must be observable.
 
 ### First returned method allocation
 

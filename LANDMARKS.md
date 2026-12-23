@@ -671,6 +671,19 @@ Exhausting the shared 4,096-visit budget discards the whole graph schedule.
 Recheck on new escape paths, changed field effects, return ABI, slot packing
 or collector policy.
 
+The opt-in [v7 policy](docs/MEMORY_SDD.md#dynamic-reuse-of-branch-slots)
+lets a main constructor borrow a cleared slot from one earlier factory.
+Every possible result needs a free donor reserved through the borrower's
+last use. The [collector probe](spec/native/fixtures/instance-dynamic-reuse.c)
+observed eight allocations in six slots instead of eight for both choices,
+direct and partial SROA, debug and release. It checked live identities
+across forced collections and weak links after worker exit. Reversing a
+borrower's incoming addresses failed at publication. Omitting borrower
+retirement failed before the old static cleanup could mask it.
+The 4,096-visit limit still covers replay and loan search together.
+Recheck on changes to fresh-object stores, call returns, projection,
+packing, deadlines or collector policy.
+
 For physical [mixed locals](spec/native/fixtures/instance-bridge-mixed-locals/main.cr),
 consume the entire field trace, including each strong edge. Keep pointer
 stores eager and defer only Int32 stores. The final initializer self

@@ -409,6 +409,7 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
           JSON::Any.new("registered-static-root-table-branch-v6")
       end
       branch = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      branch.reuses_unselected_roots?.should be_false
       branch.releases_unselected_roots?.should be_true
       branch.tracks_graph_lifetimes?.should be_true
       branch.reuses_root_slots?.should be_true
@@ -418,6 +419,22 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
       branch.allocation_effects.should eq(graph.allocation_effects)
       branch.target_key_sha256.should_not eq(graph.target_key_sha256)
       expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { graph.assert_current! }
+
+      rewrite_native_instance_runtime_manifest(path) do |document|
+        native_instance_runtime_extension(document)["root_policy"].as_h["id"] =
+          JSON::Any.new("registered-static-root-table-dynamic-reuse-v7")
+      end
+      dynamic = AdamasV2::NativeInstanceRuntimeFacts.load(path)
+      dynamic.reuses_unselected_roots?.should be_true
+      dynamic.releases_unselected_roots?.should be_true
+      dynamic.tracks_graph_lifetimes?.should be_true
+      dynamic.reuses_root_slots?.should be_true
+      dynamic.clears_roots_after_last_use?.should be_true
+      dynamic.publishes_roots_once?.should be_true
+      dynamic.root_table_lifetime.should eq("process")
+      dynamic.allocation_effects.should eq(branch.allocation_effects)
+      dynamic.target_key_sha256.should_not eq(branch.target_key_sha256)
+      expect_raises(AdamasV2::NativeInstanceRuntimeFactsError, /manifest changed/) { branch.assert_current! }
     end
   end
 
@@ -429,7 +446,7 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
           policy = native_instance_runtime_extension(document)["root_policy"].as_h
           policy[key] = JSON::Any.new(!policy[key].as_bool)
         end
-        {"registered-static-root-table-publish-once-v2", "registered-static-root-table-last-use-v3", "registered-static-root-table-reuse-v4", "registered-static-root-table-graph-v5", "registered-static-root-table-branch-v6"}.each do |id|
+        {"registered-static-root-table-publish-once-v2", "registered-static-root-table-last-use-v3", "registered-static-root-table-reuse-v4", "registered-static-root-table-graph-v5", "registered-static-root-table-branch-v6", "registered-static-root-table-dynamic-reuse-v7"}.each do |id|
           rewrite_native_instance_runtime_manifest(path) do |document|
             native_instance_runtime_extension(document)["root_policy"].as_h["id"] = JSON::Any.new(id)
           end
@@ -450,7 +467,7 @@ describe AdamasV2::NativeInstanceRuntimeFacts do
         collector["library_path"] = JSON::Any.new(copy)
         collector["library_sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(copy)))
       end
-      {"registered-static-root-table-publish-once-v2", "registered-static-root-table-last-use-v3", "registered-static-root-table-reuse-v4", "registered-static-root-table-graph-v5", "registered-static-root-table-branch-v6"}.each do |id|
+      {"registered-static-root-table-publish-once-v2", "registered-static-root-table-last-use-v3", "registered-static-root-table-reuse-v4", "registered-static-root-table-graph-v5", "registered-static-root-table-branch-v6", "registered-static-root-table-dynamic-reuse-v7"}.each do |id|
         rewrite_native_instance_runtime_manifest(path) do |document|
           native_instance_runtime_extension(document)["root_policy"].as_h["id"] = JSON::Any.new(id)
         end

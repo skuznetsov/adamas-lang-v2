@@ -712,8 +712,10 @@ module AdamasV2
         # Only on the normal continuation, after all uses including join
         # or TLS deletion. Trap paths never run lifetime cleanup.
         if schedule = @field_schedule
-          schedule.each_released_root(index) do |slot|
-            @lines << "  store volatile ptr null, ptr %root_slot_#{slot}"
+          schedule.each_released_logical_root(index) do |original|
+            if address = root_address?(original)
+              @lines << "  store volatile ptr null, ptr #{address}"
+            end
           end
         end
       end
@@ -901,21 +903,35 @@ module AdamasV2
 
     # All allocations of this call still own distinct physical slots here.
     # Compare addresses without touching object values or replaying guards.
-    # An unmatched address skips all clears, even for the last arm.
+    # An unmatched address authorizes neither a clear nor a loan.
     private def emit_branch_releases(result_id : Int32, selected : String) : Nil
       arms = @field_schedule.try(&.branch_releases(result_id)) || return
+      borrowers = @field_schedule.try(&.borrowed_roots(result_id))
       done = "retire_done_#{result_id}"
+      unmatched = borrowers ? "retire_invalid_#{result_id}" : done
       arms.each_with_index do |(selector, slots), index|
         arm = "retire_#{result_id}_#{index}"
-        miss = index + 1 == arms.size ? done : "#{arm}_next"
+        miss = index + 1 == arms.size ? unmatched : "#{arm}_next"
         @lines << "  %#{arm}_matches = icmp eq ptr #{selected}, %root_slot_#{selector}"
         @lines << "  br i1 %#{arm}_matches, label %#{arm}, label %#{miss}"
         @lines << "#{arm}:"
         slots.each { |slot| @lines << "  store volatile ptr null, ptr %root_slot_#{slot}" }
         @lines << "  br label %#{done}"
-        @lines << "#{miss}:" unless miss == done
+        @lines << "#{miss}:" unless miss == unmatched
+      end
+      if borrowers
+        @lines << "#{unmatched}:"
+        @lines << "  call void @llvm.trap()"
+        @lines << "  unreachable"
       end
       @lines << "#{done}:"
+      return unless borrowers
+      borrowers.each do |logical, donors|
+        incoming = arms.keys.map_with_index do |selector, index|
+          "[ %root_slot_#{donors[selector]}, %retire_#{result_id}_#{index} ]"
+        end
+        @lines << "  %borrowed_root_#{logical} = phi ptr #{incoming.join(", ")}"
+      end
     end
 
     # A choice-returning callee returns the address of its selected root slot.
@@ -1006,7 +1022,7 @@ module AdamasV2
                       when Int32
                         projected_slot?(first + target).try { |slot| "%root_slot_#{slot}" }
                       when ProjectNativeInstanceRootRef
-                        projected_slot?(@plan.construction_root_slot(target.slot)).try { |slot| "%root_slot_#{slot}" }
+                        root_address?(@plan.construction_root_slot(target.slot))
                       when ProjectNativeInstanceResultRef
                         original = @plan.invocation_result_root_slot(target.value_id)
                         original.try { |slot| projected_slot?(slot) }.try { |slot| "%root_slot_#{slot}" }
@@ -1056,6 +1072,15 @@ module AdamasV2
       end
     end
 
+    private def root_address?(original : Int32) : String?
+      return "%borrowed_root_#{original}" if @field_schedule.try(&.borrowed_root?(original))
+      projected_slot?(original).try { |slot| "%root_slot_#{slot}" }
+    end
+
+    private def root_address(original : Int32) : String
+      root_address?(original) || raise NativeInstanceEmissionError.new("MissingRoot", "live instance has no physical root address")
+    end
+
     private def inherit_selected_root(result_id : Int32, reference : ProjectNativeInstanceReference) : Nil
       if reference.is_a?(ProjectNativeInstanceResultRef)
         if root = @selected_roots[reference.value_id]?
@@ -1071,16 +1096,15 @@ module AdamasV2
           return name
         end
       end
-      slot = case reference
-             when ProjectNativeInstanceRootRef
-               physical_root_slot(@plan.construction_root_slot(reference.slot))
-             when ProjectNativeInstanceResultRef
-               original = @plan.invocation_result_root_slot(reference.value_id) || return value(@main_values, reference.value_id)
-               physical_root_slot(original)
-             else
-               raise NativeInstanceEmissionError.new("UnsupportedReferenceOperand", "instance reference operand has no LLVM carrier")
-             end
-      @lines << "  #{name} = load volatile ptr, ptr %root_slot_#{slot}"
+      original = case reference
+                 when ProjectNativeInstanceRootRef
+                   @plan.construction_root_slot(reference.slot)
+                 when ProjectNativeInstanceResultRef
+                   @plan.invocation_result_root_slot(reference.value_id) || return value(@main_values, reference.value_id)
+                 else
+                   raise NativeInstanceEmissionError.new("UnsupportedReferenceOperand", "instance reference operand has no LLVM carrier")
+                 end
+      @lines << "  #{name} = load volatile ptr, ptr #{root_address(original)}"
       name
     end
 
@@ -1098,13 +1122,14 @@ module AdamasV2
     private def emit_construction(instruction : ProjectNativeInstanceConstructInstruction) : Nil
       logical_id = instruction.logical_object_id
       planned = @plan.class_for(instruction.klass.type_key)
-      slot = physical_root_slot(@plan.construction_root_slot(logical_id))
+      original = @plan.construction_root_slot(logical_id)
+      address = root_address(original)
       suffix = logical_id.to_s
       raw = "%allocated_#{suffix}"
-      emit_prior_root_stores(slot, suffix) if @walk_root_prefix
+      emit_prior_root_stores(physical_root_slot(original), suffix) if @walk_root_prefix
       emit_allocation(planned.layout, raw, suffix)
-      @lines << "  store volatile ptr #{raw}, ptr %root_slot_#{slot}"
-      emit_root_reloads(slot + 1, suffix) if @walk_root_prefix
+      @lines << "  store volatile ptr #{raw}, ptr #{address}"
+      emit_root_reloads(physical_root_slot(original) + 1, suffix) if @walk_root_prefix
       initial_values = instruction.initial_values
       operands = initial_values.map_with_index do |argument, index|
         if argument.is_a?(ProjectNativeInstanceRootRef)

@@ -33,7 +33,7 @@ module AdamasV2
     end
 
     # The sealed program assigns logical ranges in instruction order.
-    # Nil entries are virtual and never acquire or release a physical slot.
+    # Nil entries (virtual sites or loans) need no static reservation.
     def self.pack(plan : ProjectNativeInstanceEmissionPlan, slots : Array(Int32?), count : Int32,
                   releases : Hash(Int32, Array(Int32))) : Int32
       new(slots, count).layout(plan, releases)

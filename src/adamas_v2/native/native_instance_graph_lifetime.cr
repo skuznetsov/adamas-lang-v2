@@ -1,15 +1,20 @@
 require "./project_native_instance_emission_plan"
 
 module AdamasV2
-  # Both maps use logical slots. Only unconditional deadlines authorize
-  # reuse. Conditional clears are indexed by call result, then returned slot.
+  # Each possible result slot maps to one cleared donor in the same call.
+  record NativeInstanceRootLoan, result_id : Int32, donors : Hash(Int32, Int32)
+
+  # Static packing reserves each logical donor until its unconditional
+  # deadline, even when a later construction borrows it.
   struct NativeInstanceRootSchedule
     alias Releases = Hash(Int32, Array(Int32))
 
     getter releases : Releases
     getter branch_releases : Hash(Int32, Releases)
+    getter loans : Hash(Int32, NativeInstanceRootLoan)
 
-    def initialize(@releases, @branch_releases = {} of Int32 => Releases)
+    def initialize(@releases, @branch_releases = {} of Int32 => Releases,
+                   @loans = {} of Int32 => NativeInstanceRootLoan)
     end
   end
 
@@ -59,7 +64,50 @@ module AdamasV2
         end
       end
       releases = propagate(instructions.size) || return
-      NativeInstanceRootSchedule.new(releases, @branches)
+      loans = {} of Int32 => NativeInstanceRootLoan
+      if @plan.runtime_facts.reuses_unselected_roots? && !@branches.empty?
+        return unless plan_loans(loans)
+      end
+      NativeInstanceRootSchedule.new(releases, @branches, loans)
+    end
+
+    # Keep each loan inside one factory's static reservation. Its arms are
+    # mutually exclusive, so only borrowers on the same arm can conflict.
+    # Search newest first without enumerating combinations of factories.
+    private def plan_loans(loans : Hash(Int32, NativeInstanceRootLoan)) : Bool
+      sources = [] of Int32
+      busy = {} of Tuple(Int32, Int32) => Int32
+      @plan.program.instructions.each_with_index do |instruction, index|
+        case instruction
+        when ProjectNativeInstanceInvocation
+          id = instruction.result_id
+          next unless arms = @branches[id]?
+          origins = @results[id]?.as?(Set(Int32)) || return false
+          # The branch schedule omits arms with no conditional clears.
+          sources << id if arms.size == origins.size
+        when ProjectNativeInstanceConstructInstruction
+          borrower = @plan.construction_root_slot(instruction.logical_object_id)
+          sources.reverse_each do |id|
+            return false unless charge
+            donors = {} of Int32 => Int32
+            arms = @branches[id]
+            arms.each do |selector, drops|
+              return false unless charge
+              donor = drops.find do |candidate|
+                return false unless charge
+                @last[candidate] >= @last[borrower] && (busy[{selector, candidate}]? || -1) < index
+              end
+              break unless donor
+              donors[selector] = donor
+            end
+            next unless donors.size == arms.size
+            donors.each { |selector, donor| busy[{selector, donor}] = @last[borrower] }
+            loans[borrower] = NativeInstanceRootLoan.new(id, donors)
+            break
+          end
+        end
+      end
+      true
     end
 
     private def construct(instruction : ProjectNativeInstanceConstructInstruction, index : Int32) : Bool
@@ -221,6 +269,7 @@ module AdamasV2
           field = op.field.not_nil!
           next unless field.value_type.kind.reference?
           owner = values[op.receiver_id.not_nil!]?.as?(Int32) || return false
+          return false unless (first...(first + ordinal)).includes?(owner)
           target = values[op.left_id.not_nil!]? || return false
           (@fields[owner] ||= {} of Int32 => Targets)[field.index] = target
         when .call_int32?
@@ -228,6 +277,7 @@ module AdamasV2
           next unless id = nested.reference_id
           store = nested.target.local_reference_setter || return false
           owner = values[op.receiver_id.not_nil!]?.as?(Int32) || return false
+          return false unless (first...(first + ordinal)).includes?(owner)
           target = if choice = nested.choice
                      alternatives(choice, values) || return false
                    else

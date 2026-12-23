@@ -8933,3 +8933,147 @@ describe "ProductCompiler dynamic graph root lifetimes" do
     end
   end
 end
+
+private def dynamic_reuse_source(choice : Int32) : String
+  <<-CRYSTAL
+    class Node
+      def initialize(@value : ::Int32)
+        @link = self
+      end
+
+      def replace(other : ::Node, unused : ::Int32) : ::Int32
+        @link = other
+        17
+      end
+
+      def link(unused : ::Int32) : ::Node
+        @link
+      end
+
+      def read(delta : ::Int32) : ::Int32
+        @value + delta
+      end
+
+      def choose(value : ::Int32) : ::Node
+        first = ::Node.new(value)
+        child = ::Node.new(30)
+        second = ::Node.new(40)
+        other = ::Node.new(50)
+        first.replace(child, 0)
+        second.replace(other, 0)
+        if value > 30
+          first
+        else
+          second
+        end
+      end
+    end
+
+    owner = Node.new(10)
+    chosen = owner.choose(#{choice})
+    saved = chosen.link(0)
+    later = Node.new(80)
+    newest = Node.new(90)
+    extra = Node.new(100)
+    puts(later.read(1))
+    puts(newest.read(1))
+    puts(extra.read(1))
+    puts(chosen.read(1))
+    puts(saved.read(1))
+    puts(owner.read(1))
+    CRYSTAL
+end
+
+private def dynamic_reuse_manifest(scratch : String, *, partial : Bool) : String
+  manifest = JSON.parse(File.read(branch_graph_test_manifest(scratch, partial: partial)))
+  manifest["native_instance_runtime"]["root_policy"].as_h["id"] = JSON::Any.new("registered-static-root-table-dynamic-reuse-v7")
+  path = File.join(scratch, "dynamic-reuse-manifest.json")
+  File.write(path, manifest.to_json)
+  path
+end
+
+private def instrument_dynamic_reuse(ir : String) : String
+  ir = ir.gsub("@GC_malloc(", "@adamas_spec_allocate(")
+  stores = 0
+  lines = [] of String
+  ir.each_line do |line|
+    lines << line
+    if match = line.match(/\A  store volatile ptr (?:%[\w.]+|null), ptr (%(?:root_slot_\d+|borrowed_root_\d+|result_root(?:_\d+)?))\z/)
+      lines << "  call void @adamas_spec_root_event(ptr #{match[1]})"
+      stores += 1
+    end
+  end
+  stores.should be > 0
+  ir = instrument_partial_graph_roots(lines.join("\n"))
+  start = ir.index("define i32 @adamas_spec_program() {") || raise "missing program"
+  finish = ir.index("\n}", start) || raise "unterminated program"
+  body = ir.byte_slice(start, finish - start)
+  body = replace_native_instance_ir_line(body + "\n", "  ret i32 0",
+    "  call void @adamas_spec_finish()\n  ret i32 0").rstrip
+  ir.sub(ir.byte_slice(start, finish - start), body) + <<-LLVM
+
+    declare void @adamas_spec_root_event(ptr)
+    declare void @adamas_spec_finish()
+
+    LLVM
+end
+
+# Exchange the two incoming addresses of one loan. This must select a live
+# slot on each branch and be rejected by the runtime identity probe.
+private def corrupt_dynamic_reuse(ir : String) : String
+  phi = ir.match(/%borrowed_root_\d+ = phi ptr \[ (%root_slot_\d+), %retire_\d+_\d+ \], \[ (%root_slot_\d+), %retire_\d+_\d+ \]/) || raise "missing two-arm loan"
+  left, right = phi[1], phi[2]
+  left.should_not eq(right)
+  changed = phi[0].sub(left, "%temporary_donor").sub(right, left).sub("%temporary_donor", right)
+  ir.sub(phi[0], changed)
+end
+
+describe "ProductCompiler dynamically reused root slots" do
+  it "borrows only unselected slots while preserving selected graphs across collections" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("dynamic-reuse") do |scratch|
+      host = compile_native_instance_probe_host(scratch, File.join(__DIR__, "fixtures/instance-dynamic-reuse.c"))
+      {11, 71}.each do |choice|
+        project = File.join(scratch, "project-#{choice}")
+        Dir.mkdir(project)
+        File.write(File.join(project, "main.cr"), dynamic_reuse_source(choice))
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        expected = choice == 11 ? "81\n91\n101\n41\n51\n11\n" : "81\n91\n101\n72\n31\n11\n"
+        oracle[:stdout].should eq(expected)
+        {AdamasV2::NativeInstanceOptimizationMode::Direct, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |schedule|
+          partial = !schedule.direct?
+          {"debug", "release"}.each do |mode|
+            baseline = observe_native_instance_emission(project, File.join(scratch, "v6-#{choice}-#{schedule}-#{mode}"), mode,
+              manifest: branch_graph_test_manifest(scratch, partial: partial), instance_optimization: schedule)
+            output = File.join(scratch, "v7-#{choice}-#{schedule}-#{mode}")
+            observation = observe_native_instance_emission(project, output, mode, report_enabled: true,
+              manifest: dynamic_reuse_manifest(scratch, partial: partial), instance_optimization: schedule,
+              transform_ir: ->(ir : String) { instrument_dynamic_reuse(ir) }, link_object: host)
+            count = ->(ir : String) { ir.match(/@instance_roots = internal global \[(\d+) x ptr\]/).not_nil![1].to_i }
+            roots = count.call(observation.assembler_input.not_nil!)
+            {count.call(baseline.assembler_input.not_nil!), roots}.should eq({8, 6})
+            observation.assembler_input.not_nil!.scan(/%borrowed_root_\d+ = phi ptr/).size.should eq(2)
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"),
+              args: [choice.to_s], output: stdout, error: stderr)
+            status.success?.should be_true, "#{choice} #{schedule} #{mode} (#{status}): #{stderr}"
+            stderr.to_s.should be_empty
+            stdout.to_s.should eq(expected + "all dynamic roots collected\n")
+            if choice == 11 && schedule.direct? && mode == "debug"
+              broken = File.join(scratch, "wrong-donor")
+              observe_native_instance_emission(project, broken, mode,
+                manifest: dynamic_reuse_manifest(scratch, partial: partial), instance_optimization: schedule,
+                transform_ir: ->(ir : String) { instrument_dynamic_reuse(corrupt_dynamic_reuse(ir)) }, link_object: host)
+              broken_stdout, broken_stderr = IO::Memory.new, IO::Memory.new
+              broken_status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(broken, "bundle/bin/program"),
+                args: [choice.to_s], output: broken_stdout, error: broken_stderr)
+              broken_status.exit_code?.should eq(21), broken_stderr.to_s
+              broken_stderr.to_s.should contain("borrower 5 used slot")
+              broken_stdout.to_s.should be_empty
+            end
+          end
+        end
+      end
+    end
+  end
+end

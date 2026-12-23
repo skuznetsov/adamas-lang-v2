@@ -7718,3 +7718,174 @@ describe "branch graph root lifetimes" do
     end
   end
 end
+
+private DYNAMIC_REUSE_ROOT_POLICY = "registered-static-root-table-dynamic-reuse-v7"
+
+private def dynamic_root_loan_program(*, asymmetric : Bool = false, long_lived : Bool = false,
+                                      overlap : Bool = false, sequential : Bool = false, keep_owner : Bool = true)
+  prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("  def local(", 2).first
+  edge = asymmetric ? "a.replace(b, 0)" : ""
+  uses = if sequential
+           "puts(borrower.read(1))\nother = Node.new(73)\nputs(other.read(1))\nputs(selected.read(1))"
+         elsif overlap
+           "puts(borrower.read(1))\nputs(other.read(1))\nputs(selected.read(1))"
+         elsif long_lived
+           "puts(selected.read(1))\nputs(borrower.read(1))"
+         else
+           "puts(borrower.read(1))\nputs(selected.read(1))"
+         end
+  other = overlap ? "other = Node.new(73)" : ""
+  build_foreign_graph_variant(prefix + <<-CRYSTAL)
+      def choose(flag : ::Int32) : ::Node
+        a = ::Node.new(11)
+        b = ::Node.new(37)
+        #{edge}
+        if flag > 0
+          a
+        else
+          b
+        end
+      end
+    end
+
+    owner = Node.new(1)
+    selected = owner.choose(0)
+    borrower = Node.new(53)
+    #{other}
+    #{uses}
+    #{keep_owner ? "puts(owner.read(1))" : ""}
+    CRYSTAL
+end
+
+describe "dynamic root slot loans" do
+  it "packs an exclusive dropped slot and emits the selected physical address" do
+    program = dynamic_root_loan_program
+    with_last_use_root_policy(policy: BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      baseline = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::Direct).physical_root_count
+      with_last_use_root_policy(policy: DYNAMIC_REUSE_ROOT_POLICY) do |dynamic_path|
+        dynamic = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(dynamic_path))
+        schedule = AdamasV2::NativeInstanceRootLifetime.analyze(dynamic).not_nil!
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(dynamic, AdamasV2::NativeInstanceOptimizationMode::Direct)
+        borrower = dynamic.construction_root_slot(program.constructions.last.logical_object_id)
+        loan = schedule.loans[borrower]
+        choice = program.invocations.find! { |call| call.method_ir.method.name == "choose" }
+        loan.result_id.should eq(choice.result_id)
+        loan.donors.size.should eq(2)
+        proof.borrowed_root?(borrower).should be_true
+        proof.projected_root_slot(borrower).should be_nil
+        proof.physical_root_count.should be < baseline
+        main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(dynamic, AdamasV2::NativeInstanceOptimizationMode::Direct))
+        main.should contain("label %retire_invalid_#{choice.result_id}\n")
+        main.should contain("retire_invalid_#{choice.result_id}:\n  call void @llvm.trap()\n  unreachable\n")
+        main.should contain("%borrowed_root_#{borrower} = phi ptr")
+      end
+    end
+  end
+
+  it "rejects a longer-lived borrower and an arm without an exclusive donor" do
+    { {false, true}, {true, false} }.each do |asymmetric, long_lived|
+      program = dynamic_root_loan_program(asymmetric: asymmetric, long_lived: long_lived)
+      with_last_use_root_policy(policy: DYNAMIC_REUSE_ROOT_POLICY) do |path|
+        plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+        borrower = plan.construction_root_slot(program.constructions.last.logical_object_id)
+        AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!.loans.has_key?(borrower).should be_false
+        proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::Direct)
+        proof.borrowed_root?(borrower).should be_false
+      end
+    end
+  end
+
+  it "emits no dynamic addresses when a static vacancy already gives the same peak" do
+    program = dynamic_root_loan_program(keep_owner: false)
+    baseline = ""
+    with_last_use_root_policy(policy: BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      baseline = AdamasV2::LLVMNativeInstanceEmitter.emit(plan)
+    end
+    with_last_use_root_policy(policy: DYNAMIC_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!.loans.should_not be_empty
+      AdamasV2::LLVMNativeInstanceEmitter.emit(plan).should eq(baseline)
+    end
+  end
+
+  it "does not loan the same exclusive slot to overlapping borrowers" do
+    program = dynamic_root_loan_program(overlap: true)
+    with_last_use_root_policy(policy: DYNAMIC_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      schedule = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!
+      borrowers = program.constructions.last(2).map { |item| plan.construction_root_slot(item.logical_object_id) }
+      (borrowers.count { |slot| schedule.loans.has_key?(slot) }).should eq(1)
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::Direct)
+      borrowers.count { |slot| proof.borrowed_root?(slot) }.should eq(1)
+    end
+  end
+
+  it "loans the same arm slots again after the first borrower retires" do
+    program = dynamic_root_loan_program(sequential: true)
+    with_last_use_root_policy(policy: DYNAMIC_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      borrowers = program.constructions.last(2).map { |item| plan.construction_root_slot(item.logical_object_id) }
+      loans = AdamasV2::NativeInstanceRootLifetime.analyze(plan).not_nil!.loans
+      loans[borrowers[0]].result_id.should eq(loans[borrowers[1]].result_id)
+      loans[borrowers[0]].donors.should eq(loans[borrowers[1]].donors)
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, AdamasV2::NativeInstanceOptimizationMode::Direct))
+      borrowers.each { |slot| main.should contain("%borrowed_root_#{slot} = phi ptr") }
+    end
+  end
+
+  it "projects a borrowed argument through a later factory and its forwarded getter" do
+    template = File.read(File.join(__DIR__, "fixtures/instance-bridge-inverted-choice/main.cr"))
+    definitions = template.split("x = Node.new", 2).first
+    program = build_foreign_graph_variant(definitions + <<-CRYSTAL)
+      x = Node.new(11)
+      y = Node.new(71)
+      z = Node.new(91)
+      factory = Holder.new(x, y)
+      first = factory.choose(x, y, z, 1)
+      later = Node.new(19)
+      second = factory.choose(later, y, z, 0)
+      saved = second.item(0)
+      barrier = Node.new(99)
+      puts(saved.read(1))
+      puts(first.item(0).read(1))
+      puts(barrier.read(1))
+      CRYSTAL
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, DYNAMIC_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      mode = AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, mode)
+      borrower = plan.construction_root_slot(program.constructions[-2].logical_object_id)
+      proof.borrowed_root?(borrower).should be_true
+      calls = program.invocations.select { |call| call.method_ir.method.name == "choose" }
+      calls.each { |call| projected_call_roots(plan, proof, call).size.should eq(3) }
+      getter = program.invocations.find! { |call| call.method_ir.method.name == "item" }
+      main = last_use_main(AdamasV2::LLVMNativeInstanceEmitter.emit(plan, mode))
+      main.should contain("%argument_#{calls.last.result_id} = load volatile ptr, ptr %borrowed_root_#{borrower}")
+      main.should match(/%choice_root_#{getter.result_id}_select_\d+ = select i1 [^\n]*ptr %borrowed_root_#{borrower}/)
+      main.should contain("store volatile ptr null, ptr %borrowed_root_#{borrower}")
+    end
+  end
+
+  it "rolls back the complete graph schedule when loan work exhausts the shared budget" do
+    program = dynamic_root_loan_program(sequential: true)
+    with_last_use_root_policy(policy: BRANCH_GRAPH_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      limit = (0..256).find! { |budget| AdamasV2::NativeInstanceRootLifetime.analyze(plan, max_choice_visits: budget).not_nil!.branch_releases.size > 0 }
+      with_last_use_root_policy(policy: DYNAMIC_REUSE_ROOT_POLICY) do |dynamic_path|
+        dynamic = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(dynamic_path))
+        # Each borrower visits one factory, two arms and two donor slots.
+        full = AdamasV2::NativeInstanceRootLifetime.analyze(dynamic, max_choice_visits: limit + 10).not_nil!
+        full.loans.size.should eq(2)
+        short = AdamasV2::NativeInstanceRootLifetime.analyze(dynamic, max_choice_visits: limit + 9).not_nil!
+        short.loans.should be_empty
+        short.branch_releases.should be_empty
+        with_last_use_root_policy(policy: REUSABLE_ROOT_POLICY) do |fallback_path|
+          fallback = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(fallback_path))
+          short.releases.should eq(AdamasV2::NativeInstanceRootLifetime.analyze(fallback).not_nil!.releases)
+        end
+      end
+    end
+  end
+end

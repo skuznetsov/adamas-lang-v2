@@ -289,6 +289,9 @@ module AdamasV2
     getter physical_root_count : Int32
     @physical_slots : Array(Int32?)?
     @root_schedule : NativeInstanceRootSchedule?
+    # Call result -> logical construction -> physical selector/donor pairs.
+    private alias Borrowers = Hash(Int32, Hash(Int32, Int32))
+    @loans_by_call = {} of Int32 => Borrowers
     @partial : Hash(ProjectNativeInstanceMethodIR, Set(Int32))
 
     protected def initialize(
@@ -309,16 +312,41 @@ module AdamasV2
       # Keep logical identities through retirement. Every emitter consumer,
       # including dynamic slot comparisons, sees the same final projection.
       slots = @physical_slots ||= Array(Int32?).new(@physical_root_count) { |i| i }
-      @physical_root_count = NativeInstanceRootReuse.pack(plan, slots, @physical_root_count, schedule.releases)
+      count = @physical_root_count
+      @physical_root_count = NativeInstanceRootReuse.pack(plan, slots, count, schedule.releases)
+      return if schedule.loans.empty?
+
+      # Test the full candidate against the static layout. Removing a
+      # reservation can change fragmentation of later contiguous ranges.
+      trial = slots.dup
+      schedule.loans.each_key { |borrower| trial[borrower] = nil }
+      schedule.loans.each_value do |loan|
+        return unless loan.donors.all? { |selector, donor| trial[selector] && trial[donor] }
+      end
+      capacity = NativeInstanceRootReuse.pack(plan, trial, count, schedule.releases)
+      return unless capacity < @physical_root_count
+      @physical_slots = trial
+      @physical_root_count = capacity
+      schedule.loans.each do |borrower, loan|
+        addresses = {} of Int32 => Int32
+        loan.donors.each do |selector, donor|
+          addresses[trial[selector].not_nil!] = trial[donor].not_nil!
+        end
+        (@loans_by_call[loan.result_id] ||= Borrowers.new)[borrower] = addresses
+      end
     end
 
-    def each_released_root(index : Int32, &) : Nil
+    def borrowed_roots(result_id : Int32) : Borrowers?
+      @loans_by_call[result_id]?
+    end
+
+    def borrowed_root?(logical : Int32) : Bool
+      !@loans_by_call.empty? && !!@root_schedule.try(&.loans.has_key?(logical))
+    end
+
+    def each_released_logical_root(index : Int32, &) : Nil
       return unless logical = @root_schedule.try { |schedule| schedule.releases[index]? }
-      logical.each do |original|
-        if slot = projected_root_slot(original)
-          yield slot
-        end
-      end
+      logical.each { |original| yield original }
     end
 
     # Project all address guards before emitting any stores. A virtual
