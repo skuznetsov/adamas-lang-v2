@@ -871,12 +871,14 @@ crosses heaps.
   checked room for an eight-byte prefix, scalar constructors in main and
   initialized Int32 fields. Only the validated initializer writes fields.
   Neither padding nor uninitialized storage is observable.
-* Follow direct construction IDs through local aliases in straight-line
-  main. Admit scalar literals, checked addition, output and direct calls
-  to leaf methods that read Int32 fields, add and return an Int32. Check
-  the whole emitted method catalog. Reject finalizers, reference fields,
-  mutators, allocating methods, indirect captures, foreign retention and
-  unknown instructions from this proof.
+* Follow construction IDs through local aliases in straight-line main.
+  Admit scalar literals, checked addition, output and direct calls to
+  leaf methods that read Int32 fields, add and return an Int32.
+  A reference leaf can return its receiver or its sole same-class argument
+  if the validated body contains exactly that return. Check the whole
+  emitted method catalog. Reject finalizers, reference fields, mutators,
+  allocating methods, indirect captures, foreign retention and unknown
+  instructions from this proof.
 * The only permitted publication is the existing direct, read-only
   joined worker. Its context belongs to main through successful join.
   Publish initialized fields before create and consume the result after
@@ -895,10 +897,18 @@ retain and acquire-release decrement. Even one alias per instruction
 plus a capture fits i64. Only the final decrement frees the allocation
 base. No callback can observe the reference count.
 
-The proof records each construction, alias and receiver use in program
-order. A joined instruction ends after join. Every accepted instruction
-uses at most one object, so its final-use slot holds at most one drop
-group. Release all aliases and the owner there, including an unused
+The proof records each construction, alias and operand use in program
+order. Both operands must survive a forwarding call. Its SSA result borrows
+the selected construction. A map binds each result directly to that
+construction, including nested calls and arguments with the same origin.
+The emitter passes the actual returned pointer to the next call. Retains,
+atomic classification and drops use the proved origin. Only a new named
+alias adds an owner. A joined instruction ends after join.
+
+In this subset every reference result has a later consumer, so at most
+the unselected owner can end at the forwarding call. A collision in
+the drop schedule declines the proof. Release all aliases and the owner
+at the last use, including an unused
 construction at its initializer. The owner dominates every borrowed
 use, and no alias or outstanding worker exists beyond that group.
 Consequently `ElideLocalOwnership` may erase all increments, decrements
@@ -922,7 +932,10 @@ compare uninstrumented outputs with pinned Crystal, inspect the real
 release bitcode before code generation and interpose a [C observer](../spec/native/fixtures/instance-arc-observer.c)
 on separate builds. Check balance, distinct local and atomic families,
 worker lifetime, later uses after join, missing releases, null allocation,
-thread failures and GC fallback. Requalify on changes to accepted
+thread failures and GC fallback. The [forwarding controls](../spec/native/native_instance_arc_forwarding_spec.cr)
+check both operands at method entry. An intentionally early logical
+release must fail before a stale field can be read. That negative control
+keeps the bytes allocated until process exit. Requalify on changes to accepted
 instructions, initialization, alias binding, layout, target, publication
 or cleanup. This argument covers the stated finite language. General
 borrows, mixed object graphs, cycles, asynchronous publication and

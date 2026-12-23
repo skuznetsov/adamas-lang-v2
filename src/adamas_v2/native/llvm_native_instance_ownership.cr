@@ -69,7 +69,7 @@ module AdamasV2
 
     def retain(reference : ProjectNativeInstanceReference) : Nil
       return if @elide
-      id = reference.as(ProjectNativeInstanceRootRef).slot
+      id = @proof.origin(reference)
       family = @proof.atomic?(id) ? "atomic" : "arc"
       @lines << "  call void @adamas_#{family}_retain(ptr #{pointer(id)})"
     end

@@ -67,6 +67,22 @@ void adamas_spec_free(void *address) {
   free(address);
 }
 
+void adamas_spec_borrow(void *object) {
+  pthread_mutex_lock(&lock);
+  if (!object_live(object)) fail("borrow after release");
+  pthread_mutex_unlock(&lock);
+}
+
+/* The early-drop control ends ownership without invalidating the C pointer.
+   It must fail at the next method entry before any field load. */
+void adamas_spec_quarantine(void *base) {
+  pthread_mutex_lock(&lock);
+  int index = live_index(base);
+  if (index < 0) fail("invalid early release");
+  allocations[index].live = 0;
+  pthread_mutex_unlock(&lock);
+}
+
 int adamas_spec_pthread_create(pthread_t *thread, const pthread_attr_t *attributes,
                                void *(*entry)(void *), void *context) {
   /* The first context field is the receiver pointer. */

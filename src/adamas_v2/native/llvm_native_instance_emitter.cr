@@ -1129,6 +1129,7 @@ module AdamasV2
 
     private def reference_operand(reference : ProjectNativeInstanceReference, name : String) : String
       if ownership = @ownership
+        return value(@main_values, reference.value_id) if reference.is_a?(ProjectNativeInstanceResultRef)
         return ownership.pointer(reference.as(ProjectNativeInstanceRootRef).slot)
       end
       if reference.is_a?(ProjectNativeInstanceResultRef)
