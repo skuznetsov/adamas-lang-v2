@@ -3142,6 +3142,30 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     end
   end
 
+  it "accepts a separately issued getter but rejects another same-typed field of the same owner" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-foreign-branch"))
+    _, program = build_instance_program(project, "native-getter-binding")
+    left = program.method_irs.find! { |ir| ir.method.name == "left" }
+    right = program.method_irs.find! { |ir| ir.method.name == "right" }
+    ops = left.operations
+    read = ops.first
+    other = right.operations.first.field.not_nil!
+    field = read.field.not_nil!
+    other.owner.same_type?(field.owner).should be_true
+    other.value_type.same_type?(field.value_type).should be_true
+    other.same?(field).should be_false
+
+    # Main and a local call may lower a declaration separately.
+    reissued = AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(left, ops)
+    reissued.same?(left).should be_false
+    reissued.method.same?(left.method).should be_true
+    ops[0] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+      read.kind, read.result_id, read.receiver_id, read.left_id, read.right_id, other, read.core_binding, read.source)
+    expect_raises(ArgumentError, /not the exact source read/) do
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(left, ops)
+    end
+  end
+
   it "seals each intermediate local graph getter against the exact source occurrence" do
     project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-paths"))
     _, program = build_instance_program(project, "native-local-path-seal")
