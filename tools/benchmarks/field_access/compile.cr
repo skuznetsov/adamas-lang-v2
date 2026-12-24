@@ -3,17 +3,25 @@ require "../../../src/adamas_v2"
 require "../../../spec/support/native_instance_bridge"
 require "../../../spec/support/native_instance_emission_observation"
 
+FIELD_MODE = ENV["ADAMAS_FIELD_MODE"]? || "bump"
+raise "unsupported field mode" unless {"bump", "update", "step"}.includes?(FIELD_MODE)
+
 # Record the sealed symbol before the backend emits it.
 class AdamasV2::SpecSupport::NativeInstanceEmissionObservation
   class_property leaf_symbol : String = ""
 
   def read_plan(plan : AdamasV2::ProjectNativeInstanceEmissionPlan) : Nil
-    owner, method = ENV["ADAMAS_FIELD_UPDATE"]? == "1" ? {"Counter", "advance"} : {"ThreadCounter", "bump"}
+    owner, method = case FIELD_MODE
+                    when "update" then {"Counter", "advance"}
+                    when "step"   then {"Counter", "step"}
+                    else               {"ThreadCounter", "bump"}
+                    end
     leaf = plan.method_irs.find! { |ir| ir.method.owner.qualified_name == owner && ir.method.name == method }
     klass = plan.class_for(leaf.method.owner)
     raise "unexpected class id" unless klass.class_id == 0
     layout = klass.layout
-    raise "unexpected object layout" unless layout.header_offset_bytes == 0 && layout.field_offsets_bytes == [4_u64] && layout.size_bytes == 8
+    offsets, size = FIELD_MODE == "step" ? {[4_u64, 8_u64], 12_u64} : {[4_u64], 8_u64}
+    raise "unexpected object layout" unless layout.header_offset_bytes == 0 && layout.field_offsets_bytes == offsets && layout.size_bytes == size
     self.class.leaf_symbol = plan.method_symbol(leaf)
   end
 end
@@ -43,8 +51,15 @@ transform = ->(ir : String) do
   declaration = "define internal i32 @#{symbol}(ptr %receiver, i32 %argument) {"
   raise "leaf signature missing" unless ir.includes?(declaration)
   raise "main missing" unless ir.includes?("define i32 @main() {")
-  update = ENV["ADAMAS_FIELD_UPDATE"]? == "1"
-  if update
+  if FIELD_MODE == "step"
+    raise "expected stack allocation" unless ir.includes?("alloca i8, i64 12, align 8")
+    raise "unexpected heap or collector" if ir.includes?("@malloc(") || ir.includes?("@free(") || ir.includes?("@GC_")
+    body = ir.split(declaration, 2).last.split("\n}", 2).first
+    unless body.includes?("icmp sgt i32") && body.includes?("@llvm.sadd.with.overflow.i32(") &&
+           body.includes?("sub i32") && body.includes?("store i32")
+      raise "expected conditional checked addition and wrapping subtraction"
+    end
+  elsif FIELD_MODE == "update"
     raise "expected stack allocation" unless ir.includes?("alloca i8, i64 8, align 8")
     raise "unexpected heap or collector" if ir.includes?("@malloc(") || ir.includes?("@free(") || ir.includes?("@GC_")
     body = ir.split(declaration, 2).last.split("\n}", 2).first
@@ -55,7 +70,7 @@ transform = ->(ir : String) do
   raise "unexpected ownership operations" if ir.includes?("@adamas_arc_") || ir.includes?("@adamas_atomic_")
   # Export the exact emitted leaf. The runner renames main in the linked object.
   ir.sub(declaration, "define i32 @#{symbol}(ptr %receiver, i32 %argument) {")
-    .gsub("@#{symbol}(", update ? "@adamas_update(" : "@adamas_bump(")
+    .gsub("@#{symbol}(", "@adamas_#{FIELD_MODE}(")
 end
 observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(false, false, transform)
 result = observation.capture do

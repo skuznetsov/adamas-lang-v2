@@ -6,6 +6,7 @@ Crystal 1.21.1 toolchain as in the [benchmark setup](../README.md), then run:
 ```sh
 python3 tools/benchmarks/field_access/run.py
 python3 tools/benchmarks/field_access/run.py --update
+python3 tools/benchmarks/field_access/run.py --step
 ```
 
 The runner uses the native toolchain manifest (or
@@ -58,7 +59,44 @@ a C-allocated array with the checked class ID and layout. The reset touches
 the array before timing, so shuffled access need not be cold. Allocation
 and whole-program ownership costs are outside this comparison.
 
-## Measurements
+## Conditional updates
+
+`--step` selects the stack profile and the source-authored
+[`Counter#step`](../../../spec/native/fixtures/instance-bridge-field-calls/main.cr).
+The driver checks a twelve-byte object with fields at offsets four
+and eight. Both leaves update the first field and return the second.
+Positive values use checked addition. Other values use wrapping
+subtraction. The Rust implementation takes a safe mutable borrow and
+uses a static library for its abort path. Adamas traps on overflow.
+The [shared harness](step_harness.c) rejects inputs that would take
+either failure path and checks both branch directions, sign changes,
+wrapping, the complete final object array and the return checksum.
+The checksum alone would miss a deleted store. A control returning the
+unchanged second field without writing must fail the transition checks.
+
+Each timed sample includes the common index and delta calculation, the
+indirect call and the checksum. As with `--update`, allocation, reset and
+validation are outside timing. Both linked symbols are disassembled.
+On Apple M2 Max with Adamas `24e77c9` and LLVM 22.1.8, the normal path
+had one extra register move compared with Rust 1.100.1 and LLVM 23.1.8.
+The following medians are ns per call. Runs 1 and 2 overlapped other
+tests. Run 3 followed those tests on the shared host.
+
+| Workload | Run | Adamas | Rust |
+|---|---:|---:|---:|
+| Hot | 1 | 1.717 | 1.790 |
+| Hot | 2 | 1.978 | 1.980 |
+| Hot | 3 | 1.547 | 1.544 |
+| Shuffled | 1 | 8.259 | 7.972 |
+| Shuffled | 2 | 8.745 | 8.371 |
+| Shuffled | 3 | 6.952 | 6.839 |
+
+The sample ranges overlap in each pair. Rust had a lower shuffled
+median on all three runs. These observations do not establish a speed
+advantage for Adamas or isolate the cost of a single memory operation.
+Recheck on changes to the leaf, layout, toolchain or driver.
+
+## Read and wrapping update measurements
 
 On Apple M2 Max with Adamas `0ca5e5d` (LLVM 22.1.8) and Rust 1.100.1
 (LLVM 23.1.8), the read leaves used the same three instructions. Both
