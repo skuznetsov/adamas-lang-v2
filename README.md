@@ -60,6 +60,13 @@ to an absolute path. Preserve the `tools/native/toolchain-manifest.json` and
 native verifier can resolve its pinned oracle. The launcher reports the manifest
 path and SHA-256. Native compilation still verifies the chosen manifest's pins.
 
+For the separate arm64 macOS [AddressSanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control),
+set `ADAMAS_CRYSTAL` to the pinned binary, then run
+`python3 -B scripts/check_native_instance_ownership.py`. It honors
+`ADAMAS_TEST_TOOLCHAIN_MANIFEST`. It runs seven release products,
+checks instrumented copies of their LLVM IR, and requires two deliberate
+invalid reads to be detected. This control runs separately from `scripts/test.py`.
+
 For formatting, use the same pinned Crystal executable shown by the launcher, for example `<pinned-crystal> tool format --check path/to/file.cr`.
 
 Run the Python tests with `python3 -B -m unittest discover -s scripts -p '*_test.py'`.

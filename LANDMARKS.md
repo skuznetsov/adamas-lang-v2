@@ -41,6 +41,12 @@ shares a single frame lifetime. Replacing an edge through an alias must
 preserve previously borrowed values. The frame proof has no drop schedule.
 Outside that frame, cycles still use the collector.
 
+The [ownership sanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control)
+executes seven release products and their instrumented pre-O2 modules.
+Recheck sensitivity with both a shared heap child after its holders die
+and a stack self link. Poisoning must expose reads of four and eight bytes
+respectively. Race freedom and leaks require separate evidence.
+
 A single arena retained stores through interior
 pointers at O2. Separate entry allocas let LLVM fold the [shared graph](spec/native/native_instance_stack_product_spec.cr)
 to the result 55. The [four-way comparison](tools/benchmarks/graph_lifetime/README.md)

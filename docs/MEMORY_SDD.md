@@ -1051,6 +1051,31 @@ observability, publication, method effects or target. The [constant graph
 benchmark](../tools/benchmarks/graph_lifetime/README.md) measures the
 result of folding the entire computation, including the common sink.
 
+### Ownership sanitizer control
+
+The [optional ASan runner](../scripts/check_native_instance_ownership.py)
+uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
+copy the file passed to `llvm-as` and run the ordinary release executable.
+It requires a collector-free bundle. The seven cases cover a stack cycle
+and both counted and elided forms of a shared child, a joined worker and
+forwarded references. Each executable must produce its fixture's expected
+output with empty standard error.
+
+Mark every function in a private copy of the pre-O2 module, run
+`opt -passes=asan,verify` and require both load and store instrumentation.
+Run the result with the manifested toolchain's ASan runtime. Using the
+pre-O2 IR keeps accesses visible even when O2 would fold the whole graph.
+The instrumented binary must produce the same expected output.
+
+Two further copies poison eight bytes just before a live read. After the
+last holder dies, a saved result still reads a four-byte field of its heap
+child. The first getter in the stack cycle reads an eight-byte self link.
+Require ASan's use-after-poison report, the exact read width, empty standard
+output and exit 72 in both cases. Recheck the injection sites on changes
+to fixtures, layout, drop order or IR names. These controls exercise
+specific dynamic accesses. They cannot establish race freedom, absence
+of leaks or safety of all executions. Leak detection is disabled.
+
 ### First returned method allocation
 
 A two-statement factory returns its exact absolute owner type. It takes

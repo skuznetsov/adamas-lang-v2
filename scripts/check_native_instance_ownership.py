@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Run bounded ASan checks on ProductCompiler's emitted native instance IR."""
+
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+DRIVER = ROOT / "tools/benchmarks/graph_lifetime/compile.cr"
+FIXTURES = ROOT / "spec/native/fixtures"
+CASES = (
+    ("stack-cycle", "stack", ("elided",), "17\n17\n12\n38\n13\n72\n"),
+    ("arc-graph", "hybrid", ("counted", "elided"), "18\n19\n"),
+    ("bridge-thread-publication", "hybrid", ("counted", "elided"), "38\n13\n"),
+    ("arc-forwarding", "hybrid", ("counted", "elided"), "38\n13\n"),
+)
+ASAN_OPTIONS = ("detect_leaks=0:allow_user_poisoning=1:"
+                "halt_on_error=1:abort_on_error=0:symbolize=0:exitcode=72")
+
+
+def run(args, env, timeout=180, expected_exit=0):
+    command = [str(arg) for arg in args]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, env=env,
+                                timeout=timeout, cwd=ROOT)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(f"{shlex.join(command)}: {error}") from error
+    if result.returncode != expected_exit:
+        raise RuntimeError(f"{shlex.join(command)} exited {result.returncode}, expected {expected_exit}\n"
+                           f"{result.stdout[-2000:]}{result.stderr[-4000:]}")
+    return result
+
+
+def check_output(executable, expected, env):
+    result = run([executable], env)
+    if result.stdout != expected or result.stderr:
+        raise RuntimeError(f"{executable}: expected {expected!r}, got "
+                           f"{result.stdout!r}, stderr {result.stderr[-4000:]!r}")
+
+
+def instrument(out, key, ir, tools, sdk, env):
+    definitions = len(re.findall(r"^define\b", ir, re.MULTILINE))
+    ir, marked = re.subn(r"^(define [^\n]+) \{$", r"\1 sanitize_address {", ir,
+                         flags=re.MULTILINE)
+    if definitions < 2 or marked != definitions:
+        raise RuntimeError(f"{key}: marked {marked} of {definitions} definitions")
+    marked_path = out / f"{key}.marked.ll"
+    checked_path = out / f"{key}.checked.ll"
+    marked_path.write_text(ir)
+    run([tools["opt"], "-S", "-passes=asan,verify", marked_path, "-o", checked_path], env)
+    checked = checked_path.read_text()
+    loads = len(re.findall(r"call void @__asan_report_load", checked))
+    stores = len(re.findall(r"call void @__asan_report_store", checked))
+    if not loads or not stores:
+        raise RuntimeError(f"{key}: missing ASan load/store reports ({loads}, {stores})")
+    obj = out / f"{key}.asan.o"
+    instrumented = out / f"{key}.asan"
+    run([tools["llc"], "-O=0", "-filetype=obj", checked_path, "-o", obj], env)
+    run([tools["clang"], "-isysroot", sdk, "-fsanitize=address", obj, "-o", instrumented], env)
+    print(f"{key} definitions={marked} asan_loads={loads} asan_stores={stores}", flush=True)
+    return instrumented
+
+
+def check_poison(out, key, tools, sdk, env, boundary, target, read_size):
+    ir = (out / f"{key}.ll").read_text()
+    if ir.count(boundary) != 1:
+        raise RuntimeError(f"{key}: missing or ambiguous poison location")
+    poison = f"  call void @__asan_poison_memory_region(ptr {target}, i64 8)\n"
+    ir = ir.replace(boundary, boundary + poison)
+    ir += "\ndeclare void @__asan_poison_memory_region(ptr, i64)\n"
+    probe = instrument(out, f"{key}-poisoned", ir, tools, sdk, env)
+    result = run([probe], dict(env, ASAN_OPTIONS=ASAN_OPTIONS), expected_exit=72)
+    if (result.stdout or "ERROR: AddressSanitizer: use-after-poison" not in result.stderr
+            or f"READ of size {read_size} " not in result.stderr):
+        raise RuntimeError(f"{key}: unexpected poison result: {result.stdout!r} {result.stderr[:1500]}")
+    print(f"{key} detected the invalid {read_size}-byte read", flush=True)
+
+
+def check_case(out, driver, manifests, tools, sdk, env, fixture, profile, mode, expected):
+    key = f"{fixture}-{mode}"
+    raw = out / f"{key}.ll"
+    executable = run([driver, FIXTURES / f"instance-{fixture}", out / key,
+                      manifests[profile], mode, out / f"{key}.o", raw], env).stdout.strip()
+    check_output(executable, expected, env)
+    ir = raw.read_text()
+    instrumented = instrument(out, key, ir, tools, sdk, env)
+    check_output(instrumented, expected, dict(env, ASAN_OPTIONS=ASAN_OPTIONS))
+
+
+def main():
+    manifest_path = Path(os.environ.get("ADAMAS_TEST_TOOLCHAIN_MANIFEST",
+                                         ROOT / "tools/native/toolchain-manifest.json"))
+    document = json.loads(manifest_path.read_text())
+    tools = {name: document["tools"][name]["path"] for name in ("opt", "llc", "clang")}
+    sdk = document["sdk"]["path"]
+    crystal_setting = os.environ.get("ADAMAS_CRYSTAL")
+    if not crystal_setting:
+        raise RuntimeError("set ADAMAS_CRYSTAL to the pinned Crystal executable")
+    crystal = Path(crystal_setting).resolve()
+    pin = crystal.parent.parent
+    with tempfile.TemporaryDirectory(prefix="native-instance-asan-") as directory:
+        out = Path(directory)
+        env = {
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+            "HOME": str(out),
+            "TMPDIR": str(out),
+            "TMP": str(out),
+            "TEMP": str(out),
+            "XDG_CACHE_HOME": str(out / "cache"),
+            "CRYSTAL_CACHE_DIR": str(out / "cache"),
+            "CRYSTAL_PATH": f"{pin}/lib:{pin}/src",
+            "DEVELOPER_DIR": document["sdk"]["developer_dir"],
+            "SDKROOT": sdk,
+            "LANG": "C",
+            "LC_ALL": "C",
+            "ADAMAS_TEST_TOOLCHAIN_MANIFEST": str(manifest_path.resolve()),
+            "ADAMAS_TEST_ROOT": str(out / "runs"),
+        }
+        manifests = {}
+        for name, profile in (("hybrid", "bdwgc-8.2.12-hybrid-arc-v1"),
+                              ("stack", "bdwgc-8.2.12-hybrid-stack-v1")):
+            document["native_instance_runtime"]["profile_id"] = profile
+            manifests[name] = out / f"{name}.json"
+            manifests[name].write_text(json.dumps(document))
+        driver = out / "compile"
+        # The Crystal driver needs the host's pkg-config and library paths.
+        # Keep the product and sanitizer runs on the restricted tool path.
+        build_env = dict(env)
+        for name in ("PATH", "LIBRARY_PATH", "PKG_CONFIG_PATH", "CRYSTAL_LIBRARY_PATH"):
+            if name in os.environ:
+                build_env[name] = os.environ[name]
+        run([crystal, "build", "--no-debug", DRIVER, "-o", driver], build_env, timeout=600)
+        for fixture, profile, modes, expected in CASES:
+            for mode in modes:
+                check_case(out, driver, manifests, tools, sdk, env, fixture, profile, mode, expected)
+        # Both holders have died. A saved getter result still borrows the child.
+        check_poison(out, "arc-graph-elided", tools, sdk, env,
+                     "  call void @free(ptr %allocated_2)\n", "%allocated_0", 4)
+        # The first getter follows this initialized self link on the stack.
+        check_poison(out, "stack-cycle-elided", tools, sdk, env,
+                     "  store ptr %allocated_3, ptr %constructor_field_3_1, align 8\n",
+                     "%constructor_field_3_1", 8)
+    print("Native instance ownership ASan checks passed (7 cases, 2 negative controls).")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, OSError, ValueError, KeyError) as error:
+        print(f"native instance ownership check failed: {error}", file=sys.stderr)
+        sys.exit(1)

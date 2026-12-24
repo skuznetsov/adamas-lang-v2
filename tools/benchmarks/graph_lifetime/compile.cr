@@ -1,18 +1,24 @@
 require "../../../src/adamas_v2"
 require "../../../spec/support/native_instance_bridge"
 
-raise "usage: compile project output manifest elided|counted object_path" unless ARGV.size == 5
+raise "usage: compile project output manifest elided|counted object_path [ir_path]" unless {5, 6}.includes?(ARGV.size)
 
 GRAPH_LIFETIME_OBJECT = File.expand_path(ARGV[4])
+GRAPH_LIFETIME_IR     = ARGV.size == 6 ? File.expand_path(ARGV[5]) : nil
 
 class AdamasV2::LLVMNativeInstanceBackend
   private def run_tool!(name : String, arguments : Array(String)) : Nil
+    if name == "llvm_as"
+      if path = ::GRAPH_LIFETIME_IR
+        File.copy(arguments.first, path)
+      end
+    end
     previous_def(name, arguments)
     File.copy(arguments.last, ::GRAPH_LIFETIME_OBJECT) if name == "llc"
   end
 end
 
-project, output, manifest, mode, _object_path = ARGV
+project, output, manifest, mode, _object_path = ARGV.first(5)
 optimization = case mode
                when "elided"
                  AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership
