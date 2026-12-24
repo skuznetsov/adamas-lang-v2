@@ -19,6 +19,8 @@ CASES = (
     ("stack-update", "stack", ("elided",), "-2147483648\n-2147483646\n-2147483642\n107\n"),
     ("method-stack", "stack", ("elided",), "11\n21\n-2147483648\n"),
     ("bridge-field-sequence", "stack", ("elided",), "16\n10\n18\n20\n"),
+    ("bridge-field-calls", "stack", ("elided",), "13\n-4\n40\n40\n6\n42\n"),
+    ("nested-update", "hybrid", ("counted", "elided"), "13\n-1\n3\n"),
     ("heap-update", "hybrid", ("counted", "elided"),
      "-2147483648\n-2147483646\n-2147483643\n-2147483642\n-2147483637\n107\n"),
     ("arc-graph", "hybrid", ("counted", "elided"), "18\n19\n"),

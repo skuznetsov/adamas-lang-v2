@@ -72,7 +72,7 @@ path and SHA-256. Native compilation still verifies the chosen manifest's pins.
 For the separate arm64 macOS [AddressSanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control),
 set `ADAMAS_CRYSTAL` to the pinned binary, then run
 `python3 -B scripts/check_native_instance_ownership.py`. It honors
-`ADAMAS_TEST_TOOLCHAIN_MANIFEST`. It runs thirteen release products,
+`ADAMAS_TEST_TOOLCHAIN_MANIFEST`. It runs sixteen release products,
 checks instrumented copies of their LLVM IR, and requires detection of two
 invalid reads and two invalid writes. This control runs separately from `scripts/test.py`.
 

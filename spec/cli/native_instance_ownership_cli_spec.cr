@@ -82,6 +82,16 @@ describe "CLI hybrid ownership selection" do
         stdout.to_s.should eq("-2147483648\n-2147483646\n-2147483643\n-2147483642\n-2147483637\n107\n")
       end
 
+      calls = File.join(root, "spec/native/fixtures/instance-bridge-field-calls")
+      conditional = compile.call(calls, stack, "release", "conditional")
+      imports = IO::Memory.new
+      Process.run("/usr/bin/nm", ["-u", conditional], output: imports).success?.should be_true
+      imports.to_s.should_not match(/_(?:malloc|free|GC_)/)
+      output = IO::Memory.new
+      Process.run(conditional, output: output).success?.should be_true
+      output.to_s.should eq("13\n-4\n40\n40\n6\n42\n")
+      conditional_gc = compile.call(calls, stack, "debug", "conditional-gc")
+
       # Inspect actual arm64 allocation arguments. The Int32 object occupies
       # 8 bytes, and counted ARC adds an 8-byte prefix.
       { {debug, "0x10"}, {release, "0x8"} }.each do |executable, size|
@@ -93,7 +103,7 @@ describe "CLI hybrid ownership selection" do
         Process.run(executable, output: result).success?.should be_true
         result.to_s.should eq("38\n13\n")
       end
-      {gc, default}.each do |executable|
+      {gc, default, conditional_gc}.each do |executable|
         dependencies = IO::Memory.new
         Process.run("/usr/bin/otool", ["-L", executable], output: dependencies).success?.should be_true
         dependencies.to_s.should contain("@rpath/libgc.1.dylib")

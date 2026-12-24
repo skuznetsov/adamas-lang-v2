@@ -52,6 +52,10 @@ through receiver aliases preserve checked and wrapping addition.
 On the [owned heap](spec/native/native_instance_heap_update_product_spec.cr)
 they leave all ownership edges unchanged. Main may write before creation
 or after join. A worker write must still fail source validation.
+[Conditional updates](spec/native/native_instance_conditional_update_product_spec.cr)
+preserve the same ownership edges in both arms. Recheck a discarded
+overflowing call, its untaken counterpart and all three nested paths
+through two aliases when changing the scalar proof or emitter.
 
 [Method-local objects](docs/MEMORY_SDD.md#bounded-method-stack-placement)
 can share the budget with main when no callee can retain a reference or
@@ -62,7 +66,7 @@ Match a scalar leaf by its exact declaration and inventory. Calls in main
 and in a method can lower it separately before the program seals one body.
 
 The [ownership sanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control)
-executes thirteen release products and their instrumented pre-O2 modules.
+executes sixteen release products and their instrumented pre-O2 modules.
 Recheck sensitivity with a shared heap child after its holders die,
 a stack self link, an update after a read, and a method object's first
 field initialization after poisoning the header's granule.

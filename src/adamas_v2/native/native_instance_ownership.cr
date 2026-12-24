@@ -117,7 +117,7 @@ module AdamasV2
         return unless entry && fields &&
                       ((ir.method.result_type.kind.int32? &&
                       ir.method.parameters.size == 1 && ir.method.parameters.first.value_type.kind.int32? &&
-                      scalar_leaf?(ir, entry.klass, fields, allow_subtract: method_frame_bytes > 0)) || forwarding_leaf?(ir) ||
+                      scalar_leaf?(ir, entry.klass, fields)) || forwarding_leaf?(ir) ||
                       getter_leaf?(ir, entry.klass, fields) ||
                       (frame && reference_store(ir, fields)))
       end
@@ -444,7 +444,6 @@ module AdamasV2
       ir : ProjectNativeInstanceMethodIR,
       klass : ProjectNativeInstanceClass,
       fields : Array(ProjectNativeInstanceField),
-      *, allow_subtract : Bool = false,
     ) : Bool
       return false if ir.reference_tail || ir.allocation_count != 0
       values = Set{1} # explicit Int32 argument; receiver is formal 0
@@ -452,6 +451,16 @@ module AdamasV2
       return false if operations.empty?
       operations.each_with_index do |op, index|
         case op.kind
+        when .field_if?
+          # The sealed field-sequence validator authenticates the structured
+          # arms and their SSA operands. No address or allocation is involved.
+          left = op.left_id
+          right = op.right_id
+          return false unless left && values.includes?(left) && (right.nil? || right == 1) &&
+                              op.core_binding.try(&.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan))
+        when .field_else?, .field_end?
+          # The sealed validator checks the matching control markers.
+          next
         when .field_read?, .field_write?
           field = op.field
           return false unless op.receiver_id == 0 && field && field.value_type.kind.int32? &&
@@ -464,7 +473,6 @@ module AdamasV2
             return false unless id && values.add?(id)
           end
         when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
-          return false if op.kind.wrapping_subtract_int32? && !allow_subtract
           id = op.result_id
           left = op.left_id
           right = op.right_id

@@ -879,7 +879,8 @@ crosses heaps.
   Neither padding nor uninitialized storage is observable.
 * Follow construction IDs through local aliases in straight-line main.
   Admit scalar literals, checked addition, output and direct calls to
-  leaf methods that read or write Int32 fields, add and return an Int32.
+  leaf methods that read or write Int32 fields, perform checked addition,
+  wrapping addition or subtraction and return an Int32.
   A reference leaf can return its receiver or its sole same-class argument
   if the validated body contains exactly that return. Check the whole
   emitted method catalog. A direct getter may read one immutable reference
@@ -933,6 +934,17 @@ checked addition before the store, wrapping addition and later reads
 through other aliases. The worker has a separate read-only admission check.
 Main may update a captured receiver or its child before creation and
 after successful join. Both the heap and the frame use this rule.
+
+The same proof covers [conditional scalar updates](../spec/native/native_instance_conditional_update_product_spec.cr).
+Validate the checked and wrapping operations in both arms. A branch
+tests a known Int32 against zero or the argument using the sealed
+greater-than binding. The source validator checks nesting and SSA scope.
+No admitted arm can change a reference edge, allocate or publish the
+receiver, so the ownership state is identical at the merge. Leave the
+branch and arithmetic in the emitter. A discarded call can still trap,
+but an overflowing addition on the untaken arm must never run. Exercise
+both outcomes and the nested three-path case after changing the field IR,
+validator or worker boundary.
 
 Resolve the capture in main before inspecting the worker. For a getter
 evaluated in main, the returned child itself can be the capture. For a
@@ -1120,8 +1132,8 @@ instruction set, catalog identity, publication, nesting or call ABI.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The thirteen cases cover method locals,
-Int32 updates,
+It requires a collector-free bundle. The sixteen cases cover method locals,
+straight-line and conditional Int32 updates,
 stack cycles with and without a joined reader and both counted and elided forms of
 a shared child, a joined worker and forwarded references.
 Each executable must produce its fixture's expected
