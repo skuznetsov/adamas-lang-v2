@@ -33,7 +33,7 @@ identical arm64 instructions for the field read and wrapping addition.
 The measured hot and shuffled workloads establish no speed advantage.
 
 The [bounded stack profile](docs/MEMORY_SDD.md#bounded-main-stack-placement)
-permits release builds to skip heap requests for a proved main-only graph
+permits release builds to skip heap requests for a proved main-frame graph
 within 4096 aligned bytes. Check the whole capacity before admitting
 [self links or direct reference updates](spec/native/native_instance_stack_graph_spec.cr).
 A [cycle in main](spec/native/native_instance_stack_graph_product_spec.cr)
@@ -41,8 +41,14 @@ shares a single frame lifetime. Replacing an edge through an alias must
 preserve previously borrowed values. The frame proof has no drop schedule.
 Outside that frame, cycles still use the collector.
 
+One [scoped reader](spec/native/native_instance_stack_joined_product_spec.cr)
+may borrow the graph through a getter after rewiring. Keep all frame objects
+live until main returns. Only a successful join permits reading the worker
+result. [Inject both failure statuses](spec/native/native_instance_stack_join_failure_spec.cr)
+when changing the thread boundary or the emitter.
+
 The [ownership sanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control)
-executes seven release products and their instrumented pre-O2 modules.
+executes eight release products and their instrumented pre-O2 modules.
 Recheck sensitivity with both a shared heap child after its holders die
 and a stack self link. Poisoning must expose reads of four and eight bytes
 respectively. Race freedom and leaks require separate evidence.

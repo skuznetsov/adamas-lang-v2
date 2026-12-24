@@ -12,8 +12,8 @@ The experimental [ownership profile](#counted-local-ownership-and-joined-borrows
 supports local ARC, atomic ARC and count elision for closed objects,
 including immutable acyclic graphs and one joined worker.
 The [bounded stack profile](#bounded-main-stack-placement) can also omit
-heap requests for small graphs confined to main, including cycles
-formed by direct reference stores.
+heap requests for small graphs that live within main's frame, including
+cycles formed by direct reference stores and one scoped reader.
 The current v2 native instance path provides a source-backed GC baseline for
 the first shadow slice. The baseline retains slot contents until exit.
 The opt-in [last-use policy](#last-use-of-native-roots) shortens binding
@@ -1001,12 +1001,29 @@ the ARC profile.
 
 Share the [heap proof's](#counted-local-ownership-and-joined-borrows)
 target, observer, layout, sealed method and instruction checks. Decline
-frame storage for publication or foreign retention. Every accepted
+frame storage for foreign retention or unbounded publication. Every accepted
 reference originates in a construction in main. Neither a borrow returned
 by a method nor a field points into a callee's frame. All uses finish
-before main returns. No address reaches another thread, an unknown call,
-observable identity operation or finalizer. Keeping the storage through
-the end of main therefore covers every proved lifetime.
+before main returns. No address reaches an unknown call, observable
+identity operation or finalizer.
+
+The only cross-thread borrow is the [sealed joined instruction](../src/adamas_v2/semantic/project_native_instance_joined_thread_source.cr).
+It captures one already evaluated receiver. A worker may borrow one
+child through a getter and read an Int32 field. Its only output is an
+Int32 in the thread context. Main does no graph work between creation
+and join. It reads that result only after a successful join. Either
+failure exits the process without returning from main. The frame keeps
+the entire graph and the context live across this interval, including
+objects behind updated fields. This proof issues no per-object releases
+and grants no detached or concurrent writer access.
+
+The [joined cycle](../spec/native/native_instance_stack_joined_product_spec.cr)
+distinguishes the receiver saved before a rewire from the one observed
+after it. Compare with pinned Crystal and inspect both the input and the
+release bitcode. The [failure controls](../spec/native/native_instance_stack_join_failure_spec.cr)
+substitute failed creation without starting a worker and failed join
+after a real join, preserving both error branches. Recheck on any change
+to the worker's operations, capture, status checks or context lifetime.
 
 Charge each nonempty measured layout rounded up to eight bytes. Compare
 the unrounded size with the remaining aligned capacity before adding it.
@@ -1056,9 +1073,10 @@ result of folding the entire computation, including the common sink.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The seven cases cover a stack cycle
-and both counted and elided forms of a shared child, a joined worker and
-forwarded references. Each executable must produce its fixture's expected
+It requires a collector-free bundle. The eight cases cover stack cycles
+with and without a joined reader and both counted and elided forms of
+a shared child, a joined worker and forwarded references.
+Each executable must produce its fixture's expected
 output with empty standard error.
 
 Mark every function in a private copy of the pre-O2 module, run

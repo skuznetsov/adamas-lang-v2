@@ -57,6 +57,17 @@ describe "CLI hybrid ownership selection" do
       Process.run(executable, output: output).success?.should be_true
       output.to_s.should eq("55\n")
 
+      joined = File.join(root, "spec/native/fixtures/instance-stack-joined")
+      worker = compile.call(joined, stack, "release", "stack-joined")
+      imports = IO::Memory.new
+      Process.run("/usr/bin/nm", ["-u", worker], output: imports).success?.should be_true
+      imports.to_s.should contain("_pthread_create")
+      imports.to_s.should contain("_pthread_join")
+      imports.to_s.should_not match(/_(?:malloc|free|GC_)/)
+      output = IO::Memory.new
+      Process.run(worker, output: output).success?.should be_true
+      output.to_s.should eq("17\n17\n38\n13\n40\n15\n")
+
       # Inspect actual arm64 allocation arguments. The Int32 object occupies
       # 8 bytes, and counted ARC adds an 8-byte prefix.
       { {debug, "0x10"}, {release, "0x8"} }.each do |executable, size|

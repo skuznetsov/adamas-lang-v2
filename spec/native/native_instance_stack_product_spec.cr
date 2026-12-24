@@ -88,14 +88,15 @@ describe "ProductCompiler bounded main stack placement" do
     end
   end
 
-  it "keeps joined objects on ARC and rejects unproved graphs to the collector" do
+  it "retains counted joined ownership in direct mode and rejects unproved graphs to the collector" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("stack-fallback") do |scratch|
       manifest = StackArcProduct.arc_manifest(scratch, STACK_PROFILE)
       %w(debug release).each do |mode|
         output = File.join(scratch, mode)
         ir = StackArcProduct.arc_compile(StackArcProduct::ARC_THREAD_FIXTURE, output, manifest, mode,
-          AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership)
+          AdamasV2::NativeInstanceOptimizationMode::Direct)
         ir.scan(/call ptr @malloc\(i64 /).size.should eq(2)
+        ir.should contain("atomicrmw")
         ir.should_not contain("alloca i8")
         result = StackArcProduct.arc_run(output)
         result[:code].should eq(0), result[:stderr]

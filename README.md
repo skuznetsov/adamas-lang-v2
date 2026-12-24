@@ -28,8 +28,9 @@ The separate `bdwgc-8.2.12-hybrid-stack-v1` profile lets release builds
 place [closed graphs in main](docs/MEMORY_SDD.md#bounded-main-stack-placement)
 on the stack. It permits skipping heap requests and their failure checks
 for up to 4096 bytes of aligned object storage. This includes self links and
-cycles formed by direct reference setters. Immutable graphs that exceed the
-cap or have a joined worker can still qualify for the owned heap. Debug
+cycles formed by direct reference setters. One reader may borrow the graph
+while main waits for it to finish. Immutable graphs that exceed the cap
+can still qualify for the owned heap. Debug
 keeps counts where possible. Graphs that require stack placement, including
 cycles, stay on the collector when stack placement is unavailable.
 The cap excludes other frame data. Stack exhaustion follows the host OS.
@@ -63,7 +64,7 @@ path and SHA-256. Native compilation still verifies the chosen manifest's pins.
 For the separate arm64 macOS [AddressSanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control),
 set `ADAMAS_CRYSTAL` to the pinned binary, then run
 `python3 -B scripts/check_native_instance_ownership.py`. It honors
-`ADAMAS_TEST_TOOLCHAIN_MANIFEST`. It runs seven release products,
+`ADAMAS_TEST_TOOLCHAIN_MANIFEST`. It runs eight release products,
 checks instrumented copies of their LLVM IR, and requires two deliberate
 invalid reads to be detected. This control runs separately from `scripts/test.py`.
 

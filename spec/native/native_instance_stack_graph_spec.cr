@@ -136,7 +136,7 @@ describe "bounded mutable main graph placement" do
     end
   end
 
-  it "keeps self-linked graphs with a joined worker on the collector" do
+  it "admits an unrelated self link while a worker borrows a scalar object" do
     source = STACK_GRAPH_NODE + <<-CRYSTAL
 
       class StackGraphWorker
@@ -156,7 +156,8 @@ describe "bounded mutable main graph placement" do
       puts(node.read(2))
       CRYSTAL
     with_stack_graph_source(source) do |project|
-      with_stack_graph_emission(project) { |emitted| expect_stack_graph_collector(emitted) }
+      with_stack_graph_emission(project) { |emitted| expect_stack_graph(emitted) }
+      with_stack_graph_emission(project, STACK_GRAPH_ARC_PROFILE) { |emitted| expect_stack_graph_collector(emitted) }
     end
   end
 

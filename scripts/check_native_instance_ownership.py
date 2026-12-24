@@ -15,6 +15,7 @@ DRIVER = ROOT / "tools/benchmarks/graph_lifetime/compile.cr"
 FIXTURES = ROOT / "spec/native/fixtures"
 CASES = (
     ("stack-cycle", "stack", ("elided",), "17\n17\n12\n38\n13\n72\n"),
+    ("stack-joined", "stack", ("elided",), "17\n17\n38\n13\n40\n15\n"),
     ("arc-graph", "hybrid", ("counted", "elided"), "18\n19\n"),
     ("bridge-thread-publication", "hybrid", ("counted", "elided"), "38\n13\n"),
     ("arc-forwarding", "hybrid", ("counted", "elided"), "38\n13\n"),
@@ -145,7 +146,8 @@ def main():
         check_poison(out, "stack-cycle-elided", tools, sdk, env,
                      "  store ptr %allocated_3, ptr %constructor_field_3_1, align 8\n",
                      "%constructor_field_3_1", 8)
-    print("Native instance ownership ASan checks passed (7 cases, 2 negative controls).")
+    count = sum(len(modes) for _, _, modes, _ in CASES)
+    print(f"Native instance ownership ASan checks passed ({count} cases, 2 negative controls).")
 
 
 if __name__ == "__main__":

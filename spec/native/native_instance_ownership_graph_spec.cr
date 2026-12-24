@@ -146,7 +146,7 @@ describe "hybrid immutable instance ownership graphs" do
     end
   end
 
-  it "keeps joined ownership on the heap under the stack profile" do
+  it "borrows a bounded graph through join and keeps larger graphs on the heap" do
     program = graph_program(GRAPH_DEFINITIONS + <<-CRYSTAL, "ownership-stack-joined")
       child = Payload.new(11)
       holder = Holder.new(child, 7, child)
@@ -155,10 +155,28 @@ describe "hybrid immutable instance ownership graphs" do
       puts(result)
       CRYSTAL
     with_graph_plan(program, "bdwgc-8.2.12-hybrid-stack-v1") do |plan|
-      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_a(AdamasV2::NativeInstanceOwnership)
+      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_a(AdamasV2::NativeInstanceMainFrame)
+      emitted = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership)
+      emitted[:requires_collector].should be_false
+      emitted[:ir].should contain("call i32 @pthread_join(")
+      emitted[:ir].should_not contain("@malloc(")
+    end
+
+    holders = (0...174).map { |id| "holder#{id} = Holder.new(child, 7, child)" }.join("\n")
+    large = graph_program(GRAPH_DEFINITIONS + <<-CRYSTAL, "ownership-stack-joined-large")
+      child = Payload.new(11)
+      #{holders}
+      result = 0
+      ::Thread.new { result = holder173.first(0).read(1) }.join
+      puts(result)
+      CRYSTAL
+    with_graph_plan(large, "bdwgc-8.2.12-hybrid-stack-v1") do |plan|
+      proof = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceOwnership)
+      proof.atomic?(large.constructions.last.logical_object_id).should be_true
       emitted = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership)
       emitted[:requires_collector].should be_false
       emitted[:ir].should contain("call ptr @malloc(")
+      emitted[:ir].should_not contain("alloca i8")
     end
   end
 

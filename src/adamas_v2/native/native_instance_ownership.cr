@@ -73,7 +73,7 @@ module AdamasV2
       instructions = plan.program.instructions
       # Decide capacity before admitting any frame-only operation. Never
       # downgrade a partially proved cycle to the heap drop schedule.
-      if elide && plan.runtime_facts.permits_main_stack? && !plan.program.joined_thread && !plan.program.foreign_retention
+      if elide && plan.runtime_facts.permits_main_stack? && !plan.program.foreign_retention
         frame = main_frame(instructions, classes)
       end
       roots = {} of Int32 => ProjectNativeInstanceClass
@@ -193,8 +193,12 @@ module AdamasV2
           end
           call = instruction.invocation
           return unless call.argument.is_a?(Int32) && scalar_call?(call, owner, methods, scalars)
-          # Only the capture acquires a worker owner. The reverse walk
-          # below keeps its entire immutable graph live through join.
+          # The sealed instruction blocks main until join and permits only
+          # a read-only leaf, optionally through one getter. Every frame
+          # object remains live. Either pthread failure exits without returning.
+          next if frame
+          # On the heap, only the capture acquires a worker owner. The
+          # reverse walk keeps its entire immutable graph live through join.
           atomic << id
           last_use[id] = index
         when ProjectNativeInstanceCheckedAddInstruction
