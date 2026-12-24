@@ -122,27 +122,25 @@ describe "hybrid immutable instance ownership graphs" do
       with_graph_plan(program, "bdwgc-8.2.12-hybrid-stack-v1") do |plan|
         # The first 254 objects occupy 12 bytes each, rounded to 16.
         # Payload, Box and the spare payload contribute 8 + 16 + 8.
-        proof = AdamasV2::NativeInstanceOwnership.build(plan).not_nil!
-        proof.main_stack?.should eq(!extra)
-        proof.main_stack_bytes.should eq(extra ? 0_u64 : 4096_u64)
-        objects = [] of Tuple(Int32, UInt64)
-        proof.each_main_stack_object { |id, bytes| objects << {id, bytes} }
+        proof = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true)
         if extra
-          objects.should be_empty
+          proof.should be_a(AdamasV2::NativeInstanceOwnership)
           emitted = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership)
           emitted[:requires_collector].should be_false
           emitted[:ir].scan(/call ptr @malloc\(/).size.should eq(258)
           emitted[:ir].should_not contain("alloca i8")
         else
+          frame = proof.as(AdamasV2::NativeInstanceMainFrame)
+          frame.bytes.should eq(4096_u64)
+          objects = [] of Tuple(Int32, UInt64)
+          frame.each_object { |id, bytes| objects << {id, bytes} }
           objects.map(&.[0]).should eq(program.constructions.map(&.logical_object_id))
           objects.map(&.[1]).should eq(Array.new(254, 12_u64) + [8_u64, 16_u64, 8_u64])
         end
       end
       unless extra
         with_graph_plan(program) do |plan|
-          proof = AdamasV2::NativeInstanceOwnership.build(plan).not_nil!
-          proof.main_stack?.should be_false
-          proof.main_stack_bytes.should eq(0_u64)
+          AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_a(AdamasV2::NativeInstanceOwnership)
         end
       end
     end
@@ -157,9 +155,7 @@ describe "hybrid immutable instance ownership graphs" do
       puts(result)
       CRYSTAL
     with_graph_plan(program, "bdwgc-8.2.12-hybrid-stack-v1") do |plan|
-      proof = AdamasV2::NativeInstanceOwnership.build(plan).not_nil!
-      proof.main_stack?.should be_false
-      proof.main_stack_bytes.should eq(0_u64)
+      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_a(AdamasV2::NativeInstanceOwnership)
       emitted = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership)
       emitted[:requires_collector].should be_false
       emitted[:ir].should contain("call ptr @malloc(")

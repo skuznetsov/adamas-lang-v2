@@ -6,8 +6,13 @@ module AdamasV2
   class LLVMNativeInstanceOwnership
     private PREFIX_BYTES = 8_u64
 
-    def initialize(@proof : NativeInstanceOwnership, @elide : Bool, @lines : Array(String?))
-      @stack = @elide && @proof.main_stack?
+    def initialize(@proof : NativeInstanceOwnership | NativeInstanceMainFrame, @elide : Bool, @lines : Array(String?))
+      @stack = @proof.as?(NativeInstanceMainFrame)
+      raise ArgumentError.new("frame storage requires ownership elision") if @stack && !@elide
+    end
+
+    private def heap : NativeInstanceOwnership
+      @proof.as(NativeInstanceOwnership)
     end
 
     def declarations(joined : Bool) : Nil
@@ -53,10 +58,10 @@ module AdamasV2
     end
 
     def begin_main : Nil
-      return unless @stack
+      return unless frame = @stack
       # Separate entry allocas give each object a distinct origin. A single
       # arena with interior pointers retained dead stores after LLVM O2.
-      @proof.each_main_stack_object do |id, bytes|
+      frame.each_object do |id, bytes|
         @lines << "  #{pointer(id)} = alloca i8, i64 #{bytes}, align 8"
       end
     end
@@ -82,12 +87,12 @@ module AdamasV2
 
     def retain(reference : ProjectNativeInstanceReference) : Nil
       return if @elide
-      retain_owner(@proof.origin(reference))
+      retain_owner(heap.origin(reference))
     end
 
     def retain_fields(id : Int32) : Nil
       return if @elide
-      @proof.each_child(id) { |child| retain_owner(child) }
+      heap.each_child(id) { |child| retain_owner(child) }
     end
 
     private def retain_owner(id : Int32) : Nil
@@ -99,7 +104,7 @@ module AdamasV2
     end
 
     private def family(id : Int32) : String
-      @proof.atomic?(id) ? "atomic" : "arc"
+      heap.atomic?(id) ? "atomic" : "arc"
     end
 
     def drop_capture : Nil
@@ -108,7 +113,7 @@ module AdamasV2
 
     def finish_instruction(index : Int32) : Nil
       return if @stack
-      @proof.each_drop(index) do |id, aliases|
+      heap.each_drop(index) do |id, aliases|
         if @elide
           @lines << "  call void @free(ptr #{pointer(id)})"
         else
@@ -116,7 +121,7 @@ module AdamasV2
           (aliases + 1).times { release_owner(id) }
           # A holder dies after all incoming owners. Its immutable outgoing
           # references are known before emission, so no freed memory is read.
-          @proof.each_child(id) { |child| release_owner(child) }
+          heap.each_child(id) { |child| release_owner(child) }
         end
       end
     end

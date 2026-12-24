@@ -84,7 +84,7 @@ module AdamasV2
         raise NativeInstanceEmissionError.new("InvalidPlan", "native instance emission requires an exact emission plan")
       end
       # Validate the sealed input before either storage strategy emits code.
-      ownership = NativeInstanceOwnership.build(plan)
+      ownership = NativeInstanceOwnership.for_emission(plan, elide: optimization.elide_local_ownership?)
       unless ownership
         # Release requests ownership elision. Without a proof, preserve the
         # exact collector schedule, including any profile-specific root work.
@@ -109,7 +109,7 @@ module AdamasV2
       @forwarded_references : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceReference)?,
       @forwarded_choices : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceChoiceOrigin)?,
       @optimization : NativeInstanceOptimizationMode,
-      ownership : NativeInstanceOwnership?,
+      ownership : NativeInstanceOwnership | NativeInstanceMainFrame | Nil,
     )
       @program = @plan.program
       # Each selective policy publishes once per generation. A later

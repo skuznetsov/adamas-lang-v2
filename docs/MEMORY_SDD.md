@@ -12,7 +12,8 @@ The experimental [ownership profile](#counted-local-ownership-and-joined-borrows
 supports local ARC, atomic ARC and count elision for closed objects,
 including immutable acyclic graphs and one joined worker.
 The [bounded stack profile](#bounded-main-stack-placement) can also omit
-heap requests for small graphs confined to main.
+heap requests for small graphs confined to main, including cycles
+formed by direct reference stores.
 The current v2 native instance path provides a source-backed GC baseline for
 the first shadow slice. The baseline retains slot contents until exit.
 The opt-in [last-use policy](#last-use-of-native-roots) shortens binding
@@ -983,14 +984,14 @@ release must fail before a stale field can be read. That negative control
 keeps the bytes allocated until process exit. Requalify on changes to accepted
 instructions, initialization, alias binding, layout, target, publication
 or cleanup. This argument covers the stated finite language. General
-borrows, mutable or cyclic graphs, asynchronous publication and
+borrows, counted mutable or cyclic graphs, asynchronous publication and
 equivalence to Rust's memory safety guarantees remain open.
 
 ### Bounded main stack placement
 
 The separate manifest profile `bdwgc-8.2.12-hybrid-stack-v1` permits
 `ElideLocalOwnership` to select frame storage **before** issuing any heap
-request. `Direct` retains counted heap allocation. The CLI requests
+request. `Direct` uses counted heap allocation where proved. The CLI requests
 elision only in release. Both profiles still authenticate the collector,
 its root contract and the required effects of every fallback allocation.
 The stack profile changes failure semantics for eligible graphs. There is
@@ -998,8 +999,9 @@ no heap request or null check for those objects. Stack exhaustion follows
 host behavior. A caller that needs checked heap allocation can select
 the ARC profile.
 
-First require the [whole ownership proof](#counted-local-ownership-and-joined-borrows).
-Decline frame storage for publication or foreign retention. Every accepted
+Share the [heap proof's](#counted-local-ownership-and-joined-borrows)
+target, observer, layout, sealed method and instruction checks. Decline
+frame storage for publication or foreign retention. Every accepted
 reference originates in a construction in main. Neither a borrow returned
 by a method nor a field points into a callee's frame. All uses finish
 before main returns. No address reaches another thread, an unknown call,
@@ -1010,9 +1012,29 @@ Charge each nonempty measured layout rounded up to eight bytes. Compare
 the unrounded size with the remaining aligned capacity before adding it.
 The 4096-byte limit covers all constructions, including dead ones, and
 bounds the placement list to 512 entries. It excludes spills, other
-frame contents and callees. If any object exceeds the remaining allowance,
-discard the whole list and keep proving the ordinary heap schedule.
-A failed ownership proof keeps every object on the collector.
+frame contents and callees. Check capacity for the entire program before
+accepting a single operation that requires frame storage. If any object
+exceeds the remaining allowance, discard the list and attempt only the
+ordinary heap proof. A failed proof keeps every object on the collector.
+
+Only the frame proof allows a constructor to write its receiver into a
+reference field and a nonrecursive method to replace one such field with
+its reference argument. The setter takes a reference and an Int32, stores
+the exact declared type into a field of the receiver and returns an Int32
+literal. Reject a tail call even if its counter is zero at every call site.
+Track the current target by construction ID and field index. A store
+through an alias changes future reads, while a saved getter result keeps
+its original construction ID. All targets stay in the same frame, so
+rewiring, sharing and cycles require no recursive lifetime traversal.
+`NativeInstanceMainFrame` has no individual drop schedule. A cycle
+cannot enter the heap proof's reverse walk.
+
+The [cycle product](../spec/native/native_instance_stack_graph_product_spec.cr)
+checks the saved value, a mutual cycle and an untouched self link against
+pinned Crystal. Inspect the actual release bitcode and run both collector
+fallbacks. The [boundary cases](../spec/native/native_instance_stack_graph_spec.cr)
+include a setter whose child has a different class, a recursive setter,
+a late budget overrun after a self link, a worker and a foreign cycle.
 
 The [emitter](../src/adamas_v2/native/llvm_native_instance_ownership.cr)
 reserves a distinct eight-aligned entry alloca per construction. Header

@@ -26,8 +26,7 @@ inside the worker. Only the capture needs atomic counting. All incoming
 edges to it must use that family even when their holders die before
 publication. Keep the worker's result IDs separate from main and
 propagate the capture's last use through the graph until join.
-Mutation, cycles and unknown effects still keep the whole program on
-the collector path.
+Mutation, cycles and unknown effects preclude the counted heap proof.
 
 The [Rust comparison](tools/benchmarks/field_access/README.md) found
 identical arm64 instructions for the field read and wrapping addition.
@@ -35,7 +34,14 @@ The measured hot and shuffled workloads establish no speed advantage.
 
 The [bounded stack profile](docs/MEMORY_SDD.md#bounded-main-stack-placement)
 permits release builds to skip heap requests for a proved main-only graph
-within 4096 aligned bytes. A single arena retained stores through interior
+within 4096 aligned bytes. Check the whole capacity before admitting
+[self links or direct reference updates](spec/native/native_instance_stack_graph_spec.cr).
+A [cycle in main](spec/native/native_instance_stack_graph_product_spec.cr)
+shares a single frame lifetime. Replacing an edge through an alias must
+preserve previously borrowed values. The frame proof has no drop schedule.
+Outside that frame, cycles still use the collector.
+
+A single arena retained stores through interior
 pointers at O2. Separate entry allocas let LLVM fold the [shared graph](spec/native/native_instance_stack_product_spec.cr)
 to the result 55. The [four-way comparison](tools/benchmarks/graph_lifetime/README.md)
 on the M2 Max measured 70.260 ns counted, 65.548 ns elided on the heap,

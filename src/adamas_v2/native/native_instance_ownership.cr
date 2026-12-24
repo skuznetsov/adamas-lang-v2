@@ -3,6 +3,19 @@ require "./project_native_instance_emission_plan"
 require "./project_native_instance_placement_analysis"
 
 module AdamasV2
+  # A single lifetime for every construction in main. This certificate has
+  # no drop schedule and cannot authorize individual releases on a cycle.
+  class NativeInstanceMainFrame
+    getter bytes : UInt64
+
+    protected def initialize(@objects : Array(Tuple(Int32, UInt64)), @bytes : UInt64)
+    end
+
+    def each_object(& : Int32, UInt64 ->) : Nil
+      @objects.each { |id, bytes| yield id, bytes }
+    end
+  end
+
   # A closed, straight-line ownership proof for the hybrid runtime profile.
   # The proof permits owned storage without a GC allocation. One owner remains
   # live through the last use, including the complete joined-thread region.
@@ -10,7 +23,6 @@ module AdamasV2
     # Limit object storage, including alignment padding, independently of
     # LLVM's choice of spills and other frame contents.
     private MAIN_STACK_LIMIT = 4096_u64
-    getter main_stack_bytes : UInt64
 
     @atomic : Set(Int32)
     @drops : Array(Array(Tuple(Int32, Int32))?)
@@ -24,14 +36,17 @@ module AdamasV2
       @roots : Set(Int32),
       @origins : Hash(Int32, Int32),
       @children : Hash(Int32, Hash(Int32, Int32)),
-      @main_stack_objects : Array(Tuple(Int32, UInt64))?,
-      @main_stack_bytes : UInt64,
     )
     end
 
-    # Only a freshly validated, exact emission plan can issue this proof. Any
-    # unsupported instruction rejects the whole proof and keeps the GC path.
+    # The counted proof never accepts a lifetime that requires frame storage.
     def self.build(plan : ProjectNativeInstanceEmissionPlan) : NativeInstanceOwnership?
+      for_emission(plan, elide: false).as(NativeInstanceOwnership?)
+    end
+
+    # Only a freshly validated, exact emission plan can issue either proof.
+    # Any unsupported instruction rejects the whole proof and keeps the GC path.
+    def self.for_emission(plan : ProjectNativeInstanceEmissionPlan, *, elide : Bool) : NativeInstanceOwnership | NativeInstanceMainFrame | Nil
       unless plan.class == ProjectNativeInstanceEmissionPlan
         raise ProjectNativeInstanceEmissionPlanError.new("InvalidPlan", "ownership requires an exact emission plan")
       end
@@ -56,9 +71,10 @@ module AdamasV2
       end
 
       instructions = plan.program.instructions
-      stack_bytes = 0_u64
-      if plan.runtime_facts.permits_main_stack? && !plan.program.joined_thread && !plan.program.foreign_retention
-        stack_objects = [] of Tuple(Int32, UInt64)
+      # Decide capacity before admitting any frame-only operation. Never
+      # downgrade a partially proved cycle to the heap drop schedule.
+      if elide && plan.runtime_facts.permits_main_stack? && !plan.program.joined_thread && !plan.program.foreign_retention
+        frame = main_frame(instructions, classes)
       end
       roots = {} of Int32 => ProjectNativeInstanceClass
       construction_order = [] of Int32
@@ -79,7 +95,8 @@ module AdamasV2
                       ((ir.method.result_type.kind.int32? &&
                       ir.method.parameters.size == 1 && ir.method.parameters.first.value_type.kind.int32? &&
                       scalar_leaf?(ir, entry.klass, fields)) || forwarding_leaf?(ir) ||
-                      getter_leaf?(ir, entry.klass, fields))
+                      getter_leaf?(ir, entry.klass, fields) ||
+                      (frame && reference_store(ir, fields)))
       end
 
       instructions.each_with_index do |instruction, index|
@@ -88,19 +105,6 @@ module AdamasV2
           id = instruction.logical_object_id
           entry = classes[instruction.klass.type_key]?
           return unless entry && entry.klass.same?(instruction.klass) && !roots.has_key?(id)
-          if objects = stack_objects
-            bytes = entry.layout.size_bytes
-            # Remaining capacity is always a multiple of eight. Compare
-            # before rounding. If the graph does not fit, discard the entire
-            # layout and continue proving the ordinary heap schedule.
-            if bytes <= MAIN_STACK_LIMIT - stack_bytes
-              objects << {id, bytes}
-              stack_bytes += (bytes + 7_u64) & ~7_u64
-            else
-              stack_objects = nil
-              stack_bytes = 0_u64
-            end
-          end
           initializer = instruction.initializer
           return unless initializer.klass.same?(instruction.klass) &&
                         ProjectNativeInstanceConstructInstruction.supported_initializer?(instruction.klass, initializer)
@@ -110,11 +114,14 @@ module AdamasV2
           field_links = nil.as(Hash(Int32, Int32)?)
           initializer.field_writes.each do |write|
             field = write.field
-            # A self write would create a cycle. Only earlier main roots may
-            # supply a reference; the sealed write identifies its formal.
-            return unless write.receiver_id == 0 && write.value_id > 0 &&
+            return unless write.receiver_id == 0 && write.value_id >= 0 &&
                           (formal = formals[write.value_id]?) && formal.value_id == write.value_id &&
                           formal.value_type.same_type?(field.value_type)
+            if write.value_id == 0
+              return unless frame && field.value_type.kind.reference?
+              (field_links ||= {} of Int32 => Int32)[field.index] = id
+              next
+            end
             argument = arguments[write.value_id - 1]?
             if field.value_type.kind.int32?
               return unless argument.is_a?(Int32)
@@ -140,7 +147,22 @@ module AdamasV2
         when ProjectNativeInstanceInvocation
           id = resolve(instruction.receiver, roots, origins)
           return unless id && (klass = roots[id]?) && values.add?(instruction.result_id)
-          if formal = instruction.method_ir.forwarded_reference_formal
+          ir = instruction.method_ir
+          if frame && ir.reference_tail
+            arg = instruction.argument.as?(ProjectNativeInstanceReference)
+            arg_id = arg && resolve(arg, roots, origins)
+            return unless arg_id && instruction.class == ProjectNativeInstanceInvocation &&
+                          methods.includes?(ir) && ir.method.owner.same_type?(klass.type_key) &&
+                          instruction.argument_count == 1 && instruction.counter &&
+                          plan.invocation_root_slot(instruction.result_id).nil? &&
+                          (store = reference_store(ir, fields_by_class[klass.type_key])) &&
+                          store.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(roots[arg_id].type_key)) &&
+                          (links = children[id]?) && links.has_key?(store.field.index) &&
+                          scalars.add?(instruction.result_id)
+            # Mutate the current edge only. Older getter SSA results keep
+            # the object they observed, even when the receiver is an alias.
+            links[store.field.index] = arg_id
+          elsif formal = ir.forwarded_reference_formal
             arg = instruction.argument.as?(ProjectNativeInstanceReference)
             arg_id = arg && resolve(arg, roots, origins)
             return unless arg_id && forwarding_call?(instruction, klass, roots[arg_id], methods, plan)
@@ -186,7 +208,9 @@ module AdamasV2
         end
       end
 
-      # Edges point strictly backwards in construction order. One reverse
+      return frame if frame
+
+      # Heap edges point strictly backwards in construction order. One reverse
       # pass extends every child through every parent's last use, including
       # transitive parents. The same order destroys parents before children.
       drops = Array(Array(Tuple(Int32, Int32))?).new(instructions.size, nil)
@@ -197,15 +221,45 @@ module AdamasV2
         end
         (drops[index] ||= [] of Tuple(Int32, Int32)) << {id, aliases[id]}
       end
-      new(atomic, drops, roots.keys.to_set, origins, children, stack_objects, stack_bytes)
+      new(atomic, drops, roots.keys.to_set, origins, children)
     end
 
-    def main_stack? : Bool
-      @main_stack_bytes > 0
+    private def self.main_frame(
+      instructions : Array(ProjectNativeInstanceProgramInstruction),
+      classes : Hash(ProjectNativeInstanceTypeKey, ProjectNativeInstancePlannedClass),
+    ) : NativeInstanceMainFrame?
+      objects = [] of Tuple(Int32, UInt64)
+      total = 0_u64
+      instructions.each do |instruction|
+        next unless instruction.is_a?(ProjectNativeInstanceConstructInstruction)
+        entry = classes[instruction.klass.type_key]?
+        return unless entry
+        bytes = entry.layout.size_bytes
+        # Remaining capacity is always a multiple of eight. Compare before
+        # rounding to keep the arithmetic bounded even for a large layout.
+        return if bytes > MAIN_STACK_LIMIT - total
+        objects << {instruction.logical_object_id, bytes}
+        total += (bytes + 7_u64) & ~7_u64
+      end
+      NativeInstanceMainFrame.new(objects, total) unless objects.empty?
     end
 
-    def each_main_stack_object(& : Int32, UInt64 ->) : Nil
-      @main_stack_objects.try &.each { |id, bytes| yield id, bytes }
+    # A non-recursive tail stores its reference formal and returns a literal.
+    # The child may have a different nominal type from its holder.
+    private def self.reference_store(
+      ir : ProjectNativeInstanceMethodIR,
+      fields : Array(ProjectNativeInstanceField),
+    ) : ProjectNativeInstanceReferenceStore?
+      tail = ir.reference_tail
+      return unless tail && !tail.call && ir.operations.empty? && (store = tail.store)
+      method = ir.method
+      parameters = method.parameters
+      field = store.field
+      return unless method.result_type.kind.int32? && parameters.size == 2 &&
+                    parameters.none?(&.instance_variable) && parameters[1].value_type.kind.int32? &&
+                    field.owner.same_type?(method.owner) && fields[field.index]?.try(&.same?(field)) &&
+                    field.value_type.kind.reference? && field.value_type.same_type?(parameters[0].value_type)
+      store
     end
 
     # True for the exact construction whose address is published to the

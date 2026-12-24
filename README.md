@@ -27,8 +27,11 @@ program, it retains the collector. Invalid manifests still fail compilation.
 The separate `bdwgc-8.2.12-hybrid-stack-v1` profile lets release builds
 place [closed graphs in main](docs/MEMORY_SDD.md#bounded-main-stack-placement)
 on the stack. It permits skipping heap requests and their failure checks
-for up to 4096 bytes of aligned object storage. Larger proved graphs and
-joined workers use the owned heap. Debug keeps counted allocation.
+for up to 4096 bytes of aligned object storage. This includes self links and
+cycles formed by direct reference setters. Immutable graphs that exceed the
+cap or have a joined worker can still qualify for the owned heap. Debug
+keeps counts where possible. Graphs that require stack placement, including
+cycles, stay on the collector when stack placement is unavailable.
 The cap excludes other frame data. Stack exhaustion follows the host OS.
 
 ## Development
