@@ -9,11 +9,28 @@ module AdamasV2
     getter bytes : UInt64
     getter method_frame_bytes : UInt64
 
-    protected def initialize(@objects : Array(Tuple(Int32, UInt64)), @bytes : UInt64, @method_frame_bytes : UInt64 = 0_u64)
+    protected def initialize(
+      @objects : Array(Tuple(Int32, UInt64)),
+      @bytes : UInt64,
+      @method_frame_bytes : UInt64,
+      @factory_results : Hash(Int32, UInt64),
+    )
     end
 
     def each_object(& : Int32, UInt64 ->) : Nil
       @objects.each { |id, bytes| yield id, bytes }
+    end
+
+    def each_factory_result(& : Int32, UInt64 ->) : Nil
+      @factory_results.each { |result_id, bytes| yield result_id, bytes }
+    end
+
+    def factory_result?(result_id : Int32) : Bool
+      @factory_results.has_key?(result_id)
+    end
+
+    def factory_results? : Bool
+      !@factory_results.empty?
     end
   end
 
@@ -78,6 +95,7 @@ module AdamasV2
       methods = plan.method_irs.to_h { |ir| {ir.method, ir} }
       frame_allowed = elide && plan.runtime_facts.permits_main_stack? && !plan.program.foreign_retention
       method_frame_bytes = 0_u64
+      factory_methods = Set(ProjectNativeInstanceMethod).new
       if methods.each_value.any? { |ir| ir.allocation_count > 0 }
         return unless frame_allowed && !plan.program.joined_thread
         fields_by_class.each do |owner, fields|
@@ -87,8 +105,13 @@ module AdamasV2
         methods.each_value do |ir|
           next if ir.allocation_count == 0
           entry = classes[ir.method.owner]?
+          return unless entry
+          if factory_method?(ir, entry)
+            factory_methods << ir.method
+            next
+          end
           parameters = ir.method.parameters
-          return unless entry && !ir.reference_tail && ir.method.result_type.kind.int32? &&
+          return unless !ir.reference_tail && ir.method.result_type.kind.int32? &&
                         parameters.size == 1 && parameters.first.value_type.kind.int32? &&
                         !parameters.first.instance_variable
           bytes = allocating_method_bytes(ir, entry, methods)
@@ -98,10 +121,8 @@ module AdamasV2
       end
       # Decide capacity before admitting any frame-only operation. Never
       # downgrade a partially proved cycle to the heap drop schedule.
-      if frame_allowed
-        frame = main_frame(instructions, classes, method_frame_bytes)
-      end
-      return if method_frame_bytes > 0 && !frame
+      frame = main_frame(instructions, classes, method_frame_bytes, factory_methods) if frame_allowed
+      return if (method_frame_bytes > 0 || !factory_methods.empty?) && !frame
       roots = {} of Int32 => ProjectNativeInstanceClass
       construction_order = [] of Int32
       children = {} of Int32 => Hash(Int32, Int32)
@@ -178,7 +199,16 @@ module AdamasV2
           id = resolve(instruction.receiver, roots, origins)
           return unless id && (klass = roots[id]?) && values.add?(instruction.result_id)
           ir = instruction.method_ir
-          if frame && ir.reference_tail
+          if frame && factory_methods.includes?(ir.method)
+            return unless ir.same?(methods[ir.method]?) && ir.method.owner.same_type?(klass.type_key) &&
+                          factory_invocation?(instruction, ir, plan)
+            # Root IDs and invocation result IDs are separate nonnegative
+            # namespaces. Only this frame-local origin map uses negative IDs.
+            origin = -1 - instruction.result_id
+            return if roots.has_key?(origin)
+            roots[origin] = klass
+            origins[instruction.result_id] = origin
+          elsif frame && ir.reference_tail
             arg = instruction.argument.as?(ProjectNativeInstanceReference)
             arg_id = arg && resolve(arg, roots, origins)
             return unless arg_id && instruction.class == ProjectNativeInstanceInvocation &&
@@ -261,22 +291,76 @@ module AdamasV2
     private def self.main_frame(
       instructions : Array(ProjectNativeInstanceProgramInstruction),
       classes : Hash(ProjectNativeInstanceTypeKey, ProjectNativeInstancePlannedClass),
-      method_frame_bytes : UInt64 = 0_u64,
+      method_frame_bytes : UInt64,
+      factory_methods : Set(ProjectNativeInstanceMethod),
     ) : NativeInstanceMainFrame?
       objects = [] of Tuple(Int32, UInt64)
+      factory_results = {} of Int32 => UInt64
       total = 0_u64
       instructions.each do |instruction|
-        next unless instruction.is_a?(ProjectNativeInstanceConstructInstruction)
-        entry = classes[instruction.klass.type_key]?
-        return unless entry
-        bytes = entry.layout.size_bytes
+        case instruction
+        when ProjectNativeInstanceConstructInstruction
+          entry = classes[instruction.klass.type_key]?
+          return unless entry
+          bytes = entry.layout.size_bytes
+          objects << {instruction.logical_object_id, bytes}
+        when ProjectNativeInstanceInvocation
+          method = instruction.method_ir.method
+          next unless factory_methods.includes?(method)
+          entry = classes[method.owner]?
+          id = instruction.result_id
+          return unless entry && id >= 0 && !factory_results.has_key?(id)
+          bytes = entry.layout.size_bytes
+          factory_results[id] = bytes
+        else
+          next
+        end
         # Remaining capacity is always a multiple of eight. Compare before
         # rounding to keep the arithmetic bounded even for a large layout.
         return if bytes > MAIN_STACK_LIMIT - method_frame_bytes - total
-        objects << {instruction.logical_object_id, bytes}
         total += (bytes + 7_u64) & ~7_u64
       end
-      NativeInstanceMainFrame.new(objects, total, method_frame_bytes) unless objects.empty?
+      return if objects.empty? || (!factory_methods.empty? && factory_results.empty?)
+      NativeInstanceMainFrame.new(objects, total, method_frame_bytes, factory_results)
+    end
+
+    # The allocation is returned directly and all of its initialized fields
+    # are scalar. This excludes returned choices, nested allocation and any
+    # caller-visible pointer other than the single invocation result.
+    private def self.factory_method?(ir : ProjectNativeInstanceMethodIR, entry : ProjectNativeInstancePlannedClass) : Bool
+      method = ir.method
+      fields = entry.klass.fields
+      return false unless ir.allocation_count == 1 && !ir.reference_tail &&
+                          method.result_type.same_type?(ProjectNativeInstanceValueType.reference(method.owner)) &&
+                          method.parameters.size == 1 && method.parameters.first.value_type.kind.int32? &&
+                          !method.parameters.first.instance_variable && fields.all?(&.value_type.kind.int32?)
+      allocation = ir.allocation
+      returned = ir.returned_allocation
+      operations = ir.operations
+      return false unless allocation && returned.try(&.same?(allocation)) && ir.returned_allocation_index == 0 &&
+                          operations.size == fields.size + 2 && operations.first.same?(allocation)
+      allocation_id = allocation.result_id
+      return false unless allocation_id
+      terminal = operations.last
+      return false unless terminal.kind.return_value? && terminal.left_id == allocation_id && terminal.return_choice.nil?
+      seen = Set(Int32).new
+      operations[1...-1].all? do |operation|
+        field = operation.field
+        field && operation.kind.initialize_field? && operation.receiver_id == allocation_id &&
+          field.owner.same_type?(method.owner) && fields[field.index]?.try(&.same?(field)) && seen.add?(field.index) &&
+          (!operation.initializer_literal.nil? || operation.left_id == 1)
+      end && seen.size == fields.size
+    end
+
+    private def self.factory_invocation?(
+      invocation : ProjectNativeInstanceInvocation,
+      ir : ProjectNativeInstanceMethodIR,
+      plan : ProjectNativeInstanceEmissionPlan,
+    ) : Bool
+      invocation.class == ProjectNativeInstanceInvocation &&
+        ir.inventory.same?(plan.program.inventory) &&
+        invocation.argument.is_a?(Int32) && invocation.argument_count == 1 && invocation.counter.nil? &&
+        plan.invocation_root_slot(invocation.result_id) != nil && plan.invocation_result_root_slot(invocation.result_id) != nil
     end
 
     # A non-recursive tail stores its reference formal and returns a literal.

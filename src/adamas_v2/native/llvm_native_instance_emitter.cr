@@ -195,7 +195,11 @@ module AdamasV2
         end
         formals = ir.formals
         allocation = ir.allocation
-        method_roots = uses_method_roots?(ir)
+        factory_result = caller_owned_factory_method?(ir)
+        if factory_result && (ir.allocation_count != 1 || ir.returned_local_allocation.nil?)
+          raise NativeInstanceEmissionError.new("InvalidFactoryResult", "caller-owned factory storage requires one statically returned allocation")
+        end
+        method_roots = uses_method_roots?(ir) && !factory_result
         result_type = allocation && ir.method.result_type.kind.reference? && !ir.return_choice ? "void" : llvm_type(ir.method.result_type)
         # The plan seals the receiver at zero and each source formal in order.
         values = {0 => "%receiver"} of Int32 => String
@@ -208,11 +212,12 @@ module AdamasV2
             values[id] = name
             line << ", " << llvm_type(formal.value_type) << ' ' << name
           end
+          line << ", ptr %result_storage" if factory_result
           line << ", ptr %result_root" if allocation && method_roots
           line << ") {"
         end
         @lines << "entry:"
-        if allocation && @method_stack
+        if allocation && @method_stack && !factory_result
           # All links between fresh objects stay in this invocation.
           # Reserve distinct storage per site. Header and
           # field initialization still run at the original source operations.
@@ -274,9 +279,9 @@ module AdamasV2
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
             next if virtual_allocation?(ir, result_id)
-            raw = value_name(result_id)
+            raw = factory_result ? "%result_storage" : value_name(result_id)
             suffix = allocation_index == 0 ? "method_#{method_index}" : "method_#{method_index}_alloc_#{result_id}"
-            unless @method_stack
+            unless @method_stack || factory_result
               emit_allocation(planned.layout, raw, suffix)
               root = "%result_root"
               if allocation_index > 0
@@ -895,6 +900,10 @@ module AdamasV2
         return
       end
       method_symbol = @plan.method_symbol(instruction.method_ir)
+      caller_owned_factory = @ownership.try(&.factory_result?(result_id)) || false
+      if caller_owned_factory != caller_owned_factory_method?(instruction.method_ir)
+        raise NativeInstanceEmissionError.new("InvalidFactoryResult", "factory result storage does not match the sealed allocating method")
+      end
       if instruction.method_ir.reference_tail
         counter = instruction.counter || raise NativeInstanceEmissionError.new("MissingCounter", "reference tail invocation has no exact source Int32 counter")
         argument = instruction.argument
@@ -913,11 +922,13 @@ module AdamasV2
       end
       # The callee receives the first surviving slot, even if its first
       # source allocation was virtual. The returned object can be later.
-      if uses_method_roots?(instruction.method_ir) && (slot = @plan.invocation_root_slot(result_id))
+      if !caller_owned_factory && uses_method_roots?(instruction.method_ir) && (slot = @plan.invocation_root_slot(result_id))
         if schedule = @field_schedule
           slot = schedule.invocation_root_base(@plan, instruction) ||
                  raise NativeInstanceEmissionError.new("MissingRoot", "allocating method has no physical allocation")
         end
+      else
+        slot = nil.as(Int32?)
       end
       arguments = String.build do |args|
         args << "ptr " << receiver
@@ -934,12 +945,19 @@ module AdamasV2
             args << ", ptr " << reference_operand(argument, name)
           end
         end
-        args << ", ptr " << root_address(slot) if slot
+        if caller_owned_factory
+          args << ", ptr " << @ownership.not_nil!.factory_result_pointer(result_id)
+        elsif slot
+          args << ", ptr " << root_address(slot)
+        end
       end
       suffix = "call_#{result_id}"
       emit_prior_root_stores(physical_root_slot(slot), suffix) if slot && @walk_root_prefix
       result_type = llvm_type(instruction.method_ir.method.result_type)
-      if slot && instruction.method_ir.return_choice
+      if caller_owned_factory
+        @lines << "  call void @#{method_symbol}(#{arguments})"
+        @main_values[result_id] = @ownership.not_nil!.factory_result_pointer(result_id)
+      elsif slot && instruction.method_ir.return_choice
         selected = "%selected_root_#{result_id}"
         @lines << "  #{selected} = call ptr @#{method_symbol}(#{arguments})"
         @selected_roots[result_id] = selected
@@ -1251,6 +1269,12 @@ module AdamasV2
         @lines << "  #{prior_value} = load volatile ptr, ptr %root_slot_#{slot}"
         @lines << "  store volatile ptr #{prior_value}, ptr %root_slot_#{slot}"
       end
+    end
+
+    # Caller-owned factory outputs use an explicit, per-invocation out pointer.
+    private def caller_owned_factory_method?(ir : ProjectNativeInstanceMethodIR) : Bool
+      (@ownership.try(&.factory_results?) || false) && ir.allocation_count > 0 &&
+        ir.method.result_type.kind.reference? && ir.return_choice.nil?
     end
 
     # The internal root parameter must agree at the declaration and every call.

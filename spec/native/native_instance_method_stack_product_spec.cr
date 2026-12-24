@@ -75,7 +75,7 @@ describe "ProductCompiler method-local bounded stack placement" do
     end
   end
 
-  it "keeps direct, old-profile and escaping allocations on the collector" do
+  it "keeps direct and old-profile method allocations on the collector" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("method-stack-fallback") do |scratch|
       stack_dir = File.join(scratch, "stack")
       arc_dir = File.join(scratch, "arc")
@@ -92,24 +92,42 @@ describe "ProductCompiler method-local bounded stack placement" do
         result[:code].should eq(0), result[:stderr]
         result[:stdout].should eq("11\n21\n-2147483648\n")
       end
+    end
+  end
 
+  it "keeps two-field results live across calls alongside private method locals" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("method-stack-caller") do |scratch|
+      stack = MethodStackProduct.arc_manifest(scratch, METHOD_STACK_PROFILE)
       project = File.join(scratch, "project")
       Dir.mkdir(project)
       source = File.read(File.join(METHOD_STACK_PROJECT, "main.cr"))
-      source = source.sub("  def compute", "  def create(value : ::Int32) : ::Counter\n    made = ::Counter.new(value, 7)\n    made\n  end\n\n  def compute")
-      source += "fresh = owner.create(30)\nother = owner.create(40)\nputs(fresh.read(1))\nputs(other.read(2))\n"
+      source = source.sub("  def compute", "  def create(value : ::Int32) : ::Counter\n    made = ::Counter.new(value, 7)\n    made\n  end\n\n  def tag(delta : ::Int32) : ::Int32\n    @tag &+ delta\n  end\n\n  def compute")
+      source += "fresh = owner.create(30)\nsaved = fresh\nother = owner.create(40)\nputs(saved.read(1))\nputs(other.read(2))\nputs(saved.tag(0))\n"
       File.write(File.join(project, "main.cr"), source)
       oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
       oracle[:success].should be_true, oracle[:stderr]
-      oracle[:stdout].should eq("11\n21\n-2147483648\n31\n42\n")
-      output = File.join(scratch, "escaping")
-      ir = MethodStackProduct.arc_compile(project, output, stack, "debug",
-        AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership, collector: true)
-      ir.should contain("@GC_malloc(")
-      result = MethodStackProduct.arc_run(output)
-      result[:code].should eq(0), result[:stderr]
-      result[:stdout].should eq(oracle[:stdout])
-      result[:stderr].should be_empty
+      oracle[:stdout].should eq("11\n21\n-2147483648\n31\n42\n7\n")
+      inspect = ->(optimized : String) do
+        optimized.should_not contain("@GC_")
+        optimized.should_not contain("@malloc(")
+        optimized.should_not contain("@free(")
+        nil
+      end
+      %w(debug release).each do |mode|
+        output = File.join(scratch, mode)
+        ir = MethodStackProduct.arc_compile(project, output, stack, mode,
+          AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership,
+          inspect_optimized: mode == "release" ? inspect : nil)
+        check_method_stack(ir)
+        slots = ir.scan(/%factory_result_(\d+) = alloca i8, i64 12, align 8/)
+        slots.map(&.[1]).uniq.size.should eq(2)
+        ir.should contain("ptr %result_storage")
+        ir.should_not contain("%result_root")
+        result = MethodStackProduct.arc_run(output)
+        result[:code].should eq(0), result[:stderr]
+        result[:stdout].should eq(oracle[:stdout])
+        result[:stderr].should be_empty
+      end
     end
   end
 end

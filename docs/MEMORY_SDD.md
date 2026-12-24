@@ -1024,8 +1024,9 @@ the ARC profile.
 Share the [heap proof's](#counted-local-ownership-and-joined-borrows)
 target, observer, layout, sealed method and instruction checks. Decline
 frame storage for foreign retention or unbounded publication. Every reference
-visible in main originates in a construction there. Neither a borrow returned
-by a method nor a field points into a callee's frame. All uses finish
+visible in main originates in storage owned by main, including
+[factory output slots](#caller-owned-factory-results). Neither a borrow
+returned by a method nor a field points into a callee's frame. All uses finish
 before main returns. No address reaches an unknown call, observable
 identity operation or finalizer.
 
@@ -1052,8 +1053,9 @@ to the worker's operations, capture, status checks or context lifetime.
 
 Charge each nonempty measured layout rounded up to eight bytes. Compare
 the unrounded size with the remaining aligned capacity before adding it.
-The 4096-byte limit includes dead constructions and bounds the main
-placement list to 512 entries. Reserve the largest eligible method's object
+The 4096-byte limit includes dead constructions and bounds main's
+constructions and factory outputs together to 512 entries.
+Reserve the largest eligible method's temporary object
 storage first. The limit excludes spills, other frame contents and native
 stack usage outside those objects. Check capacity for the entire program before
 accepting a single operation that requires frame storage. If any object
@@ -1124,7 +1126,7 @@ rounded layout within that method. Add the maximum to main's complete
 footprint, including unused objects. This logical budget does not predict
 physical frame size after inlining. The [boundary tests](../spec/native/native_instance_method_stack_spec.cr)
 include 4088 + 8 bytes and 4064 + 32 bytes across two different methods.
-One extra object, an escaping result or an unsupported effect keeps the
+One extra object, a returned local graph or an unsupported effect keeps the
 whole program on the collector.
 
 The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
@@ -1133,15 +1135,49 @@ It omits caller root parameters at both ends of the call. Headers,
 initializers and scalar calls still execute at their source operations.
 [Product controls](../spec/native/native_instance_method_stack_product_spec.cr)
 exercise repeated calls and aliases, overflow in both a discarded and a
-returned computation, and escapes. Recheck on changes to the validated
+returned computation, and calls alongside factories. Recheck on changes to the validated
 instruction set, catalog identity, publication, nesting or call ABI.
+
+### Caller-owned factory results
+
+The elided stack profile admits a separate case for a factory called
+from main with one literal Int32. Its sealed body allocates one object of
+the receiver class, initializes every Int32 field exactly once from the
+formal or a literal, and returns that exact object. Reject choices, other
+calls inside the factory, reference fields on the result, implicit
+observers, foreign retention and publication to a worker.
+
+The [frame proof](../src/adamas_v2/native/native_instance_ownership.cr)
+indexes each output by its invocation result ID. The signed origin map
+reserves negative IDs for those results so they cannot collide with
+nonnegative construction IDs. Saved aliases carry the original identity.
+Charge the rounded layout at every invocation, including the second
+call of the same factory. All outputs stay live throughout main.
+The 4096-byte object limit includes those results, main constructions
+and the maximum temporary method footprint. Reject the entire placement
+if any required site cannot fit. The [budget tests](../spec/native/native_instance_method_stack_spec.cr)
+cover the exact limit and one extra object with and without temporaries.
+They also require GC for two allocation sites, both when the second
+object is always returned and when a branch selects between them.
+
+Main passes a distinct entry alloca as the last argument of each
+factory call. The callee initializes the header and fields through this
+pointer and returns void. Main reuses that address as the SSA result.
+No pointer to callee storage is returned. The [product test](../spec/native/native_instance_caller_frame_product_spec.cr)
+compares both results with Crystal after an intervening construction.
+Its 4104-byte variant must ship the collector and execute the same reads.
+The [mixed case](../spec/native/native_instance_method_stack_product_spec.cr)
+also checks a saved alias and a second field alongside an ordinary
+allocating method that takes no output pointer. Direct emission retains
+the collector ABI. Recheck these boundaries if result identity, argument
+evaluation, layout, invocation multiplicity or the call ABI changes.
 
 ### Ownership sanitizer control
 
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The twenty cases cover method locals,
+It requires a collector-free bundle. The twenty-one cases cover factory results and method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
 stack cycles with and without a joined reader and both counted and elided forms of
@@ -1168,7 +1204,9 @@ before its first field store. Require ASan's use-after-poison report.
 A fifth copy deliberately publishes the first local graph node and reads
 its header in main after the method returns. Require a four-byte read and
 a stack-use-after-return report. Substituting the live caller receiver
-must allow the ordinary successful run. All five faults must produce the
+must allow the ordinary successful run. A sixth copy poisons the first
+caller-owned object after the second call and must detect a four-byte
+read through the saved result. All six faults must produce the
 expected access kind and width, empty standard output and exit 72.
 Recheck the injection sites on changes
 to fixtures, layout, drop order or IR names. These controls exercise

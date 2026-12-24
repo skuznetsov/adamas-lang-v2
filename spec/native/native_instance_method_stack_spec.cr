@@ -80,7 +80,7 @@ describe "bounded method stack placement" do
     end
   end
 
-  it "rejects cross-class links and escaping allocations" do
+  it "rejects cross-class links in an allocating catalog" do
     source = File.read(METHOD_SEQUENCE)
     with_reference = source.sub("owner = Counter.new(7)", <<-CRYSTAL)
       class Box
@@ -98,7 +98,9 @@ describe "bounded method stack placement" do
     with_method_plan(with_reference) do |plan|
       AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
     end
+  end
 
+  it "keeps a fresh scalar return in the caller only under the elided stack contract" do
     escaping = <<-CRYSTAL
       class Counter
         def initialize(@value : ::Int32)
@@ -119,7 +121,83 @@ describe "bounded method stack placement" do
       puts(made.read(1))
       CRYSTAL
     with_method_plan(escaping) do |plan|
+      frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
+      frame.bytes.should eq(16_u64)
+      frame.method_frame_bytes.should eq(0_u64)
+      frame.factory_results?.should be_true
+      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: false).should be_nil
+    end
+    with_method_plan(escaping, METHOD_ARC_PROFILE) do |plan|
       AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
+    end
+  end
+
+  it "charges an independent caller object for each factory call and the maximum local frame" do
+    source = File.read(METHOD_SEQUENCE).sub("  def local", <<-CRYSTAL)
+        def fresh(value : ::Int32) : ::Counter
+          made = ::Counter.new(value)
+          made
+        end
+
+        def local
+      CRYSTAL
+    source += "\nfirst = owner.fresh(11)\nsecond = owner.fresh(37)\nputs(first.bump(1))\nputs(second.bump(1))\n"
+    {508, 509}.each do |padding|
+      objects = (0...padding).map { |id| "padding#{id} = Counter.new(1)" }.join("\n")
+      expanded = source.sub("owner = Counter.new(7)", "owner = Counter.new(7)\n#{objects}")
+      with_method_plan(expanded) do |plan|
+        calls = plan.program.invocations.select(&.method_ir.method.name.==("fresh"))
+        calls.size.should eq(2)
+        proof = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true)
+        if padding == 508
+          frame = proof.as(AdamasV2::NativeInstanceMainFrame)
+          frame.bytes.should eq(4088_u64)
+          frame.method_frame_bytes.should eq(8_u64)
+          slots = [] of Tuple(Int32, UInt64)
+          frame.each_factory_result { |id, bytes| slots << {id, bytes} }
+          slots.should eq(calls.map { |call| {call.result_id, 8_u64} })
+        else
+          proof.should be_nil
+        end
+        AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: false).should be_nil
+      end
+    end
+  end
+
+  it "keeps a factory-only program on GC when its last caller slot crosses the cap" do
+    source = File.read(File.join(__DIR__, "fixtures", "instance-bridge-method-allocation", "main.cr"))
+    {508, 509}.each do |padding|
+      objects = (0...padding).map { |id| "padding#{id} = Counter.new(1)" }.join("\n")
+      expanded = source.sub("second = owner.fresh(37)", "#{objects}\nsecond = owner.fresh(37)")
+      with_method_plan(expanded) do |plan|
+        plan.program.constructions.size.should eq(padding + 2)
+        proof = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true)
+        if padding == 508
+          frame = proof.as(AdamasV2::NativeInstanceMainFrame)
+          frame.bytes.should eq(4096_u64)
+          frame.method_frame_bytes.should eq(0_u64)
+        else
+          proof.should be_nil
+        end
+      end
+    end
+  end
+
+  it "keeps multi-allocation factories on GC even when the return names one exact site" do
+    source = File.read(File.join(__DIR__, "fixtures", "instance-bridge-method-allocation", "main.cr"))
+    {"second", "if value > 20\n      second\n    else\n      first\n    end"}.each_with_index do |result, index|
+      factory = source.sub("    result = ::Counter.new(value)\n    result",
+        "    first = ::Counter.new(value)\n    second = ::Counter.new(value)\n    #{result}")
+      with_method_plan(factory) do |plan|
+        ir = plan.method_irs.find!(&.method.name.==("fresh"))
+        ir.allocation_count.should eq(2)
+        if index == 0
+          ir.returned_allocation_index.should eq(1)
+        else
+          ir.return_choice.should_not be_nil
+        end
+        AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
+      end
     end
   end
 

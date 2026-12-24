@@ -18,6 +18,7 @@ CASES = (
     ("stack-joined", "stack", ("elided",), "17\n17\n38\n13\n40\n15\n"),
     ("stack-update", "stack", ("elided",), "-2147483648\n-2147483646\n-2147483642\n107\n"),
     ("method-stack", "stack", ("elided",), "11\n21\n-2147483648\n"),
+    ("bridge-method-allocation", "stack", ("elided",), "12\n38\n24\n"),
     ("bridge-field-sequence", "stack", ("elided",), "16\n10\n18\n20\n"),
     ("bridge-field-calls", "stack", ("elided",), "13\n-4\n40\n40\n6\n42\n"),
     ("nested-update", "hybrid", ("counted", "elided"), "13\n-1\n3\n"),
@@ -198,8 +199,17 @@ def main():
             raise RuntimeError(f"{key}: missing method object header")
         check_poison(out, key, tools, sdk, env, header[0], header[1], 4, "WRITE")
         check_expired_frame(out, tools, sdk, env)
+        # The first result must still be read from its own live storage after
+        # the second factory call. Poison only that first object in this copy.
+        key = "bridge-method-allocation-elided"
+        ir = (out / f"{key}.ll").read_text()
+        calls = list(re.finditer(r"^  call void @instance_method_\d+\(ptr %\w+, i32 \d+, "
+                                 r"ptr (%factory_result_\d+)\)\n", ir, re.MULTILINE))
+        if len(calls) != 2 or calls[0][1] == calls[1][1]:
+            raise RuntimeError(f"{key}: expected two distinct caller-owned results")
+        check_poison(out, key, tools, sdk, env, calls[1][0], calls[0][1], 4)
     count = sum(len(modes) for _, _, modes, _ in CASES)
-    print(f"Native instance ownership ASan checks passed ({count} cases, 5 negative controls).")
+    print(f"Native instance ownership ASan checks passed ({count} cases, 6 negative controls).")
 
 
 if __name__ == "__main__":

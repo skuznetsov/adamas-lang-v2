@@ -64,8 +64,12 @@ hybrid profiles and a successful proof permit count removal. Only the
 also allows the elided schedule to omit heap requests in main and in
 [closed method-local graphs](MEMORY_SDD.md#bounded-method-stack-placement).
 These methods may connect fresh nodes of the same class, with no publication
-or reference crossing the invocation boundary from the graph. A proved main
-frame may span one immediately joined reader. The packaged program then
+or reference crossing the invocation boundary from the graph.
+[Single-object factories](MEMORY_SDD.md#caller-owned-factory-results) with
+Int32 fields instead receive a private output pointer to storage in main.
+Each invocation counts against the same limit. In programs without
+allocating methods, a proved main frame may span one immediately joined
+reader. The packaged program then
 uses libSystem pthreads without a collector or ownership counters. A graph that
 requires frame storage, such as a closed cycle, ships the collector under
 `Direct` or when the frame cannot hold all its objects. On a declined

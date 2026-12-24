@@ -64,6 +64,21 @@ module AdamasV2
       frame.each_object do |id, bytes|
         @lines << "  #{pointer(id)} = alloca i8, i64 #{bytes}, align 8"
       end
+      frame.each_factory_result do |result_id, bytes|
+        @lines << "  #{factory_result_pointer(result_id)} = alloca i8, i64 #{bytes}, align 8"
+      end
+    end
+
+    def factory_results? : Bool
+      @stack.try(&.factory_results?) || false
+    end
+
+    def factory_result?(result_id : Int32) : Bool
+      @stack.try(&.factory_result?(result_id)) || false
+    end
+
+    def factory_result_pointer(result_id : Int32) : String
+      "%factory_result_#{result_id}"
     end
 
     def allocate(id : Int32, bytes : UInt64, &check : String ->) : String
