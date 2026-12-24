@@ -38,10 +38,11 @@ Graphs that require stack placement, including
 cycles, stay on the collector when stack placement is unavailable.
 The cap excludes other frame data. Stack exhaustion follows the host OS.
 
-In a separate [scalar method case](docs/MEMORY_SDD.md#bounded-method-stack-placement),
+For [method-local graphs](docs/MEMORY_SDD.md#bounded-method-stack-placement),
 the same limit covers main plus the largest temporary object set of any
 one method. Calls can reuse this capacity when only Int32 results leave
-the method. Reference returns from allocating methods still require GC.
+the method. Same-class links can form cycles or change conditionally
+between fresh locals. Reference returns from allocating methods still require GC.
 
 ## Development
 

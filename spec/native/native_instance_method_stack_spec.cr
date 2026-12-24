@@ -80,7 +80,7 @@ describe "bounded method stack placement" do
     end
   end
 
-  it "rejects references in the catalog and escaping allocations" do
+  it "rejects cross-class links and escaping allocations" do
     source = File.read(METHOD_SEQUENCE)
     with_reference = source.sub("owner = Counter.new(7)", <<-CRYSTAL)
       class Box

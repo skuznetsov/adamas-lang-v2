@@ -1097,17 +1097,26 @@ result of folding the entire computation, including the common sink.
 ### Bounded method stack placement
 
 Under the same explicit stack contract, [the ownership proof](../src/adamas_v2/native/native_instance_ownership.cr)
-also admits programs with scalar method-local allocations. Require a
-closed catalog of classes with Int32 fields, methods with one Int32
-argument and an Int32 result, no observers, and no thread or foreign
-publication. The [sealed plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
-checks fresh same-class receivers, constructor writes, exact scalar call
-targets, operands and return values. An allocating body may only construct
-and initialize objects, call nonallocating scalar leaves on them and return
-a scalar. Such leaves may read or update Int32 fields. They cannot store
-or return a reference. Resolve scalar calls against the exact declaration in
+also admits temporary graphs inside a method taking and returning one
+Int32. The closed catalog allows Int32 fields and references to the
+owning class. Exclude observers, thread and foreign publication, forwarding
+methods and nested allocating calls. The [sealed plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
+checks fresh same-class receivers, constructor writes, exact call
+targets, operands and scalar returns. Resolve calls against the exact declaration in
 the same inventory. Main and a local call can lower the same declaration
 separately, while emission uses a single validated body.
+
+Within each allocating invocation, record fresh SSA identities in order.
+Each reference field starts at its own newly allocated receiver. Only a
+fresh local can receive a setter, and its incoming reference must already
+be fresh in the same invocation, including every arm of every guarded
+choice. Hence following any validated same-class getter path from a
+local stays inside this frame, even for cycles and sharing. Scalar leaves
+can update Int32 fields without exporting a reference. No path can store
+an address in the caller's receiver. The [graph tests](../spec/native/native_instance_method_graph_spec.cr)
+exercise the combined frame limit and reject returned objects and external
+reference arguments. The [product tests](../spec/native/native_instance_method_graph_product_spec.cr)
+compare cycles, paths and conditional writes with the pinned oracle.
 
 With no nested allocating calls, the largest method footprint bounds all
 simultaneously active method-local objects. Sum each site's eight-byte
@@ -1132,7 +1141,8 @@ instruction set, catalog identity, publication, nesting or call ABI.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The sixteen cases cover method locals,
+It requires a collector-free bundle. The twenty cases cover method locals,
+including cycles and selected links,
 straight-line and conditional Int32 updates,
 stack cycles with and without a joined reader and both counted and elided forms of
 a shared child, a joined worker and forwarded references.
@@ -1140,7 +1150,7 @@ Each executable must produce its fixture's expected
 output with empty standard error.
 
 Mark every function in a private copy of the pre-O2 module, run
-`opt -asan-opt-same-temp=false -asan-use-stack-safety=false -passes=asan,verify`
+`opt -asan-opt-same-temp=false -asan-use-stack-safety=false -asan-use-after-return=always -passes=asan,verify`
 and require both load
 and store instrumentation. A store through a previously read SSA address
 must get its own check. Disable stack safety in the instrumented copy
@@ -1154,8 +1164,13 @@ last holder dies, a saved result still reads a four-byte field of its heap
 child. The first getter in the stack cycle reads an eight-byte self link.
 A third copy poisons the receiver after computing the new Int32 and before
 writing it. A fourth poisons the first method object's header granule
-before its first field store. Require ASan's use-after-poison report, the exact access kind
-and width, empty standard output and exit 72. Recheck the injection sites on changes
+before its first field store. Require ASan's use-after-poison report.
+A fifth copy deliberately publishes the first local graph node and reads
+its header in main after the method returns. Require a four-byte read and
+a stack-use-after-return report. Substituting the live caller receiver
+must allow the ordinary successful run. All five faults must produce the
+expected access kind and width, empty standard output and exit 72.
+Recheck the injection sites on changes
 to fixtures, layout, drop order or IR names. These controls exercise
 specific dynamic accesses. They cannot establish race freedom, absence
 of leaks or safety of all executions. Leak detection is disabled.

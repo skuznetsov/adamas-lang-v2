@@ -64,12 +64,18 @@ start another allocating call. Charge the maximum aligned method footprint.
 and [trap even for a discarded result](spec/native/native_instance_method_stack_product_spec.cr).
 Match a scalar leaf by its exact declaration and inventory. Calls in main
 and in a method can lower it separately before the program seals one body.
+For [local graphs](spec/native/native_instance_method_graph_product_spec.cr),
+prove closure from self initialization and writes between fresh nodes
+of one invocation. Check both arms of every choice. Returning a node,
+writing outside that set or passing the combined cap invalidates placement.
 
 The [ownership sanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control)
-executes sixteen release products and their instrumented pre-O2 modules.
+executes twenty release products and their instrumented pre-O2 modules.
 Recheck sensitivity with a shared heap child after its holders die,
 a stack self link, an update after a read, and a method object's first
 field initialization after poisoning the header's granule.
+An intentionally published local must trip ASan after the method returns.
+Replacing it with the live caller receiver must preserve normal output.
 Require separate instrumentation of the store even when its address was
 already checked on a load. Race freedom and leaks require separate evidence.
 

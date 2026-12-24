@@ -213,8 +213,8 @@ module AdamasV2
         end
         @lines << "entry:"
         if allocation && @method_stack
-          # Every allocating method has only same-class, nonescaping scalar
-          # objects. Reserve distinct storage per invocation. Header and
+          # All links between fresh objects stay in this invocation.
+          # Reserve distinct storage per site. Header and
           # field initialization still run at the original source operations.
           ir.allocations.each do |site|
             @lines << "  #{value_name(site.result_id.not_nil!)} = alloca i8, i64 #{planned.layout.size_bytes}, align 8"

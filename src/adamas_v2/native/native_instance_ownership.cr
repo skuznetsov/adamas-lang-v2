@@ -79,15 +79,18 @@ module AdamasV2
       frame_allowed = elide && plan.runtime_facts.permits_main_stack? && !plan.program.foreign_retention
       method_frame_bytes = 0_u64
       if methods.each_value.any? { |ir| ir.allocation_count > 0 }
-        return unless frame_allowed && !plan.program.joined_thread &&
-                      fields_by_class.each_value.all? { |fields| fields.all?(&.value_type.kind.int32?) }
+        return unless frame_allowed && !plan.program.joined_thread
+        fields_by_class.each do |owner, fields|
+          link = ProjectNativeInstanceValueType.reference(owner)
+          return unless fields.all? { |field| field.value_type.kind.int32? || field.value_type.same_type?(link) }
+        end
         methods.each_value do |ir|
+          next if ir.allocation_count == 0
           entry = classes[ir.method.owner]?
           parameters = ir.method.parameters
           return unless entry && !ir.reference_tail && ir.method.result_type.kind.int32? &&
                         parameters.size == 1 && parameters.first.value_type.kind.int32? &&
                         !parameters.first.instance_variable
-          next if ir.allocation_count == 0
           bytes = allocating_method_bytes(ir, entry, methods)
           return unless bytes
           method_frame_bytes = Math.max(method_frame_bytes, bytes)
@@ -114,12 +117,16 @@ module AdamasV2
         next if ir.allocation_count > 0 # Already checked against the combined frame limit.
         entry = classes[ir.method.owner]?
         fields = fields_by_class[ir.method.owner]?
-        return unless entry && fields &&
-                      ((ir.method.result_type.kind.int32? &&
-                      ir.method.parameters.size == 1 && ir.method.parameters.first.value_type.kind.int32? &&
-                      scalar_leaf?(ir, entry.klass, fields)) || forwarding_leaf?(ir) ||
-                      getter_leaf?(ir, entry.klass, fields) ||
-                      (frame && reference_store(ir, fields)))
+        return unless entry && fields
+        if ir.method.result_type.kind.int32? && ir.method.parameters.size == 1
+          parameter = ir.method.parameters.first
+          return unless parameter.value_type.kind.int32? && !parameter.instance_variable &&
+                        scalar_leaf?(ir, entry.klass, fields)
+        else
+          return unless getter_leaf?(ir, entry.klass, fields) ||
+                        (method_frame_bytes == 0 && forwarding_leaf?(ir)) ||
+                        (frame && reference_store(ir, fields))
+        end
       end
 
       instructions.each_with_index do |instruction, index|
@@ -405,10 +412,10 @@ module AdamasV2
       true
     end
 
-    # EmissionPlan validates each fresh receiver, typed constructor write,
-    # scalar result and SSA use. Narrow those effects here. An allocating
-    # method can only call scalar leaves on its locals, so at most one such
-    # frame is live alongside main. Validate each emitted leaf once above.
+    # Every reference starts at self and can only be replaced by a fresh
+    # local. Consequently any same-class getter path stays in this frame,
+    # even after a conditional store or a cycle. The plan validates source,
+    # SSA, initialization and each choice arm before this proof runs.
     private def self.allocating_method_bytes(
       ir : ProjectNativeInstanceMethodIR,
       entry : ProjectNativeInstancePlannedClass,
@@ -416,19 +423,53 @@ module AdamasV2
     ) : UInt64?
       return unless ir.allocation
       total = 0_u64
+      fresh = Set(Int32).new
+      owner = entry.klass.type_key
       ir.operations.each do |op|
         case op.kind
         when .allocate?
+          id = op.result_id
+          return unless id && fresh.add?(id)
           bytes = entry.layout.size_bytes
           return if bytes > MAIN_STACK_LIMIT - total
           total += (bytes + 7_u64) & ~7_u64
         when .initialize_field?
-          return unless op.field.try(&.value_type.kind.int32?)
+          field = op.field
+          receiver = op.receiver_id
+          return unless field && receiver && fresh.includes?(receiver) && field.owner.same_type?(owner)
+          if field.value_type.kind.int32?
+            return unless op.initializer_literal || op.left_id == 1
+          else
+            # The only reference initializer available with one Int32
+            # formal is the newly constructed object's own address.
+            return unless field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner)) && op.left_id == receiver
+          end
         when .call_int32?
           call = op.scalar_call
-          return unless call && !call.reference_id && !call.projection && !call.choice &&
-                        (target = methods[call.target.method]?) &&
-                        target.inventory.same?(ir.inventory) && target.allocation_count == 0
+          receiver = op.receiver_id
+          return unless receiver && fresh.includes?(receiver) && call &&
+                        call.target.inventory.same?(ir.inventory) &&
+                        (target = methods[call.target.method]?) && target.allocation_count == 0 &&
+                        target.method.owner.same_type?(owner)
+          if reference = call.reference_id
+            return unless !call.projection && fresh.includes?(reference) && target.local_reference_setter
+            if choice = call.choice
+              choice.each_guard do |guard|
+                return unless fresh.includes?(guard.then_id) && fresh.includes?(guard.else_id)
+              end
+            end
+          else
+            return unless !call.choice && target.method.result_type.kind.int32? && !target.reference_tail
+            if path = call.projection
+              path.each do |step|
+                getter = step.target
+                field = getter.reference_getter_read.try(&.field)
+                return unless getter.inventory.same?(ir.inventory) && getter.method.owner.same_type?(owner) &&
+                              methods.has_key?(getter.method) && field &&
+                              field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner))
+              end
+            end
+          end
         when .return_value?
           return unless op.return_choice.nil?
         else

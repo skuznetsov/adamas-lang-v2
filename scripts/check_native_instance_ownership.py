@@ -21,6 +21,10 @@ CASES = (
     ("bridge-field-sequence", "stack", ("elided",), "16\n10\n18\n20\n"),
     ("bridge-field-calls", "stack", ("elided",), "13\n-4\n40\n40\n6\n42\n"),
     ("nested-update", "hybrid", ("counted", "elided"), "13\n-1\n3\n"),
+    ("bridge-local-graphs", "stack", ("elided",), "34\n11\n"),
+    ("bridge-local-paths", "stack", ("elided",), "41\n11\n"),
+    ("bridge-local-choice", "stack", ("elided",), "24\n11\n"),
+    ("bridge-local-branches", "stack", ("elided",), "24\n11\n"),
     ("heap-update", "hybrid", ("counted", "elided"),
      "-2147483648\n-2147483646\n-2147483643\n-2147483642\n-2147483637\n107\n"),
     ("arc-graph", "hybrid", ("counted", "elided"), "18\n19\n"),
@@ -62,6 +66,7 @@ def instrument(out, key, ir, tools, sdk, env):
     marked_path.write_text(ir)
     # Check each access, including constant offsets within a stack object.
     run([tools["opt"], "-S", "-asan-opt-same-temp=false", "-asan-use-stack-safety=false",
+         "-asan-use-after-return=always",
          "-passes=asan,verify",
          marked_path, "-o", checked_path], env)
     checked = checked_path.read_text()
@@ -90,6 +95,31 @@ def check_poison(out, key, tools, sdk, env, boundary, target, size, access="READ
             or f"{access} of size {size} " not in result.stderr):
         raise RuntimeError(f"{key}: unexpected poison result: {result.stdout!r} {result.stderr[:1500]}")
     print(f"{key} detected the invalid {size}-byte {access.lower()}", flush=True)
+
+
+def check_expired_frame(out, tools, sdk, env):
+    # Deliberately publish a method-local address in the test copy only.
+    # The caller reads it before its first output, after the method returns.
+    key = "bridge-local-graphs-elided"
+    ir = (out / f"{key}.ll").read_text()
+    method = re.search(r"^define internal i32 @(\w+)\([^\n]+\) \{\nentry:\n"
+                       r"  (%value_\d+) = alloca i8, i64 16, align 8\n", ir, re.MULTILINE)
+    if not method:
+        raise RuntimeError(f"{key}: missing method-local graph")
+    call = re.search(rf"^  %value_\d+ = call i32 @{method[1]}\(ptr %\w+, i32 10\)\n",
+                     ir, re.MULTILINE)
+    if not call or call.start() < ir.index("define i32 @main()"):
+        raise RuntimeError(f"{key}: missing graph call in main")
+    ir = ir.replace(method[0], method[0] + f"  store ptr {method[2]}, ptr @expired\n", 1)
+    ir = ir.replace(call[0], call[0] + "  %expired = load ptr, ptr @expired\n"
+                    "  %invalid = load volatile i32, ptr %expired, align 4\n", 1)
+    ir += "\n@expired = internal global ptr null, align 8\n"
+    probe = instrument(out, f"{key}-expired", ir, tools, sdk, env)
+    result = run([probe], dict(env, ASAN_OPTIONS=ASAN_OPTIONS), expected_exit=72)
+    if (result.stdout or "ERROR: AddressSanitizer: stack-use-after-return" not in result.stderr
+            or "READ of size 4 " not in result.stderr):
+        raise RuntimeError(f"{key}: unexpected escape result: {result.stdout!r} {result.stderr[:1500]}")
+    print(f"{key} detected a read after the method returned", flush=True)
 
 
 def check_case(out, driver, manifests, tools, sdk, env, fixture, profile, mode, expected):
@@ -167,8 +197,9 @@ def main():
         if not header:
             raise RuntimeError(f"{key}: missing method object header")
         check_poison(out, key, tools, sdk, env, header[0], header[1], 4, "WRITE")
+        check_expired_frame(out, tools, sdk, env)
     count = sum(len(modes) for _, _, modes, _ in CASES)
-    print(f"Native instance ownership ASan checks passed ({count} cases, 4 negative controls).")
+    print(f"Native instance ownership ASan checks passed ({count} cases, 5 negative controls).")
 
 
 if __name__ == "__main__":
