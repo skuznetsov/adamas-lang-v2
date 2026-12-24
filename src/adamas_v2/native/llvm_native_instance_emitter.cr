@@ -117,6 +117,7 @@ module AdamasV2
       @walk_root_prefix = !ownership && !@plan.runtime_facts.publishes_roots_once?
       @lines = [] of String?
       @ownership = LLVMNativeInstanceOwnership.new(ownership, @optimization.elide_local_ownership?, @lines) if ownership
+      @method_stack = ownership.is_a?(NativeInstanceMainFrame) && ownership.method_frame_bytes > 0
       @main_values = {} of Int32 => String
       @selected_roots = {} of Int32 => String
       @next_check = 0
@@ -194,7 +195,7 @@ module AdamasV2
         end
         formals = ir.formals
         allocation = ir.allocation
-        virtual = virtualized?(ir)
+        method_roots = uses_method_roots?(ir)
         result_type = allocation && ir.method.result_type.kind.reference? && !ir.return_choice ? "void" : llvm_type(ir.method.result_type)
         # The plan seals the receiver at zero and each source formal in order.
         values = {0 => "%receiver"} of Int32 => String
@@ -207,10 +208,18 @@ module AdamasV2
             values[id] = name
             line << ", " << llvm_type(formal.value_type) << ' ' << name
           end
-          line << ", ptr %result_root" if allocation && !virtual
+          line << ", ptr %result_root" if allocation && method_roots
           line << ") {"
         end
         @lines << "entry:"
+        if allocation && @method_stack
+          # Every allocating method has only same-class, nonescaping scalar
+          # objects. Reserve distinct storage per invocation. Header and
+          # field initialization still run at the original source operations.
+          ir.allocations.each do |site|
+            @lines << "  #{value_name(site.result_id.not_nil!)} = alloca i8, i64 #{planned.layout.size_bytes}, align 8"
+          end
+        end
         @current_block = "entry"
         @next_field_branch = 0
         @link_conditions.clear
@@ -233,7 +242,7 @@ module AdamasV2
         end
         operations.each do |operation|
           # Publish dirty scalar fields before the next GC request or normal return.
-          if scalar_fields && !virtual && (operation.kind.allocate? || operation.kind.return_value?)
+          if scalar_fields && method_roots && (operation.kind.allocate? || operation.kind.return_value?)
             scalar_fields.materializations_before(operation).each do |entry|
               stored = forwarded_source_value(entry.source, values, forwarded_writes, forwarded_merges)
               emit_local_field_store(planned, allocated_pointers, values, method_index, formals.size, entry.receiver_id, entry.field, stored)
@@ -267,14 +276,16 @@ module AdamasV2
             next if virtual_allocation?(ir, result_id)
             raw = value_name(result_id)
             suffix = allocation_index == 0 ? "method_#{method_index}" : "method_#{method_index}_alloc_#{result_id}"
-            emit_allocation(planned.layout, raw, suffix)
-            root = "%result_root"
-            if allocation_index > 0
-              root = "%result_root_#{result_id}"
-              @lines << "  #{root} = getelementptr inbounds ptr, ptr %result_root, i64 #{allocation_index}"
+            unless @method_stack
+              emit_allocation(planned.layout, raw, suffix)
+              root = "%result_root"
+              if allocation_index > 0
+                root = "%result_root_#{result_id}"
+                @lines << "  #{root} = getelementptr inbounds ptr, ptr %result_root, i64 #{allocation_index}"
+              end
+              allocation_roots[result_id] = root
+              @lines << "  store volatile ptr #{raw}, ptr #{root}"
             end
-            allocation_roots[result_id] = root
-            @lines << "  store volatile ptr #{raw}, ptr #{root}"
             emit_object_header(planned, raw, suffix)
             allocated_pointers[result_id] = {} of ProjectNativeInstanceField => String
             values[result_id] = raw
@@ -902,7 +913,7 @@ module AdamasV2
       end
       # The callee receives the first surviving slot, even if its first
       # source allocation was virtual. The returned object can be later.
-      if !virtualized?(instruction.method_ir) && (slot = @plan.invocation_root_slot(result_id))
+      if uses_method_roots?(instruction.method_ir) && (slot = @plan.invocation_root_slot(result_id))
         if schedule = @field_schedule
           slot = schedule.invocation_root_base(@plan, instruction) ||
                  raise NativeInstanceEmissionError.new("MissingRoot", "allocating method has no physical allocation")
@@ -1242,8 +1253,9 @@ module AdamasV2
       end
     end
 
-    private def virtualized?(ir : ProjectNativeInstanceMethodIR) : Bool
-      @field_schedule.try(&.virtualized?(ir)) || false
+    # The internal root parameter must agree at the declaration and every call.
+    private def uses_method_roots?(ir : ProjectNativeInstanceMethodIR) : Bool
+      !@method_stack && !@field_schedule.try(&.virtualized?(ir))
     end
 
     private def virtual_allocation?(ir : ProjectNativeInstanceMethodIR, id : Int32) : Bool

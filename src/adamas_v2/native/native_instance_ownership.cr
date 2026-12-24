@@ -7,8 +7,9 @@ module AdamasV2
   # no drop schedule and cannot authorize individual releases on a cycle.
   class NativeInstanceMainFrame
     getter bytes : UInt64
+    getter method_frame_bytes : UInt64
 
-    protected def initialize(@objects : Array(Tuple(Int32, UInt64)), @bytes : UInt64)
+    protected def initialize(@objects : Array(Tuple(Int32, UInt64)), @bytes : UInt64, @method_frame_bytes : UInt64 = 0_u64)
     end
 
     def each_object(& : Int32, UInt64 ->) : Nil
@@ -23,6 +24,7 @@ module AdamasV2
     # Limit object storage, including alignment padding, independently of
     # LLVM's choice of spills and other frame contents.
     private MAIN_STACK_LIMIT = 4096_u64
+    private alias MethodCatalog = Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR)
 
     @atomic : Set(Int32)
     @drops : Array(Array(Tuple(Int32, Int32))?)
@@ -71,11 +73,32 @@ module AdamasV2
       end
 
       instructions = plan.program.instructions
+      # The program seals one emitted IR per exact source declaration.
+      # A local call and a main call can lower the same leaf separately.
+      methods = plan.method_irs.to_h { |ir| {ir.method, ir} }
+      frame_allowed = elide && plan.runtime_facts.permits_main_stack? && !plan.program.foreign_retention
+      method_frame_bytes = 0_u64
+      if methods.each_value.any? { |ir| ir.allocation_count > 0 }
+        return unless frame_allowed && !plan.program.joined_thread &&
+                      fields_by_class.each_value.all? { |fields| fields.all?(&.value_type.kind.int32?) }
+        methods.each_value do |ir|
+          entry = classes[ir.method.owner]?
+          parameters = ir.method.parameters
+          return unless entry && !ir.reference_tail && ir.method.result_type.kind.int32? &&
+                        parameters.size == 1 && parameters.first.value_type.kind.int32? &&
+                        !parameters.first.instance_variable
+          next if ir.allocation_count == 0
+          bytes = allocating_method_bytes(ir, entry, methods)
+          return unless bytes
+          method_frame_bytes = Math.max(method_frame_bytes, bytes)
+        end
+      end
       # Decide capacity before admitting any frame-only operation. Never
       # downgrade a partially proved cycle to the heap drop schedule.
-      if elide && plan.runtime_facts.permits_main_stack? && !plan.program.foreign_retention
-        frame = main_frame(instructions, classes)
+      if frame_allowed
+        frame = main_frame(instructions, classes, method_frame_bytes)
       end
+      return if method_frame_bytes > 0 && !frame
       roots = {} of Int32 => ProjectNativeInstanceClass
       construction_order = [] of Int32
       children = {} of Int32 => Hash(Int32, Int32)
@@ -85,16 +108,16 @@ module AdamasV2
       atomic = Set(Int32).new
       scalars = Set(Int32).new
       values = Set(Int32).new
-      methods = plan.method_irs.to_set
       # The emitter emits the complete method catalog, including methods not
       # reached by the main instruction stream. None may escape this profile.
-      methods.each do |ir|
+      methods.each_value do |ir|
+        next if ir.allocation_count > 0 # Already checked against the combined frame limit.
         entry = classes[ir.method.owner]?
         fields = fields_by_class[ir.method.owner]?
         return unless entry && fields &&
                       ((ir.method.result_type.kind.int32? &&
                       ir.method.parameters.size == 1 && ir.method.parameters.first.value_type.kind.int32? &&
-                      scalar_leaf?(ir, entry.klass, fields)) || forwarding_leaf?(ir) ||
+                      scalar_leaf?(ir, entry.klass, fields, allow_subtract: method_frame_bytes > 0)) || forwarding_leaf?(ir) ||
                       getter_leaf?(ir, entry.klass, fields) ||
                       (frame && reference_store(ir, fields)))
       end
@@ -152,7 +175,7 @@ module AdamasV2
             arg = instruction.argument.as?(ProjectNativeInstanceReference)
             arg_id = arg && resolve(arg, roots, origins)
             return unless arg_id && instruction.class == ProjectNativeInstanceInvocation &&
-                          methods.includes?(ir) && ir.method.owner.same_type?(klass.type_key) &&
+                          ir.same?(methods[ir.method]?) && ir.method.owner.same_type?(klass.type_key) &&
                           instruction.argument_count == 1 && instruction.counter &&
                           plan.invocation_root_slot(instruction.result_id).nil? &&
                           (store = reference_store(ir, fields_by_class[klass.type_key])) &&
@@ -231,6 +254,7 @@ module AdamasV2
     private def self.main_frame(
       instructions : Array(ProjectNativeInstanceProgramInstruction),
       classes : Hash(ProjectNativeInstanceTypeKey, ProjectNativeInstancePlannedClass),
+      method_frame_bytes : UInt64 = 0_u64,
     ) : NativeInstanceMainFrame?
       objects = [] of Tuple(Int32, UInt64)
       total = 0_u64
@@ -241,11 +265,11 @@ module AdamasV2
         bytes = entry.layout.size_bytes
         # Remaining capacity is always a multiple of eight. Compare before
         # rounding to keep the arithmetic bounded even for a large layout.
-        return if bytes > MAIN_STACK_LIMIT - total
+        return if bytes > MAIN_STACK_LIMIT - method_frame_bytes - total
         objects << {instruction.logical_object_id, bytes}
         total += (bytes + 7_u64) & ~7_u64
       end
-      NativeInstanceMainFrame.new(objects, total) unless objects.empty?
+      NativeInstanceMainFrame.new(objects, total, method_frame_bytes) unless objects.empty?
     end
 
     # A non-recursive tail stores its reference formal and returns a literal.
@@ -337,12 +361,12 @@ module AdamasV2
     private def self.getter_target(
       call : ProjectNativeInstanceInvocation,
       klass : ProjectNativeInstanceClass,
-      methods : Set(ProjectNativeInstanceMethodIR),
+      methods : MethodCatalog,
       fields : Hash(Int32, Int32)?,
     ) : Int32?
       ir = call.method_ir
       return unless fields && call.direct_reference_getter? && call.argument_count == 1 &&
-                    methods.includes?(ir) && ir.method.owner.same_type?(klass.type_key) &&
+                    ir.same?(methods[ir.method]?) && ir.method.owner.same_type?(klass.type_key) &&
                     (field = ir.reference_getter_read.try(&.field))
       fields[field.index]?
     end
@@ -351,12 +375,12 @@ module AdamasV2
       call : ProjectNativeInstanceInvocation,
       klass : ProjectNativeInstanceClass,
       argument_class : ProjectNativeInstanceClass,
-      methods : Set(ProjectNativeInstanceMethodIR),
+      methods : MethodCatalog,
       plan : ProjectNativeInstanceEmissionPlan,
     ) : Bool
       ir = call.method_ir
       call.class == ProjectNativeInstanceInvocation && ir.class == ProjectNativeInstanceMethodIR &&
-        methods.includes?(ir) && ir.method.owner.same_type?(klass.type_key) &&
+        ir.same?(methods[ir.method]?) && ir.method.owner.same_type?(klass.type_key) &&
         ir.method.owner.same_type?(argument_class.type_key) && forwarding_leaf?(ir) &&
         call.counter.nil? && call.argument_count == 1 && plan.invocation_root_slot(call.result_id).nil?
     end
@@ -364,13 +388,14 @@ module AdamasV2
     private def self.scalar_call?(
       call : ProjectNativeInstanceInvocation,
       klass : ProjectNativeInstanceClass,
-      methods : Set(ProjectNativeInstanceMethodIR),
+      methods : MethodCatalog,
       scalars : Set(Int32),
     ) : Bool
       ir = call.method_ir
       method = ir.method
       return false unless call.class == ProjectNativeInstanceInvocation &&
-                          ir.class == ProjectNativeInstanceMethodIR && methods.includes?(ir) &&
+                          ir.class == ProjectNativeInstanceMethodIR &&
+                          methods[method]?.try(&.inventory.same?(ir.inventory)) &&
                           method.owner.same_type?(klass.type_key) && method.result_type.kind.int32? &&
                           method.parameters.size == 1 && method.parameters.first.value_type.kind.int32? &&
                           call.counter.nil? && call.argument_count == 1
@@ -380,12 +405,46 @@ module AdamasV2
       true
     end
 
+    # EmissionPlan validates each fresh receiver, typed constructor write,
+    # scalar result and SSA use. Narrow those effects here. An allocating
+    # method can only call scalar leaves on its locals, so at most one such
+    # frame is live alongside main. Validate each emitted leaf once above.
+    private def self.allocating_method_bytes(
+      ir : ProjectNativeInstanceMethodIR,
+      entry : ProjectNativeInstancePlannedClass,
+      methods : MethodCatalog,
+    ) : UInt64?
+      return unless ir.allocation
+      total = 0_u64
+      ir.operations.each do |op|
+        case op.kind
+        when .allocate?
+          bytes = entry.layout.size_bytes
+          return if bytes > MAIN_STACK_LIMIT - total
+          total += (bytes + 7_u64) & ~7_u64
+        when .initialize_field?
+          return unless op.field.try(&.value_type.kind.int32?)
+        when .call_int32?
+          call = op.scalar_call
+          return unless call && !call.reference_id && !call.projection && !call.choice &&
+                        (target = methods[call.target.method]?) &&
+                        target.inventory.same?(ir.inventory) && target.allocation_count == 0
+        when .return_value?
+          return unless op.return_choice.nil?
+        else
+          return
+        end
+      end
+      total
+    end
+
     # An Int32 store cannot change an ownership edge. The sealed worker
     # has its own read-only admission check and main waits through join.
     private def self.scalar_leaf?(
       ir : ProjectNativeInstanceMethodIR,
       klass : ProjectNativeInstanceClass,
       fields : Array(ProjectNativeInstanceField),
+      *, allow_subtract : Bool = false,
     ) : Bool
       return false if ir.reference_tail || ir.allocation_count != 0
       values = Set{1} # explicit Int32 argument; receiver is formal 0
@@ -404,7 +463,8 @@ module AdamasV2
             id = op.result_id
             return false unless id && values.add?(id)
           end
-        when .checked_add_int32?, .wrapping_add_int32?
+        when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
+          return false if op.kind.wrapping_subtract_int32? && !allow_subtract
           id = op.result_id
           left = op.left_id
           right = op.right_id

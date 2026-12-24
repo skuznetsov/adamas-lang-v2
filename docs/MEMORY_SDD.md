@@ -1011,8 +1011,8 @@ the ARC profile.
 
 Share the [heap proof's](#counted-local-ownership-and-joined-borrows)
 target, observer, layout, sealed method and instruction checks. Decline
-frame storage for foreign retention or unbounded publication. Every accepted
-reference originates in a construction in main. Neither a borrow returned
+frame storage for foreign retention or unbounded publication. Every reference
+visible in main originates in a construction there. Neither a borrow returned
 by a method nor a field points into a callee's frame. All uses finish
 before main returns. No address reaches an unknown call, observable
 identity operation or finalizer.
@@ -1040,9 +1040,10 @@ to the worker's operations, capture, status checks or context lifetime.
 
 Charge each nonempty measured layout rounded up to eight bytes. Compare
 the unrounded size with the remaining aligned capacity before adding it.
-The 4096-byte limit covers all constructions, including dead ones, and
-bounds the placement list to 512 entries. It excludes spills, other
-frame contents and callees. Check capacity for the entire program before
+The 4096-byte limit includes dead constructions and bounds the main
+placement list to 512 entries. Reserve the largest eligible method's object
+storage first. The limit excludes spills, other frame contents and native
+stack usage outside those objects. Check capacity for the entire program before
 accepting a single operation that requires frame storage. If any object
 exceeds the remaining allowance, discard the list and attempt only the
 ordinary heap proof. A failed proof keeps every object on the collector.
@@ -1081,21 +1082,57 @@ observability, publication, method effects or target. The [constant graph
 benchmark](../tools/benchmarks/graph_lifetime/README.md) measures the
 result of folding the entire computation, including the common sink.
 
+### Bounded method stack placement
+
+Under the same explicit stack contract, [the ownership proof](../src/adamas_v2/native/native_instance_ownership.cr)
+also admits programs with scalar method-local allocations. Require a
+closed catalog of classes with Int32 fields, methods with one Int32
+argument and an Int32 result, no observers, and no thread or foreign
+publication. The [sealed plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
+checks fresh same-class receivers, constructor writes, exact scalar call
+targets, operands and return values. An allocating body may only construct
+and initialize objects, call nonallocating scalar leaves on them and return
+a scalar. Such leaves may read or update Int32 fields. They cannot store
+or return a reference. Resolve scalar calls against the exact declaration in
+the same inventory. Main and a local call can lower the same declaration
+separately, while emission uses a single validated body.
+
+With no nested allocating calls, the largest method footprint bounds all
+simultaneously active method-local objects. Sum each site's eight-byte
+rounded layout within that method. Add the maximum to main's complete
+footprint, including unused objects. This logical budget does not predict
+physical frame size after inlining. The [boundary tests](../spec/native/native_instance_method_stack_spec.cr)
+include 4088 + 8 bytes and 4064 + 32 bytes across two different methods.
+One extra object, an escaping result or an unsupported effect keeps the
+whole program on the collector.
+
+The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
+reserves a separate entry alloca for each site in the allocating function.
+It omits caller root parameters at both ends of the call. Headers,
+initializers and scalar calls still execute at their source operations.
+[Product controls](../spec/native/native_instance_method_stack_product_spec.cr)
+exercise repeated calls and aliases, overflow in both a discarded and a
+returned computation, and escapes. Recheck on changes to the validated
+instruction set, catalog identity, publication, nesting or call ABI.
+
 ### Ownership sanitizer control
 
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The eleven cases cover Int32 updates,
+It requires a collector-free bundle. The thirteen cases cover method locals,
+Int32 updates,
 stack cycles with and without a joined reader and both counted and elided forms of
 a shared child, a joined worker and forwarded references.
 Each executable must produce its fixture's expected
 output with empty standard error.
 
 Mark every function in a private copy of the pre-O2 module, run
-`opt -asan-opt-same-temp=false -passes=asan,verify` and require both load
+`opt -asan-opt-same-temp=false -asan-use-stack-safety=false -passes=asan,verify`
+and require both load
 and store instrumentation. A store through a previously read SSA address
-must get its own check.
+must get its own check. Disable stack safety in the instrumented copy
+because LLVM 22 otherwise skips all stores in the method-local fixture.
 Run the result with the manifested toolchain's ASan runtime. Using the
 pre-O2 IR keeps accesses visible even when O2 would fold the whole graph.
 The instrumented binary must produce the same expected output.
@@ -1104,7 +1141,8 @@ Two further copies poison eight bytes just before a live read. After the
 last holder dies, a saved result still reads a four-byte field of its heap
 child. The first getter in the stack cycle reads an eight-byte self link.
 A third copy poisons the receiver after computing the new Int32 and before
-writing it. Require ASan's use-after-poison report, the exact access kind
+writing it. A fourth poisons the first method object's header granule
+before its first field store. Require ASan's use-after-poison report, the exact access kind
 and width, empty standard output and exit 72. Recheck the injection sites on changes
 to fixtures, layout, drop order or IR names. These controls exercise
 specific dynamic accesses. They cannot establish race freedom, absence

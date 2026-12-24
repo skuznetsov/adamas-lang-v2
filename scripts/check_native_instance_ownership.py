@@ -17,6 +17,8 @@ CASES = (
     ("stack-cycle", "stack", ("elided",), "17\n17\n12\n38\n13\n72\n"),
     ("stack-joined", "stack", ("elided",), "17\n17\n38\n13\n40\n15\n"),
     ("stack-update", "stack", ("elided",), "-2147483648\n-2147483646\n-2147483642\n107\n"),
+    ("method-stack", "stack", ("elided",), "11\n21\n-2147483648\n"),
+    ("bridge-field-sequence", "stack", ("elided",), "16\n10\n18\n20\n"),
     ("heap-update", "hybrid", ("counted", "elided"),
      "-2147483648\n-2147483646\n-2147483643\n-2147483642\n-2147483637\n107\n"),
     ("arc-graph", "hybrid", ("counted", "elided"), "18\n19\n"),
@@ -56,8 +58,9 @@ def instrument(out, key, ir, tools, sdk, env):
     marked_path = out / f"{key}.marked.ll"
     checked_path = out / f"{key}.checked.ll"
     marked_path.write_text(ir)
-    # A read and a later write can use the same SSA address. Check both.
-    run([tools["opt"], "-S", "-asan-opt-same-temp=false", "-passes=asan,verify",
+    # Check each access, including constant offsets within a stack object.
+    run([tools["opt"], "-S", "-asan-opt-same-temp=false", "-asan-use-stack-safety=false",
+         "-passes=asan,verify",
          marked_path, "-o", checked_path], env)
     checked = checked_path.read_text()
     loads = len(re.findall(r"call void @__asan_report_load", checked))
@@ -154,8 +157,16 @@ def main():
         # Poison after the load and addition, just before the receiver store.
         check_poison(out, "stack-update-elided", tools, sdk, env,
                      "  %value_3 = add i32 %value_2, %argument\n", "%receiver", 4, "WRITE")
+        # The first field shares the header's eight-byte shadow granule.
+        key = "method-stack-elided"
+        method = (out / f"{key}.ll").read_text()
+        header = re.search(r"^  store i32 0, ptr (%header_method_\d+), align 4\n",
+                           method, re.MULTILINE)
+        if not header:
+            raise RuntimeError(f"{key}: missing method object header")
+        check_poison(out, key, tools, sdk, env, header[0], header[1], 4, "WRITE")
     count = sum(len(modes) for _, _, modes, _ in CASES)
-    print(f"Native instance ownership ASan checks passed ({count} cases, 3 negative controls).")
+    print(f"Native instance ownership ASan checks passed ({count} cases, 4 negative controls).")
 
 
 if __name__ == "__main__":

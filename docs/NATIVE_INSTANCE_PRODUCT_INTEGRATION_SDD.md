@@ -61,7 +61,9 @@ The [CLI](../bin/adamas-v2.cr) requests `ElideLocalOwnership` in release
 and `Direct` in debug. The public API default stays `Direct`. Only the
 hybrid profiles and a successful proof permit count removal. Only the
 [bounded stack profile](MEMORY_SDD.md#bounded-main-stack-placement)
-also allows the elided schedule to omit main's heap requests. A proved
+also allows the elided schedule to omit heap requests in main and in
+[closed scalar methods](MEMORY_SDD.md#bounded-method-stack-placement).
+The latter admit neither publication nor reference fields. A proved main
 frame may span one immediately joined reader. The packaged program then
 uses libSystem pthreads without a collector or ownership counters. A graph that
 requires frame storage, such as a closed cycle, ships the collector under

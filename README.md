@@ -38,6 +38,11 @@ Graphs that require stack placement, including
 cycles, stay on the collector when stack placement is unavailable.
 The cap excludes other frame data. Stack exhaustion follows the host OS.
 
+In a separate [scalar method case](docs/MEMORY_SDD.md#bounded-method-stack-placement),
+the same limit covers main plus the largest temporary object set of any
+one method. Calls can reuse this capacity when only Int32 results leave
+the method. Reference returns from allocating methods still require GC.
+
 ## Development
 
 Run the full suite with `python3 scripts/test.py`. On POSIX, the launcher
@@ -67,9 +72,9 @@ path and SHA-256. Native compilation still verifies the chosen manifest's pins.
 For the separate arm64 macOS [AddressSanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control),
 set `ADAMAS_CRYSTAL` to the pinned binary, then run
 `python3 -B scripts/check_native_instance_ownership.py`. It honors
-`ADAMAS_TEST_TOOLCHAIN_MANIFEST`. It runs eleven release products,
+`ADAMAS_TEST_TOOLCHAIN_MANIFEST`. It runs thirteen release products,
 checks instrumented copies of their LLVM IR, and requires detection of two
-invalid reads and one invalid write. This control runs separately from `scripts/test.py`.
+invalid reads and two invalid writes. This control runs separately from `scripts/test.py`.
 
 For formatting, use the same pinned Crystal executable shown by the launcher, for example `<pinned-crystal> tool format --check path/to/file.cr`.
 

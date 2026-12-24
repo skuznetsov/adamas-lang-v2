@@ -53,10 +53,19 @@ On the [owned heap](spec/native/native_instance_heap_update_product_spec.cr)
 they leave all ownership edges unchanged. Main may write before creation
 or after join. A worker write must still fail source validation.
 
+[Method-local objects](docs/MEMORY_SDD.md#bounded-method-stack-placement)
+can share the budget with main when no callee can retain a reference or
+start another allocating call. Charge the maximum aligned method footprint.
+[Check two sites and two methods](spec/native/native_instance_method_stack_spec.cr)
+and [trap even for a discarded result](spec/native/native_instance_method_stack_product_spec.cr).
+Match a scalar leaf by its exact declaration and inventory. Calls in main
+and in a method can lower it separately before the program seals one body.
+
 The [ownership sanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control)
-executes eleven release products and their instrumented pre-O2 modules.
+executes thirteen release products and their instrumented pre-O2 modules.
 Recheck sensitivity with a shared heap child after its holders die,
-a stack self link and a receiver poisoned between read and update.
+a stack self link, an update after a read, and a method object's first
+field initialization after poisoning the header's granule.
 Require separate instrumentation of the store even when its address was
 already checked on a load. Race freedom and leaks require separate evidence.
 
