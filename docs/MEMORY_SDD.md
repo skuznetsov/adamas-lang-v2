@@ -10,7 +10,8 @@ The product target includes a hybrid stack of slab allocation, ARC, atomic ARC, 
 
 The experimental [ownership profile](#counted-local-ownership-and-joined-borrows)
 supports local ARC, atomic ARC and count elision for closed objects,
-including immutable acyclic graphs and one joined worker.
+including acyclic graphs with immutable reference edges, Int32 updates
+and one joined reader.
 The [bounded stack profile](#bounded-main-stack-placement) can also omit
 heap requests for small graphs that live within main's frame, including
 cycles formed by direct reference stores and one scoped reader.
@@ -874,16 +875,16 @@ crosses heaps.
 * Require the measured arm64 Darwin target, alignment dividing eight,
   checked room for an eight-byte prefix, constructors in main and fully
   initialized Int32 or strong reference fields. Only the validated
-  initializer writes fields.
+  initializer writes reference fields on the owned heap.
   Neither padding nor uninitialized storage is observable.
 * Follow construction IDs through local aliases in straight-line main.
   Admit scalar literals, checked addition, output and direct calls to
-  leaf methods that read Int32 fields, add and return an Int32.
+  leaf methods that read or write Int32 fields, add and return an Int32.
   A reference leaf can return its receiver or its sole same-class argument
   if the validated body contains exactly that return. Check the whole
   emitted method catalog. A direct getter may read one immutable reference
   field and return it. Reject source contributions to the implicit bases
-  `Object` and `Reference`, finalizers, self links, mutators,
+  `Object` and `Reference`, finalizers, self links, reference mutators,
   allocating methods, indirect captures, foreign retention and unknown
   instructions from this proof.
 * Permit one read-only worker joined by main. It may call a scalar leaf
@@ -921,8 +922,17 @@ For an immutable reference field, resolve the initializer's source formal
 against the constructor arguments. Accept only a root already constructed
 in main, with the exact field type. The field index identifies the stored
 edge. Multiple fields can own the same child. A getter result borrows
-that child and can outlive its holder. A self edge or a write through a
-method invalidates the whole proof.
+that child and can outlive its holder. A self edge or reference write
+through a method invalidates the heap proof.
+
+For [straight-line scalar updates](../spec/native/native_instance_heap_update_product_spec.cr),
+each write must target a declared Int32 field of formal zero, consume a
+defined scalar and produce no SSA result. Stores leave every ownership
+edge unchanged, so the reverse walk and drop order remain valid. Preserve
+checked addition before the store, wrapping addition and later reads
+through other aliases. The worker has a separate read-only admission check.
+Main may update a captured receiver or its child before creation and
+after successful join. Both the heap and the frame use this rule.
 
 Resolve the capture in main before inspecting the worker. For a getter
 evaluated in main, the returned child itself can be the capture. For a
@@ -930,7 +940,7 @@ getter executed by the worker, the holder is the capture. The worker's
 result zero is local to that worker even when main also has a result zero.
 Follow the sealed field edge to type-check the leaf. The worker borrows
 the child without touching its count. Main keeps the holder and its
-entire immutable graph live until join, so only the holder needs an
+entire graph of immutable edges live until join, so only the holder needs an
 atomic count in this case.
 
 Start with each construction's last direct or borrowed use. For each edge
@@ -984,7 +994,7 @@ release must fail before a stale field can be read. That negative control
 keeps the bytes allocated until process exit. Requalify on changes to accepted
 instructions, initialization, alias binding, layout, target, publication
 or cleanup. This argument covers the stated finite language. General
-borrows, counted mutable or cyclic graphs, asynchronous publication and
+borrows, counted mutable reference edges or cycles, asynchronous publication and
 equivalence to Rust's memory safety guarantees remain open.
 
 ### Bounded main stack placement
@@ -1016,6 +1026,9 @@ failure exits the process without returning from main. The frame keeps
 the entire graph and the context live across this interval, including
 objects behind updated fields. This proof issues no per-object releases
 and grants no detached or concurrent writer access.
+
+The [stack update control](../spec/native/native_instance_stack_update_product_spec.cr)
+checks aliases, independent instances and writes on both sides of join.
 
 The [joined cycle](../spec/native/native_instance_stack_joined_product_spec.cr)
 distinguishes the receiver saved before a rewire from the one observed
@@ -1073,14 +1086,16 @@ result of folding the entire computation, including the common sink.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The eight cases cover stack cycles
-with and without a joined reader and both counted and elided forms of
+It requires a collector-free bundle. The eleven cases cover Int32 updates,
+stack cycles with and without a joined reader and both counted and elided forms of
 a shared child, a joined worker and forwarded references.
 Each executable must produce its fixture's expected
 output with empty standard error.
 
 Mark every function in a private copy of the pre-O2 module, run
-`opt -passes=asan,verify` and require both load and store instrumentation.
+`opt -asan-opt-same-temp=false -passes=asan,verify` and require both load
+and store instrumentation. A store through a previously read SSA address
+must get its own check.
 Run the result with the manifested toolchain's ASan runtime. Using the
 pre-O2 IR keeps accesses visible even when O2 would fold the whole graph.
 The instrumented binary must produce the same expected output.
@@ -1088,8 +1103,9 @@ The instrumented binary must produce the same expected output.
 Two further copies poison eight bytes just before a live read. After the
 last holder dies, a saved result still reads a four-byte field of its heap
 child. The first getter in the stack cycle reads an eight-byte self link.
-Require ASan's use-after-poison report, the exact read width, empty standard
-output and exit 72 in both cases. Recheck the injection sites on changes
+A third copy poisons the receiver after computing the new Int32 and before
+writing it. Require ASan's use-after-poison report, the exact access kind
+and width, empty standard output and exit 72. Recheck the injection sites on changes
 to fixtures, layout, drop order or IR names. These controls exercise
 specific dynamic accesses. They cannot establish race freedom, absence
 of leaks or safety of all executions. Leak detection is disabled.

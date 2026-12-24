@@ -203,7 +203,7 @@ describe AdamasV2::NativeInstanceOwnership do
     end
   end
 
-  it "rejects scalar field mutation and counts aliases at the final use" do
+  it "counts aliases at the final use and declines a scalar method with a nested allocation" do
     source = <<-CRYSTAL
       class Counter
         def initialize(@value : ::Int32)

@@ -23,15 +23,18 @@ For [proved local owners and joined borrows](docs/MEMORY_SDD.md#counted-local-ow
 the counters and their header. Both preserve checked allocation and free
 at the last use. If the compiler cannot prove ownership for the whole
 program, it retains the collector. Invalid manifests still fail compilation.
+Both hybrid profiles allow main to update Int32 fields through aliases
+before or after a joined read. Reference fields on the owned heap must
+remain immutable.
 
 The separate `bdwgc-8.2.12-hybrid-stack-v1` profile lets release builds
 place [closed graphs in main](docs/MEMORY_SDD.md#bounded-main-stack-placement)
 on the stack. It permits skipping heap requests and their failure checks
 for up to 4096 bytes of aligned object storage. This includes self links and
-cycles formed by direct reference setters. One reader may borrow the graph
-while main waits for it to finish. Immutable graphs that exceed the cap
-can still qualify for the owned heap. Debug
-keeps counts where possible. Graphs that require stack placement, including
+cycles formed by direct reference setters. One reader may borrow the
+graph while main waits for it to finish. Immutable graphs that exceed the cap
+can still qualify for the owned heap. Debug keeps counts where possible.
+Graphs that require stack placement, including
 cycles, stay on the collector when stack placement is unavailable.
 The cap excludes other frame data. Stack exhaustion follows the host OS.
 
@@ -64,9 +67,9 @@ path and SHA-256. Native compilation still verifies the chosen manifest's pins.
 For the separate arm64 macOS [AddressSanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control),
 set `ADAMAS_CRYSTAL` to the pinned binary, then run
 `python3 -B scripts/check_native_instance_ownership.py`. It honors
-`ADAMAS_TEST_TOOLCHAIN_MANIFEST`. It runs eight release products,
-checks instrumented copies of their LLVM IR, and requires two deliberate
-invalid reads to be detected. This control runs separately from `scripts/test.py`.
+`ADAMAS_TEST_TOOLCHAIN_MANIFEST`. It runs eleven release products,
+checks instrumented copies of their LLVM IR, and requires detection of two
+invalid reads and one invalid write. This control runs separately from `scripts/test.py`.
 
 For formatting, use the same pinned Crystal executable shown by the launcher, for example `<pinned-crystal> tool format --check path/to/file.cr`.
 

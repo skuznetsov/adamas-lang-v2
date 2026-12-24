@@ -198,7 +198,7 @@ module AdamasV2
           # object remains live. Either pthread failure exits without returning.
           next if frame
           # On the heap, only the capture acquires a worker owner. The
-          # reverse walk keeps its entire immutable graph live through join.
+          # reverse walk keeps all immutable reference edges live through join.
           atomic << id
           last_use[id] = index
         when ProjectNativeInstanceCheckedAddInstruction
@@ -380,8 +380,8 @@ module AdamasV2
       true
     end
 
-    # Inspect the sealed body, including value flow. Calls, writes, allocations,
-    # reference results and control flow cannot enter a scalar leaf.
+    # An Int32 store cannot change an ownership edge. The sealed worker
+    # has its own read-only admission check and main waits through join.
     private def self.scalar_leaf?(
       ir : ProjectNativeInstanceMethodIR,
       klass : ProjectNativeInstanceClass,
@@ -393,12 +393,17 @@ module AdamasV2
       return false if operations.empty?
       operations.each_with_index do |op, index|
         case op.kind
-        when .field_read?
+        when .field_read?, .field_write?
           field = op.field
-          id = op.result_id
-          return false unless op.receiver_id == 0 && field && id && field.value_type.kind.int32? &&
-                              field.owner.same_type?(klass.type_key) && fields[field.index]?.try(&.same?(field)) &&
-                              values.add?(id)
+          return false unless op.receiver_id == 0 && field && field.value_type.kind.int32? &&
+                              field.owner.same_type?(klass.type_key) && fields[field.index]?.try(&.same?(field))
+          if op.kind.field_write?
+            value = op.left_id
+            return false unless op.result_id.nil? && value && values.includes?(value)
+          else
+            id = op.result_id
+            return false unless id && values.add?(id)
+          end
         when .checked_add_int32?, .wrapping_add_int32?
           id = op.result_id
           left = op.left_id

@@ -68,6 +68,20 @@ describe "CLI hybrid ownership selection" do
       Process.run(worker, output: output).success?.should be_true
       output.to_s.should eq("17\n17\n38\n13\n40\n15\n")
 
+      updates = File.join(root, "spec/native/fixtures/instance-heap-update")
+      { {stack, "frame"}, {hybrid, "heap"} }.each do |profile, storage|
+        program = compile.call(updates, profile, "release", "update-#{storage}")
+        symbols = IO::Memory.new
+        Process.run("/usr/bin/nm", ["-u", program], output: symbols).success?.should be_true
+        symbols.to_s.should contain("_pthread_join")
+        symbols.to_s.should_not contain("_GC_")
+        symbols.to_s.includes?("_malloc").should eq(storage == "heap")
+        symbols.to_s.includes?("_free").should eq(storage == "heap")
+        stdout = IO::Memory.new
+        Process.run(program, output: stdout).success?.should be_true
+        stdout.to_s.should eq("-2147483648\n-2147483646\n-2147483643\n-2147483642\n-2147483637\n107\n")
+      end
+
       # Inspect actual arm64 allocation arguments. The Int32 object occupies
       # 8 bytes, and counted ARC adds an 8-byte prefix.
       { {debug, "0x10"}, {release, "0x8"} }.each do |executable, size|

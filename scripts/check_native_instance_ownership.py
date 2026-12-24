@@ -16,6 +16,9 @@ FIXTURES = ROOT / "spec/native/fixtures"
 CASES = (
     ("stack-cycle", "stack", ("elided",), "17\n17\n12\n38\n13\n72\n"),
     ("stack-joined", "stack", ("elided",), "17\n17\n38\n13\n40\n15\n"),
+    ("stack-update", "stack", ("elided",), "-2147483648\n-2147483646\n-2147483642\n107\n"),
+    ("heap-update", "hybrid", ("counted", "elided"),
+     "-2147483648\n-2147483646\n-2147483643\n-2147483642\n-2147483637\n107\n"),
     ("arc-graph", "hybrid", ("counted", "elided"), "18\n19\n"),
     ("bridge-thread-publication", "hybrid", ("counted", "elided"), "38\n13\n"),
     ("arc-forwarding", "hybrid", ("counted", "elided"), "38\n13\n"),
@@ -53,7 +56,9 @@ def instrument(out, key, ir, tools, sdk, env):
     marked_path = out / f"{key}.marked.ll"
     checked_path = out / f"{key}.checked.ll"
     marked_path.write_text(ir)
-    run([tools["opt"], "-S", "-passes=asan,verify", marked_path, "-o", checked_path], env)
+    # A read and a later write can use the same SSA address. Check both.
+    run([tools["opt"], "-S", "-asan-opt-same-temp=false", "-passes=asan,verify",
+         marked_path, "-o", checked_path], env)
     checked = checked_path.read_text()
     loads = len(re.findall(r"call void @__asan_report_load", checked))
     stores = len(re.findall(r"call void @__asan_report_store", checked))
@@ -67,7 +72,7 @@ def instrument(out, key, ir, tools, sdk, env):
     return instrumented
 
 
-def check_poison(out, key, tools, sdk, env, boundary, target, read_size):
+def check_poison(out, key, tools, sdk, env, boundary, target, size, access="READ"):
     ir = (out / f"{key}.ll").read_text()
     if ir.count(boundary) != 1:
         raise RuntimeError(f"{key}: missing or ambiguous poison location")
@@ -77,9 +82,9 @@ def check_poison(out, key, tools, sdk, env, boundary, target, read_size):
     probe = instrument(out, f"{key}-poisoned", ir, tools, sdk, env)
     result = run([probe], dict(env, ASAN_OPTIONS=ASAN_OPTIONS), expected_exit=72)
     if (result.stdout or "ERROR: AddressSanitizer: use-after-poison" not in result.stderr
-            or f"READ of size {read_size} " not in result.stderr):
+            or f"{access} of size {size} " not in result.stderr):
         raise RuntimeError(f"{key}: unexpected poison result: {result.stdout!r} {result.stderr[:1500]}")
-    print(f"{key} detected the invalid {read_size}-byte read", flush=True)
+    print(f"{key} detected the invalid {size}-byte {access.lower()}", flush=True)
 
 
 def check_case(out, driver, manifests, tools, sdk, env, fixture, profile, mode, expected):
@@ -146,8 +151,11 @@ def main():
         check_poison(out, "stack-cycle-elided", tools, sdk, env,
                      "  store ptr %allocated_3, ptr %constructor_field_3_1, align 8\n",
                      "%constructor_field_3_1", 8)
+        # Poison after the load and addition, just before the receiver store.
+        check_poison(out, "stack-update-elided", tools, sdk, env,
+                     "  %value_3 = add i32 %value_2, %argument\n", "%receiver", 4, "WRITE")
     count = sum(len(modes) for _, _, modes, _ in CASES)
-    print(f"Native instance ownership ASan checks passed ({count} cases, 2 negative controls).")
+    print(f"Native instance ownership ASan checks passed ({count} cases, 3 negative controls).")
 
 
 if __name__ == "__main__":

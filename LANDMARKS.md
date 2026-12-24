@@ -15,7 +15,7 @@ in debug and requests elision in release. A dominating owner through the
 last use or join lets the emitter omit the counts, prefix and collector
 dependency. The tracked manifest still selects GC.
 
-For [immutable graphs built in main](spec/native/native_instance_ownership_graph_spec.cr),
+For [immutable reference edges built in main](spec/native/native_instance_ownership_graph_spec.cr),
 every strong field targets an earlier construction. Propagate last uses
 backwards in construction order, then drop holders before children.
 The [product control](spec/native/native_instance_arc_graph_spec.cr)
@@ -26,7 +26,7 @@ inside the worker. Only the capture needs atomic counting. All incoming
 edges to it must use that family even when their holders die before
 publication. Keep the worker's result IDs separate from main and
 propagate the capture's last use through the graph until join.
-Mutation, cycles and unknown effects preclude the counted heap proof.
+Reference mutation, cycles and unknown effects preclude the counted heap proof.
 
 The [Rust comparison](tools/benchmarks/field_access/README.md) found
 identical arm64 instructions for the field read and wrapping addition.
@@ -47,11 +47,18 @@ live until main returns. Only a successful join permits reading the worker
 result. [Inject both failure statuses](spec/native/native_instance_stack_join_failure_spec.cr)
 when changing the thread boundary or the emitter.
 
+[Int32 updates](spec/native/native_instance_stack_update_product_spec.cr)
+through receiver aliases preserve checked and wrapping addition.
+On the [owned heap](spec/native/native_instance_heap_update_product_spec.cr)
+they leave all ownership edges unchanged. Main may write before creation
+or after join. A worker write must still fail source validation.
+
 The [ownership sanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control)
-executes eight release products and their instrumented pre-O2 modules.
-Recheck sensitivity with both a shared heap child after its holders die
-and a stack self link. Poisoning must expose reads of four and eight bytes
-respectively. Race freedom and leaks require separate evidence.
+executes eleven release products and their instrumented pre-O2 modules.
+Recheck sensitivity with a shared heap child after its holders die,
+a stack self link and a receiver poisoned between read and update.
+Require separate instrumentation of the store even when its address was
+already checked on a load. Race freedom and leaks require separate evidence.
 
 A single arena retained stores through interior
 pointers at O2. Separate entry allocas let LLVM fold the [shared graph](spec/native/native_instance_stack_product_spec.cr)
