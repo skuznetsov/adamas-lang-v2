@@ -59,9 +59,9 @@ describe "bounded method-local graph placement" do
     end
   end
 
-  it "rejects escaping nodes and reference formals from the caller" do
+  it "admits one directly returned self-linked factory allocation" do
     prefix = File.read(METHOD_GRAPH_SOURCE).split("  def local(", 2).first
-    escaping = prefix + <<-CRYSTAL
+    factory = prefix + <<-CRYSTAL
         def fresh(value : ::Int32) : ::Node
           node = ::Node.new(value)
           node
@@ -70,14 +70,70 @@ describe "bounded method-local graph placement" do
 
       owner = Node.new(10)
       fresh = owner.fresh(7)
+      puts(fresh.link(0).read(1))
+      CRYSTAL
+    with_method_graph_plan(factory) do |plan|
+      method = plan.method_irs.find!(&.method.name.==("fresh"))
+      method.allocation_count.should eq(1)
+      method.returned_local_allocation.should_not be_nil
+      call = plan.program.invocations.find!(&.method_ir.method.name.==("fresh"))
+      frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
+      frame.method_frame_bytes.should eq(0_u64)
+      frame.factory_results?.should be_true
+      planned = plan.class_for(method.method.owner)
+      planned.klass.fields.any?(&.value_type.kind.reference?).should be_true
+      layout_bytes = planned.layout.size_bytes
+      frame.bytes.should eq(layout_bytes * 2_u64)
+      slots = [] of Tuple(Int32, UInt64)
+      frame.each_factory_result { |id, bytes| slots << {id, bytes} }
+      slots.should eq([{call.result_id, layout_bytes}])
+      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: false).should be_nil
+    end
+    with_method_graph_plan(factory, "bdwgc-8.2.12-hybrid-arc-v1") do |plan|
+      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
+    end
+  end
+
+  it "keeps a returned multi-allocation factory and caller-owned reference outside the factory proof" do
+    prefix = File.read(METHOD_GRAPH_SOURCE).split("  def local(", 2).first
+    multi = prefix + <<-CRYSTAL
+        def fresh(value : ::Int32) : ::Node
+          first = ::Node.new(value)
+          second = ::Node.new(value)
+          second
+        end
+      end
+
+      owner = Node.new(10)
+      fresh = owner.fresh(7)
       puts(fresh.read(1))
       CRYSTAL
-    with_method_graph_plan(escaping) do |plan|
-      plan.method_irs.find!(&.method.name.==("fresh")).allocation_count.should eq(1)
+    with_method_graph_plan(multi) do |plan|
+      method = plan.method_irs.find!(&.method.name.==("fresh"))
+      method.allocation_count.should eq(2)
+      method.returned_allocation_index.should eq(1)
       AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
     end
 
-    # This fixture also passes a caller-owned reference into a local graph.
+    reference_input = prefix + <<-CRYSTAL
+        def fresh(other : ::Node) : ::Node
+          node = ::Node.new(7)
+          node
+        end
+      end
+
+      owner = Node.new(10)
+      made = owner.fresh(owner)
+      puts(made.read(1))
+      CRYSTAL
+    with_method_graph_plan(reference_input) do |plan|
+      method = plan.method_irs.find!(&.method.name.==("fresh"))
+      method.method.parameters.size.should eq(1)
+      method.method.parameters.first.value_type.kind.reference?.should be_true
+      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
+    end
+
+    # This fixture passes a caller-owned, foreign-class reference into a local graph.
     external = File.read(File.join(__DIR__, "fixtures", "instance-bridge-local-links", "main.cr"))
     with_method_graph_plan(external) do |plan|
       plan.method_irs.any? { |ir| ir.allocation_count > 0 && ir.method.parameters.any? { |p| p.value_type.kind.reference? } }.should be_true

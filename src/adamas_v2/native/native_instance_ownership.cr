@@ -208,6 +208,12 @@ module AdamasV2
             return if roots.has_key?(origin)
             roots[origin] = klass
             origins[instruction.result_id] = origin
+            # The sealed factory initializes every reference to its fresh
+            # result. A later setter changes just this invocation's edges.
+            fields_by_class[klass.type_key].each do |field|
+              next unless field.value_type.kind.reference?
+              (children[origin] ||= {} of Int32 => Int32)[field.index] = origin
+            end
           elsif frame && ir.reference_tail
             arg = instruction.argument.as?(ProjectNativeInstanceReference)
             arg_id = arg && resolve(arg, roots, origins)
@@ -324,16 +330,26 @@ module AdamasV2
       NativeInstanceMainFrame.new(objects, total, method_frame_bytes, factory_results)
     end
 
-    # The allocation is returned directly and all of its initialized fields
-    # are scalar. This excludes returned choices, nested allocation and any
-    # caller-visible pointer other than the single invocation result.
+    # Both forms of bounded method allocation have one Int32 formal.
+    # A self initializer names the fresh object, never the method receiver.
+    private def self.fresh_initializer?(op : ProjectNativeInstanceIROperation, field : ProjectNativeInstanceField, receiver : Int32) : Bool
+      if field.value_type.kind.int32?
+        op.initializer_literal.nil? ? op.left_id == 1 : op.left_id.nil?
+      else
+        op.initializer_literal.nil? && op.left_id == receiver &&
+          field.value_type.same_type?(ProjectNativeInstanceValueType.reference(field.owner))
+      end
+    end
+
+    # The only address observable from a directly returned factory object
+    # at construction is its own caller-provided storage.
     private def self.factory_method?(ir : ProjectNativeInstanceMethodIR, entry : ProjectNativeInstancePlannedClass) : Bool
       method = ir.method
       fields = entry.klass.fields
       return false unless ir.allocation_count == 1 && !ir.reference_tail &&
                           method.result_type.same_type?(ProjectNativeInstanceValueType.reference(method.owner)) &&
                           method.parameters.size == 1 && method.parameters.first.value_type.kind.int32? &&
-                          !method.parameters.first.instance_variable && fields.all?(&.value_type.kind.int32?)
+                          !method.parameters.first.instance_variable
       allocation = ir.allocation
       returned = ir.returned_allocation
       operations = ir.operations
@@ -348,7 +364,7 @@ module AdamasV2
         field = operation.field
         field && operation.kind.initialize_field? && operation.receiver_id == allocation_id &&
           field.owner.same_type?(method.owner) && fields[field.index]?.try(&.same?(field)) && seen.add?(field.index) &&
-          (!operation.initializer_literal.nil? || operation.left_id == 1)
+          fresh_initializer?(operation, field, allocation_id)
       end && seen.size == fields.size
     end
 
@@ -521,13 +537,7 @@ module AdamasV2
           field = op.field
           receiver = op.receiver_id
           return unless field && receiver && fresh.includes?(receiver) && field.owner.same_type?(owner)
-          if field.value_type.kind.int32?
-            return unless op.initializer_literal || op.left_id == 1
-          else
-            # The only reference initializer available with one Int32
-            # formal is the newly constructed object's own address.
-            return unless field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner)) && op.left_id == receiver
-          end
+          return unless fresh_initializer?(op, field, receiver)
         when .call_int32?
           call = op.scalar_call
           receiver = op.receiver_id

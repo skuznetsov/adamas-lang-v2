@@ -19,6 +19,7 @@ CASES = (
     ("stack-update", "stack", ("elided",), "-2147483648\n-2147483646\n-2147483642\n107\n"),
     ("method-stack", "stack", ("elided",), "11\n21\n-2147483648\n"),
     ("bridge-method-allocation", "stack", ("elided",), "12\n38\n24\n"),
+    ("caller-self", "stack", ("elided",), "17\n11\n22\n23\n24\n"),
     ("bridge-field-sequence", "stack", ("elided",), "16\n10\n18\n20\n"),
     ("bridge-field-calls", "stack", ("elided",), "13\n-4\n40\n40\n6\n42\n"),
     ("nested-update", "hybrid", ("counted", "elided"), "13\n-1\n3\n"),
@@ -208,8 +209,17 @@ def main():
         if len(calls) != 2 or calls[0][1] == calls[1][1]:
             raise RuntimeError(f"{key}: expected two distinct caller-owned results")
         check_poison(out, key, tools, sdk, env, calls[1][0], calls[0][1], 4)
+        # Poison the caller-owned self edge in the factory. Its first
+        # read is through a getter in main, after the factory has returned.
+        key = "caller-self-elided"
+        ir = (out / f"{key}.ll").read_text()
+        link = re.search(r"^  store ptr %result_storage, ptr (%constructor_field_method_\d+_1), align 8\n",
+                         ir, re.MULTILINE)
+        if not link:
+            raise RuntimeError(f"{key}: missing caller-owned self link")
+        check_poison(out, key, tools, sdk, env, link[0], link[1], 8)
     count = sum(len(modes) for _, _, modes, _ in CASES)
-    print(f"Native instance ownership ASan checks passed ({count} cases, 6 negative controls).")
+    print(f"Native instance ownership ASan checks passed ({count} cases, 7 negative controls).")
 
 
 if __name__ == "__main__":

@@ -1116,8 +1116,8 @@ choice. Hence following any validated same-class getter path from a
 local stays inside this frame, even for cycles and sharing. Scalar leaves
 can update Int32 fields without exporting a reference. No path can store
 an address in the caller's receiver. The [graph tests](../spec/native/native_instance_method_graph_spec.cr)
-exercise the combined frame limit and reject returned objects and external
-reference arguments. The [product tests](../spec/native/native_instance_method_graph_product_spec.cr)
+exercise the combined frame limit and reject returned multi-node graphs and
+external reference arguments. The [product tests](../spec/native/native_instance_method_graph_product_spec.cr)
 compare cycles, paths and conditional writes with the pinned oracle.
 
 With no nested allocating calls, the largest method footprint bounds all
@@ -1142,15 +1142,20 @@ instruction set, catalog identity, publication, nesting or call ABI.
 
 The elided stack profile admits a separate case for a factory called
 from main with one literal Int32. Its sealed body allocates one object of
-the receiver class, initializes every Int32 field exactly once from the
-formal or a literal, and returns that exact object. Reject choices, other
-calls inside the factory, reference fields on the result, implicit
-observers, foreign retention and publication to a worker.
+the receiver class, initializes every field exactly once and returns
+that exact object. Int32 fields come from the formal or a literal.
+The optional same-class link must name the allocation's own SSA result.
+The factory receiver, a different object and a callee-local address are
+invalid sources for that link. Reject choices, other calls inside the
+factory, implicit observers, foreign retention and publication to a worker.
 
 The [frame proof](../src/adamas_v2/native/native_instance_ownership.cr)
 indexes each output by its invocation result ID. The signed origin map
 reserves negative IDs for those results so they cannot collide with
 nonnegative construction IDs. Saved aliases carry the original identity.
+For each invocation, seed the self edge with that result's own origin.
+A later setter in main updates the edge for its receiver. A reference
+saved by a getter before the update still denotes the old target.
 Charge the rounded layout at every invocation, including the second
 call of the same factory. All outputs stay live throughout main.
 The 4096-byte object limit includes those results, main constructions
@@ -1166,6 +1171,12 @@ pointer and returns void. Main reuses that address as the SSA result.
 No pointer to callee storage is returned. The [product test](../spec/native/native_instance_caller_frame_product_spec.cr)
 compares both results with Crystal after an intervening construction.
 Its 4104-byte variant must ship the collector and execute the same reads.
+The [self-linked case](../spec/native/fixtures/instance-caller-self/main.cr)
+keeps a getter result from the first call, constructs a second object,
+then rewires the first via an alias. Reading the saved reference still
+gives 10 before addition. Following the updated field gives 20.
+Check two distinct 16-byte output addresses and the initializer's store
+of the output pointer into its own field.
 The [mixed case](../spec/native/native_instance_method_stack_product_spec.cr)
 also checks a saved alias and a second field alongside an ordinary
 allocating method that takes no output pointer. Direct emission retains
@@ -1177,7 +1188,7 @@ evaluation, layout, invocation multiplicity or the call ABI changes.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The twenty-one cases cover factory results and method locals,
+It requires a collector-free bundle. The twenty-two cases cover factory results and method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
 stack cycles with and without a joined reader and both counted and elided forms of
@@ -1206,7 +1217,9 @@ its header in main after the method returns. Require a four-byte read and
 a stack-use-after-return report. Substituting the live caller receiver
 must allow the ordinary successful run. A sixth copy poisons the first
 caller-owned object after the second call and must detect a four-byte
-read through the saved result. All six faults must produce the
+read through the saved result. A seventh poisons the self link just
+after the factory initializes it. The getter in main must trigger an
+eight-byte read after the factory returns. All seven faults must produce the
 expected access kind and width, empty standard output and exit 72.
 Recheck the injection sites on changes
 to fixtures, layout, drop order or IR names. These controls exercise

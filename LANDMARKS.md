@@ -70,7 +70,10 @@ of one invocation. Check both arms of every choice. Returning a node,
 writing outside that set or passing the combined cap invalidates placement.
 
 [Single-object factories](docs/MEMORY_SDD.md#caller-owned-factory-results)
-can instead initialize Int32 fields in a separate caller slot per result.
+can initialize Int32 fields and an optional self link in a separate caller
+slot per result. The link must point to the output address. A getter
+saved before a [rewire](spec/native/fixtures/instance-caller-self/main.cr)
+keeps the original identity across a second call.
 Charge every output to main before accepting any frame-only method.
 [Keep the first result live across the second call](spec/native/native_instance_caller_frame_product_spec.cr).
 Routing both calls to one address changes the first answer from 12 to 38.
@@ -78,10 +81,12 @@ Recheck the internal parameter list alongside private scalar methods, the
 combined cap and the collector fallback after any change to the call ABI.
 
 The [ownership sanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control)
-executes twenty-one release products and their instrumented pre-O2 modules.
+executes twenty-two release products and their instrumented pre-O2 modules.
 Recheck sensitivity with a shared heap child after its holders die,
 a stack self link, an update after a read, and a method object's first
 field initialization after poisoning the header's granule.
+Poison a factory's self link after initialization and require an eight-byte
+read failure in main.
 An intentionally published local must trip ASan after the method returns.
 Replacing it with the live caller receiver must preserve normal output.
 Require separate instrumentation of the store even when its address was
