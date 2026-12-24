@@ -5,6 +5,7 @@ Crystal 1.21.1 toolchain as in the [benchmark setup](../README.md), then run:
 
 ```sh
 python3 tools/benchmarks/field_access/run.py
+python3 tools/benchmarks/field_access/run.py --update
 ```
 
 The runner uses the native toolchain manifest (or
@@ -26,9 +27,10 @@ The harness calls both leaves through the same indirect call loop. It uses
 256 hot objects or 1,048,576 shuffled objects, varies the delta each round,
 checks the first 256 objects separately at five deltas including both signed
 extremes, verifies every batch of 8,388,608 calls against a separately computed
-checksum and rejects an incorrect leaf. It discards two warmups and alternates order for
-nine samples. Output includes raw elapsed times and median nanoseconds per
-call. Temporary files are removed on exit.
+checksum and rejects an incorrect leaf. It discards two warmups and alternates
+order for twelve samples, six in each order. Output includes raw elapsed
+times, the range and median nanoseconds per call. Temporary files are
+removed on exit.
 
 This measures a field read and add including indirect call, indexing and
 checksum costs. Shuffled results also include memory access costs. It does not
@@ -36,7 +38,47 @@ measure allocation, ownership operations, whole programs, or prove that either
 compiler generally outperforms the other. The deterministic workload and
 shared host can affect timings. Inspect the disassembly and sample spread.
 
-On arm64 Darwin, Adamas at `f8de330` with LLVM 22.1.8 and Rust 1.100.1 with
+The command `python3 tools/benchmarks/field_access/run.py --update`
+compiles the source-authored [`Counter#advance`](../../../spec/native/fixtures/instance-stack-update/main.cr)
+fixture with `bdwgc-8.2.12-hybrid-stack-v1` and ownership elision. The driver
+requires a stack allocation and rejects collector, malloc, free and ownership
+operations before exporting the sealed leaf. The Rust leaf uses a safe
+`&mut` reference and wrapping addition with the same eight-byte layout. Only
+the leaf's linkage and name change for the harness.
+
+Both leaves use the same indirect-call loop. Each call updates the value and
+returns the new value. The harness checks signed boundary cases, return values,
+stored values and the unchanged header. A leaf returning the correct sum
+without storing it must fail. Before each timed batch the harness restores
+the initial objects. Afterward it checks the return checksum and every
+object's final state against a separately computed reference. Reset and
+verification run outside the timed interval. This measures a leaf update
+with indexing, indirect-call and checksum costs. The timed objects are in
+a C-allocated array with the checked class ID and layout. The reset touches
+the array before timing, so shuffled access need not be cold. Allocation
+and whole-program ownership costs are outside this comparison.
+
+## Measurements
+
+On Apple M2 Max with Adamas `0ca5e5d` (LLVM 22.1.8) and Rust 1.100.1
+(LLVM 23.1.8), the read leaves used the same three instructions. Both
+update leaves used one load, one store, one add, one move and a return.
+The table reports median ns per call for two separate runs of each command.
+The first overlapped the end of the compiler suite. The second ran after it.
+
+| Operation | Adamas, run 1 | Rust, run 1 | Adamas, run 2 | Rust, run 2 |
+|---|---:|---:|---:|---:|
+| Read, hot | 0.929 | 0.935 | 0.945 | 0.930 |
+| Read, shuffled | 0.905 | 0.901 | 0.916 | 0.921 |
+| Update, hot | 0.922 | 0.922 | 0.909 | 0.908 |
+| Update, shuffled | 1.161 | 1.128 | 1.027 | 1.039 |
+
+The ranges overlapped in all eight comparisons. The shuffled update
+changed order between runs. These measurements give no consistent lead
+to either compiler.
+
+For the original nine-sample read-only comparison on arm64 Darwin,
+Adamas at `f8de330` with LLVM 22.1.8 and Rust 1.100.1 with
 LLVM 23.1.8 emitted exactly the same three instructions for the leaf,
 `ldr w8, [x0, #4]`, `add w0, w8, w1` and `ret`. The hot medians were
 0.901 and 0.897 ns per call respectively. Shuffled medians were 0.884 and

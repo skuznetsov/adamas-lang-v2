@@ -1,7 +1,7 @@
 # Native memory benchmarks
 
-The [field access comparison](field_access/README.md) runs a matched
-Adamas and Rust leaf on hot and shuffled objects. The
+The [field access comparison](field_access/README.md) runs matched
+Adamas and Rust reads or updates (`--update`) on hot and shuffled objects. The
 [graph lifetime comparison](graph_lifetime/README.md) measures the
 complete optimized computation for two holders sharing one child.
 

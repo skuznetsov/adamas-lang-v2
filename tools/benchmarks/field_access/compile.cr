@@ -8,8 +8,11 @@ class AdamasV2::SpecSupport::NativeInstanceEmissionObservation
   class_property leaf_symbol : String = ""
 
   def read_plan(plan : AdamasV2::ProjectNativeInstanceEmissionPlan) : Nil
-    leaf = plan.method_irs.find! { |ir| ir.method.owner.qualified_name == "ThreadCounter" && ir.method.name == "bump" }
-    layout = plan.class_for(leaf.method.owner).layout
+    owner, method = ENV["ADAMAS_FIELD_UPDATE"]? == "1" ? {"Counter", "advance"} : {"ThreadCounter", "bump"}
+    leaf = plan.method_irs.find! { |ir| ir.method.owner.qualified_name == owner && ir.method.name == method }
+    klass = plan.class_for(leaf.method.owner)
+    raise "unexpected class id" unless klass.class_id == 0
+    layout = klass.layout
     raise "unexpected object layout" unless layout.header_offset_bytes == 0 && layout.field_offsets_bytes == [4_u64] && layout.size_bytes == 8
     self.class.leaf_symbol = plan.method_symbol(leaf)
   end
@@ -40,11 +43,19 @@ transform = ->(ir : String) do
   declaration = "define internal i32 @#{symbol}(ptr %receiver, i32 %argument) {"
   raise "leaf signature missing" unless ir.includes?(declaration)
   raise "main missing" unless ir.includes?("define i32 @main() {")
-  raise "expected compact allocation" unless ir.includes?("call ptr @malloc(i64 8)")
+  update = ENV["ADAMAS_FIELD_UPDATE"]? == "1"
+  if update
+    raise "expected stack allocation" unless ir.includes?("alloca i8, i64 8, align 8")
+    raise "unexpected heap or collector" if ir.includes?("@malloc(") || ir.includes?("@free(") || ir.includes?("@GC_")
+    body = ir.split(declaration, 2).last.split("\n}", 2).first
+    raise "expected wrapping field update" unless body.includes?("add i32") && body.includes?("store i32")
+  else
+    raise "expected compact allocation" unless ir.includes?("call ptr @malloc(i64 8)")
+  end
   raise "unexpected ownership operations" if ir.includes?("@adamas_arc_") || ir.includes?("@adamas_atomic_")
   # Export the exact emitted leaf. The runner renames main in the linked object.
   ir.sub(declaration, "define i32 @#{symbol}(ptr %receiver, i32 %argument) {")
-    .gsub("@#{symbol}(", "@adamas_bump(")
+    .gsub("@#{symbol}(", update ? "@adamas_update(" : "@adamas_bump(")
 end
 observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(false, false, transform)
 result = observation.capture do
