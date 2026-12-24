@@ -70,10 +70,19 @@ of one invocation. Check both arms of every choice. Returning a node,
 writing outside that set or passing the combined cap invalidates placement.
 
 [Single-object factories](docs/MEMORY_SDD.md#caller-owned-factory-results)
-can initialize Int32 fields and an optional self link in a separate caller
-slot per result. The link must point to the output address. A getter
+can initialize Int32 fields, a self link and references to other main-frame
+objects in a separate caller slot per result. A self link must point to
+the output address. Map other edges through their exact parameter IDs.
+The [argument-order case](spec/native/fixtures/instance-bridge-factory-inline-references/main.cr)
+reads a child, replaces the link and constructs another child in the same
+argument list. The first argument must keep the earlier identity. A getter
 saved before a [rewire](spec/native/fixtures/instance-caller-self/main.cr)
 keeps the original identity across a second call.
+Substituting the first same-class argument for the third in the emitter
+changes the mixed result. Making this substitution only in the proof
+forces the [different-layout case](spec/native/fixtures/instance-caller-nominal/main.cr)
+back to GC when it checks the reader's receiver class. Keep both
+[product checks](spec/native/native_instance_caller_arguments_product_spec.cr).
 Charge every output to main before accepting any frame-only method.
 [Keep the first result live across the second call](spec/native/native_instance_caller_frame_product_spec.cr).
 Routing both calls to one address changes the first answer from 12 to 38.
@@ -81,7 +90,7 @@ Recheck the internal parameter list alongside private scalar methods, the
 combined cap and the collector fallback after any change to the call ABI.
 
 The [ownership sanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control)
-executes twenty-two release products and their instrumented pre-O2 modules.
+executes twenty-five release products and their instrumented pre-O2 modules.
 Recheck sensitivity with a shared heap child after its holders die,
 a stack self link, an update after a read, and a method object's first
 field initialization after poisoning the header's granule.

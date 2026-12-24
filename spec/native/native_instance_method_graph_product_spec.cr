@@ -31,6 +31,39 @@ private def check_method_graph_ir(ir : String, locals : Int32, conditional : Boo
 end
 
 describe "ProductCompiler stack placement for closed method graphs" do
+  it "allows cross-class edges in main but keeps borrowed links in private temporaries on GC" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("method-link-boundary") do |scratch|
+      manifest = MethodGraphProduct.arc_manifest(scratch, METHOD_GRAPH_PROFILE)
+      {"field-flow" => false, "local-links" => true}.each do |name, collector|
+        project = File.join(__DIR__, "fixtures", "instance-bridge-#{name}")
+        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should_not be_empty
+        output = File.join(scratch, name)
+        ir = MethodGraphProduct.arc_compile(project, output, manifest, "release",
+          AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership, collector: collector,
+          inspect_optimized: ->(optimized : String) {
+            optimized.should_not contain("@GC_")
+            optimized.should_not contain("@malloc(")
+            nil
+          })
+        if collector
+          ir.should contain("@GC_malloc(")
+          ir.should contain("@instance_roots")
+        else
+          ir.should_not contain("@GC_")
+          ir.should_not contain("@malloc(")
+          ir.scan(/%allocated_\d+ = alloca i8,/).size.should eq(4)
+          ir.scan(/%value_\d+ = alloca i8,/).size.should eq(1)
+        end
+        result = MethodGraphProduct.arc_run(output)
+        result[:code].should eq(0), "#{name}: #{result[:stderr]}"
+        result[:stdout].should eq(oracle[:stdout])
+        result[:stderr].should be_empty
+      end
+    end
+  end
+
   it "preserves local cycles, paths and conditional links across optimization modes" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("method-graphs") do |scratch|
       manifest = MethodGraphProduct.arc_manifest(scratch, METHOD_GRAPH_PROFILE)

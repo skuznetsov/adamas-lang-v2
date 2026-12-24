@@ -20,7 +20,10 @@ CASES = (
     ("method-stack", "stack", ("elided",), "11\n21\n-2147483648\n"),
     ("bridge-method-allocation", "stack", ("elided",), "12\n38\n24\n"),
     ("caller-self", "stack", ("elided",), "17\n11\n22\n23\n24\n"),
+    ("bridge-factory-inline-references", "stack", ("elided",), "12\n39\n23\n44\n51\n43\n36\n"),
+    ("bridge-factory-computed-arguments", "stack", ("elided",), "0\n22\n16\n13\n12\n13\n17\n"),
     ("bridge-field-sequence", "stack", ("elided",), "16\n10\n18\n20\n"),
+    ("bridge-field-flow", "stack", ("elided",), "91\n17\n12\n38\n12\n17\n13\n39\n"),
     ("bridge-field-calls", "stack", ("elided",), "13\n-4\n40\n40\n6\n42\n"),
     ("nested-update", "hybrid", ("counted", "elided"), "13\n-1\n3\n"),
     ("bridge-local-graphs", "stack", ("elided",), "34\n11\n"),
@@ -218,8 +221,19 @@ def main():
         if not link:
             raise RuntimeError(f"{key}: missing caller-owned self link")
         check_poison(out, key, tools, sdk, env, link[0], link[1], 8)
+        # The first argument snapshots the original child before the second
+        # argument replaces it. Poison only that original object after the
+        # outer factory has stored the snapshot. Its first read is in main.
+        key = "bridge-factory-inline-references-elided"
+        ir = (out / f"{key}.ll").read_text()
+        call = re.search(r"^  call void @instance_method_\d+\(ptr %allocated_\d+, ptr %value_\d+, "
+                         r"i32 %value_\d+, ptr %factory_result_\d+, ptr %factory_result_\d+\)\n",
+                         ir, re.MULTILINE)
+        if not call or "  %allocated_0 = alloca i8, i64 8, align 8\n" not in ir:
+            raise RuntimeError(f"{key}: missing saved child or mixed factory call")
+        check_poison(out, key, tools, sdk, env, call[0], "%allocated_0", 4)
     count = sum(len(modes) for _, _, modes, _ in CASES)
-    print(f"Native instance ownership ASan checks passed ({count} cases, 7 negative controls).")
+    print(f"Native instance ownership ASan checks passed ({count} cases, 8 negative controls).")
 
 
 if __name__ == "__main__":

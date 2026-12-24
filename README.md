@@ -43,8 +43,10 @@ the same limit covers main plus the largest temporary object set of any
 one method. Calls can reuse this capacity when only Int32 results leave
 the method. Same-class links can form cycles or change conditionally
 between fresh locals. A [simple factory](docs/MEMORY_SDD.md#caller-owned-factory-results)
-can also initialize a fresh object with Int32 fields and an optional
-self link directly in main.
+can also initialize a fresh object directly in main. Its fields may use
+computed Int32 arguments, references to objects already live in main
+and a self link. Saved getter results keep the original object even if
+a later argument replaces the field.
 Each invocation reserves separate storage for as long as main runs.
 Returning one of several new objects still requires the collector.
 

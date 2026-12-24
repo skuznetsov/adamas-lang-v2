@@ -94,7 +94,7 @@ describe "bounded method-local graph placement" do
     end
   end
 
-  it "keeps a returned multi-allocation factory and caller-owned reference outside the factory proof" do
+  it "distinguishes returned caller storage from borrowed inputs to private local graphs" do
     prefix = File.read(METHOD_GRAPH_SOURCE).split("  def local(", 2).first
     multi = prefix + <<-CRYSTAL
         def fresh(value : ::Int32) : ::Node
@@ -130,14 +130,69 @@ describe "bounded method-local graph placement" do
       method = plan.method_irs.find!(&.method.name.==("fresh"))
       method.method.parameters.size.should eq(1)
       method.method.parameters.first.value_type.kind.reference?.should be_true
-      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
+      call = plan.program.invocations.find!(&.method_ir.method.name.==("fresh"))
+      frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
+      frame.factory_result?(call.result_id).should be_true
+      frame.factory_results?.should be_true
     end
 
     # This fixture passes a caller-owned, foreign-class reference into a local graph.
     external = File.read(File.join(__DIR__, "fixtures", "instance-bridge-local-links", "main.cr"))
     with_method_graph_plan(external) do |plan|
-      plan.method_irs.any? { |ir| ir.allocation_count > 0 && ir.method.parameters.any? { |p| p.value_type.kind.reference? } }.should be_true
+      local = plan.method_irs.find! do |ir|
+        ir.method.name == "local" && ir.allocation_count > 0 && ir.method.parameters.any? { |p| p.value_type.kind.reference? }
+      end
+      local.method.result_type.kind.int32?.should be_true
       AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
+    end
+  end
+
+  it "keeps factory-result inputs in the caller frame and charges them at the byte limit" do
+    source = File.read(File.join(__DIR__, "fixtures", "instance-bridge-factory-arguments", "main.cr"))
+    expanded = ""
+    with_method_graph_plan(source) do |plan|
+      frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
+      allocating = plan.method_irs.select { |ir| ir.allocation_count > 0 }
+      allocating.map(&.method.name).sort.should eq(["create", "fresh"])
+      calls = plan.program.invocations.select { |call| allocating.any? { |ir| ir.method.same?(call.method_ir.method) } }
+      ids = [] of Int32
+      frame.each_factory_result { |id, _| ids << id }
+      ids.sort.should eq(calls.map(&.result_id).sort)
+      ids.size.should eq(3)
+      payload_factory = calls.find!(&.method_ir.method.name.==("create"))
+      holder_factory = calls.find!(&.method_ir.method.name.==("fresh"))
+      holder_factory.argument_at(0).should be_a(AdamasV2::ProjectNativeInstanceResultRef)
+      holder_factory.argument_at(1).should be_a(AdamasV2::ProjectNativeInstanceResultRef)
+      holder_factory.argument_at(2).as(AdamasV2::ProjectNativeInstanceResultRef).value_id.should eq(payload_factory.result_id)
+
+      payload_method = plan.method_irs.find!(&.method.name.==("bump"))
+      payload_bytes = plan.class_for(payload_method.method.owner).layout.size_bytes
+      payload_stride = (payload_bytes + 7_u64) & ~7_u64
+      remaining = 4096_u64 - frame.bytes
+      (remaining % payload_stride).should eq(0_u64)
+      padding_count = (remaining / payload_stride).to_i
+      padding = (0...padding_count).map { |index| "padding#{index} = Payload.new(1)" }.join("\n")
+      expanded = source.sub("first = Payload.new(11)", "#{padding}\nfirst = Payload.new(11)")
+      expanded.should_not eq(source)
+    end
+
+    with_method_graph_plan(expanded) do |plan|
+      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true)
+        .as(AdamasV2::NativeInstanceMainFrame).bytes.should eq(4096_u64)
+    end
+    over = expanded.sub("first = Payload.new(11)", "extra = Payload.new(1)\nfirst = Payload.new(11)")
+    over.should_not eq(expanded)
+    with_method_graph_plan(over) do |plan|
+      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
+    end
+  end
+
+  it "does not issue caller stack storage for a foreign-retained program" do
+    source = File.read(File.join(__DIR__, "fixtures", "instance-bridge-foreign-retention", "main.cr"))
+    with_method_graph_plan(source) do |plan|
+      plan.program.foreign_retention.should_not be_nil
+      proof = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true)
+      proof.should_not be_a(AdamasV2::NativeInstanceMainFrame)
     end
   end
 end

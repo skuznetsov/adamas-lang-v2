@@ -80,7 +80,7 @@ describe "bounded method stack placement" do
     end
   end
 
-  it "rejects cross-class links in an allocating catalog" do
+  it "keeps cross-class links in main separate from a private temporary" do
     source = File.read(METHOD_SEQUENCE)
     with_reference = source.sub("owner = Counter.new(7)", <<-CRYSTAL)
       class Box
@@ -96,7 +96,11 @@ describe "bounded method stack placement" do
       CRYSTAL
     with_reference += "\nbox = Box.new(owner)\nputs(box.item(0).bump(1))\n"
     with_method_plan(with_reference) do |plan|
-      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
+      frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
+      frame.bytes.should eq(24_u64)
+      frame.method_frame_bytes.should eq(8_u64)
+      frame.factory_results?.should be_false
+      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: false).should be_nil
     end
   end
 

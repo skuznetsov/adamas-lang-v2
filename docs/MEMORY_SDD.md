@@ -1100,8 +1100,9 @@ result of folding the entire computation, including the common sink.
 
 Under the same explicit stack contract, [the ownership proof](../src/adamas_v2/native/native_instance_ownership.cr)
 also admits temporary graphs inside a method taking and returning one
-Int32. The closed catalog allows Int32 fields and references to the
-owning class. Exclude observers, thread and foreign publication, forwarding
+Int32. Each class allocated in a private method frame may contain Int32
+fields and references to that same class. Other classes in main may have
+cross-class links. Exclude observers, thread and foreign publication, forwarding
 methods and nested allocating calls. The [sealed plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
 checks fresh same-class receivers, constructor writes, exact call
 targets, operands and scalar returns. Resolve calls against the exact declaration in
@@ -1119,6 +1120,10 @@ an address in the caller's receiver. The [graph tests](../spec/native/native_ins
 exercise the combined frame limit and reject returned multi-node graphs and
 external reference arguments. The [product tests](../spec/native/native_instance_method_graph_product_spec.cr)
 compare cycles, paths and conditional writes with the pinned oracle.
+In `instance-bridge-field-flow`, a holder in main can link to a payload
+of another class while a method uses a separate private temporary.
+In `instance-bridge-local-links`, the temporary itself receives a caller's
+reference. That graph remains on the collector.
 
 With no nested allocating calls, the largest method footprint bounds all
 simultaneously active method-local objects. Sum each site's eight-byte
@@ -1141,19 +1146,37 @@ instruction set, catalog identity, publication, nesting or call ABI.
 ### Caller-owned factory results
 
 The elided stack profile admits a separate case for a factory called
-from main with one literal Int32. Its sealed body allocates one object of
-the receiver class, initializes every field exactly once and returns
-that exact object. Int32 fields come from the formal or a literal.
-The optional same-class link must name the allocation's own SSA result.
-The factory receiver, a different object and a callee-local address are
-invalid sources for that link. Reject choices, other calls inside the
-factory, implicit observers, foreign retention and publication to a worker.
+from main. Its sealed body allocates one object of the receiver class,
+initializes every field exactly once and returns that exact object.
+Int32 fields come from a scalar formal or a literal. A reference field
+can name the fresh allocation itself or a reference formal of the exact
+field type. The initializer cannot use the factory receiver in place
+of the new object or publish a callee-local address. Reject choices,
+other calls inside the factory, implicit observers, foreign retention
+and publication to a worker.
+
+For N explicit parameters the sealed IR numbers them 1 through N and
+assigns the new object ID N+1. Record the source ID of each reference
+field once per method. For each invocation check every argument before
+publishing the result. A scalar must be a literal or an earlier checked
+SSA value. Resolve each reference to its existing main-frame origin
+and check its nominal type. Bind the fresh ID to this invocation's own
+output slot. Follow the initializer's mapping even when several fields
+use one formal or the constructor permutes two arguments of the same type.
+The [product tests](../spec/native/native_instance_caller_arguments_product_spec.cr)
+check this mapping against Crystal. In the [nominal case](../spec/native/fixtures/instance-caller-nominal/main.cr)
+the two readers load different offsets. Confusing their source IDs in
+the proof alone must invalidate placement. Evaluation of computed arguments,
+including mutations and checked arithmetic, stays in source order. An
+overflow in an argument must trap even if its field is never read.
+All caller objects live for the entire main frame. The method-local
+proof still requires a closed graph of fresh same-class objects.
 
 The [frame proof](../src/adamas_v2/native/native_instance_ownership.cr)
 indexes each output by its invocation result ID. The signed origin map
 reserves negative IDs for those results so they cannot collide with
 nonnegative construction IDs. Saved aliases carry the original identity.
-For each invocation, seed the self edge with that result's own origin.
+For each invocation, install its bound field origins independently.
 A later setter in main updates the edge for its receiver. A reference
 saved by a getter before the update still denotes the old target.
 Charge the rounded layout at every invocation, including the second
@@ -1162,7 +1185,9 @@ The 4096-byte object limit includes those results, main constructions
 and the maximum temporary method footprint. Reject the entire placement
 if any required site cannot fit. The [budget tests](../spec/native/native_instance_method_stack_spec.cr)
 cover the exact limit and one extra object with and without temporaries.
-They also require GC for two allocation sites, both when the second
+The [mixed graph](../spec/native/native_instance_method_graph_spec.cr)
+checks that result storage counts even when another factory borrows it.
+The budget tests also require GC for two allocation sites, both when the second
 object is always returned and when a branch selects between them.
 
 Main passes a distinct entry alloca as the last argument of each
@@ -1188,7 +1213,7 @@ evaluation, layout, invocation multiplicity or the call ABI changes.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The twenty-two cases cover factory results and method locals,
+It requires a collector-free bundle. The twenty-five cases cover factory results and method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
 stack cycles with and without a joined reader and both counted and elided forms of
@@ -1219,7 +1244,10 @@ must allow the ordinary successful run. A sixth copy poisons the first
 caller-owned object after the second call and must detect a four-byte
 read through the saved result. A seventh poisons the self link just
 after the factory initializes it. The getter in main must trigger an
-eight-byte read after the factory returns. All seven faults must produce the
+eight-byte read after the factory returns. An eighth poisons the child
+saved by a getter before the next argument rewires its parent. Reading
+the saved child through the returned holder must trigger a four-byte
+read after the outer factory returns. All eight faults must produce the
 expected access kind and width, empty standard output and exit 72.
 Recheck the injection sites on changes
 to fixtures, layout, drop order or IR names. These controls exercise
