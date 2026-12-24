@@ -42,13 +42,14 @@ For [method-local graphs](docs/MEMORY_SDD.md#bounded-method-stack-placement),
 the same limit covers main plus the largest temporary object set of any
 one method. Calls can reuse this capacity when only Int32 results leave
 the method. Same-class links can form cycles or change conditionally
-between fresh locals. A [simple factory](docs/MEMORY_SDD.md#caller-owned-factory-results)
-can also initialize a fresh object directly in main. Its fields may use
+between fresh locals. A [factory](docs/MEMORY_SDD.md#caller-owned-factory-results)
+can build a graph directly in main and return a node selected by nested
+conditions. Its fields may use
 computed Int32 arguments, references to objects already live in main
 and a self link. Saved getter results keep the original object even if
 a later argument replaces the field.
-Each invocation reserves separate storage for as long as main runs.
-Returning one of several new objects still requires the collector.
+Each invocation reserves separate storage for every fresh node, including
+unselected nodes, for as long as main runs.
 
 ## Development
 

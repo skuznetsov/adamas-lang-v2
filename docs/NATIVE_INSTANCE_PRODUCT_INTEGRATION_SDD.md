@@ -65,11 +65,12 @@ also allows the elided schedule to omit heap requests in main and in
 [closed method-local graphs](MEMORY_SDD.md#bounded-method-stack-placement).
 These methods may connect fresh nodes of the same class, with no publication
 or reference crossing the invocation boundary from the graph.
-[Single-object factories](MEMORY_SDD.md#caller-owned-factory-results)
-receive a private output pointer to storage in main after their scalar
-and reference arguments. Each reference initializer must use that pointer
-for a self link or a typed argument already proved to live in main.
-Each invocation counts against the same limit. In programs without
+[Factories](MEMORY_SDD.md#caller-owned-factory-results)
+receive a distinct caller pointer for every allocation site after their
+scalar and reference arguments. References may start at self or at a
+typed argument already proved to live in main. A graph factory returns
+the actual selected pointer. Every site of every invocation counts against
+the same limit. In programs without
 allocating methods, a proved main frame may span one immediately joined
 reader. The packaged program then
 uses libSystem pthreads without a collector or ownership counters. A graph that

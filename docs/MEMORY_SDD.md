@@ -1052,7 +1052,8 @@ after a real join, preserving both error branches. Recheck on any change
 to the worker's operations, capture, status checks or context lifetime.
 
 Charge each nonempty measured layout rounded up to eight bytes. Compare
-the unrounded size with the remaining aligned capacity before adding it.
+the site count with the remaining aligned capacity divided by the rounded
+size before multiplying. A main construction counts as one site.
 The 4096-byte limit includes dead constructions and bounds main's
 constructions and factory outputs together to 512 entries.
 Reserve the largest eligible method's temporary object
@@ -1067,9 +1068,11 @@ reference field and a nonrecursive method to replace one such field with
 its reference argument. The setter takes a reference and an Int32, stores
 the exact declared type into a field of the receiver and returns an Int32
 literal. Reject a tail call even if its counter is zero at every call site.
-Track the current target by construction ID and field index. A store
+For exact edges, track the target by construction ID and field index. A store
 through an alias changes future reads, while a saved getter result keeps
-its original construction ID. All targets stay in the same frame, so
+its original construction ID. A [graph factory](#caller-owned-factory-results)
+instead requires a whole-frame proof for reference loads and stores.
+All targets stay in the same frame, so
 rewiring, sharing and cycles require no recursive lifetime traversal.
 `NativeInstanceMainFrame` has no individual drop schedule. A cycle
 cannot enter the heap proof's reverse walk.
@@ -1117,8 +1120,8 @@ choice. Hence following any validated same-class getter path from a
 local stays inside this frame, even for cycles and sharing. Scalar leaves
 can update Int32 fields without exporting a reference. No path can store
 an address in the caller's receiver. The [graph tests](../spec/native/native_instance_method_graph_spec.cr)
-exercise the combined frame limit and reject returned multi-node graphs and
-external reference arguments. The [product tests](../spec/native/native_instance_method_graph_product_spec.cr)
+exercise the combined frame limit and distinguish caller-owned outputs
+from private temporaries. The [product tests](../spec/native/native_instance_method_graph_product_spec.cr)
 compare cycles, paths and conditional writes with the pinned oracle.
 In `instance-bridge-field-flow`, a holder in main can link to a payload
 of another class while a method uses a separate private temporary.
@@ -1131,7 +1134,7 @@ rounded layout within that method. Add the maximum to main's complete
 footprint, including unused objects. This logical budget does not predict
 physical frame size after inlining. The [boundary tests](../spec/native/native_instance_method_stack_spec.cr)
 include 4088 + 8 bytes and 4064 + 32 bytes across two different methods.
-One extra object, a returned local graph or an unsupported effect keeps the
+One extra object, an escaping temporary or an unsupported effect keeps the
 whole program on the collector.
 
 The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
@@ -1145,15 +1148,15 @@ instruction set, catalog identity, publication, nesting or call ABI.
 
 ### Caller-owned factory results
 
-The elided stack profile admits a separate case for a factory called
-from main. Its sealed body allocates one object of the receiver class,
+The elided stack profile reserves output storage for factories called
+from main. In the simplest case the body allocates one object of the receiver class,
 initializes every field exactly once and returns that exact object.
 Int32 fields come from a scalar formal or a literal. A reference field
 can name the fresh allocation itself or a reference formal of the exact
 field type. The initializer cannot use the factory receiver in place
-of the new object or publish a callee-local address. Reject choices,
-other calls inside the factory, implicit observers, foreign retention
-and publication to a worker.
+of the new object or publish a callee-local address. Reject nested
+allocating calls, implicit observers, foreign retention and publication
+to a worker.
 
 For N explicit parameters the sealed IR numbers them 1 through N and
 assigns the new object ID N+1. Record the source ID of each reference
@@ -1176,7 +1179,8 @@ The [frame proof](../src/adamas_v2/native/native_instance_ownership.cr)
 indexes each output by its invocation result ID. The signed origin map
 reserves negative IDs for those results so they cannot collide with
 nonnegative construction IDs. Saved aliases carry the original identity.
-For each invocation, install its bound field origins independently.
+For programs with only exact single-site factories, install bound field
+origins independently for each invocation.
 A later setter in main updates the edge for its receiver. A reference
 saved by a getter before the update still denotes the old target.
 Charge the rounded layout at every invocation, including the second
@@ -1187,11 +1191,11 @@ if any required site cannot fit. The [budget tests](../spec/native/native_instan
 cover the exact limit and one extra object with and without temporaries.
 The [mixed graph](../spec/native/native_instance_method_graph_spec.cr)
 checks that result storage counts even when another factory borrows it.
-The budget tests also require GC for two allocation sites, both when the second
-object is always returned and when a branch selects between them.
+The two-site cases cover both a fixed second result and a runtime
+choice at 4096 bytes and at 4104 bytes.
 
-Main passes a distinct entry alloca as the last argument of each
-factory call. The callee initializes the header and fields through this
+Main passes a distinct entry alloca as the last argument of a simple
+single-site call. The callee initializes the header and fields through this
 pointer and returns void. Main reuses that address as the SSA result.
 No pointer to callee storage is returned. The [product test](../spec/native/native_instance_caller_frame_product_spec.cr)
 compares both results with Crystal after an intervening construction.
@@ -1208,12 +1212,41 @@ allocating method that takes no output pointer. Direct emission retains
 the collector ABI. Recheck these boundaries if result identity, argument
 evaluation, layout, invocation multiplicity or the call ABI changes.
 
+#### Graph factories
+
+Reserve a separate main entry alloca for every fresh site of every
+invocation. Pass the addresses in allocation order after the original
+arguments. Count unused nodes and every candidate of a nested choice.
+Preserve the order of construction, checked calls and link updates.
+The sealed plan checks each allocation and initializer, the nominal
+type of each projection and the return alternatives. The placement proof
+requires a fresh receiver for each setter, a fresh target on every arm
+and a fresh result on every return path. Nonallocating scalar calls
+cannot publish a reference. Cycles and sharing need no recursive escape
+traversal since all nodes live through main.
+
+A multi-site or choosing factory returns the selected address as
+`ptr`. A later setter through that result could change a link visible
+through an earlier alias. If any graph factory is present, use only the
+nominal type and lifetime in main for getter results throughout the
+program. Their negative IDs witness that lifetime and never prove distinct
+objects or exact pointees. Execute the actual loads and stores. This proof
+cannot authorize individual drops, transfers to a worker or a heap
+schedule. If it fails or exceeds the shared budget, keep the collector.
+
+The [graph product tests](../spec/native/native_instance_caller_graph_product_spec.cr)
+compare a fixed later site, nested choices and two factories against
+pinned Crystal in debug and release. Keep independent invocations live
+together and check distinct storage in the emitted calls. Recheck the
+proof when adding a reference source, publication, a new projection,
+an allocating callee or a change to the output ABI.
+
 ### Ownership sanitizer control
 
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The twenty-five cases cover factory results and method locals,
+It requires a collector-free bundle. The twenty-eight cases cover factory results and method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
 stack cycles with and without a joined reader and both counted and elided forms of
@@ -1247,7 +1280,9 @@ after the factory initializes it. The getter in main must trigger an
 eight-byte read after the factory returns. An eighth poisons the child
 saved by a getter before the next argument rewires its parent. Reading
 the saved child through the returned holder must trigger a four-byte
-read after the outer factory returns. All eight faults must produce the
+read after the outer factory returns. A ninth poisons the second site
+after a two-site factory's second call. The first getter on that result
+must trip an eight-byte read on the main stack. All nine faults must produce the
 expected access kind and width, empty standard output and exit 72.
 Recheck the injection sites on changes
 to fixtures, layout, drop order or IR names. These controls exercise

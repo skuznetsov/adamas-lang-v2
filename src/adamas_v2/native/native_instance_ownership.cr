@@ -6,6 +6,8 @@ module AdamasV2
   # A single lifetime for every construction in main. This certificate has
   # no drop schedule and cannot authorize individual releases on a cycle.
   class NativeInstanceMainFrame
+    alias FactorySites = NamedTuple(bytes: UInt64, count: Int32)
+
     getter bytes : UInt64
     getter method_frame_bytes : UInt64
 
@@ -13,7 +15,7 @@ module AdamasV2
       @objects : Array(Tuple(Int32, UInt64)),
       @bytes : UInt64,
       @method_frame_bytes : UInt64,
-      @factory_results : Hash(Int32, UInt64),
+      @factory_results : Hash(Int32, FactorySites),
     )
     end
 
@@ -21,8 +23,14 @@ module AdamasV2
       @objects.each { |id, bytes| yield id, bytes }
     end
 
-    def each_factory_result(& : Int32, UInt64 ->) : Nil
-      @factory_results.each { |result_id, bytes| yield result_id, bytes }
+    def each_factory_site(& : Int32, Int32, UInt64 ->) : Nil
+      @factory_results.each do |result_id, sites|
+        sites[:count].times { |index| yield result_id, index, sites[:bytes] }
+      end
+    end
+
+    def factory_site_count(result_id : Int32) : Int32
+      @factory_results[result_id]?.try(&.[:count]) || 0
     end
 
     def factory_result?(result_id : Int32) : Bool
@@ -42,8 +50,9 @@ module AdamasV2
     # LLVM's choice of spills and other frame contents.
     private MAIN_STACK_LIMIT = 4096_u64
     private alias MethodCatalog = Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR)
-    # For each factory, map a reference field index to its initializer SSA ID.
-    private alias FactorySources = Hash(ProjectNativeInstanceMethod, Hash(Int32, Int32))
+    # An exact single-site factory maps fields to initializer SSA IDs.
+    # A graph factory certifies the caller region without claiming an exact edge.
+    private alias FactorySources = Hash(ProjectNativeInstanceMethod, Hash(Int32, Int32)?)
 
     @atomic : Set(Int32)
     @drops : Array(Array(Tuple(Int32, Int32))?)
@@ -108,6 +117,14 @@ module AdamasV2
             factory_methods[ir.method] = sources
             next
           end
+          if ir.method.result_type.kind.reference?
+            return unless (ir.allocation_count > 1 || ir.return_choice) && !ir.reference_tail &&
+                          ir.method.result_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
+                          ir.method.parameters.all? { |p| !p.instance_variable && (p.value_type.kind.int32? || p.value_type.kind.reference?) } &&
+                          allocating_method_bytes(ir, entry, methods, caller_owned: true)
+            factory_methods[ir.method] = nil
+            next
+          end
           # A method-local allocation cannot borrow a caller field. Keep
           # its links closed over the method frame, including every branch.
           link = ProjectNativeInstanceValueType.reference(ir.method.owner)
@@ -125,6 +142,10 @@ module AdamasV2
       # downgrade a partially proved cycle to the heap drop schedule.
       frame = main_frame(instructions, classes, method_frame_bytes, factory_methods) if frame_allowed
       return if (method_frame_bytes > 0 || !factory_methods.empty?) && !frame
+      # A write through a selected result can affect any earlier alias. In
+      # this frame-only proof all edges stay within main. Use typed witnesses
+      # for the whole program and never consult an obsolete exact edge.
+      region_only = factory_methods.has_value?(nil)
       roots = {} of Int32 => ProjectNativeInstanceClass
       construction_order = [] of Int32
       children = {} of Int32 => Hash(Int32, Int32)
@@ -201,7 +222,7 @@ module AdamasV2
           id = resolve(instruction.receiver, roots, origins)
           return unless id && (klass = roots[id]?) && values.add?(instruction.result_id)
           ir = instruction.method_ir
-          if frame && (sources = factory_methods[ir.method]?)
+          if frame && factory_methods.has_key?(ir.method)
             return unless ir.same?(methods[ir.method]?) && ir.method.owner.same_type?(klass.type_key)
             # Root IDs and invocation result IDs are separate nonnegative
             # namespaces. Only this frame-local origin map uses negative IDs.
@@ -211,8 +232,8 @@ module AdamasV2
             return if roots.has_key?(origin)
             bindings = factory_bindings(instruction, ir, plan, roots, origins, scalars)
             return unless bindings
-            bindings[instruction.argument_count + 1] = origin
-            unless sources.empty?
+            if !region_only && (sources = factory_methods[ir.method]) && !sources.empty?
+              bindings[instruction.argument_count + 1] = origin
               links = {} of Int32 => Int32
               sources.each do |field, source|
                 target = bindings[source]?
@@ -227,16 +248,18 @@ module AdamasV2
             arg = instruction.argument.as?(ProjectNativeInstanceReference)
             arg_id = arg && resolve(arg, roots, origins)
             return unless arg_id && instruction.class == ProjectNativeInstanceInvocation &&
-                          ir.same?(methods[ir.method]?) && ir.method.owner.same_type?(klass.type_key) &&
+                          (setter = catalog_target(ir, methods)) && ir.method.owner.same_type?(klass.type_key) &&
                           instruction.argument_count == 1 && instruction.counter &&
                           plan.invocation_root_slot(instruction.result_id).nil? &&
-                          (store = reference_store(ir, fields_by_class[klass.type_key])) &&
+                          (store = reference_store(setter, fields_by_class[klass.type_key])) &&
+                          store.field.same?(ir.reference_tail.try(&.store).try(&.field)) &&
                           store.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(roots[arg_id].type_key)) &&
-                          (links = children[id]?) && links.has_key?(store.field.index) &&
                           scalars.add?(instruction.result_id)
-            # Mutate the current edge only. Older getter SSA results keep
-            # the object they observed, even when the receiver is an alias.
-            links[store.field.index] = arg_id
+            unless region_only
+              return unless (links = children[id]?) && links.has_key?(store.field.index)
+              # Older getter SSA results keep the object they observed.
+              links[store.field.index] = arg_id
+            end
           elsif formal = ir.forwarded_reference_formal
             arg = instruction.argument.as?(ProjectNativeInstanceReference)
             arg_id = arg && resolve(arg, roots, origins)
@@ -248,9 +271,17 @@ module AdamasV2
             origins[instruction.result_id] = formal.value_id == 0 ? id : arg_id
           elsif instruction.method_ir.reference_getter_read
             return unless plan.invocation_root_slot(instruction.result_id).nil? &&
-                          (child = getter_target(instruction, klass, methods, children[id]?))
-            last_use[id] = index
-            last_use[child] = index
+                          (field = getter_field(instruction, klass, methods))
+            if region_only
+              return unless (key = field.value_type.nominal_key) && (entry = classes[key]?)
+              child = -1 - instruction.result_id
+              return if roots.has_key?(child)
+              roots[child] = entry.klass
+            else
+              return unless (child = children[id]?.try(&.[field.index]?))
+              last_use[id] = index
+              last_use[child] = index
+            end
             origins[instruction.result_id] = child
           else
             return unless scalar_call?(instruction, klass, methods, scalars) &&
@@ -263,7 +294,8 @@ module AdamasV2
           id = resolve(instruction.capture.receiver, roots, origins)
           return unless id && (owner = roots[id]?)
           if getter = instruction.getter_call
-            child = getter_target(getter, owner, methods, children[id]?)
+            return unless field = getter_field(getter, owner, methods)
+            child = children[id]?.try(&.[field.index]?)
             return unless child && (owner = roots[child]?)
           end
           call = instruction.invocation
@@ -310,9 +342,10 @@ module AdamasV2
       factory_methods : FactorySources,
     ) : NativeInstanceMainFrame?
       objects = [] of Tuple(Int32, UInt64)
-      factory_results = {} of Int32 => UInt64
+      factory_results = {} of Int32 => NativeInstanceMainFrame::FactorySites
       total = 0_u64
       instructions.each do |instruction|
+        count = 1
         case instruction
         when ProjectNativeInstanceConstructInstruction
           entry = classes[instruction.klass.type_key]?
@@ -326,14 +359,17 @@ module AdamasV2
           id = instruction.result_id
           return unless entry && id >= 0 && !factory_results.has_key?(id)
           bytes = entry.layout.size_bytes
-          factory_results[id] = bytes
+          count = instruction.method_ir.allocation_count
+          return unless count > 0
+          factory_results[id] = {bytes: bytes, count: count}
         else
           next
         end
-        # Remaining capacity is always a multiple of eight. Compare before
-        # rounding to keep the arithmetic bounded even for a large layout.
-        return if bytes > MAIN_STACK_LIMIT - method_frame_bytes - total
-        total += (bytes + 7_u64) & ~7_u64
+        # Layout validation bounds the rounding. Check before multiplying,
+        # charging all sites even when a runtime choice returns only one.
+        stride = (bytes + 7_u64) & ~7_u64
+        return if count.to_u64 > (MAIN_STACK_LIMIT - method_frame_bytes - total) // stride
+        total += stride * count.to_u64
       end
       return if objects.empty? || (!factory_methods.empty? && factory_results.empty?)
       NativeInstanceMainFrame.new(objects, total, method_frame_bytes, factory_results)
@@ -404,7 +440,13 @@ module AdamasV2
       formals = ir.formals
       return unless invocation.class == ProjectNativeInstanceInvocation && ir.inventory.same?(plan.program.inventory) &&
                     invocation.argument_count == formals.size - 1 && invocation.counter.nil? &&
-                    plan.invocation_root_slot(invocation.result_id) && plan.invocation_result_root_slot(invocation.result_id)
+                    (base = plan.invocation_root_slot(invocation.result_id))
+      result_slot = plan.invocation_result_root_slot(invocation.result_id)
+      if ir.return_choice
+        return unless result_slot.nil?
+      else
+        return unless (index = ir.returned_allocation_index) && result_slot == base + index
+      end
       bindings = {} of Int32 => Int32
       invocation.argument_count.times do |index|
         formal = formals[index + 1]
@@ -513,17 +555,25 @@ module AdamasV2
       returned.return_choice.nil? && returned.left_id == read.result_id
     end
 
-    private def self.getter_target(
+    # A factory and main can lower the same accessor separately. Check the
+    # exact declaration and inventory, then use the body emitted for both.
+    private def self.catalog_target(ir : ProjectNativeInstanceMethodIR, methods : MethodCatalog) : ProjectNativeInstanceMethodIR?
+      target = methods[ir.method]?
+      return unless ir.class == ProjectNativeInstanceMethodIR && target &&
+                    target.inventory.same?(ir.inventory) && target.method.same?(ir.method)
+      target
+    end
+
+    private def self.getter_field(
       call : ProjectNativeInstanceInvocation,
       klass : ProjectNativeInstanceClass,
       methods : MethodCatalog,
-      fields : Hash(Int32, Int32)?,
-    ) : Int32?
+    ) : ProjectNativeInstanceField?
       ir = call.method_ir
-      return unless fields && call.direct_reference_getter? && call.argument_count == 1 &&
-                    ir.same?(methods[ir.method]?) && ir.method.owner.same_type?(klass.type_key) &&
-                    (field = ir.reference_getter_read.try(&.field))
-      fields[field.index]?
+      return unless call.direct_reference_getter? && call.argument_count == 1 &&
+                    (target = catalog_target(ir, methods)) && ir.method.owner.same_type?(klass.type_key) &&
+                    (field = target.reference_getter_read.try(&.field))
+      field if field.same?(ir.reference_getter_read.try(&.field))
     end
 
     private def self.forwarding_call?(
@@ -560,16 +610,18 @@ module AdamasV2
       true
     end
 
-    # Every reference starts at self and can only be replaced by a fresh
-    # local. Consequently any same-class getter path stays in this frame,
-    # even after a conditional store or a cycle. The plan validates source,
-    # SSA, initialization and each choice arm before this proof runs.
+    # Private graphs start at self. Caller-owned graphs may also borrow
+    # typed formals from main. The sealed plan validates every initializer,
+    # reference choice and call. No callee here can allocate or publish.
     private def self.allocating_method_bytes(
       ir : ProjectNativeInstanceMethodIR,
       entry : ProjectNativeInstancePlannedClass,
       methods : MethodCatalog,
+      *,
+      caller_owned : Bool = false,
     ) : UInt64?
       return unless ir.allocation
+      formals = ir.formals if caller_owned
       total = 0_u64
       fresh = Set(Int32).new
       owner = entry.klass.type_key
@@ -585,7 +637,12 @@ module AdamasV2
           field = op.field
           receiver = op.receiver_id
           return unless field && receiver && fresh.includes?(receiver) && field.owner.same_type?(owner)
-          return unless fresh_initializer?(op, field, receiver)
+          if formals && (source = op.left_id) && source != receiver
+            return unless source > 0 && (formal = formals[source]?) &&
+                          formal.value_id == source && formal.value_type.same_type?(field.value_type)
+          else
+            return unless fresh_initializer?(op, field, receiver)
+          end
         when .call_int32?
           call = op.scalar_call
           receiver = op.receiver_id
@@ -613,7 +670,14 @@ module AdamasV2
             end
           end
         when .return_value?
-          return unless op.return_choice.nil?
+          if choice = op.return_choice
+            return unless caller_owned && op.left_id.nil?
+            choice.each_guard do |guard|
+              return unless fresh.includes?(guard.then_id) && fresh.includes?(guard.else_id)
+            end
+          elsif caller_owned
+            return unless (selected = op.left_id) && fresh.includes?(selected)
+          end
         else
           return
         end

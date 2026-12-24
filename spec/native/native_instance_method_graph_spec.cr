@@ -85,7 +85,7 @@ describe "bounded method-local graph placement" do
       layout_bytes = planned.layout.size_bytes
       frame.bytes.should eq(layout_bytes * 2_u64)
       slots = [] of Tuple(Int32, UInt64)
-      frame.each_factory_result { |id, bytes| slots << {id, bytes} }
+      frame.each_factory_site { |id, _index, bytes| slots << {id, bytes} }
       slots.should eq([{call.result_id, layout_bytes}])
       AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: false).should be_nil
     end
@@ -112,7 +112,9 @@ describe "bounded method-local graph placement" do
       method = plan.method_irs.find!(&.method.name.==("fresh"))
       method.allocation_count.should eq(2)
       method.returned_allocation_index.should eq(1)
-      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
+      frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
+      frame.bytes.should eq(48_u64) # owner and both self-linked nodes
+      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: false).should be_nil
     end
 
     reference_input = prefix + <<-CRYSTAL
@@ -156,7 +158,7 @@ describe "bounded method-local graph placement" do
       allocating.map(&.method.name).sort.should eq(["create", "fresh"])
       calls = plan.program.invocations.select { |call| allocating.any? { |ir| ir.method.same?(call.method_ir.method) } }
       ids = [] of Int32
-      frame.each_factory_result { |id, _| ids << id }
+      frame.each_factory_site { |id, _index, _| ids << id }
       ids.sort.should eq(calls.map(&.result_id).sort)
       ids.size.should eq(3)
       payload_factory = calls.find!(&.method_ir.method.name.==("create"))

@@ -158,7 +158,7 @@ describe "bounded method stack placement" do
           frame.bytes.should eq(4088_u64)
           frame.method_frame_bytes.should eq(8_u64)
           slots = [] of Tuple(Int32, UInt64)
-          frame.each_factory_result { |id, bytes| slots << {id, bytes} }
+          frame.each_factory_site { |id, _index, bytes| slots << {id, bytes} }
           slots.should eq(calls.map { |call| {call.result_id, 8_u64} })
         else
           proof.should be_nil
@@ -187,7 +187,7 @@ describe "bounded method stack placement" do
     end
   end
 
-  it "keeps multi-allocation factories on GC even when the return names one exact site" do
+  it "charges every site at both calls for static and runtime-selected returns" do
     source = File.read(File.join(__DIR__, "fixtures", "instance-bridge-method-allocation", "main.cr"))
     {"second", "if value > 20\n      second\n    else\n      first\n    end"}.each_with_index do |result, index|
       factory = source.sub("    result = ::Counter.new(value)\n    result",
@@ -200,7 +200,29 @@ describe "bounded method stack placement" do
         else
           ir.return_choice.should_not be_nil
         end
-        AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
+        frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
+        frame.bytes.should eq(48_u64) # two main objects and two sites for each of two calls
+        frame.method_frame_bytes.should eq(0_u64)
+        calls = plan.program.invocations.select(&.method_ir.method.name.==("fresh"))
+        calls.size.should eq(2)
+        sites = [] of Tuple(Int32, Int32, UInt64)
+        frame.each_factory_site { |id, site, bytes| sites << {id, site, bytes} }
+        sites.should eq(calls.flat_map { |call| [{call.result_id, 0, 8_u64}, {call.result_id, 1, 8_u64}] })
+        plan.program.invocations.each do |call|
+          frame.factory_site_count(call.result_id).should eq(calls.includes?(call) ? 2 : 0)
+        end
+        AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: false).should be_nil
+      end
+      {506, 507}.each do |count|
+        padding = (0...count).map { |i| "pad#{i} = Counter.new(1)" }.join("\n")
+        with_method_plan(factory.sub("owner = Counter.new(7)", "#{padding}\nowner = Counter.new(7)")) do |plan|
+          proof = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true)
+          if count == 506
+            proof.as(AdamasV2::NativeInstanceMainFrame).bytes.should eq(4096_u64)
+          else
+            proof.should be_nil
+          end
+        end
       end
     end
   end

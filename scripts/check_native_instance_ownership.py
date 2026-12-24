@@ -22,6 +22,10 @@ CASES = (
     ("caller-self", "stack", ("elided",), "17\n11\n22\n23\n24\n"),
     ("bridge-factory-inline-references", "stack", ("elided",), "12\n39\n23\n44\n51\n43\n36\n"),
     ("bridge-factory-computed-arguments", "stack", ("elided",), "0\n22\n16\n13\n12\n13\n17\n"),
+    ("bridge-independent-factories", "stack", ("elided",),
+     "17\n12\n75\n72\n15\n11\n11\n72\n13\n14\n11\n"),
+    ("bridge-repeated-choice", "stack", ("elided",), "12\n72\n72\n13\n13\n73\n100\n"),
+    ("bridge-selected-factory", "stack", ("elided",), "29\n29\n12\n72\n23\n13\n74\n"),
     ("bridge-field-sequence", "stack", ("elided",), "16\n10\n18\n20\n"),
     ("bridge-field-flow", "stack", ("elided",), "91\n17\n12\n38\n12\n17\n13\n39\n"),
     ("bridge-field-calls", "stack", ("elided",), "13\n-4\n40\n40\n6\n42\n"),
@@ -87,19 +91,45 @@ def instrument(out, key, ir, tools, sdk, env):
     return instrumented
 
 
-def check_poison(out, key, tools, sdk, env, boundary, target, size, access="READ"):
+def check_poison(out, key, tools, sdk, env, boundary, target, size, access="READ",
+                 *, poison_size=8, expect_stack=False):
     ir = (out / f"{key}.ll").read_text()
     if ir.count(boundary) != 1:
         raise RuntimeError(f"{key}: missing or ambiguous poison location")
-    poison = f"  call void @__asan_poison_memory_region(ptr {target}, i64 8)\n"
+    poison = f"  call void @__asan_poison_memory_region(ptr {target}, i64 {poison_size})\n"
     ir = ir.replace(boundary, boundary + poison)
     ir += "\ndeclare void @__asan_poison_memory_region(ptr, i64)\n"
     probe = instrument(out, f"{key}-poisoned", ir, tools, sdk, env)
     result = run([probe], dict(env, ASAN_OPTIONS=ASAN_OPTIONS), expected_exit=72)
+    stack_address = "is located in stack of thread T0" in result.stderr
     if (result.stdout or "ERROR: AddressSanitizer: use-after-poison" not in result.stderr
-            or f"{access} of size {size} " not in result.stderr):
+            or f"{access} of size {size} " not in result.stderr
+            or (expect_stack and not stack_address)):
         raise RuntimeError(f"{key}: unexpected poison result: {result.stdout!r} {result.stderr[:1500]}")
-    print(f"{key} detected the invalid {size}-byte {access.lower()}", flush=True)
+    location = " on stack" if stack_address else ""
+    print(f"{key} detected the invalid {size}-byte {access.lower()}{location}", flush=True)
+
+
+def check_retained_multisite_factory_child(out, tools, sdk, env):
+    key = "bridge-selected-factory-elided"
+    ir = (out / f"{key}.ll").read_text()
+    calls = list(re.finditer(
+        r"^  (%value_\d+ = call ptr @\w+\([^\n]*, ptr %factory_result_\d+, "
+        r"ptr (%factory_result_\d+_1)\))\n",
+        ir, re.MULTILINE))
+    if len(calls) != 2:
+        raise RuntimeError(f"{key}: expected two unique calls with caller-owned site pairs")
+
+    call = calls[1]
+    retained_child = call[2]
+    allocations = list(re.finditer(
+        rf"^  {re.escape(retained_child)} = alloca i8, i64 (\d+), align 8\n",
+        ir, re.MULTILINE))
+    if len(allocations) != 1:
+        raise RuntimeError(f"{key}: selected factory child has no caller entry alloca")
+
+    check_poison(out, key, tools, sdk, env, call[0], retained_child, 8,
+                 poison_size=int(allocations[0][1]), expect_stack=True)
 
 
 def check_expired_frame(out, tools, sdk, env):
@@ -232,8 +262,9 @@ def main():
         if not call or "  %allocated_0 = alloca i8, i64 8, align 8\n" not in ir:
             raise RuntimeError(f"{key}: missing saved child or mixed factory call")
         check_poison(out, key, tools, sdk, env, call[0], "%allocated_0", 4)
+        check_retained_multisite_factory_child(out, tools, sdk, env)
     count = sum(len(modes) for _, _, modes, _ in CASES)
-    print(f"Native instance ownership ASan checks passed ({count} cases, 8 negative controls).")
+    print(f"Native instance ownership ASan checks passed ({count} cases, 9 negative controls).")
 
 
 if __name__ == "__main__":

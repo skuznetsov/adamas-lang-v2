@@ -89,8 +89,18 @@ Routing both calls to one address changes the first answer from 12 to 38.
 Recheck the internal parameter list alongside private scalar methods, the
 combined cap and the collector fallback after any change to the call ABI.
 
+[Graph factories](docs/MEMORY_SDD.md#graph-factories) pass every fresh
+site of every invocation separately and return a selected pointer into
+main. Charge even unselected sites. For two two-site calls and two main
+objects, counting only returned sites gives 32 bytes instead of 48.
+The [product controls](spec/native/native_instance_caller_graph_product_spec.cr)
+keep the first graph live across the second call. Swapping return arms
+in the independent factories changes the second output from 12 to 15.
+Reusing the first call's slots changes it to 72. Recheck if allocation
+order, selected result identity or alias handling changes.
+
 The [ownership sanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control)
-executes twenty-five release products and their instrumented pre-O2 modules.
+executes twenty-eight release products and their instrumented pre-O2 modules.
 Recheck sensitivity with a shared heap child after its holders die,
 a stack self link, an update after a read, and a method object's first
 field initialization after poisoning the header's granule.

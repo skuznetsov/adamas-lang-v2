@@ -64,8 +64,8 @@ module AdamasV2
       frame.each_object do |id, bytes|
         @lines << "  #{pointer(id)} = alloca i8, i64 #{bytes}, align 8"
       end
-      frame.each_factory_result do |result_id, bytes|
-        @lines << "  #{factory_result_pointer(result_id)} = alloca i8, i64 #{bytes}, align 8"
+      frame.each_factory_site do |result_id, site_index, bytes|
+        @lines << "  #{factory_result_pointer(result_id, site_index)} = alloca i8, i64 #{bytes}, align 8"
       end
     end
 
@@ -73,12 +73,13 @@ module AdamasV2
       @stack.try(&.factory_results?) || false
     end
 
-    def factory_result?(result_id : Int32) : Bool
-      @stack.try(&.factory_result?(result_id)) || false
+    def factory_site_count(result_id : Int32) : Int32
+      @stack.try(&.factory_site_count(result_id)) || 0
     end
 
-    def factory_result_pointer(result_id : Int32) : String
-      "%factory_result_#{result_id}"
+    def factory_result_pointer(result_id : Int32, site_index : Int32 = 0) : String
+      raise ArgumentError.new("factory result site index must be nonnegative") if site_index < 0
+      site_index == 0 ? "%factory_result_#{result_id}" : "%factory_result_#{result_id}_#{site_index}"
     end
 
     def allocate(id : Int32, bytes : UInt64, &check : String ->) : String
