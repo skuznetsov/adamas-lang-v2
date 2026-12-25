@@ -50,9 +50,8 @@ module AdamasV2
     # LLVM's choice of spills and other frame contents.
     private MAIN_STACK_LIMIT = 4096_u64
     private alias MethodCatalog = Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR)
-    # An exact single-site factory maps fields to initializer SSA IDs.
-    # A graph factory certifies the caller region without claiming an exact edge.
-    private alias FactorySources = Hash(ProjectNativeInstanceMethod, Hash(Int32, Int32)?)
+    # Methods whose fresh result lives in the caller's frame.
+    private alias FactoryMethods = Set(ProjectNativeInstanceMethod)
 
     @atomic : Set(Int32)
     @drops : Array(Array(Tuple(Int32, Int32))?)
@@ -106,7 +105,7 @@ module AdamasV2
       methods = plan.method_irs.to_h { |ir| {ir.method, ir} }
       frame_allowed = elide && plan.runtime_facts.permits_main_stack? && !plan.program.foreign_retention
       method_frame_bytes = 0_u64
-      factory_methods = FactorySources.new
+      factory_methods = FactoryMethods.new
       if methods.each_value.any? { |ir| ir.allocation_count > 0 }
         # The sealed joined worker cannot call an allocating method.
         return unless frame_allowed
@@ -115,15 +114,15 @@ module AdamasV2
           entry = classes[ir.method.owner]?
           return unless entry && !ir.reference_tail && !ir.method.parameters.empty? &&
                         ir.method.parameters.all? { |p| !p.instance_variable && (p.value_type.kind.int32? || p.value_type.kind.reference?) }
-          if sources = factory_sources(ir, entry)
-            factory_methods[ir.method] = sources
+          if single_site_factory?(ir, entry)
+            factory_methods << ir.method
             next
           end
           if ir.method.result_type.kind.reference?
             return unless (ir.allocation_count > 1 || ir.return_choice) &&
                           ir.method.result_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
                           allocating_method_bytes(ir, entry, methods, caller_owned: true)
-            factory_methods[ir.method] = nil
+            factory_methods << ir.method
             next
           end
           # Only a scalar leaves a private graph. Caller inputs outlive
@@ -138,10 +137,6 @@ module AdamasV2
       # downgrade a partially proved cycle to the heap drop schedule.
       frame = main_frame(instructions, classes, method_frame_bytes, factory_methods) if frame_allowed
       return if (method_frame_bytes > 0 || !factory_methods.empty?) && !frame
-      # A write through a selected result can affect any earlier alias. In
-      # this frame-only proof all edges stay within main. Use typed witnesses
-      # for the whole program and never consult an obsolete exact edge.
-      region_only = factory_methods.has_value?(nil)
       roots = {} of Int32 => ProjectNativeInstanceClass
       construction_order = [] of Int32
       children = {} of Int32 => Hash(Int32, Int32)
@@ -181,6 +176,9 @@ module AdamasV2
           arguments = instruction.initial_values
           formals = initializer.formals
           return unless formals.size == arguments.size + 1
+          # Only the heap schedule needs to know which object a field holds.
+          # In the frame proof every object stays live and every store keeps
+          # the field's declared type, so a getter needs only that type.
           field_links = nil.as(Hash(Int32, Int32)?)
           initializer.field_writes.each do |write|
             field = write.field
@@ -189,7 +187,6 @@ module AdamasV2
                           formal.value_type.same_type?(field.value_type)
             if write.value_id == 0
               return unless frame && field.value_type.kind.reference?
-              (field_links ||= {} of Int32 => Int32)[field.index] = id
               next
             end
             argument = arguments[write.value_id - 1]?
@@ -198,7 +195,7 @@ module AdamasV2
             elsif field.value_type.kind.reference?
               return unless argument.is_a?(ProjectNativeInstanceRootRef) && (child = roots[argument.slot]?) &&
                             field.value_type.same_type?(ProjectNativeInstanceValueType.reference(child.type_key))
-              (field_links ||= {} of Int32 => Int32)[field.index] = argument.slot
+              (field_links ||= {} of Int32 => Int32)[field.index] = argument.slot unless frame
             else
               return
             end
@@ -220,31 +217,14 @@ module AdamasV2
           ir = instruction.method_ir
           if frame && ir.allocation_count > 0
             return unless ir.same?(methods[ir.method]?) && ir.method.owner.same_type?(klass.type_key)
-            # Resolve every actual before publishing either kind of result.
-            # A getter argument borrows its earlier snapshot even after a relink.
-            bindings = allocation_bindings(instruction, ir, plan, roots, origins, scalars)
-            return unless bindings
+            # Check every actual before publishing either kind of result.
+            return unless allocation_arguments?(instruction, ir, plan, roots, origins, scalars)
             if ir.method.result_type.kind.int32?
               return unless scalars.add?(instruction.result_id)
               next
             end
-            return unless factory_methods.has_key?(ir.method)
-            # Root IDs and invocation result IDs are separate nonnegative
-            # namespaces. Only this frame-local origin map uses negative IDs.
-            origin = -1 - instruction.result_id
-            return if roots.has_key?(origin)
-            if !region_only && (sources = factory_methods[ir.method]) && !sources.empty?
-              bindings[instruction.argument_count + 1] = origin
-              links = {} of Int32 => Int32
-              sources.each do |field, source|
-                target = bindings[source]?
-                return unless target
-                links[field] = target
-              end
-              children[origin] = links
-            end
-            roots[origin] = klass
-            origins[instruction.result_id] = origin
+            return unless factory_methods.includes?(ir.method)
+            return unless bind_witness(instruction.result_id, klass, roots, origins)
           elsif frame && ir.reference_tail
             arg = instruction.argument.as?(ProjectNativeInstanceReference)
             arg_id = arg && resolve(arg, roots, origins)
@@ -256,11 +236,6 @@ module AdamasV2
                           store.field.same?(ir.reference_tail.try(&.store).try(&.field)) &&
                           store.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(roots[arg_id].type_key)) &&
                           scalars.add?(instruction.result_id)
-            unless region_only
-              return unless (links = children[id]?) && links.has_key?(store.field.index)
-              # Older getter SSA results keep the object they observed.
-              links[store.field.index] = arg_id
-            end
           elsif formal = ir.forwarded_reference_formal
             arg = instruction.argument.as?(ProjectNativeInstanceReference)
             arg_id = arg && resolve(arg, roots, origins)
@@ -273,17 +248,15 @@ module AdamasV2
           elsif instruction.method_ir.reference_getter_read
             return unless plan.invocation_root_slot(instruction.result_id).nil? &&
                           (field = getter_field(instruction, klass, methods))
-            if region_only
-              return unless (key = field.value_type.nominal_key) && (entry = classes[key]?)
-              child = -1 - instruction.result_id
-              return if roots.has_key?(child)
-              roots[child] = entry.klass
+            if frame
+              return unless (key = field.value_type.nominal_key) && (entry = classes[key]?) &&
+                            bind_witness(instruction.result_id, entry.klass, roots, origins)
             else
               return unless (child = children[id]?.try(&.[field.index]?))
               last_use[id] = index
               last_use[child] = index
+              origins[instruction.result_id] = child
             end
-            origins[instruction.result_id] = child
           else
             return unless scalar_call?(instruction, klass, methods, scalars) &&
                           scalars.add?(instruction.result_id)
@@ -296,7 +269,7 @@ module AdamasV2
           return unless id && (owner = roots[id]?)
           if getter = instruction.getter_call
             return unless field = getter_field(getter, owner, methods)
-            if region_only
+            if frame
               # The object's type is known but not which object it is.
               return unless (key = field.value_type.nominal_key) && (entry = classes[key]?)
               owner = entry.klass
@@ -346,7 +319,7 @@ module AdamasV2
       instructions : Array(ProjectNativeInstanceProgramInstruction),
       classes : Hash(ProjectNativeInstanceTypeKey, ProjectNativeInstancePlannedClass),
       method_frame_bytes : UInt64,
-      factory_methods : FactorySources,
+      factory_methods : FactoryMethods,
     ) : NativeInstanceMainFrame?
       objects = [] of Tuple(Int32, UInt64)
       factory_results = {} of Int32 => NativeInstanceMainFrame::FactorySites
@@ -361,7 +334,7 @@ module AdamasV2
           objects << {instruction.logical_object_id, bytes}
         when ProjectNativeInstanceInvocation
           method = instruction.method_ir.method
-          next unless factory_methods.has_key?(method)
+          next unless factory_methods.includes?(method)
           entry = classes[method.owner]?
           id = instruction.result_id
           return unless entry && id >= 0 && !factory_results.has_key?(id)
@@ -384,81 +357,93 @@ module AdamasV2
 
     # The sealed IR assigns explicit formals 1..N and the single fresh
     # allocation N+1. An initialized edge can name only one of these.
-    private def self.factory_sources(ir : ProjectNativeInstanceMethodIR, entry : ProjectNativeInstancePlannedClass) : Hash(Int32, Int32)?
+    private def self.single_site_factory?(ir : ProjectNativeInstanceMethodIR, entry : ProjectNativeInstancePlannedClass) : Bool
       method = ir.method
       fields = entry.klass.fields
-      return unless ir.allocation_count == 1 && !ir.reference_tail &&
-                    method.result_type.same_type?(ProjectNativeInstanceValueType.reference(method.owner))
+      return false unless ir.allocation_count == 1 && !ir.reference_tail &&
+                          method.result_type.same_type?(ProjectNativeInstanceValueType.reference(method.owner))
       formals = ir.formals
       allocation = ir.allocation
       returned = ir.returned_allocation
       operations = ir.operations
-      return unless allocation && returned.try(&.same?(allocation)) && ir.returned_allocation_index == 0 &&
-                    operations.size == fields.size + 2 && operations.first.same?(allocation)
+      return false unless allocation && returned.try(&.same?(allocation)) && ir.returned_allocation_index == 0 &&
+                          operations.size == fields.size + 2 && operations.first.same?(allocation)
       allocation_id = allocation.result_id
-      return unless allocation_id == formals.size
+      return false unless allocation_id == formals.size
       terminal = operations.last
-      return unless terminal.kind.return_value? && terminal.left_id == allocation_id && terminal.return_choice.nil?
+      return false unless terminal.kind.return_value? && terminal.left_id == allocation_id && terminal.return_choice.nil?
       seen = Set(Int32).new
-      sources = {} of Int32 => Int32
       operations[1...-1].each do |operation|
         field = operation.field
-        return unless field && operation.kind.initialize_field? && operation.receiver_id == allocation_id &&
-                      field.owner.same_type?(method.owner) && fields[field.index]?.try(&.same?(field)) && seen.add?(field.index)
+        return false unless field && operation.kind.initialize_field? && operation.receiver_id == allocation_id &&
+                            field.owner.same_type?(method.owner) && fields[field.index]?.try(&.same?(field)) && seen.add?(field.index)
         source = operation.left_id
         if operation.initializer_literal
-          return unless field.value_type.kind.int32? && source.nil?
+          return false unless field.value_type.kind.int32? && source.nil?
           next
         end
-        return unless source && source > 0
+        return false unless source && source > 0
         if source == allocation_id
-          return unless field.value_type.same_type?(method.result_type)
+          return false unless field.value_type.same_type?(method.result_type)
         else
-          return unless (formal = formals[source]?) && formal.value_id == source && formal.value_type.same_type?(field.value_type)
+          return false unless (formal = formals[source]?) && formal.value_id == source && formal.value_type.same_type?(field.value_type)
         end
-        sources[field.index] = source if field.value_type.kind.reference?
       end
-      sources if seen.size == fields.size
+      seen.size == fields.size
     end
 
-    private def self.allocation_bindings(
+    # The object a getter or factory returns is known only by its class. Root
+    # and result IDs are separate nonnegative namespaces, so the frame proof
+    # keeps these witnesses at negative IDs.
+    private def self.bind_witness(
+      result_id : Int32,
+      klass : ProjectNativeInstanceClass,
+      roots : Hash(Int32, ProjectNativeInstanceClass),
+      origins : Hash(Int32, Int32),
+    ) : Bool
+      witness = -1 - result_id
+      return false if result_id < 0 || roots.has_key?(witness)
+      roots[witness] = klass
+      origins[result_id] = witness
+      true
+    end
+
+    private def self.allocation_arguments?(
       invocation : ProjectNativeInstanceInvocation,
       ir : ProjectNativeInstanceMethodIR,
       plan : ProjectNativeInstanceEmissionPlan,
       roots : Hash(Int32, ProjectNativeInstanceClass),
       origins : Hash(Int32, Int32),
       scalars : Set(Int32),
-    ) : Hash(Int32, Int32)?
+    ) : Bool
       formals = ir.formals
-      return unless invocation.class == ProjectNativeInstanceInvocation && ir.inventory.same?(plan.program.inventory) &&
-                    invocation.argument_count == formals.size - 1 && invocation.counter.nil? &&
-                    (base = plan.invocation_root_slot(invocation.result_id))
+      return false unless invocation.class == ProjectNativeInstanceInvocation && ir.inventory.same?(plan.program.inventory) &&
+                          invocation.argument_count == formals.size - 1 && invocation.counter.nil? &&
+                          (base = plan.invocation_root_slot(invocation.result_id))
       result_slot = plan.invocation_result_root_slot(invocation.result_id)
       if ir.method.result_type.kind.int32? || ir.return_choice
-        return unless result_slot.nil?
+        return false unless result_slot.nil?
       else
-        return unless (index = ir.returned_allocation_index) && result_slot == base + index
+        return false unless (index = ir.returned_allocation_index) && result_slot == base + index
       end
-      bindings = {} of Int32 => Int32
       invocation.argument_count.times do |index|
         formal = formals[index + 1]
-        return unless formal.value_id == index + 1
+        return false unless formal.value_id == index + 1
         argument = invocation.argument_at(index)
         case argument
         when Int32
-          return unless formal.value_type.kind.int32?
+          return false unless formal.value_type.kind.int32?
         when ProjectNativeInstanceScalarRef
-          return unless formal.value_type.kind.int32? && scalars.includes?(argument.value_id)
+          return false unless formal.value_type.kind.int32? && scalars.includes?(argument.value_id)
         when ProjectNativeInstanceReference
           id = resolve(argument, roots, origins)
-          return unless id && (klass = roots[id]?) &&
-                        formal.value_type.same_type?(ProjectNativeInstanceValueType.reference(klass.type_key))
-          bindings[formal.value_id] = id
+          return false unless id && (klass = roots[id]?) &&
+                              formal.value_type.same_type?(ProjectNativeInstanceValueType.reference(klass.type_key))
         else
-          return
+          return false
         end
       end
-      bindings
+      true
     end
 
     # A non-recursive tail stores its reference formal and returns a literal.
