@@ -227,13 +227,17 @@ describe "bounded method stack placement" do
     end
   end
 
-  it "rejects implicit observers and worker publication" do
+  it "rejects implicit observers" do
     source = File.read(METHOD_SEQUENCE)
     observed = source.sub("  def initialize", "  def finalize : ::Int32\n    0\n  end\n\n  def initialize")
     observed.should_not eq(source)
     with_method_plan(observed) do |plan|
       AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
     end
+  end
+
+  it "keeps caller storage live through a joined scalar reader" do
+    source = File.read(METHOD_SEQUENCE)
     worker = source.sub("\nend\n\nowner =", <<-CRYSTAL)
 
         def read(delta : ::Int32) : ::Int32
@@ -245,7 +249,27 @@ describe "bounded method stack placement" do
       CRYSTAL
     worker += "\nresult = 0\n::Thread.new { result = owner.read(1) }.join\nputs(result)\n"
     with_method_plan(worker) do |plan|
+      plan.program.joined_thread.should_not be_nil
+      frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
+      frame.bytes.should eq(8_u64)
+      frame.method_frame_bytes.should eq(8_u64)
+      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: false).should be_nil
+    end
+    with_method_plan(worker, METHOD_ARC_PROFILE) do |plan|
       AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
+    end
+
+    # Any setter in the program can now reach either selected holder. The
+    # worker needs the declared type of the field, never its old target.
+    factories = File.read(File.join(__DIR__, "fixtures", "instance-stack-joined-factories", "main.cr"))
+    selected = factories.sub("    second\n  end", "    if tag > 1\n      first\n    else\n      second\n    end\n  end")
+    selected.should_not eq(factories)
+    {factories, selected}.each do |program_source|
+      with_method_plan(program_source) do |plan|
+        frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
+        frame.bytes.should eq(120_u64) # three payloads of 8 and four holders of 24
+        frame.method_frame_bytes.should eq(24_u64)
+      end
     end
   end
 end

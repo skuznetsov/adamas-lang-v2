@@ -108,7 +108,8 @@ module AdamasV2
       method_frame_bytes = 0_u64
       factory_methods = FactorySources.new
       if methods.each_value.any? { |ir| ir.allocation_count > 0 }
-        return unless frame_allowed && !plan.program.joined_thread
+        # The sealed joined worker cannot call an allocating method.
+        return unless frame_allowed
         methods.each_value do |ir|
           next if ir.allocation_count == 0
           entry = classes[ir.method.owner]?
@@ -295,8 +296,14 @@ module AdamasV2
           return unless id && (owner = roots[id]?)
           if getter = instruction.getter_call
             return unless field = getter_field(getter, owner, methods)
-            child = children[id]?.try(&.[field.index]?)
-            return unless child && (owner = roots[child]?)
+            if region_only
+              # The object's type is known but not which object it is.
+              return unless (key = field.value_type.nominal_key) && (entry = classes[key]?)
+              owner = entry.klass
+            else
+              child = children[id]?.try(&.[field.index]?)
+              return unless child && (owner = roots[child]?)
+            end
           end
           call = instruction.invocation
           return unless call.argument.is_a?(Int32) && scalar_call?(call, owner, methods, scalars)

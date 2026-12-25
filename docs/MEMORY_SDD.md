@@ -1040,6 +1040,18 @@ the entire graph and the context live across this interval, including
 objects behind updated fields. This proof issues no per-object releases
 and grants no detached or concurrent writer access.
 
+Allocating methods and factories may appear in the same program. Main
+calls them before creation or after join, and the sealed worker cannot
+allocate. The captured receiver can be a factory result, whose output
+slot belongs to main's frame. The source rules admit a fixed returned
+allocation there and reject a result chosen at run time. If a graph
+factory is present, check the worker's getter against the field's
+declared class. The exact target is unknown, but every candidate lives
+in main until join.
+The [joined factory control](../spec/native/native_instance_stack_joined_factory_product_spec.cr)
+reads a relinked factory result in the worker, reuses it after join and
+keeps the collector when the frame limit is exceeded.
+
 The [stack update control](../spec/native/native_instance_stack_update_product_spec.cr)
 checks aliases, independent instances and writes on both sides of join.
 
@@ -1106,8 +1118,8 @@ also admits temporary graphs inside methods returning an Int32. The
 sealed signatures take one or more Int32 inputs, or a typed reference
 followed by an Int32. Resolve each actual against a literal, an earlier
 scalar result or a live object of the formal's exact type in main.
-Exclude observers, thread and foreign publication, forwarding
-methods and nested allocating calls. The [sealed plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
+Exclude observers, foreign publication, publication of a local object to
+a worker, forwarding methods and nested allocating calls. The [sealed plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
 checks fresh same-class receivers, constructor writes, exact call
 targets, operands and scalar returns. Resolve calls against the exact declaration in
 the same inventory. Main and a local call can lower the same declaration
@@ -1161,8 +1173,9 @@ Int32 fields come from a scalar formal or a literal. A reference field
 can name the fresh allocation itself or a reference formal of the exact
 field type. The initializer cannot use the factory receiver in place
 of the new object or publish a callee-local address. Reject nested
-allocating calls, implicit observers, foreign retention and publication
-to a worker.
+allocating calls, implicit observers and foreign retention. Only the
+[sealed joined reader](#bounded-main-stack-placement) may borrow a result
+on another thread.
 
 For N explicit parameters the sealed IR numbers them 1 through N and
 assigns the new object ID N+1. Record the source ID of each reference
@@ -1237,8 +1250,8 @@ through an earlier alias. If any graph factory is present, use only the
 nominal type and lifetime in main for getter results throughout the
 program. Their negative IDs witness that lifetime and never prove distinct
 objects or exact pointees. Execute the actual loads and stores. This proof
-cannot authorize individual drops, transfers to a worker or a heap
-schedule. If it fails or exceeds the shared budget, keep the collector.
+cannot authorize individual drops, ownership transfer to a worker or a
+heap schedule. If it fails or exceeds the shared budget, keep the collector.
 
 The [graph product tests](../spec/native/native_instance_caller_graph_product_spec.cr)
 compare a fixed later site, nested choices and two factories against
@@ -1252,10 +1265,11 @@ an allocating callee or a change to the output ABI.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The twenty-eight cases cover factory results and method locals,
+It requires a collector-free bundle. The thirty-four cases cover factory results and method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
-stack cycles with and without a joined reader and both counted and elided forms of
+stack cycles with and without a joined reader, factory results read by
+a joined worker and both counted and elided forms of
 a shared child, a joined worker and forwarded references.
 Each executable must produce its fixture's expected
 output with empty standard error.
@@ -1288,7 +1302,11 @@ saved by a getter before the next argument rewires its parent. Reading
 the saved child through the returned holder must trigger a four-byte
 read after the outer factory returns. A ninth poisons the second site
 after a two-site factory's second call. The first getter on that result
-must trip an eight-byte read on the main stack. All nine faults must produce the
+must trip an eight-byte read on the main stack. A tenth poisons a caller's
+object after a private holder stores its address. The projected getter must
+trip a four-byte read on the main stack. An eleventh poisons a captured
+factory result just before main creates the worker. The worker thread
+itself must report the eight-byte read of the main stack. All eleven faults must produce the
 expected access kind and width, empty standard output and exit 72.
 Recheck the injection sites on changes
 to fixtures, layout, drop order or IR names. These controls exercise

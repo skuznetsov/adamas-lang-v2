@@ -16,6 +16,9 @@ FIXTURES = ROOT / "spec/native/fixtures"
 CASES = (
     ("stack-cycle", "stack", ("elided",), "17\n17\n12\n38\n13\n72\n"),
     ("stack-joined", "stack", ("elided",), "17\n17\n38\n13\n40\n15\n"),
+    ("stack-joined-factories", "stack", ("elided",), "10\n17\n17\n38\n17\n12\n13\n"),
+    ("bridge-invocation-identity", "stack", ("elided",), "17\n17\n72\n12\n"),
+    ("bridge-thread-forward", "stack", ("elided",), "17\n12\n"),
     ("stack-update", "stack", ("elided",), "-2147483648\n-2147483646\n-2147483642\n107\n"),
     ("method-stack", "stack", ("elided",), "11\n21\n-2147483648\n"),
     ("bridge-method-allocation", "stack", ("elided",), "12\n38\n24\n"),
@@ -95,7 +98,7 @@ def instrument(out, key, ir, tools, sdk, env):
 
 
 def check_poison(out, key, tools, sdk, env, boundary, target, size, access="READ",
-                 *, poison_size=8, expect_stack=False):
+                 *, poison_size=8, expect_stack=False, thread="T0"):
     ir = (out / f"{key}.ll").read_text()
     if ir.count(boundary) != 1:
         raise RuntimeError(f"{key}: missing or ambiguous poison location")
@@ -106,7 +109,7 @@ def check_poison(out, key, tools, sdk, env, boundary, target, size, access="READ
     result = run([probe], dict(env, ASAN_OPTIONS=ASAN_OPTIONS), expected_exit=72)
     stack_address = "is located in stack of thread T0" in result.stderr
     if (result.stdout or "ERROR: AddressSanitizer: use-after-poison" not in result.stderr
-            or f"{access} of size {size} " not in result.stderr
+            or not re.search(rf"{access} of size {size} at \S+ thread {thread}\b", result.stderr)
             or (expect_stack and not stack_address)):
         raise RuntimeError(f"{key}: unexpected poison result: {result.stdout!r} {result.stderr[:1500]}")
     location = " on stack" if stack_address else ""
@@ -182,6 +185,19 @@ def check_borrowed_private_local_read(out, tools, sdk, env):
         raise RuntimeError(f"{key}: missing private borrow store followed by its Payload read")
     check_poison(out, key, tools, sdk, env, link_store[0], borrowed, 4,
                  poison_size=8, expect_stack=True)
+
+
+def check_joined_factory_result(out, tools, sdk, env):
+    # Poison the captured factory result just before creating the worker.
+    # Main does not touch it again until join, so only the worker can fault.
+    key = "stack-joined-factories-elided"
+    ir = (out / f"{key}.ll").read_text()
+    capture = re.search(r"^  store ptr (%factory_result_\d+|%value_\d+), "
+                        r"ptr %worker_context_receiver_slot, align 8\n", ir, re.MULTILINE)
+    if not capture:
+        raise RuntimeError(f"{key}: the worker does not capture a factory result")
+    check_poison(out, key, tools, sdk, env, capture[0], capture[1], 8,
+                 poison_size=24, expect_stack=True, thread="T1")
 
 
 def check_case(out, driver, manifests, tools, sdk, env, fixture, profile, mode, expected):
@@ -291,8 +307,9 @@ def main():
             raise RuntimeError(f"{key}: missing saved child or mixed factory call")
         check_poison(out, key, tools, sdk, env, call[0], "%allocated_0", 4)
         check_retained_multisite_factory_child(out, tools, sdk, env)
+        check_joined_factory_result(out, tools, sdk, env)
     count = sum(len(modes) for _, _, modes, _ in CASES)
-    print(f"Native instance ownership ASan checks passed ({count} cases, 10 negative controls).")
+    print(f"Native instance ownership ASan checks passed ({count} cases, 11 negative controls).")
 
 
 if __name__ == "__main__":

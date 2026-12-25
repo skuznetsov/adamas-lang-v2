@@ -51,7 +51,8 @@ computed Int32 arguments, references to objects already live in main
 and a self link. Saved getter results keep the original object even if
 a later argument replaces the field.
 Each invocation reserves separate storage for every fresh node, including
-unselected nodes, for as long as main runs.
+unselected nodes, for as long as main runs. A joined thread may read a
+returned object.
 
 ## Development
 

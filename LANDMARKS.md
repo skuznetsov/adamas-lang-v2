@@ -46,6 +46,10 @@ may borrow the graph through a getter after rewiring. Keep all frame objects
 live until main returns. Only a successful join permits reading the worker
 result. [Inject both failure statuses](spec/native/native_instance_stack_join_failure_spec.cr)
 when changing the thread boundary or the emitter.
+The [captured object may be a factory result](spec/native/native_instance_stack_joined_factory_product_spec.cr).
+With a graph factory anywhere in main, construction edges are absent, so
+check the worker's getter by the field's declared class. Recheck if a
+worker may allocate or write.
 
 [Int32 updates](spec/native/native_instance_stack_update_product_spec.cr)
 through receiver aliases preserve checked and wrapping addition.
@@ -103,12 +107,13 @@ Reusing the first call's slots changes it to 72. Recheck if allocation
 order, selected result identity or alias handling changes.
 
 The [ownership sanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control)
-executes twenty-eight release products and their instrumented pre-O2 modules.
+executes thirty-four release products and their instrumented pre-O2 modules.
 Recheck sensitivity with a shared heap child after its holders die,
 a stack self link, an update after a read, and a method object's first
 field initialization after poisoning the header's granule.
 Poison a factory's self link after initialization and require an eight-byte
 read failure in main.
+Poison a captured factory result and require the failure on the worker thread.
 An intentionally published local must trip ASan after the method returns.
 Replacing it with the live caller receiver must preserve normal output.
 Require separate instrumentation of the store even when its address was

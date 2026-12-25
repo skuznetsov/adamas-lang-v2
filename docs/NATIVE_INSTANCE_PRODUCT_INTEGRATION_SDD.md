@@ -71,9 +71,8 @@ receive a distinct caller pointer for every allocation site after their
 scalar and reference arguments. References may start at self or at a
 typed argument already proved to live in main. A graph factory returns
 the actual selected pointer. Every site of every invocation counts against
-the same limit. In programs without
-allocating methods, a proved main frame may span one immediately joined
-reader. The packaged program then
+the same limit. A proved main frame, including factory results, may span
+one immediately joined reader. The packaged program then
 uses libSystem pthreads without a collector or ownership counters. A graph that
 requires frame storage, such as a closed cycle, ships the collector under
 `Direct` or when the frame cannot hold all its objects. On a declined
