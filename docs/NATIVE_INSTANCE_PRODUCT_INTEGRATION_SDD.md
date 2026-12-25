@@ -64,7 +64,7 @@ hybrid profiles and a successful proof permit count removal. Only the
 also allows the elided schedule to omit heap requests in main and in
 [method-local graphs](MEMORY_SDD.md#bounded-method-stack-placement).
 These methods may create objects of any inventoried class, connect fresh
-nodes of the same class and borrow
+nodes of the same class, call other such methods and borrow
 caller objects through typed initializer arguments. Only a scalar read
 can follow a link to a borrowed object. No private address can leave.
 [Factories](MEMORY_SDD.md#caller-owned-factory-results)

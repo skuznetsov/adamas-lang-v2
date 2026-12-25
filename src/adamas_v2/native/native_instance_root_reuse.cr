@@ -44,7 +44,7 @@ module AdamasV2
       plan.program.instructions.each_with_index do |instruction, index|
         size = case instruction
                when ProjectNativeInstanceConstructInstruction then 1
-               when ProjectNativeInstanceInvocation           then instruction.method_ir.allocation_count
+               when ProjectNativeInstanceInvocation           then instruction.method_ir.root_slot_count
                else                                                0
                end
         if size > 0

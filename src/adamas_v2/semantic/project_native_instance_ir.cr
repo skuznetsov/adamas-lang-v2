@@ -214,6 +214,11 @@ module AdamasV2
     getter method : ProjectNativeInstanceMethod
     getter reference_tail : ProjectNativeInstanceReferenceTail?
     getter allocation_count : Int32
+    # Own allocations first, then one range shared by all nested calls. They
+    # run one after another, so the widest callee bounds the range.
+    getter root_slot_count : Int32
+    # Allocating methods on the longest call path from here, itself included.
+    getter allocating_call_depth : Int32
     getter returned_local_allocation : ProjectNativeInstanceIROperation?
     getter returned_allocation_index : Int32?
     @formals : Array(ProjectNativeInstanceIRFormal)
@@ -242,6 +247,8 @@ module AdamasV2
         end
         @allocation_count += 1
       end
+      @root_slot_count = @allocation_count + (@operations.max_of? { |op| op.scalar_call.try(&.target.root_slot_count) || 0 } || 0)
+      @allocating_call_depth = @allocation_count == 0 ? 0 : 1 + (@operations.max_of? { |op| op.scalar_call.try(&.target.allocating_call_depth) || 0 } || 0)
       validate!
     end
 
@@ -1113,8 +1120,12 @@ module AdamasV2
              operation.core_binding.nil? && operation.initializer.nil? && call && call.reference_id.nil? && call.choice.nil? && call.argument == payload.int32_value &&
              target && !target.same?(@method) && call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
              call.target.method.same?(target) && target.result_type.kind.int32? && target.parameters.first.value_type.kind.int32? &&
-             call.target.allocation.nil? && call.target.reference_tail.nil? && @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
+             call.target.reference_tail.nil? && @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
         raise ArgumentError.new("local allocation call must use the exact constructed receiver, scalar target, and source argument")
+      end
+      # A factory's root range holds only objects that its result may reach.
+      unless call.target.allocation.nil? || (@method.result_type.kind.int32? && call.projection.nil?)
+        raise ArgumentError.new("only a scalar method can call another allocating method")
       end
     end
 
@@ -1368,12 +1379,27 @@ module AdamasV2
   end
 
   private class ProjectNativeInstanceMethodLowering
+    # Source controls this depth, and lowering recurses once per level.
+    MAX_ALLOCATING_CALL_DEPTH = 64
+
+    # One lowering per declaration, even if several callers reach it. The
+    # active methods are those whose bodies still wait for a nested target.
     def initialize(
       @inventory : ProjectNativeInstanceInventory,
       @method : ProjectNativeInstanceMethod,
       @core_bindings : ProjectNativeCoreBindingSet?,
       @macro_call_admission : ProjectNativeMacroCallAdmission?,
+      @targets = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR,
+      @active = Set(ProjectNativeInstanceMethod).new,
     )
+    end
+
+    private def lower_target(method : ProjectNativeInstanceMethod, allow_allocation : Bool = false) : ProjectNativeInstanceMethodIR
+      @targets[method] ||= self.class.new(@inventory, method, @core_bindings, @macro_call_admission, @targets, @active).build(allow_allocation)
+    end
+
+    private def too_deep(source : ProjectHirNodeHandle) : ProjectNativeInstanceIRRefusal
+      refusal("UnsupportedLocalAllocationCall", "allocating methods nest more than #{MAX_ALLOCATING_CALL_DEPTH} calls deep", source)
     end
 
     def build(allow_allocation : Bool = true) : ProjectNativeInstanceMethodIR
@@ -1426,7 +1452,12 @@ module AdamasV2
       end
       if allow_allocation && ((allocated_reference && (!reference_forwarding || expression.kind.expressions?)) ||
          ((scalar || reference_int32) && local_allocation))
+        if @active.size >= MAX_ALLOCATING_CALL_DEPTH
+          raise too_deep(expression_handle)
+        end
+        @active << @method
         operations = lower_allocation(origin, expression, formals, allocated_reference)
+        @active.delete(@method)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
       if scalar && @method.parameters.size == 1 && expression.kind.expressions?
@@ -1632,7 +1663,6 @@ module AdamasV2
       owners = {} of Int32 => ProjectNativeInstanceTypeKey
       states = ProjectNativeInstanceLinkStates.for_validation(@method)
       has_choice = false
-      targets = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR
       parameters = {} of String => ProjectNativeInstanceIRFormal
       formals.each do |formal|
         next unless parameter = formal.parameter
@@ -1678,14 +1708,14 @@ module AdamasV2
           end
         else
           if ProjectNativeLocalChoiceSource.choice?(statement)
-            operation = lower_local_choice(origin, statement, source, formals, locals, owners, next_id, targets)
+            operation = lower_local_choice(origin, statement, source, formals, locals, owners, next_id)
             choice = operation.scalar_call.not_nil!.choice.not_nil!
             has_choice = true
             store = operation.scalar_call.not_nil!.target.local_reference_setter.not_nil!
             states.store(operation.receiver_id.not_nil!, store.field, choice.then_id, choice)
             operations << operation
           else
-            operations << lower_local_call(origin, statement, source, locals, owners, states, next_id, targets)
+            operations << lower_local_call(origin, statement, source, locals, owners, states, next_id)
           end
           last_call = next_id
           next_id += 1
@@ -1866,7 +1896,6 @@ module AdamasV2
       locals : Hash(String, Int32),
       owners : Hash(Int32, ProjectNativeInstanceTypeKey),
       result_id : Int32,
-      targets : Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR),
     ) : ProjectNativeInstanceIROperation
       pending = [{statement, false}]
       results = [] of Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIRReferenceChoice?)
@@ -1909,7 +1938,7 @@ module AdamasV2
         else
           # The scratch frontier prevents a leaf from changing the actual
           # frontier before the enclosing choice has been validated.
-          operation = lower_local_call(origin, node, handle, locals, owners, ProjectNativeInstanceLinkStates.new, result_id, targets)
+          operation = lower_local_call(origin, node, handle, locals, owners, ProjectNativeInstanceLinkStates.new, result_id)
           unless operation.scalar_call.try(&.reference_id)
             raise refusal("UnsupportedLocalAllocationCall", "local choice requires direct reference setters", handle)
           end
@@ -1927,7 +1956,6 @@ module AdamasV2
       owners : Hash(Int32, ProjectNativeInstanceTypeKey),
       states : ProjectNativeInstanceLinkStates,
       result_id : Int32,
-      targets : Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR),
     ) : ProjectNativeInstanceIROperation
       name = expression.name
       if expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 3
@@ -1949,7 +1977,7 @@ module AdamasV2
           raise refusal("MacroAdmissionRefused", message, expression_handle)
         end
         begin
-          leaf = targets[target] ||= self.class.new(@inventory, target, @core_bindings, @macro_call_admission).build(allow_allocation: false)
+          leaf = lower_target(target)
         rescue error : ProjectNativeInstanceIRRefusal
           raise refusal("UnsupportedLocalAllocationCall", "unsupported local reference setter: #{error.message}", error.source || expression_handle)
         end
@@ -1989,7 +2017,7 @@ module AdamasV2
             raise refusal("MacroAdmissionRefused", message, expression_handle)
           end
           begin
-            getter_ir = targets[getter] ||= self.class.new(@inventory, getter, @core_bindings, @macro_call_admission).build(allow_allocation: false)
+            getter_ir = lower_target(getter)
           rescue error : ProjectNativeInstanceIRRefusal
             raise refusal("UnsupportedLocalAllocationCall", "unsupported reference getter: #{error.message}", error.source || expression_handle)
           end
@@ -2028,13 +2056,18 @@ module AdamasV2
                  end
         raise refusal("UnsupportedLocalAllocationCall", detail, expression_handle)
       end
-      if target.same?(@method)
+      if @active.includes?(target)
         raise refusal("UnsupportedLocalAllocationCall", "a method-local allocation cannot reenter its allocating method", expression_handle)
       end
       begin
-        leaf = targets[target] ||= self.class.new(@inventory, target, @core_bindings, @macro_call_admission).build(allow_allocation: false)
+        leaf = lower_target(target, allow_allocation: projection.nil?)
       rescue error : ProjectNativeInstanceIRRefusal
         raise refusal("UnsupportedLocalAllocationCall", "unsupported local receiver method: #{error.message}", error.source || expression_handle)
+      end
+      # A target lowered earlier on a shorter path brings its own depth.
+      raise too_deep(expression_handle) if @active.size + leaf.allocating_call_depth > MAX_ALLOCATING_CALL_DEPTH
+      if leaf.allocation && !@method.result_type.kind.int32?
+        raise refusal("UnsupportedLocalAllocationCall", "a method that returns a local object cannot call another allocating method", expression_handle)
       end
       if projection && !leaf.projected_scalar_read
         raise refusal("UnsupportedLocalAllocationCall", "projected scalar method must be a pure checked arithmetic leaf", expression_handle)

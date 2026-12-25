@@ -455,7 +455,7 @@ module AdamasV2
     # Logical identities stay unique across virtualization and physical
     # slot reuse. The backend alone determines the table capacity.
     def root_slot_count : Int32
-      constructions.size + invocations.sum { |call| call.method_ir.allocation_count }
+      constructions.size + invocations.sum { |call| call.method_ir.root_slot_count }
     end
 
     def instance_classes : Array(ProjectNativeInstanceClass)
@@ -804,15 +804,30 @@ module AdamasV2
           calls << getter_call
         end
       end
+      # Main and another method can lower one allocating method separately.
+      # Its callers from main name the catalog body by identity.
+      invoked = calls.map(&.method_ir).to_h { |ir| {ir.method, ir} }
       roots = [] of ProjectNativeInstanceMethodIR
+      visited = Set(ProjectNativeInstanceMethod).new
       calls.each do |call|
         roots << call.method_ir
-        call.method_ir.operations.each do |operation|
-          next unless edge = operation.scalar_call
-          if projection = edge.projection
-            projection.each { |step| roots << step.target }
+        # An allocating target contributes its own calls. The IR tree is
+        # finite, and each declaration is expanded once.
+        pending = [call.method_ir]
+        while ir = pending.pop?
+          next if ir.allocation && !visited.add?(ir.method)
+          ir.operations.each do |operation|
+            next unless edge = operation.scalar_call
+            if projection = edge.projection
+              projection.each { |step| roots << step.target }
+            end
+            target = edge.target
+            if target.allocation
+              target = invoked[target.method]? || target
+              pending << target
+            end
+            roots << target
           end
-          roots << edge.target
         end
       end
       available = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR

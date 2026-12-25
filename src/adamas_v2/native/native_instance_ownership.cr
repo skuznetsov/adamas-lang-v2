@@ -106,6 +106,7 @@ module AdamasV2
       frame_allowed = elide && plan.runtime_facts.permits_main_stack? && !plan.program.foreign_retention
       method_frame_bytes = 0_u64
       factory_methods = FactoryMethods.new
+      method_bytes = {} of ProjectNativeInstanceMethod => UInt64
       if methods.each_value.any? { |ir| ir.allocation_count > 0 }
         # The sealed joined worker cannot call an allocating method.
         return unless frame_allowed
@@ -130,8 +131,9 @@ module AdamasV2
           return unless ir.method.result_type.kind.int32?
           bytes = allocating_method_bytes(ir, classes, methods)
           return unless bytes
-          method_frame_bytes = Math.max(method_frame_bytes, bytes)
+          method_bytes[ir.method] = bytes
         end
+        method_frame_bytes = deepest_method_bytes(method_bytes, methods) || return
       end
       # Decide capacity before admitting any frame-only operation. Never
       # downgrade a partially proved cycle to the heap drop schedule.
@@ -600,6 +602,41 @@ module AdamasV2
       true
     end
 
+    # Nested callers keep their objects while a callee runs. Charge the
+    # largest sum on any call path, not the largest single method. A cycle has
+    # no such bound, so refuse it here even though lowering cannot build one.
+    private def self.deepest_method_bytes(own : Hash(ProjectNativeInstanceMethod, UInt64), methods : MethodCatalog) : UInt64?
+      deepest = {} of ProjectNativeInstanceMethod => UInt64
+      open = Set(ProjectNativeInstanceMethod).new
+      own.each_key do |start|
+        pending = [start]
+        while method = pending.last?
+          if deepest.has_key?(method)
+            pending.pop
+            next
+          end
+          targets = methods[method].operations.compact_map do |op|
+            target = op.scalar_call.try(&.target)
+            target.method if target && target.allocation_count > 0
+          end
+          if open.add?(method)
+            targets.each do |target|
+              next if deepest.has_key?(target)
+              return if open.includes?(target) || !own.has_key?(target)
+              pending << target
+            end
+            next
+          end
+          nested = targets.max_of? { |target| deepest[target] } || 0_u64
+          return if own[method] > MAIN_STACK_LIMIT - nested
+          deepest[method] = own[method] + nested
+          open.delete(method)
+          pending.pop
+        end
+      end
+      deepest.each_value.max? || 0_u64
+    end
+
     # Both storage regions may borrow typed formals from main. The sealed
     # plan follows every link choice and permits a formal only at the last
     # projection step. Only a scalar read can consume that borrowed receiver.
@@ -646,7 +683,12 @@ module AdamasV2
           receiver = op.receiver_id
           return unless receiver && (owner = fresh[receiver]?) && call &&
                         call.target.inventory.same?(ir.inventory) &&
-                        (target = catalog_target(call.target, methods)) && target.allocation_count == 0
+                        (target = catalog_target(call.target, methods))
+          # deepest_method_bytes charges the callee's own objects. A factory
+          # has no such charge.
+          if target.allocation_count > 0
+            return if caller_owned || call.reference_id || call.projection
+          end
           if reference = call.reference_id
             # The setter stores a reference to its own class, so the argument
             # and every arm must have the receiver's class.

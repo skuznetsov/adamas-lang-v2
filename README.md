@@ -39,8 +39,9 @@ cycles, stay on the collector when stack placement is unavailable.
 The cap excludes other frame data. Stack exhaustion follows the host OS.
 
 For [method-local graphs](docs/MEMORY_SDD.md#bounded-method-stack-placement),
-the same limit covers main plus the largest temporary object set of any
-one method. Calls can reuse this capacity when only Int32 results leave
+the same limit covers main plus the largest set of temporary objects that
+can exist at once. If a method with temporaries [calls another](spec/native/fixtures/instance-stack-nested-calls/main.cr),
+both sets count. Calls can reuse this capacity when only Int32 results leave
 the method. The temporary objects can have [other classes](spec/native/fixtures/instance-stack-other-class/main.cr)
 than their creator. Same-class links can form cycles or change conditionally
 between fresh locals. A temporary may also borrow a caller object and

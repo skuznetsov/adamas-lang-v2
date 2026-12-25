@@ -449,7 +449,7 @@ module AdamasV2
     private def transfer(call : ProjectNativeInstanceInvocation, index : Int32) : Bool
       ir = call.method_ir
       if first = @plan.invocation_root_slot(call.result_id)
-        ir.allocation_count.times { |offset| @last[first + offset] = index }
+        ir.root_slot_count.times { |offset| @last[first + offset] = index }
         # Scalar-returning methods only link fresh objects inside this call.
         return true unless ir.method.result_type.kind.reference?
         return factory(call, first)

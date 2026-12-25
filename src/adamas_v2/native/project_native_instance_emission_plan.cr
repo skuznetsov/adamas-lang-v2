@@ -74,7 +74,7 @@ module AdamasV2
           if instruction.method_ir.allocation_count > 0
             result_slot = instruction.method_ir.returned_allocation_index.try { |index| next_slot + index }
             @invocation_slots[instruction.result_id] = {next_slot, result_slot}
-            next_slot += instruction.method_ir.allocation_count
+            next_slot += instruction.method_ir.root_slot_count
           end
         end
       end
@@ -209,7 +209,7 @@ module AdamasV2
         unless slot == next_slot
           raise ProjectNativeInstanceEmissionPlanError.new("InvalidRootSlots", "allocation does not own its root slot in execution order")
         end
-        next_slot += instruction.is_a?(ProjectNativeInstanceInvocation) ? instruction.method_ir.allocation_count : 1
+        next_slot += instruction.is_a?(ProjectNativeInstanceInvocation) ? instruction.method_ir.root_slot_count : 1
       end
       # Each allocating instruction owns one range and one table entry.
       unless next_slot == root_slot_count && @construction_slots.size == @program.constructions.size &&
@@ -336,8 +336,12 @@ module AdamasV2
           owner = op.receiver_id.try { |id| receivers[id]? }
           return false unless op.result_id == next_id && owner &&
                               op.initializer_literal.nil? && call && call.target.inventory.same?(@program.inventory) &&
-                              call.target.allocation.nil? &&
-                              @program.method_index?(call.target.method) != nil
+                              (target_index = @program.method_index?(call.target.method)) != nil
+          if call.target.allocation
+            # The caller reserves roots for the body that the catalog emits.
+            return false unless !returns_reference && call.projection.nil? && call.reference_id.nil? &&
+                                target_index && @program.method_ir_at(target_index).root_slot_count == call.target.root_slot_count
+          end
           if reference_id = call.reference_id
             store = call.target.local_reference_setter
             return false unless call.projection.nil? && store && receivers[reference_id]?.try(&.same_type?(owner)) &&

@@ -786,7 +786,9 @@ publication or foreign retention prevents virtualization. Returned
 objects always stay physical. The scalar-only profile also keeps all
 objects with strong links physical.
 
-Virtualize the whole allocating method or none of it. Compute scalar
+Virtualize the whole allocating method or none of it. A method
+that calls another allocating method keeps its physical objects, but the
+callee can still be virtual. Compute scalar
 definitions, joins and checked operations in their original control
 flow, including checks whose results are discarded. Omit writebacks,
 allocation and the hidden root argument at both ends of the call.

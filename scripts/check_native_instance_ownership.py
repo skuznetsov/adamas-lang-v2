@@ -25,6 +25,7 @@ CASES = (
     ("stack-forwarded-locals", "stack", ("elided",),
      "33\n21\n12\n121\n112\n17\n140\n43\n43\n10\n48\n12\n21\n"),
     ("stack-other-class", "stack", ("elided",), "31\n140\n57\n142\n51\n41\n1020\n10\n20\n"),
+    ("stack-nested-calls", "stack", ("elided",), "142\n73\n10\n12\n34\n10\n50\n"),
     ("stack-update", "stack", ("elided",), "-2147483648\n-2147483646\n-2147483642\n107\n"),
     ("method-stack", "stack", ("elided",), "11\n21\n-2147483648\n"),
     ("bridge-method-allocation", "stack", ("elided",), "12\n38\n24\n"),

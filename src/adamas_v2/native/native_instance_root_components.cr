@@ -119,7 +119,7 @@ module AdamasV2
         # to fresh objects. A returned graph may include any allocation and
         # any reference argument, including alternatives of a runtime choice.
         touch(first, index)
-        (1...ir.allocation_count).each { |offset| connect(first, first + offset) }
+        (1...ir.root_slot_count).each { |offset| connect(first, first + offset) }
       end
 
       argument = nil

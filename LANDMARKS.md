@@ -67,8 +67,8 @@ overflowing call, its untaken counterpart and all three nested paths
 through two aliases when changing the scalar proof or emitter.
 
 [Method-local objects](docs/MEMORY_SDD.md#bounded-method-stack-placement)
-can share the budget with main when no callee can retain a reference or
-start another allocating call. Charge the maximum aligned method footprint.
+can share the budget with main when no callee can retain a reference.
+Charge the largest aligned footprint of any chain of nested calls.
 [Check two sites and two methods](spec/native/native_instance_method_stack_spec.cr)
 and [trap even for a discarded result](spec/native/native_instance_method_stack_product_spec.cr).
 Match a scalar leaf by its exact declaration and inventory. Calls in main
@@ -87,6 +87,11 @@ A private object can have [another class](spec/native/native_instance_stack_othe
 than its creator. Size it by its own class. The frame-limit example admits
 one object too many if it uses the creator's size. Recheck when a setter
 or constructor can link two private objects of different classes.
+A method with private objects can [call another one](spec/native/native_instance_stack_nested_calls_product_spec.cr).
+Give the callee root slots after the caller's own and check that a slot
+range covers the widest callee. If the ranges overlap, a collection in the
+callee loses the caller's objects. Recheck when an allocating method can
+read its receiver's fields or return a reference to a nested caller.
 
 [Single-object factories](docs/MEMORY_SDD.md#caller-owned-factory-results)
 can initialize Int32 fields, a self link and references to other main-frame

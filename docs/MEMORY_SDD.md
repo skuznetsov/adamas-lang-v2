@@ -1129,8 +1129,8 @@ also admits temporary graphs inside methods returning an Int32. The
 sealed signatures take one or more Int32 inputs, or a typed reference
 followed by an Int32. Resolve each actual against a literal, an earlier
 scalar result or a live object of the formal's exact type in main.
-Exclude observers, foreign publication, publication of a local object to
-a worker and nested allocating calls. Main may also call forwarding
+Exclude observers, foreign publication and publication of a local object to
+a worker. Main may also call forwarding
 methods. Their result is one of two operands that main already owns, and
 a private object can never be an operand. The [sealed plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
 checks fresh receivers, constructor writes, exact call
@@ -1169,9 +1169,16 @@ this, so the caller never sees the class. A factory still returns an
 object of its receiver class. The program also plans the classes that only
 methods create, which exposes their finalizers to the observer check.
 
-With no nested allocating calls, the largest method footprint bounds all
-simultaneously active method-local objects. Sum each site's eight-byte
-rounded layout within that method. Add the maximum to main's complete
+A method can also [call another allocating method](../spec/native/native_instance_stack_nested_calls_product_spec.cr)
+on one of its private objects. The callee takes a decimal Int32 literal,
+returns an Int32 and never touches the receiver's fields, so no private
+address reaches it. A factory cannot make such a call. Lowering rejects
+recursion through allocating methods and more than 64 nested calls.
+
+Objects of all active methods exist at the same time. Sum each site's
+eight-byte rounded layout within a method and add the largest sum among
+the methods it calls. Compute this once per method, since the number of
+call paths can grow exponentially. Add the maximum to main's complete
 footprint, including unused objects. This logical budget does not predict
 physical frame size after inlining. The [boundary tests](../spec/native/native_instance_method_stack_spec.cr)
 include 4088 + 8 bytes and 4064 + 32 bytes across two different methods.
@@ -1285,7 +1292,7 @@ an allocating callee or a change to the output ABI.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The thirty-eight cases cover factory results and method locals,
+It requires a collector-free bundle. The thirty-nine cases cover factory results and method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
 recursive setters, stack cycles with and without a joined reader, factory results read by
@@ -1529,8 +1536,10 @@ and a decimal literal. The sealed body distinguishes this form from
 a reference-tail method with the same signature. Only the tail form
 carries a recursion counter. See the [mixed local fixture](../spec/native/fixtures/instance-bridge-mixed-locals/main.cr).
 
-A direct scalar call must resolve to a sealed leaf that reads Int32 receiver
-fields and returns an Int32. It can overwrite a field with its argument
+A direct scalar call must resolve to another
+[allocating method](#bounded-method-stack-placement) or to a sealed leaf
+that reads Int32 receiver
+fields and returns an Int32. A leaf can overwrite a field with its argument
 or the result of pinned Int32 arithmetic on the same or another field.
 An explicit `if/else` can select which writes execute before the result.
 Both arms are limited to the sealed scalar operations and nested branches.
@@ -1605,6 +1614,11 @@ unrooted object.
 
 Reserve one contiguous range of caller slots per invocation, with one
 slot per allocation in source order. The caller passes the base address.
+If the method calls other allocating methods, append the widest range that
+any of them needs. Its nested calls run one at a time and share that part,
+while the caller's own slots stay published. A [collection at every
+request](../spec/native/fixtures/instance-nested-roots.c) checks the
+objects of every active caller.
 The method publishes each fresh pointer in its own slot before the next
 allocation or nested call. Scalar calls can consume SSA IDs without
 consuming slots. Each slot remains a process-lifetime root, and the

@@ -370,7 +370,20 @@ module AdamasV2
                   end
                 end
               end
-              @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, i32 #{call.argument})"
+              arguments = "ptr #{receiver}, i32 #{call.argument}"
+              if call.target.allocation
+                # The catalog body fixes the calling convention for both this
+                # call and main. All nested calls share the range after the
+                # caller's own roots, which stay published throughout.
+                callee = @program.method_ir_at(@program.method_index?(call.target.method).not_nil!)
+                if uses_method_roots?(callee)
+                  raise NativeInstanceEmissionError.new("MissingRoot", "nested allocating call has no caller roots") unless method_roots
+                  root = "%nested_root_#{result_id}"
+                  @lines << "  #{root} = getelementptr inbounds ptr, ptr %result_root, i64 #{ir.allocation_count}"
+                  arguments += ", ptr #{root}"
+                end
+              end
+              @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(#{arguments})"
               values[result_id] = value_name(result_id)
             end
           when .return_value?
@@ -1002,7 +1015,9 @@ module AdamasV2
         @main_values[result_id] = result
       end
       if slot && @walk_root_prefix
-        count = @field_schedule.try(&.physical_allocation_count(instruction.method_ir)) || instruction.method_ir.allocation_count
+        callee = instruction.method_ir
+        count = @field_schedule.try(&.physical_allocation_count(callee)) || callee.allocation_count
+        count += callee.root_slot_count - callee.allocation_count
         emit_root_reloads(physical_root_slot(slot) + count, suffix)
       end
     end
