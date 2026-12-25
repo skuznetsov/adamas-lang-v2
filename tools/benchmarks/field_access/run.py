@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
-from statistics import median
+from statistics import median, quantiles
 import subprocess
 import tempfile
 
@@ -32,14 +32,60 @@ def name_rust_factory(tools, crate, out):
     run([tools / "llvm-objcopy", *renames, crate, out])
 
 
+def measure(exe, runs):
+    """Run the harness in separate processes. Return each group's ns per call by run."""
+    keys = [(w, i) for w in ("hot", "shuffled") for i in ("adamas", "rust")]
+    groups = {key: [] for key in keys}
+    print("run,workload,implementation,sample,elapsed_ns,calls,checksum")
+    for index in range(runs):
+        values = {key: [] for key in keys}
+        for line in run([exe], capture_output=True).stdout.splitlines():
+            workload, implementation, sample, ns, calls, _ = line.split(",")
+            group = values[workload, implementation]
+            if int(sample) != len(group) or int(calls) != 8388608 or int(ns) <= 0:
+                raise RuntimeError(f"invalid sample: {line}")
+            group.append(int(ns) / int(calls))
+            print(f"{index},{line}")
+        for key in keys:
+            if len(values[key]) != 12:
+                raise RuntimeError(f"incomplete samples for {key}")
+            groups[key].append(values[key])
+    return groups
+
+
+def report(groups):
+    for key, runs in groups.items():
+        name = ",".join(key)
+        samples = [value for values in runs for value in values]
+        low, _, high = quantiles(samples, n=4)
+        print(f"median_ns_per_call,{name},{median(samples):.3f}")
+        print(f"quartiles_ns_per_call,{name},{low:.3f},{high:.3f}")
+        print(f"range_ns_per_call,{name},{min(samples):.3f},{max(samples):.3f}")
+        # Interference only adds time. The spread of the best sample of each
+        # process shows how far the overall best can be trusted.
+        best = [min(values) for values in runs]
+        print(f"best_of_each_run_ns_per_call,{name},{min(best):.3f},{median(best):.3f},{max(best):.3f}")
+    for workload in ("hot", "shuffled"):
+        adamas, rust = ([min(values) for values in groups[workload, name]] for name in ("adamas", "rust"))
+        lower = sum(a < b for a, b in zip(adamas, rust))
+        higher = sum(a > b for a, b in zip(adamas, rust))
+        print(f"adamas_vs_rust,{workload},{min(adamas) / min(rust):.4f},"
+              f"{median(a / b for a, b in zip(adamas, rust)):.4f},{lower},{higher}")
+
+
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--runs", type=int, default=1, help="separate processes to measure (default: 1)")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--update", action="store_true", help="measure a field update and its returned value")
     modes.add_argument("--step", action="store_true", help="measure a conditional checked/wrapping update")
     modes.add_argument("--factory", action="store_true",
                        help="measure a two-object factory, its selected link and a checked read")
+    parser.add_argument("--rust-first", action="store_true",
+                        help="link Rust before Adamas to check for code placement effects")
     args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be positive")
     mode = next((name for name in ("factory", "step", "update") if getattr(args, name)), "bump")
     with tempfile.TemporaryDirectory(prefix="field-access-") as tmp:
         out = Path(tmp)
@@ -85,7 +131,8 @@ def main():
         flags = ["-DFIELD_UPDATE"] if mode == "update" else []
         harness = HERE / {"step": "step_harness.c", "factory": "factory_harness.c"}.get(mode, "harness.c")
         run([document["tools"]["clang"]["path"], "-O2", "-fno-lto", "-Wall", "-Wextra",
-             "-Werror", *flags, harness, obj, *rust_inputs, "-o", exe])
+             "-Werror", *flags, harness,
+             *([*rust_inputs, obj] if args.rust_first else [obj, *rust_inputs]), "-o", exe])
         objdump = llc.with_name("llvm-objdump")
         symbols = ["_adamas_" + mode, "_rust_" + mode]
         if mode == "factory":
@@ -97,21 +144,7 @@ def main():
             if f"<{symbol}>:" not in listing:
                 raise RuntimeError(f"missing disassembly of {symbol}")
             print(listing, end="")
-        samples = run([exe], capture_output=True).stdout
-        print("workload,implementation,sample,elapsed_ns,calls,checksum")
-        print(samples, end="")
-        groups = {(w, i): [] for w in ("hot", "shuffled") for i in ("adamas", "rust")}
-        for line in samples.splitlines():
-            workload, implementation, sample, ns, calls, _ = line.split(",")
-            values = groups[workload, implementation]
-            if int(sample) != len(values) or int(calls) != 8388608 or int(ns) <= 0:
-                raise RuntimeError(f"invalid sample: {line}")
-            values.append(int(ns) / int(calls))
-        for key, values in groups.items():
-            if len(values) != 12:
-                raise RuntimeError(f"incomplete samples for {key}")
-            print(f"median_ns_per_call,{','.join(key)},{median(values):.3f}")
-            print(f"range_ns_per_call,{','.join(key)},{min(values):.3f},{max(values):.3f}")
+        report(measure(exe, args.runs))
 
 
 if __name__ == "__main__":

@@ -116,6 +116,44 @@ computation and then checks every object. A control that returns the first
 holder and leaves the second unwritten must fail. Allocation, reset and
 the final object checks are outside timing.
 
+## Repeated runs
+
+`--runs N` starts N separate harness processes. Each takes twelve samples
+per group. Interference mostly adds time, so compare the best sample of
+each process and check how far those minima spread. `--rust-first` swaps
+the link order. Use it before trusting any small difference.
+
+The table has forty processes per row on an Apple M2 Max with a load
+average between three and four, Adamas `5600c12` (LLVM 22.1.8) and Rust
+1.100.1 (LLVM 23.1.8). Times are ns per call: the overall best, then the
+median of the forty minima. The ratio is the median Adamas/Rust ratio of
+the minima within one process. The last column counts the processes in
+which Adamas had the lower minimum.
+
+| Operation | Adamas | Rust | Ratio | Adamas lower |
+|---|---:|---:|---:|---:|
+| Read, hot | 0.898 / 0.911 | 0.890 / 0.912 | 0.996 | 24 |
+| Read, shuffled | 0.888 / 0.914 | 0.893 / 0.913 | 1.003 | 17 |
+| Update, hot | 0.889 / 0.909 | 0.891 / 0.906 | 1.003 | 13 |
+| Update, shuffled | 1.020 / 1.059 | 1.027 / 1.070 | 1.000 | 20 |
+| Step, hot | 1.509 / 1.534 | 1.508 / 1.530 | 0.998 | 24 |
+| Step, shuffled | 6.320 / 6.589 | 6.161 / 6.399 | 1.023 | 7 |
+| Factory, hot | 2.788 / 2.812 | 2.785 / 2.818 | 0.998 | 24 |
+| Factory, shuffled | 16.910 / 17.165 | 16.812 / 17.164 | 1.000 | 19 |
+
+Only the shuffled step shows a repeatable gap. With `--rust-first` its
+ratio was again 1.023, with Adamas lower in 7 of 40. Adamas calls `llc`
+without a processor, while Rust targets `apple-m1` on macOS. The generic
+schedule adds a register move and loads the result before the store.
+In a local trial, `-mcpu=apple-m1` gave both functions the same normal
+path. The ratio was then 1.001 and 0.993 in the two link orders. The
+compiler does not pass this option yet.
+
+Code placement can outweigh such differences. In the same trial the hot
+ratio was 0.771 in one link order and 1.014 in the other, although the
+normal paths matched. A repeatable result in one layout is therefore not
+evidence about the compilers. Only the step was measured in both layouts.
+
 ## Read and wrapping update measurements
 
 On Apple M2 Max with Adamas `0ca5e5d` (LLVM 22.1.8) and Rust 1.100.1
