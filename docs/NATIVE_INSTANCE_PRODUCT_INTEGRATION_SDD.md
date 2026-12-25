@@ -62,9 +62,10 @@ and `Direct` in debug. The public API default stays `Direct`. Only the
 hybrid profiles and a successful proof permit count removal. Only the
 [bounded stack profile](MEMORY_SDD.md#bounded-main-stack-placement)
 also allows the elided schedule to omit heap requests in main and in
-[closed method-local graphs](MEMORY_SDD.md#bounded-method-stack-placement).
-These methods may connect fresh nodes of the same class, with no publication
-or reference crossing the invocation boundary from the graph.
+[method-local graphs](MEMORY_SDD.md#bounded-method-stack-placement).
+These methods may connect fresh nodes of the same class and borrow
+caller objects through typed initializer arguments. Only a scalar read
+can follow a link to a borrowed object. No private address can leave.
 [Factories](MEMORY_SDD.md#caller-owned-factory-results)
 receive a distinct caller pointer for every allocation site after their
 scalar and reference arguments. References may start at self or at a

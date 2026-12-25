@@ -65,9 +65,12 @@ and [trap even for a discarded result](spec/native/native_instance_method_stack_
 Match a scalar leaf by its exact declaration and inventory. Calls in main
 and in a method can lower it separately before the program seals one body.
 For [local graphs](spec/native/native_instance_method_graph_product_spec.cr),
-prove closure from self initialization and writes between fresh nodes
-of one invocation. Check both arms of every choice. Returning a node,
-writing outside that set or passing the combined cap invalidates placement.
+check each initializer against its literal, fresh receiver or typed
+formal. A reference formal can end a getter path for a scalar read.
+Keep every setter receiver and source fresh in this invocation, including
+both arms of every choice. [Reverse a store into a same-class caller](spec/native/native_instance_method_graph_spec.cr)
+to check that the borrow stays one-way. Returning a private node,
+publishing it or passing the combined cap invalidates private placement.
 
 [Single-object factories](docs/MEMORY_SDD.md#caller-owned-factory-results)
 can initialize Int32 fields, a self link and references to other main-frame

@@ -112,27 +112,22 @@ module AdamasV2
         methods.each_value do |ir|
           next if ir.allocation_count == 0
           entry = classes[ir.method.owner]?
-          return unless entry
+          return unless entry && !ir.reference_tail && !ir.method.parameters.empty? &&
+                        ir.method.parameters.all? { |p| !p.instance_variable && (p.value_type.kind.int32? || p.value_type.kind.reference?) }
           if sources = factory_sources(ir, entry)
             factory_methods[ir.method] = sources
             next
           end
           if ir.method.result_type.kind.reference?
-            return unless (ir.allocation_count > 1 || ir.return_choice) && !ir.reference_tail &&
+            return unless (ir.allocation_count > 1 || ir.return_choice) &&
                           ir.method.result_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
-                          ir.method.parameters.all? { |p| !p.instance_variable && (p.value_type.kind.int32? || p.value_type.kind.reference?) } &&
                           allocating_method_bytes(ir, entry, methods, caller_owned: true)
             factory_methods[ir.method] = nil
             next
           end
-          # A method-local allocation cannot borrow a caller field. Keep
-          # its links closed over the method frame, including every branch.
-          link = ProjectNativeInstanceValueType.reference(ir.method.owner)
-          return unless entry.klass.fields.all? { |field| field.value_type.kind.int32? || field.value_type.same_type?(link) }
-          parameters = ir.method.parameters
-          return unless !ir.reference_tail && ir.method.result_type.kind.int32? &&
-                        parameters.size == 1 && parameters.first.value_type.kind.int32? &&
-                        !parameters.first.instance_variable
+          # Only a scalar leaves a private graph. Caller inputs outlive
+          # its fields and never enter the set of writable fresh objects.
+          return unless ir.method.result_type.kind.int32?
           bytes = allocating_method_bytes(ir, entry, methods)
           return unless bytes
           method_frame_bytes = Math.max(method_frame_bytes, bytes)
@@ -222,16 +217,21 @@ module AdamasV2
           id = resolve(instruction.receiver, roots, origins)
           return unless id && (klass = roots[id]?) && values.add?(instruction.result_id)
           ir = instruction.method_ir
-          if frame && factory_methods.has_key?(ir.method)
+          if frame && ir.allocation_count > 0
             return unless ir.same?(methods[ir.method]?) && ir.method.owner.same_type?(klass.type_key)
+            # Resolve every actual before publishing either kind of result.
+            # A getter argument borrows its earlier snapshot even after a relink.
+            bindings = allocation_bindings(instruction, ir, plan, roots, origins, scalars)
+            return unless bindings
+            if ir.method.result_type.kind.int32?
+              return unless scalars.add?(instruction.result_id)
+              next
+            end
+            return unless factory_methods.has_key?(ir.method)
             # Root IDs and invocation result IDs are separate nonnegative
             # namespaces. Only this frame-local origin map uses negative IDs.
             origin = -1 - instruction.result_id
-            # Check every operand before publishing the result. A getter
-            # argument borrows its earlier snapshot even after a relink.
             return if roots.has_key?(origin)
-            bindings = factory_bindings(instruction, ir, plan, roots, origins, scalars)
-            return unless bindings
             if !region_only && (sources = factory_methods[ir.method]) && !sources.empty?
               bindings[instruction.argument_count + 1] = origin
               links = {} of Int32 => Int32
@@ -375,17 +375,6 @@ module AdamasV2
       NativeInstanceMainFrame.new(objects, total, method_frame_bytes, factory_results)
     end
 
-    # A private method-local graph has one Int32 formal.
-    # A self initializer names the fresh object, never the method receiver.
-    private def self.fresh_initializer?(op : ProjectNativeInstanceIROperation, field : ProjectNativeInstanceField, receiver : Int32) : Bool
-      if field.value_type.kind.int32?
-        op.initializer_literal.nil? ? op.left_id == 1 : op.left_id.nil?
-      else
-        op.initializer_literal.nil? && op.left_id == receiver &&
-          field.value_type.same_type?(ProjectNativeInstanceValueType.reference(field.owner))
-      end
-    end
-
     # The sealed IR assigns explicit formals 1..N and the single fresh
     # allocation N+1. An initialized edge can name only one of these.
     private def self.factory_sources(ir : ProjectNativeInstanceMethodIR, entry : ProjectNativeInstancePlannedClass) : Hash(Int32, Int32)?
@@ -394,10 +383,6 @@ module AdamasV2
       return unless ir.allocation_count == 1 && !ir.reference_tail &&
                     method.result_type.same_type?(ProjectNativeInstanceValueType.reference(method.owner))
       formals = ir.formals
-      return unless formals.size > 1
-      method.parameters.each do |parameter|
-        return if parameter.instance_variable || !(parameter.value_type.kind.int32? || parameter.value_type.kind.reference?)
-      end
       allocation = ir.allocation
       returned = ir.returned_allocation
       operations = ir.operations
@@ -429,7 +414,7 @@ module AdamasV2
       sources if seen.size == fields.size
     end
 
-    private def self.factory_bindings(
+    private def self.allocation_bindings(
       invocation : ProjectNativeInstanceInvocation,
       ir : ProjectNativeInstanceMethodIR,
       plan : ProjectNativeInstanceEmissionPlan,
@@ -442,7 +427,7 @@ module AdamasV2
                     invocation.argument_count == formals.size - 1 && invocation.counter.nil? &&
                     (base = plan.invocation_root_slot(invocation.result_id))
       result_slot = plan.invocation_result_root_slot(invocation.result_id)
-      if ir.return_choice
+      if ir.method.result_type.kind.int32? || ir.return_choice
         return unless result_slot.nil?
       else
         return unless (index = ir.returned_allocation_index) && result_slot == base + index
@@ -610,9 +595,9 @@ module AdamasV2
       true
     end
 
-    # Private graphs start at self. Caller-owned graphs may also borrow
-    # typed formals from main. The sealed plan validates every initializer,
-    # reference choice and call. No callee here can allocate or publish.
+    # Both storage regions may borrow typed formals from main. The sealed
+    # plan follows every link choice and permits a formal only at the last
+    # projection step. Only a scalar read can consume that borrowed receiver.
     private def self.allocating_method_bytes(
       ir : ProjectNativeInstanceMethodIR,
       entry : ProjectNativeInstancePlannedClass,
@@ -621,7 +606,7 @@ module AdamasV2
       caller_owned : Bool = false,
     ) : UInt64?
       return unless ir.allocation
-      formals = ir.formals if caller_owned
+      formals = ir.formals
       total = 0_u64
       fresh = Set(Int32).new
       owner = entry.klass.type_key
@@ -637,21 +622,24 @@ module AdamasV2
           field = op.field
           receiver = op.receiver_id
           return unless field && receiver && fresh.includes?(receiver) && field.owner.same_type?(owner)
-          if formals && (source = op.left_id) && source != receiver
-            return unless source > 0 && (formal = formals[source]?) &&
-                          formal.value_id == source && formal.value_type.same_type?(field.value_type)
+          source = op.left_id
+          if op.initializer_literal
+            return unless field.value_type.kind.int32? && source.nil?
+          elsif source == receiver
+            return unless field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner))
           else
-            return unless fresh_initializer?(op, field, receiver)
+            return unless source && source > 0 && (formal = formals[source]?) &&
+                          formal.value_id == source && formal.value_type.same_type?(field.value_type)
           end
         when .call_int32?
           call = op.scalar_call
           receiver = op.receiver_id
           return unless receiver && fresh.includes?(receiver) && call &&
                         call.target.inventory.same?(ir.inventory) &&
-                        (target = methods[call.target.method]?) && target.allocation_count == 0 &&
-                        target.method.owner.same_type?(owner)
+                        (target = catalog_target(call.target, methods)) && target.allocation_count == 0
           if reference = call.reference_id
-            return unless !call.projection && fresh.includes?(reference) && target.local_reference_setter
+            return unless !call.projection && fresh.includes?(reference) &&
+                          target.method.owner.same_type?(owner) && target.local_reference_setter
             if choice = call.choice
               choice.each_guard do |guard|
                 return unless fresh.includes?(guard.then_id) && fresh.includes?(guard.else_id)
@@ -659,15 +647,19 @@ module AdamasV2
             end
           else
             return unless !call.choice && target.method.result_type.kind.int32? && !target.reference_tail
+            projected_owner = owner
             if path = call.projection
+              return unless target.projected_scalar_read
               path.each do |step|
-                getter = step.target
-                field = getter.reference_getter_read.try(&.field)
-                return unless getter.inventory.same?(ir.inventory) && getter.method.owner.same_type?(owner) &&
-                              methods.has_key?(getter.method) && field &&
-                              field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner))
+                return unless (getter = catalog_target(step.target, methods)) && getter.inventory.same?(ir.inventory) &&
+                              getter.method.owner.same_type?(projected_owner) &&
+                              (field = getter.reference_getter_read.try(&.field)) &&
+                              step.target.reference_getter_read.try(&.field).try(&.same?(field)) &&
+                              (nominal = field.value_type.nominal_key)
+                projected_owner = nominal
               end
             end
+            return unless target.method.owner.same_type?(projected_owner)
           end
         when .return_value?
           if choice = op.return_choice

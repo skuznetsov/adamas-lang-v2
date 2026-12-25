@@ -32,6 +32,9 @@ CASES = (
     ("nested-update", "hybrid", ("counted", "elided"), "13\n-1\n3\n"),
     ("bridge-local-graphs", "stack", ("elided",), "34\n11\n"),
     ("bridge-local-paths", "stack", ("elided",), "41\n11\n"),
+    ("bridge-local-links", "stack", ("elided",), "13\n-12\n38\n72\n39\n74\n"),
+    ("bridge-mixed-locals", "stack", ("elided",), "10\n16\n"),
+    ("bridge-proof-order", "stack", ("elided",), "22\n32\n22\n32\n17\n62\n"),
     ("bridge-local-choice", "stack", ("elided",), "24\n11\n"),
     ("bridge-local-branches", "stack", ("elided",), "24\n11\n"),
     ("heap-update", "hybrid", ("counted", "elided"),
@@ -157,6 +160,30 @@ def check_expired_frame(out, tools, sdk, env):
     print(f"{key} detected a read after the method returned", flush=True)
 
 
+def check_borrowed_private_local_read(out, tools, sdk, env):
+    # Poison the borrowed Payload after a private Holder stores its pointer;
+    # the following projected getter must reach a 4-byte field read.
+    key = "bridge-local-links-elided"
+    ir = (out / f"{key}.ll").read_text()
+    method = re.search(
+        r"^define internal i32 @(\w+)\(ptr %\w+, ptr (%\w+)(?:, i32 %\w+)+\) \{\n"
+        r"(?P<body>.*?)^\}", ir, re.MULTILINE | re.DOTALL)
+    if not method:
+        raise RuntimeError(f"{key}: missing private method with a borrowed reference formal")
+    body = method["body"]
+    borrowed = method[2]
+    link_store = re.search(
+        rf"^  store ptr {re.escape(borrowed)}, ptr %constructor_field_method_\w+, align 8\n",
+        body, re.MULTILINE)
+    if not link_store or not re.search(
+            r"^  (%\w+) = call ptr @\w+\(ptr %\w+, i32 0\)\n"
+            r"^  %\w+ = call i32 @\w+\(ptr \1, i32 2\)\n",
+            body[link_store.end():] if link_store else "", re.MULTILINE):
+        raise RuntimeError(f"{key}: missing private borrow store followed by its Payload read")
+    check_poison(out, key, tools, sdk, env, link_store[0], borrowed, 4,
+                 poison_size=8, expect_stack=True)
+
+
 def check_case(out, driver, manifests, tools, sdk, env, fixture, profile, mode, expected):
     key = f"{fixture}-{mode}"
     raw = out / f"{key}.ll"
@@ -224,6 +251,7 @@ def main():
         # Poison after the load and addition, just before the receiver store.
         check_poison(out, "stack-update-elided", tools, sdk, env,
                      "  %value_3 = add i32 %value_2, %argument\n", "%receiver", 4, "WRITE")
+        check_borrowed_private_local_read(out, tools, sdk, env)
         # The first field shares the header's eight-byte shadow granule.
         key = "method-stack-elided"
         method = (out / f"{key}.ll").read_text()
@@ -264,7 +292,7 @@ def main():
         check_poison(out, key, tools, sdk, env, call[0], "%allocated_0", 4)
         check_retained_multisite_factory_child(out, tools, sdk, env)
     count = sum(len(modes) for _, _, modes, _ in CASES)
-    print(f"Native instance ownership ASan checks passed ({count} cases, 9 negative controls).")
+    print(f"Native instance ownership ASan checks passed ({count} cases, 10 negative controls).")
 
 
 if __name__ == "__main__":

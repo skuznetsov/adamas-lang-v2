@@ -42,7 +42,9 @@ For [method-local graphs](docs/MEMORY_SDD.md#bounded-method-stack-placement),
 the same limit covers main plus the largest temporary object set of any
 one method. Calls can reuse this capacity when only Int32 results leave
 the method. Same-class links can form cycles or change conditionally
-between fresh locals. A [factory](docs/MEMORY_SDD.md#caller-owned-factory-results)
+between fresh locals. A temporary may also borrow a caller object and
+read a scalar through that link. It cannot publish a temporary address
+back to its caller. A [factory](docs/MEMORY_SDD.md#caller-owned-factory-results)
 can build a graph directly in main and return a node selected by nested
 conditions. Its fields may use
 computed Int32 arguments, references to objects already live in main
@@ -80,9 +82,9 @@ path and SHA-256. Native compilation still verifies the chosen manifest's pins.
 For the separate arm64 macOS [AddressSanitizer control](docs/MEMORY_SDD.md#ownership-sanitizer-control),
 set `ADAMAS_CRYSTAL` to the pinned binary, then run
 `python3 -B scripts/check_native_instance_ownership.py`. It honors
-`ADAMAS_TEST_TOOLCHAIN_MANIFEST`. It runs sixteen release products,
-checks instrumented copies of their LLVM IR, and requires detection of two
-invalid reads and two invalid writes. This control runs separately from `scripts/test.py`.
+`ADAMAS_TEST_TOOLCHAIN_MANIFEST`. It runs every release product in the
+script's `CASES` table, checks instrumented copies of their LLVM IR, and
+requires detection of each deliberately invalid access. This control runs separately from `scripts/test.py`.
 
 For formatting, use the same pinned Crystal executable shown by the launcher, for example `<pinned-crystal> tool format --check path/to/file.cr`.
 

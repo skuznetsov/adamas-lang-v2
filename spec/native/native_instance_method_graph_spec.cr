@@ -94,7 +94,7 @@ describe "bounded method-local graph placement" do
     end
   end
 
-  it "distinguishes returned caller storage from borrowed inputs to private local graphs" do
+  it "distinguishes multi-site outputs from a factory's reference inputs" do
     prefix = File.read(METHOD_GRAPH_SOURCE).split("  def local(", 2).first
     multi = prefix + <<-CRYSTAL
         def fresh(value : ::Int32) : ::Node
@@ -137,15 +137,67 @@ describe "bounded method-local graph placement" do
       frame.factory_result?(call.result_id).should be_true
       frame.factory_results?.should be_true
     end
+  end
 
-    # This fixture passes a caller-owned, foreign-class reference into a local graph.
+  it "charges private sites once across repeated calls with multiple scalar arguments" do
+    source = File.read(File.join(__DIR__, "fixtures", "instance-bridge-proof-order", "main.cr"))
+    with_method_graph_plan(source) do |plan|
+      local = plan.method_irs.find!(&.method.name.==("local"))
+      local.method.parameters.size.should eq(4)
+      local.allocation_count.should eq(6)
+      frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
+      frame.bytes.should eq(16_u64)
+      frame.method_frame_bytes.should eq(96_u64)
+      frame.factory_results?.should be_false
+    end
+  end
+
+  it "bounds private borrows by main plus the largest temporary graph" do
     external = File.read(File.join(__DIR__, "fixtures", "instance-bridge-local-links", "main.cr"))
-    with_method_graph_plan(external) do |plan|
-      local = plan.method_irs.find! do |ir|
-        ir.method.name == "local" && ir.allocation_count > 0 && ir.method.parameters.any? { |p| p.value_type.kind.reference? }
+    {0, 502, 503}.each do |count|
+      padding = (0...count).map { |i| "pad#{i} = Payload.new(1)" }.join("\n")
+      with_method_graph_plan(external.sub("owner = SelfLink.new(10)", "#{padding}\nowner = SelfLink.new(10)")) do |plan|
+        proof = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true)
+        if count <= 502
+          frame = proof.as(AdamasV2::NativeInstanceMainFrame)
+          frame.bytes.should eq(48_u64 + count * 8)
+          frame.method_frame_bytes.should eq(32_u64)
+          frame.factory_results?.should be_false
+        else
+          proof.should be_nil
+        end
+        AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: false).should be_nil
       end
-      local.method.result_type.kind.int32?.should be_true
-      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
+    end
+  end
+
+  it "rejects a store of a fresh node into a same-class caller object" do
+    source = method_graph_source.sub("local(value : ::Int32)", "local(caller : ::Node, value : ::Int32)")
+      .sub("owner.local(7)", "owner.local(owner, 7)")
+    with_method_graph_plan(source) { |plan| plan.program.invocations.size.should eq(1) }
+    unsafe = source.sub("first.replace(second, 0)", "caller.replace(second, 0)")
+    expect_raises(Exception, /reference store requires two fresh local objects/) do
+      with_method_graph_plan(unsafe) { |_| fail "published a private node" }
+    end
+    borrowed = source.sub("first.replace(second, 0)", "first.replace(caller, 0)")
+    expect_raises(Exception, /reference store requires two fresh local objects/) do
+      with_method_graph_plan(borrowed) { |_| fail "linked a private node to a caller object through a setter" }
+    end
+  end
+
+  it "leaves mistyped private graph inputs and impure projected reads to the source boundary" do
+    links = File.read(File.join(__DIR__, "fixtures", "instance-bridge-local-links", "main.cr"))
+    with_method_graph_plan(links) { |plan| plan.program.invocations.empty?.should be_false }
+    {
+      {"holder.local(first, 13)", "holder.local(owner, 13)", /reference argument must name an object of ::Payload/},
+      {"::Holder.new(value, child)", "::Holder.new(child, value)", /constructor argument requires the exact typed parameter/},
+      {"alias_item.link(0).read(1)", "alias_item.link(0).step(1)", /projected scalar method must be a pure checked arithmetic leaf/},
+    }.each do |from, to, message|
+      changed = links.sub(from, to)
+      changed.should_not eq(links)
+      expect_raises(Exception, message) do
+        with_method_graph_plan(changed) { |_| fail "source boundary accepted: #{to}" }
+      end
     end
   end
 

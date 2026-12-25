@@ -6,61 +6,105 @@ private METHOD_GRAPH_PROFILE = "bdwgc-8.2.12-hybrid-stack-v1"
 # Each allocating method returns only an Int32. The reference edges and aliases
 # remain local to that invocation, including when a branch chooses an edge.
 private METHOD_GRAPHS = {
-  "graphs"   => {"34\n11\n", 5},
-  "paths"    => {"41\n11\n", 5},
-  "choice"   => {"24\n11\n", 4},
-  "branches" => {"24\n11\n", 6},
+  "graphs"      => {"34\n11\n", 5},
+  "paths"       => {"41\n11\n", 5},
+  "choice"      => {"24\n11\n", 4},
+  "branches"    => {"24\n11\n", 6},
+  "independent" => {"24\n35\n35\n46\n11\n", 7},
+  "proof-order" => {"22\n32\n22\n32\n17\n62\n", 6},
 }
 
-private def check_method_graph_ir(ir : String, locals : Int32, conditional : Bool) : Nil
+private def check_method_graph_stack_ir(ir : String, objects16 : Int32, objects8 : Int32 = 0) : Nil
+  check_method_graph_no_heap(ir)
+  {16 => objects16, 8 => objects8}.each do |size, expected|
+    allocations = ir.scan(/%[A-Za-z0-9_.]+ = alloca i8, i64 #{size}, align 8/).map(&.[0])
+    allocations.size.should eq(expected)
+    allocations.uniq.size.should eq(expected)
+  end
+end
+
+private def check_method_graph_no_heap(ir : String) : Nil
   ir.should_not contain("@GC_")
   ir.should_not contain("@malloc(")
   ir.should_not contain("@free(")
   ir.should_not contain("@adamas_arc_")
   ir.should_not contain("@adamas_atomic_")
-  ir.should_not contain("%result_root")
-  # The main owner and every method-local Node have distinct stack origins.
-  ir.scan(/%allocated_\d+ = alloca i8, i64 16, align 8/).size.should eq(1)
-  allocations = ir.scan(/%value_\d+ = alloca i8, i64 16, align 8/).map(&.[0])
-  allocations.size.should eq(locals)
-  allocations.uniq.size.should eq(locals)
+  ir.should_not contain("@instance_roots")
+  ir.should_not contain("atomicrmw")
+end
+
+private def check_method_graph_ir(ir : String, locals : Int32, conditional : Bool) : Nil
+  check_method_graph_stack_ir(ir, locals + 1)
   ir.should contain("store ptr %argument, ptr %method_")
   ir.should contain("load ptr, ptr ")
   ir.should contain("call ptr @instance_method_")
   ir.should contain("icmp sgt i32") if conditional
 end
 
+private def check_private_graph_product(project : String, scratch : String, label : String,
+                                        manifest : String, expected : String, objects16 : Int32,
+                                        objects8 : Int32) : Nil
+  oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+  oracle[:success].should be_true, "#{label}: #{oracle[:stderr]}"
+  oracle[:stdout].should eq(expected)
+  %w(debug release).each do |mode|
+    output = File.join(scratch, "#{label}-#{mode}")
+    ir = MethodGraphProduct.arc_compile(project, output, manifest, mode,
+      AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership,
+      inspect_optimized: ->(optimized : String) { check_method_graph_no_heap(optimized) })
+    check_method_graph_stack_ir(ir, objects16, objects8)
+    result = MethodGraphProduct.arc_run(output)
+    result[:code].should eq(0), "#{label} #{mode}: #{result[:stderr]}"
+    result[:stdout].should eq(expected)
+    result[:stderr].should be_empty
+  end
+end
+
 describe "ProductCompiler stack placement for closed method graphs" do
-  it "allows cross-class edges in main but keeps borrowed links in private temporaries on GC" do
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("method-link-boundary") do |scratch|
+  it "keeps cross-class main edges in stack-owned objects" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("method-main-links") do |scratch|
       manifest = MethodGraphProduct.arc_manifest(scratch, METHOD_GRAPH_PROFILE)
-      {"field-flow" => false, "local-links" => true}.each do |name, collector|
-        project = File.join(__DIR__, "fixtures", "instance-bridge-#{name}")
-        oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
-        oracle[:success].should be_true, oracle[:stderr]
-        oracle[:stdout].should_not be_empty
-        output = File.join(scratch, name)
-        ir = MethodGraphProduct.arc_compile(project, output, manifest, "release",
-          AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership, collector: collector,
-          inspect_optimized: ->(optimized : String) {
-            optimized.should_not contain("@GC_")
-            optimized.should_not contain("@malloc(")
-            nil
-          })
-        if collector
-          ir.should contain("@GC_malloc(")
-          ir.should contain("@instance_roots")
-        else
-          ir.should_not contain("@GC_")
-          ir.should_not contain("@malloc(")
-          ir.scan(/%allocated_\d+ = alloca i8,/).size.should eq(4)
-          ir.scan(/%value_\d+ = alloca i8,/).size.should eq(1)
-        end
-        result = MethodGraphProduct.arc_run(output)
-        result[:code].should eq(0), "#{name}: #{result[:stderr]}"
-        result[:stdout].should eq(oracle[:stdout])
-        result[:stderr].should be_empty
-      end
+      project = File.join(__DIR__, "fixtures", "instance-bridge-field-flow")
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true, oracle[:stderr]
+      output = File.join(scratch, "field-flow")
+      ir = MethodGraphProduct.arc_compile(project, output, manifest, "release",
+        AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership,
+        inspect_optimized: ->(optimized : String) { check_method_graph_no_heap(optimized) })
+      check_method_graph_stack_ir(ir, 2, 3)
+      result = MethodGraphProduct.arc_run(output)
+      result[:code].should eq(0), result[:stderr]
+      result[:stdout].should eq(oracle[:stdout])
+      result[:stderr].should be_empty
+    end
+  end
+
+  it "keeps typed main children live through fresh private stack graphs" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("method-borrowed-links") do |scratch|
+      manifest = MethodGraphProduct.arc_manifest(scratch, METHOD_GRAPH_PROFILE)
+      fixture = File.join(__DIR__, "fixtures", "instance-bridge-local-links")
+      expected = "13\n-12\n38\n72\n39\n74\n"
+      project = fixture
+      check_private_graph_product(project, scratch, "local-links", manifest, expected, 6, 2)
+
+      direct_output = File.join(scratch, "local-links-direct")
+      direct_ir = MethodGraphProduct.arc_compile(project, direct_output, manifest, "release",
+        AdamasV2::NativeInstanceOptimizationMode::Direct, collector: true)
+      direct_ir.should contain("@GC_malloc(")
+      direct_ir.should contain("@instance_roots")
+      direct = MethodGraphProduct.arc_run(direct_output)
+      direct[:code].should eq(0), direct[:stderr]
+      direct[:stdout].should eq(expected)
+      direct[:stderr].should be_empty
+    end
+  end
+
+  it "borrows typed main references inside mixed private stack graphs" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("method-mixed-borrows") do |scratch|
+      manifest = MethodGraphProduct.arc_manifest(scratch, METHOD_GRAPH_PROFILE)
+      project = File.join(__DIR__, "fixtures", "instance-bridge-mixed-locals")
+      expected = "10\n16\n"
+      check_private_graph_product(project, scratch, "mixed-locals", manifest, expected, 6, 1)
     end
   end
 
@@ -68,7 +112,8 @@ describe "ProductCompiler stack placement for closed method graphs" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("method-graphs") do |scratch|
       manifest = MethodGraphProduct.arc_manifest(scratch, METHOD_GRAPH_PROFILE)
       METHOD_GRAPHS.each do |name, (expected, locals)|
-        project = File.join(__DIR__, "fixtures", "instance-bridge-local-#{name}")
+        fixture = name == "proof-order" ? "instance-bridge-proof-order" : "instance-bridge-local-#{name}"
+        project = File.join(__DIR__, "fixtures", fixture)
         oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
         oracle[:success].should be_true, "#{name}: #{oracle[:stderr]}"
         oracle[:stdout].should eq(expected)
@@ -84,7 +129,8 @@ describe "ProductCompiler stack placement for closed method graphs" do
           ir = MethodGraphProduct.arc_compile(project, output, manifest, mode,
             AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership,
             inspect_optimized: mode == "release" ? inspect : nil)
-          check_method_graph_ir(ir, locals, name == "choice" || name == "branches")
+          check_method_graph_ir(ir, locals,
+            name == "choice" || name == "branches" || name == "independent" || name == "proof-order")
           result = MethodGraphProduct.arc_run(output)
           result[:code].should eq(0), "#{name}: #{result[:stderr]}"
           result[:stdout].should eq(oracle[:stdout])

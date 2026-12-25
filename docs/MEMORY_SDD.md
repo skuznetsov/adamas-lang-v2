@@ -1102,10 +1102,11 @@ result of folding the entire computation, including the common sink.
 ### Bounded method stack placement
 
 Under the same explicit stack contract, [the ownership proof](../src/adamas_v2/native/native_instance_ownership.cr)
-also admits temporary graphs inside a method taking and returning one
-Int32. Each class allocated in a private method frame may contain Int32
-fields and references to that same class. Other classes in main may have
-cross-class links. Exclude observers, thread and foreign publication, forwarding
+also admits temporary graphs inside methods returning an Int32. The
+sealed signatures take one or more Int32 inputs, or a typed reference
+followed by an Int32. Resolve each actual against a literal, an earlier
+scalar result or a live object of the formal's exact type in main.
+Exclude observers, thread and foreign publication, forwarding
 methods and nested allocating calls. The [sealed plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
 checks fresh same-class receivers, constructor writes, exact call
 targets, operands and scalar returns. Resolve calls against the exact declaration in
@@ -1113,20 +1114,25 @@ the same inventory. Main and a local call can lower the same declaration
 separately, while emission uses a single validated body.
 
 Within each allocating invocation, record fresh SSA identities in order.
-Each reference field starts at its own newly allocated receiver. Only a
+Each reference field starts at its own newly allocated receiver or a
+reference formal. The latter borrows a longer-lived object in main.
+An initializer may copy that reference into a fresh field. Only a
 fresh local can receive a setter, and its incoming reference must already
 be fresh in the same invocation, including every arm of every guarded
-choice. Hence following any validated same-class getter path from a
-local stays inside this frame, even for cycles and sharing. Scalar leaves
-can update Int32 fields without exporting a reference. No path can store
-an address in the caller's receiver. The [graph tests](../spec/native/native_instance_method_graph_spec.cr)
+choice. The plan traces every getter path. It may end at a reference
+formal only for a sealed scalar read, with every field and nominal owner
+matched to the emitted catalog. No call through that path can publish a
+temporary. Scalar leaves can update fresh Int32 fields without exporting
+a reference. The [graph tests](../spec/native/native_instance_method_graph_spec.cr)
+reject a write of a fresh pointer into a caller of the same type,
 exercise the combined frame limit and distinguish caller-owned outputs
 from private temporaries. The [product tests](../spec/native/native_instance_method_graph_product_spec.cr)
 compare cycles, paths and conditional writes with the pinned oracle.
 In `instance-bridge-field-flow`, a holder in main can link to a payload
 of another class while a method uses a separate private temporary.
-In `instance-bridge-local-links`, the temporary itself receives a caller's
-reference. That graph remains on the collector.
+In `instance-bridge-local-links`, two calls initialize temporary holders
+with different caller payloads. Reading through each link must return the
+corresponding value. The payloads remain readable after the calls.
 
 With no nested allocating calls, the largest method footprint bounds all
 simultaneously active method-local objects. Sum each site's eight-byte
@@ -1172,8 +1178,8 @@ the two readers load different offsets. Confusing their source IDs in
 the proof alone must invalidate placement. Evaluation of computed arguments,
 including mutations and checked arithmetic, stays in source order. An
 overflow in an argument must trap even if its field is never read.
-All caller objects live for the entire main frame. The method-local
-proof still requires a closed graph of fresh same-class objects.
+All caller objects live for the entire main frame. A private method
+can borrow those objects under the [one-way rule](#bounded-method-stack-placement).
 
 The [frame proof](../src/adamas_v2/native/native_instance_ownership.cr)
 indexes each output by its invocation result ID. The signed origin map
