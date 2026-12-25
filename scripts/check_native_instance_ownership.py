@@ -22,6 +22,8 @@ CASES = (
     ("stack-joined-factories", "stack", ("elided",), "10\n17\n17\n38\n17\n12\n13\n"),
     ("bridge-invocation-identity", "stack", ("elided",), "17\n17\n72\n12\n"),
     ("bridge-thread-forward", "stack", ("elided",), "17\n12\n"),
+    ("stack-forwarded-locals", "stack", ("elided",),
+     "33\n21\n12\n121\n112\n17\n140\n43\n43\n10\n48\n12\n21\n"),
     ("stack-update", "stack", ("elided",), "-2147483648\n-2147483646\n-2147483642\n107\n"),
     ("method-stack", "stack", ("elided",), "11\n21\n-2147483648\n"),
     ("bridge-method-allocation", "stack", ("elided",), "12\n38\n24\n"),

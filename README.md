@@ -44,7 +44,8 @@ one method. Calls can reuse this capacity when only Int32 results leave
 the method. Same-class links can form cycles or change conditionally
 between fresh locals. A temporary may also borrow a caller object and
 read a scalar through that link. It cannot publish a temporary address
-back to its caller. A [factory](docs/MEMORY_SDD.md#caller-owned-factory-results)
+back to its caller. Main can still call methods that return `self` or
+their argument. A [factory](docs/MEMORY_SDD.md#caller-owned-factory-results)
 can build a graph directly in main and return a node selected by nested
 conditions. Its fields may use
 computed Int32 arguments, references to objects already live in main

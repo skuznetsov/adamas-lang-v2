@@ -80,6 +80,9 @@ Keep every setter receiver and source fresh in this invocation, including
 both arms of every choice. [Reverse a store into a same-class caller](spec/native/native_instance_method_graph_spec.cr)
 to check that the borrow stays one-way. Returning a private node,
 publishing it or passing the combined cap invalidates private placement.
+Main may [forward its own references](spec/native/native_instance_stack_forwarding_product_spec.cr)
+alongside such methods. Recheck this if a private object can become an
+operand of a forwarding call.
 
 [Single-object factories](docs/MEMORY_SDD.md#caller-owned-factory-results)
 can initialize Int32 fields, a self link and references to other main-frame

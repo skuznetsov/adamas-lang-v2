@@ -158,8 +158,9 @@ module AdamasV2
           return unless parameter.value_type.kind.int32? && !parameter.instance_variable &&
                         scalar_leaf?(ir, entry.klass, fields)
         else
-          return unless getter_leaf?(ir, entry.klass, fields) ||
-                        (method_frame_bytes == 0 && forwarding_leaf?(ir)) ||
+          # A forwarded result is one of two operands that main already owns.
+          # Private method graphs cannot be operands, so they do not matter here.
+          return unless getter_leaf?(ir, entry.klass, fields) || forwarding_leaf?(ir) ||
                         (frame && reference_tail_leaf?(ir, fields, methods))
         end
       end

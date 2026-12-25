@@ -1023,7 +1023,10 @@ the ARC profile.
 
 Share the [heap proof's](#counted-local-ownership-and-joined-borrows)
 target, observer, layout, sealed method and instruction checks. Decline
-frame storage for foreign retention or unbounded publication. Every reference
+frame storage for foreign retention or unbounded publication. The five
+`instance-bridge-foreign-*` fixtures also compare an object's address with
+`GC_base`, which returns null for a stack address. They need the collector
+even if the retention itself is bounded. Every reference
 visible in main originates in storage owned by main, including
 [factory output slots](#caller-owned-factory-results). Neither a borrow
 returned by a method nor a field points into a callee's frame. All uses finish
@@ -1127,7 +1130,9 @@ sealed signatures take one or more Int32 inputs, or a typed reference
 followed by an Int32. Resolve each actual against a literal, an earlier
 scalar result or a live object of the formal's exact type in main.
 Exclude observers, foreign publication, publication of a local object to
-a worker, forwarding methods and nested allocating calls. The [sealed plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
+a worker and nested allocating calls. Main may also call forwarding
+methods. Their result is one of two operands that main already owns, and
+a private object can never be an operand. The [sealed plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
 checks fresh same-class receivers, constructor writes, exact call
 targets, operands and scalar returns. Resolve calls against the exact declaration in
 the same inventory. Main and a local call can lower the same declaration
@@ -1153,6 +1158,9 @@ of another class while a method uses a separate private temporary.
 In `instance-bridge-local-links`, two calls initialize temporary holders
 with different caller payloads. Reading through each link must return the
 corresponding value. The payloads remain readable after the calls.
+The [forwarding product](../spec/native/native_instance_stack_forwarding_product_spec.cr)
+passes forwarded objects to such methods, updates them through both names
+and captures one in a joined reader.
 
 With no nested allocating calls, the largest method footprint bounds all
 simultaneously active method-local objects. Sum each site's eight-byte
@@ -1270,7 +1278,7 @@ an allocating callee or a change to the output ABI.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The thirty-six cases cover factory results and method locals,
+It requires a collector-free bundle. The thirty-seven cases cover factory results and method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
 recursive setters, stack cycles with and without a joined reader, factory results read by
