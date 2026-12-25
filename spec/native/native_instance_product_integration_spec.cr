@@ -2361,10 +2361,8 @@ describe "ProductCompiler native instance integration" do
       finalizer = "  def finalize : ::Int32\n    0\n  end\n"
       finalizer_class = ->(name : String) { "class #{name}\n  def initialize(@value : ::Int32)\n  end\n#{finalizer}end\n" }
       {
-        "Counter"   => source.sub("end\n\nowner", "#{finalizer}end\n\nowner"),
-        "Observer"  => finalizer_class.call("Observer") + source.sub("owner = Counter.new", "observer = Observer.new(1)\nowner = Counter.new"),
-        "Reference" => finalizer_class.call("Reference") + source,
-        "Object"    => finalizer_class.call("Object") + source,
+        "Counter"  => source.sub("end\n\nowner", "#{finalizer}end\n\nowner"),
+        "Observer" => finalizer_class.call("Observer") + source.sub("owner = Counter.new", "observer = Observer.new(1)\nowner = Counter.new"),
       }.each do |owner, candidate|
         project = File.join(scratch, owner)
         Dir.mkdir(project)
@@ -2376,11 +2374,7 @@ describe "ProductCompiler native instance integration" do
         assessment.escape.escape.no_escape?.should be_true, owner
         assessment.field_effects.coverage_gap.should be_nil, owner
         klass = report.program.inventory.class_for_path([owner]).not_nil!
-        blocker = if owner == "Reference" || owner == "Object"
-                    klass.declaration
-                  else
-                    klass.method("finalize", 0).not_nil!.declaration
-                  end
+        blocker = klass.method("finalize", 0).not_nil!.declaration
         assessment.observability_blocker.should eq(blocker), owner
         last_use = AdamasV2::NativeInstanceRuntimeFacts.load(last_use_test_manifest(scratch))
         conservative = AdamasV2::ProjectNativeInstanceEmissionPlan.build(report.program, last_use)
@@ -3085,7 +3079,7 @@ describe "ProductCompiler native instance integration" do
       detached:     {original.sub(" }.join", " }"), "object construction requires"},
       checked:      {original.sub("@value &+ delta", "@value + delta"), "worker method limited to a field read and wrapping Int32 arithmetic"},
       reused:       {original + "puts(result)\n", "joined thread requires a private result local"},
-      reopened:     {"class Thread\n  def initialize(@value : ::Int32)\n  end\nend\n\n" + original, "root Thread source contributions"},
+      reopened:     {"class Thread\n  def initialize(@value : ::Int32)\n  end\nend\n\n" + original, "source contributions to the prelude name Thread"},
       singleton:    {"def Thread.new(name : String? = nil, &block : ->) : self\n  Thread.current\nend\n\n" + original, "Parse/ParseFailure: function name form is outside the parser slice"},
       repeated:     {original + "again = 0\n::Thread.new { again = selected.bump(1) }.join\nputs(again)\n", "only one joined thread"},
       experimental: {original, "in the pinned Crystal source profile"},

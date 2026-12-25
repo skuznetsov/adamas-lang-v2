@@ -1873,11 +1873,12 @@ register finalizers without an explicit source call. This check covers
 source uses in the current instance profile. Allocation failure and
 collector entry remain part of the placement contract.
 
-The implicit-base observer check is defensive in this profile. The
-native path currently admits some contributions with instance variables
-on `Object` or `Reference` that pinned Crystal rejects. Those inputs
-exercise the observer check. Support for reopening these prelude classes
-requires its own parity checks.
+The implicit-base observer check is defensive in this profile. The class
+inventory refuses every source declaration whose root name belongs to the
+pinned prelude catalog, so no admitted input reaches the check. Crystal
+rejects an added instance variable on `Object` or `Reference` but accepts
+an added method, so the refusal is conservative. Support for reopening
+prelude types requires their pinned definitions and separate parity checks.
 
 Trace the exact emitted record through the sealed class and measured field
 offsets. Its header is an `i32`. Every admitted reference carrier denotes a

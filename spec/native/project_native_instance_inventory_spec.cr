@@ -139,6 +139,53 @@ describe "project native instance inventory" do
     result.as(AdamasV2::ProjectNativeInstanceInventoryRejected).code.should eq("BuiltinTypeReopeningUnsupported")
   end
 
+  it "refuses source declarations that claim any pinned prelude name" do
+    source = <<-CRYSTAL
+      class Cell
+        def initialize(@value : ::Int32)
+        end
+
+        def bump(delta : ::Int32) : ::Int32
+          @value + delta
+        end
+      end
+
+      cell = Cell.new(1)
+      puts(cell.bump(2))
+      CRYSTAL
+    names = AdamasV2::OwnerContextProfile.root_registrations.map(&.name).select(&.matches?(/\A[A-Z]\w*\z/))
+    names.size.should eq(122)
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("prelude-names") do |scratch|
+      build = ->(text : String) do
+        File.write(File.join(scratch, "main.cr"), text)
+        AdamasV2::ProjectNativeInstanceInventory.build(capture_instance_project(scratch, "main.cr"), native_instance_budget)
+      end
+      claims = names.map { |name| "class #{name}\n  def initialize(@value : ::Int32)\n  end\nend\n" }
+      claims << "module Crystal\n  class Added\n  end\nend\n"
+      claims << "class Object\n  def added(value : ::Int32) : ::Int32\n    value\n  end\nend\n"
+      claims.each do |claim|
+        result = build.call(claim + source)
+        result.should be_a(AdamasV2::ProjectNativeInstanceInventoryRejected), claim
+        result.as(AdamasV2::ProjectNativeInstanceInventoryRejected).code.should eq("BuiltinTypeReopeningUnsupported"), claim
+      end
+      # Equal short names and near misses stay project types.
+      member = "  def initialize(@value : ::Int32)\n  end\n"
+      {"class Objects\n#{member}end\n", "module Local\n  class Object\n#{member}  end\nend\n"}.each do |control|
+        build.call(control + source).should be_a(AdamasV2::ProjectNativeInstanceInventoryBuilt), control
+      end
+    end
+  end
+
+  it "covers prelude reopenings that Crystal rejects" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("prelude-pin") do |scratch|
+      tail = "class Cell\n  def initialize(@value : ::Int32)\n  end\n\n  def bump(delta : ::Int32) : ::Int32\n    @value + delta\n  end\nend\ncell = Cell.new(1)\nputs(cell.bump(2))\n"
+      {"Local" => true, "Object" => false, "Reference" => false, "Box" => false}.each do |name, accepted|
+        File.write(File.join(scratch, "main.cr"), "class #{name}\n  def initialize(@value : ::Int32)\n  end\nend\n#{tail}")
+        AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(scratch)[:success].should eq(accepted), name
+      end
+    end
+  end
+
   it "refuses duplicate method resolution keys instead of selecting a source definition implicitly" do
     origins = capture_instance_project(DUPLICATE_METHOD_PROJECT, "main.cr")
     result = AdamasV2::ProjectNativeInstanceInventory.build(origins, native_instance_budget)

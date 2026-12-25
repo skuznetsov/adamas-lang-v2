@@ -83,7 +83,7 @@ describe "bounded method stack placement" do
   it "keeps cross-class links in main separate from a private temporary" do
     source = File.read(METHOD_SEQUENCE)
     with_reference = source.sub("owner = Counter.new(7)", <<-CRYSTAL)
-      class Box
+      class Crate
         def initialize(@item : ::Counter)
         end
 
@@ -94,7 +94,7 @@ describe "bounded method stack placement" do
 
       owner = Counter.new(7)
       CRYSTAL
-    with_reference += "\nbox = Box.new(owner)\nputs(box.item(0).bump(1))\n"
+    with_reference += "\nbox = Crate.new(owner)\nputs(box.item(0).bump(1))\n"
     with_method_plan(with_reference) do |plan|
       frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
       frame.bytes.should eq(24_u64)
@@ -229,10 +229,10 @@ describe "bounded method stack placement" do
 
   it "rejects implicit observers and worker publication" do
     source = File.read(METHOD_SEQUENCE)
-    %w(Object Reference).each do |base|
-      with_method_plan(source.gsub("Counter", base)) do |plan|
-        AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
-      end
+    observed = source.sub("  def initialize", "  def finalize : ::Int32\n    0\n  end\n\n  def initialize")
+    observed.should_not eq(source)
+    with_method_plan(observed) do |plan|
+      AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).should be_nil
     end
     worker = source.sub("\nend\n\nowner =", <<-CRYSTAL)
 

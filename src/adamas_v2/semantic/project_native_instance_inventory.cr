@@ -464,7 +464,7 @@ module AdamasV2
     def build : ProjectNativeInstanceInventory
       sources = @bridge.hir_snapshot
       nominal = sources.nominal_index
-      validate_root_int32_reopening!(sources, nominal)
+      validate_builtin_reopening!(sources, nominal)
       class_events = nominal.source_declaration_events.select(&.syntax_kind.class_def?)
       validate_class_event_coverage!(class_events)
       class_slots = class_events.compact_map do |event|
@@ -481,16 +481,21 @@ module AdamasV2
       ProjectNativeInstanceInventory.issue(@bridge, @issuer, classes)
     end
 
-    private def validate_root_int32_reopening!(
+    # Merging source members into a pinned prelude type needs the whole
+    # prelude definition. Without it, native output can accept a program that
+    # Crystal rejects. Names under a prelude root are refused with it.
+    private def validate_builtin_reopening!(
       sources : ProjectHirSourceSnapshot,
       nominal : ProjectNominalIndexSnapshot,
     ) : Nil
+      builtin_roots = OwnerContextProfile.root_registrations.map(&.name).to_set
       nominal.source_declaration_events.each do |event|
         slot = nominal.slot_for_declaration(event.source_ref) || next
-        next unless qualified_path(slot) == ["Int32"]
+        root = qualified_path(slot).first? || next
+        next unless builtin_roots.includes?(root)
         raise refusal(
           "BuiltinTypeReopeningUnsupported",
-          "root Int32 source contributions require semantic operator binding before native selection",
+          "source contributions to the prelude name #{root} require its pinned definition before native selection",
           sources.handle(event.source_ref),
         )
       end

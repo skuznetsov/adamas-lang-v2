@@ -55,17 +55,16 @@ private GRAPH_DEFINITIONS = <<-CRYSTAL
   CRYSTAL
 
 describe "hybrid immutable instance ownership graphs" do
-  it "declines implicit base observers before choosing either owned placement" do
-    %w(Object Reference).each do |base|
-      source = GRAPH_DEFINITIONS.gsub("Payload", base) + "a = #{base}.new(11)\nputs(a.read(1))\n"
-      program = graph_program(source, "ownership-observer-#{base}")
-      %w(bdwgc-8.2.12-hybrid-arc-v1 bdwgc-8.2.12-hybrid-stack-v1).each do |profile|
-        with_graph_plan(program, profile) do |plan|
-          AdamasV2::NativeInstanceOwnership.build(plan).should be_nil
-          emitted = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership)
-          emitted[:requires_collector].should be_true
-          emitted[:ir].should contain("call ptr @GC_malloc(")
-        end
+  it "declines a finalizer before choosing either owned placement" do
+    definitions = GRAPH_DEFINITIONS.sub("  def initialize", "  def finalize : ::Int32\n    0\n  end\n\n  def initialize")
+    definitions.should_not eq(GRAPH_DEFINITIONS)
+    program = graph_program(definitions + "a = Payload.new(11)\nputs(a.read(1))\n", "ownership-observer")
+    %w(bdwgc-8.2.12-hybrid-arc-v1 bdwgc-8.2.12-hybrid-stack-v1).each do |profile|
+      with_graph_plan(program, profile) do |plan|
+        AdamasV2::NativeInstanceOwnership.build(plan).should be_nil
+        emitted = AdamasV2::LLVMNativeInstanceEmitter.emit_with_runtime(plan, AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership)
+        emitted[:requires_collector].should be_true
+        emitted[:ir].should contain("call ptr @GC_malloc(")
       end
     end
   end
@@ -101,7 +100,7 @@ describe "hybrid immutable instance ownership graphs" do
           end
         end
 
-        class Box
+        class Crate
           def initialize(@child : ::Payload)
           end
 
@@ -113,7 +112,7 @@ describe "hybrid immutable instance ownership graphs" do
       source += "\n" + (0...254).map { |i| "pair#{i} = Pair.new(1, 2)" }.join("\n") + "\n"
       source += <<-CRYSTAL
         child = Payload.new(11)
-        box = Box.new(child)
+        box = Crate.new(child)
         spare = Payload.new(37)
         CRYSTAL
       source += "\nextra = Payload.new(1)\n" if extra
@@ -121,7 +120,7 @@ describe "hybrid immutable instance ownership graphs" do
       program = graph_program(source, "ownership-stack-bound-#{extra}")
       with_graph_plan(program, "bdwgc-8.2.12-hybrid-stack-v1") do |plan|
         # The first 254 objects occupy 12 bytes each, rounded to 16.
-        # Payload, Box and the spare payload contribute 8 + 16 + 8.
+        # Payload, Crate and the spare payload contribute 8 + 16 + 8.
         proof = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true)
         if extra
           proof.should be_a(AdamasV2::NativeInstanceOwnership)
