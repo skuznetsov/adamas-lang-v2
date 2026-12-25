@@ -7,6 +7,7 @@ Crystal 1.21.1 toolchain as in the [benchmark setup](../README.md), then run:
 python3 tools/benchmarks/field_access/run.py
 python3 tools/benchmarks/field_access/run.py --update
 python3 tools/benchmarks/field_access/run.py --step
+python3 tools/benchmarks/field_access/run.py --factory
 ```
 
 The runner uses the native toolchain manifest (or
@@ -95,6 +96,25 @@ The sample ranges overlap in each pair. Rust had a lower shuffled
 median on all three runs. These observations do not establish a speed
 advantage for Adamas or isolate the cost of a single memory operation.
 Recheck on changes to the leaf, layout, toolchain or driver.
+
+## Two-object factories
+
+`--factory` selects the stack profile and the source-authored
+[`Holder#wrap`, `Holder#item` and `Node#read`](../../../spec/native/fixtures/instance-bridge-independent-factories/main.cr).
+`wrap` initializes two holders in caller storage and returns one of them
+by a runtime choice. The driver checks both object layouts, the choice,
+the checked read and the absence of heap and ownership operations.
+
+The [Rust version](factory.rs) forbids unsafe code. Its lifetimes let each
+holder borrow a node, and the two outputs are separate mutable borrows.
+Its functions are reached through statics that the runner renames for
+the C harness. The abort path comes from a static library.
+
+The [factory harness](factory_harness.c) times all three calls and its own
+checks of the returned addresses. It compares each checksum with a separate
+computation and then checks every object. A control that returns the first
+holder and leaves the second unwritten must fail. Allocation, reset and
+the final object checks are outside timing.
 
 ## Read and wrapping update measurements
 

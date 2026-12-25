@@ -3,16 +3,33 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 from statistics import median
 import subprocess
 import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+FACTORY_SYMBOLS = ("wrap", "item", "read")
 
 
 def run(args, **kwargs):
     return subprocess.run([str(x) for x in args], check=True, text=True, **kwargs)
+
+
+def name_rust_factory(tools, crate, out):
+    """Give the crate's safe function pointers the C names used by the harness."""
+    symbols = run([tools / "llvm-nm", "--defined-only", "--just-symbol-name", crate],
+                  capture_output=True).stdout.split()
+    renames = []
+    for name in FACTORY_SYMBOLS:
+        for pattern, public in ((rf"\d+RUST_{name.upper()}_KEEP$", f"_rust_{name}"),
+                                (rf"\d+rust_{name}$", f"_rust_{name}_body")):
+            found = [symbol for symbol in symbols if re.search(pattern, symbol)]
+            if len(found) != 1:
+                raise RuntimeError(f"expected one symbol for {public}, found {len(found)}")
+            renames += [f"--redefine-sym={found[0]}={public}", f"--globalize-symbol={found[0]}"]
+    run([tools / "llvm-objcopy", *renames, crate, out])
 
 
 def main():
@@ -20,8 +37,10 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--update", action="store_true", help="measure a field update and its returned value")
     modes.add_argument("--step", action="store_true", help="measure a conditional checked/wrapping update")
+    modes.add_argument("--factory", action="store_true",
+                       help="measure a two-object factory, its selected link and a checked read")
     args = parser.parse_args()
-    mode = "step" if args.step else "update" if args.update else "bump"
+    mode = next((name for name in ("factory", "step", "update") if getattr(args, name)), "bump")
     with tempfile.TemporaryDirectory(prefix="field-access-") as tmp:
         out = Path(tmp)
         env = os.environ.copy()
@@ -39,7 +58,8 @@ def main():
         emitted = out / "emitted.o"
         env["ADAMAS_FIELD_OBJECT"] = str(emitted)
         fixture = {"bump": "instance-bridge-thread-publication", "update": "instance-stack-update",
-                   "step": "instance-bridge-field-calls"}[mode]
+                   "step": "instance-bridge-field-calls",
+                   "factory": "instance-bridge-independent-factories"}[mode]
         run([driver, ROOT / "spec/native/fixtures" / fixture, out / "product", profile], env=env)
         obj = out / "adamas.o"
         llc = Path(document["tools"]["llc"]["path"])
@@ -47,18 +67,31 @@ def main():
         run(["rustc", "-vV"])
         print(run([llc, "--version"], capture_output=True).stdout.splitlines()[0], flush=True)
         run([objcopy, "--redefine-sym", "_main=_adamas_fixture_main", emitted, obj])
-        rust = out / ("librust_step.a" if mode == "step" else "rust.o")
-        rust_mode = (["--cfg", "conditional_update", "--crate-type=staticlib"] if mode == "step"
-                     else ["--crate-type=lib", "--emit=obj"])
+        # Checked arithmetic needs std for its abort path.
+        rust = out / ("librust.a" if mode in ("step", "factory") else "rust.o")
+        rust_mode = {"step": ["--cfg", "conditional_update", "--crate-type=staticlib"],
+                     "factory": ["--crate-type=staticlib", f"--emit=link,obj={out / 'factory.o'}"],
+                     }.get(mode, ["--crate-type=lib", "--emit=obj"])
         run(["rustc", "--edition=2021", *rust_mode, "-Copt-level=2", "-Coverflow-checks=off",
-             "-Cpanic=abort", "-Clto=off", HERE / "leaf.rs", "-o", rust])
+             "-Cpanic=abort", "-Clto=off",
+             HERE / ("factory.rs" if mode == "factory" else "leaf.rs"), "-o", rust])
+        rust_inputs = [rust]
+        if mode == "factory":
+            # The renamed object comes first. The archive then supplies only std.
+            named = out / "factory_named.o"
+            name_rust_factory(llc.parent, out / "factory.o", named)
+            rust_inputs = [named, rust]
         exe = out / "measure"
         flags = ["-DFIELD_UPDATE"] if mode == "update" else []
-        harness = HERE / ("step_harness.c" if mode == "step" else "harness.c")
+        harness = HERE / {"step": "step_harness.c", "factory": "factory_harness.c"}.get(mode, "harness.c")
         run([document["tools"]["clang"]["path"], "-O2", "-fno-lto", "-Wall", "-Wextra",
-             "-Werror", *flags, harness, obj, rust, "-o", exe])
+             "-Werror", *flags, harness, obj, *rust_inputs, "-o", exe])
         objdump = llc.with_name("llvm-objdump")
-        for symbol in ("_adamas_" + mode, "_rust_" + mode):
+        symbols = ["_adamas_" + mode, "_rust_" + mode]
+        if mode == "factory":
+            symbols = ([f"_adamas_{name}" for name in FACTORY_SYMBOLS]
+                       + [f"_rust_{name}_body" for name in FACTORY_SYMBOLS])
+        for symbol in symbols:
             listing = run([objdump, "--disassemble", "--disassemble-symbols=" + symbol, exe],
                           capture_output=True).stdout
             if f"<{symbol}>:" not in listing:

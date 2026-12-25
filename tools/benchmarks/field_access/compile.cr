@@ -4,13 +4,28 @@ require "../../../spec/support/native_instance_bridge"
 require "../../../spec/support/native_instance_emission_observation"
 
 FIELD_MODE = ENV["ADAMAS_FIELD_MODE"]? || "bump"
-raise "unsupported field mode" unless {"bump", "update", "step"}.includes?(FIELD_MODE)
+raise "unsupported field mode" unless {"bump", "update", "step", "factory"}.includes?(FIELD_MODE)
 
 # Record the sealed symbol before the backend emits it.
 class AdamasV2::SpecSupport::NativeInstanceEmissionObservation
   class_property leaf_symbol : String = ""
+  class_property factory_symbols = {} of String => String
 
   def read_plan(plan : AdamasV2::ProjectNativeInstanceEmissionPlan) : Nil
+    if FIELD_MODE == "factory"
+      {"wrap" => "Holder", "item" => "Holder", "read" => "Node"}.each do |name, owner|
+        ir = plan.method_irs.find! { |m| m.method.owner.qualified_name == owner && m.method.name == name }
+        klass = plan.class_for(ir.method.owner)
+        layout = klass.layout
+        id, offsets, size = owner == "Holder" ? {1, [8_u64, 16_u64], 24_u64} : {0, [4_u64, 8_u64], 16_u64}
+        unless klass.class_id == id && layout.header_offset_bytes == 0 &&
+               layout.field_offsets_bytes == offsets && layout.size_bytes == size && layout.alignment_bytes == 8
+          raise "unexpected #{owner} object layout"
+        end
+        self.class.factory_symbols[name] = plan.method_symbol(ir)
+      end
+      return
+    end
     owner, method = case FIELD_MODE
                     when "update" then {"Counter", "advance"}
                     when "step"   then {"Counter", "step"}
@@ -24,6 +39,35 @@ class AdamasV2::SpecSupport::NativeInstanceEmissionObservation
     raise "unexpected object layout" unless layout.header_offset_bytes == 0 && layout.field_offsets_bytes == offsets && layout.size_bytes == size
     self.class.leaf_symbol = plan.method_symbol(leaf)
   end
+end
+
+# Leave both constructors and the runtime selection in the emitted method.
+# Only change linkage and names for the common C caller.
+private def export_factory(ir : String) : String
+  symbols = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.factory_symbols
+  raise "unexpected heap or ownership operations" if ir.matches?(/@(GC_|malloc\(|free\(|adamas_arc_|adamas_atomic_)|atomicrmw/)
+  raise "missing caller storage" unless ir.includes?("alloca i8, i64 24, align 8")
+  signatures = {
+    "wrap" => {"ptr", "ptr %receiver, ptr %argument, ptr %argument_2, i32 %argument_3, ptr %result_storage, ptr %result_storage_1"},
+    "item" => {"ptr", "ptr %receiver, i32 %argument"},
+    "read" => {"i32", "ptr %receiver, i32 %argument"},
+  }
+  signatures.each do |name, (result, args)|
+    symbol = symbols[name]
+    declaration = "define internal #{result} @#{symbol}(#{args}) {"
+    raise "missing factory benchmark method #{name}" unless ir.includes?(declaration)
+    body = ir.split(declaration, 2).last.split("\n}", 2).first
+    case name
+    when "wrap"
+      raise "missing runtime choice" unless body.includes?("icmp sgt i32 %argument_3, 0") && body.includes?("select i1")
+    when "item"
+      raise "missing link read" unless body.includes?("load ptr")
+    when "read"
+      raise "missing checked read" unless body.includes?("@llvm.sadd.with.overflow.i32(")
+    end
+    ir = ir.sub(declaration, "define #{result} @#{symbol}(#{args}) {").gsub("@#{symbol}(", "@adamas_#{name}(")
+  end
+  ir
 end
 
 class AdamasV2::LLVMNativeInstanceBackend
@@ -46,7 +90,8 @@ session = AdamasV2::CompileSession.new(
 compiler = AdamasV2::ProductCompiler.new(session: session,
   native_compiler: AdamasV2::NativeSliceCompiler.new(manifest, configuration,
     instance_optimization: AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership))
-transform = ->(ir : String) do
+
+private def export_leaf(ir : String) : String
   symbol = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.leaf_symbol
   declaration = "define internal i32 @#{symbol}(ptr %receiver, i32 %argument) {"
   raise "leaf signature missing" unless ir.includes?(declaration)
@@ -72,10 +117,16 @@ transform = ->(ir : String) do
   ir.sub(declaration, "define i32 @#{symbol}(ptr %receiver, i32 %argument) {")
     .gsub("@#{symbol}(", "@adamas_#{FIELD_MODE}(")
 end
+
+transform = ->(ir : String) { FIELD_MODE == "factory" ? export_factory(ir) : export_leaf(ir) }
 observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(false, false, transform)
 result = observation.capture do
   compiler.compile(root_path: File.join(project, "main.cr"), output_directory: output,
     target: AdamasV2::PinnedCrystalProfileLock::TARGET, mode: "release")
 end
 raise "product compilation failed: #{result.native_result.try(&.diagnostic).try(&.message)}" unless result.compiled?
-puts AdamasV2::SpecSupport::NativeInstanceEmissionObservation.leaf_symbol
+if FIELD_MODE == "factory"
+  puts AdamasV2::SpecSupport::NativeInstanceEmissionObservation.factory_symbols
+else
+  puts AdamasV2::SpecSupport::NativeInstanceEmissionObservation.leaf_symbol
+end
