@@ -97,7 +97,8 @@ module AdamasV2
 
       blocker = observability_blocker(plan)
       methods.map do |ir|
-        allocated = plan.class_for(ir.method.owner)
+        classes = [] of ProjectNativeInstancePlannedClass
+        ir.each_allocation { |_, klass| classes << plan.class_for(klass.type_key) }
         limit = default_operation_limit(ir)
         escapes = ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_escape_operations || limit)
         escape = escapes.first
@@ -112,9 +113,9 @@ module AdamasV2
         if blocker || !all_local || fields.coverage_gap
           gaps |= ProjectNativeInstanceStackProofGap::Observability
         end
-        gaps |= ProjectNativeInstanceStackProofGap::PointerEdges unless allocated.reference_fields.empty?
+        gaps |= ProjectNativeInstanceStackProofGap::PointerEdges unless classes.all?(&.reference_fields.empty?)
         projection = ProjectNativeInstanceStackRootProjection.issue(plan, ir) if gaps == ProjectNativeInstanceStackProofGap::None
-        ProjectNativeInstancePlacementAssessment.new(escape, fields, allocated.layout, blocker, gaps | runtime_gaps, projection, escapes)
+        ProjectNativeInstancePlacementAssessment.new(escape, fields, classes.first.layout, blocker, gaps | runtime_gaps, projection, escapes)
       end
     end
 

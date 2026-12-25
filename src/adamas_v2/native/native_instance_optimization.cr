@@ -675,20 +675,28 @@ module AdamasV2
                       end
                     end
         next if ids && ids.empty?
-        fields = plan.class_for(ir.method.owner).klass.fields
-        scalar_count = fields.count(&.value_type.kind.int32?)
-        next if scalar_count == 0 || (scalar_count != fields.size && !mode.scalar_replace_local_fields?)
+        # Each site has the scalar fields of its own class.
+        scalar_counts = {} of Int32 => Int32
+        only_scalars = true
+        known_carriers = true
+        ir.each_allocation do |site, klass|
+          fields = klass.fields
+          count = fields.count(&.value_type.kind.int32?)
+          scalar_counts[site.result_id.not_nil!] = count
+          only_scalars = false if count != fields.size
+          known_carriers = false unless fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? }
+        end
+        next if scalar_counts.any? { |_, count| count == 0 } || (!only_scalars && !mode.scalar_replace_local_fields?)
         # One emitted method has one calling convention. Every invocation
         # must use this exact IR before we can drop its caller-owned roots.
         calls = calls_by_method.try(&.[ir.method]?)
         all_calls = !calls.nil? && calls.all? { |call| call.method_ir.same?(ir) }
-        graph = plan.runtime_facts.permits_virtual_graph_locals? && scalar_count != fields.size &&
-                fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? } &&
+        graph = plan.runtime_facts.permits_virtual_graph_locals? && !only_scalars && known_carriers &&
                 closed_local_links?(ir, ids)
         next if ids && !(graph && all_calls)
-        virtual = (scalar_count == fields.size || graph) && ir.method.result_type.kind.int32? && all_calls
+        virtual = (only_scalars || graph) && ir.method.result_type.kind.int32? && all_calls
         tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode, virtual, ids)
-        chain = tracker.track(plan, ir, scalar_count)
+        chain = tracker.track(plan, ir, scalar_counts)
         complete = (virtual || !ids.nil?) && chain && ir.operations.all? do |op|
           !op.kind.call_int32? || (graph && op.scalar_call.try(&.reference_id)) || chain.has_key?(op)
         end
@@ -701,7 +709,7 @@ module AdamasV2
           # Retrying physical placement must not replenish the method's visit budget.
           tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode, false,
             equivalence: tracker.equivalence)
-          chain = tracker.track(plan, ir, scalar_count)
+          chain = tracker.track(plan, ir, scalar_counts)
         end
         if chain
           if virtual
@@ -1081,7 +1089,7 @@ module AdamasV2
         end
       end
 
-      def track(plan, ir, scalar_count) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?
+      def track(plan, ir, scalar_counts) : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)?
         operations = ir.operations
         links = ProjectNativeInstanceLinkStates.for_analysis(ir.method)
         states = {} of Int32 => Tuple(ProjectNativeInstanceIROperation, FieldState)
@@ -1118,7 +1126,7 @@ module AdamasV2
             state = id ? states[id]? : nil
             return unless state
             @allocation, @current = state
-            return unless @current.size == scalar_count
+            return unless @current.size == scalar_counts[id]?
             call = op.scalar_call
             return unless call && id && (method_index = plan.program.method_index?(call.target.method))
             target = call.target
@@ -1148,7 +1156,7 @@ module AdamasV2
             projection = call.projection
             first_access = @cursor
             if projection
-              first = resolve_projection(op, links.first, states, scalar_count, ir, leaf)
+              first = resolve_projection(op, links.first, states, scalar_counts, ir, leaf)
               return unless first
               if @external_receivers.has_key?(op)
                 return if links.conditional?
@@ -1166,7 +1174,7 @@ module AdamasV2
               definitions = [NativeInstanceFieldDefinition.new(id, forward.source_for(read))]
               links.each do |path, index|
                 next if index.zero?
-                second = resolve_projection(op, path, states, scalar_count, ir, leaf)
+                second = resolve_projection(op, path, states, scalar_counts, ir, leaf)
                 return unless second && !@external_receivers.has_key?(op) && matches?(field, read)
                 @cursor += 1
                 other = @current[field]?
@@ -1193,7 +1201,7 @@ module AdamasV2
             return
           end
         end
-        return unless (last_call || @partial) && @cursor == @accesses.size && states.values.all? { |state| state[1].size == scalar_count }
+        return unless (last_call || @partial) && @cursor == @accesses.size && states.all? { |id, state| state[1].size == scalar_counts[id]? }
         chain
       end
 
@@ -1266,7 +1274,7 @@ module AdamasV2
       end
 
       # Repeated edges and cycles are finite because the source path has a fixed length.
-      private def resolve_projection(op, links, states, scalar_count, ir, leaf) : Int32?
+      private def resolve_projection(op, links, states, scalar_counts, ir, leaf) : Int32?
         id = op.receiver_id.not_nil!
         call = op.scalar_call.not_nil!
         projection = call.projection.not_nil!
@@ -1277,7 +1285,7 @@ module AdamasV2
           @cursor += 1
           if child_state = states[source]?
             @allocation, @current = child_state
-            return unless @current.size == scalar_count
+            return unless @current.size == scalar_counts[source]?
           else
             # A formal is legal only as the final scalar receiver.
             formal = ir.formals[source]?

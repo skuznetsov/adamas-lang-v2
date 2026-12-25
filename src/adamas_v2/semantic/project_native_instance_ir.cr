@@ -326,6 +326,16 @@ module AdamasV2
       object
     end
 
+    # Sites of one method can create different classes. The sealed initializer
+    # right after an allocation names the exact class of that site.
+    def each_allocation(& : ProjectNativeInstanceIROperation, ProjectNativeInstanceClass ->) : Nil
+      @operations.each_with_index do |op, index|
+        next unless op.kind.allocate?
+        klass = @operations[index + 1]?.try(&.initializer).try(&.klass)
+        yield op, klass || raise ArgumentError.new("allocation has no sealed initializer")
+      end
+    end
+
     def allocation_initialization(object : ProjectNativeInstanceIROperation) : ProjectNativeInstanceIROperation?
       return unless object.kind.allocate? && @operations.any? { |op| op.same?(object) }
       @operations.find { |op| op.kind.initialize_field? && op.receiver_id == object.result_id }
@@ -730,6 +740,7 @@ module AdamasV2
         raise ArgumentError.new("method allocation requires a construction assignment and a terminal local expression")
       end
       locals = {} of String => Int32
+      owners = {} of Int32 => ProjectNativeInstanceTypeKey
       states = ProjectNativeInstanceLinkStates.for_validation(@method)
       has_choice = false
       cursor = 0
@@ -754,18 +765,20 @@ module AdamasV2
               raise ArgumentError.new("invalid local allocation alias")
             end
             initialized = ProjectNativeInstanceLocalLinks.new
-            count = validate_constructor!(origin, value, cursor, next_id, initialized)
+            klass = constructed_class!(origin, value, returns_reference)
+            count = validate_constructor!(origin, value, klass, cursor, next_id, initialized)
             initialized.each { |(receiver, field), child| states.store(receiver, field, child) }
             cursor += count
             locals[name] = next_id
+            owners[next_id] = klass
             next_id += 1
           end
         else
           if ProjectNativeLocalChoiceSource.choice?(statement)
-            validate_local_choice!(origin, statement, locals, states, cursor, next_id)
+            validate_local_choice!(origin, statement, locals, owners, states, cursor, next_id)
             has_choice = true
           else
-            validate_local_call!(origin, statement, locals, states, cursor, next_id)
+            validate_local_call!(origin, statement, locals, owners, states, cursor, next_id)
           end
           cursor += 1
           last_call = next_id
@@ -811,9 +824,25 @@ module AdamasV2
       end
     end
 
+    # Read the class from the source path. A returned object must have the
+    # method's result type; a private object can have any inventoried class.
+    private def constructed_class!(origin : ProjectSourceOrigin, call : SyntaxNode, returns_reference : Bool) : ProjectNativeInstanceTypeKey
+      receiver = call.children.first?.try { |ref| origin.tree.resolve(ref) }
+      raise ArgumentError.new("construction must select an exact class") unless receiver
+      path = receiver.children.map { |ref| origin.tree.resolve(ref) }
+      names = path.compact_map(&.name)
+      klass = @inventory.class_for_path(names).try(&.type_key)
+      unless receiver.kind.path? && receiver.path_is_absolute && path.all?(&.kind.path_segment?) &&
+             names.size == path.size && klass && (!returns_reference || klass.same_type?(@method.owner))
+        raise ArgumentError.new("construction must select an exact class")
+      end
+      klass
+    end
+
     private def validate_constructor!(
       origin : ProjectSourceOrigin,
       call : SyntaxNode,
+      klass : ProjectNativeInstanceTypeKey,
       cursor : Int32,
       result_id : Int32,
       links : ProjectNativeInstanceLocalLinks,
@@ -821,13 +850,7 @@ module AdamasV2
       unless call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
         raise ArgumentError.new("method allocation does not match its source binding and constructor")
       end
-      receiver = origin.tree.resolve(call.children.first)
       arguments = call.children.skip(1).map { |ref| origin.tree.resolve(ref) }
-      path = receiver.children.map { |ref| origin.tree.resolve(ref) }
-      unless receiver.kind.path? && receiver.path_is_absolute && path.all?(&.kind.path_segment?) &&
-             path.map(&.name) == @method.owner.qualified_path
-        raise ArgumentError.new("construction must select the exact owner")
-      end
       allocation = @operations[cursor]? || raise ArgumentError.new("missing allocation")
       snapshot = @inventory.bridge.hir_snapshot
       unless allocation.kind.allocate? && allocation.result_id == result_id &&
@@ -840,7 +863,7 @@ module AdamasV2
       initializer = initialization.initializer
       invalid_write = "field initialization must write the exact sealed initializer field to the allocated receiver using the source argument"
       unless initializer && initializer.class == ProjectNativeInstanceInitializerIR && initializer.inventory.same?(@inventory) &&
-             initializer.klass.type_key.same_type?(@method.owner)
+             initializer.klass.type_key.same_type?(klass)
         raise ArgumentError.new(invalid_write)
       end
       writes = initializer.field_writes
@@ -850,13 +873,13 @@ module AdamasV2
       end
       writes.each_with_index do |write, index|
         op = @operations[cursor + index + 1]? || raise ArgumentError.new("missing field initialization")
-        selected = @inventory.resolve_field(@method.owner, write.field.name)
+        selected = @inventory.resolve_field(klass, write.field.name)
         value_id : Int32? = nil
         literal : Int32? = nil
         if write.value_id == 0
           # A sealed initializer self-write refers to the newly allocated object.
           value_id = result_id
-          unless index == writes.size - 1 && write.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
+          unless index == writes.size - 1 && write.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(klass))
             raise ArgumentError.new("invalid initializer self write")
           end
         else
@@ -883,7 +906,7 @@ module AdamasV2
         unless op.kind.initialize_field? && op.result_id.nil? && op.receiver_id == result_id &&
                op.left_id == value_id && op.initializer_literal == literal && op.right_id.nil? &&
                op.core_binding.nil? && op.scalar_call.nil? && op.initializer.try(&.same?(initializer)) &&
-               write.receiver_id == 0 && write.field.owner.same_type?(@method.owner) &&
+               write.receiver_id == 0 && write.field.owner.same_type?(klass) &&
                selected.try(&.same?(write.field)) && op.field.try(&.same?(write.field)) &&
                snapshot.resolve(op.source).same?(snapshot.resolve(write.source))
           raise ArgumentError.new(invalid_write)
@@ -900,6 +923,7 @@ module AdamasV2
       origin : ProjectSourceOrigin,
       statement : SyntaxNode,
       locals : Hash(String, Int32),
+      owners : Hash(Int32, ProjectNativeInstanceTypeKey),
       states : ProjectNativeInstanceLinkStates,
       operation_index : Int32,
       result_id : Int32,
@@ -910,7 +934,8 @@ module AdamasV2
       receiver_id = operation.receiver_id
       target = call.target.method
       store = call.target.local_reference_setter
-      unless operation.kind.call_int32? && operation.result_id == result_id && receiver_id && locals.has_value?(receiver_id) &&
+      owner = receiver_id.try { |id| owners[id]? }
+      unless operation.kind.call_int32? && operation.result_id == result_id && receiver_id && owner &&
              operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? &&
              operation.core_binding.nil? && operation.initializer.nil? && call.projection.nil? &&
              @inventory.bridge.hir_snapshot.resolve(operation.source).same?(statement) &&
@@ -920,7 +945,7 @@ module AdamasV2
       end
       validate_choice_arms!(origin, statement, root, returning: false) do |node, reference_id|
         unless node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true && node.children.size == 3 &&
-               node.name.try { |name| @inventory.resolve_method(@method.owner, name, 2).try(&.same?(target)) }
+               node.name.try { |name| @inventory.resolve_method(owner, name, 2).try(&.same?(target)) }
           raise ArgumentError.new("local choice arms must call the same setter")
         end
         receiver, argument, literal = node.children.map { |ref| origin.tree.resolve(ref) }
@@ -929,6 +954,7 @@ module AdamasV2
         value = ProjectNativeInstanceReferenceTailSource.literal(literal)
         unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
                actual_receiver == receiver_id && actual_reference && actual_reference == reference_id &&
+               owners[actual_reference].same_type?(owner) &&
                !value.nil? && value == call.argument
           raise ArgumentError.new("local choice must preserve exact fresh operands and literal")
         end
@@ -976,6 +1002,7 @@ module AdamasV2
       origin : ProjectSourceOrigin,
       expression : SyntaxNode,
       locals : Hash(String, Int32),
+      owners : Hash(Int32, ProjectNativeInstanceTypeKey),
       states : ProjectNativeInstanceLinkStates,
       operation_index : Int32,
       result_id : Int32,
@@ -988,10 +1015,12 @@ module AdamasV2
         value = ProjectNativeInstanceReferenceTailSource.literal(literal)
         operation = @operations[operation_index]? || raise ArgumentError.new("missing local reference store call")
         call = operation.scalar_call
-        target = @inventory.resolve_method(@method.owner, name, 2)
+        owner = store_receiver_id.try { |id| owners[id]? }
+        target = owner.try { |key| @inventory.resolve_method(key, name, 2) }
         store = call.try(&.target.local_reference_setter)
         unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
-               store_receiver_id && reference_id && !value.nil? && target && store && call &&
+               store_receiver_id && reference_id && owner && owners[reference_id].same_type?(owner) &&
+               !value.nil? && target && store && call &&
                call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
                call.target.method.same?(target) && !target.same?(@method) && call.projection.nil? &&
                call.reference_id == reference_id && call.argument == value && call.choice.nil? &&
@@ -1011,7 +1040,12 @@ module AdamasV2
       payload = literal.integer_literal
       operation = @operations[operation_index]? || raise ArgumentError.new("missing local allocation call")
       call = operation.scalar_call
-      owner = @method.owner
+      base = receiver
+      while base.kind.call? && !base.children.empty?
+        base = origin.tree.resolve(base.children.first)
+      end
+      owner = base.name.try { |n| locals[n]? }.try { |id| owners[id]? } ||
+              raise ArgumentError.new("local call must start at a constructed local")
       receiver_id : Int32? = nil
       if receiver.kind.call?
         path = call.try(&.projection) || raise ArgumentError.new("missing projection path")
@@ -1053,8 +1087,7 @@ module AdamasV2
           path.each_with_index do |projection, index|
             field = projection.target.reference_getter_read.not_nil!.field.not_nil!
             source_id = links[{current_id, field}]?
-            fresh = source_id && locals.has_value?(source_id) &&
-                    field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
+            fresh = source_id && owners[source_id]?.try { |key| field.value_type.same_type?(ProjectNativeInstanceValueType.reference(key)) }
             typed = source_id && source_id > 0 && index == path.size - 1 &&
                     (formal = @formals[source_id]?) && formal.value_type.kind.reference? &&
                     formal.value_type.same_type?(field.value_type)
@@ -1596,6 +1629,7 @@ module AdamasV2
       end
       operations = [] of ProjectNativeInstanceIROperation
       locals = {} of String => Int32
+      owners = {} of Int32 => ProjectNativeInstanceTypeKey
       states = ProjectNativeInstanceLinkStates.for_validation(@method)
       has_choice = false
       targets = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR
@@ -1639,18 +1673,19 @@ module AdamasV2
             initialized.each { |(receiver, field), child| states.store(receiver, field, child) }
             operations.concat(construction)
             locals[name] = next_id
+            owners[next_id] = construction[1].initializer.not_nil!.klass.type_key
             next_id += 1
           end
         else
           if ProjectNativeLocalChoiceSource.choice?(statement)
-            operation = lower_local_choice(origin, statement, source, formals, locals, next_id, targets)
+            operation = lower_local_choice(origin, statement, source, formals, locals, owners, next_id, targets)
             choice = operation.scalar_call.not_nil!.choice.not_nil!
             has_choice = true
             store = operation.scalar_call.not_nil!.target.local_reference_setter.not_nil!
             states.store(operation.receiver_id.not_nil!, store.field, choice.then_id, choice)
             operations << operation
           else
-            operations << lower_local_call(origin, statement, source, locals, states, next_id, targets)
+            operations << lower_local_call(origin, statement, source, locals, owners, states, next_id, targets)
           end
           last_call = next_id
           next_id += 1
@@ -1737,21 +1772,27 @@ module AdamasV2
       call_handle = @inventory.bridge.to_hir(origin.ref(call.ref))
       klass = @inventory.class_for_path(@method.owner.qualified_path) ||
               raise refusal("UnknownConstructorOwner", "constructor does not resolve on the exact inventory owner", call_handle)
+      selected = nil
+      if call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
+        receiver = origin.tree.resolve(call.children.first)
+        path = receiver.children.map { |ref| origin.tree.resolve(ref) }
+        if receiver.kind.path? && receiver.path_is_absolute && path.all? { |node| node.kind.path_segment? && node.name }
+          selected = @inventory.class_for_path(path.compact_map(&.name))
+        end
+      end
+      # Only a private object can have another class. Its owner need not
+      # match, because the object never leaves the method.
+      selected = nil if returns_reference && selected && !selected.type_key.same_type?(@method.owner)
+      klass = selected || klass
       context = returns_reference ? "allocated return" : "method allocation"
       constructor_message = if klass.fields.size == 1 && parameters.size == 1
-                              "#{context} requires ::#{@method.owner.qualified_name}.new(#{parameters.first_key})"
-                            else
+                              "#{context} requires ::#{klass.type_key.qualified_name}.new(#{parameters.first_key})"
+                            elsif returns_reference
                               "#{context} requires an exact same-owner constructor"
+                            else
+                              "#{context} requires an exact constructor of a known class"
                             end
-      unless call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
-        raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
-      end
-      receiver = origin.tree.resolve(call.children.first)
-      path = receiver.children.map { |ref| origin.tree.resolve(ref) }
-      unless receiver.kind.path? && receiver.path_is_absolute && path.all?(&.kind.path_segment?) &&
-             path.map(&.name) == @method.owner.qualified_path
-        raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
-      end
+      raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle) unless selected
       if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, call))
         raise refusal("MacroAdmissionRefused", message, call_handle)
       end
@@ -1772,12 +1813,17 @@ module AdamasV2
                     end
           raise refusal("UnsupportedMethodConstruction", message, call_handle)
         end
+        # Main has already checked the owner, but not a class that only
+        # methods create.
+        unless ProjectNativeInstanceConstructInstruction.supported_initializer?(klass, initializer.ir)
+          raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using Int32 parameters or strong references from parameters and self", call_handle)
+        end
         operations = [ProjectNativeInstanceIROperation.allocate_instance(result_id, call_handle)]
         writes.each_with_index do |write, index|
           value_id : Int32? = nil
           literal : Int32? = nil
           if write.value_id == 0
-            unless index == writes.size - 1 && write.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
+            unless index == writes.size - 1 && write.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(klass.type_key))
               raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
             end
             value_id = result_id
@@ -1818,6 +1864,7 @@ module AdamasV2
       source : ProjectHirNodeHandle,
       formals : Array(ProjectNativeInstanceIRFormal),
       locals : Hash(String, Int32),
+      owners : Hash(Int32, ProjectNativeInstanceTypeKey),
       result_id : Int32,
       targets : Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR),
     ) : ProjectNativeInstanceIROperation
@@ -1862,7 +1909,7 @@ module AdamasV2
         else
           # The scratch frontier prevents a leaf from changing the actual
           # frontier before the enclosing choice has been validated.
-          operation = lower_local_call(origin, node, handle, locals, ProjectNativeInstanceLinkStates.new, result_id, targets)
+          operation = lower_local_call(origin, node, handle, locals, owners, ProjectNativeInstanceLinkStates.new, result_id, targets)
           unless operation.scalar_call.try(&.reference_id)
             raise refusal("UnsupportedLocalAllocationCall", "local choice requires direct reference setters", handle)
           end
@@ -1877,6 +1924,7 @@ module AdamasV2
       expression : SyntaxNode,
       expression_handle : ProjectHirNodeHandle,
       locals : Hash(String, Int32),
+      owners : Hash(Int32, ProjectNativeInstanceTypeKey),
       states : ProjectNativeInstanceLinkStates,
       result_id : Int32,
       targets : Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR),
@@ -1890,7 +1938,10 @@ module AdamasV2
           raise refusal("UnsupportedLocalAllocationCall", "reference store requires two fresh local objects", expression_handle)
         end
         value = local_call_argument!(origin, expression)
-        target = @inventory.resolve_method(@method.owner, name, 2)
+        unless owners[receiver_id].same_type?(owners[reference_id])
+          raise refusal("UnsupportedLocalAllocationCall", "a local reference setter requires two objects of the same class", expression_handle)
+        end
+        target = @inventory.resolve_method(owners[receiver_id], name, 2)
         unless target && !target.same?(@method) && ProjectNativeInstanceMethodIR.reference_int32_signature?(target)
           raise refusal("UnsupportedLocalAllocationCall", "expected an exact local reference setter", expression_handle)
         end
@@ -1922,7 +1973,7 @@ module AdamasV2
         raise refusal("UnsupportedLocalAllocationCall", detail, expression_handle)
       end
       projection : ProjectNativeInstanceIRProjectionPath? = nil
-      target_owner = @method.owner
+      target_owner = owners[receiver_id]
       if getters
         steps = [] of ProjectNativeInstanceIRProjection
         # Check each hop before resolving the next getter. In particular,
@@ -1949,8 +2000,7 @@ module AdamasV2
           path = 0
           states.each do |links, _|
             source_id = links[{holders[path], field}]?
-            fresh = source_id && locals.has_value?(source_id) &&
-                    field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
+            fresh = source_id && owners[source_id]?.try { |key| field.value_type.same_type?(ProjectNativeInstanceValueType.reference(key)) }
             typed = source_id && source_id > 0 && index == getters.size - 1 &&
                     (formal = @method.parameters[source_id - 1]?) && formal.value_type.same_type?(field.value_type) &&
                     formal.value_type.kind.reference?
@@ -1974,7 +2024,7 @@ module AdamasV2
         detail = if projection
                    "the linked read requires an exact scalar method on the getter result"
                  else
-                   "the local allocation call requires an exact same-owner scalar method"
+                   "the local allocation call requires an exact scalar method of the object's class"
                  end
         raise refusal("UnsupportedLocalAllocationCall", detail, expression_handle)
       end

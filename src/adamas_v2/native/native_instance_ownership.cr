@@ -121,14 +121,14 @@ module AdamasV2
           if ir.method.result_type.kind.reference?
             return unless (ir.allocation_count > 1 || ir.return_choice) &&
                           ir.method.result_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
-                          allocating_method_bytes(ir, entry, methods, caller_owned: true)
+                          allocating_method_bytes(ir, classes, methods, caller_owned: true)
             factory_methods << ir.method
             next
           end
           # Only a scalar leaves a private graph. Caller inputs outlive
           # its fields and never enter the set of writable fresh objects.
           return unless ir.method.result_type.kind.int32?
-          bytes = allocating_method_bytes(ir, entry, methods)
+          bytes = allocating_method_bytes(ir, classes, methods)
           return unless bytes
           method_frame_bytes = Math.max(method_frame_bytes, bytes)
         end
@@ -605,7 +605,7 @@ module AdamasV2
     # projection step. Only a scalar read can consume that borrowed receiver.
     private def self.allocating_method_bytes(
       ir : ProjectNativeInstanceMethodIR,
-      entry : ProjectNativeInstancePlannedClass,
+      classes : Hash(ProjectNativeInstanceTypeKey, ProjectNativeInstancePlannedClass),
       methods : MethodCatalog,
       *,
       caller_owned : Bool = false,
@@ -613,20 +613,25 @@ module AdamasV2
       return unless ir.allocation
       formals = ir.formals
       total = 0_u64
-      fresh = Set(Int32).new
-      owner = entry.klass.type_key
-      ir.operations.each do |op|
+      # Sites can create different classes. Size and check each by its own.
+      fresh = {} of Int32 => ProjectNativeInstanceTypeKey
+      operations = ir.operations
+      operations.each_with_index do |op, index|
         case op.kind
         when .allocate?
           id = op.result_id
-          return unless id && fresh.add?(id)
+          klass = operations[index + 1]?.try(&.initializer).try(&.klass)
+          return unless id && !fresh.has_key?(id) && klass && (entry = classes[klass.type_key]?)
+          # The caller reserves equal slots of the result class for a factory.
+          return if caller_owned && !klass.type_key.same_type?(ir.method.owner)
+          fresh[id] = klass.type_key
           bytes = entry.layout.size_bytes
           return if bytes > MAIN_STACK_LIMIT - total
           total += (bytes + 7_u64) & ~7_u64
         when .initialize_field?
           field = op.field
           receiver = op.receiver_id
-          return unless field && receiver && fresh.includes?(receiver) && field.owner.same_type?(owner)
+          return unless field && receiver && (owner = fresh[receiver]?) && field.owner.same_type?(owner)
           source = op.left_id
           if op.initializer_literal
             return unless field.value_type.kind.int32? && source.nil?
@@ -639,15 +644,17 @@ module AdamasV2
         when .call_int32?
           call = op.scalar_call
           receiver = op.receiver_id
-          return unless receiver && fresh.includes?(receiver) && call &&
+          return unless receiver && (owner = fresh[receiver]?) && call &&
                         call.target.inventory.same?(ir.inventory) &&
                         (target = catalog_target(call.target, methods)) && target.allocation_count == 0
           if reference = call.reference_id
-            return unless !call.projection && fresh.includes?(reference) &&
+            # The setter stores a reference to its own class, so the argument
+            # and every arm must have the receiver's class.
+            return unless !call.projection && fresh[reference]?.try(&.same_type?(owner)) &&
                           target.method.owner.same_type?(owner) && target.local_reference_setter
             if choice = call.choice
               choice.each_guard do |guard|
-                return unless fresh.includes?(guard.then_id) && fresh.includes?(guard.else_id)
+                return unless fresh[guard.then_id]?.try(&.same_type?(owner)) && fresh[guard.else_id]?.try(&.same_type?(owner))
               end
             end
           else
@@ -670,10 +677,10 @@ module AdamasV2
           if choice = op.return_choice
             return unless caller_owned && op.left_id.nil?
             choice.each_guard do |guard|
-              return unless fresh.includes?(guard.then_id) && fresh.includes?(guard.else_id)
+              return unless fresh.has_key?(guard.then_id) && fresh.has_key?(guard.else_id)
             end
           elsif caller_owned
-            return unless (selected = op.left_id) && fresh.includes?(selected)
+            return unless (selected = op.left_id) && fresh.has_key?(selected)
           end
         else
           return

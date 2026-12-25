@@ -47,9 +47,10 @@ module AdamasV2
     def initialize(@multi_input = false, @shape_only = false)
     end
 
-    # With only Int32 inputs all link fields start at self and every setter
-    # arm is checked against fresh locals of one class. A representative
-    # suffices for type and initialization checks, never for forwarding.
+    # With only Int32 inputs all link fields start at self. A setter's receiver
+    # and both arms of its choice have the class of the field, so a field can
+    # hold only fresh objects of that class. A representative suffices for
+    # type and initialization checks, never for forwarding.
     def self.for_validation(method : ProjectNativeInstanceMethod) : self
       new(shape_only: independent_inputs?(method))
     end

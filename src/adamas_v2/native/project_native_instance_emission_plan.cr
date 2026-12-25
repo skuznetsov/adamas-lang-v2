@@ -225,13 +225,14 @@ module AdamasV2
         raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedAllocationEffects", "instance emission requires process roots with the selected slot lifetime, a null trap before initialization, and possible collector entry")
       end
       validate_root_slots!
+      classes = @program.instance_classes
       unless @runtime_facts.target_facts.class == NativeTargetFacts &&
              @runtime_facts.target_facts.target_key_sha256 == @runtime_facts.target_key_sha256 &&
-             @classes.size == @program.instance_classes.size &&
+             @classes.size == classes.size &&
              @classes.each_with_index.all? do |entry, index|
                entry.class == ProjectNativeInstancePlannedClass &&
                entry.class_id == index &&
-               entry.klass.type_key.same_type?(@program.instance_classes[index].type_key) &&
+               entry.klass.type_key.same_type?(classes[index].type_key) &&
                entry.layout.target_key_sha256 == @runtime_facts.target_key_sha256
              end &&
              @methods == self.class.methods_for(@program)
@@ -290,9 +291,9 @@ module AdamasV2
       operations : Array(ProjectNativeInstanceIROperation),
       formals : Array(ProjectNativeInstanceIRFormal),
     ) : Bool
-      planned = class_for(ir.method.owner)
       next_id = formals.size
-      receivers = Set(Int32).new
+      receivers = {} of Int32 => ProjectNativeInstanceTypeKey
+      returns_reference = ir.method.result_type.kind.reference?
       states = ProjectNativeInstanceLinkStates.for_validation(ir.method)
       index = 0
       calls = 0
@@ -300,14 +301,16 @@ module AdamasV2
         op = operations[index]
         if op.kind.allocate?
           id = op.result_id
-          return false unless id == next_id && id && !receivers.includes?(id)
+          return false unless id == next_id && id && !receivers.has_key?(id)
           if operations.last.left_id == id
             return false unless ir.returned_local_allocation.try(&.same?(op)) && ir.returned_allocation_index == receivers.size
           end
-          receivers << id
           next_id += 1
           current_initializer = operations[index + 1]?.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
-          validate_initializer!(current_initializer, planned)
+          owner = current_initializer.klass.type_key
+          return false if returns_reference && !owner.same_type?(ir.method.owner)
+          validate_initializer!(current_initializer, class_for(owner))
+          receivers[id] = owner
           current_initializer.field_writes.each do |write|
             index += 1
             init = operations[index]?
@@ -330,20 +333,21 @@ module AdamasV2
           end
         elsif op.kind.call_int32?
           call = op.scalar_call
-          return false unless op.result_id == next_id && op.receiver_id && receivers.includes?(op.receiver_id.not_nil!) &&
+          owner = op.receiver_id.try { |id| receivers[id]? }
+          return false unless op.result_id == next_id && owner &&
                               op.initializer_literal.nil? && call && call.target.inventory.same?(@program.inventory) &&
                               call.target.allocation.nil? &&
                               @program.method_index?(call.target.method) != nil
           if reference_id = call.reference_id
             store = call.target.local_reference_setter
-            return false unless call.projection.nil? && store && receivers.includes?(reference_id) &&
-                                call.target.method.owner.same_type?(ir.method.owner) &&
-                                store.field.owner.same_type?(ir.method.owner) &&
-                                store.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
-                                @program.inventory.resolve_field(ir.method.owner, store.field.name).try(&.same?(store.field))
+            return false unless call.projection.nil? && store && receivers[reference_id]?.try(&.same_type?(owner)) &&
+                                call.target.method.owner.same_type?(owner) &&
+                                store.field.owner.same_type?(owner) &&
+                                store.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner)) &&
+                                @program.inventory.resolve_field(owner, store.field.name).try(&.same?(store.field))
             if choice = call.choice
               return false unless choice.then_id == reference_id
-              return false unless valid_reference_choice?(choice, formals, receivers)
+              return false unless valid_reference_choice?(choice, formals, receivers, owner)
             end
             states.store(op.receiver_id.not_nil!, store.field, reference_id, call.choice)
           elsif call.choice
@@ -352,7 +356,6 @@ module AdamasV2
             return false
           elsif projection = call.projection
             return false unless call.target.projected_scalar_read
-            owner = ir.method.owner
             projection.each_with_index do |step, step_index|
               getter = step.target
               field = getter.reference_getter_read.try(&.field)
@@ -370,8 +373,7 @@ module AdamasV2
               projection.each_with_index do |step, step_index|
                 field = step.target.reference_getter_read.not_nil!.field.not_nil!
                 source_id = links[{current_id, field}]?
-                fresh = source_id && receivers.includes?(source_id) &&
-                        field.value_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner))
+                fresh = source_id && receivers[source_id]?.try { |key| field.value_type.same_type?(ProjectNativeInstanceValueType.reference(key)) }
                 typed = source_id && source_id > 0 && step_index == projection.size - 1 &&
                         (formal = formals[source_id]?) && formal.value_type.kind.reference? &&
                         formal.value_type.same_type?(field.value_type)
@@ -381,7 +383,7 @@ module AdamasV2
             end
             return false unless owner.same_type?(call.target.method.owner)
           else
-            return false unless call.target.method.owner.same_type?(ir.method.owner)
+            return false unless call.target.method.owner.same_type?(owner)
           end
           next_id += 1
           calls += 1
@@ -392,13 +394,13 @@ module AdamasV2
       end
       returned = operations.last
       return false unless returned.kind.return_value? && !receivers.empty? && receivers.size == ir.allocation_count
-      if ir.method.result_type.kind.reference?
+      if returns_reference
         if choice = returned.return_choice
           returned.left_id.nil? && ir.returned_allocation_index.nil? &&
-            ir.returned_local_allocation.nil? && valid_reference_choice?(choice, formals, receivers)
+            ir.returned_local_allocation.nil? && valid_reference_choice?(choice, formals, receivers, ir.method.owner)
         else
           id = returned.left_id
-          !id.nil? && receivers.includes?(id)
+          !id.nil? && receivers.has_key?(id)
         end
       else
         calls > 0 && operations[-2].kind.call_int32? && operations[-2].scalar_call.try(&.reference_id).nil? && returned.left_id == next_id - 1
@@ -408,13 +410,14 @@ module AdamasV2
     private def valid_reference_choice?(
       choice : ProjectNativeInstanceIRReferenceChoice,
       formals : Array(ProjectNativeInstanceIRFormal),
-      receivers : Set(Int32),
+      receivers : Hash(Int32, ProjectNativeInstanceTypeKey),
+      owner : ProjectNativeInstanceTypeKey,
     ) : Bool
       valid = true
       choice.each_guard do |guard|
         formal = formals[guard.parameter_id]?
         valid = false unless guard.parameter_id > 0 && formal && formal.value_type.kind.int32? &&
-                             receivers.includes?(guard.then_id) && receivers.includes?(guard.else_id)
+                             receivers[guard.then_id]?.try(&.same_type?(owner)) && receivers[guard.else_id]?.try(&.same_type?(owner))
         valid = false if guard.then_choice && guard.then_choice.not_nil!.then_id != guard.then_id
         valid = false if guard.else_choice && guard.else_choice.not_nil!.then_id != guard.else_id
         valid = false unless guard.comparison.authorized_for?(@program.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)

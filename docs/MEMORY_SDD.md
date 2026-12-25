@@ -1133,7 +1133,7 @@ Exclude observers, foreign publication, publication of a local object to
 a worker and nested allocating calls. Main may also call forwarding
 methods. Their result is one of two operands that main already owns, and
 a private object can never be an operand. The [sealed plan](../src/adamas_v2/native/project_native_instance_emission_plan.cr)
-checks fresh same-class receivers, constructor writes, exact call
+checks fresh receivers, constructor writes, exact call
 targets, operands and scalar returns. Resolve calls against the exact declaration in
 the same inventory. Main and a local call can lower the same declaration
 separately, while emission uses a single validated body.
@@ -1161,6 +1161,13 @@ corresponding value. The payloads remain readable after the calls.
 The [forwarding product](../spec/native/native_instance_stack_forwarding_product_spec.cr)
 passes forwarded objects to such methods, updates them through both names
 and captures one in a joined reader.
+
+Private objects can have [other classes](../spec/native/native_instance_stack_other_class_product_spec.cr)
+than their method's receiver. Take the size, type id and field layout of
+each site from its own sealed initializer. Only a scalar result permits
+this, so the caller never sees the class. A factory still returns an
+object of its receiver class. The program also plans the classes that only
+methods create, which exposes their finalizers to the observer check.
 
 With no nested allocating calls, the largest method footprint bounds all
 simultaneously active method-local objects. Sum each site's eight-byte
@@ -1278,7 +1285,7 @@ an allocating callee or a change to the output ABI.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The thirty-seven cases cover factory results and method locals,
+It requires a collector-free bundle. The thirty-eight cases cover factory results and method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
 recursive setters, stack cycles with and without a joined reader, factory results read by
@@ -1502,11 +1509,11 @@ after layout or rooting changes. Production keeps the direct root.
 
 ### First method-local allocation and shadow escape facts
 
-In a scalar method, admit one or more same-owner constructions interleaved
+In a scalar method, admit one or more constructions of inventoried classes interleaved
 with fresh alias bindings and calls on previously constructed objects.
 Scalar calls take a decimal Int32 literal and return an Int32. A
-reference setter also takes a local as its first argument. The two
-operands may alias.
+reference setter also takes a local of the receiver's class as its first
+argument. The two operands may alias.
 The final statement must be a scalar call and supplies the result
 of the allocating method.
 In a multi-field constructor, an Int32 operand can be a decimal literal

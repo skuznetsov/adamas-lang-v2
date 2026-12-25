@@ -226,12 +226,15 @@ module AdamasV2
           line << ") {"
         end
         @lines << "entry:"
+        # Sites can create different classes, and each needs its own layout.
+        sites = {} of Int32 => ProjectNativeInstancePlannedClass
+        ir.each_allocation { |site, klass| sites[site.result_id.not_nil!] = @plan.class_for(klass.type_key) }
         if allocation && @method_stack && !factory_result
           # All links between fresh objects stay in this invocation.
           # Reserve distinct storage per site. Header and
           # field initialization still run at the original source operations.
-          ir.allocations.each do |site|
-            @lines << "  #{value_name(site.result_id.not_nil!)} = alloca i8, i64 #{planned.layout.size_bytes}, align 8"
+          sites.each do |id, site|
+            @lines << "  #{value_name(id)} = alloca i8, i64 #{site.layout.size_bytes}, align 8"
           end
         end
         @current_block = "entry"
@@ -259,7 +262,7 @@ module AdamasV2
           if scalar_fields && method_roots && (operation.kind.allocate? || operation.kind.return_value?)
             scalar_fields.materializations_before(operation).each do |entry|
               stored = forwarded_source_value(entry.source, values, forwarded_writes, forwarded_merges)
-              emit_local_field_store(planned, allocated_pointers, values, method_index, formals.size, entry.receiver_id, entry.field, stored)
+              emit_local_field_store(sites[entry.receiver_id], allocated_pointers, values, method_index, formals.size, entry.receiver_id, entry.field, stored)
             end
           end
           case operation.kind
@@ -298,7 +301,7 @@ module AdamasV2
                   end
             suffix = allocation_index == 0 ? "method_#{method_index}" : "method_#{method_index}_alloc_#{result_id}"
             unless @method_stack || factory_result
-              emit_allocation(planned.layout, raw, suffix)
+              emit_allocation(sites[result_id].layout, raw, suffix)
               root = "%result_root"
               if allocation_index > 0
                 root = "%result_root_#{result_id}"
@@ -307,7 +310,7 @@ module AdamasV2
               allocation_roots[result_id] = root
               @lines << "  store volatile ptr #{raw}, ptr #{root}"
             end
-            emit_object_header(planned, raw, suffix)
+            emit_object_header(sites[result_id], raw, suffix)
             allocated_pointers[result_id] = {} of ProjectNativeInstanceField => String
             values[result_id] = raw
             allocation_index += 1
@@ -318,7 +321,7 @@ module AdamasV2
             # Keep reference initialization at its original point, including
             # self edges. Only Int32 stores have a deferred materialization.
             next if scalar_fields && field.value_type.kind.int32?
-            emit_local_field_store(planned, allocated_pointers, values, method_index, formals.size, receiver_id, field, initializer_value(operation, values))
+            emit_local_field_store(sites[receiver_id], allocated_pointers, values, method_index, formals.size, receiver_id, field, initializer_value(operation, values))
           when .call_int32?
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "local allocation call has no SSA result")
@@ -348,7 +351,7 @@ module AdamasV2
               pointers = unless virtual_allocation?(ir, forwarded.receiver_id)
                 allocated_pointers[forwarded.receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
               end
-              values[result_id] = emit_forwarded_leaf(forwarded, planned, pointers, values, call.argument, method_index, operation, forwarded_writes, forwarded_merges)
+              values[result_id] = emit_forwarded_leaf(forwarded, sites[forwarded.receiver_id], pointers, values, call.argument, method_index, operation, forwarded_writes, forwarded_merges)
             else
               if virtual_allocation?(ir, operation.receiver_id.not_nil!)
                 raise NativeInstanceEmissionError.new("MissingForward", "virtual allocation has a non-forwarded local call")

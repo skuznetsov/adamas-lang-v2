@@ -460,8 +460,14 @@ module AdamasV2
 
     def instance_classes : Array(ProjectNativeInstanceClass)
       result = [] of ProjectNativeInstanceClass
-      constructions.each do |construction|
-        result << construction.klass unless result.any? { |candidate| candidate.type_key.same_type?(construction.klass.type_key) }
+      seen = Set(ProjectNativeInstanceTypeKey).new
+      @instructions.each do |item|
+        next unless item.is_a?(ProjectNativeInstanceConstructInstruction)
+        result << item.klass if seen.add?(item.klass.type_key)
+      end
+      # Follow the classes of main with those that only methods create.
+      @method_irs.each do |ir|
+        ir.each_allocation { |_, klass| result << klass if seen.add?(klass.type_key) }
       end
       result
     end

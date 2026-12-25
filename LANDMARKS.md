@@ -83,6 +83,10 @@ publishing it or passing the combined cap invalidates private placement.
 Main may [forward its own references](spec/native/native_instance_stack_forwarding_product_spec.cr)
 alongside such methods. Recheck this if a private object can become an
 operand of a forwarding call.
+A private object can have [another class](spec/native/native_instance_stack_other_class_product_spec.cr)
+than its creator. Size it by its own class. The frame-limit example admits
+one object too many if it uses the creator's size. Recheck when a setter
+or constructor can link two private objects of different classes.
 
 [Single-object factories](docs/MEMORY_SDD.md#caller-owned-factory-results)
 can initialize Int32 fields, a self link and references to other main-frame

@@ -1502,7 +1502,7 @@ describe "ProductCompiler native instance integration" do
         "original-rebind"  => {template.sub("second = first", "obj = first\n    second = first"), alias_error},
         "early-use"        => {template.sub("second = first", "second.step(1)\n    second = first"), "call the scalar method on the exact constructed local"},
         "new-rebind"       => {template.sub("second = first", "first = ::Counter.new(value, 40)\n    second = first"), alias_error},
-        "other-owner"      => {template.sub("first = obj", "first = ::Other.new(value, 40)"), "same-owner constructor"},
+        "other-owner"      => {template.sub("first = obj", "first = ::Other.new(value, 40)"), "requires an exact constructor of a known class"},
         "unknown"          => {template.sub("first = obj", "first = missing"), alias_error},
         "scalar-call"      => {template.sub("first = obj", "first = obj.step(2)"), alias_error},
         "field-store"      => {template.sub("first = obj", "@value = obj"), alias_error},
@@ -1529,7 +1529,7 @@ describe "ProductCompiler native instance integration" do
       {
         "receiver" => {"self.step(-2)", "exact constructed local"},
         "argument" => {"obj.step(value)", "decimal Int32 literal"},
-        "target"   => {"obj.unknown(-2)", "exact same-owner scalar method"},
+        "target"   => {"obj.unknown(-2)", "exact scalar method of the object's class"},
         "reentry"  => {"obj.local(-2)", "cannot reenter its allocating method"},
         "rebind"   => {"obj = ::Counter.new(value, 42)", "bind a fresh local to an already constructed local or alias"},
       }.each do |label, pair|
