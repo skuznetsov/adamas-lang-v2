@@ -141,18 +141,37 @@ which Adamas had the lower minimum.
 | Factory, hot | 2.788 / 2.812 | 2.785 / 2.818 | 0.998 | 24 |
 | Factory, shuffled | 16.910 / 17.165 | 16.812 / 17.164 | 1.000 | 19 |
 
-Only the shuffled step shows a repeatable gap. With `--rust-first` its
-ratio was again 1.023, with Adamas lower in 7 of 40. Adamas calls `llc`
-without a processor, while Rust targets `apple-m1` on macOS. The generic
-schedule adds a register move and loads the result before the store.
-In a local trial, `-mcpu=apple-m1` gave both functions the same normal
-path. The ratio was then 1.001 and 0.993 in the two link orders. The
-compiler does not pass this option yet.
+In that revision only the shuffled step had a repeatable gap. With
+`--rust-first` its ratio was again 1.023, with Adamas lower in 7 of 40.
+Adamas ran `llc` for a generic processor, while Rust targets `apple-m1` on
+macOS. The generic schedule added a register move and loaded the result
+before the store.
 
-Code placement can outweigh such differences. In the same trial the hot
-ratio was 0.771 in one link order and 1.014 in the other, although the
-normal paths matched. A repeatable result in one layout is therefore not
-evidence about the compilers. Only the step was measured in both layouts.
+The backends now pass `-mcpu=apple-m1` to `opt` and `llc` on arm64 macOS.
+The normal paths of all measured functions then match Rust's in instruction
+order. The step tests its sign with an equivalent comparison. The next table
+repeats all modes in both link orders, again with forty processes per row.
+Each cell gives the median ratio and the processes with Adamas lower and
+higher; ties are omitted.
+
+| Operation | Adamas linked first | Rust linked first |
+|---|---:|---:|
+| Read, hot | 1.000, 15/22 | 1.001, 19/21 |
+| Read, shuffled | 1.000, 22/18 | 0.999, 26/13 |
+| Update, hot | 1.000, 21/18 | 1.000, 22/18 |
+| Update, shuffled | 1.000, 19/20 | 1.001, 16/22 |
+| Step, hot | 0.773, 40/0 | 1.007, 8/32 |
+| Step, shuffled | 1.012, 15/25 | 0.996, 26/14 |
+| Factory, hot | 0.999, 24/16 | 1.001, 13/27 |
+| Factory, shuffled | 1.002, 16/24 | 0.998, 20/20 |
+
+The load average was between five and eleven during these runs, so compare
+only the ratios with the first table. Absolute times rose for both compilers.
+
+No gap above 0.1% keeps its direction in both link orders. The 0.773 for the
+hot step is an effect of code placement, not a faster Adamas function: it
+disappears when Rust is linked first. A repeatable result in one layout is
+therefore not evidence about the compilers.
 
 ## Read and wrapping update measurements
 

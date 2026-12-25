@@ -27,7 +27,7 @@ private UNION_TAG_ORACLE_STDOUT = "1\n10\n1\n10\n"
 private UNION_TAG_EXTRACT       = / = extractvalue \{ i1, i32 \} (%\w+), 0/
 
 private UNION_TAG_OBJDUMP_SHA256          = "0f76cf7c856435f4d1394ded85fb711cbc058f3a6d013fa93d293bdc041e1c95"
-private UNION_TAG_RUNTIME_RELEASE_OPCODES = %w(mov cmn csinc ret)
+private UNION_TAG_RUNTIME_RELEASE_OPCODES = %w(cmn mov csinc ret)
 private UNION_TAG_WIDENED_RELEASE_OPCODES = %w(tbnz mov cmp b.eq mov ret mov ret brk)
 
 private def check_union_tag_export_opcodes(

@@ -1222,8 +1222,10 @@ module AdamasV2
       File.write(ir_path, ir)
       run!("llvm_as", [ir_path, "-o", bitcode_path])
       passes = mode == "release" ? "default<O2>,verify" : "verify"
-      run!("opt", ["-passes=#{passes}", bitcode_path, "-o", optimized_path])
-      run!("llc", ["-mtriple=#{@toolchain.target}", "-filetype=obj", optimized_path, "-o", object_path])
+      cpu = NativeTargetCPU.tool_arguments(@toolchain.target)
+      # opt can use the processor only when the module names its target.
+      run!("opt", cpu + ["-passes=#{passes}", bitcode_path, "-o", optimized_path])
+      run!("llc", cpu + ["-mtriple=#{@toolchain.target}", "-filetype=obj", optimized_path, "-o", object_path])
       unless keep_intermediates
         [ir_path, bitcode_path, optimized_path].each { |path| File.delete(path) }
       end

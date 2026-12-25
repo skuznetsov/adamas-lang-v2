@@ -6,6 +6,15 @@ module AdamasV2
   class NativeTargetFactsError < Exception
   end
 
+  # The oldest processor every machine of a target has. Without it LLVM schedules
+  # for a generic one. Clang and rustc use the same baseline for arm64 macOS.
+  module NativeTargetCPU
+    def self.tool_arguments(triple : String) : Array(String)
+      return [] of String unless triple.matches?(/\A(?:arm64|aarch64)-apple-(?:darwin|macosx)[0-9.]*\z/)
+      ["-mcpu=apple-m1"]
+    end
+  end
+
   # A validated, immutable snapshot of the target inputs used by the instance lane.
   # Construction is deliberately limited to `load`; query consumers recheck the
   # manifest and the pinned files before using the snapshot.

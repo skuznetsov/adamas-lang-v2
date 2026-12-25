@@ -95,9 +95,10 @@ module AdamasV2
                else
                  "verify"
                end
-      run_tool!("opt", ["-passes=#{passes}", bitcode_path, "-o", optimized_path])
       target = facts.target_facts.normalized_llvm_triple
-      run_tool!("llc", ["-mtriple=#{target}", "-filetype=obj", optimized_path, "-o", object_path])
+      cpu = NativeTargetCPU.tool_arguments(target)
+      run_tool!("opt", cpu + ["-passes=#{passes}", bitcode_path, "-o", optimized_path])
+      run_tool!("llc", cpu + ["-mtriple=#{target}", "-filetype=obj", optimized_path, "-o", object_path])
 
       link_arguments = @manifest["link_arguments"].as_a.map(&.as_s)
       if collector = collector_path
