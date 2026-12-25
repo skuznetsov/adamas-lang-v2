@@ -15,6 +15,9 @@ DRIVER = ROOT / "tools/benchmarks/graph_lifetime/compile.cr"
 FIXTURES = ROOT / "spec/native/fixtures"
 CASES = (
     ("stack-cycle", "stack", ("elided",), "17\n17\n12\n38\n13\n72\n"),
+    ("stack-recursive-update", "stack", ("elided",),
+     "11\n31\n21\n37\n32\n42\n37\n23\n23\n14\n11\n15\n"),
+    ("bridge-recursive-retention", "stack", ("elided",), "37\n72\n"),
     ("stack-joined", "stack", ("elided",), "17\n17\n38\n13\n40\n15\n"),
     ("stack-joined-factories", "stack", ("elided",), "10\n17\n17\n38\n17\n12\n13\n"),
     ("bridge-invocation-identity", "stack", ("elided",), "17\n17\n72\n12\n"),
@@ -200,6 +203,21 @@ def check_joined_factory_result(out, tools, sdk, env):
                  poison_size=24, expect_stack=True, thread="T1")
 
 
+def check_recursive_store(out, tools, sdk, env):
+    # Main calls a method with no store of its own. Only the method that it
+    # reaches by a tail call writes to the holder.
+    key = "bridge-recursive-retention-elided"
+    ir = (out / f"{key}.ll").read_text()
+    call = re.search(r"^([^\n]+\n)  %value_\d+ = call i32 @(\w+)\(ptr (%\w+), ptr %\w+, i32 3\)\n",
+                     ir, re.MULTILINE)
+    body = call and re.search(rf"^define internal i32 @{call[2]}\([^\n]*\{{\n(.*?)^\}}",
+                              ir, re.MULTILINE | re.DOTALL)
+    if not body or "store " in body[1] or "tail call i32 @" not in body[1]:
+        raise RuntimeError(f"{key}: missing recursive call without a direct store")
+    check_poison(out, key, tools, sdk, env, call[1], call[3], 8, access="WRITE",
+                 poison_size=16, expect_stack=True)
+
+
 def check_case(out, driver, manifests, tools, sdk, env, fixture, profile, mode, expected):
     key = f"{fixture}-{mode}"
     raw = out / f"{key}.ll"
@@ -308,8 +326,9 @@ def main():
         check_poison(out, key, tools, sdk, env, call[0], "%allocated_0", 4)
         check_retained_multisite_factory_child(out, tools, sdk, env)
         check_joined_factory_result(out, tools, sdk, env)
+        check_recursive_store(out, tools, sdk, env)
     count = sum(len(modes) for _, _, modes, _ in CASES)
-    print(f"Native instance ownership ASan checks passed ({count} cases, 11 negative controls).")
+    print(f"Native instance ownership ASan checks passed ({count} cases, 12 negative controls).")
 
 
 if __name__ == "__main__":

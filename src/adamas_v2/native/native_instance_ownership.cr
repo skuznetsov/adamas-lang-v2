@@ -160,7 +160,7 @@ module AdamasV2
         else
           return unless getter_leaf?(ir, entry.klass, fields) ||
                         (method_frame_bytes == 0 && forwarding_leaf?(ir)) ||
-                        (frame && reference_store(ir, fields))
+                        (frame && reference_tail_leaf?(ir, fields, methods))
         end
       end
 
@@ -228,13 +228,14 @@ module AdamasV2
           elsif frame && ir.reference_tail
             arg = instruction.argument.as?(ProjectNativeInstanceReference)
             arg_id = arg && resolve(arg, roots, origins)
+            # The catalog check above covers the emitted body and every
+            # method it can reach, so the counter value does not matter.
             return unless arg_id && instruction.class == ProjectNativeInstanceInvocation &&
-                          (setter = catalog_target(ir, methods)) && ir.method.owner.same_type?(klass.type_key) &&
+                          (callee = catalog_target(ir, methods)) && callee.reference_tail &&
+                          ir.method.owner.same_type?(klass.type_key) &&
                           instruction.argument_count == 1 && instruction.counter &&
                           plan.invocation_root_slot(instruction.result_id).nil? &&
-                          (store = reference_store(setter, fields_by_class[klass.type_key])) &&
-                          store.field.same?(ir.reference_tail.try(&.store).try(&.field)) &&
-                          store.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(roots[arg_id].type_key)) &&
+                          callee.method.parameters[0].value_type.same_type?(ProjectNativeInstanceValueType.reference(roots[arg_id].type_key)) &&
                           scalars.add?(instruction.result_id)
           elsif formal = ir.forwarded_reference_formal
             arg = instruction.argument.as?(ProjectNativeInstanceReference)
@@ -446,22 +447,33 @@ module AdamasV2
       true
     end
 
-    # A non-recursive tail stores its reference formal and returns a literal.
-    # The child may have a different nominal type from its holder.
-    private def self.reference_store(
+    # A tail method optionally stores its reference formal in the receiver,
+    # then returns a literal or passes the same receiver and reference to
+    # another tail method. Neither pointer leaves the program's own frames,
+    # whichever stores run and however deep the recursion goes.
+    private def self.reference_tail_leaf?(
       ir : ProjectNativeInstanceMethodIR,
       fields : Array(ProjectNativeInstanceField),
-    ) : ProjectNativeInstanceReferenceStore?
+      methods : MethodCatalog,
+    ) : Bool
       tail = ir.reference_tail
-      return unless tail && !tail.call && ir.operations.empty? && (store = tail.store)
       method = ir.method
       parameters = method.parameters
-      field = store.field
-      return unless method.result_type.kind.int32? && parameters.size == 2 &&
-                    parameters.none?(&.instance_variable) && parameters[1].value_type.kind.int32? &&
-                    field.owner.same_type?(method.owner) && fields[field.index]?.try(&.same?(field)) &&
-                    field.value_type.kind.reference? && field.value_type.same_type?(parameters[0].value_type)
-      store
+      return false unless tail && ir.operations.empty? && method.result_type.kind.int32? && parameters.size == 2 &&
+                          parameters.none?(&.instance_variable) && parameters[0].value_type.kind.reference? &&
+                          parameters[1].value_type.kind.int32?
+      if store = tail.store
+        field = store.field
+        return false unless field.owner.same_type?(method.owner) && fields[field.index]?.try(&.same?(field)) &&
+                            field.value_type.same_type?(parameters[0].value_type)
+      end
+      if call = tail.call
+        # The target has its own catalog entry and passes this same check.
+        target = call.target
+        return false unless methods[target]?.try(&.reference_tail) && target.owner.same_type?(method.owner) &&
+                            target.parameters.size == 2 && target.parameters[0].value_type.same_type?(parameters[0].value_type)
+      end
+      true
     end
 
     # True for the exact construction whose address is published to the

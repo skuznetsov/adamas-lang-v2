@@ -102,7 +102,8 @@ describe "ProductCompiler bounded main stack placement" do
         result[:code].should eq(0), result[:stderr]
         result[:stdout].should eq("38\n13\n")
       end
-      ir = StackArcProduct.arc_compile(StackArcProduct::ARC_REFERENCE_FIXTURE, File.join(scratch, "collector"), manifest, "debug",
+      foreign = File.join(__DIR__, "fixtures", "instance-bridge-foreign-cycle")
+      ir = StackArcProduct.arc_compile(foreign, File.join(scratch, "collector"), manifest, "debug",
         AdamasV2::NativeInstanceOptimizationMode::ElideLocalOwnership, collector: true)
       ir.should contain("@GC_malloc(")
     end

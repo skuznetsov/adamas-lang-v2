@@ -69,7 +69,7 @@ describe "bounded mutable main graph placement" do
     end
   end
 
-  it "places a main-thread reference mutation on the stack" do
+  it "places direct and recursive reference mutations on the stack" do
     source = <<-CRYSTAL
       class StackGraphValue
         def initialize(@value : ::Int32)
@@ -116,7 +116,8 @@ describe "bounded mutable main graph placement" do
     )
     recursive.should_not eq(source)
     with_stack_graph_source(recursive) do |project|
-      with_stack_graph_emission(project) { |emitted| expect_stack_graph_collector(emitted) }
+      with_stack_graph_emission(project) { |emitted| expect_stack_graph(emitted) }
+      with_stack_graph_emission(project, STACK_GRAPH_ARC_PROFILE) { |emitted| expect_stack_graph_collector(emitted) }
     end
   end
 

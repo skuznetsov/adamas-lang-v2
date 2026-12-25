@@ -1044,9 +1044,9 @@ Allocating methods and factories may appear in the same program. Main
 calls them before creation or after join, and the sealed worker cannot
 allocate. The captured receiver can be a factory result, whose output
 slot belongs to main's frame. The source rules admit a fixed returned
-allocation there and reject a result chosen at run time. If a graph
-factory is present, check the worker's getter against the field's
-declared class. The exact target is unknown, but every candidate lives
+allocation there and reject a result chosen at run time. Check the
+worker's getter against the field's declared class. The exact target is
+unknown, but every candidate lives
 in main until join.
 The [joined factory control](../spec/native/native_instance_stack_joined_factory_product_spec.cr)
 reads a relinked factory result in the worker, reuses it after join and
@@ -1076,18 +1076,26 @@ exceeds the remaining allowance, discard the list and attempt only the
 ordinary heap proof. A failed proof keeps every object on the collector.
 
 Only the frame proof allows a constructor to write its receiver into a
-reference field and a nonrecursive method to replace one such field with
-its reference argument. The setter takes a reference and an Int32, stores
-the exact declared type into a field of the receiver and returns an Int32
-literal. Reject a tail call even if its counter is zero at every call site.
-For exact edges, track the target by construction ID and field index. A store
-through an alias changes future reads, while a saved getter result keeps
-its original construction ID. A [graph factory](#caller-owned-factory-results)
-instead requires a whole-frame proof for reference loads and stores.
-All targets stay in the same frame, so
-rewiring, sharing and cycles require no recursive lifetime traversal.
+reference field and a method to replace one such field with its reference
+argument. The setter takes a reference and an Int32, optionally stores
+the exact declared type into a field of the receiver, then returns an
+Int32 literal or passes the same receiver and reference to another such
+method. The final link can depend on the depth of the recursion, so the
+frame proof does not track which object a field holds. Every constructor
+and setter keeps the field's declared type, and every possible target
+lives in the same frame until main returns. A getter result therefore needs
+only its class. Check every method in the catalog, including those reached
+only by a tail call. Rewiring, sharing and cycles require no recursive
+lifetime traversal, and the counter value does not matter. Recursion uses
+native stack outside the object limit, as it does with the collector.
+Only the heap proof tracks exact links, for its drop schedule.
 `NativeInstanceMainFrame` has no individual drop schedule. A cycle
 cannot enter the heap proof's reverse walk.
+
+The [recursive product](../spec/native/native_instance_stack_recursive_product_spec.cr)
+updates two fields through mutual recursion at zero, negative and large
+counters, reads them back through an alias and shares a factory result
+with a joined reader.
 
 The [cycle product](../spec/native/native_instance_stack_graph_product_spec.cr)
 checks the saved value, a mutual cycle and an untouched self link against
@@ -1178,17 +1186,18 @@ allocating calls, implicit observers and foreign retention. Only the
 on another thread.
 
 For N explicit parameters the sealed IR numbers them 1 through N and
-assigns the new object ID N+1. Record the source ID of each reference
-field once per method. For each invocation check every argument before
+assigns the new object ID N+1. Check once per method that every field
+starts from a formal of its exact type, a literal or the new object.
+For each invocation check every argument before
 publishing the result. A scalar must be a literal or an earlier checked
 SSA value. Resolve each reference to its existing main-frame origin
-and check its nominal type. Bind the fresh ID to this invocation's own
-output slot. Follow the initializer's mapping even when several fields
-use one formal or the constructor permutes two arguments of the same type.
+and check its nominal type. Give each invocation its own output slot.
 The [product tests](../spec/native/native_instance_caller_arguments_product_spec.cr)
-check this mapping against Crystal. In the [nominal case](../spec/native/fixtures/instance-caller-nominal/main.cr)
-the two readers load different offsets. Confusing their source IDs in
-the proof alone must invalidate placement. Evaluation of computed arguments,
+check the initializer's mapping against Crystal, including several fields
+from one formal and two swapped arguments of the same type. In the
+[nominal case](../spec/native/fixtures/instance-caller-nominal/main.cr)
+the two readers load different offsets. Giving a getter result the class
+of the other field in the proof must invalidate placement. Evaluation of computed arguments,
 including mutations and checked arithmetic, stays in source order. An
 overflow in an argument must trap even if its field is never read.
 All caller objects live for the entire main frame. A private method
@@ -1197,11 +1206,10 @@ can borrow those objects under the [one-way rule](#bounded-method-stack-placemen
 The [frame proof](../src/adamas_v2/native/native_instance_ownership.cr)
 indexes each output by its invocation result ID. The signed origin map
 reserves negative IDs for those results so they cannot collide with
-nonnegative construction IDs. Saved aliases carry the original identity.
-For programs with only exact single-site factories, install bound field
-origins independently for each invocation.
-A later setter in main updates the edge for its receiver. A reference
-saved by a getter before the update still denotes the old target.
+nonnegative construction IDs. A getter result gets a negative ID the same
+way. The ID records a class and a lifetime in main, never which object
+it is. The emitted loads and stores decide that, so a reference
+saved by a getter before a later update still denotes the old target.
 Charge the rounded layout at every invocation, including the second
 call of the same factory. All outputs stay live throughout main.
 The 4096-byte object limit includes those results, main constructions
@@ -1246,11 +1254,8 @@ traversal since all nodes live through main.
 
 A multi-site or choosing factory returns the selected address as
 `ptr`. A later setter through that result could change a link visible
-through an earlier alias. If any graph factory is present, use only the
-nominal type and lifetime in main for getter results throughout the
-program. Their negative IDs witness that lifetime and never prove distinct
-objects or exact pointees. Execute the actual loads and stores. This proof
-cannot authorize individual drops, ownership transfer to a worker or a
+through an earlier alias. This is safe because getter results rely only
+on the nominal type and the lifetime in main. This proof cannot authorize individual drops, ownership transfer to a worker or a
 heap schedule. If it fails or exceeds the shared budget, keep the collector.
 
 The [graph product tests](../spec/native/native_instance_caller_graph_product_spec.cr)
@@ -1265,10 +1270,10 @@ an allocating callee or a change to the output ABI.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The thirty-four cases cover factory results and method locals,
+It requires a collector-free bundle. The thirty-six cases cover factory results and method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
-stack cycles with and without a joined reader, factory results read by
+recursive setters, stack cycles with and without a joined reader, factory results read by
 a joined worker and both counted and elided forms of
 a shared child, a joined worker and forwarded references.
 Each executable must produce its fixture's expected
@@ -1306,7 +1311,10 @@ must trip an eight-byte read on the main stack. A tenth poisons a caller's
 object after a private holder stores its address. The projected getter must
 trip a four-byte read on the main stack. An eleventh poisons a captured
 factory result just before main creates the worker. The worker thread
-itself must report the eight-byte read of the main stack. All eleven faults must produce the
+itself must report the eight-byte read of the main stack. A twelfth poisons a
+holder before a recursive call whose first method stores nothing. The
+method reached by the tail call must trip an eight-byte write on the main
+stack. All twelve faults must produce the
 expected access kind and width, empty standard output and exit 72.
 Recheck the injection sites on changes
 to fixtures, layout, drop order or IR names. These controls exercise
