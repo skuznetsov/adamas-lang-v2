@@ -2,7 +2,8 @@
 
 The [field access comparison](field_access/README.md) runs matched
 Adamas and Rust reads, wrapping updates (`--update`), conditional updates
-(`--step`) or two-object factories (`--factory`) on hot and shuffled objects. The
+(`--step`) or two-object factories (`--factory`) on hot and shuffled objects,
+and loops in instance methods (`--loops`). The
 [graph lifetime comparison](graph_lifetime/README.md) measures the
 complete optimized computation for two holders sharing one child.
 

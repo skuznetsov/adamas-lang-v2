@@ -8,6 +8,7 @@ python3 tools/benchmarks/field_access/run.py
 python3 tools/benchmarks/field_access/run.py --update
 python3 tools/benchmarks/field_access/run.py --step
 python3 tools/benchmarks/field_access/run.py --factory
+python3 tools/benchmarks/field_access/run.py --loops
 ```
 
 The runner uses the native toolchain manifest (or
@@ -115,6 +116,49 @@ checks of the returned addresses. It compares each checksum with a separate
 computation and then checks every object. A control that returns the first
 holder and leaves the second unwritten must fail. Allocation, reset and
 the final object checks are outside timing.
+
+## Loops
+
+`--loops` compiles the [loop fixture](../../../spec/native/fixtures/instance-method-loops/main.cr)
+with `bdwgc-8.2.12-hybrid-stack-v1` and ownership elision, and exports four
+methods of `Pair`. The driver checks the layout, requires a loop and the
+expected arithmetic in each body, and rejects collector, malloc, free and
+ownership operations. The [Rust loops](loops.rs) do the same over a safe
+`&mut`, with `checked_add` and an abort where Adamas has a checked `+`.
+
+| Method | Work per iteration |
+|---|---|
+| `fibonacci` | Two field updates with a wrapping addition |
+| `gcd` | One of two arms, selected by the values |
+| `rows` | A checked addition in a nested loop |
+| `walk` | Three ranges of the counter, field updates and checked additions |
+
+The [harness](loop_harness.c) first compares each method with a separate
+reference on small and extreme fields and on negative, zero and small
+counts. The reference uses Euclid's division for `gcd` and a product for
+`rows`. A Fibonacci loop without its stores and a nested loop with one row
+less must fail. The timed part uses 256 objects. Every sample checks the sum
+of the results and the final state of all objects. Times are per iteration,
+and the iterations come from the reference.
+
+On Apple M2 Max with Adamas `ee55571` (LLVM 22.1.8) and Rust 1.100.1
+(LLVM 23.1.8), forty processes ran for each link order. Each cell gives the
+median ratio of the minima within one process and the processes with Adamas
+lower and higher. The times are the median minima with Adamas linked first.
+
+| Loop | Adamas, ns | Rust, ns | Adamas linked first | Rust linked first |
+|---|---:|---:|---:|---:|
+| `fibonacci` | 0.324 | 0.323 | 1.002, 11/29 | 0.999, 22/18 |
+| `gcd` | 0.992 | 0.986 | 1.006, 2/38 | 0.989, 37/3 |
+| `rows` | 0.356 | 0.356 | 1.003, 17/23 | 0.948, 40/0 |
+| `walk` | 0.591 | 0.614 | 0.961, 40/0 | 0.971, 40/0 |
+
+The first three have no lead that survives a change of the link order. Both
+compilers emit the same instructions for `gcd`, so its differences do not
+come from the generated code. `walk` is 3 to 4% faster in both orders. There the
+machine code differs: Adamas loads `@a` again in each iteration, while Rust
+keeps it in a register and has other branches. The cause of the difference
+has not been isolated, and one loop is no evidence of a general lead.
 
 ## Repeated runs
 

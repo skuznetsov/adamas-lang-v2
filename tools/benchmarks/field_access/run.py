@@ -11,6 +11,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 FACTORY_SYMBOLS = ("wrap", "item", "read")
+LOOPS = ("fibonacci", "gcd", "rows", "walk")
+CALLS = 8388608
 
 
 def run(args, **kwargs):
@@ -32,19 +34,22 @@ def name_rust_factory(tools, crate, out):
     run([tools / "llvm-objcopy", *renames, crate, out])
 
 
-def measure(exe, runs):
-    """Run the harness in separate processes. Return each group's ns per call by run."""
-    keys = [(w, i) for w in ("hot", "shuffled") for i in ("adamas", "rust")]
+def measure(exe, runs, workloads, unit):
+    """Run the harness in separate processes. Return each group's ns per unit by run."""
+    keys = [(w, i) for w in workloads for i in ("adamas", "rust")]
     groups = {key: [] for key in keys}
-    print("run,workload,implementation,sample,elapsed_ns,calls,checksum")
+    # Every sample of a loop runs the same number of iterations.
+    counts = {} if unit == "iteration" else dict.fromkeys(workloads, CALLS)
+    print(f"run,workload,implementation,sample,elapsed_ns,{unit}s,checksum")
     for index in range(runs):
         values = {key: [] for key in keys}
         for line in run([exe], capture_output=True).stdout.splitlines():
-            workload, implementation, sample, ns, calls, _ = line.split(",")
+            workload, implementation, sample, ns, count, _ = line.split(",")
             group = values[workload, implementation]
-            if int(sample) != len(group) or int(calls) != 8388608 or int(ns) <= 0:
+            if (int(sample) != len(group) or int(ns) <= 0
+                    or not 0 < int(count) == counts.setdefault(workload, int(count))):
                 raise RuntimeError(f"invalid sample: {line}")
-            group.append(int(ns) / int(calls))
+            group.append(int(ns) / int(count))
             print(f"{index},{line}")
         for key in keys:
             if len(values[key]) != 12:
@@ -53,19 +58,19 @@ def measure(exe, runs):
     return groups
 
 
-def report(groups):
+def report(groups, workloads, unit):
     for key, runs in groups.items():
         name = ",".join(key)
         samples = [value for values in runs for value in values]
         low, _, high = quantiles(samples, n=4)
-        print(f"median_ns_per_call,{name},{median(samples):.3f}")
-        print(f"quartiles_ns_per_call,{name},{low:.3f},{high:.3f}")
-        print(f"range_ns_per_call,{name},{min(samples):.3f},{max(samples):.3f}")
+        print(f"median_ns_per_{unit},{name},{median(samples):.3f}")
+        print(f"quartiles_ns_per_{unit},{name},{low:.3f},{high:.3f}")
+        print(f"range_ns_per_{unit},{name},{min(samples):.3f},{max(samples):.3f}")
         # Interference only adds time. The spread of the best sample of each
         # process shows how far the overall best can be trusted.
         best = [min(values) for values in runs]
-        print(f"best_of_each_run_ns_per_call,{name},{min(best):.3f},{median(best):.3f},{max(best):.3f}")
-    for workload in ("hot", "shuffled"):
+        print(f"best_of_each_run_ns_per_{unit},{name},{min(best):.3f},{median(best):.3f},{max(best):.3f}")
+    for workload in workloads:
         adamas, rust = ([min(values) for values in groups[workload, name]] for name in ("adamas", "rust"))
         lower = sum(a < b for a, b in zip(adamas, rust))
         higher = sum(a > b for a, b in zip(adamas, rust))
@@ -81,12 +86,14 @@ def main():
     modes.add_argument("--step", action="store_true", help="measure a conditional checked/wrapping update")
     modes.add_argument("--factory", action="store_true",
                        help="measure a two-object factory, its selected link and a checked read")
+    modes.add_argument("--loops", action="store_true",
+                       help="measure methods with loops over fields and locals")
     parser.add_argument("--rust-first", action="store_true",
                         help="link Rust before Adamas to check for code placement effects")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
-    mode = next((name for name in ("factory", "step", "update") if getattr(args, name)), "bump")
+    mode = next((name for name in ("factory", "loops", "step", "update") if getattr(args, name)), "bump")
     with tempfile.TemporaryDirectory(prefix="field-access-") as tmp:
         out = Path(tmp)
         env = os.environ.copy()
@@ -105,7 +112,8 @@ def main():
         env["ADAMAS_FIELD_OBJECT"] = str(emitted)
         fixture = {"bump": "instance-bridge-thread-publication", "update": "instance-stack-update",
                    "step": "instance-bridge-field-calls",
-                   "factory": "instance-bridge-independent-factories"}[mode]
+                   "factory": "instance-bridge-independent-factories",
+                   "loops": "instance-method-loops"}[mode]
         run([driver, ROOT / "spec/native/fixtures" / fixture, out / "product", profile], env=env)
         obj = out / "adamas.o"
         llc = Path(document["tools"]["llc"]["path"])
@@ -114,13 +122,14 @@ def main():
         print(run([llc, "--version"], capture_output=True).stdout.splitlines()[0], flush=True)
         run([objcopy, "--redefine-sym", "_main=_adamas_fixture_main", emitted, obj])
         # Checked arithmetic needs std for its abort path.
-        rust = out / ("librust.a" if mode in ("step", "factory") else "rust.o")
+        rust = out / ("librust.a" if mode in ("step", "factory", "loops") else "rust.o")
         rust_mode = {"step": ["--cfg", "conditional_update", "--crate-type=staticlib"],
+                     "loops": ["--crate-type=staticlib"],
                      "factory": ["--crate-type=staticlib", f"--emit=link,obj={out / 'factory.o'}"],
                      }.get(mode, ["--crate-type=lib", "--emit=obj"])
         run(["rustc", "--edition=2021", *rust_mode, "-Copt-level=2", "-Coverflow-checks=off",
              "-Cpanic=abort", "-Clto=off",
-             HERE / ("factory.rs" if mode == "factory" else "leaf.rs"), "-o", rust])
+             HERE / {"factory": "factory.rs", "loops": "loops.rs"}.get(mode, "leaf.rs"), "-o", rust])
         rust_inputs = [rust]
         if mode == "factory":
             # The renamed object comes first. The archive then supplies only std.
@@ -129,7 +138,8 @@ def main():
             rust_inputs = [named, rust]
         exe = out / "measure"
         flags = ["-DFIELD_UPDATE"] if mode == "update" else []
-        harness = HERE / {"step": "step_harness.c", "factory": "factory_harness.c"}.get(mode, "harness.c")
+        harness = HERE / {"step": "step_harness.c", "factory": "factory_harness.c",
+                          "loops": "loop_harness.c"}.get(mode, "harness.c")
         run([document["tools"]["clang"]["path"], "-O2", "-fno-lto", "-Wall", "-Wextra",
              "-Werror", *flags, harness,
              *([*rust_inputs, obj] if args.rust_first else [obj, *rust_inputs]), "-o", exe])
@@ -138,13 +148,16 @@ def main():
         if mode == "factory":
             symbols = ([f"_adamas_{name}" for name in FACTORY_SYMBOLS]
                        + [f"_rust_{name}_body" for name in FACTORY_SYMBOLS])
+        if mode == "loops":
+            symbols = [f"_{language}_{name}" for name in LOOPS for language in ("adamas", "rust")]
         for symbol in symbols:
             listing = run([objdump, "--disassemble", "--disassemble-symbols=" + symbol, exe],
                           capture_output=True).stdout
             if f"<{symbol}>:" not in listing:
                 raise RuntimeError(f"missing disassembly of {symbol}")
             print(listing, end="")
-        report(measure(exe, args.runs))
+        workloads, unit = (LOOPS, "iteration") if mode == "loops" else (("hot", "shuffled"), "call")
+        report(measure(exe, args.runs, workloads, unit), workloads, unit)
 
 
 if __name__ == "__main__":
