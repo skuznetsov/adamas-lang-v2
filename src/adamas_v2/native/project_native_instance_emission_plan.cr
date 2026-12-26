@@ -344,14 +344,14 @@ module AdamasV2
           end
           if reference_id = call.reference_id
             store = call.target.local_reference_setter
-            return false unless call.projection.nil? && store && receivers[reference_id]?.try(&.same_type?(owner)) &&
+            return false unless call.projection.nil? && store && (stored = store.field.value_type.nominal_key) &&
+                                receivers[reference_id]?.try(&.same_type?(stored)) &&
                                 call.target.method.owner.same_type?(owner) &&
                                 store.field.owner.same_type?(owner) &&
-                                store.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner)) &&
                                 @program.inventory.resolve_field(owner, store.field.name).try(&.same?(store.field))
             if choice = call.choice
               return false unless choice.then_id == reference_id
-              return false unless valid_reference_choice?(choice, formals, receivers, owner)
+              return false unless valid_reference_choice?(choice, formals, receivers, stored)
             end
             states.store(op.receiver_id.not_nil!, store.field, reference_id, call.choice)
           elsif call.choice

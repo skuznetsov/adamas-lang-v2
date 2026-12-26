@@ -43,8 +43,8 @@ the same limit covers main plus the largest set of temporary objects that
 can exist at once. If a method with temporaries [calls another](spec/native/fixtures/instance-stack-nested-calls/main.cr),
 both sets count. Calls can reuse this capacity when only Int32 results leave
 the method. The temporary objects can have [other classes](spec/native/fixtures/instance-stack-other-class/main.cr)
-than their creator. Same-class links can form cycles or change conditionally
-between fresh locals. A temporary may also borrow a caller object and
+than their creator. Links between fresh locals can form cycles, change
+conditionally and [join different classes](spec/native/fixtures/instance-stack-linked-classes/main.cr). A temporary may also borrow a caller object and
 read a scalar through that link. It cannot publish a temporary address
 back to its caller. Main can still call methods that return `self` or
 their argument. A [factory](docs/MEMORY_SDD.md#caller-owned-factory-results)

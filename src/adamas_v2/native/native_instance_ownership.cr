@@ -690,13 +690,14 @@ module AdamasV2
             return if caller_owned || call.reference_id || call.projection
           end
           if reference = call.reference_id
-            # The setter stores a reference to its own class, so the argument
-            # and every arm must have the receiver's class.
-            return unless !call.projection && fresh[reference]?.try(&.same_type?(owner)) &&
-                          target.method.owner.same_type?(owner) && target.local_reference_setter
+            # The argument and every arm must have the class of the field
+            # that the setter stores.
+            return unless !call.projection && target.method.owner.same_type?(owner) &&
+                          (stored = target.local_reference_setter.try(&.field.value_type.nominal_key)) &&
+                          fresh[reference]?.try(&.same_type?(stored))
             if choice = call.choice
               choice.each_guard do |guard|
-                return unless fresh[guard.then_id]?.try(&.same_type?(owner)) && fresh[guard.else_id]?.try(&.same_type?(owner))
+                return unless fresh[guard.then_id]?.try(&.same_type?(stored)) && fresh[guard.else_id]?.try(&.same_type?(stored))
               end
             end
           else

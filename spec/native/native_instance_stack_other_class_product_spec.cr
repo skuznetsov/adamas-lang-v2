@@ -129,9 +129,9 @@ describe "ProductCompiler method-local objects of another class" do
     source = File.read(File.join(OTHER_CLASS_PROJECT, "main.cr"))
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("other-class-refusal") do |scratch|
       other_class_refusal(scratch, "argument", source.sub("first.link(second, 0)\n    second.add(2)", "first.link(small, 0)\n    second.add(2)"))
-        .should contain("requires two objects of the same class")
+        .should contain("requires an object of its parameter's class")
       other_class_refusal(scratch, "receiver", source.sub("first.link(second, 0)\n    second.add(2)", "small.link(second, 0)\n    second.add(2)"))
-        .should contain("requires two objects of the same class")
+        .should contain("expected an exact local reference setter")
       other_class_refusal(scratch, "method", source.sub("made.first(100)", "made.small(100)"))
         .should contain("requires an exact scalar method of the object's class")
       other_class_refusal(scratch, "unknown", source.sub("::Small.new(value)", "::Missing.new(value)"))

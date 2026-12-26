@@ -1175,6 +1175,12 @@ returns an Int32 and never touches the receiver's fields, so no private
 address reaches it. A factory cannot make such a call. Lowering rejects
 recursion through allocating methods and more than 64 nested calls.
 
+A setter can [link private objects of different classes](../spec/native/native_instance_stack_linked_classes_product_spec.cr).
+A constructor in a method takes only formals and literals, so a field of
+another class first refers to a caller object. The setter then replaces
+that link. Such a holder has an external edge and keeps its allocation
+in the virtual profiles.
+
 Objects of all active methods exist at the same time. Sum each site's
 eight-byte rounded layout within a method and add the largest sum among
 the methods it calls. Compute this once per method, since the number of
@@ -1582,11 +1588,12 @@ Reject rebinding, aliases of `self` or the parameter, unknown sources,
 reentry, unproven reference stores and incomplete calls.
 
 A [local graph](../spec/native/fixtures/instance-bridge-local-graphs/main.cr)
-can connect fresh objects of the same class with a call such as
+can connect fresh objects with a call such as
 `a.replace(b_alias, 0)`. Both operands must resolve to earlier local
 allocations. The callee stores its first argument in one strong field
 on its receiver and returns a literal. Check the source operands, field,
-method and literal against the sealed IR. The call carries the argument's
+method and literal against the sealed IR. The argument and both arms of
+a choice must have the declared class of the field. The call carries the argument's
 allocation ID separately from the receiver ID. Recursive setters and
 writes through a getter, a parameter or the enclosing receiver are outside
 this proof. Every edge written this way stays inside the method's fresh

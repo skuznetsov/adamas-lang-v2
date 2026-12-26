@@ -1418,8 +1418,8 @@ representation, roots, fixture or toolchain.
 ### Graphs of local objects
 
 In a scalar-returning method, each intermediate holder must be a fresh
-local, and a link joins two locals of one class. Count the scalar fields
-of each object by its own class. At each
+local. A link joins two locals, and the target has the declared class of
+the field. Count the scalar fields of each object by its own class. At each
 [sealed setter](MEMORY_SDD.md#first-method-local-allocation-and-shadow-escape-facts),
 check the ordered write witness and update the target allocation ID for
 that holder and field. Keep the setter call for every physical holder.

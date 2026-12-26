@@ -85,8 +85,11 @@ alongside such methods. Recheck this if a private object can become an
 operand of a forwarding call.
 A private object can have [another class](spec/native/native_instance_stack_other_class_product_spec.cr)
 than its creator. Size it by its own class. The frame-limit example admits
-one object too many if it uses the creator's size. Recheck when a setter
-or constructor can link two private objects of different classes.
+one object too many if it uses the creator's size. A setter can
+[link two classes](spec/native/native_instance_stack_linked_classes_product_spec.cr).
+Check the argument and both arms of a choice against the class of the
+field, not of the receiver. Recheck when a constructor in a method can
+take a private object.
 A method with private objects can [call another one](spec/native/native_instance_stack_nested_calls_product_spec.cr).
 Give the callee root slots after the caller's own and check that a slot
 range covers the widest callee. If the ranges overlap, a collection in the

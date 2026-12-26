@@ -299,7 +299,7 @@ module AdamasV2
       return unless tail && !tail.call && @operations.empty? && self.class.reference_int32_signature?(@method)
       store = tail.store
       return unless store && store.field.owner.same_type?(@method.owner) &&
-                    store.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner)) &&
+                    store.field.value_type.kind.reference? &&
                     @method.parameters[0].value_type.same_type?(store.field.value_type) &&
                     @inventory.resolve_field(@method.owner, store.field.name).try(&.same?(store.field))
       store
@@ -384,6 +384,12 @@ module AdamasV2
       method.name != "initialize" && method.result_type.kind.int32? && parameters.size == 2 &&
         parameters[0].value_type.kind.reference? && parameters[1].value_type.kind.int32? &&
         parameters.none?(&.instance_variable)
+    end
+
+    # The field that a setter writes has the type of its parameter, so this
+    # check alone keeps an object of another class out of the field.
+    protected def self.setter_accepts?(method : ProjectNativeInstanceMethod, argument : ProjectNativeInstanceTypeKey) : Bool
+      method.parameters.first?.try(&.value_type.same_type?(ProjectNativeInstanceValueType.reference(argument))) == true
     end
 
     private def validate! : Nil
@@ -961,7 +967,7 @@ module AdamasV2
         value = ProjectNativeInstanceReferenceTailSource.literal(literal)
         unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
                actual_receiver == receiver_id && actual_reference && actual_reference == reference_id &&
-               owners[actual_reference].same_type?(owner) &&
+               self.class.setter_accepts?(target, owners[actual_reference]) &&
                !value.nil? && value == call.argument
           raise ArgumentError.new("local choice must preserve exact fresh operands and literal")
         end
@@ -1026,8 +1032,8 @@ module AdamasV2
         target = owner.try { |key| @inventory.resolve_method(key, name, 2) }
         store = call.try(&.target.local_reference_setter)
         unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
-               store_receiver_id && reference_id && owner && owners[reference_id].same_type?(owner) &&
-               !value.nil? && target && store && call &&
+               store_receiver_id && reference_id && owner && !value.nil? && target && store && call &&
+               self.class.setter_accepts?(target, owners[reference_id]) &&
                call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
                call.target.method.same?(target) && !target.same?(@method) && call.projection.nil? &&
                call.reference_id == reference_id && call.argument == value && call.choice.nil? &&
@@ -1966,12 +1972,12 @@ module AdamasV2
           raise refusal("UnsupportedLocalAllocationCall", "reference store requires two fresh local objects", expression_handle)
         end
         value = local_call_argument!(origin, expression)
-        unless owners[receiver_id].same_type?(owners[reference_id])
-          raise refusal("UnsupportedLocalAllocationCall", "a local reference setter requires two objects of the same class", expression_handle)
-        end
         target = @inventory.resolve_method(owners[receiver_id], name, 2)
         unless target && !target.same?(@method) && ProjectNativeInstanceMethodIR.reference_int32_signature?(target)
           raise refusal("UnsupportedLocalAllocationCall", "expected an exact local reference setter", expression_handle)
+        end
+        unless ProjectNativeInstanceMethodIR.setter_accepts?(target, owners[reference_id])
+          raise refusal("UnsupportedLocalAllocationCall", "a local reference setter requires an object of its parameter's class", expression_handle)
         end
         if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, expression))
           raise refusal("MacroAdmissionRefused", message, expression_handle)
