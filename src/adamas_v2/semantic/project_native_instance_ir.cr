@@ -103,18 +103,32 @@ module AdamasV2
     end
   end
 
-  # The argument is a literal or an Int32 parameter of the calling method.
+  # One integer operation on literals and Int32 parameters of the calling
+  # method. It belongs to the call and runs just before it.
+  record ProjectNativeInstanceIRComputedArgument,
+    left : Int32 | ProjectNativeInstanceIRFormal,
+    right : Int32 | ProjectNativeInstanceIRFormal,
+    core_binding : ProjectNativeCoreBinding,
+    source : ProjectHirNodeHandle do
+    def kind : ProjectNativeInstanceIROperationKind
+      ProjectNativeInstanceIROperation.int32_kind(core_binding)
+    end
+  end
+
+  alias ProjectNativeInstanceIRScalarArgument = Int32 | ProjectNativeInstanceIRFormal | ProjectNativeInstanceIRComputedArgument
+
   record ProjectNativeInstanceIRCall,
     target : ProjectNativeInstanceMethodIR,
-    argument : Int32 | ProjectNativeInstanceIRFormal,
+    argument : ProjectNativeInstanceIRScalarArgument,
     projection : ProjectNativeInstanceIRProjectionPath? = nil,
     reference_id : Int32? = nil,
     choice : ProjectNativeInstanceIRReferenceChoice? = nil
 
-  # A literal, or the ID of a parameter or object of the calling method.
+  # Either the ID of an object or reference parameter of the calling method,
+  # or a scalar.
   record ProjectNativeInstanceIRFactoryArgument,
-    value_id : Int32?,
-    literal : Int32? = nil
+    reference_id : Int32?,
+    scalar : ProjectNativeInstanceIRScalarArgument? = nil
 
   # The callee returns a new object of its own class, which the calling
   # method then owns like the objects it constructs.
@@ -204,17 +218,20 @@ module AdamasV2
     end
 
     protected def self.binary_int32(result_id : Int32, left_id : Int32, right_id : Int32, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
-      kind = case binding.operation
-             when .int32_checked_add?
-               ProjectNativeInstanceIROperationKind::CheckedAddInt32
-             when .int32_wrapping_add?
-               ProjectNativeInstanceIROperationKind::WrappingAddInt32
-             when .int32_wrapping_subtract?
-               ProjectNativeInstanceIROperationKind::WrappingSubtractInt32
-             else
-               raise ArgumentError.new("integer operation has no supported native instance binding")
-             end
-      new(kind, result_id, nil, left_id, right_id, nil, binding, source)
+      new(int32_kind(binding), result_id, nil, left_id, right_id, nil, binding, source)
+    end
+
+    def self.int32_kind(binding : ProjectNativeCoreBinding) : ProjectNativeInstanceIROperationKind
+      case binding.operation
+      when .int32_checked_add?
+        ProjectNativeInstanceIROperationKind::CheckedAddInt32
+      when .int32_wrapping_add?
+        ProjectNativeInstanceIROperationKind::WrappingAddInt32
+      when .int32_wrapping_subtract?
+        ProjectNativeInstanceIROperationKind::WrappingSubtractInt32
+      else
+        raise ArgumentError.new("integer operation has no supported native instance binding")
+      end
     end
 
     protected def self.return_value(value_id : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
@@ -462,31 +479,32 @@ module AdamasV2
 
     # The factory can keep a reference argument in its result. Both that
     # object and the result live at least as long as the calling method.
-    protected def self.factory_argument(
+    protected def self.factory_reference(
       method : ProjectNativeInstanceMethod,
       node : SyntaxNode,
       type : ProjectNativeInstanceValueType,
-      formals : Array(ProjectNativeInstanceIRFormal),
       locals : Hash(String, Int32),
       owners : Hash(Int32, ProjectNativeInstanceTypeKey),
-    ) : ProjectNativeInstanceIRFactoryArgument?
-      if type.kind.int32?
-        case argument = scalar_argument(node, formals)
-        in Int32                         then ProjectNativeInstanceIRFactoryArgument.new(nil, argument)
-        in ProjectNativeInstanceIRFormal then ProjectNativeInstanceIRFactoryArgument.new(argument.value_id)
-        in Nil                           then nil
-        end
-      elsif node.kind.var? && node.children.empty? && (object = setter_argument(method, node.name, locals, owners)) &&
-            type.same_type?(ProjectNativeInstanceValueType.reference(object[1]))
-        ProjectNativeInstanceIRFactoryArgument.new(object[0])
-      end
+    ) : Int32?
+      return unless node.kind.var? && node.children.empty? && (object = setter_argument(method, node.name, locals, owners))
+      object[0] if type.same_type?(ProjectNativeInstanceValueType.reference(object[1]))
     end
 
-    # A scalar call takes a decimal literal or forwards an Int32 parameter. A
-    # local cannot reuse a parameter's name, so the name alone identifies it.
+    # A decimal literal or an Int32 parameter of the calling method. A local
+    # cannot reuse a parameter's name, so the name alone identifies it.
     protected def self.scalar_argument(node : SyntaxNode, formals : Array(ProjectNativeInstanceIRFormal)) : Int32 | ProjectNativeInstanceIRFormal | Nil
       return ProjectNativeInstanceReferenceTailSource.literal(node) unless node.kind.var? && node.children.empty?
       formals.find { |formal| formal.value_type.kind.int32? && formal.parameter.try(&.name) == node.name }
+    end
+
+    # Whether the call uses an Int32 parameter of the calling method.
+    protected def self.reads_parameter?(argument : ProjectNativeInstanceIRScalarArgument?) : Bool
+      case argument
+      in Int32, Nil                    then false
+      in ProjectNativeInstanceIRFormal then true
+      in ProjectNativeInstanceIRComputedArgument
+        reads_parameter?(argument.left) || reads_parameter?(argument.right)
+      end
     end
 
     # The field that a setter writes has the type of its parameter, so this
@@ -726,17 +744,7 @@ module AdamasV2
         if binary
           op = @operations[cursor]? || raise ArgumentError.new("missing field arithmetic")
           binding = op.core_binding || raise ArgumentError.new("missing field arithmetic binding")
-          valid = case rhs.name
-                  when "+"
-                    op.kind.checked_add_int32? && binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
-                  when "&+"
-                    op.kind.wrapping_add_int32? && binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32WrappingAdd)
-                  when "&-"
-                    op.kind.wrapping_subtract_int32? && binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract)
-                  else
-                    false
-                  end
-          unless valid && op.result_id == next_id && op.receiver_id.nil? && op.left_id == value_id &&
+          unless exact_arithmetic?(rhs.name, op.kind, binding) && op.result_id == next_id && op.receiver_id.nil? && op.left_id == value_id &&
                  op.right_id == 1 && op.field.nil? && op.initializer.nil? && op.scalar_call.nil? &&
                  exact_source?(origin, op.source, rhs)
             raise ArgumentError.new("field arithmetic differs from source or SSA")
@@ -765,6 +773,28 @@ module AdamasV2
         raise ArgumentError.new("field sequence return differs from source or SSA")
       end
       @inventory.bridge.hir_snapshot.resolve(returned.source)
+    end
+
+    private def exact_arithmetic?(name : String?, kind : ProjectNativeInstanceIROperationKind, binding : ProjectNativeCoreBinding) : Bool
+      case name
+      when "+"
+        kind.checked_add_int32? && binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
+      when "&+"
+        kind.wrapping_add_int32? && binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32WrappingAdd)
+      when "&-"
+        kind.wrapping_subtract_int32? && binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract)
+      else
+        false
+      end
+    end
+
+    private def exact_scalar_argument?(origin : ProjectSourceOrigin, node : SyntaxNode, argument : ProjectNativeInstanceIRScalarArgument?) : Bool
+      return false if argument.nil?
+      return self.class.scalar_argument(node, @formals) == argument unless argument.is_a?(ProjectNativeInstanceIRComputedArgument)
+      return false unless node.kind.call? && node.call_form.try(&.operator?) == true && node.children.size == 2
+      left, right = node.children.map { |ref| self.class.scalar_argument(origin.tree.resolve(ref), @formals) }
+      left == argument.left && right == argument.right &&
+        exact_arithmetic?(node.name, argument.kind, argument.core_binding) && exact_source?(origin, argument.source, node)
     end
 
     private def validate_reference_tail!(origin : ProjectSourceOrigin, expression : SyntaxNode, tail : ProjectNativeInstanceReferenceTail) : Nil
@@ -882,7 +912,7 @@ module AdamasV2
           elsif !locals.empty? && value.kind.call? && value.name != "new"
             raise ArgumentError.new("a factory cannot call another factory") if returns_reference
             klass = validate_factory_call!(origin, value, locals, owners, cursor, next_id)
-            reads_scalar ||= factory_reads_scalar?(@operations[cursor])
+            reads_scalar ||= @operations[cursor].factory_call.not_nil!.any? { |argument| self.class.reads_parameter?(argument.scalar) }
             cursor += 1
             locals[name] = next_id
             owners[next_id] = klass
@@ -906,7 +936,7 @@ module AdamasV2
             reads_scalar = true
           else
             validate_local_call!(origin, statement, locals, owners, states, cursor, next_id)
-            reads_scalar ||= @operations[cursor].scalar_call.try(&.argument).is_a?(ProjectNativeInstanceIRFormal)
+            reads_scalar ||= self.class.reads_parameter?(@operations[cursor].scalar_call.try(&.argument))
           end
           cursor += 1
           last_call = next_id
@@ -953,10 +983,6 @@ module AdamasV2
       end
     end
 
-    private def factory_reads_scalar?(operation : ProjectNativeInstanceIROperation) : Bool
-      operation.factory_call.try(&.any? { |argument| argument.value_id.try { |id| @formals[id]? }.try(&.value_type.kind.int32?) }) || false
-    end
-
     private def validate_factory_call!(
       origin : ProjectSourceOrigin,
       expression : SyntaxNode,
@@ -984,7 +1010,13 @@ module AdamasV2
       parameters = target.parameters
       unless call.size == parameters.size && parameters.each_with_index.all? { |parameter, index|
                node = origin.tree.resolve(expression.children[index + 1])
-               self.class.factory_argument(@method, node, parameter.value_type, @formals, locals, owners) == call[index]
+               argument = call[index]
+               if parameter.value_type.kind.int32?
+                 argument.reference_id.nil? && exact_scalar_argument?(origin, node, argument.scalar)
+               else
+                 reference_id = self.class.factory_reference(@method, node, parameter.value_type, locals, owners)
+                 argument.scalar.nil? && !reference_id.nil? && reference_id == argument.reference_id
+               end
              }
         raise ArgumentError.new("factory arguments must match the source and the parameter types")
       end
@@ -1215,7 +1247,6 @@ module AdamasV2
         raise ArgumentError.new("local allocation requires exact receiver calls")
       end
       receiver = origin.tree.resolve(expression.children.first)
-      argument = self.class.scalar_argument(origin.tree.resolve(expression.children.last), @formals)
       operation = @operations[operation_index]? || raise ArgumentError.new("missing local allocation call")
       call = operation.scalar_call
       base = receiver
@@ -1284,9 +1315,10 @@ module AdamasV2
         raise ArgumentError.new("direct local receiver must be a variable") unless receiver.kind.var? && receiver.children.empty?
       end
       target = @inventory.resolve_method(owner, name, 1)
-      unless receiver_id && !argument.nil? && operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == receiver_id &&
+      unless receiver_id && operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == receiver_id &&
              operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? &&
-             operation.core_binding.nil? && operation.initializer.nil? && call && call.reference_id.nil? && call.choice.nil? && call.argument == argument &&
+             operation.core_binding.nil? && operation.initializer.nil? && call && call.reference_id.nil? && call.choice.nil? &&
+             exact_scalar_argument?(origin, origin.tree.resolve(expression.children.last), call.argument) &&
              target && !target.same?(@method) && call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
              call.target.method.same?(target) && target.result_type.kind.int32? && target.parameters.first.value_type.kind.int32? &&
              call.target.reference_tail.nil? && @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
@@ -1867,7 +1899,7 @@ module AdamasV2
               raise refusal("UnsupportedLocalAllocationCall", "a factory cannot call another factory", source)
             end
             operation = lower_factory_call(origin, value, formals, locals, owners, next_id)
-            reads_scalar ||= operation.factory_call.not_nil!.any? { |argument| argument.value_id.try { |id| formals[id]? }.try(&.value_type.kind.int32?) }
+            reads_scalar ||= operation.factory_call.not_nil!.any? { |argument| ProjectNativeInstanceMethodIR.reads_parameter?(argument.scalar) }
             operations << operation
             locals[name] = next_id
             owners[next_id] = operation.factory_call.not_nil!.target.method.owner
@@ -1894,7 +1926,7 @@ module AdamasV2
             operations << operation
           else
             operations << lower_local_call(origin, statement, source, formals, locals, owners, states, next_id)
-            reads_scalar ||= operations.last.scalar_call.try(&.argument).is_a?(ProjectNativeInstanceIRFormal)
+            reads_scalar ||= ProjectNativeInstanceMethodIR.reads_parameter?(operations.last.scalar_call.try(&.argument))
           end
           last_call = next_id
           next_id += 1
@@ -1949,15 +1981,35 @@ module AdamasV2
       end
       arguments = target.parameters.map_with_index do |parameter, index|
         node = origin.tree.resolve(call.children[index + 1])
-        ProjectNativeInstanceMethodIR.factory_argument(@method, node, parameter.value_type, formals, locals, owners) ||
-          raise refusal("UnsupportedLocalAllocationCall", "a factory argument requires a decimal Int32 literal, an Int32 parameter, or an object of the parameter's class",
+        if parameter.value_type.kind.int32?
+          scalar = lower_scalar_argument(origin, node, formals)
+        else
+          reference_id = ProjectNativeInstanceMethodIR.factory_reference(@method, node, parameter.value_type, locals, owners)
+        end
+        if scalar.nil? && reference_id.nil?
+          raise refusal("UnsupportedLocalAllocationCall", "a factory argument requires a decimal Int32 literal, an Int32 parameter, one +, &+ or &- of them, or an object of the parameter's class",
             @inventory.bridge.to_hir(origin.ref(node.ref)))
+        end
+        ProjectNativeInstanceIRFactoryArgument.new(reference_id, scalar)
       end
       leaf = lower_allocating_target(target, call_handle)
       unless ProjectNativeInstanceMethodIR.factory_target?(leaf)
         raise refusal("UnsupportedLocalAllocationCall", "a local can hold the result of a method that returns a new object of its own class", call_handle)
       end
       ProjectNativeInstanceIROperation.call_factory(result_id, receiver_id, ProjectNativeInstanceIRFactoryCall.new(leaf, arguments), call_handle)
+    end
+
+    private def lower_scalar_argument(
+      origin : ProjectSourceOrigin,
+      node : SyntaxNode,
+      formals : Array(ProjectNativeInstanceIRFormal),
+    ) : ProjectNativeInstanceIRScalarArgument?
+      return ProjectNativeInstanceMethodIR.scalar_argument(node, formals) unless node.kind.call?
+      return unless node.call_form.try(&.operator?) == true && node.children.size == 2 && {"+", "&+", "&-"}.includes?(node.name)
+      left, right = node.children.map { |ref| ProjectNativeInstanceMethodIR.scalar_argument(origin.tree.resolve(ref), formals) }
+      return if left.nil? || right.nil?
+      source = @inventory.bridge.to_hir(origin.ref(node.ref))
+      ProjectNativeInstanceIRComputedArgument.new(left, right, scalar_binding!(origin, node, source), source)
     end
 
     private def lower_allocating_target(target : ProjectNativeInstanceMethod, source : ProjectHirNodeHandle, allow_allocation : Bool = true) : ProjectNativeInstanceMethodIR
@@ -2286,9 +2338,9 @@ module AdamasV2
         projection = ProjectNativeInstanceIRProjectionPath.new(steps)
       end
       argument_node = origin.tree.resolve(expression.children.last)
-      argument = ProjectNativeInstanceMethodIR.scalar_argument(argument_node, formals)
+      argument = lower_scalar_argument(origin, argument_node, formals)
       if argument.nil?
-        raise refusal("NonInt32Literal", "the local allocation call requires a decimal Int32 literal or an Int32 parameter", @inventory.bridge.to_hir(origin.ref(argument_node.ref)))
+        raise refusal("NonInt32Literal", "the local allocation call requires a decimal Int32 literal, an Int32 parameter, or one +, &+ or &- of them", @inventory.bridge.to_hir(origin.ref(argument_node.ref)))
       end
       if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, expression))
         raise refusal("MacroAdmissionRefused", message, expression_handle)

@@ -342,6 +342,7 @@ module AdamasV2
           owner = op.receiver_id.try { |id| receivers[id]? }
           return false unless op.result_id == next_id && owner &&
                               op.initializer_literal.nil? && call && call.target.inventory.same?(@program.inventory) &&
+                              valid_scalar_argument?(call.argument, formals) &&
                               (target_index = @program.method_index?(call.target.method)) != nil
           if call.target.allocation
             # The caller reserves roots for the body that the catalog emits.
@@ -440,14 +441,25 @@ module AdamasV2
                           emitted.root_slot_count == target.root_slot_count && call.size == parameters.size
       call.each_with_index.all? do |argument, i|
         type = parameters[i].value_type
-        id = argument.value_id
+        id = argument.reference_id
+        scalar = argument.scalar
         if nominal = type.nominal_key
-          argument.literal.nil? && !id.nil? && valid_stored_object?(id, formals, receivers, nominal, borrow: true)
-        elsif id
-          argument.literal.nil? && id > 0 && formals[id]?.try(&.value_type.same_type?(type)) == true
+          scalar.nil? && !id.nil? && valid_stored_object?(id, formals, receivers, nominal, borrow: true)
         else
-          !argument.literal.nil?
+          id.nil? && !scalar.nil? && valid_scalar_argument?(scalar, formals)
         end
+      end
+    end
+
+    # The emitter takes a parameter's value by its position alone.
+    private def valid_scalar_argument?(argument : ProjectNativeInstanceIRScalarArgument, formals : Array(ProjectNativeInstanceIRFormal)) : Bool
+      case argument
+      in Int32
+        true
+      in ProjectNativeInstanceIRFormal
+        argument.value_type.kind.int32? && formals[argument.value_id]?.try(&.same?(argument)) == true
+      in ProjectNativeInstanceIRComputedArgument
+        valid_scalar_argument?(argument.left, formals) && valid_scalar_argument?(argument.right, formals)
       end
     end
 

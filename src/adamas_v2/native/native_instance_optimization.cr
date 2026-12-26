@@ -1377,7 +1377,7 @@ module AdamasV2
             if index > 0 && (read = operations[index - 1]).kind.field_read? && read.result_id == op.left_id
               source = sources[read]?
               if source.is_a?(ProjectNativeInstanceIROperation) && source.kind.initialize_field? && (formal = source.left_id)
-                # A forwarded parameter is not a fixed cut on that axis.
+                # A parameter or a computed bound is not a fixed cut on that axis.
                 bound = op.right_id ? call.scalar_call.not_nil!.argument : 0
                 guard = NativeInstanceFieldGuard.new(formal, bound) if bound.is_a?(Int32)
               end

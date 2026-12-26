@@ -264,7 +264,7 @@ describe "ProductCompiler methods that call factories" do
   it "refuses other sources of a local object" do
     source = File.read(File.join(METHOD_FACTORY_PROJECT, "main.cr"))
     result = "a local can hold the result of a method that returns a new object of its own class"
-    argument = "a factory argument requires a decimal Int32 literal, an Int32 parameter, or an object of the parameter's class"
+    argument = "a factory argument requires a decimal Int32 literal, an Int32 parameter, one +, &+ or &- of them, or an object of the parameter's class"
     fresh = "bind a fresh local to an already constructed local or alias"
     MethodFactoryBridge.with_scratch("method-factory-refusal") do |scratch|
       manifest = MethodFactoryProduct.arc_manifest(scratch, METHOD_FACTORY_PROFILE)
@@ -307,7 +307,7 @@ describe "ProductCompiler methods that call factories" do
         {"parameter-receiver", "made = leaf.build(34)", "made = other.build(34)", fresh},
         {"self-receiver", "made = leaf.build(34)", "made = self.build(34)", fresh},
         {"rebind", "made = leaf.build(34)", "leaf = leaf.build(34)", fresh},
-        {"computed", "leaf.build(34)", "leaf.build(33 + 1)", argument},
+        {"computed", "leaf.build(34)", "leaf.build(34 * 1)", argument},
         {"reference-for-scalar", "leaf.build(34)", "leaf.build(other)", argument},
         {"scalar-for-reference", "seed.join(leaf, value)", "seed.join(1, value)", argument},
         {"wrong-class", "seed.join(leaf, value)", "seed.join(twig, value)", argument},

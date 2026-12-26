@@ -77,13 +77,13 @@ describe "ProductCompiler parameters forwarded to nested scalar calls" do
 
   it "refuses other names and positions for a parameter" do
     source = File.read(File.join(FORWARDED_PROJECT, "main.cr"))
-    argument = "the local allocation call requires a decimal Int32 literal or an Int32 parameter"
+    argument = "the local allocation call requires a decimal Int32 literal, an Int32 parameter, or one +, &+ or &- of them"
     literal = "the local allocation call requires a decimal Int32 literal"
     ForwardedBridge.with_scratch("forwarded-argument-refusal") do |scratch|
       {
         {"unknown name", "    made.triple(third)\n", "    made.triple(fourth)\n", argument},
         {"local", "    made.triple(third)\n", "    made.triple(made)\n", argument},
-        {"sum", "    made.triple(third)\n", "    made.triple(third + 1)\n", argument},
+        {"product", "    made.triple(third)\n", "    made.triple(third * 1)\n", argument},
         {"field", "    made.triple(third)\n", "    made.triple(@n)\n", argument},
         {"call", "    made.triple(third)\n", "    made.triple(made.third)\n", argument},
         {"reference parameter", "    leaf.nested(value)\n", "    leaf.nested(other)\n", argument},

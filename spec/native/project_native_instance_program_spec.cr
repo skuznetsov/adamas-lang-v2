@@ -6393,9 +6393,71 @@ describe "parameters forwarded to nested scalar calls" do
       .sub("    a.link(0).read(2)", "    a.link(0).read(2)\n    a.link(0).read(3)")
     source = source.split("puts(owner.local(9))", 2).first + "puts(owner.local(9, 0))\n"
     # At -2 and -5 the write reaches the object that the first read selects.
-    {"0" => 0, "limit" => nil, "value" => nil}.each do |bound, origin|
+    {"0" => 0, "limit" => nil, "value" => nil, "limit + 0" => nil, "0 + 0" => nil}.each do |bound, origin|
       origins = series_selection_origins(source.sub("b.change(10)", "b.change(#{bound})"))
       origins.should eq([nil, origin, origin || 1])
+    end
+  end
+end
+
+describe "arguments computed for nested calls" do
+  it "seals the operator, operands and source of each argument" do
+    project = File.realpath(File.expand_path("fixtures/instance-stack-computed-arguments", __DIR__))
+    _, program = build_instance_program(project, "computed-arguments")
+    argument_type = AdamasV2::ProjectNativeInstanceIRFactoryArgument
+    # A call takes the new argument at the given place, or as its only one.
+    issue = ->(ir : AdamasV2::ProjectNativeInstanceMethodIR, index : Int32, place : Int32?, argument : AdamasV2::ProjectNativeInstanceIRScalarArgument) do
+      ops = ir.operations.dup
+      op = ops[index]
+      if place
+        arguments = op.factory_call.not_nil!.to_a
+        arguments[place] = argument_type.new(nil, argument)
+        factory = AdamasV2::ProjectNativeInstanceIRFactoryCall.new(op.factory_call.not_nil!.target, arguments)
+      else
+        call = op.scalar_call.not_nil!.copy_with(argument: argument)
+      end
+      ops[index] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+        op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, call: call, factory: factory)
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    sites = [] of {AdamasV2::ProjectNativeInstanceMethodIR, Int32, Int32?, AdamasV2::ProjectNativeInstanceIRComputedArgument}
+    program.method_irs.each do |ir|
+      ir.operations.each_with_index do |op, index|
+        argument = op.scalar_call.try(&.argument)
+        sites << {ir, index, nil, argument} if argument.is_a?(AdamasV2::ProjectNativeInstanceIRComputedArgument)
+        op.factory_call.try &.each_with_index do |passed, place|
+          scalar = passed.scalar
+          sites << {ir, index, place, scalar} if scalar.is_a?(AdamasV2::ProjectNativeInstanceIRComputedArgument)
+        end
+      end
+    end
+    names = ->(operand : Int32 | AdamasV2::ProjectNativeInstanceIRFormal) do
+      operand.is_a?(Int32) ? operand : operand.parameter.not_nil!.name
+    end
+    sums = sites.select { |ir, _, _, _| ir.method.name == "sums" }.map { |_, _, _, argument| {names.call(argument.left), argument.kind.to_s, names.call(argument.right)} }
+    sums.should eq([
+      {"value", "CheckedAddInt32", 1}, {2, "CheckedAddInt32", "value"}, {"value", "CheckedAddInt32", -3},
+      {"value", "CheckedAddInt32", "value"}, {4, "CheckedAddInt32", 5}, {"value", "WrappingSubtractInt32", 6},
+    ])
+    sites.count { |_, _, place, _| !place.nil? }.should eq(6)
+    bindings = sites.map { |_, _, _, argument| argument.core_binding }.uniq!(&.operation)
+    bindings.size.should eq(3)
+
+    sites.each do |ir, index, place, sealed|
+      issue.call(ir, index, place, sealed)
+      message = place ? /factory arguments must match/ : /exact constructed receiver/
+      other = sites.find! { |_, _, _, argument| argument.source != sealed.source }[3]
+      foreign = sites.find! { |owner, _, _, _| !owner.same?(ir) }[0].formals.last
+      wrong = [7777, ir.formals.last, sealed.left, sealed.right, other, sealed.copy_with(source: other.source)] of AdamasV2::ProjectNativeInstanceIRScalarArgument
+      (ir.formals + [foreign, 7777]).each do |operand|
+        wrong << sealed.copy_with(left: operand) unless operand == sealed.left
+        wrong << sealed.copy_with(right: operand) unless operand == sealed.right
+      end
+      wrong << sealed.copy_with(left: sealed.right, right: sealed.left) unless sealed.left == sealed.right
+      bindings.each { |binding| wrong << sealed.copy_with(core_binding: binding) unless binding.operation == sealed.core_binding.operation }
+      wrong.each do |argument|
+        expect_raises(ArgumentError, message) { issue.call(ir, index, place, argument) }
+      end
     end
   end
 end
@@ -6423,7 +6485,8 @@ describe "factory calls in Int32 methods" do
     near, far, made = calls.map { |index| holds.operations[index].result_id.not_nil! }
     calls.map { |index| holds.operations[index].receiver_id }.should eq([seed, near, leaf])
     # The parameters are the receiver, other and value, in this order.
-    sealed.map(&.map { |argument| {argument.value_id, argument.literal} }).should eq([[{leaf, nil}, {2, nil}], [{1, nil}, {nil, 33}], [{nil, 34}]])
+    value = holds.formals[2]
+    sealed.map(&.map { |argument| {argument.reference_id, argument.scalar} }).should eq([[{leaf, nil}, {nil, value}], [{1, nil}, {nil, 33}], [{nil, 34}]])
 
     message = /factory arguments must match/
     calls.each_with_index do |index, position|
@@ -6431,8 +6494,9 @@ describe "factory calls in Int32 methods" do
       call = sealed[position]
       replace.call(holds, index, forge.call(op, call_type.new(call.target, call.to_a))).root_slot_count.should eq(holds.root_slot_count)
       call.each_with_index do |argument, place|
-        [argument_type.new(nil), argument_type.new(0), argument_type.new(twig), argument_type.new(made), argument_type.new(far),
-         argument_type.new(nil, 35), argument_type.new(argument.value_id, 35)].each do |wrong|
+        [argument_type.new(nil), argument_type.new(0), argument_type.new(2), argument_type.new(twig), argument_type.new(made), argument_type.new(far),
+         argument_type.new(nil, 35), argument_type.new(nil, holds.formals[1]),
+         argument_type.new(argument.reference_id || leaf, argument.scalar || 35)].each do |wrong|
           arguments = call.to_a
           arguments[place] = wrong
           expect_raises(ArgumentError, message) { replace.call(holds, index, forge.call(op, call_type.new(call.target, arguments))) }

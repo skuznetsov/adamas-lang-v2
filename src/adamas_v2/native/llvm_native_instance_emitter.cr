@@ -288,7 +288,7 @@ module AdamasV2
             values[operation.result_id.not_nil!] = result
           when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "integer arithmetic has no SSA result")
-            emit_arithmetic(ir, operation, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index)
+            emit_arithmetic(ir, operation.kind, operation.core_binding, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index)
             values[result_id] = value_name(result_id)
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
@@ -345,7 +345,7 @@ module AdamasV2
                          else
                            value(values, reference_id)
                          end
-              @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, ptr #{argument}, i32 #{call_argument(values, call)})"
+              @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, ptr #{argument}, i32 #{scalar_argument(ir, values, call.argument, "%argument_#{result_id}", method_index)})"
               values[result_id] = value_name(result_id)
             elsif forwarded = @field_schedule.try { |schedule| schedule.forwards[operation]? }
               forwarded_writes ||= {} of Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation) => String
@@ -353,7 +353,8 @@ module AdamasV2
               pointers = unless virtual_allocation?(ir, forwarded.receiver_id)
                 allocated_pointers[forwarded.receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
               end
-              values[result_id] = emit_forwarded_leaf(forwarded, sites[forwarded.receiver_id], pointers, values, call_argument(values, call), method_index, operation, forwarded_writes, forwarded_merges)
+              argument = scalar_argument(ir, values, call.argument, "%argument_#{result_id}", method_index)
+              values[result_id] = emit_forwarded_leaf(forwarded, sites[forwarded.receiver_id], pointers, values, argument, method_index, operation, forwarded_writes, forwarded_merges)
             else
               if virtual_allocation?(ir, operation.receiver_id.not_nil!)
                 raise NativeInstanceEmissionError.new("MissingForward", "virtual allocation has a non-forwarded local call")
@@ -372,7 +373,7 @@ module AdamasV2
                   end
                 end
               end
-              arguments = "ptr #{receiver}, i32 #{call_argument(values, call)}"
+              arguments = "ptr #{receiver}, i32 #{scalar_argument(ir, values, call.argument, "%argument_#{result_id}", method_index)}"
               if call.target.allocation
                 # The catalog body fixes the calling convention for both this
                 # call and main. All nested scalar calls share the last range.
@@ -394,7 +395,7 @@ module AdamasV2
             unless @method_stack || method_roots
               raise NativeInstanceEmissionError.new("MissingRoot", "nested factory call has no caller roots")
             end
-            values[result_id] = emit_factory_call(call, result_id, value(values, operation.receiver_id), values, factory_root)
+            values[result_id] = emit_factory_call(ir, call, result_id, value(values, operation.receiver_id), values, factory_root, method_index)
             factory_root += call.target.allocation_count
           when .return_value?
             if choice = operation.return_choice
@@ -529,9 +530,23 @@ module AdamasV2
       condition.name
     end
 
-    private def call_argument(values : Hash(Int32, String), call : ProjectNativeInstanceIRCall) : String
-      argument = call.argument
-      argument.is_a?(Int32) ? argument.to_s : value(values, argument.value_id)
+    # A computed argument runs here even if the callee ignores it.
+    private def scalar_argument(
+      ir : ProjectNativeInstanceMethodIR,
+      values : Hash(Int32, String),
+      argument : ProjectNativeInstanceIRScalarArgument,
+      result : String,
+      method_index : Int32,
+    ) : String
+      case argument
+      in Int32                         then argument.to_s
+      in ProjectNativeInstanceIRFormal then value(values, argument.value_id)
+      in ProjectNativeInstanceIRComputedArgument
+        left = scalar_argument(ir, values, argument.left, result, method_index)
+        right = scalar_argument(ir, values, argument.right, result, method_index)
+        emit_arithmetic(ir, argument.kind, argument.core_binding, left, right, result, method_index)
+        result
+      end
     end
 
     private def emit_forwarded_leaf(
@@ -595,7 +610,7 @@ module AdamasV2
         when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
           id = op.result_id.not_nil!
           result = "%#{forward_prefix}_#{id}"
-          emit_arithmetic(forwarded.leaf, op, value(values, op.left_id), value(values, op.right_id), result, method_index)
+          emit_arithmetic(forwarded.leaf, op.kind, op.core_binding, value(values, op.left_id), value(values, op.right_id), result, method_index)
           values[id] = result
         when .return_value?
           return value(values, op.left_id)
@@ -678,14 +693,15 @@ module AdamasV2
 
     private def emit_arithmetic(
       ir : ProjectNativeInstanceMethodIR,
-      operation : ProjectNativeInstanceIROperation,
+      kind : ProjectNativeInstanceIROperationKind,
+      binding : ProjectNativeCoreBinding?,
       left : String,
       right : String,
       result : String,
       method_index : Int32,
     ) : Nil
-      binding = operation.core_binding || raise NativeInstanceEmissionError.new("MissingCoreBinding", "integer arithmetic has no authenticated primitive binding")
-      case operation.kind
+      raise NativeInstanceEmissionError.new("MissingCoreBinding", "integer arithmetic has no authenticated primitive binding") unless binding
+      case kind
       when .checked_add_int32?
         unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "checked add lacks source-authenticated Int32#+ authority")
@@ -1349,11 +1365,13 @@ module AdamasV2
     # The callee uses the same calling convention as for main. On the heap no
     # later call reuses the roots of the callee's own objects.
     private def emit_factory_call(
+      ir : ProjectNativeInstanceMethodIR,
       call : ProjectNativeInstanceIRFactoryCall,
       result_id : Int32,
       receiver : String,
       values : Hash(Int32, String),
       root_offset : Int32,
+      method_index : Int32,
     ) : String
       callee = emitted_method(call.target)
       symbol = @plan.method_symbol(callee)
@@ -1362,7 +1380,12 @@ module AdamasV2
         args << "ptr " << receiver
         callee.method.parameters.each_with_index do |parameter, index|
           argument = call[index]
-          args << ", " << llvm_type(parameter.value_type) << ' ' << (argument.literal || value(values, argument.value_id))
+          passed = if scalar = argument.scalar
+                     scalar_argument(ir, values, scalar, "%argument_#{result_id}_#{index}", method_index)
+                   else
+                     value(values, argument.reference_id)
+                   end
+          args << ", " << llvm_type(parameter.value_type) << ' ' << passed
         end
       end
       if @method_stack

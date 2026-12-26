@@ -705,7 +705,7 @@ module AdamasV2
           return unless call.each_with_index.all? do |argument, i|
                           type = target.method.parameters[i].value_type
                           next true unless nominal = type.nominal_key
-                          argument.value_id.try { |value| stored_object_outlives?(value, nominal, fresh, formals) }
+                          argument.reference_id.try { |value| stored_object_outlives?(value, nominal, fresh, formals) }
                         end
           return if factory[:bytes] > MAIN_STACK_LIMIT - total
           total += factory[:bytes]

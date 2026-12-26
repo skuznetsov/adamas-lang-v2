@@ -1335,13 +1335,26 @@ parameter object, so a call cannot switch to another parameter or method.
 A number carries no address. Frame sizes, root ranges and lifetimes do not
 depend on it. One proof does: a leaf that compares a field with its
 argument gives a fixed cut on the caller's parameter only when the argument
-is a literal. With a forwarded bound the two arms stay unrelated to earlier
+is a literal. With any other bound the two arms stay unrelated to earlier
 selections, and a later linked read selects its value again.
 
-A method with several Int32 parameters must use one in a choice or pass one
-on. The second argument of a setter, which the callee ignores, and the
-argument of a getter stay literals. A sum, a field or a local cannot be an
-argument yet. Recheck the comparison rule when computed arguments are added.
+The argument can also be
+[one sum or difference](../spec/native/native_instance_stack_computed_arguments_product_spec.cr):
+`+`, `&+` or `&-` on two operands, each a decimal literal or an Int32
+parameter. The operation belongs to the call and has no value ID, so the
+numbering of objects and results stays the same. Validation resolves the
+operator, both operands and the exact source node again. The emission plan
+requires each parameter to be the caller's own.
+
+The caller computes the argument just before the call, after any getters in
+the receiver. An overflow of `+` traps there, even if the callee ignores
+its parameter. All arguments of a factory call are ready before it starts.
+
+A method with several Int32 parameters must use one in a choice or in an
+argument. The second argument of a setter, which the callee ignores, and
+the argument of a getter stay literals. A nested sum, a field or a local
+cannot be an argument yet. Recheck the order of reads and writes when an
+argument can read a field.
 
 #### Allocating calls in factories
 
@@ -1374,7 +1387,7 @@ an allocating method. Recheck the split when factories can call each other.
 An Int32 method can
 [keep the result of a factory](../spec/native/native_instance_stack_method_factories_product_spec.cr)
 in a local. The receiver is an object that the method owns. An argument is
-a decimal literal, an Int32 parameter, a reference parameter or an owned
+a [scalar argument](#scalar-arguments-of-nested-calls), a reference parameter or an owned
 object of the parameter's class. The result is always new, so the method
 can use it like an object from its own constructor. It can alias, update
 or link the result and call its methods, including another factory.
@@ -1661,8 +1674,8 @@ after layout or rooting changes. Production keeps the direct root.
 
 In a scalar method, admit one or more constructions of inventoried classes interleaved
 with fresh alias bindings and calls on previously constructed objects.
-Scalar calls take a decimal Int32 literal or an
-[Int32 parameter](#scalar-arguments-of-nested-calls) and return an Int32. A
+Scalar calls take a decimal Int32 literal, an Int32 parameter or
+[one sum of them](#scalar-arguments-of-nested-calls) and return an Int32. A
 reference setter also takes a local of the receiver's class as its first
 argument. The two operands may alias.
 The final statement must be a scalar call and supplies the result

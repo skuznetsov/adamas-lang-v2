@@ -102,10 +102,12 @@ An Int32 method can [call a factory](spec/native/native_instance_stack_method_fa
 and owns every object of that call. Give each call its own root slots for
 those objects. If two calls share them, a collection loses the first
 result. Recheck when a call can be conditional or repeated.
-A nested scalar call can [pass on an Int32 parameter](spec/native/native_instance_stack_forwarded_arguments_product_spec.cr).
+A nested scalar call can [pass on an Int32 parameter](spec/native/native_instance_stack_forwarded_arguments_product_spec.cr)
+or [a sum](spec/native/native_instance_stack_computed_arguments_product_spec.cr).
 A leaf that compares a field with such an argument gives no fixed cut. If
-the optimizer takes one, a later linked read returns a stale value. Recheck
-when an argument can be computed.
+the optimizer takes one, a later linked read returns a stale value. The
+caller computes the sum even if the callee ignores it, so an overflow still
+traps. Recheck when an argument can read a field.
 A method with private objects can [call another one](spec/native/native_instance_stack_nested_calls_product_spec.cr).
 Give the callee root slots after the caller's own and check that a slot
 range covers the widest callee. If the ranges overlap, a collection in the
