@@ -1,4 +1,5 @@
 require "set"
+require "./project_function_inventory"
 
 module AdamasV2
   enum ProjectNativeMacroReceiverForm
@@ -139,7 +140,7 @@ module AdamasV2
     @instance_defs_by_nominal : Hash(NodeRef, Array(String))
     @source_core_def_names : Hash(PinnedCrystalMacroLookupReceiver, Array(String))
 
-    def initialize(@tree : SyntaxTree)
+    def initialize(@tree : SyntaxTree, @declared_failure_enums : Set(NodeRef) = Set(NodeRef).new)
       @parents = {} of NodeRef => NodeRef
       @root_def_names = [] of String
       @nominal_keys = {} of NodeRef => String
@@ -446,6 +447,9 @@ module AdamasV2
           return refusal("native macro admission cannot model compile-time TypeOf operands", node.span)
         end
         next if callable_ancestor?(node.ref)
+        # The failure inventory checked every member and its initializer.
+        # This exemption is confined to members of those exact root enums.
+        next if declared_failure_enum_member?(node)
         if node.kind.call? || node.kind.call_with_block?
           if nominal_owner_for_call(node.ref)
             return refusal("native macro admission cannot model declaration-time calls in nominal bodies", node.span)
@@ -493,6 +497,7 @@ module AdamasV2
         next if callable_ancestor?(ref)
 
         node = @tree.resolve(ref)
+        next if declared_failure_enum_member?(node)
         if node.kind.call? || node.kind.call_with_block?
           if unknown.lexical_owner
             return refusal("native macro admission cannot model declaration-time calls in nominal bodies", node.span)
@@ -669,6 +674,12 @@ module AdamasV2
       nil
     end
 
+    private def declared_failure_enum_member?(node : SyntaxNode) : Bool
+      return false unless node.kind.enum_member?
+      owner = enum_owner_for(node.ref)
+      owner.try { |declaration| @declared_failure_enums.includes?(declaration.ref) } || false
+    end
+
     private def declaration_name_info(node : SyntaxNode) : NamedTuple(name: String, span: SourceSpan)?
       path_ref = node.children.first?
       return nil unless path_ref
@@ -821,9 +832,18 @@ module AdamasV2
       build_source_def_index unless refusal
       contexts = {} of ProjectDeclarationCallSite => ProjectNativeMacroCallContext
       unless refusal
+        failure_enum_refs = Set(NodeRef).new
+        root = @origins.root_origin
+        if ProjectFunctionInventory.typed_failure_project?(@origins) &&
+           root.tree.nodes.any?(&.kind.enum_def?) && root.tree.nodes.any?(&.kind.failure_restriction?)
+          inventory = ProjectFunctionInventory.build(@origins)
+          root.tree.nodes.each do |node|
+            failure_enum_refs << node.ref if node.kind.enum_def? && inventory.failure_declaration?(root, node)
+          end
+        end
         @origins.origins.each do |origin|
           tree = origin.tree
-          walker = ProjectNativeMacroSourceTreeWalker.new(tree)
+          walker = ProjectNativeMacroSourceTreeWalker.new(tree, origin.same?(root) ? failure_enum_refs : Set(NodeRef).new)
           tree_refusal = walker.aggregate_project_tree_refusal
           if tree_refusal
             refusal = tree_refusal

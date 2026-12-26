@@ -28,6 +28,15 @@ int main()
         output.kind != UINT32_C(0x8142) || output.payload_size != UINT32_C(1)) {
         return 1;
     }
+    const uint8_t partial[] = {0x00, 0x07, 0x00, 0x01};
+    for (uint64_t size = 3; size <= 4; ++size) {
+        output = sentinel;
+        const int32_t expected = size == 3 ? FRAME_TRUNCATED_HEADER : FRAME_TRUNCATED_PAYLOAD;
+        if (adamas_decode_frame(partial, size, &output) != expected ||
+            output.kind != sentinel.kind || output.payload_size != sentinel.payload_size) {
+            return 1;
+        }
+    }
     output = sentinel;
     if (adamas_decode_frame(nullptr, 0, &output) != FRAME_INVALID_ARGUMENT ||
         output.kind != sentinel.kind || output.payload_size != sentinel.payload_size) {

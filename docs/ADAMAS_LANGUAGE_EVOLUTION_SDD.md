@@ -18,8 +18,9 @@ hosted scalar C export with `Int32` and checked `UInt64`. A borrowed
 byte export adds a read-only bounded view, distinct offsets and counts,
 and a `UInt32` transport result. The native frame export uses the same
 input with a fixed C result layout and a closed status type.
-Native typed failure lowering emits private scalar callables tested
-through an LLVM driver. A source-level entry point remains open.
+Native typed failures support finite error sets, propagation and recovery
+at the program root. Hosted code can map named errors to C statuses.
+The borrowed byte reader and the frame decoder use this same channel.
 The remaining proposals come from the November 28,
 2026 discussion and design reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
@@ -555,15 +556,18 @@ the [semantic](SEMANTIC_SDD.md), [memory](MEMORY_SDD.md) and
 
 ## Views, arrays and cost contracts
 
-This section is a proposal for review. No part of it is implemented. The
-operation names are placeholders, and the source syntax is undecided.
+This section is a proposal for review. The fallible read and `?.` are
+implemented as [described below](#concrete-error-sets-and-recovery), and
+[Int32 array fields](OPTIMIZATION_SDD.md) exist for Crystal sources only.
+Views with a remainder and the allocation contract are not implemented.
+Their operation names are placeholders, and the source syntax is undecided.
 
 ### A prefix and its remainder
 
-The [frame decoder](../spec/native/fixtures/hosted_native_frame/frame.adm)
-states the header width as the constant `header_size` and implies it again
-through the offset and width of its last read. Nothing relates the two. If
-the constant is 3 instead of 4, the decoder accepts two truncated frames.
+The first [frame decoder](../spec/native/fixtures/hosted_native_frame/legacy_header.adm)
+stated the header width as the constant `header_size` and implied it again
+through the offset and width of its last read. Nothing related the two. If
+the constant is 3 instead of 4, that decoder accepts two truncated frames.
 
 | Input bytes | Required status | With the wrong constant | Reported by a fallible read |
 | --- | --- | --- | --- |
@@ -573,6 +577,9 @@ the constant is 3 instead of 4, the decoder accepts two truncated frames.
 A changed copy of the decoder produced the first result in debug and
 release. The second follows from the source and still needs a run.
 Replacing the fallback read therefore closes only half of the fault.
+The [current decoder](../spec/native/fixtures/hosted_native_frame/frame.adm)
+uses the fallible read and computes the payload extent from the offset of its
+last read. The author still writes the width of that read by hand.
 
 One operation should return both the value and the unread remainder, or fail
 without changing any position. Take the available payload extent from that
@@ -681,9 +688,9 @@ cost of allocation.
 
 ### Proposed order
 
-1. Byte views with a remainder, after the fallible read replaces the
-   fallback read. The hosted decoder is the witness.
+1. Byte views with a remainder. The hosted decoder is the witness.
 2. Fixed-size arrays of `Int32` with checked reads and writes in loops.
+   Crystal sources have them as object fields.
 3. Growable arrays, after the decision about changes under a live view.
 4. The allocation contract, after placement proofs for each function.
 
@@ -704,9 +711,10 @@ size = (try read_header(bytes)).payload_size
 
 Both lines have the same meaning. An error leaves the enclosing function
 through its failure channel. On success the member is read from the value.
-Neither the `.adm` parser nor pinned Crystal accepts `?.` after a closing
-parenthesis today, so the form is free there. A `.cr` file keeps refusing it.
-The parser needs these rules.
+Pinned Crystal does not accept `?.` after a closing parenthesis, so the form
+was free there. A `.cr` file keeps refusing it. The `.adm` parser
+[implements](#syntax-and-scope) these rules. Native code supports only a few
+members after the mark so far.
 
 - The operand is a call that ends with its own closing parenthesis, and `?.`
   follows it without a space. A grouped operand such as `(a ? b() : c())?.x`
@@ -734,7 +742,6 @@ operation, whose name can change later.
 
 | Question | Reason to decide |
 | --- | --- |
-| May a function declare several error types, such as `fails IoError \| ParseError`? | The native slice requires an exact match, so a parser that also reads input must wrap one error in another. |
 | Should each pair keep both spellings: `->` and `:` for results, `Array of X` and `Array(X)`? | Two spellings cost the reader and the formatter. Some positions admit only one of them today. |
 | Should public generic interfaces prefer `where T is Comparable` to `responds_to?`? | A named contract states intent and gives a stable diagnostic. A structural check can match an unrelated method with the same name. |
 | Must a condition in `.adm` be a `Bool`? | An `Int32` condition is always true, including zero, as in Crystal. A forgotten comparison then goes unnoticed. |
@@ -773,16 +780,77 @@ once they agree on correctness.
 
 ## Typed failure and propagation
 
+### Concrete error sets and recovery
+
+In an isolated experimental `.adm` root, a concrete function can declare
+a simple enum or a union of distinct enums as its error set.
+
+```adm
+enum ReadError
+  Short
+end
+
+enum ParseError
+  Invalid
+end
+
+def read(x : Int32) -> Int32 fails ReadError
+  if x == 0
+    fail => ReadError::Short
+  end
+  x
+end
+
+def parse(x : Int32) : Int32 fails ReadError | ParseError
+  value = try read(x)
+  if value < 0
+    fail => ParseError::Invalid
+  end
+  value
+end
+
+handle(parse(0), on(ReadError::Short, 41), on(ParseError::Invalid, 42))
+```
+
+The expression yields 41. Every declared variant needs one arm of the
+success type. Only the matching arm runs on error. All arms are skipped
+on success. A primitive error accepts one lazy fallback. User-defined
+functions named `handle` or `export_result` retain their call syntax.
+
+The compiler resolves each variant against its own captured root enum.
+The admitted shape contains only unit members with distinct implicit or
+literal Int32 values. Two types can share a member name and numeric value.
+Private tags represent their distinct identities. A callee's error set
+must be a subset of the caller's for propagation. Raw integers, aliases,
+mixed primitive and enum unions, and repeated types are refused.
+
+For a hosted product replace the final expression with a C export.
+
+```adm
+fun parse_value(x : Int32) : Int32
+  export_result(parse(x), status(ReadError::Short, 7), status(ParseError::Invalid, 8))
+end
+```
+
+The generated C function returns a status and accepts a final
+`int32_t *` for the success value. A null output returns -1 before
+evaluation. Only success writes the output and returns 0. Overflow
+traps at C. The distinct positive Int32 codes are independent of
+declaration order and private variant numbering.
+
+### Syntax and scope
+
 The fallible function has a success type and a distinct typed error
 channel. Both outcomes remain distinguishable when the payload types
-coincide. For example, `first` specialized with `T = NotFound` can return a
+coincide. As a future generic example, `first` specialized with `T = NotFound` can return a
 found element of that type or report an absent element. Keep the same
 distinction between an item with value `nil`, exhaustion, and error in
 the [pull protocol](#pull-iteration-and-resource-lifetime).
 
 `.adm` declares the error type with `fails FrameError` and exits with an
 error using `fail => error_value`. Success uses an ordinary result
-expression.
+expression. The following same-enum success example describes the design
+for general enum values beyond the current scalar success types.
 
 ```adm
 def first_or_missing(present : Bool) : NotFound fails NotFound
@@ -794,7 +862,7 @@ def first_or_missing(present : Bool) : NotFound fails NotFound
 end
 ```
 
-The initial parser admits one `fails` clause after a colon result
+The parser admits one `fails` clause after a `:` or `->` result
 restriction on a concrete root `def`. The keyword follows the end of the
 success restriction, and the error type starts on that same line. Both
 restrictions use the ordinary type grammar. A statement separator can
@@ -819,7 +887,7 @@ transfer.
 The syntax tree records the error type in `FailureRestriction` and the
 failure statement in `FailureReturn`. The initial native path lowers
 concrete root functions in a standalone single-file `.adm` project with
-an unqualified `Int32` or `Bool` error type. Project source admission
+an unqualified `Int32` or `Bool` error type or a declared error set. Project source admission
 requires an isolated `.adm` root before native preflight. The native API
 for a bare source revision parses with the Crystal profile.
 The standalone path checks every fallible body, including unused
@@ -839,26 +907,25 @@ are refused at the call. The [product matrix](../spec/native/product_compatibili
 checks both declaration orders, executable results and refusals without
 publication.
 
-This slice has no source-level entry point for fallible code. The program
-root and ordinary functions have no channel for `try`. A direct call to
-a fallible function without `try` is refused in checked bodies and root
-expressions. The machine-code test supplies an LLVM entry that invokes the
-private callables. Hosted libraries and other error types remain outside
-this native slice.
+The program root and ordinary functions can recover with `handle`.
+They have no channel for `try`. A direct fallible call without propagation,
+recovery or a checked export mapping is refused even in statement position.
+The [product matrix](../spec/native/product_compatibility_spec.cr) runs
+authored entry points and links C and C++ clients. A separate LLVM
+driver tests private tags and primitive payloads directly.
 
 Propagation evaluates its operand once,
 yields the success payload or returns the compatible error from the
 enclosing function. Require a fallible call to be handled explicitly,
 including in statement position where its result would be discarded.
-Start with the same declared error type at each propagation site.
 Require a typed error channel on the operand and a compatible enclosing
 channel. The concrete scalar path checks the resolved operand's channel
 first, regardless of unrelated `fails` declarations in the file. The
 qualified scalar graph reports the missing enclosing channel before
 resolving the operand. Report an unhandled failure or a missing or
-incompatible channel at its source expression. In this native slice the
-error types must match exactly, including for calls in a short-circuited
-operand.
+incompatible channel at its source expression. Primitive types must match
+exactly. Named error sets can widen. These
+checks also apply in a short-circuited operand.
 
 In `fail => try read(1)`, an error from `read` exits the enclosing
 function with that same error. On success its value becomes the payload
@@ -892,10 +959,21 @@ result according to their position. A group immediately after `try` must
 enclose the complete operand. The parser rejects `try(read()).value` and
 `try(read())[0]` so the propagation site is visible in the source. Write
 `try read().value` or `try(read().value)` to propagate after member access.
-Write `(try read()).value` to access a member of the success value.
+Write `(try read()).value` or `read()?.value` to access a member of the success value.
 Use the same grouping for indexing. Whitespace before the group and a
 line break before a selector follow the same rule. An unparenthesized
 call still uses its ordinary argument grammar inside the operand.
+
+In the short form the question mark directly follows the closing
+parenthesis of a direct or receiver call. The dot follows immediately.
+Each mark in `read()?.header()?.size` propagates once, using the same
+error-set rules as the prefix. The parser preserves the predicate call
+in `read?.value`, the nilable index in `items[i]?.value` and the ternary
+in `ready() ? 1 : 0`. Grouped operands such as `(read())?.value` and
+markers separated by whitespace are refused. Crystal keeps its grammar.
+Native execution is limited to supported calls and members, including
+`read_u16_be(bytes, at)?.to_u64` in a borrowed export. General nominal
+member dispatch remains outside the concrete failure profile.
 
 The operand's first token must be on the same line as `try`. An opening
 parenthesis on that line permits normal multiline grouping. Apply
@@ -911,8 +989,8 @@ rejects the standalone forms `try(read()) do ... end` and
 to which the block can attach.
 The standalone native slice supports propagation of one direct
 parenthesized call, with optional grouping around that call. Blocks,
-native `case` lowering, fallible generic signatures, and typed failure
-at the C boundary require their own admission.
+native `case` lowering and fallible generic signatures require separate
+admission.
 
 Exceptions from Crystal calls remain exception effects through the
 propagation expression. The prefix handles the typed result only. A
@@ -925,9 +1003,11 @@ Require exactly one mapping per variant and reject reserved boundary
 statuses, including success. The generated header and wrapper consume
 the same checked ABI facts. The wrapper dispatches on the outcome tag,
 returns the declared status, and writes success outputs only on success.
-Declaration order leaves status values intact. The source spelling for
-declaring the hosted contract remains open. An exception reaching
-the C export boundary aborts before any unwind can cross into C. Admit
+Declaration order leaves status values intact. The mapped scalar export requires `export_result` as its entire body.
+The frame export maps each error explicitly to a distinct, non-reserved
+`FrameStatus` using `handle`. Legacy throwing calls are outside this slice.
+The future exception contract requires an abort before an exception
+can unwind across the C export boundary. Admit
 an export only when the target proves the required non-unwinding path.
 Qualify this boundary with an authored `.adm` export and C and C++
 clients linked against the unmodified compiler-published object and
@@ -1077,26 +1157,20 @@ require two values of the same unit. An unsigned underflow or overflow
 in directly evaluated arithmetic traps at the scalar C boundary.
 The target carrier for each unit is LLVM `i64`.
 
-`bytes.null?` allows the caller to classify invalid input. The bounded
-primitive `bytes.read_u16_be(at, fallback)` takes a `ByteOffset` and
-a `UInt32`. It returns the two bytes in big-endian order as `UInt32`
-on success. A null pointer or insufficient extent returns the supplied
-fallback. The arguments follow the normal eager evaluation order.
-For this zero-based view, the primitive checks `at <= size` before
-computing `remaining = size - at` and requires at least two bytes before
-issuing a load. The two byte loads permit unaligned input.
-`UInt32` in this slice is a transport type with suffixed literals.
+`bytes.null?` allows the caller to classify invalid input. The primitive
+`try bytes.read_u16_be(at, ReadError::Short)` takes a `ByteOffset` and
+a variant of the enclosing error set. It returns the two bytes in
+big-endian order as `UInt32` on success. A null pointer, unrepresentable
+offset or incomplete read propagates that variant. The earlier eager
+fallback argument is refused. For this zero-based view the primitive
+checks `at <= size` and `at <= Int64::MAX - 1` before computing
+`remaining = size - at`. It requires at least two bytes before either
+unaligned load. The frame reads both fields this way and computes
+consumed bytes from the second offset and the field width.
 
-The C byte-read fixture uses values above 65,535 for `TruncatedHeader`
-and `InvalidArgument` so it can check the boundary with a scalar result.
-`UInt32.to_u64` zero-extends a `UInt32` value for count arithmetic.
-
-Retire the fallback-taking read after a fallible read with the same
-checked bounds is admitted. Its failure channel distinguishes an invalid
-view or an incomplete read from a successful zero. Keep the offset check
-before subtraction and complete both bounds checks before either load.
-Migrate both decoder header reads and the standalone borrowed-byte
-witness in the same slice.
+The C byte-read fixture uses values above 65,535 for truncation and
+invalid arguments to preserve its original scalar interface.
+`UInt32.to_u64` zero-extends a value for count arithmetic.
 
 ### Native frame C ABI
 
@@ -1132,9 +1206,9 @@ already staged a result.
 Frame signatures use the exact two-parameter shape. The status is a
 closed nominal value with the four authored constants above. Raw
 integers cannot stand in for it, and the output handle cannot be
-constructed, returned, or accessed as a pointer from Adamas. General C
-aggregates, arbitrary output layouts, and typed failure lowering require
-separate admission.
+constructed, returned, or accessed as a pointer from Adamas. The decoder propagates typed errors through its helpers before mapping
+them to the fixed statuses. General C aggregates and arbitrary output
+layouts require separate admission.
 
 Generate the C header from the checked export facts used by the wrapper.
 Start with a scalar prototype under conditional C linkage for C++.

@@ -1496,6 +1496,18 @@ module AdamasV2
           expression_ref = materialize_expression_value(expression, expression_parse_context)
         end
 
+        if @session.language_profile.experimental_adamas? && !expression_parse_context.macro_names? &&
+           (marker = @session.current_token) && marker.kind.question?
+          operand = @session.node_for(expression_ref)
+          if marker.span.start_byte == operand.span.end_byte && AdamasFailureSyntax.propagating_receiver?(@session.revision, operand) &&
+             (dot = @session.raw_item_at(1).as?(ParseToken)) && dot.kind.dot?
+            @session.consume_item
+            expression_ref = @session.append(SyntaxNodeKind::TryPropagation,
+              @session.source_span(operand.span.start_byte, marker.span.end_byte), children: [expression_ref])
+            expression = ExpressionValue.node(expression_ref)
+          end
+        end
+
         reject_empty_typed_hash_postfix!(expression_ref)
         reject_typed_array_postfix!(expression_ref)
         if opening = @session.current_token

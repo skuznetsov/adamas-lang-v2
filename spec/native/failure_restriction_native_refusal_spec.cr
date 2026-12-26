@@ -68,8 +68,8 @@ private def failure_restriction_native_expect_refusal(source : String, label : S
 end
 
 describe "native typed failure restriction refusal" do
-  it "refuses a nominal error type on an unused standalone function before artifacts" do
-    failure_restriction_native_expect_refusal(<<-ADM, "standalone", "typed failure error type must be unqualified Int32 or Bool", "FrameError")
+  it "refuses an undeclared error type on an unused standalone function before artifacts" do
+    failure_restriction_native_expect_refusal(<<-ADM, "standalone", "expected Int32, Bool, a declared error enum or a union of declared error enums", "FrameError")
       def read(kind : Int32) : Int32 fails FrameError
         case kind
         when 1
@@ -83,13 +83,13 @@ describe "native typed failure restriction refusal" do
       ADM
   end
 
-  it "refuses an unused restricted def in a hosted C export before artifacts" do
-    failure_restriction_native_expect_refusal(<<-ADM, "hosted", "typed failures are outside the native C export slice", "fails")
+  it "checks the error type of an unused restricted def in a hosted C export before artifacts" do
+    failure_restriction_native_expect_refusal(<<-ADM, "hosted", "expected Int32, Bool, a declared error enum or a union of declared error enums", "Missing")
       fun adamas_failure_probe() : Int32
         1
       end
 
-      def read() : Int32 fails Int32
+      def read() : Int32 fails Missing
         1
       end
       ADM

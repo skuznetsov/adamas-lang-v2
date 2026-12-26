@@ -1,12 +1,20 @@
-def read_count(bytes : BorrowedBytes) : ByteCount
+enum FrameError
+  TruncatedPayload
+end
+
+def read_count(bytes : BorrowedBytes) : ByteCount fails FrameError
   ByteCount.new(0_u64) - bytes.size
 end
 
-fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
+def decode(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus fails FrameError
   output.stage(28_u32, 29_u32)
-  if read_count(bytes) == ByteCount.new(0_u64)
+  if (try read_count(bytes)) == ByteCount.new(0_u64)
     FrameStatus::Ok
   else
-    FrameStatus::TruncatedPayload
+    fail => FrameError::TruncatedPayload
   end
+end
+
+fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
+  handle(decode(bytes, output), on(FrameError::TruncatedPayload, FrameStatus::TruncatedPayload))
 end

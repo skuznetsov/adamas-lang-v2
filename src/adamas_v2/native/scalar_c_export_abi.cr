@@ -1,4 +1,5 @@
 require "./scalar_ir"
+require "./scalar_status_map"
 
 module AdamasV2
   struct ScalarCExportABI
@@ -10,21 +11,35 @@ module AdamasV2
 
     getter kind : ScalarExportKind
     getter result_type : ScalarValueType
+    getter status_map : ScalarStatusMap?
 
     @parameter_types : Array(ScalarValueType)
 
-    private def initialize(@kind : ScalarExportKind, parameters : Array(ScalarValueType), @result_type : ScalarValueType)
+    private def initialize(@kind : ScalarExportKind, parameters : Array(ScalarValueType), @result_type : ScalarValueType, @status_map : ScalarStatusMap?)
       @parameter_types = parameters.dup
     end
 
-    def self.capture(parameters : Array(ScalarValueType), result : ScalarValueType) : self?
+    def self.capture(parameters : Array(ScalarValueType), result : ScalarValueType, status_map : ScalarStatusMap? = nil) : self?
+      return if status_map && result != ScalarValueType::Int32
       if kind = classify(parameters, result)
-        new(kind, parameters, result)
+        return if status_map && !kind.scalar?
+        new(kind, parameters, result, status_map)
       end
     end
 
     def matches?(parameters : Array(ScalarValueType), result : ScalarValueType) : Bool
       @parameter_types == parameters && @result_type == result
+    end
+
+    def same_abi?(other : ScalarCExportABI) : Bool
+      return false unless @kind == other.kind && matches?(other.parameter_types, other.result_type)
+      current = @status_map
+      theirs = other.status_map
+      current ? (theirs ? current.same_mapping?(theirs) : false) : theirs.nil?
+    end
+
+    def parameter_types : Array(ScalarValueType)
+      @parameter_types.dup
     end
 
     def each_parameter(& : ScalarValueType, BorrowAccess?, Int32 ->) : Nil

@@ -54,6 +54,8 @@ module AdamasV2
       @export_kind : ScalarExportKind = ScalarExportKind::Scalar,
       @allow_typed_failure : Bool = false,
       @failure_type : ScalarValueType? = nil,
+      @failure_domain : DeclaredFailureDomain? = nil,
+      @status_map : ScalarStatusMap? = nil,
       @allows_local_union : Bool = false,
     )
       @nodes = [] of ScalarNode
@@ -493,13 +495,21 @@ module AdamasV2
     end
 
     private def lower_try(syntax_tree : SyntaxTree, node : SyntaxNode) : NodeRef
-      unless syntax_tree.root_c_exports.empty?
-        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "typed failures are outside the native C export slice", node.span)
-      end
       operand = syntax_tree.resolve(node.children.first)
       while operand.kind.expressions_paren?
         @budget.try(&.consume!(operand.span))
+        unless operand.child_count == 1
+          fail_lowering(NativeDiagnosticCode::InvalidType, "'try' requires a single call", operand.span)
+        end
         operand = syntax_tree.resolve(operand.children.first)
+      end
+      if operand.kind.call? && ScalarExportSyntax.call_kind(syntax_tree, operand, @export_kind).try(&.try_read_u16_be?)
+        view, offset, error = operand.children
+        children = [lower_node(syntax_tree, view), lower_node(syntax_tree, offset), lower_variant(syntax_tree, error)]
+        unless type_of(children[0]).borrowed_bytes? && type_of(children[1]).byte_offset?
+          fail_lowering(NativeDiagnosticCode::InvalidType, "fallible read requires BorrowedBytes and a ByteOffset", operand.span)
+        end
+        return append(ScalarNodeKind::TryReadU16BE, node.span, nil, nil, nil, children)
       end
       unless operand.kind.call? && operand.call_form.try(&.parenthesized_direct?)
         fail_lowering(NativeDiagnosticCode::InvalidType, "'try' requires a direct parenthesized call with a typed error channel", node.span)
@@ -512,12 +522,19 @@ module AdamasV2
       lower_call(syntax_tree, operand, propagation_span: node.span)
     end
 
+    private def lower_variant(tree : SyntaxTree, ref : NodeRef) : NodeRef
+      node = tree.resolve(ref)
+      domain = @failure_domain || fail_lowering(NativeDiagnosticCode::InvalidType, "a fallible read requires an enclosing declared error type", node.span)
+      tag = domain.tag(tree, node) || fail_lowering(NativeDiagnosticCode::InvalidType, "expected a declared error variant of #{domain.describe}", node.span)
+      append(ScalarNodeKind::FailureVariant, node.span, tag, nil, nil, [] of NodeRef)
+    end
+
     private def lower_failure_return(syntax_tree : SyntaxTree, node : SyntaxNode) : NodeRef
       failure_type = @failure_type
       unless @allow_typed_failure && failure_type && syntax_tree.language_profile.experimental_adamas?
         fail_lowering(NativeDiagnosticCode::InvalidType, "'fail =>' requires a function with a typed error channel", node.span)
       end
-      value = lower_node(syntax_tree, node.children.first)
+      value = @failure_domain ? lower_variant(syntax_tree, node.children.first) : lower_node(syntax_tree, node.children.first)
       unless type_of(value) == failure_type
         span = @nodes[value.index.to_i32].span
         fail_lowering(NativeDiagnosticCode::InvalidType, "'fail =>' requires an error value of type #{failure_type}", span)
@@ -525,7 +542,7 @@ module AdamasV2
       append(ScalarNodeKind::FailureReturn, node.span, nil, nil, nil, [value])
     end
 
-    private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode, *, propagation_span : SourceSpan? = nil) : NodeRef
+    private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode, *, propagation_span : SourceSpan? = nil, wrapper : SyntaxNode? = nil) : NodeRef
       if syntax_node.children.any? { |child| syntax_tree.resolve(child).kind.call_argument_splat? }
         fail_lowering(
           NativeDiagnosticCode::UnsupportedSyntax,
@@ -550,9 +567,32 @@ module AdamasV2
         )
       end
 
+      if syntax_tree.language_profile.experimental_adamas? &&
+         syntax_node.call_form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized))
+        receiver = syntax_tree.resolve(syntax_node.children.first)
+        if receiver.kind.call? && receiver.call_form.try(&.implicit?) && (predicate = receiver.name) &&
+           predicate.ends_with?("?") && (resolver = @call_resolver) && !resolver.declared_function?(predicate)
+          base = predicate.rchop
+          if resolver.fallible_zero_argument_function?(base)
+            fail_lowering(NativeDiagnosticCode::UnresolvedImplicitCall,
+              "unresolved implicit call #{predicate}. Write '#{base}()?.#{syntax_node.name}' to propagate before member access", receiver.span)
+          end
+        end
+      end
+
       # The export scope reserves these exact source calls.
       if kind = ScalarExportSyntax.call_kind(syntax_tree, syntax_node, @export_kind)
+        if kind.try_read_u16_be?
+          fail_lowering(NativeDiagnosticCode::InvalidType, "read_u16_be requires 'try' and a declared error variant", syntax_node.span)
+        end
         return lower_export_call(syntax_tree, syntax_node, kind)
+      end
+
+      # Check the receiver's channel even if the member itself is not
+      # available in this scalar profile. Supported members returned above.
+      if receiver && receiver.kind.try_propagation?
+        lower_node(syntax_tree, receiver.ref)
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "member access is outside the scalar slice", syntax_node.span)
       end
 
       if admission = @macro_call_admission
@@ -579,6 +619,17 @@ module AdamasV2
       end
       name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no name", syntax_node.span)
       form = syntax_node.call_form || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no call form", syntax_node.span)
+      if @allow_typed_failure && form.parenthesized_direct? && name.in?("handle", "export_result") &&
+         !wrapper && !propagation_span && !@call_resolver.try(&.declared_function?(name))
+        if name == "export_result" && (!@status_map || !syntax_tree.parent_of(syntax_node.ref).try(&.kind.function_body?))
+          fail_lowering(NativeDiagnosticCode::InvalidType, "export_result must be the complete body of a mapped C export", syntax_node.span)
+        end
+        call = syntax_node.children.first?.try { |ref| syntax_tree.resolve(ref) }
+        unless call && call.kind.call? && call.call_form.try(&.parenthesized_direct?)
+          fail_lowering(NativeDiagnosticCode::InvalidType, "#{name} requires a direct fallible call", syntax_node.span)
+        end
+        return lower_call(syntax_tree, call, wrapper: syntax_node)
+      end
       if form.operator? && name == "&-"
         if @source_call_resolver
           fail_lowering(
@@ -710,7 +761,18 @@ module AdamasV2
         end
         resolver = @call_resolver || fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "direct function calls are outside the scalar slice", syntax_node.span)
         resolution = resolver.resolve(name, syntax_node.children.size.to_i32, syntax_node.span)
-        validate_call_failure!(resolution, name, syntax_node.span, propagation_span)
+        if wrapper
+          unless resolution.failure_type
+            fail_lowering(NativeDiagnosticCode::InvalidType, "#{wrapper.name} requires a fallible call", syntax_node.span)
+          end
+          handler = begin
+            ScalarFailureHandler.capture(syntax_tree, wrapper, resolution.failure_domain, resolution.result_type, @status_map)
+          rescue ex : ArgumentError
+            fail_lowering(NativeDiagnosticCode::InvalidType, ex.message.not_nil!, wrapper.span)
+          end
+        else
+          validate_call_failure!(resolution, name, syntax_node.span, propagation_span)
+        end
         syntax_name_span = syntax_node.name_span || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "direct call has no source name span", syntax_node.span)
         parameter_types = resolution.parameter_types
         arguments = syntax_node.children.map { |child| lower_node(syntax_tree, child) }
@@ -722,9 +784,24 @@ module AdamasV2
             fail_lowering(NativeDiagnosticCode::InvalidType, "function call argument type differs from its signature", syntax_node.span)
           end
         end
+        if handler
+          @control_depth += 1
+          begin
+            handler.arms.each do |arm|
+              lowered = lower_node(syntax_tree, arm)
+              unless type_of(lowered) == resolution.result_type
+                fail_lowering(NativeDiagnosticCode::InvalidType, "handler must return #{resolution.result_type}", syntax_tree.resolve(arm).span)
+              end
+              arguments << lowered
+            end
+          ensure
+            @control_depth -= 1
+          end
+        end
+        call_kind = propagation_span ? ScalarNodeKind::TryCall : ScalarNodeKind::FunctionCall
         return append(
-          propagation_span ? ScalarNodeKind::TryCall : ScalarNodeKind::FunctionCall,
-          propagation_span || syntax_node.span,
+          handler ? ScalarNodeKind::HandledCall : call_kind,
+          wrapper.try(&.span) || propagation_span || syntax_node.span,
           nil,
           nil,
           name,
@@ -732,7 +809,8 @@ module AdamasV2
           function_ref: resolution.reference,
           call_result_type: resolution.result_type,
           function_name_span: syntax_name_span,
-          function_syntax_ref: syntax_node.ref
+          function_syntax_ref: syntax_node.ref,
+          handler: handler,
         )
       end
 
@@ -863,18 +941,22 @@ module AdamasV2
     ) : Nil
       callee_failure = resolution.failure_type
       if propagation_span
+        operator = propagation_span.start_byte == call_span.start_byte ? "?." : "try"
         unless callee_failure
-          fail_lowering(NativeDiagnosticCode::InvalidType, "'try' requires a typed error channel on '#{name}'", propagation_span)
+          fail_lowering(NativeDiagnosticCode::InvalidType, "'#{operator}' requires a typed error channel on '#{name}'", propagation_span)
         end
         enclosing_failure = @failure_type
         unless @allow_typed_failure && enclosing_failure
-          fail_lowering(NativeDiagnosticCode::InvalidType, "'try' requires an enclosing function with a typed error channel", propagation_span)
+          fail_lowering(NativeDiagnosticCode::InvalidType, "'#{operator}' requires an enclosing function with a typed error channel", propagation_span)
         end
-        unless enclosing_failure == callee_failure
-          fail_lowering(NativeDiagnosticCode::InvalidType, "'try' cannot propagate #{callee_failure} into the enclosing #{enclosing_failure} error channel", propagation_span)
+        inner = resolution.failure_domain
+        outer = @failure_domain
+        compatible = inner ? outer.try(&.includes?(inner)) : outer.nil?
+        unless enclosing_failure == callee_failure && compatible
+          fail_lowering(NativeDiagnosticCode::InvalidType, "'#{operator}' cannot propagate #{inner.try(&.describe) || callee_failure} into the enclosing #{outer.try(&.describe) || enclosing_failure} error channel", propagation_span)
         end
       elsif callee_failure
-        fail_lowering(NativeDiagnosticCode::InvalidType, "fallible call '#{name}' requires 'try'", call_span)
+        fail_lowering(NativeDiagnosticCode::InvalidType, "fallible call '#{name}' requires 'try' or 'handle'", call_span)
       end
     end
 
@@ -1000,7 +1082,6 @@ module AdamasV2
       unless children.each_with_index.all? { |child, index| type_of(child) == expected[index] }
         message = case kind
                   when .byte_count_from_u_int64? then "ByteCount.new requires UInt64"
-                  when .borrowed_read_u16_be?    then "read_u16_be requires a BorrowedBytes receiver, a ByteOffset, and a UInt32 fallback"
                   when .u_int32_to_u_int64?      then "to_u64 requires a UInt32 receiver in a borrowed export"
                   when .frame_stage_output?      then "stage requires a FrameOutput receiver and two UInt32 fields"
                   else                                "#{node.name} requires a BorrowedBytes receiver"
@@ -1187,6 +1268,7 @@ module AdamasV2
       call_target : ScalarCallTarget? = nil,
       local_op_assignment_operator : ScalarLocalOpAssignmentOperator? = nil,
       operator_span : SourceSpan? = nil,
+      handler : ScalarFailureHandler? = nil,
     ) : NodeRef
       if budget = @budget
         budget.consume!(span)
@@ -1195,7 +1277,7 @@ module AdamasV2
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
       @nodes << ScalarNode.new(ref, kind, span, value, local_slot, name, children, bool_value,
         comparison_operators, comparison_middle_policies, function_ref, call_result_type,
-        function_name_span, function_syntax_ref, call_target, local_op_assignment_operator, operator_span)
+        function_name_span, function_syntax_ref, call_target, local_op_assignment_operator, operator_span, handler)
       if @failure_type
         @terminating_nodes << ScalarFailureFlow.terminates?(kind, children) { |child| terminates?(child) }
         if terminates?(ref)
@@ -1208,7 +1290,7 @@ module AdamasV2
         children.empty? ? ScalarValueType::NoValue : type_of(children.last)
       when .group?
         type_of(children.first)
-      when .int32_literal?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?
+      when .int32_literal?, .failure_variant?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?
         ScalarValueType::Int32
       when .u_int64_literal?
         ScalarValueType::UInt64

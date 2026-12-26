@@ -17,10 +17,17 @@ module AdamasV2
     getter kind : ScalarExportKind
     @result_type : String
     @parameters : String
+    @statuses : Array(Tuple(String, Int32))
 
     def initialize(@name : String, abi : ScalarCExportABI)
       @kind = abi.kind
       @result_type = c_type(abi.result_type)
+      @statuses = [] of Tuple(String, Int32)
+      if map = abi.status_map
+        prefix = @name.underscore.upcase
+        @statuses << {"#{prefix}_OK", 0} << {"#{prefix}_INVALID_ARGUMENT", -1}
+        map.c_names(@name).zip(map.codes).each { |entry| @statuses << entry }
+      end
       parameters = [] of String
       abi.each_parameter do |type, access, _|
         case access
@@ -32,6 +39,7 @@ module AdamasV2
           parameters << c_type(type)
         end
       end
+      parameters << "int32_t *out" unless @statuses.empty?
       @parameters = parameters.empty? ? "void" : parameters.join(", ")
     end
 
@@ -85,6 +93,11 @@ module AdamasV2
     private def declaration_body : String
       String.build do |io|
         io << hosted_frame_declarations << "\n" if @kind.hosted_frame?
+        unless @statuses.empty?
+          io << "enum {\n"
+          io << @statuses.map { |name, value| "  #{name} = #{value}" }.join(",\n")
+          io << "\n};\n\n"
+        end
         io << @result_type << " " << @name << "(" << @parameters << ");\n"
       end
     end
@@ -108,6 +121,8 @@ module AdamasV2
 
     private def identifiers : Array(String)
       names = [@name]
+      @statuses.each { |status| names << status[0] }
+      names << "out" unless @statuses.empty?
       if @kind.hosted_frame?
         names << HostedFrameABI::RESULT_TAG
         names.concat(HostedFrameABI::FIELDS.to_a)
@@ -118,6 +133,7 @@ module AdamasV2
 
     private def ordinary_identifiers : Array(String)
       names = [@name]
+      @statuses.each { |status| names << status[0] }
       if @kind.hosted_frame?
         HostedFrameStatus.values.each { |status| names << status.c_name }
       end

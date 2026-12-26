@@ -84,6 +84,8 @@ int main(int argc, char **argv) {
         require_equal("cursor past end", adamas_read_u16_be(unaligned, 4, 5), fallback) ||
         require_equal("maximum cursor",
                       adamas_read_u16_be(unaligned, 4, UINT64_MAX), fallback) ||
+        require_equal("unrepresentable cursor",
+                      adamas_read_u16_be(unaligned, UINT64_MAX, UINT64_C(1) << 63), fallback) ||
         require_equal("null buffer", adamas_read_u16_be(NULL, 4, 0), null_fallback) ||
         require_equal("null buffer with maximum extent",
                       adamas_read_u16_be(NULL, UINT64_MAX, UINT64_MAX), null_fallback) ||

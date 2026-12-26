@@ -113,9 +113,6 @@ module AdamasV2
         if adamas_binders && (token = @session.raw_item_at(0).as?(ParseToken)) && token.kind.keyword? && token.value == "type"
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "a type binder must be introduced in an input restriction")
         end
-        if result_arrow && extension.nil?
-          @session.unsupported(result_arrow.span, "a definition result arrow requires an input type binder")
-        end
         result_type = @expressions.parse_type(
           "definition result",
           StatementContext::MethodBody,
@@ -123,7 +120,8 @@ module AdamasV2
         )
         if result_arrow
           layout = SyntaxSourceLayout.new(@session.revision)
-          unless AdamasGenericHeader.result_gap?(layout, closing.not_nil!.span.end_byte, @session.span_for(result_type).start_byte)
+          list_end = closing.try(&.span.end_byte) || name.span.end_byte
+          unless AdamasGenericHeader.result_gap?(layout, list_end, @session.span_for(result_type).start_byte)
             @session.reject(result_arrow.span, ParseIssueCode::UnexpectedToken, "result arrow and restriction must follow the parameter list on the same line")
           end
         end
@@ -138,8 +136,11 @@ module AdamasV2
                    closing.try(&.span.end_byte) || name.span.end_byte
       failure_restriction = parse_failure_restriction(
         header_end,
-        allowed: adamas_binders && prefix.receiver.nil? && !result_colon.nil? && extension.nil?,
+        allowed: adamas_binders && prefix.receiver.nil? && (!result_colon.nil? || !result_arrow.nil?) && extension.nil?,
       )
+      if result_arrow && extension.nil? && failure_restriction.nil?
+        @session.unsupported(result_arrow.span, "a definition result arrow requires an input type binder or a 'fails' clause")
+      end
       forall_type_parameters : NodeRef? = nil
       if forall_keyword = @session.current_token
         if forall_keyword.kind.identifier? && forall_keyword.value == "forall"
@@ -159,7 +160,7 @@ module AdamasV2
       end
       validate_adamas_binders!(parameters, result_type.not_nil!) if extension
 
-      signature_start = opening.try(&.span.start_byte) || result_colon.try(&.span.start_byte) ||
+      signature_start = opening.try(&.span.start_byte) || result_colon.try(&.span.start_byte) || result_arrow.try(&.span.start_byte) ||
                         forall_type_parameters.try { |ref| @session.span_for(ref).start_byte } || name.span.end_byte
       signature_end = forall_type_parameters.try { |ref| @session.span_for(ref).end_byte } ||
                       failure_restriction.try { |ref| @session.span_for(ref).end_byte } ||
@@ -182,7 +183,7 @@ module AdamasV2
       return unless @session.language_profile.experimental_adamas?
       return unless keyword = failure_restriction_keyword(previous_end)
       unless allowed
-        @session.unsupported(keyword.span, "'fails' requires a concrete root 'def' with a ':' result restriction")
+        @session.unsupported(keyword.span, "'fails' requires a concrete root 'def' with a result restriction")
       end
 
       @session.consume_item

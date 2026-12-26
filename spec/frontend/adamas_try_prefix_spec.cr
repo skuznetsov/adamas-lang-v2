@@ -441,3 +441,46 @@ describe "Experimental Adamas try propagation prefix syntax" do
     adamas_try_prefix_nodes(tree).should be_empty
   end
 end
+
+describe "Experimental Adamas propagation before member access" do
+  {
+    {"read()?.value", "(try read()).value"},
+    {"a.read(1)?.value", "(try a.read(1)).value"},
+    {"read()?.header()?.size", "(try((try read()).header())).size"},
+    {"read()?.count = 1", "(try read()).count = 1"},
+    {"read()?.items[0]", "(try read()).items[0]"},
+    {"read()?.ok ? 1 : 0", "(try read()).ok ? 1 : 0"},
+    {"read()?.nil?", "(try read()).nil?"},
+    {"read()?.items[0] = 1", "(try read()).items[0] = 1"},
+    {"read()?.value + 1", "(try read()).value + 1"},
+    {"consume(read()?.value)", "consume((try read()).value)"},
+  }.each do |short, long|
+    it "gives #{short} the same binding as #{long}" do
+      tree = adamas_try_prefix_complete!(short).tree.not_nil!
+      explicit = adamas_try_prefix_complete!(long).tree.not_nil!
+      adamas_try_prefix_binding(tree, tree.root).should eq(adamas_try_prefix_binding(explicit, explicit.root))
+      markers = adamas_try_prefix_nodes(tree)
+      markers.size.should eq(short.scan(/\?\./).size)
+      markers.each do |marker|
+        operand = tree.resolve(marker.children.first)
+        marker.span.start_byte.should eq(operand.span.start_byte)
+        marker.span.end_byte.should eq(operand.span.end_byte + 1)
+        adamas_try_prefix_text(tree, marker).should end_with(")?")
+      end
+      adamas_try_prefix_parse(short, AdamasV2::SourceLanguageProfile::Crystal).tree.should be_nil
+    end
+  end
+
+  {"read?.value", "a.read?.value", "items[1]?.value", "ready() ? 1 : 0"}.each do |source|
+    it "preserves the existing reading of #{source}" do
+      tree = adamas_try_prefix_complete!(source).tree.not_nil!
+      adamas_try_prefix_nodes(tree).should be_empty
+    end
+  end
+
+  {"read() ?.value", "read()? .value", "read()?\n.value", "read()?.", "(read())?.value", "(1)?.value"}.each do |source|
+    it "refuses a misplaced marker in #{source.inspect}" do
+      adamas_try_prefix_parse(source).tree.should be_nil
+    end
+  end
+end

@@ -84,11 +84,6 @@ module AdamasV2
         return failure(NativeDiagnosticCode::InvalidScalarTree, "project source validation returned an unsupported result")
       end
 
-      failure_preflight = FailureRestrictionNativePreflight.project_status(origins)
-      if diagnostic = failure_preflight.diagnostic
-        return NativeCompileResult.new(nil, diagnostic)
-      end
-
       macro_call_admission = ProjectNativeMacroCallAdmission.capture_project(
         origins,
         project_source_budget,
@@ -115,7 +110,7 @@ module AdamasV2
       end
       # Instance lowering cannot check typed failure bodies. Both scalar
       # routes below own those checks, including for unused declarations.
-      instance = if failure_preflight.typed_failure_mode
+      instance = if FailureRestrictionNativePreflight.typed_failure_mode?(origins)
                    ProjectNativeInstanceSliceNotSelected.new
                  else
                    ProjectNativeInstanceSliceCompiler.new(@toolchain_manifest, @pinned_environment, @instance_optimization).compile(

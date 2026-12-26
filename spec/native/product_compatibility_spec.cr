@@ -167,10 +167,10 @@ describe "ProductCompiler call graph compatibility" do
 
   {
     {"wrong payload", "def spare() : Int32 fails Bool; fail => 41_i32; end\nid(41_i32)", AdamasV2::NativeDiagnosticCode::InvalidType, "'fail =>' requires an error value of type Bool", "41_i32"},
-    {"unsupported channel", "def spare() : Int32 fails String; 2; end\nid(41_i32)", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "typed failure error type must be unqualified Int32 or Bool", "String"},
+    {"unsupported channel", "def spare() : Int32 fails String; 2; end\nid(41_i32)", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "expected Int32, Bool, a declared error enum or a union of declared error enums", "String"},
     {"invalid transitive dependency", "def ordinary() : Int32; true; end\ndef spare() : Int32 fails Bool; ordinary(); end\nid(41_i32)", AdamasV2::NativeDiagnosticCode::InvalidType, "function body result differs", "true"},
     {"collision", "def id() : Int32 fails Bool; 1; end\nid(41_i32)", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "require unique root function names", "id"},
-    {"shadow", "struct Int32; end\n" + ADAMAS_MATRIX_SPARE + "id(41_i32)", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "requires unshadowed builtin Int32 and Bool types", "id(41_i32)"},
+    {"shadow", "struct Int32; end\n" + ADAMAS_MATRIX_SPARE + "id(41_i32)", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "typed failure error type requires an unshadowed builtin Int32", "Int32"},
     {"graph to failure", ADAMAS_MATRIX_SPARE + "id(spare())", AdamasV2::NativeDiagnosticCode::InvalidType, "Graph callers have no such channel", "spare()"},
     {"graph try", ADAMAS_MATRIX_SPARE + "def answer() : ::Int32; try spare(); end\nanswer()", AdamasV2::NativeDiagnosticCode::InvalidType, "'try' requires an enclosing function with a typed error channel", "try spare()"},
     {"failure to generic", "def spare() : Int32 fails Bool; id(1); end\nid(41_i32)", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "generic call 'id' is outside the concrete typed failure profile", "id(1)"},
@@ -178,5 +178,246 @@ describe "ProductCompiler call graph compatibility" do
     it "blocks #{label} before graph publication" do
       check_matrix_refusal(ADAMAS_MATRIX_ID + tail, code, message, span)
     end
+  end
+end
+
+private MATRIX_LEFT_ERROR    = "enum LeftError\n Bad = 1\nend\n"
+private MATRIX_RIGHT_ERROR   = "enum RightError\n Bad = 1\nend\n"
+private MATRIX_ERROR_TYPES   = MATRIX_LEFT_ERROR + MATRIX_RIGHT_ERROR
+private MATRIX_ERROR_HELPERS = <<-ADM
+  def left(x : Int32) : Int32 fails LeftError
+    if x == 0
+      fail => LeftError::Bad
+    end
+    x
+  end
+
+  def both(x : Int32) -> Int32 fails RightError | LeftError
+    if x < 0
+      fail => RightError::Bad
+    end
+    try left(x)
+  end
+
+  ADM
+
+private MATRIX_ERROR_SOURCE = MATRIX_ERROR_TYPES + MATRIX_ERROR_HELPERS
+private MATRIX_STATUS_ARMS  = "status(LeftError::Bad, 7), status(RightError::Bad, 8)"
+
+private def matrix_status_export(arms : String) : String
+  "fun outcome(x : Int32) : Int32\n  export_result(both(x), #{arms})\nend"
+end
+
+private def check_mapped_client(paths, directory : String, extension : String, left_code : Int32) : Nil
+  check_matrix_client(paths, directory, extension, <<-HOST)
+    #include "scalar_export.h"
+    int main(void) {
+      int32_t value = 123;
+      if (OUTCOME_OK != 0 || OUTCOME_INVALID_ARGUMENT != -1 ||
+          OUTCOME_LEFT_ERROR_BAD != #{left_code} || OUTCOME_RIGHT_ERROR_BAD != 8) return 1;
+      if (outcome(0, &value) != #{left_code} || value != 123) return 2;
+      if (outcome(-1, &value) != 8 || value != 123) return 3;
+      if (outcome(#{left_code}, &value) != 0 || value != #{left_code}) return 4;
+      if (outcome(0, 0) != -1 || outcome(7, 0) != -1) return 5;
+      return 0;
+    }
+    HOST
+end
+
+private def check_matrix_client(paths, directory : String, extension : String, source : String) : Nil
+  manifest = JSON.parse(File.read(MATRIX_MANIFEST))
+  sdk = manifest["sdk"]
+  host = File.join(directory, "host.#{extension}")
+  File.write(host, source)
+  executable = File.join(directory, "host-#{extension}")
+  flags = extension == "cpp" ? ["-std=c++17"] : ["-std=c11"]
+  arguments = manifest["link_arguments"].as_a.map(&.as_s.sub(/\A-fuse-ld=/, "--ld-path=")) +
+              flags + ["-Wall", "-Wextra", "-Werror", "-I", File.dirname(paths[:header_path]), host, paths[:object_path], "-o", executable]
+  log = IO::Memory.new
+  status = Process.run(manifest["tools"]["clang"]["path"].as_s, arguments,
+    env: {"DEVELOPER_DIR" => sdk["developer_dir"].as_s, "SDKROOT" => sdk["path"].as_s},
+    output: log, error: log)
+  status.success?.should be_true, log.to_s
+  run_matrix_product(executable, "")
+end
+
+describe "ProductCompiler declared failure boundary" do
+  it "checks named error sets beside a generic graph entry" do
+    check_matrix_value(ADAMAS_MATRIX_ID + MATRIX_ERROR_SOURCE + "id(41_i32)", 41)
+  end
+
+  it "keeps unrelated enum declaration barriers in a mixed generic project" do
+    other = "enum Foreign\n  Tag\nend\n"
+    check_matrix_refusal(ADAMAS_MATRIX_ID + MATRIX_ERROR_SOURCE + other + "id(41_i32)",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "cannot model enum 'Foreign' declaration effects", "Foreign")
+  end
+
+  it "keeps user-defined handle and export_result callable next to fails" do
+    check_matrix_value(MATRIX_ERROR_SOURCE + <<-ADM, 42)
+      def handle(x : Int32) : Int32
+        x + 1
+      end
+      def export_result(x : Int32) : Int32
+        x + 1
+      end
+      export_result(handle(40))
+      ADM
+  end
+
+  it "refuses a call back into a mapped C entry at the source call" do
+    source = MATRIX_ERROR_SOURCE + "def recurse() : Int32 fails LeftError; outcome(0); end\n" + matrix_status_export(MATRIX_STATUS_ARMS)
+    check_matrix_refusal(source, AdamasV2::NativeDiagnosticCode::InvalidType, "a status-mapped C entry cannot be called as a scalar helper", "outcome(0)")
+  end
+
+  {"debug", "release"}.each do |mode|
+    it "executes only the selected arm across widening and nested recovery in #{mode}" do
+      source = MATRIX_ERROR_SOURCE + <<-ADM
+        def recover(x : Int32) : Int32
+          handle(both(x), on(LeftError::Bad, 41), on(RightError::Bad, 42))
+        end
+
+        def primitive(ok : Bool) : Int32 fails Bool
+          if ok
+            3
+          else
+            fail => false
+          end
+        end
+
+        def overflow() : Int32
+          2147483647 + 1
+        end
+
+        one = handle(both(0), on(RightError::Bad, overflow()), on(LeftError::Bad, recover(-1)))
+        two = handle(both(7), on(LeftError::Bad, overflow()), on(RightError::Bad, overflow()))
+        three = handle(primitive(true), overflow())
+        four = handle(primitive(false), recover(0))
+        one * 10000 + two * 1000 + three * 100 + four
+        ADM
+      check_matrix_value(source, 427341, mode: mode)
+    end
+
+    it "maps private errors to stable C and C++ statuses and writes only success in #{mode}" do
+      {
+        {MATRIX_ERROR_TYPES, 7},
+        {MATRIX_RIGHT_ERROR + MATRIX_LEFT_ERROR, 7},
+        {MATRIX_ERROR_TYPES, 11},
+      }.each do |types, code|
+        source = types + MATRIX_ERROR_HELPERS + matrix_status_export(MATRIX_STATUS_ARMS.sub(", 7)", ", #{code})"))
+        with_matrix_product(source, mode: mode) do |product, _, directory|
+          product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+          paths = product.native_result.not_nil!.export_paths.not_nil!
+          {"c", "cpp"}.each { |extension| check_mapped_client(paths, directory, extension, code) }
+        end
+      end
+    end
+  end
+
+  {
+    {"a missing variant", "handle(both(1), on(LeftError::Bad, 2))", "handler must cover every variant"},
+    {"a repeated variant", "handle(both(1), on(LeftError::Bad, 2), on(LeftError::Bad, 3))", "duplicate error variant"},
+    {"a foreign variant", "handle(left(1), on(RightError::Bad, 2))", "handler variant is outside LeftError"},
+    {"an untyped fallback", "handle(left(1), 2)", "requires on("},
+    {"a non-fallible operand", "handle(1, 2)", "requires a direct fallible call"},
+    {"a callee without errors", "def plain() : Int32; 1; end\nhandle(plain(), 2)", "requires a fallible call"},
+    {"a wrong success type", "handle(left(1), on(LeftError::Bad, true))", "handler must return Int32"},
+    {"narrowing", "def narrow() : Int32 fails LeftError; try both(0); end", "cannot propagate RightError | LeftError into the enclosing LeftError"},
+    {"equal carriers with foreign declarations", "def wrong() : Int32 fails RightError; try left(0); end", "cannot propagate LeftError into the enclosing RightError"},
+    {"a primitive caller", "def wrong() : Int32 fails Int32; try left(0); end", "cannot propagate LeftError into the enclosing Int32"},
+    {"a primitive callee", "def old() : Int32 fails Int32; fail => 1; end\ndef wrong() : Int32 fails RightError; try old(); end", "cannot propagate Int32 into the enclosing RightError"},
+    {"a raw carrier", "def wrong() : Int32 fails LeftError; fail => 1; end", "expected a declared error variant of LeftError"},
+    {"an unknown member", "def wrong() : Int32 fails LeftError; fail => LeftError::Other; end", "expected a declared error variant of LeftError"},
+    {"a foreign member", "def wrong() : Int32 fails LeftError; fail => RightError::Bad; end", "expected a declared error variant of LeftError"},
+    {"an unhandled hosted call", "fun outcome() : Int32; left(0); end", "requires 'try' or 'handle'"},
+  }.each do |label, tail, reason|
+    it "refuses #{label} before publication" do
+      with_matrix_product(MATRIX_ERROR_SOURCE + tail) do |product|
+        product.compiled?.should be_false
+        diagnostic = product.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.invalid_type?.should be_true, diagnostic.message
+        diagnostic.message.should contain(reason)
+      end
+    end
+  end
+
+  {
+    {"missing mapping", "status(LeftError::Bad, 7)", "cover every declared failure variant"},
+    {"repeated mapping", "status(LeftError::Bad, 7), status(LeftError::Bad, 8)", "duplicate status variant"},
+    {"foreign mapping", "status(Foreign::Bad, 7), status(RightError::Bad, 8)", "must belong to the helper"},
+    {"repeated code", MATRIX_STATUS_ARMS.sub(", 7)", ", 8)"), "status codes must be distinct"},
+    {"success status", MATRIX_STATUS_ARMS.sub(", 7)", ", 0)"), "positive Int32 literal"},
+    {"invalid-argument status", MATRIX_STATUS_ARMS.sub(", 7)", ", -1)"), "positive Int32 literal"},
+  }.each do |label, arms, reason|
+    it "publishes no header or object for #{label}" do
+      with_matrix_product(MATRIX_ERROR_SOURCE + matrix_status_export(arms)) do |product|
+        product.compiled?.should be_false
+        diagnostic = product.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.unsupported_syntax?.should be_true, diagnostic.message
+        diagnostic.message.should contain(reason)
+      end
+    end
+  end
+end
+
+describe "ProductCompiler propagation before member access" do
+  {"debug", "release"}.each do |mode|
+    it "propagates from a helper and a primitive before converting the successful result in #{mode}" do
+      source = <<-ADM
+        enum ReadError
+          First
+          Second
+        end
+        def first(bytes : BorrowedBytes) : UInt32 fails ReadError
+          try bytes.read_u16_be(bytes.start, ReadError::First)
+        end
+        def compare(bytes : BorrowedBytes) : UInt32 fails ReadError
+          left = first(bytes)?.to_u64
+          right = bytes.read_u16_be(bytes.start + ByteCount.new(2_u64), ReadError::Second)?.to_u64
+          if left == right
+            31_u32
+          else
+            32_u32
+          end
+        end
+        fun compare_words(bytes : BorrowedBytes) : UInt32
+          handle(compare(bytes), on(ReadError::First, 21_u32), on(ReadError::Second, 22_u32))
+        end
+        ADM
+      with_matrix_product(source, mode: mode) do |product, _, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+        check_matrix_client(product.native_result.not_nil!.export_paths.not_nil!, directory, "c", <<-HOST)
+          #include "scalar_export.h"
+          int main(void) {
+            uint8_t data[] = {0, 0, 0, 0};
+            if (compare_words(data, 1) != 21) return 1;
+            if (compare_words(data, 3) != 22) return 2;
+            if (compare_words(data, 4) != 31) return 3;
+            data[3] = 1;
+            return compare_words(data, 4) != 32;
+          }
+          HOST
+      end
+    end
+  end
+
+  it "reports the missing channel before attempting a member lookup" do
+    check_matrix_refusal("def plain() : Int32; 1; end\nplain()?.value",
+      AdamasV2::NativeDiagnosticCode::InvalidType, "'?.' requires a typed error channel on 'plain'", "plain()?")
+  end
+
+  it "requires an enclosing channel for the shorthand" do
+    check_matrix_refusal("def read() : Int32 fails Bool; 1; end\nread()?.value",
+      AdamasV2::NativeDiagnosticCode::InvalidType, "'?.' requires an enclosing function", "read()?")
+  end
+
+  it "reports an error-set mismatch at the shorthand" do
+    source = MATRIX_ERROR_SOURCE + "def bad() : Int32 fails LeftError; both(0)?.value; end"
+    check_matrix_refusal(source, AdamasV2::NativeDiagnosticCode::InvalidType,
+      "'?.' cannot propagate RightError | LeftError", "both(0)?")
+  end
+
+  it "suggests propagation only for a missing predicate with a fallible zero-argument counterpart" do
+    check_matrix_refusal("def read() : Int32 fails Bool; 1; end\nread?.value",
+      AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall, "read()?.value", "read?")
   end
 end

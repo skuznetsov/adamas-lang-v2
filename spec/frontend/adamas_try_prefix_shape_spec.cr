@@ -277,3 +277,19 @@ describe "Experimental Adamas try prefix source and shape validation" do
     error.message.not_nil!.should contain("TryPropagation requires")
   end
 end
+
+describe "Experimental Adamas postfix propagation ownership" do
+  it "refuses a detached marker and the same arena in Crystal" do
+    tree = adamas_try_shape_parse("read()?.value", "detached-propagation").tree.not_nil!
+    marker = tree.nodes.find!(&.kind.try_propagation?)
+    expect_raises(ArgumentError, /postfix propagation must own/) do
+      AdamasV2::SyntaxTree.new(
+        tree.revision, tree.arena_id, marker.ref, tree.nodes.first(marker.ref.index.to_i + 1),
+        language_profile: AdamasV2::SourceLanguageProfile::ExperimentalAdamas,
+      )
+    end
+    expect_raises(ArgumentError, /TryPropagation requires/) do
+      AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, tree.nodes)
+    end
+  end
+end

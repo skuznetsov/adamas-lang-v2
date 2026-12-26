@@ -77,6 +77,7 @@ module AdamasV2
     getter reference : FunctionRef
     getter result_type : ScalarValueType
     getter failure_type : ScalarValueType?
+    getter failure_domain : DeclaredFailureDomain?
 
     @parameter_types : Array(ScalarValueType)
 
@@ -85,6 +86,7 @@ module AdamasV2
       parameter_types : Array(ScalarValueType),
       @result_type : ScalarValueType,
       @failure_type : ScalarValueType? = nil,
+      @failure_domain : DeclaredFailureDomain? = nil,
     )
       @parameter_types = parameter_types.dup
       raise ArgumentError.new("function call result type must carry a value") if @result_type.no_value?
@@ -139,7 +141,16 @@ module AdamasV2
   abstract class ScalarCallResolver
     abstract def resolve(name : String, argument_count : Int32, span : SourceSpan) : ScalarResolvedCall
 
+    # Contextual failure forms never claim a user-declared function name.
+    def declared_function?(_name : String) : Bool
+      false
+    end
+
     # Diagnostic queries must not register a call or consume lowering budget.
+    def fallible_zero_argument_function?(_name : String) : Bool
+      false
+    end
+
     def zero_argument_function?(_name : String) : Bool
       false
     end

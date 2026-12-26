@@ -27,6 +27,7 @@ static const struct decoded_frame sentinel = {
 _Alignas(2) static const uint8_t input[] = {
     0x00, 0x81, 0x42, 0x00, 0x03, 0xaa, 0xbb, 0xcc
 };
+static const uint8_t partial_header[] = {0x00, 0x07, 0x00, 0x01};
 static const uint8_t empty[] = {0x00, 0x07, 0x00, 0x00};
 static const uint8_t one_byte_short[] = {0x00, 0x07, 0x00, 0x01};
 static const uint8_t bad_length[14] = {0x00, 0x07, 0x05, 0xdc};
@@ -91,11 +92,26 @@ static int check_repeated_stage_replaces_both_fields(void)
     return 1;
 }
 
+static int check_legacy_header(void)
+{
+    for (uint64_t size = 3; size <= 4; ++size) {
+        struct decoded_frame output = sentinel;
+        if (adamas_decode_frame(partial_header, size, &output) != FRAME_OK ||
+            output.kind != 7 || output.payload_size != (size == 3 ? 0 : 1)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const struct rlimit no_core = {0, 0};
     if (setrlimit(RLIMIT_CORE, &no_core) != 0) {
         return 2;
+    }
+    if (argc == 2 && strcmp(argv[1], "--legacy-header-probe") == 0) {
+        return check_legacy_header();
     }
     if (argc == 2 && strcmp(argv[1], "--threshold-probe") == 0) {
         return check_one_byte_threshold();
@@ -124,6 +140,9 @@ int main(int argc, char **argv)
 #include "../hosted_frame/hosted_frame_cases.inc"
 #undef FRAME_NULL_OUTPUT_CASE
 #undef FRAME_CASE
+    ok &= check_decode("three-byte header", partial_header, 3, FRAME_TRUNCATED_HEADER, sentinel);
+    ok &= check_decode("four-byte payload", partial_header, 4, FRAME_TRUNCATED_PAYLOAD, sentinel);
+    ok &= check_decode("unrepresentable extent", empty, UINT64_MAX, FRAME_INVALID_ARGUMENT, sentinel);
     if (case_count != UINT32_C(10)) {
         fprintf(stderr, "shared frame case count: expected 10, got %" PRIu32 "\n", case_count);
         ok = false;
@@ -131,6 +150,6 @@ int main(int argc, char **argv)
     if (!ok) {
         return 1;
     }
-    puts("hosted native frame checks passed (10 cases)");
+    puts("hosted native frame checks passed (13 cases)");
     return 0;
 }

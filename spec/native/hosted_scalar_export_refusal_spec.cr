@@ -376,7 +376,7 @@ describe "hosted scalar export refusal" do
   end
 
   {
-    {"hosted C export", "fun adamas_try_probe() : Int32; try(41); end", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "typed failures are outside the native C export slice"},
+    {"hosted C export", "fun adamas_try_probe() : Int32; try(41); end", AdamasV2::NativeDiagnosticCode::InvalidType, "'try' requires a direct parenthesized call with a typed error channel"},
     {"standalone code", "try(41)", AdamasV2::NativeDiagnosticCode::InvalidType, "'try' requires a direct parenthesized call with a typed error channel"},
   }.each do |lane, body, code, message|
     it "refuses parsed propagation in #{lane} before publication" do

@@ -123,9 +123,11 @@ module AdamasV2
                        else
                          @layout.complete_statement_separator_gap?(signature_end, body_start)
                        end
+      failure_arrow = @language_profile.experimental_adamas? && callable.kind.method_def? &&
+                      signature.children.last?.try { |ref| @nodes[ref.index.to_i32].kind.failure_restriction? } == true
       return false unless signature_start >= name_span.end_byte && signature_end >= signature_start &&
                           signature_end <= body_start && body_end <= ending_start &&
-                          valid_signature_opening?(name_span.end_byte, signature_start) && valid_body_gap
+                          valid_signature_opening?(name_span.end_byte, signature_start, failure_arrow) && valid_body_gap
 
       if body_ref = body.children.first?
         body_expression = @nodes[body_ref.index.to_i32]?
@@ -157,13 +159,13 @@ module AdamasV2
       true
     end
 
-    private def valid_signature_opening?(name_end : Int64, signature_start : Int64) : Bool
+    private def valid_signature_opening?(name_end : Int64, signature_start : Int64, failure_arrow : Bool) : Bool
       return false if name_end > signature_start
       return false unless @layout.skip_complete_syntax_trivia(name_end, signature_start) == signature_start
       return true if name_end == signature_start
 
       byte = @revision.byte_at(signature_start)
-      byte.in?('('.ord.to_u8, ':'.ord.to_u8)
+      byte.in?('('.ord.to_u8, ':'.ord.to_u8) || failure_arrow && @layout.span_matches_at?(signature_start, "->")
     end
 
     private def exact_source_text?(start_byte : Int64, end_byte : Int64, spelling : String) : Bool

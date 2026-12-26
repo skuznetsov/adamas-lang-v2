@@ -250,7 +250,7 @@ def run_control(
     if source_text.count(signature) != 1:
         raise ComparisonError("the authored frame export signature is not unique")
     stage = "output.stage(kind, payload_size)"
-    payload_guard = "  if ByteCount.new(payload_size.to_u64) > available\n    FrameStatus::TruncatedPayload"
+    payload_guard = "  if ByteCount.new(payload_size.to_u64) > available\n    fail => FrameError::TruncatedPayload"
     if source_text.count(stage) != 1 or source_text.count(payload_guard) != 1:
         raise ComparisonError("the staged result or payload boundary no longer has one source site")
 
@@ -261,8 +261,8 @@ def run_control(
         c_executable = compile_caller(object_path, output, mode)
         run(
             [str(c_executable)],
-            f"ten independent C frame cases {mode}",
-            expected_stdout="hosted native frame checks passed (10 cases)\n",
+            f"independent C frame cases {mode}",
+            expected_stdout="hosted native frame checks passed (13 cases)\n",
             timeout=30,
         )
         cpp_executable = compile_caller(object_path, output, mode, caller=CALLER_CPP)
@@ -313,9 +313,21 @@ def run_control(
             marker=stage_marker,
         )
 
+        handling = next(line.strip() for line in source_text.splitlines() if "handle(decode(" in line)
+        for status in ("Ok", "InvalidArgument", "TruncatedPayload"):
+            invalid = handling.replace("FrameStatus::TruncatedHeader", f"FrameStatus::{status}")
+            assert_refused_before_publication(
+                f"invalid-mapping-{status}",
+                source_text.replace(handling, invalid),
+                mode,
+                expected_code="InvalidType",
+                expected_message="frame errors require distinct, non-reserved FrameStatus values",
+                marker=invalid,
+            )
+
     relaxed_threshold = source_text.replace(
         payload_guard,
-        "  if ByteCount.new(payload_size.to_u64 - 1_u64) > available\n    FrameStatus::TruncatedPayload",
+        "  if ByteCount.new(payload_size.to_u64 - 1_u64) > available\n    fail => FrameError::TruncatedPayload",
     )
     if relaxed_threshold == source_text:
         raise ComparisonError("could not construct the one-byte relaxed payload threshold control")
@@ -336,6 +348,28 @@ def run_control(
         )
     print("one-byte relaxed payload threshold: detected", flush=True)
 
+    # The old three-byte assumption admits an incomplete header and counts one
+    # header byte as payload. Both boundary inputs must expose that error.
+    baseline_path = FIXTURE_DIR / "legacy_header.adm"
+    output, obj = compile_product(baseline_path, "legacy-correct-header", "debug")
+    baseline_caller = compile_caller(obj, output, "legacy-correct-header")
+    run(
+        [str(baseline_caller)],
+        "legacy four-byte header passes the same boundary cases",
+        expected_stdout="hosted native frame checks passed (13 cases)\n",
+        timeout=30,
+    )
+    baseline = baseline_path.read_text(encoding="utf-8")
+    original = "header_size = ByteCount.new(4_u64)"
+    if baseline.count(original) != 1:
+        raise ComparisonError("the legacy decoder lost its independent header-size constant")
+    legacy_path = work / "legacy-three-byte-header.adm"
+    legacy_path.write_text(baseline.replace(original, "header_size = ByteCount.new(3_u64)"), encoding="utf-8")
+    legacy_output, legacy_object = compile_product(legacy_path, "legacy-three-byte-header", "debug")
+    legacy_caller = compile_caller(legacy_object, legacy_output, "legacy-three-byte-header")
+    run([str(legacy_caller), "--legacy-header-probe"], "legacy header accepts both truncated frames", timeout=30)
+    print("legacy three-byte header: incorrect success detected for both boundary inputs", flush=True)
+
     repeated_stage = source_text.replace(
         stage,
         f"{stage}\n    output.stage(0x12345678_u32, 0x9abcdef0_u32)",
@@ -355,13 +389,13 @@ def run_control(
     )
     print("repeated stage: last staged pair observed by C", flush=True)
 
-    payload_read = "  payload_size = read_u16_be(bytes, bytes.start + ByteCount.new(2_u64))\n"
+    payload_read = "  payload_size = try read_u16_be(bytes, at)\n"
     stage_before_failure = source_text.replace(payload_read, payload_read + "  staged = output\n")
     stage_before_failure = stage_before_failure.replace(
         payload_guard,
         "  if ByteCount.new(payload_size.to_u64) > available\n"
         "    staged.stage(kind, payload_size)\n"
-        "    FrameStatus::TruncatedPayload",
+        "    fail => FrameError::TruncatedPayload",
     )
     if stage_before_failure == source_text or stage_before_failure.count("staged = output") != 1:
         raise ComparisonError("could not construct the stage-before-failure control")
@@ -372,12 +406,12 @@ def run_control(
     run(
         [str(staged_caller)],
         "staging before TruncatedPayload keeps C output unchanged",
-        expected_stdout="hosted native frame checks passed (10 cases)\n",
+        expected_stdout="hosted native frame checks passed (13 cases)\n",
         timeout=30,
     )
     print("staging through an alias before failure: C output remains unchanged", flush=True)
 
-    missing_stage = source_text.replace(f"    {stage}\n    FrameStatus::Ok", "    FrameStatus::Ok")
+    missing_stage = source_text.replace(f"  {stage}\n  FrameStatus::Ok", "  FrameStatus::Ok")
     if missing_stage == source_text:
         raise ComparisonError("could not construct the missing-stage trap control")
     missing_stage_path = work / "missing-output-stage.adm"

@@ -161,9 +161,10 @@ module AdamasV2
   class ProjectScalarProgramValidator
     private class ExportIntrinsicSources
       getter kind : ScalarExportKind
+      getter domain : DeclaredFailureDomain?
       getter nodes = {} of Tuple(Int64, Int64) => Tuple(ScalarNodeKind, SyntaxNode)
 
-      def initialize(@kind : ScalarExportKind)
+      def initialize(@kind : ScalarExportKind, @domain : DeclaredFailureDomain? = nil)
       end
 
       def add!(kind : ScalarNodeKind, node : SyntaxNode) : Nil
@@ -273,11 +274,8 @@ module AdamasV2
       end
 
       validate_source_graph!(source_origins, budget)
-      validate_unit_admission!(source_origins, root_origin, budget, nominal_method_inventory)
+      validate_unit_admission!(source_origins, inventory, root_origin, budget, nominal_method_inventory)
       expected_export = ProjectScalarExport.capture(source_origins, inventory, budget)
-      if expected_export && inventory.candidates.any?(&.fallible?)
-        raise ArgumentError.new("a hosted export cannot publish a project with typed failure signatures")
-      end
       same_export = if export
                       export.class == ProjectScalarExport && expected_export.try(&.same_declaration?(export))
                     else
@@ -292,7 +290,7 @@ module AdamasV2
       root_nodes = top_level_refs(root_origin)
       expected_roots = root_nodes.reject do |ref|
         node = root_origin.tree.resolve(ref)
-        ProjectFunctionInventory.candidate_definition?(source_origins, root_origin, node) || node.kind.require?
+        ProjectFunctionInventory.candidate_definition?(source_origins, root_origin, node) || inventory.failure_declaration?(root_origin, node) || node.kind.require?
       end
       unless same_source_ref_sequence?(source_origins, root_statement_refs, root_origin, expected_roots)
         raise ArgumentError.new("project main statement refs differ from the authenticated root source")
@@ -332,10 +330,17 @@ module AdamasV2
         candidate = inventory.resolve(reference)
         body = reachable_bodies[reference]? || raise ArgumentError.new("reachable function has no published body record")
         validate_body!(source_origins, inventory, candidate, body, budget, expected_export)
+        if expected_export && expected_export.reference == reference && expected_export.abi.status_map
+          roots = body.tree.resolve(body.tree.root).children
+          unless roots.size == 1 && body.tree.resolve(roots.first).handler.try(&.status_export?)
+            raise ArgumentError.new("a mapped export requires its exact root failure handler")
+          end
+        end
         unless scalar_arenas.add?(body.tree.arena_id)
           raise ArgumentError.new("project scalar trees must use distinct arenas")
         end
-        enqueue_calls(source_origins, inventory, body.origin, body.tree, pending, budget, nominal_method_inventory)
+        enqueue_calls(source_origins, inventory, body.origin, body.tree, pending, budget, nominal_method_inventory,
+          candidate.failure_domain, expected_export, reference)
       end
 
       charge_count!(budget, root_origin.tree.resolve(root_origin.tree.root).span, reachable_bodies.size.to_i64)
@@ -381,6 +386,7 @@ module AdamasV2
     # sealed graph that contains initializer effects or nominal declarations.
     private def self.validate_unit_admission!(
       origins : ProjectSourceOrigins,
+      inventory : ProjectFunctionInventory,
       root_origin : ProjectSourceOrigin,
       budget : ScalarCompileBudget,
       nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
@@ -393,7 +399,7 @@ module AdamasV2
         if origin.same?(root_origin)
           top_refs.each do |ref|
             node = origin.tree.resolve(ref)
-            if ProjectFunctionInventory.candidate_definition?(origins, origin, node) || node.kind.require?
+            if ProjectFunctionInventory.candidate_definition?(origins, origin, node) || inventory.failure_declaration?(origin, node) || node.kind.require?
               next
             end
             validate_scalar_source_node!(origin, ref, budget, nominal_method_inventory)
@@ -476,7 +482,14 @@ module AdamasV2
         if children.any? { |child| origin.tree.resolve(child).kind.block_argument? }
           raise ArgumentError.new("scalar calls do not admit explicit block arguments")
         end
-        if export_sources && (kind = ScalarExportSyntax.call_kind(origin.tree, node, export_sources.kind))
+        if origin.tree.language_profile.experimental_adamas? && form.parenthesized_direct? && name.in?("on", "status") &&
+           children.size == 2 && origin.tree.resolve(children.first).kind.path? &&
+           (parent = origin.tree.parent_of(node.ref)) && parent.kind.call? && parent.name == (name == "on" ? "handle" : "export_result")
+          # The key is authenticated against the callee in enqueue_calls.
+          budget.consume!(origin.tree.resolve(children.first).span)
+          validate_scalar_source_node!(origin, children.last, budget, nominal_method_inventory, export_sources, failure_context)
+        elsif export_sources && (kind = ScalarExportSyntax.call_kind(origin.tree, node, export_sources.kind))
+          raise ArgumentError.new("a fallible read requires its source propagation wrapper") if kind.try_read_u16_be?
           export_sources.add!(kind, node)
           operands = ScalarExportSyntax.operands(node, kind)
           operands.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, export_sources, failure_context) }
@@ -554,8 +567,25 @@ module AdamasV2
         unless failure_context && origin.tree.language_profile.experimental_adamas? && children.size == 1
           raise ArgumentError.new("FailureReturn is outside an admitted typed failure body")
         end
-        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
+        if export_sources && export_sources.domain
+          export_sources.add!(ScalarNodeKind::FailureVariant, origin.tree.resolve(children.first))
+        else
+          validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
+        end
       when .try_propagation?
+        if failure_context && export_sources && export_sources.domain
+          operand = origin.tree.resolve(children.first)
+          while operand.kind.expressions_paren?
+            operand = origin.tree.resolve(operand.children.first)
+          end
+          if operand.kind.call? && ScalarExportSyntax.call_kind(origin.tree, operand, export_sources.kind).try(&.try_read_u16_be?)
+            export_sources.add!(ScalarNodeKind::TryReadU16BE, node)
+            view, offset, error = operand.children
+            export_sources.add!(ScalarNodeKind::FailureVariant, origin.tree.resolve(error))
+            [view, offset].each { |ref| validate_scalar_source_node!(origin, ref, budget, nominal_method_inventory, export_sources, failure_context) }
+            return
+          end
+        end
         unless failure_context && origin.tree.language_profile.experimental_adamas? && valid_try_call_operand?(origin, node)
           raise ArgumentError.new("TryPropagation is outside an admitted typed failure call")
         end
@@ -609,7 +639,8 @@ module AdamasV2
     private def self.valid_try_call_operand?(origin : ProjectSourceOrigin, node : SyntaxNode) : Bool
       return false unless node.children.size == 1
       current = origin.tree.resolve(node.children.first)
-      return false unless current.span.end_byte == node.span.end_byte
+      suffix = current.span.start_byte == node.span.start_byte && current.span.end_byte + 1 == node.span.end_byte
+      return false unless suffix || current.span.end_byte == node.span.end_byte
       while current.kind.expressions_paren?
         return false unless current.children.size == 1
         current = origin.tree.resolve(current.children.first)
@@ -631,7 +662,7 @@ module AdamasV2
       raise ArgumentError.new("function body candidate is not the exact inventory record") unless body.candidate.same?(candidate)
       raise ArgumentError.new("function body origin differs from its candidate") unless body.origin.same?(origin) && origins.owns?(origin)
       raise ArgumentError.new("function body tree has another source revision") unless body.tree.revision.same?(origin.revision)
-      unless body.tree.export_kind == export_kind && body.tree.allows_local_union? == (export.try(&.allows_local_union?) == true)
+      unless body.tree.export_kind == export_kind && body.tree.allows_local_union? == (!candidate.fallible? && export.try(&.allows_local_union?) == true)
         raise ArgumentError.new("function body export scope differs from its root export")
       end
       raise ArgumentError.new("function candidate owner or slot is invalid") unless inventory.resolve(candidate.reference).same?(candidate)
@@ -740,12 +771,16 @@ module AdamasV2
                    else
                      nil
                    end
-        unless restriction_result.origin.same?(origin) && type_result.origin.same?(origin) &&
+        exact_failure = if domain = candidate.failure_domain
+                          failure_type.int32? && inventory.matches_failure_domain?(type_ref.node_ref, domain)
+                        else
+                          spelling.try(&.in?("Int32", "Bool")) == true && ProjectFunctionInventory.scalar_type(origin.tree, type_ref.node_ref) == failure_type
+                        end
+        unless exact_failure && restriction_result.origin.same?(origin) && type_result.origin.same?(origin) &&
                restriction_ref.node_ref == signature_children.last && restriction.kind.failure_restriction? &&
                restriction.children.size == 1 && restriction.children.first == type_ref.node_ref &&
                same_span?(restriction.span, restriction_span, origin.revision) &&
                same_span?(failure_type_node.span, type_span, origin.revision) &&
-               spelling.try(&.in?("Int32", "Bool")) == true && ProjectFunctionInventory.scalar_type(origin.tree, type_ref.node_ref) == failure_type &&
                failure_type.typed_failure_payload? && candidate.failure_type == signature_fact.failure_scalar_type
           raise ArgumentError.new("typed failure restriction differs from its exact source type and span")
         end
@@ -754,7 +789,7 @@ module AdamasV2
       end
 
       body_roots = function_body_roots(origin, body_source)
-      export_sources = ExportIntrinsicSources.new(export_kind) if export_kind.borrows_bytes? || body.tree.uses_local_union?
+      export_sources = ExportIntrinsicSources.new(export_kind, candidate.failure_domain) if export_kind.borrows_bytes? || body.tree.uses_local_union? || candidate.failure_domain
       body_roots.each { |ref| validate_scalar_source_node!(origin, ref, budget, export_sources: export_sources, failure_context: candidate.fallible?) }
       validate_export_intrinsics!(origin, body.tree, export_sources, budget) if export_sources
       validate_sequence_tree!(origins, body.tree, origin, body_roots, budget)
@@ -782,16 +817,29 @@ module AdamasV2
     ) : Nil
       charge_count!(budget, tree.resolve(tree.root).span, tree.root.index + 1_i64)
       tree.nodes.each do |node|
+        if node.kind.failure_return? && tree.resolve(node.children.first).kind.failure_variant? != !sources.domain.nil?
+          raise ArgumentError.new("failure operand differs from its declared error domain")
+        end
         # Conditional arms wrap at the operand span. An explicit cast
         # covers its operand and the cast's authored target.
         explicit_wrap = node.kind.union_wrap? && node.span.end_byte > tree.resolve(node.children.first).span.end_byte
-        next unless node.kind.export_call_result || node.kind.frame_status_literal? || node.kind.union_test? || explicit_wrap
+        next unless node.kind.failure_variant? || node.kind.export_call_result || node.kind.frame_status_literal? || node.kind.union_test? || explicit_wrap
         key = {node.span.start_byte, node.span.end_byte}
         kind, source = sources.nodes.delete(key) || raise ArgumentError.new("export intrinsic has no exact source form")
         unless node.kind == kind
           raise ArgumentError.new("export intrinsic kind differs from its source form")
         end
-        if kind.frame_status_literal?
+        if kind.failure_variant?
+          unless node.value == sources.domain.try(&.tag(origin.tree, source))
+            raise ArgumentError.new("error variant differs from its exact source declaration")
+          end
+          next
+        elsif kind.try_read_u16_be?
+          source = origin.tree.resolve(source.children.first)
+          while source.kind.expressions_paren?
+            source = origin.tree.resolve(source.children.first)
+          end
+        elsif kind.frame_status_literal?
           unless node.value == ScalarExportSyntax.frame_status(origin.tree, source).not_nil!.value
             raise ArgumentError.new("frame status differs from its exact source constant")
           end
@@ -816,6 +864,9 @@ module AdamasV2
       pending : Array(FunctionRef),
       budget : ScalarCompileBudget,
       nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
+      caller_domain : DeclaredFailureDomain? = nil,
+      export : ProjectScalarExport? = nil,
+      caller_ref : FunctionRef? = nil,
     ) : Nil
       calls = [] of Tuple(Int64, Int64, FunctionRef)
       charge_count!(budget, tree.resolve(tree.root).span, tree.root.index + 1_i64)
@@ -832,7 +883,10 @@ module AdamasV2
         call_form_matches = syntax_call.call_form.try do |form|
           method_reference ? form.receiver_parenthesized? : form.parenthesized_direct?
         end == true
-        source_call_matches = if node.kind.try_call?
+        wrapper = caller.tree.parent_of(syntax_call.ref) if node.kind.handled_call?
+        source_call_matches = if wrapper
+                                wrapper.children.first? == syntax_ref && same_span?(wrapper.span, node.span, caller.revision)
+                              elsif node.kind.try_call?
                                 try_wrapper && same_span?(try_wrapper.span, node.span, caller.revision) &&
                                   valid_try_call_operand?(caller, try_wrapper)
                               else
@@ -886,14 +940,43 @@ module AdamasV2
         # array and ScalarResolvedCall retains a second copy.
         charge_count!(budget, name_span, candidate.parameter_count.to_i64 * 2_i64)
         resolved_call = ProjectCallResolver.new(origins, inventory, caller).resolve(name, syntax_call.children.size.to_i32, syntax_call.span)
-        unless resolved_call.reference == reference && candidate.name == name && candidate.supported? &&
+        if export && export.abi.status_map && reference == export.reference
+          raise ArgumentError.new("a status-mapped C entry cannot be called as a scalar helper")
+        end
+        valid_channel = if node.kind.try_call?
+                          inner = candidate.failure_domain
+                          subset = inner ? caller_domain.try(&.includes?(inner)) : caller_domain.nil?
+                          candidate.fallible? && tree.failure_type == candidate.failure_type && subset
+                        elsif node.kind.handled_call?
+                          candidate.fallible? && !wrapper.nil?
+                        else
+                          !candidate.fallible?
+                        end
+        unless valid_channel && resolved_call.reference == reference && candidate.name == name && candidate.supported? &&
                candidate.result_type == node.call_result_type && resolved_call.result_type == node.call_result_type &&
-               resolved_call.failure_type == candidate.failure_type &&
-               (node.kind.try_call? ? candidate.fallible? && tree.failure_type == candidate.failure_type : !candidate.fallible?)
+               resolved_call.failure_type == candidate.failure_type && resolved_call.failure_domain == candidate.failure_domain
           raise ArgumentError.new("FunctionCall target differs from its caller-bound inventory resolution")
         end
         arguments = node.children
         syntax_arguments = syntax_call.children
+        if handler = node.handler
+          map = export.abi.status_map if export && export.reference == caller_ref && tree.resolve(tree.root).children == [node.ref]
+          expected = ScalarFailureHandler.capture(caller.tree, wrapper.not_nil!, candidate.failure_domain, candidate.result_type.not_nil!, map)
+          unless handler.class == ScalarFailureHandler && handler.tags == expected.tags && handler.arms == expected.arms && handler.keyword == expected.keyword
+            raise ArgumentError.new("failure handler differs from its caller syntax")
+          end
+          arms = expected.arms
+          unless arguments.size == parameter_types.size + arms.size
+            raise ArgumentError.new("failure handler lost an arm or argument")
+          end
+          arms.each_with_index do |ref, index|
+            arm = arguments[parameter_types.size + index]
+            unless same_span?(tree.resolve(arm).span, caller.tree.resolve(ref).span, caller.revision) && tree.value_type(arm) == candidate.result_type
+              raise ArgumentError.new("failure handler arm differs from its typed source expression")
+            end
+          end
+          arguments = arguments.first(parameter_types.size)
+        end
         unless arguments.size == syntax_arguments.size && arguments.size == parameter_types.size
           raise ArgumentError.new("FunctionCall arguments differ from its exact target signature")
         end

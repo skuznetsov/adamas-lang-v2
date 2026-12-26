@@ -382,6 +382,10 @@ module AdamasV2
             valid_adamas_binder_scope?(elements, result)
         end
         if result
+          if @layout.experimental_adamas? && failure &&
+             AdamasGenericHeader.result_gap?(@layout, closing.end_byte, result.span.start_byte)
+            return valid_method_result_suffix?(span, result.span.end_byte, forall, failure)
+          end
           colon = skip_method_header_horizontal(closing.end_byte, result.span.start_byte)
           return false unless colon && colon < result.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
           return false unless horizontal_only?(colon + 1, result.span.start_byte)
@@ -392,6 +396,10 @@ module AdamasV2
 
       return false unless parameters.empty?
       if result
+        if @layout.experimental_adamas? && failure &&
+           AdamasGenericHeader.result_gap?(@layout, span.start_byte, result.span.start_byte)
+          return valid_method_result_suffix?(span, result.span.end_byte, forall, failure)
+        end
         return false unless @revision.byte_at(span.start_byte) == ':'.ord.to_u8
         return false unless horizontal_only?(span.start_byte + 1, result.span.start_byte)
         valid_method_result_suffix?(span, result.span.end_byte, forall, failure)

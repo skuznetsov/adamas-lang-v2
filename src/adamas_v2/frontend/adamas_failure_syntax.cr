@@ -11,6 +11,14 @@ module AdamasV2
     private CHANNEL_REQUIRED   = "'fail =>' requires a root 'def' with a 'fails' clause in the current callable body"
     private STATEMENT_REQUIRED = "'fail =>' requires a statement position in a fallible function body"
 
+    def self.propagating_receiver?(revision : SourceRevision, operand : SyntaxNode) : Bool
+      finish = operand.span.end_byte
+      operand.kind.call? && operand.call_form.try(&.in?(CallForm::ParenthesizedDirect, CallForm::ReceiverParenthesized)) == true &&
+        finish > operand.span.start_byte && finish + 1 < revision.byte_size &&
+        revision.byte_at(finish - 1) == ')'.ord.to_u8 && revision.byte_at(finish) == '?'.ord.to_u8 &&
+        revision.byte_at(finish + 1) == '.'.ord.to_u8
+    end
+
     def self.validate_shape!(
       layout : SyntaxSourceLayout,
       node : SyntaxNode,
@@ -47,7 +55,16 @@ module AdamasV2
 
     def self.validate_ownership!(revision : SourceRevision, root : NodeRef, nodes : Array(SyntaxNode), parents : Array(Int32)) : Nil
       nodes.each do |node|
-        if node.kind.failure_restriction?
+        if node.kind.try_propagation? && (operand = node.children.first?) &&
+           node.span.start_byte == nodes[operand.index.to_i32].span.start_byte
+          owner = parent(node, nodes, parents)
+          unless owner && owner.children.first? == node.ref && owner.span.start_byte == node.span.start_byte &&
+                 owner.span.end_byte > node.span.end_byte &&
+                 (owner.kind.call? || owner.kind.nil_predicate? || owner.kind.cast? || owner.kind.nilable_cast? ||
+                 owner.kind.is_a_predicate? || owner.kind.responds_to_predicate? || owner.kind.read_instance_var?)
+            raise ArgumentError.new("postfix propagation must own the receiver of the following member access")
+          end
+        elsif node.kind.failure_restriction?
           signature = parent(node, nodes, parents)
           definition = signature.try { |owner| parent(owner, nodes, parents) }
           unless signature && definition && signature.kind.method_signature? && signature.children.last? == node.ref &&

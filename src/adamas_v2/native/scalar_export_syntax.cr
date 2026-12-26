@@ -21,7 +21,7 @@ module AdamasV2
                else              ScalarNodeKind::BorrowedBytesNull
                end
              when "read_u16_be"
-               ScalarNodeKind::BorrowedReadU16BE if form.receiver_parenthesized? && node.child_count == 3
+               ScalarNodeKind::TryReadU16BE if form.receiver_parenthesized? && node.child_count == 3
              when "to_u64"
                ScalarNodeKind::UInt32ToUInt64 if node.child_count == 1
              when "stage"
