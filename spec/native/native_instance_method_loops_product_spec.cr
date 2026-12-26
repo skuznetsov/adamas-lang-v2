@@ -128,13 +128,13 @@ describe "ProductCompiler Int32 methods with loops" do
     end
   end
 
-  it "refuses loops in methods with objects of their own or more parameters" do
+  it "refuses loops in methods with objects of their own" do
     source = loop_text
     empty = "    while 0 > count\n    end\n"
     {
       {"    own.fibonacci(count)\n    own.read(100)", empty + "    own.read(100)", "a method with a loop supports only Int32 assignments"},
       {"    own.fibonacci(count)\n    own\n", empty + "    own\n", "expected a scalar method call on the constructed local"},
-      {"def straight(delta : ::Int32) : ::Int32\n", "def straight(delta : ::Int32, count : ::Int32) : ::Int32\n" + empty, "a method with a loop or an array access takes exactly one Int32 parameter"},
+      {"def straight(delta : ::Int32) : ::Int32\n", "def straight(delta : ::Int32, count : ::Int32) : ::Int32\n" + empty, "a method with a loop supports only Int32 assignments"},
     }.each do |before, after, message|
       source.scan(before).size.should eq(1), before
       LoopMatrix.with_project(source.sub(before, after).sub("straight(2)", after.includes?("delta") ? "straight(2, 3)" : "straight(2)")) do |scratch, project|
@@ -142,6 +142,40 @@ describe "ProductCompiler Int32 methods with loops" do
         expect_raises(Exception, message) do
           AdamasV2::SpecSupport::NativeInstanceProgram.build(project, "method-loops-refusal")
         end
+      end
+    end
+  end
+
+  it "calls a method with a loop and several parameters only from the main program" do
+    source = <<-CRYSTAL
+      class Pair
+        def initialize(@a : ::Int32)
+        end
+
+        def raised(times : ::Int32, step : ::Int32) : ::Int32
+          left = times
+          while left > 0
+            @a = @a + step
+            left = left &- 1
+          end
+          @a
+        end
+
+        def fresh(times : ::Int32) : ::Int32
+          own = ::Pair.new(5)
+          own.raised(times, 2)
+        end
+      end
+
+      pair = Pair.new(1)
+      puts(pair.raised(3, 4))
+      puts(pair.fresh(3))
+      CRYSTAL
+    LoopMatrix.check(source.sub("puts(pair.fresh(3))", ""), "13\n", counted: true)
+    LoopMatrix.with_project(source) do |_, project|
+      LoopBridge.run_pinned(project)[:stdout].should eq("13\n11\n")
+      expect_raises(Exception, "reference store requires a fresh local receiver") do
+        AdamasV2::SpecSupport::NativeInstanceProgram.build(project, "method-loops-refusal")
       end
     end
   end

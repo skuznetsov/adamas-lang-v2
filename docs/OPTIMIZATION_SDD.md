@@ -432,14 +432,15 @@ leaf remain outside this profile.
 
 A body with [a `while` loop](../spec/native/native_instance_method_loops_product_spec.cr)
 takes [its own lane](../src/adamas_v2/semantic/project_native_instance_loop_body.cr).
-The method has one Int32 parameter and creates no objects. It assigns Int32
-locals and Int32 fields of its receiver, and the last expression is the
-result. Loops and `if` statements nest and can have empty bodies. The
+The method takes one or more Int32 parameters and creates no objects. It
+assigns Int32 locals and Int32 fields of its receiver, and the last expression
+is the result. The main program passes a decimal literal for each parameter,
+and another method can call it only if it has one parameter. Loops and `if` statements nest and can have empty bodies. The
 `else` is optional and `elsif` works. A condition compares any two Int32
 values with `>`. A read of a local needs an assignment on every path to
 it, because Crystal gives any other local the type `Int32 | Nil`. The
 body of a loop can run zero times, so an assignment in it does not count
-after the loop. Assigning the parameter, `break`, `next`, `return`, calls
+after the loop. Assigning a parameter, `break`, `next`, `return`, calls
 and other operators are refused.
 
 Each local is a numbered slot, so an SSA value never crosses a statement

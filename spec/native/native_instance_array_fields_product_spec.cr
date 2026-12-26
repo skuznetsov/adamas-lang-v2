@@ -74,6 +74,87 @@ describe "ProductCompiler Int32 array fields" do
     end
   end
 
+  it "passes several Int32 arguments in source order" do
+    source = <<-CRYSTAL
+      class Row
+        def initialize(@total : ::Int32)
+          @cells = StaticArray(::Int32, 8).new(0)
+        end
+
+        def set(index : ::Int32, value : ::Int32) : ::Int32
+          @cells[index] = value
+        end
+
+        def put(value : ::Int32, index : ::Int32) : ::Int32
+          old = @cells[index]
+          @cells[index] = value
+          old
+        end
+
+        def swap(left : ::Int32, right : ::Int32) : ::Int32
+          kept = @cells[left]
+          @cells[left] = @cells[right]
+          @cells[right] = kept
+        end
+
+        def sum(from : ::Int32, count : ::Int32, step : ::Int32, start : ::Int32) : ::Int32
+          total = start
+          index = from
+          left = count
+          while left > 0
+            total = total + @cells[index]
+            index = index &+ step
+            left = left &- 1
+          end
+          total
+        end
+
+        # The loop alone selects the lane, and one parameter is not used.
+        def scale(value : ::Int32, unused : ::Int32, times : ::Int32) : ::Int32
+          left = times
+          while left > 0
+            @total = @total + value
+            left = left &- 1
+          end
+          @total &- times
+        end
+      end
+
+      row = Row.new(100)
+      puts(row.set(2, 7))
+      puts(row.set(-1, 40))
+      puts(row.put(5, 2))
+      puts(row.put(6, 5))
+      puts(row.swap(2, 7))
+      puts(row.sum(0, 8, 1, 1000))
+      puts(row.sum(-1, 3, -2, 0))
+      puts(row.sum(2, 1, 0, 0))
+      puts(row.scale(3, 50, 4))
+      puts(row.scale(4, 50, 3))
+      puts(row.scale(1, 2, 0))
+      CRYSTAL
+    ArrayMatrix.check(source, "7\n40\n7\n0\n5\n1051\n11\n40\n108\n121\n124\n", {"debug", "release"}, counted: true)
+    trap = "Index out of bounds (IndexError)"
+    ArrayMatrix.check(source + "\nputs(row.set(8, 1))\n", nil, {"release"}, error: trap, counted: true)
+    ArrayMatrix.check(source + "\nputs(row.sum(0, 5, 2, 0))\n", nil, {"release"}, error: trap, counted: true)
+  end
+
+  it "refuses other uses of several parameters" do
+    source = one_array(8, "@cells[index] = value", "puts(row.at(1, 2))").sub("at(index : ::Int32)", "at(index : ::Int32, value : ::Int32)")
+    straight = "  def straight(left : ::Int32, right : ::Int32) : ::Int32\n    left + right\n  end\n\n  def at("
+    check_refusals({
+      {replaced(source, "    @cells[index] = value\n", "    value = 3\n    @cells[index] = value\n"), "a method with a loop cannot assign its parameter"},
+      {replaced(source, "puts(row.at(1, 2))", "puts(row.at(1, row.at(2, 3)))"), "Int32"},
+      {replaced(source, "  def at(", straight).sub("row.at(1, 2)", "row.straight(1, 2)"), "method expression must be an exact supported binary Int32 operator"},
+      {replaced(source, "puts(row.at(1, 2))", "result = 0\n::Thread.new { result = row.at(1, 2) }.join\nputs(result)"), "joined thread requires a private result local"},
+    })
+    ArrayMatrix.with_project(source.sub("index : ::Int32, value : ::Int32", "value : ::Int32, value : ::Int32").sub("@cells[index]", "@cells[value]")) do |_, project|
+      expect_raises(Exception, "duplicate") do
+        AdamasV2::SpecSupport::NativeInstanceProgram.build(project, "array-fields-refusal")
+      end
+    end
+  end
+
   # Pinned Crystal needs minutes for the longest array and crashes at 65536.
   # The object header takes four bytes of the 4096 that the frame can hold.
   { {1023, true}, {1024, false}, {32768, false} }.each do |length, stack|
@@ -114,7 +195,6 @@ describe "ProductCompiler Int32 array fields" do
       {replaced(source, read, "    @cells[index]?\n    3\n"), "MethodRejected"},
       {replaced(source, read, "    @cells.unsafe_fetch(index)\n"), "MethodRejected"},
       {replaced(source, read, "    @cells.size\n"), "MethodRejected"},
-      {replaced(source, "at(index : ::Int32)", "at(index : ::Int32, unused : ::Int32)").sub("row.at(1)", "row.at(1, 2)"), "a method with a loop or an array access takes exactly one Int32 parameter"},
       {counted, "a method cannot create an object with array fields yet"},
       {replaced(source, "puts(row.at(1))", "result = 0\n::Thread.new { result = row.at(1) }.join\nputs(result)"), "worker method limited to a field read and wrapping Int32 arithmetic"},
     })

@@ -262,7 +262,7 @@ module AdamasV2
         end
         loops = [] of String
         # A pointer first computed in one arm cannot be reused in its sibling.
-        if ir.loop? || ir.array_access? || operations.any?(&.kind.field_if?)
+        if ir.loop_body? || operations.any?(&.kind.field_if?)
           operations.each do |operation|
             next unless operation.kind.field_read? || operation.kind.field_write? || operation.kind.array_read? || operation.kind.array_write?
             receiver_field_pointer(operation, planned, method_index, field_pointers)

@@ -281,7 +281,7 @@ module AdamasV2
                     end
         types = ir.method.physical_parameter_types
         valid_arity = formals.size == 2 ||
-                      (formals.size > 2 && ir.allocation &&
+                      (formals.size > 2 && (ir.allocation || ir.loop_body?) &&
                        types.all? { |type| type.kind.reference? || type.kind.int32? })
         unless valid_arity && formals.size == types.size && supported && operations.last.kind.return_value? &&
                formals.each_with_index.all? { |formal, i| formal.value_id == i && formal.value_type.same_type?(types[i]) }

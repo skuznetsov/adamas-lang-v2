@@ -431,6 +431,11 @@ module AdamasV2
       @operations.any? { |op| op.kind.array_read? || op.kind.array_write? }
     end
 
+    # Such a body has its own lowering and takes any number of Int32 values.
+    def loop_body? : Bool
+      loop? || array_access?
+    end
+
     def allocations : Array(ProjectNativeInstanceIROperation)
       @operations.select(&.kind.allocate?)
     end
@@ -618,8 +623,8 @@ module AdamasV2
       reference_field_result = self.class.reference_field_result_signature?(@method)
       reference_int32 = self.class.reference_int32_signature?(@method)
       unless reference_forwarding || allocated_reference || reference_field_result || reference_int32 ||
-             (self.class.scalar_signature?(@method) && @method.parameters.size == 1) ||
-             (!allocation.nil? && (self.class.scalar_signature?(@method) || self.class.borrowing_signature?(@method)))
+             self.class.scalar_signature?(@method) ||
+             (!allocation.nil? && self.class.borrowing_signature?(@method))
         raise ArgumentError.new("instance IR requires a supported scalar, reference, or reference-tail signature")
       end
       parameters = @method.parameters
@@ -676,6 +681,7 @@ module AdamasV2
         ProjectNativeLoopBodyReplay.new(@inventory, @method, origin, @operations).validate!(expression)
         return
       end
+      raise ArgumentError.new("a straight body without objects takes one parameter") unless parameters.size == 1
       if expression.kind.expressions?
         validate_field_sequence!(origin, expression, parameter)
         return
@@ -1728,9 +1734,6 @@ module AdamasV2
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
       if scalar && ProjectNativeLoopBodySource.applies?(origin, expression)
-        unless @method.parameters.size == 1
-          raise refusal("UnsupportedLoopMethod", "a method with a loop or an array access takes exactly one Int32 parameter", expression_handle)
-        end
         operations = ProjectNativeLoopBodyLowering.new(@inventory, @method, origin, @core_bindings, @macro_call_admission).lower(expression)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
