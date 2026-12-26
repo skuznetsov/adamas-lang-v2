@@ -5,18 +5,10 @@ enum FrameError
   TruncatedPayload
 end
 
-def read_u16_be(bytes : BorrowedBytes, at : ByteOffset) : UInt32 fails FrameError
-  try bytes.read_u16_be(at, FrameError::TruncatedHeader)
-end
-
 def read_header(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus fails FrameError
-  width = ByteCount.new(2_u64)
-  at = bytes.start + width
-  kind = try read_u16_be(bytes, bytes.start + ByteCount.new(0_u64))
-  payload_size = try read_u16_be(bytes, at)
-  consumed = (at + width) - bytes.start
-  available = bytes.size - consumed
-  if ByteCount.new(payload_size.to_u64) > available
+  kind, after_kind = try bytes.take_u16_be(FrameError::TruncatedHeader)
+  payload_size, payload = try after_kind.take_u16_be(FrameError::TruncatedHeader)
+  if ByteCount.new(payload_size.to_u64) > payload.size
     fail => FrameError::TruncatedPayload
   end
   output.stage(kind, payload_size)

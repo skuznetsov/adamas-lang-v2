@@ -250,7 +250,7 @@ def run_control(
     if source_text.count(signature) != 1:
         raise ComparisonError("the authored frame export signature is not unique")
     stage = "output.stage(kind, payload_size)"
-    payload_guard = "  if ByteCount.new(payload_size.to_u64) > available\n    fail => FrameError::TruncatedPayload"
+    payload_guard = "  if ByteCount.new(payload_size.to_u64) > payload.size\n    fail => FrameError::TruncatedPayload"
     if source_text.count(stage) != 1 or source_text.count(payload_guard) != 1:
         raise ComparisonError("the staged result or payload boundary no longer has one source site")
 
@@ -327,7 +327,7 @@ def run_control(
 
     relaxed_threshold = source_text.replace(
         payload_guard,
-        "  if ByteCount.new(payload_size.to_u64 - 1_u64) > available\n    fail => FrameError::TruncatedPayload",
+        "  if ByteCount.new(payload_size.to_u64 - 1_u64) > payload.size\n    fail => FrameError::TruncatedPayload",
     )
     if relaxed_threshold == source_text:
         raise ComparisonError("could not construct the one-byte relaxed payload threshold control")
@@ -389,11 +389,11 @@ def run_control(
     )
     print("repeated stage: last staged pair observed by C", flush=True)
 
-    payload_read = "  payload_size = try read_u16_be(bytes, at)\n"
+    payload_read = "  payload_size, payload = try after_kind.take_u16_be(FrameError::TruncatedHeader)\n"
     stage_before_failure = source_text.replace(payload_read, payload_read + "  staged = output\n")
     stage_before_failure = stage_before_failure.replace(
         payload_guard,
-        "  if ByteCount.new(payload_size.to_u64) > available\n"
+        "  if ByteCount.new(payload_size.to_u64) > payload.size\n"
         "    staged.stage(kind, payload_size)\n"
         "    fail => FrameError::TruncatedPayload",
     )

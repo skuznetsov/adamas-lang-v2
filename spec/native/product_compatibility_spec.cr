@@ -421,3 +421,138 @@ describe "ProductCompiler propagation before member access" do
       AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall, "read()?.value", "read?")
   end
 end
+
+private BYTE_TAKE_ERRORS = "enum ReadError\n  First\n  Second\nend\n"
+
+private def byte_take_source(body : String) : String
+  BYTE_TAKE_ERRORS + "def read(bytes : BorrowedBytes) : UInt32 fails ReadError\n" + body.lines.map { |line| "  #{line}\n" }.join +
+    "end\nfun read_words(bytes : BorrowedBytes) : UInt32\n" +
+    "  handle(read(bytes), on(ReadError::First, 0x10001_u32), on(ReadError::Second, 0x10002_u32))\nend"
+end
+
+describe "ProductCompiler byte views with a remainder" do
+  {"debug", "release"}.each do |mode|
+    it "reads consecutive prefixes through their remainders in #{mode}" do
+      source = byte_take_source(<<-ADM)
+        first, rest = try bytes.take_u16_be(ReadError::First)
+        # The first two bytes are no longer reachable here.
+        second,
+          tail = try rest.take_u16_be(ReadError::Second)
+        if tail.size == ByteCount.new(1_u64)
+          fail => ReadError::First
+        end
+        if tail.size > ByteCount.new(0_u64)
+          first
+        else
+          second
+        end
+        ADM
+      with_matrix_product(source, mode: mode) do |product, _, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+        check_matrix_client(product.native_result.not_nil!.export_paths.not_nil!, directory, "c", <<-HOST)
+          #include "scalar_export.h"
+          #include <stddef.h>
+          int main(void) {
+            static const uint8_t data[] = {0xff, 0x12, 0x34, 0xfe, 0xdc, 0x56, 0x78};
+            const uint8_t *odd = data + 1;
+            if (read_words(NULL, 0) != 0x10001) return 1;
+            if (read_words(odd, 0) != 0x10001) return 2;
+            if (read_words(odd, 1) != 0x10001) return 3;
+            if (read_words(odd, 2) != 0x10002) return 4;
+            if (read_words(odd, 3) != 0x10002) return 5;
+            if (read_words(odd, 4) != 0xfedc) return 6;
+            if (read_words(odd, 5) != 0x10001) return 7;
+            return read_words(odd, 6) != 0x1234;
+          }
+          HOST
+      end
+    end
+  end
+
+  it "leaves either result of a take unnamed" do
+    source = byte_take_source("_, rest = try bytes.take_u16_be(ReadError::First)\nword, _ = try rest.take_u16_be(ReadError::Second)\nword")
+    with_matrix_product(source) do |product, _, directory|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+      check_matrix_client(product.native_result.not_nil!.export_paths.not_nil!, directory, "c", <<-HOST)
+        #include "scalar_export.h"
+        int main(void) {
+          static const uint8_t data[] = {0x12, 0x34, 0xfe, 0xdc};
+          if (read_words(data, 1) != 0x10001) return 1;
+          if (read_words(data, 3) != 0x10002) return 2;
+          return read_words(data, 4) != 0xfedc;
+        }
+        HOST
+    end
+  end
+
+  # Both parameters name the C input, so the first take ends both of them.
+  two_views = ->(use_before : String, use_after : String) do
+    BYTE_TAKE_ERRORS + "def pair(a : BorrowedBytes, b : BorrowedBytes) : UInt32 fails ReadError\n" + use_before +
+    "  word, rest = try a.take_u16_be(ReadError::First)\n" + use_after +
+    "end\ndef forward(view : BorrowedBytes) : UInt32 fails ReadError\n  try pair(view, view)\nend\n" +
+    "fun read_words(bytes : BorrowedBytes) : UInt32\n" +
+    "  handle(forward(bytes), on(ReadError::First, 0x10001_u32), on(ReadError::Second, 0x10002_u32))\nend"
+  end
+
+  it "allows the second name of one view before its take" do
+    source = two_views.call("  if b.size == ByteCount.new(3_u64)\n    fail => ReadError::Second\n  end\n", "  word\n")
+    with_matrix_product(source) do |product, _, directory|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+      check_matrix_client(product.native_result.not_nil!.export_paths.not_nil!, directory, "c", <<-HOST)
+        #include "scalar_export.h"
+        int main(void) {
+          static const uint8_t data[] = {0x12, 0x34, 0xfe, 0xdc};
+          if (read_words(data, 1) != 0x10001) return 1;
+          if (read_words(data, 3) != 0x10002) return 2;
+          return read_words(data, 4) != 0x1234;
+        }
+        HOST
+    end
+  end
+
+  it "refuses the second name of one view after its take" do
+    source = two_views.call("", "  if b.size > rest.size\n    word\n  else\n    0_u32\n  end\n")
+    check_matrix_refusal(source, AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+      "'b' cannot be used after take_u16_be. Use the remainder", "b")
+  end
+
+  first = "word, rest = try bytes.take_u16_be(ReadError::First)\n"
+  {
+    {"a call without propagation", "word = bytes.take_u16_be(ReadError::First)\nword",
+     "take_u16_be requires 'try' and a declared error variant", "bytes.take_u16_be(ReadError::First)"},
+    {"a missing remainder", "word = try bytes.take_u16_be(ReadError::First)\nword",
+     "take_u16_be returns a value and a remainder", "try bytes.take_u16_be(ReadError::First)"},
+    {"a view used after its take", first + "if bytes.size > ByteCount.new(2_u64)\n  word\nelse\n  0_u32\nend",
+     "'bytes' cannot be used after take_u16_be. Use the remainder", "bytes"},
+    {"a view taken twice", first + "other, more = try bytes.take_u16_be(ReadError::Second)\nword",
+     "'bytes' cannot be used after take_u16_be. Use the remainder", "bytes"},
+    {"a remainder used after its take", first + "next_word, tail = try rest.take_u16_be(ReadError::Second)\nif rest.size > tail.size\n  word\nelse\n  next_word\nend",
+     "'rest' cannot be used after take_u16_be. Use the remainder", "rest"},
+    {"a remainder bound to a used name", first + "other, rest = try rest.take_u16_be(ReadError::Second)\nword",
+     "the remainder of take_u16_be requires a new local name", "rest"},
+    {"one name for both results", "word, word = try bytes.take_u16_be(ReadError::First)\nword",
+     "the remainder of take_u16_be requires a new local name", "word"},
+    {"a copied remainder", first + "copy = rest\nword",
+     "'rest' is a byte remainder. It supports only size and take_u16_be", "rest"},
+    {"a positioned read of a remainder", first + "try rest.read_u16_be(rest.start, ReadError::Second)",
+     "'rest' is a byte remainder. It supports only size and take_u16_be", "rest"},
+    {"a copy used after the original is taken", "copy = bytes\n" + first + "if copy.size > rest.size\n  word\nelse\n  0_u32\nend",
+     "'copy' cannot be used after take_u16_be. Use the remainder", "copy"},
+    {"an original used after its copy is taken", "copy = bytes\nword, rest = try copy.take_u16_be(ReadError::First)\nif bytes.size > rest.size\n  word\nelse\n  0_u32\nend",
+     "'bytes' cannot be used after take_u16_be. Use the remainder", "bytes"},
+    {"a take from an integer", "count = 1_u32\nword, rest = try count.take_u16_be(ReadError::First)\nword",
+     "take_u16_be requires the name of a byte view or its remainder", "count"},
+    {"a value of another type", "flag = true\nflag, rest = try bytes.take_u16_be(ReadError::First)\n1_u32",
+     "local reassignment must preserve its established type", "flag"},
+    {"a take inside a condition", "if bytes.size > ByteCount.new(4_u64)\n  word, rest = try bytes.take_u16_be(ReadError::First)\nend\n1_u32",
+     "take_u16_be must be a statement of the function body, outside conditions and loops", first.chomp},
+    {"another multiple assignment", "word, rest = (try bytes.take_u16_be(ReadError::First))\nword",
+     "a multiple assignment here must be written 'value, rest = try view.take_u16_be(Error::Variant)'", "word, rest = (try bytes.take_u16_be(ReadError::First))"},
+    {"a take as the function result", first.chomp,
+     "take_u16_be cannot be the last statement of a function", first.chomp},
+  }.each do |label, body, message, fragment|
+    it "refuses #{label}" do
+      check_matrix_refusal(byte_take_source(body), message.starts_with?("take_u16_be re") || message.includes?("supports only") ? AdamasV2::NativeDiagnosticCode::InvalidType : AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, message, fragment)
+    end
+  end
+end

@@ -1173,7 +1173,7 @@ in the scalar C export. Qualify the native stages in this order.
 2. Qualify the [borrowed byte view and nominal arithmetic](#borrowed-byte-input-and-nominal-arithmetic).
 3. Qualify the [fixed frame C ABI](#native-frame-export-with-fixed-result-layout)
    with explicit status and staged output through
-   `decode -> read_header -> read_u16_be`. Then use the
+   `decode -> read_header`. Then use the
    [typed failure gate](#typed-failure-in-the-hosted-decoder) on the
    same chain.
 
@@ -1482,7 +1482,7 @@ the slice to restore the prior native refusals.
 ### Typed failure in the hosted decoder
 
 The [typed propagation contract](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation)
-now covers both header reads in `decode -> read_header -> read_u16_be`.
+now covers both header takes in `decode -> read_header`.
 The independent controls below protect the concrete single-file profile.
 Run the following commands with the pinned Crystal and host manifest.
 
@@ -1630,7 +1630,7 @@ both the header and calls through the emitted wrapper. Reverting the
 wrapper slice restores the hosted refusal for typed failures.
 
 Verify the explicit `handle` mapping to the fixed frame ABI. Execute
-`decode → read_header → read_u16_be` from C and C++ in debug and release.
+`decode → read_header` from C and C++ in debug and release.
 Link the clients against the compiler-published object and include its
 generated header. The control must run without editing or supplying LLVM
 IR. Add it to `scripts/run_hosted_native_frame_control.py`, which the

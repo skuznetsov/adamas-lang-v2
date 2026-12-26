@@ -457,6 +457,15 @@ module AdamasV2
         end
         validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
         validate_scalar_source_node!(origin, children.last, budget, nominal_method_inventory, export_sources, failure_context)
+      when .multi_assign?
+        take = ScalarExportSyntax.byte_take_call(origin.tree, node, export_sources.kind) if failure_context && export_sources && export_sources.domain
+        raise ArgumentError.new("source node is outside the admitted project scalar statement profile") unless take && export_sources
+        first, second, source = children
+        [first, second, take.children.first].each do |child|
+          validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, export_sources, failure_context)
+        end
+        export_sources.add!(ScalarNodeKind::TakeU16BE, origin.tree.resolve(source))
+        export_sources.add!(ScalarNodeKind::FailureVariant, origin.tree.resolve(take.children.last))
       when .op_assign?
         unless children.size == 2 && (stem = node.name) &&
                (operator = ScalarLocalOpAssignmentPlan.from_stem(stem)) && (span = node.name_span)
@@ -489,7 +498,7 @@ module AdamasV2
           budget.consume!(origin.tree.resolve(children.first).span)
           validate_scalar_source_node!(origin, children.last, budget, nominal_method_inventory, export_sources, failure_context)
         elsif export_sources && (kind = ScalarExportSyntax.call_kind(origin.tree, node, export_sources.kind))
-          raise ArgumentError.new("a fallible read requires its source propagation wrapper") if kind.try_read_u16_be?
+          raise ArgumentError.new("a fallible read requires its source propagation wrapper") if kind.try_read_u16_be? || kind.take_u16_be?
           export_sources.add!(kind, node)
           operands = ScalarExportSyntax.operands(node, kind)
           operands.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, export_sources, failure_context) }
@@ -834,7 +843,7 @@ module AdamasV2
             raise ArgumentError.new("error variant differs from its exact source declaration")
           end
           next
-        elsif kind.try_read_u16_be?
+        elsif kind.try_read_u16_be? || kind.take_u16_be?
           source = origin.tree.resolve(source.children.first)
           while source.kind.expressions_paren?
             source = origin.tree.resolve(source.children.first)

@@ -26,6 +26,8 @@ module AdamasV2
     FrameStatus
     FrameOutput
     Int32OrBool
+    # The unread part of a view. It has no source spelling.
+    ByteRemainder
 
     def integer? : ::Bool
       int32? || u_int64?
@@ -36,7 +38,11 @@ module AdamasV2
     end
 
     def borrowed_byte_type? : ::Bool
-      borrowed_bytes? || byte_unit? || u_int32?
+      byte_view? || byte_unit? || u_int32?
+    end
+
+    def byte_view? : ::Bool
+      borrowed_bytes? || byte_remainder?
     end
 
     def frame_type? : ::Bool
@@ -50,7 +56,7 @@ module AdamasV2
     end
 
     def call_scoped_handle? : ::Bool
-      borrowed_bytes? || frame_output?
+      byte_view? || frame_output?
     end
 
     def typed_failure_payload? : ::Bool
@@ -99,6 +105,7 @@ module AdamasV2
     HandledCall
     FailureVariant
     TryReadU16BE
+    TakeU16BE
     FailureReturn
     UnionWrap
     UnionIsInt32
@@ -135,20 +142,31 @@ module AdamasV2
       when .byte_count_from_u_int64?, .borrowed_bytes_size? then ScalarValueType::ByteCount
       when .borrowed_bytes_start?                           then ScalarValueType::ByteOffset
       when .borrowed_bytes_null?                            then ScalarValueType::Bool
-      when .try_read_u16_be?                                then ScalarValueType::UInt32
+      when .try_read_u16_be?, .take_u16_be?                 then ScalarValueType::UInt32
       when .u_int32_to_u_int64?                             then ScalarValueType::UInt64
       when .frame_stage_output?                             then ScalarValueType::NoValue
       end
     end
 
-    def export_call_operands : Tuple(ScalarValueType) | Tuple(ScalarValueType, ScalarValueType, ScalarValueType)
+    def export_call_operands : Tuple(ScalarValueType) | Tuple(ScalarValueType, ScalarValueType) | Tuple(ScalarValueType, ScalarValueType, ScalarValueType)
       case self
       when .byte_count_from_u_int64? then {ScalarValueType::UInt64}
       when .try_read_u16_be?         then {ScalarValueType::BorrowedBytes, ScalarValueType::ByteOffset, ScalarValueType::Int32}
+      when .take_u16_be?             then {ScalarValueType::BorrowedBytes, ScalarValueType::Int32}
       when .u_int32_to_u_int64?      then {ScalarValueType::UInt32}
       when .frame_stage_output?      then {ScalarValueType::FrameOutput, ScalarValueType::UInt32, ScalarValueType::UInt32}
       else                                {ScalarValueType::BorrowedBytes}
       end
+    end
+
+    # A remainder supports only its size and another take.
+    def reads_byte_remainder? : ::Bool
+      borrowed_bytes_size? || take_u16_be?
+    end
+
+    def export_operand?(index : ::Int32, type : ScalarValueType) : ::Bool
+      return true if index == 0 && type.byte_remainder? && reads_byte_remainder?
+      export_call_operands[index]? == type
     end
 
     def membership? : ::Bool
@@ -446,8 +464,12 @@ module AdamasV2
         node.children.each do |child|
           child.validate_for!(@arena_id, index.to_i64)
           child_node = @nodes[child.index.to_i32]
-          if child_node.kind.failure_variant? && !(node.kind.failure_return? || (node.kind.try_read_u16_be? && children.size == 2))
+          if child_node.kind.failure_variant? && !(node.kind.failure_return? || (node.kind.try_read_u16_be? && children.size == 2) ||
+             (node.kind.take_u16_be? && children.size == 1))
             raise ArgumentError.new("an error variant cannot be used as an ordinary value")
+          end
+          if type_for(child_node).byte_remainder? && !node.kind.reads_byte_remainder?
+            raise ArgumentError.new("a byte remainder supports only size and take_u16_be")
           end
           unless child_node.span.start_byte >= node.span.start_byte && child_node.span.end_byte <= node.span.end_byte
             raise ArgumentError.new("scalar child span must be contained in its parent")
@@ -492,6 +514,76 @@ module AdamasV2
       end
       raise ArgumentError.new("scalar tree contains unreachable nodes") unless reachable.all?
       raise ArgumentError.new("scalar tree root must be a Sequence") unless resolve(@root).kind.sequence?
+      validate_byte_takes!
+    end
+
+    # A take gives the unread bytes one new name. Every borrowed view of a hosted
+    # call names the whole C input, so the first take ends all of them. A take is a
+    # statement of the function body, so source order is run order.
+    private def validate_byte_takes! : Nil
+      remainder_count = @local_types.count(&.byte_remainder?)
+      statements = resolve(@root).children.map { |ref| resolve(ref) }
+      takes = [] of Tuple(ScalarNode, ScalarNode)
+      statements.each do |statement|
+        next unless statement.kind.assign? || statement.kind.discard_assign?
+        value = resolve(statement.children.first)
+        takes << {statement, value} if value.kind.take_u16_be?
+      end
+      unless takes.size == @nodes.count(&.kind.take_u16_be?)
+        raise ArgumentError.new("take_u16_be must be a statement of the function body")
+      end
+      raise ArgumentError.new("a byte remainder requires its take") if takes.empty? && remainder_count > 0
+      return if takes.empty?
+
+      if takes.last[0].ref == statements.last.ref
+        raise ArgumentError.new("take_u16_be cannot be the result of a function")
+      end
+
+      input_ended = nil.as(Int64?)
+      ended = {} of Int32 => Int64
+      started = {} of Int32 => Int64
+      takes.each do |statement, take|
+        receiver = resolve(take.children.first)
+        position = receiver.span.start_byte
+        first = if type_for(receiver).borrowed_bytes?
+                  input_ended ||= position
+                else
+                  ended.put_if_absent(receiver.local_slot.not_nil!, position)
+                end
+        raise ArgumentError.new("a view can be taken only once") unless first == position
+        if slot = take.local_slot
+          unless started.put_if_absent(slot, take.span.end_byte) == take.span.end_byte
+            raise ArgumentError.new("a byte remainder requires one take")
+          end
+        end
+        unless byte_take_targets_match?(statement, take)
+          raise ArgumentError.new("take_u16_be must name its value and remainder in the source")
+        end
+      end
+      raise ArgumentError.new("a byte remainder requires its take") unless started.size == remainder_count
+      @nodes.each do |node|
+        next unless node.kind.local_read?
+        slot = node.local_slot.not_nil!
+        last = type_for(node).borrowed_bytes? ? input_ended : ended[slot]?
+        if last && node.span.start_byte > last
+          raise ArgumentError.new("a view cannot be read after its take")
+        end
+        if (first = started[slot]?) && node.span.start_byte < first
+          raise ArgumentError.new("a byte remainder cannot be read before its take")
+        end
+      end
+    end
+
+    private def byte_take_targets_match?(statement : ScalarNode, take : ScalarNode) : Bool
+      layout = scalar_source_layout
+      cursor = statement.span.start_byte
+      finish = take.span.start_byte
+      {statement.name || "_", ",", take.name || "_", "="}.each do |spelling|
+        cursor = layout.skip_complete_syntax_trivia(cursor, finish) || return false
+        return false unless cursor + spelling.bytesize <= finish && bytes_equal?(@revision.bytes, cursor, cursor + spelling.bytesize, spelling)
+        cursor += spelling.bytesize
+      end
+      layout.skip_complete_syntax_trivia(cursor, finish) == finish
     end
 
     private def validate_shape!(source : Bytes, node : ScalarNode, children : Array(ScalarNode)) : Nil
@@ -560,6 +652,17 @@ module AdamasV2
                node.bool_value.nil? && node.local_slot.nil? && node.name.nil? && children.empty?
           raise ArgumentError.new("FrameStatus requires a closed status literal in a hosted frame export")
         end
+      when .take_u16_be?
+        slot = node.local_slot
+        name = node.name
+        receiver = children.first?
+        unless @export_kind.borrows_bytes? && @failure_type && node.value.nil? && node.bool_value.nil? && children.size == 2 &&
+               receiver && receiver.kind.local_read? && type_for(receiver).byte_view? && children.last.kind.failure_variant?
+          raise ArgumentError.new("take_u16_be requires a named view and a declared error in its .adm export scope")
+        end
+        unless slot ? (name && slot >= 0 && slot < @local_count && @local_types[slot].byte_remainder? && @local_names[slot]? == name) : name.nil?
+          raise ArgumentError.new("take_u16_be requires a matching remainder local")
+        end
       when .byte_count_from_u_int64?, .borrowed_bytes_start?, .borrowed_bytes_size?, .borrowed_bytes_null?,
            .try_read_u16_be?, .u_int32_to_u_int64?, .frame_stage_output?
         expected = node.kind.export_call_operands
@@ -568,7 +671,7 @@ module AdamasV2
         end
         unless @export_kind.borrows_bytes? && expected.all?(&.scoped_to?(@export_kind)) &&
                no_payload?(node) && children.size == expected.size &&
-               children.each_with_index.all? { |child, index| type_for(child) == expected[index] }
+               children.each_with_index.all? { |child, index| node.kind.export_operand?(index, type_for(child)) }
           raise ArgumentError.new("export intrinsic requires its exact operand types in its .adm export scope")
         end
       when .bool?
@@ -614,7 +717,7 @@ module AdamasV2
                node.span.start_byte < children.first.span.start_byte && node.span.end_byte == children.first.span.end_byte
           raise ArgumentError.new("DiscardAssign requires one value child and no local or other payload")
         end
-        unless plain_discard_assignment_source?(node.span.start_byte, children.first.span.start_byte)
+        unless children.first.kind.take_u16_be? || plain_discard_assignment_source?(node.span.start_byte, children.first.span.start_byte)
           raise ArgumentError.new("DiscardAssign source span must begin with `_` and contain the exact plain `=` token")
         end
       when .local_op_assign_checked?

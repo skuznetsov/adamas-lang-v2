@@ -559,8 +559,9 @@ the [semantic](SEMANTIC_SDD.md), [memory](MEMORY_SDD.md) and
 This section is a proposal for review. The fallible read and `?.` are
 implemented as [described below](#concrete-error-sets-and-recovery), and
 [Int32 array fields](OPTIMIZATION_SDD.md) exist for Crystal sources only.
-Views with a remainder and the allocation contract are not implemented.
-Their operation names are placeholders, and the source syntax is undecided.
+A first take with a remainder is implemented as described in the next
+section, under the provisional name `take_u16_be`. The allocation contract
+is not implemented, and its source syntax is undecided.
 
 ### A prefix and its remainder
 
@@ -577,9 +578,10 @@ the constant is 3 instead of 4, that decoder accepts two truncated frames.
 A changed copy of the decoder produced the first result in debug and
 release. The second follows from the source and still needs a run.
 Replacing the fallback read therefore closes only half of the fault.
+With an offset the author still writes the width of the last read by hand.
 The [current decoder](../spec/native/fixtures/hosted_native_frame/frame.adm)
-uses the fallible read and computes the payload extent from the offset of its
-last read. The author still writes the width of that read by hand.
+takes both fields and compares the payload size with the remainder. No
+header width appears in it.
 
 One operation should return both the value and the unread remainder, or fail
 without changing any position. Take the available payload extent from that
@@ -595,26 +597,37 @@ A split by a byte count is weaker. A wrong count makes the decoder refuse
 valid frames, although it cannot accept a truncated one when all header
 reads use the prefix and the payload check uses the remainder.
 
-Start with the first shape. Private success slots can carry the value and
-the remainder, and a failed read writes neither. No shape is sufficient
+The first shape is implemented for one read of a hosted function.
+
+```adamas
+kind, after_kind = try bytes.take_u16_be(FrameError::TruncatedHeader)
+payload_size, payload = try after_kind.take_u16_be(FrameError::TruncatedHeader)
+```
+
+Two local slots carry the value and the remainder, and a failed take writes
+neither. No shape is sufficient
 alone, because older views stay in scope. A payload check against the view
 from before the last read, or against the original input, accepts
 `00 07 00 01` again. A take therefore ends the use of the name it is called
 on. The first version keeps the check simple.
 
-- Admit a take only as a statement of the outermost function body. Refuse
-  it in a conditional arm, in the right operand of `and` or `or`, and in a
-  loop.
-- Refuse every later read of the consumed name, also inside arms and loops.
-  The take runs before all of them, so source order decides. The failure
-  exit of `try` leaves the function and adds no path back to the name.
-- Refuse an alias of a view name and an assignment to it.
-- Passing a view to a helper borrows it. A helper cannot return a view until
-  a rule ties the result to its input view.
+- A take is a statement of the outermost function body and not its last
+  one. It is refused in a conditional arm, in the right operand of `and` or
+  `or`, and in a loop.
+- Every later read of the consumed name is refused, also inside arms and
+  loops. The take runs before all of them, so source order decides. The
+  failure exit of `try` leaves the function and adds no path back to the name.
+- A hosted call has one input, so every other name of that input ends with
+  the first take, including a copy and a second view parameter. Replace this
+  rule before a second independent view source is admitted.
+- The remainder needs a new local name, so `x, rest = try rest.take_u16_be(…)`
+  is refused. Either result can be `_`.
+- A remainder supports only `size` and a take. It cannot be passed to a
+  helper or returned.
 
-A byte count saved before the take can still be compared by mistake.
-Require that both inputs from the table are refused with the C output
-unchanged, and that the header width appears in at most one place.
+A byte count saved before the take can still be compared by mistake. The C
+control requires that both inputs from the table are refused with the C
+output unchanged.
 
 ### Positions inside a subview
 
@@ -688,7 +701,8 @@ cost of allocation.
 
 ### Proposed order
 
-1. Byte views with a remainder. The hosted decoder is the witness.
+1. Byte views with a remainder. The hosted decoder uses the first take.
+   Helpers that accept or return a remainder are not implemented.
 2. Fixed-size arrays of `Int32` with checked reads and writes in loops.
    Crystal sources have them as object fields.
 3. Growable arrays, after the decision about changes under a live view.
@@ -1165,8 +1179,13 @@ offset or incomplete read propagates that variant. The earlier eager
 fallback argument is refused. For this zero-based view the primitive
 checks `at <= size` and `at <= Int64::MAX - 1` before computing
 `remaining = size - at`. It requires at least two bytes before either
-unaligned load. The frame reads both fields this way and computes
-consumed bytes from the second offset and the field width.
+unaligned load.
+
+`value, rest = try view.take_u16_be(ReadError::Short)` reads the first two
+bytes and names the bytes after them. It needs no offset. A null pointer or
+an extent below two propagates the variant. The frame reads both fields this
+way. The [rules for a take](#a-prefix-and-its-remainder) end the use of
+`view` and limit the use of `rest`.
 
 The C byte-read fixture uses values above 65,535 for truncation and
 invalid arguments to preserve its original scalar interface.

@@ -14,7 +14,7 @@ module AdamasV2
     end
 
     private def emit_borrowed_bytes_size(node : ScalarNode) : String
-      view = emit_borrowed_view(node.children.first)
+      view = emit_borrowed_view(node.children.first, remainder: true)
       result = temp
       @lines << "  #{result} = extractvalue { ptr, i64 } #{view}, 1"
       result
@@ -29,8 +29,9 @@ module AdamasV2
       result
     end
 
-    private def emit_borrowed_view(ref : NodeRef) : String
-      unless @tree.value_type(ref).borrowed_bytes?
+    private def emit_borrowed_view(ref : NodeRef, *, remainder : Bool = false) : String
+      type = @tree.value_type(ref)
+      unless type.borrowed_bytes? || (remainder && type.byte_remainder?)
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "borrowed byte intrinsic requires a BorrowedBytes value")
       end
       emit_value(ref).not_nil!
@@ -83,8 +84,57 @@ module AdamasV2
 
       emit_label(read_label)
       first_pointer = temp
-      second_pointer = temp
       @lines << "  #{first_pointer} = getelementptr i8, ptr #{data}, i64 #{offset}"
+      emit_load_u16_be(first_pointer)
+    end
+
+    # Reads two bytes and stores the rest of the view, or returns the error.
+    private def emit_take_u16_be(node : ScalarNode) : String
+      view_ref, variant = node.children
+      unless @tree.resolve(variant).kind.failure_variant? && @tree.failure_type.try(&.int32?)
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "take_u16_be requires a declared error")
+      end
+
+      view = emit_borrowed_view(view_ref, remainder: true)
+      error = emit_value(variant).not_nil!
+      data = temp
+      extent = temp
+      is_null = temp
+      too_short = temp
+      unavailable = temp
+      @lines << "  #{data} = extractvalue { ptr, i64 } #{view}, 0"
+      @lines << "  #{extent} = extractvalue { ptr, i64 } #{view}, 1"
+      @lines << "  #{is_null} = icmp eq ptr #{data}, null"
+      @lines << "  #{too_short} = icmp ult i64 #{extent}, 2"
+      @lines << "  #{unavailable} = or i1 #{is_null}, #{too_short}"
+
+      label_id = @next_label
+      @next_label += 1
+      take_label = "bytes.take.#{label_id}"
+      failure_label = "bytes.failure.#{label_id}"
+      @lines << "  br i1 #{unavailable}, label %#{failure_label}, label %#{take_label}"
+
+      emit_label(failure_label)
+      emit_store(ScalarValueType::Int32, error, "%error")
+      @lines << "  ret i2 1"
+
+      emit_label(take_label)
+      if slot = node.local_slot
+        rest_data = temp
+        rest_extent = temp
+        with_data = temp
+        rest = temp
+        @lines << "  #{rest_data} = getelementptr i8, ptr #{data}, i64 2"
+        @lines << "  #{rest_extent} = sub i64 #{extent}, 2"
+        @lines << "  #{with_data} = insertvalue { ptr, i64 } undef, ptr #{rest_data}, 0"
+        @lines << "  #{rest} = insertvalue { ptr, i64 } #{with_data}, i64 #{rest_extent}, 1"
+        emit_store(ScalarValueType::ByteRemainder, rest, "%local#{slot}")
+      end
+      emit_load_u16_be(data)
+    end
+
+    private def emit_load_u16_be(first_pointer : String) : String
+      second_pointer = temp
       @lines << "  #{second_pointer} = getelementptr i8, ptr #{first_pointer}, i64 1"
       first_byte = temp
       second_byte = temp

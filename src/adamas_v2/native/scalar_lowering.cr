@@ -39,6 +39,7 @@ module AdamasV2
     @local_names : Array(String)
     @arena_id : ArenaId
     @control_depth : Int32
+    @taken_views : Set(Int32)
     @call_resolver : ScalarCallResolver?
     @source_call_resolver : ScalarSourceCallResolver?
     @budget : ScalarCompileBudget?
@@ -66,6 +67,7 @@ module AdamasV2
       @local_names = [] of String
       @arena_id = ArenaId.create(@revision, "scalar")
       @control_depth = 0
+      @taken_views = Set(Int32).new
       @call_resolver = nil
       @source_call_resolver = nil
       @budget = nil
@@ -114,6 +116,7 @@ module AdamasV2
       @local_types.clear
       @local_names.clear
       @control_depth = 0
+      @taken_views.clear
       @call_resolver = call_resolver
       @source_call_resolver = source_call_resolver
       @budget = budget
@@ -165,7 +168,14 @@ module AdamasV2
         @local_types << parameter.value_type
       end
 
-      lowered_statements = roots.map { |ref| lower_node(syntax_tree, ref) }
+      lowered_statements = roots.map_with_index do |ref, index|
+        statement = syntax_tree.resolve(ref)
+        if call = ScalarExportSyntax.byte_take_call(syntax_tree, statement, @export_kind)
+          lower_byte_take(syntax_tree, statement, call, result: index == roots.size - 1)
+        else
+          lower_node(syntax_tree, ref)
+        end
+      end
       root = append(ScalarNodeKind::Sequence, sequence_span, nil, nil, nil, lowered_statements)
       tree = ScalarTree.new(
         @revision,
@@ -260,6 +270,10 @@ module AdamasV2
           unless slot
             fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "parser published an unbound variable as a local", syntax_node.span)
           end
+          refuse_taken_view!(slot, syntax_node)
+          if @local_types[slot].byte_remainder?
+            fail_lowering(NativeDiagnosticCode::InvalidType, "'#{name}' is a byte remainder. It supports only size and take_u16_be", syntax_node.span)
+          end
           append(ScalarNodeKind::LocalRead, syntax_node.span, nil, slot, name, [] of NodeRef)
         when .path?
           unless @export_kind.hosted_frame? && (status = ScalarExportSyntax.frame_status(syntax_tree, syntax_node))
@@ -268,6 +282,15 @@ module AdamasV2
           append(ScalarNodeKind::FrameStatusLiteral, syntax_node.span, status.value, nil, nil, [] of NodeRef)
         when .assign?
           lower_assignment(syntax_tree, syntax_node)
+        when .multi_assign?
+          message = if ScalarExportSyntax.byte_take_call(syntax_tree, syntax_node, @export_kind)
+                      "take_u16_be must be a statement of the function body, outside conditions and loops"
+                    elsif @export_kind.borrows_bytes?
+                      "a multiple assignment here must be written 'value, rest = try view.take_u16_be(Error::Variant)'"
+                    else
+                      "syntax node is outside the scalar slice"
+                    end
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, message, syntax_node.span)
         when .op_assign?
           lower_local_op_assignment(syntax_tree, syntax_node)
         when .call?
@@ -434,12 +457,76 @@ module AdamasV2
         if @control_depth > 0
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "fresh locals inside a control expression are outside this slice", syntax_node.span)
         end
-        slot = @local_slots.size.to_i32
-        @local_slots[name] = slot
-        @local_types << value_type
-        @local_names << name
+        slot = bind_local(name, value_type)
       end
       append(ScalarNodeKind::Assign, syntax_node.span, nil, slot, name, [value])
+    end
+
+    # Lowers `value, rest = try view.take_u16_be(Error::Variant)`. `rest` holds
+    # the bytes after the value. Every borrowed view of a hosted call names the
+    # whole C input, so taking one of them ends all of them.
+    private def lower_byte_take(tree : SyntaxTree, node : SyntaxNode, call : SyntaxNode, *, result : Bool) : NodeRef
+      @budget.try(&.consume!(node.span))
+      first, second, source = node.children.map { |ref| tree.resolve(ref) }
+      receiver_ref, variant_ref = call.children
+      receiver = tree.resolve(receiver_ref)
+      name = receiver.name if receiver.kind.var?
+      slot = name && @local_slots[name]?
+      unless slot && @local_types[slot].byte_view?
+        fail_lowering(NativeDiagnosticCode::InvalidType, "take_u16_be requires the name of a byte view or its remainder", receiver.span)
+      end
+      if result
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "take_u16_be cannot be the last statement of a function", node.span)
+      end
+
+      view = lower_byte_receiver(tree, receiver_ref)
+      variant = lower_variant(tree, variant_ref)
+      if @local_types[slot].borrowed_bytes?
+        @local_types.each_with_index { |type, index| @taken_views << index if type.borrowed_bytes? }
+      else
+        @taken_views << slot
+      end
+
+      if remainder = second.name
+        if @local_slots.has_key?(remainder) || remainder == first.name
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "the remainder of take_u16_be requires a new local name", second.span)
+        end
+        remainder_slot = bind_local(remainder, ScalarValueType::ByteRemainder)
+      end
+      take = append(ScalarNodeKind::TakeU16BE, source.span, nil, remainder_slot, remainder, [view, variant])
+      return append(ScalarNodeKind::DiscardAssign, node.span, nil, nil, nil, [take]) if first.kind.discard_target?
+
+      value_name = first.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "assignment target has no name", first.span)
+      value_slot = @local_slots[value_name]?
+      if value_slot && !@local_types[value_slot].u_int32?
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "local reassignment must preserve its established type", first.span)
+      end
+      append(ScalarNodeKind::Assign, node.span, nil, value_slot || bind_local(value_name, ScalarValueType::UInt32), value_name, [take])
+    end
+
+    # Reads the receiver of `size` or `take_u16_be`, the two uses of a remainder.
+    private def lower_byte_receiver(tree : SyntaxTree, ref : NodeRef) : NodeRef
+      node = tree.resolve(ref)
+      name = node.name if node.kind.var?
+      slot = name && @local_slots[name]?
+      return lower_node(tree, ref) unless slot && @local_types[slot].byte_remainder?
+
+      @budget.try(&.consume!(node.span))
+      refuse_taken_view!(slot, node)
+      append(ScalarNodeKind::LocalRead, node.span, nil, slot, name, [] of NodeRef)
+    end
+
+    private def refuse_taken_view!(slot : Int32, node : SyntaxNode) : Nil
+      return unless @taken_views.includes?(slot)
+      fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "'#{node.name}' cannot be used after take_u16_be. Use the remainder", node.span)
+    end
+
+    private def bind_local(name : String, type : ScalarValueType) : Int32
+      slot = @local_slots.size.to_i32
+      @local_slots[name] = slot
+      @local_types << type
+      @local_names << name
+      slot
     end
 
     private def lower_local_op_assignment(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
@@ -495,6 +582,9 @@ module AdamasV2
     end
 
     private def lower_try(syntax_tree : SyntaxTree, node : SyntaxNode) : NodeRef
+      if ScalarExportSyntax.propagated_byte_take(syntax_tree, node, @export_kind)
+        fail_lowering(NativeDiagnosticCode::InvalidType, "take_u16_be returns a value and a remainder. Write 'value, rest = try ...'", node.span)
+      end
       operand = syntax_tree.resolve(node.children.first)
       while operand.kind.expressions_paren?
         @budget.try(&.consume!(operand.span))
@@ -582,6 +672,9 @@ module AdamasV2
 
       # The export scope reserves these exact source calls.
       if kind = ScalarExportSyntax.call_kind(syntax_tree, syntax_node, @export_kind)
+        if kind.take_u16_be?
+          fail_lowering(NativeDiagnosticCode::InvalidType, "take_u16_be requires 'try' and a declared error variant", syntax_node.span)
+        end
         if kind.try_read_u16_be?
           fail_lowering(NativeDiagnosticCode::InvalidType, "read_u16_be requires 'try' and a declared error variant", syntax_node.span)
         end
@@ -1077,9 +1170,10 @@ module AdamasV2
     end
 
     private def lower_export_call(tree : SyntaxTree, node : SyntaxNode, kind : ScalarNodeKind) : NodeRef
-      children = ScalarExportSyntax.operands(node, kind).map { |child| lower_node(tree, child) }
-      expected = kind.export_call_operands
-      unless children.each_with_index.all? { |child, index| type_of(child) == expected[index] }
+      children = ScalarExportSyntax.operands(node, kind).map do |child|
+        kind.reads_byte_remainder? ? lower_byte_receiver(tree, child) : lower_node(tree, child)
+      end
+      unless children.each_with_index.all? { |child, index| kind.export_operand?(index, type_of(child)) }
         message = case kind
                   when .byte_count_from_u_int64? then "ByteCount.new requires UInt64"
                   when .u_int32_to_u_int64?      then "to_u64 requires a UInt32 receiver in a borrowed export"

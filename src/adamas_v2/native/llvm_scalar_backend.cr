@@ -431,7 +431,7 @@ module AdamasV2
         @lines << "  store i32 #{value}, ptr %out_int, align 4"
         @lines << "  store i1 false, ptr %is_bool, align 1"
         @lines << "  store i1 true, ptr %has_value, align 1"
-      when .u_int32?, .byte_offset?, .byte_count?, .borrowed_bytes?
+      when .u_int32?, .byte_offset?, .byte_count?, .borrowed_bytes?, .byte_remainder?
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "standalone scalar evaluation cannot return #{@tree.result_type}")
       when .bool?
         value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Bool result has no LLVM value")
@@ -547,6 +547,8 @@ module AdamasV2
         emit_borrowed_bytes_null(node)
       when ScalarNodeKind::TryReadU16BE
         emit_borrowed_read_u16_be(node)
+      when ScalarNodeKind::TakeU16BE
+        emit_take_u16_be(node)
       when ScalarNodeKind::UInt32ToUInt64
         emit_uint32_to_uint64(node)
       when ScalarNodeKind::FrameStatusLiteral
@@ -685,7 +687,7 @@ module AdamasV2
       when .u_int32?                   then "i32"
       when .u_int64?                   then "i64"
       when .byte_offset?, .byte_count? then "i64"
-      when .borrowed_bytes?            then "{ ptr, i64 }"
+      when .byte_view?                 then "{ ptr, i64 }"
       when .frame_output?              then "ptr"
       when .bool?                      then "i1"
       when .int32_or_bool?             then LOCAL_UNION_TYPE
@@ -696,11 +698,11 @@ module AdamasV2
 
     private def llvm_alignment(type : ScalarValueType) : Int32
       case type
-      when .int32?, .frame_status?, .u_int32?            then 4
-      when .u_int64?                                     then 8
-      when .byte_offset?, .byte_count?, .borrowed_bytes? then 8
-      when .frame_output?                                then 8
-      else                                                    1
+      when .int32?, .frame_status?, .u_int32?       then 4
+      when .u_int64?                                then 8
+      when .byte_offset?, .byte_count?, .byte_view? then 8
+      when .frame_output?                           then 8
+      else                                               1
       end
     end
 

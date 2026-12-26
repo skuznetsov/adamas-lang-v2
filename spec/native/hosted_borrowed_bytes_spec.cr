@@ -211,3 +211,105 @@ describe "hosted frame source authority" do
     end
   end
 end
+
+private HOSTED_FRAME_FIXTURES = File.join(__DIR__, "fixtures/hosted_native_frame")
+
+private def with_frame_header_body(&) : Nil
+  with_hosted_export_program(File.read(File.join(HOSTED_FRAME_FIXTURES, "frame.adm"))) do |program|
+    body = program.reachable_bodies.values.find! { |candidate| candidate.tree.nodes.any?(&.kind.take_u16_be?) }
+    yield program, body
+  end
+end
+
+private def replaced_scalar_node(node : AdamasV2::ScalarNode, *, kind = node.kind, slot = node.local_slot, name = node.name, children = node.children, span = node.span) : AdamasV2::ScalarNode
+  AdamasV2::ScalarNode.new(node.ref, kind, span, node.value, slot, name, children)
+end
+
+describe "hosted byte view with a remainder" do
+  it "decodes the frame header without checked position arithmetic" do
+    with_frame_header_body do |program, body|
+      body.tree.nodes.count(&.kind.take_u16_be?).should eq(2)
+      ir = AdamasV2.borrowed_byte_ir_for_spec(program)
+      ir.scan("bytes.take.").should_not be_empty
+      ir.should_not match(/ call .*with\.overflow/)
+    end
+    with_hosted_export_program(File.read(File.join(HOSTED_FRAME_FIXTURES, "overflow_after_stage.adm"))) do |program|
+      AdamasV2.borrowed_byte_ir_for_spec(program).should match(/ call .*with\.overflow/)
+    end
+  end
+
+  it "rejects a tree that reads a view after its take" do
+    with_frame_header_body do |program, body|
+      nodes = body.tree.nodes
+      size = nodes.find!(&.kind.borrowed_bytes_size?)
+      read = body.tree.resolve(size.children.first)
+      first_view = body.tree.resolve(nodes.find!(&.kind.take_u16_be?).children.first)
+      forged = replaced_scalar_node(read, slot: first_view.local_slot, name: first_view.name)
+      expect_raises(ArgumentError) { validate_export_with_replaced_node!(program, forged, body.candidate.reference) }
+    end
+  end
+
+  # Each remainder name starts with a view name, so a forged read of that view
+  # still matches its source bytes and only the take order can reject it.
+  it "rejects a tree that reads either name of the input after the first take" do
+    source = <<-ADM
+      enum ReadError
+        Short
+      end
+
+      def join(bytes : BorrowedBytes, copy : BorrowedBytes) : UInt32 fails ReadError
+        first, bytes_rest = try bytes.take_u16_be(ReadError::Short)
+        second, copy_rest = try bytes_rest.take_u16_be(ReadError::Short)
+        if copy_rest.size == ByteCount.new(0_u64)
+          first
+        else
+          second
+        end
+      end
+
+      fun join_words(bytes : BorrowedBytes) : UInt32
+        handle(join(bytes, bytes), on(ReadError::Short, 0x10001_u32))
+      end
+      ADM
+    with_hosted_export_program(source) do |program|
+      body = program.reachable_bodies.values.find! { |candidate| candidate.tree.nodes.any?(&.kind.take_u16_be?) }
+      names = body.tree.local_names
+      size = body.tree.nodes.find!(&.kind.borrowed_bytes_size?)
+      read = body.tree.resolve(size.children.first)
+      read.name.should eq("copy_rest")
+      validate_export_with_replaced_node!(program, replaced_scalar_node(read), body.candidate.reference)
+
+      span = AdamasV2::SourceSpan.new(body.tree.revision, read.span.start_byte, read.span.start_byte + "copy".bytesize)
+      forged = replaced_scalar_node(read, slot: names.index!("copy"), name: "copy", span: span)
+      expect_raises(ArgumentError, "a view cannot be read after its take") do
+        validate_export_with_replaced_node!(program, forged, body.candidate.reference)
+      end
+
+      last = body.tree.nodes.select(&.kind.take_u16_be?).max_by(&.span.start_byte)
+      receiver = body.tree.resolve(last.children.first)
+      span = AdamasV2::SourceSpan.new(body.tree.revision, receiver.span.start_byte, receiver.span.start_byte + "bytes".bytesize)
+      forged = replaced_scalar_node(receiver, slot: names.index!("bytes"), name: "bytes", span: span)
+      expect_raises(ArgumentError, "a view can be taken only once") do
+        validate_export_with_replaced_node!(program, forged, body.candidate.reference)
+      end
+    end
+  end
+
+  it "rejects a take whose targets differ from the source" do
+    with_frame_header_body do |program, body|
+      nodes = body.tree.nodes
+      takes = nodes.select(&.kind.take_u16_be?)
+      takes.size.should eq(2)
+      statement = nodes.find! { |node| node.kind.assign? && node.children.first == takes.first.ref }
+      {
+        replaced_scalar_node(takes.last, slot: nil, name: nil),
+        replaced_scalar_node(takes.first, slot: takes.last.local_slot, name: takes.last.name),
+        replaced_scalar_node(statement, kind: AdamasV2::ScalarNodeKind::DiscardAssign, slot: nil, name: nil),
+        replaced_scalar_node(takes.last, children: takes.first.children),
+      }.each do |forged|
+        expect_raises(ArgumentError) { validate_export_with_replaced_node!(program, forged, body.candidate.reference) }
+      end
+      validate_export_with_replaced_node!(program, replaced_scalar_node(takes.last), body.candidate.reference)
+    end
+  end
+end

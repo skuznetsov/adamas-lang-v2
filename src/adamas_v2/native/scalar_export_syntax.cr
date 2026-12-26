@@ -22,6 +22,8 @@ module AdamasV2
                end
              when "read_u16_be"
                ScalarNodeKind::TryReadU16BE if form.receiver_parenthesized? && node.child_count == 3
+             when "take_u16_be"
+               ScalarNodeKind::TakeU16BE if form.receiver_parenthesized? && node.child_count == 2
              when "to_u64"
                ScalarNodeKind::UInt32ToUInt64 if node.child_count == 1
              when "stage"
@@ -33,6 +35,25 @@ module AdamasV2
                   child_kind.named_argument? || child_kind.call_argument_splat? || child_kind.block_argument?
                 end
       kind
+    end
+
+    # Returns the call in `value, rest = try view.take_u16_be(Error::Variant)`.
+    def self.byte_take_call(tree : SyntaxTree, node : SyntaxNode, export_kind : ScalarExportKind) : SyntaxNode?
+      return unless node.kind.multi_assign? && node.child_count == 3
+
+      first, second, source = node.children.map { |ref| tree.resolve(ref) }
+      return unless {first, second}.all? { |target| target.kind.var? || target.kind.discard_target? }
+      propagated_byte_take(tree, source, export_kind)
+    end
+
+    def self.propagated_byte_take(tree : SyntaxTree, node : SyntaxNode, export_kind : ScalarExportKind) : SyntaxNode?
+      return unless node.kind.try_propagation?
+
+      operand = tree.resolve(node.children.first)
+      while operand.kind.expressions_paren? && operand.child_count == 1
+        operand = tree.resolve(operand.children.first)
+      end
+      operand if operand.kind.call? && call_kind(tree, operand, export_kind).try(&.take_u16_be?)
     end
 
     def self.union_kind(tree : SyntaxTree, node : SyntaxNode) : ScalarNodeKind?
