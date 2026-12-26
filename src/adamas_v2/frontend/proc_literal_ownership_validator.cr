@@ -198,6 +198,26 @@ module AdamasV2
           next
         end
 
+        # Match arm bodies are expression owners through their exact
+        # WhenBody/WhenArm or ElseArm edges.
+        if parent.kind.when_body? || parent.kind.else_arm?
+          current_index = parent_index
+          remaining -= 1
+          next
+        end
+        if parent.kind.when_arm?
+          return false unless slot == 1 && parent.children[1]? == current.ref
+          current_index = parent_index
+          remaining -= 1
+          next
+        end
+        if parent.kind.case? && (current.kind.when_arm? || current.kind.else_arm?)
+          return false unless parent.value == "match" && slot > 0
+          current_index = parent_index
+          remaining -= 1
+          next
+        end
+
         # Root and method body sequences are terminal owners. Nested
         # Expressions sequences are ordinary ordered body edges, so continue
         # through their authenticated parent instead of imposing a direct-body

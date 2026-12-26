@@ -1,7 +1,62 @@
 module AdamasV2
+  # Match constructors declare their payload names for the guard and body.
+  # The same traversal is used when parsing and when replaying lexical scopes.
+  private module MatchPatternBindings
+    private def each_match_pattern_leaf(
+      node : SyntaxNode,
+      argument : Bool = false,
+      &block : SyntaxNode, String? ->
+    ) : Nil
+      if node.kind.variant_application?
+        node.children.skip(1).each do |child|
+          each_match_pattern_leaf(node_for(child), true, &block)
+        end
+      elsif node.kind.call? && node.name == "ok" && node.children.size == 1
+        each_match_pattern_leaf(node_for(node.children.first), true, &block)
+      else
+        name = node.name
+        binding = node.kind.var? || (argument && node.kind.call? && node.call_form == CallForm::Implicit)
+        if binding && node.children.empty? && name && name != "self" && name != "_" &&
+           ContextualNameGrammar.local_binding_name?(name)
+          yield node, name
+        else
+          yield node, nil
+        end
+      end
+    end
+
+    private def walk_match_case(match : SyntaxNode, &walk : SyntaxNode ->) : Nil
+      walk.call(node_for(match.children.first))
+      match.children.skip(1).each do |arm_ref|
+        arm = node_for(arm_ref)
+        unless arm.kind.when_arm?
+          walk.call(arm)
+          next
+        end
+        header = node_for(arm.children[0])
+        patterns = header.value == "guard" ? header.children[0...-1] : header.children
+        names = [] of String
+        patterns.each do |pattern|
+          each_match_pattern_leaf(node_for(pattern)) do |leaf, name|
+            if name
+              names << name
+            else
+              walk.call(leaf)
+            end
+          end
+        end
+        with_match_pattern_bindings(names) do
+          walk.call(node_for(header.children.last)) if header.value == "guard"
+          walk.call(node_for(arm.children[1]))
+        end
+      end
+    end
+  end
+
   # Owns the bounded statement-form Case grammar. Statement dispatch supplies
   # the existing expression/assignment routes and a Case-arm continuation.
   private class CaseParser
+    include MatchPatternBindings
     @session : ParseSession
     @transfer_entry_guard : CommonTransferEntryGuard
 
@@ -109,7 +164,11 @@ module AdamasV2
                    end
       names = [] of String
       if match_syntax
-        conditions.each { |condition| collect_variant_bindings(condition, names) }
+        conditions.each do |condition|
+          each_match_pattern_leaf(node_for(condition)) do |_leaf, name|
+            names << name if name
+          end
+        end
       end
       @session.with_match_arm_bindings(names) do
         guarded = false
@@ -166,16 +225,8 @@ module AdamasV2
       end
     end
 
-    private def collect_variant_bindings(ref : NodeRef, names : Array(String)) : Nil
-      node = @session.node_for(ref)
-      if node.kind.variant_application?
-        node.children[1..].each { |child| collect_variant_bindings(child, names) }
-      elsif node.kind.call? && node.name == "ok" && node.child_count == 1
-        argument = node.children.first
-        collect_variant_bindings(argument, names) if @session.node_for(argument).kind.variant_application?
-      elsif node.kind.var? && (name = node.name)
-        names << name
-      end
+    private def node_for(ref : NodeRef) : SyntaxNode
+      @session.node_for(ref)
     end
 
     private def parse_conditions(

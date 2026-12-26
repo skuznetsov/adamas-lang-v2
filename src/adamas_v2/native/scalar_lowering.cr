@@ -879,11 +879,13 @@ module AdamasV2
         policies = [] of CompareMiddlePolicy
         index = 1
         while index < operand_syntax_refs.size - 1
-          syntax_operand = syntax_tree.resolve(operand_syntax_refs[index])
-          policy = case syntax_operand.kind
-                   when .number_literal?
+          # Match bindings may be parsed as implicit Calls and lowered to
+          # LocalRead. The policy must describe the actual scalar operand.
+          operand_kind = @nodes[children[index].index.to_i32].kind
+          policy = case operand_kind
+                   when .integer_literal?
                      CompareMiddlePolicy::ReuseNumber
-                   when .var?
+                   when .local_read?
                      CompareMiddlePolicy::ReadLocalAgain
                    else
                      CompareMiddlePolicy::MaterializeOnce

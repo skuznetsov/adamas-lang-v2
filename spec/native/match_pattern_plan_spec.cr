@@ -34,6 +34,22 @@ private def payload_plan_capture(source : String, *, fallible : Bool = false) : 
 end
 
 describe "native payload pattern plans" do
+  it "preserves bare ok and nested error patterns" do
+    plan = payload_plan_capture(<<-ADM, fallible: true)
+      match read()
+      when ok then 0
+      when Packet::Wrap(Inner::Pair(_, true)) then 1
+      when Packet::Wrap(Inner::Pair(_, false)) then 2
+      when Packet::Wrap(Inner::Idle) then 3
+      when Packet::Data(_, _) then 4
+      when Packet::Done then 5
+      end
+      ADM
+    plan.success_indices.should eq([0])
+    plan.bindings.first.should be_empty
+    plan.tests[1].map(&.offset).should eq([1, 3])
+  end
+
   it "computes nested layouts and ordered tests and bindings" do
     plan = payload_plan_capture(<<-ADM)
       match packet

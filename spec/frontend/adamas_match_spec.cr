@@ -30,6 +30,66 @@ private def match_with_value(node : AdamasV2::SyntaxNode, value : String?) : Ada
 end
 
 describe "Experimental Adamas contextual match syntax" do
+  it "keeps an ok wildcard outside the admitted pattern syntax" do
+    result = parse_adamas_match("match read()\nwhen ok(_) then 1\nelse 0\nend")
+    result.status.complete?.should be_false
+    result.tree.should be_nil
+  end
+
+  it "restores payload bindings across method arms and after the match" do
+    source = <<-ADM
+      enum Packet
+        Data(code : Int32)
+        Done
+      end
+      def inspect(packet : Packet)
+        code = 9
+        match packet
+        when Packet::Data(code) if code > 0
+          f = -> { code }
+          typeof(code)
+          a, b = code, 1
+        when Packet::Done then code
+        end
+        code
+      end
+      ADM
+    result = parse_adamas_match(source)
+    result.status.complete?.should be_true, result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    reads = tree.nodes.select { |node| node.kind.var? && node.name == "code" }
+    reads.size.should be >= 5
+  end
+
+  it "keeps ordinary case binding replay unchanged" do
+    result = parse_adamas_match("code = 4\ncase true\nwhen true\n typeof(code)\n a, b = code, 1\nelse 0\nend")
+    result.status.complete?.should be_true, result.issue.try(&.message)
+    result.tree.not_nil!.nodes.find!(&.kind.case?).value.should be_nil
+  end
+
+  {"f = -> { code }", "typeof(code)", "a, b = code, 1"}.each do |expression|
+    it "replays the payload binding in #{expression}" do
+      source = <<-ADM
+        enum Packet
+          Data(code : Int32)
+          Done
+        end
+        match packet
+        when Packet::Data(code)
+          #{expression}
+        when Packet::Done then 0
+        end
+        code
+        ADM
+      result = parse_adamas_match(source)
+      result.status.complete?.should be_true, result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      outside = tree.resolve(tree.resolve(tree.root).children.last)
+      outside.kind.call?.should be_true
+      outside.name.should eq("code")
+    end
+  end
+
   it "uses the Case shape for expression, assignment, method, and nested matches" do
     source = <<-ADM
       def choose(x : Bool) : Int32

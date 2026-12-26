@@ -378,8 +378,7 @@ module AdamasV2
         raise ScalarMatchError.new(pattern.span, "native match expects ok, ok(name) or an ok variant pattern")
       end
       argument = tree.resolve(pattern.children.first)
-      unless bare_name?(tree, argument) || argument.kind.wildcard_pattern? ||
-             argument.kind.variant_application? || argument.kind.path?
+      unless bare_name?(tree, argument) || argument.kind.variant_application? || argument.kind.path?
         raise ScalarMatchError.new(argument.span, "native match expects ok, ok(name) or an ok variant pattern")
       end
       argument

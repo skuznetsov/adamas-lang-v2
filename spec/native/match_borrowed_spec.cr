@@ -68,6 +68,43 @@ private MATCH_BORROWED_READ = <<-ADM
   ADM
 
 describe "Native Adamas match with borrowed bytes" do
+  it "lowers bound success names in comparison chains in guards and bodies" do
+    source = <<-ADM
+      enum ReadError
+        Short
+      end
+      def read(n : Int32) : Int32 fails ReadError
+        n
+      end
+      fun classify(n : Int32) : Int32
+        match read(n)
+        when ok(v) if 0 < v < 10
+          if 2 < v < 8
+            1
+          else
+            2
+          end
+        when ok(v) then v
+        when ReadError::Short then -1
+        end
+      end
+      ADM
+    with_match_borrowed_product(source) do |product, directory|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message) ||
+                                        product.snapshot.diagnostics.first?.try(&.message)
+      run_match_borrowed_client(product.native_result.not_nil!.export_paths.not_nil!, directory, <<-C)
+        #include "scalar_export.h"
+        int main(void) {
+          if (classify(-2) != -2) return 1;
+          if (classify(1) != 2) return 2;
+          if (classify(5) != 1) return 3;
+          if (classify(9) != 2) return 4;
+          return classify(10) != 10;
+        }
+        C
+    end
+  end
+
   {"debug", "release"}.each do |mode|
     it "dispatches the read result and unsigned word values through a C client in #{mode}" do
       source = MATCH_BORROWED_READ + <<-ADM
