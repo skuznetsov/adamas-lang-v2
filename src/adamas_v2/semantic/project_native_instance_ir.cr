@@ -125,12 +125,41 @@ module AdamasV2
 
   alias ProjectNativeInstanceIRScalarArgument = Int32 | ProjectNativeInstanceIRFormal | ProjectNativeInstanceIRComputedArgument
 
+  # The scalar arguments of one call in source order. There is at least one.
+  struct ProjectNativeInstanceIRScalarArguments
+    include Indexable(ProjectNativeInstanceIRScalarArgument)
+
+    def initialize(arguments : Array(ProjectNativeInstanceIRScalarArgument))
+      raise ArgumentError.new("a scalar call needs an argument") if arguments.empty?
+      @arguments = arguments.dup
+    end
+
+    def size : Int32
+      @arguments.size
+    end
+
+    def unsafe_fetch(index : Int) : ProjectNativeInstanceIRScalarArgument
+      @arguments.unsafe_fetch(index)
+    end
+  end
+
+  # Only a call of a method with several Int32 parameters has `several`.
+  # `argument` is always the first one.
   record ProjectNativeInstanceIRCall,
     target : ProjectNativeInstanceMethodIR,
     argument : ProjectNativeInstanceIRScalarArgument,
     projection : ProjectNativeInstanceIRProjectionPath? = nil,
     reference_id : Int32? = nil,
-    choice : ProjectNativeInstanceIRReferenceChoice? = nil
+    choice : ProjectNativeInstanceIRReferenceChoice? = nil,
+    several : ProjectNativeInstanceIRScalarArguments? = nil do
+    def argument_count : Int32
+      several.try(&.size) || 1
+    end
+
+    def argument_at(index : Int32) : ProjectNativeInstanceIRScalarArgument
+      several.try(&.[index]) || argument
+    end
+  end
 
   # Either the ID of an object or reference parameter of the calling method,
   # or a scalar.
@@ -576,7 +605,29 @@ module AdamasV2
       formals.find { |formal| formal.value_type.kind.int32? && formal.parameter.try(&.name) == node.name }
     end
 
-    # Whether the argument uses an Int32 parameter of the calling method.
+    # Whether any argument uses an Int32 parameter of the calling method.
+    protected def self.passes_parameter?(call : ProjectNativeInstanceIRCall?) : Bool
+      return false unless call
+      call.argument_count.times.any? { |index| reads_parameter?(call.argument_at(index)) }
+    end
+
+    # The receiver and the method of a call whose arguments are all Int32
+    # values. A call with one argument or a reference setter has its own rules.
+    protected def self.several_scalars_target(
+      inventory : ProjectNativeInstanceInventory,
+      tree : SyntaxTree,
+      expression : SyntaxNode,
+      locals : Hash(String, Int32),
+      owners : Hash(Int32, ProjectNativeInstanceTypeKey),
+    ) : Tuple(Int32, ProjectNativeInstanceMethod)?
+      name = expression.name
+      return unless expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size > 2
+      receiver = tree.resolve(expression.children.first)
+      return unless receiver.kind.var? && receiver.children.empty? && (id = receiver.name.try { |local| locals[local]? })
+      target = inventory.resolve_method(owners[id], name, expression.children.size - 1)
+      {id, target} if target && scalar_signature?(target)
+    end
+
     protected def self.reads_parameter?(argument : ProjectNativeInstanceIRScalarArgument?) : Bool
       case argument
       in Int32, Nil                    then false
@@ -1032,7 +1083,7 @@ module AdamasV2
             reads_scalar = true
           else
             validate_local_call!(origin, statement, locals, owners, cursor, next_id)
-            reads_scalar ||= self.class.reads_parameter?(@operations[cursor].scalar_call.try(&.argument))
+            reads_scalar ||= self.class.passes_parameter?(@operations[cursor].scalar_call)
           end
           cursor += 1
           last_call = next_id
@@ -1263,7 +1314,7 @@ module AdamasV2
         unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
                actual_receiver == receiver_id && actual_reference && actual_reference == reference_id &&
                reference_class && self.class.setter_accepts?(target, reference_class) &&
-               !value.nil? && value == call.argument
+               !value.nil? && value == call.argument && call.several.nil?
           raise ArgumentError.new("local choice must preserve exact operands and literal")
         end
       end
@@ -1314,6 +1365,9 @@ module AdamasV2
       result_id : Int32,
     ) : Nil
       name = expression.name
+      if several = self.class.several_scalars_target(@inventory, origin.tree, expression, locals, owners)
+        return validate_several_scalars!(origin, expression, several, operation_index, result_id)
+      end
       if expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 3
         receiver, argument, literal = expression.children.map { |ref| origin.tree.resolve(ref) }
         store_receiver_id = receiver.name.try { |n| locals[n]? }
@@ -1329,7 +1383,7 @@ module AdamasV2
                self.class.setter_accepts?(target, reference_class) &&
                call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
                call.target.method.same?(target) && !target.same?(@method) && call.projection.nil? &&
-               call.reference_id == reference_id && call.argument == value && call.choice.nil? &&
+               call.reference_id == reference_id && call.argument == value && call.several.nil? && call.choice.nil? &&
                operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == store_receiver_id &&
                operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? && operation.core_binding.nil? &&
                operation.initializer.nil? && @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
@@ -1397,7 +1451,7 @@ module AdamasV2
       unless receiver_id && operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == receiver_id &&
              operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? &&
              operation.core_binding.nil? && operation.initializer.nil? && call && call.reference_id.nil? && call.choice.nil? &&
-             exact_scalar_argument?(origin, origin.tree.resolve(expression.children.last), call.argument) &&
+             call.several.nil? && exact_scalar_argument?(origin, origin.tree.resolve(expression.children.last), call.argument) &&
              target && !target.same?(@method) && call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
              call.target.method.same?(target) && target.result_type.kind.int32? && target.parameters.first.value_type.kind.int32? &&
              call.target.reference_tail.nil? && @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
@@ -1405,6 +1459,29 @@ module AdamasV2
       end
       unless call.target.allocation.nil? || call.projection.nil?
         raise ArgumentError.new("a projected read cannot call an allocating method")
+      end
+    end
+
+    private def validate_several_scalars!(
+      origin : ProjectSourceOrigin,
+      expression : SyntaxNode,
+      expected : Tuple(Int32, ProjectNativeInstanceMethod),
+      operation_index : Int32,
+      result_id : Int32,
+    ) : Nil
+      receiver_id, target = expected
+      operation = @operations[operation_index]? || raise ArgumentError.new("missing call with several arguments")
+      call = operation.scalar_call
+      unless operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == receiver_id &&
+             operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? &&
+             operation.core_binding.nil? && operation.initializer.nil? && call &&
+             call.reference_id.nil? && call.choice.nil? && call.projection.nil? &&
+             call.argument_count == target.parameters.size && call.argument == call.argument_at(0) &&
+             target.parameters.size.times.all? { |index| exact_scalar_argument?(origin, origin.tree.resolve(expression.children[index + 1]), call.argument_at(index)) } &&
+             !target.same?(@method) && call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
+             call.target.method.same?(target) && (call.target.allocation || call.target.loop_body?) &&
+             @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
+        raise ArgumentError.new("a call with several arguments must use its exact receiver, method and source arguments")
       end
     end
 
@@ -2013,7 +2090,7 @@ module AdamasV2
             operations << operation
           else
             operations << lower_local_call(origin, statement, source, formals, locals, owners, next_id)
-            reads_scalar ||= ProjectNativeInstanceMethodIR.reads_parameter?(operations.last.scalar_call.try(&.argument))
+            reads_scalar ||= ProjectNativeInstanceMethodIR.passes_parameter?(operations.last.scalar_call)
           end
           last_call = next_id
           next_id += 1
@@ -2342,6 +2419,9 @@ module AdamasV2
       result_id : Int32,
     ) : ProjectNativeInstanceIROperation
       name = expression.name
+      if several = ProjectNativeInstanceMethodIR.several_scalars_target(@inventory, origin.tree, expression, locals, owners)
+        return lower_several_scalars(origin, expression, expression_handle, formals, several, result_id)
+      end
       if expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 3
         receiver, argument, _ = expression.children.map { |ref| origin.tree.resolve(ref) }
         receiver_id = receiver.name.try { |n| locals[n]? }
@@ -2413,11 +2493,7 @@ module AdamasV2
         end
         projection = ProjectNativeInstanceIRProjectionPath.new(steps)
       end
-      argument_node = origin.tree.resolve(expression.children.last)
-      argument = lower_scalar_argument(origin, argument_node, formals)
-      if argument.nil?
-        raise refusal("NonInt32Literal", "the local allocation call requires a decimal Int32 literal, an Int32 parameter, or one +, &+ or &- of them", @inventory.bridge.to_hir(origin.ref(argument_node.ref)))
-      end
+      argument = lower_scalar_argument!(origin, origin.tree.resolve(expression.children.last), formals)
       if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, expression))
         raise refusal("MacroAdmissionRefused", message, expression_handle)
       end
@@ -2435,6 +2511,38 @@ module AdamasV2
         raise refusal("UnsupportedLocalAllocationCall", "projected scalar method must be a pure checked arithmetic leaf", expression_handle)
       end
       ProjectNativeInstanceIROperation.call_int32(result_id, receiver_id, ProjectNativeInstanceIRCall.new(leaf, argument, projection), expression_handle)
+    end
+
+    private def lower_several_scalars(
+      origin : ProjectSourceOrigin,
+      expression : SyntaxNode,
+      expression_handle : ProjectHirNodeHandle,
+      formals : Array(ProjectNativeInstanceIRFormal),
+      several : Tuple(Int32, ProjectNativeInstanceMethod),
+      result_id : Int32,
+    ) : ProjectNativeInstanceIROperation
+      receiver_id, target = several
+      arguments = Array(ProjectNativeInstanceIRScalarArgument).new(target.parameters.size) do |index|
+        lower_scalar_argument!(origin, origin.tree.resolve(expression.children[index + 1]), formals)
+      end
+      if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, expression))
+        raise refusal("MacroAdmissionRefused", message, expression_handle)
+      end
+      leaf = lower_allocating_target(target, expression_handle)
+      call = ProjectNativeInstanceIRCall.new(leaf, arguments.first, several: ProjectNativeInstanceIRScalarArguments.new(arguments))
+      ProjectNativeInstanceIROperation.call_int32(result_id, receiver_id, call, expression_handle)
+    end
+
+    private def lower_scalar_argument!(
+      origin : ProjectSourceOrigin,
+      node : SyntaxNode,
+      formals : Array(ProjectNativeInstanceIRFormal),
+    ) : ProjectNativeInstanceIRScalarArgument
+      argument = lower_scalar_argument(origin, node, formals)
+      if argument.nil?
+        raise refusal("NonInt32Literal", "the local allocation call requires a decimal Int32 literal, an Int32 parameter, or one +, &+ or &- of them", @inventory.bridge.to_hir(origin.ref(node.ref)))
+      end
+      argument
     end
 
     private def local_call_argument!(origin : ProjectSourceOrigin, expression : SyntaxNode) : Int32

@@ -10347,4 +10347,70 @@ describe "arguments computed for constructors" do
       ([7777] + sums.map(&.[2])).each { |scalar| expect_raises(ArgumentError) { issue.call(ir, index, op.left_id, scalar) } }
     end
   end
+
+  it "seals every argument of a call with several arguments" do
+    program = build_foreign_graph_variant(<<-CRYSTAL)
+      class Pair
+        def initialize(@a : ::Int32)
+        end
+
+        def raised(times : ::Int32, step : ::Int32) : ::Int32
+          left = times
+          while left > 0
+            @a = @a + step
+            left = left &- 1
+          end
+          @a
+        end
+
+        def lowered(times : ::Int32, step : ::Int32) : ::Int32
+          left = times
+          while left > 0
+            @a = @a &- step
+            left = left &- 1
+          end
+          @a
+        end
+
+        def fresh(times : ::Int32, step : ::Int32) : ::Int32
+          own = ::Pair.new(5)
+          own.lowered(1, 2)
+          own.raised(times, step &+ 1)
+        end
+      end
+
+      pair = Pair.new(1)
+      puts(pair.fresh(3, 2))
+      CRYSTAL
+    ir = program.method_irs.find! { |entry| entry.method.name == "fresh" }
+    lowered, raised = ir.operations.select(&.kind.call_int32?)
+    issue = ->(call : AdamasV2::ProjectNativeInstanceIRCall) do
+      ops = ir.operations.map do |op|
+        next op unless op.same?(raised)
+        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, call: call)
+      end
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    sealed = raised.scalar_call.not_nil!
+    times, sum = sealed.several.not_nil!.to_a
+    {times, sum.class}.should eq({ir.formals[1], AdamasV2::ProjectNativeInstanceIRComputedArgument})
+    issue.call(sealed)
+
+    several = ->(arguments : Array(AdamasV2::ProjectNativeInstanceIRScalarArgument)) do
+      sealed.copy_with(argument: arguments.first, several: AdamasV2::ProjectNativeInstanceIRScalarArguments.new(arguments))
+    end
+    step = ir.formals[2]
+    # A wrong order, value, source or number of arguments.
+    [[sum, times], [step, sum], [3, sum], [times, step], [times, 3], [times], [times, sum, sum]].each do |arguments|
+      call = several.call(arguments.map(&.as(AdamasV2::ProjectNativeInstanceIRScalarArgument)))
+      expect_raises(ArgumentError) { issue.call(call) }
+    end
+    [
+      sealed.copy_with(several: nil),
+      sealed.copy_with(argument: step),
+      sealed.copy_with(reference_id: 0),
+      sealed.copy_with(target: lowered.scalar_call.not_nil!.target),
+      lowered.scalar_call.not_nil!,
+    ].each { |call| expect_raises(ArgumentError) { issue.call(call) } }
+  end
 end

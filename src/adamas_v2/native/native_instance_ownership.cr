@@ -679,7 +679,7 @@ module AdamasV2
             # The argument and every arm must have the class of the field
             # that the setter stores. Each can also be a formal, since its
             # object stays in main's frame as long as any factory result.
-            return unless !call.projection && target.method.owner.same_type?(owner) &&
+            return unless !call.projection && call.several.nil? && target.method.owner.same_type?(owner) &&
                           (stored = target.local_reference_setter.try(&.field.value_type.nominal_key)) &&
                           stored_object_outlives?(reference, stored, fresh, formals)
             if choice = call.choice
@@ -689,7 +689,8 @@ module AdamasV2
               end
             end
           else
-            return unless !call.choice && target.method.result_type.kind.int32? && !target.reference_tail
+            return unless !call.choice && target.method.result_type.kind.int32? && !target.reference_tail &&
+                          call.argument_count == target.method.parameters.size && (call.several.nil? || !call.projection)
             projected_owner = owner
             if path = call.projection
               return unless target.projected_scalar_read

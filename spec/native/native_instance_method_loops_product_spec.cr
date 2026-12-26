@@ -146,7 +146,50 @@ describe "ProductCompiler Int32 methods with loops" do
     end
   end
 
-  it "calls a method with a loop and several parameters only from the main program" do
+  # `raised` weighs its three arguments differently, so a swap changes the result.
+  it "passes several Int32 arguments from another method" do
+    source = <<-CRYSTAL
+      class Pair
+        def initialize(@a : ::Int32)
+        end
+
+        def raised(times : ::Int32, step : ::Int32, last : ::Int32) : ::Int32
+          left = times
+          while left > 0
+            @a = @a &+ step
+            left = left &- 1
+          end
+          @a = @a &- last
+          @a
+        end
+
+        def plus(value : ::Int32) : ::Int32
+          @a + value
+        end
+
+        def fresh(times : ::Int32, step : ::Int32) : ::Int32
+          own = ::Pair.new(5)
+          own.raised(times &- 1, step, 100)
+          own.raised(2, times + step, step)
+        end
+
+        def outer(times : ::Int32) : ::Int32
+          own = ::Pair.new(7)
+          own.plus(1)
+          own.fresh(times, 10)
+        end
+      end
+
+      pair = Pair.new(1)
+      puts(pair.raised(3, 4, 2))
+      puts(pair.fresh(3, 20))
+      puts(pair.outer(4))
+      puts(pair.plus(0))
+      CRYSTAL
+    LoopMatrix.check(source, "11\n-29\n-47\n11\n")
+  end
+
+  it "refuses other calls with several arguments from another method" do
     source = <<-CRYSTAL
       class Pair
         def initialize(@a : ::Int32)
@@ -161,6 +204,10 @@ describe "ProductCompiler Int32 methods with loops" do
           @a
         end
 
+        def plain(left : ::Int32, right : ::Int32) : ::Int32
+          left + right
+        end
+
         def fresh(times : ::Int32) : ::Int32
           own = ::Pair.new(5)
           own.raised(times, 2)
@@ -168,14 +215,23 @@ describe "ProductCompiler Int32 methods with loops" do
       end
 
       pair = Pair.new(1)
-      puts(pair.raised(3, 4))
       puts(pair.fresh(3))
       CRYSTAL
-    LoopMatrix.check(source.sub("puts(pair.fresh(3))", ""), "13\n", counted: true)
-    LoopMatrix.with_project(source) do |_, project|
-      LoopBridge.run_pinned(project)[:stdout].should eq("13\n11\n")
-      expect_raises(Exception, "reference store requires a fresh local receiver") do
-        AdamasV2::SpecSupport::NativeInstanceProgram.build(project, "method-loops-refusal")
+    {
+      {"own.raised(times, 2)", "own.raised(own, 2)", "requires a decimal Int32 literal, an Int32 parameter"},
+      {"own.raised(times, 2)", "own.raised(times, own.raised(1, 2))", "requires a decimal Int32 literal, an Int32 parameter"},
+      {"own.raised(times, 2)", "own.plain(times, 2)", "unsupported local receiver method"},
+      {"own.raised(times, 2)", "own.fresh(times, 2)", "reference store requires a fresh local receiver"},
+      {"def fresh(times : ::Int32) : ::Int32\n    own = ::Pair.new(5)\n    own.raised(times, 2)",
+       "def fresh(times : ::Int32, step : ::Int32) : ::Int32\n    own = ::Pair.new(5)\n    own.fresh(times, step)", "cannot reenter"},
+    }.each do |original, changed, message|
+      source.scan(original).size.should eq(1)
+      changed_source = source.sub(original, changed)
+      changed_source = changed_source.sub("pair.fresh(3)", "pair.fresh(3, 2)") if message == "cannot reenter"
+      LoopMatrix.with_project(changed_source) do |_, project|
+        expect_raises(Exception, message) do
+          AdamasV2::SpecSupport::NativeInstanceProgram.build(project, "method-loops-refusal")
+        end
       end
     end
   end

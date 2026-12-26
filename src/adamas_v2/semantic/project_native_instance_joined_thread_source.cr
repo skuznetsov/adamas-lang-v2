@@ -118,7 +118,7 @@ module AdamasV2
     def self.worker_compatible?(invocation : ProjectNativeInstanceInvocation, klass : ProjectNativeInstanceClass) : Bool
       ir = invocation.method_ir
       invocation.class == ProjectNativeInstanceInvocation && ir.class == ProjectNativeInstanceMethodIR &&
-        invocation.argument.is_a?(Int32) && invocation.counter.nil? &&
+        invocation.argument.is_a?(Int32) && invocation.counter.nil? && ir.method.parameters.size == 1 &&
         ir.allocation_count == 0 && ir.reference_tail.nil? &&
         klass.fields.size == 1 && klass.fields.first.value_type.kind.int32? &&
         ir.method.result_type.kind.int32? && ir.method.parameters.first.value_type.kind.int32? &&

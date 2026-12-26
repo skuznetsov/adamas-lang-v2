@@ -345,7 +345,10 @@ module AdamasV2
           owner = op.receiver_id.try { |id| receivers[id]? }
           return false unless op.result_id == next_id && owner &&
                               op.initializer_scalar.nil? && call && call.target.inventory.same?(@program.inventory) &&
-                              valid_scalar_argument?(call.argument, formals) &&
+                              call.argument_count.times.all? { |index| valid_scalar_argument?(call.argument_at(index), formals) } &&
+                              (call.several.nil? || (call.projection.nil? && call.reference_id.nil? &&
+                              call.argument_count == call.target.method.parameters.size &&
+                              (call.target.allocation || call.target.loop_body?))) &&
                               (target_index = @program.method_index?(call.target.method)) != nil
           if call.target.allocation
             # The caller reserves roots for the body that the catalog emits.

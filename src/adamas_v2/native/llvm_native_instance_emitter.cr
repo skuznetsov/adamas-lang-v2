@@ -406,7 +406,11 @@ module AdamasV2
                   end
                 end
               end
-              arguments = "ptr #{receiver}, i32 #{scalar_argument(ir, values, call.argument, "%argument_#{result_id}", method_index)}"
+              arguments = "ptr #{receiver}"
+              call.argument_count.times do |index|
+                name = index == 0 ? "%argument_#{result_id}" : "%argument_#{result_id}_#{index}"
+                arguments += ", i32 #{scalar_argument(ir, values, call.argument_at(index), name, method_index)}"
+              end
               if call.target.allocation
                 # The catalog body fixes the calling convention for both this
                 # call and main. All nested scalar calls share the last range.

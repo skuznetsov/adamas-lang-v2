@@ -434,14 +434,16 @@ A body with [a `while` loop](../spec/native/native_instance_method_loops_product
 takes [its own lane](../src/adamas_v2/semantic/project_native_instance_loop_body.cr).
 The method takes one or more Int32 parameters and creates no objects. It
 assigns Int32 locals and Int32 fields of its receiver, and the last expression
-is the result. The main program passes a decimal literal for each parameter,
-and another method can call it only if it has one parameter. Loops and `if` statements nest and can have empty bodies. The
-`else` is optional and `elsif` works. A condition compares any two Int32
-values with `>`. A read of a local needs an assignment on every path to
-it, because Crystal gives any other local the type `Int32 | Nil`. The
-body of a loop can run zero times, so an assignment in it does not count
-after the loop. Assigning a parameter, `break`, `next`, `return`, calls
-and other operators are refused.
+is the result. The main program passes a decimal literal for each parameter.
+Another method can call it on an object that it created, and each argument
+is a literal, an Int32 parameter, or one `+`, `&+` or `&-` of them. Calls of
+methods that create objects follow the same rule. Loops and `if` statements
+nest and can have empty bodies. The `else` is optional and `elsif` works. A
+condition compares any two Int32 values with `>`. A read of a local needs an
+assignment on every path to it, because Crystal gives any other local the
+type `Int32 | Nil`. The body of a loop can run zero times, so an assignment
+in it does not count after the loop. Assigning a parameter, `break`, `next`,
+`return`, calls and other operators are refused.
 
 Each local is a numbered slot, so an SSA value never crosses a statement
 and the IR needs no merges. The method seal replays the source and
@@ -470,8 +472,7 @@ The length limit is 32768. Pinned Crystal needs about two minutes to compile
 an array of that length and crashes at 65536. The longest array that the
 specs compare with it has 1024 elements.
 
-Next steps are more than one parameter, such as `set(index, value)`, and
-methods that create objects with arrays.
+The next step is methods that create objects with arrays.
 
 Keep a separate field table per allocation SSA ID for the lifetime of
 the method. Each call selects its receiver's table, including calls that
