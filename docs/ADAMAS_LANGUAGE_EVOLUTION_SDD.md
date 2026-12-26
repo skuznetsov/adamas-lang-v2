@@ -588,28 +588,42 @@ A split by a byte count is weaker. A wrong count makes the decoder refuse
 valid frames, although it cannot accept a truncated one when all header
 reads use the prefix and the payload check uses the remainder.
 
-Accept a shape when both inputs from the table are refused with the C
-output unchanged, and when the header width appears in at most one place.
+Start with the first shape. Private success slots can carry the value and
+the remainder, and a failed read writes neither. No shape is sufficient
+alone, because older views stay in scope. A payload check against the view
+from before the last read, or against the original input, accepts
+`00 07 00 01` again. A take therefore ends the use of the name it is called
+on. The first version keeps the check simple.
+
+- Admit a take only as a statement of the outermost function body. Refuse
+  it in a conditional arm, in the right operand of `and` or `or`, and in a
+  loop.
+- Refuse every later read of the consumed name, also inside arms and loops.
+  The take runs before all of them, so source order decides. The failure
+  exit of `try` leaves the function and adds no path back to the name.
+- Refuse an alias of a view name and an assignment to it.
+- Passing a view to a helper borrows it. A helper cannot return a view until
+  a rule ties the result to its input view.
+
+A byte count saved before the take can still be compared by mistake.
+Require that both inputs from the table are refused with the C output
+unchanged, and that the header width appears in at most one place.
 
 ### Positions inside a subview
 
-Keep a `ByteOffset` relative to the original input in every subview. The
-remainder after a four-byte header then starts at offset 4. Reading it at
-an offset saved before the header fails, because that position is outside
-the subview. If each subview started again at zero, the same mistake would
-read a payload byte without a report. An offset that lies inside both views
-names the same byte in both. A parser can also report the input position of
-an error without adding up the origins of its subviews.
+An offset saved before the header must not select a payload byte in the
+remainder. In the first version a remainder offers only its size and takes,
+so no offset can reach it. This leaves two designs open.
 
-The current decoder already starts at `bytes.start` instead of a literal
-zero, so its source fits this rule. The view then needs a start in addition
-to its pointer and extent, and the
-[offset arithmetic](#borrowed-byte-input-at-the-c-boundary) must compare
-origins between a view and its subviews. Measure whether the start remains
-in memory or in a register after optimization.
-Crystal numbers the elements of a `Slice` from zero, and `.cr` keeps that.
-Decide whether the two rules can coexist when bytes use nominal offsets and
-elements use integers.
+| Offsets in a subview | Advantage | Cost |
+| --- | --- | --- |
+| Start at zero | Helpers work on any view, and a copied or joined buffer keeps its meaning | The parser state must hold the input position for diagnostics. An old offset would silently select another byte |
+| Stay relative to the original input | An old offset fails, or names the same byte | Every view carries a start. Measure this after optimization |
+
+The first design fits Crystal, which numbers the elements of a `Slice` from
+zero. Neither design detects an offset taken from another input. That
+offset is checked against the bounds only, so it can select a wrong byte
+inside the view. Decide this when a remainder needs reads at an offset.
 
 ### Arrays and element views
 
@@ -621,11 +635,18 @@ elements use integers.
 - **Negative index.** Crystal counts a negative index from the end, so
   `items[i - 1]` with `i = 0` reads the last element. Decide whether `.adm`
   keeps this for a computed index or only for a literal.
-- **Growth.** Appending can move the buffer while a view still points to the
-  old one. Under the collector the old buffer stays alive and the view reads
-  stale elements. With counted or stack buffers the same program would read
-  released memory. Either refuse growth while a view is live, or let the view
-  retain the buffer. Decide this before admitting such a buffer.
+- **Changes under a live view.** Appending can move the buffer while a view
+  still points to the old one. Under the collector the view then reads stale
+  elements. With counted or stack buffers it would read released memory.
+  Removing and appending within the capacity replaces elements in place. An
+  element write is safe for memory but can change data that was already
+  checked. Retaining the buffer solves only its lifetime.
+- **Other references.** Refusing changes through one name is not enough. After
+  `b = a`, a call through `b` changes the array under a view taken from `a`.
+  Refuse a change through any local reference to the array while the view is
+  live, and refuse the view if the array has escaped. The alternative is a
+  growable `.adm` array with a single owner, which changes what `b = a` means.
+  Decide this before admitting views over growable arrays.
 - **Removed checks.** Remove a bounds check only with a proof for that
   access. Keep the order of a failing check and the writes before it.
   Compare indexed loops and element iteration with safe Rust.
@@ -646,6 +667,10 @@ cost of allocation.
 - The verdict is the same in debug and release. Stack placement currently
   exists only in release builds. Either run the placement proof wherever a
   contract asks for it, or admit only operations that never allocate.
+- An unknown effect of a foreign or indirect call fails the contract. The
+  contract also covers failure and trap paths.
+- The contract does not limit stack use. A bounded stack needs a separate
+  check, which must refuse unbounded recursion.
 - An unrelated object does not change the verdict. Today one object that
   exceeds the budget or escapes keeps the
   [whole program](MEMORY_SDD.md#bounded-method-stack-placement) on the
@@ -656,7 +681,7 @@ cost of allocation.
 1. Byte views with a remainder, after the fallible read replaces the
    fallback read. The hosted decoder is the witness.
 2. Fixed-size arrays of `Int32` with checked reads and writes in loops.
-3. Growable arrays, after the decision about growth under a live view.
+3. Growable arrays, after the decision about changes under a live view.
 4. The allocation contract, after placement proofs for each function.
 
 Safe parsers for binary formats behind a C interface are a suitable first
@@ -664,6 +689,36 @@ workload. They need views, typed failures, `match` over closed variants and
 the allocation contract together, and can be compared with safe Rust on the
 same inputs. [Contracts for ownership and thread publication](#additional-design-candidates)
 stay prerequisites for any general comparison of safety with Rust.
+
+### Member access after propagation
+
+The language owner chose `?.` as the short form of this access.
+
+```adm
+size = read_header(bytes)?.payload_size
+size = (try read_header(bytes)).payload_size
+```
+
+Both lines have the same meaning. An error leaves the enclosing function
+through its failure channel. On success the member is read from the value.
+Neither the `.adm` parser nor pinned Crystal accepts `?.` after a closing
+parenthesis today, so the form is free there. The parser needs these rules.
+
+- The operand ends with a closing parenthesis, and `?.` follows it without
+  a space. A chain such as `read()?.header()?.size` propagates at each
+  marked call.
+- `read?.size` keeps its meaning as a call of a method named `read?`, and
+  `items[i]?.size` keeps the nilable index read. When `read?` does not exist
+  and `read` can fail, suggest `read()?.size`.
+- The operand must have a failure channel. A nilable value gets a diagnostic
+  that names the difference.
+
+Kotlin, Swift, C# and JavaScript use `?.` to skip the access and continue
+with an absent value. Here an error exits the function, as with `?` in Rust.
+The plan also sketches `obj?.fly` as a
+[conditional call](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#remaining-english-relations)
+that skips an absent receiver. Give that call another spelling, so that the
+reader can tell an exit from a skipped call.
 
 ### Open source-level decisions
 
@@ -673,10 +728,11 @@ operation, whose name can change later.
 | Question | Reason to decide |
 | --- | --- |
 | May a function declare several error types, such as `fails IoError \| ParseError`? | The native slice requires an exact match, so a parser that also reads input must wrap one error in another. |
-| Is there a shorter form for using the value of a propagated call, as in `(try read()).value`? | Chains of fallible reads repeat the parentheses. |
 | Should each pair keep both spellings: `->` and `:` for results, `Array of X` and `Array(X)`? | Two spellings cost the reader and the formatter. Some positions admit only one of them today. |
 | Should public generic interfaces prefer `where T is Comparable` to `responds_to?`? | A named contract states intent and gives a stable diagnostic. A structural check can match an unrelated method with the same name. |
 | Does a negative computed index count from the end in `.adm`? | See the array rules above. |
+| Must a condition in `.adm` be a `Bool`? | An `Int32` condition is always true, including zero, as in Crystal. A forgotten comparison then goes unnoticed. |
+| Which spelling calls a method only when the receiver is present? | The sketched `obj?.fly` would share `?.` with propagation. |
 
 ## Incremental compilation
 
