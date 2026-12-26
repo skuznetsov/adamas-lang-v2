@@ -23,6 +23,7 @@ module AdamasV2
 
     @revision : SourceRevision
     @prefix_bang_offsets : Set(Int64)
+    @match_openers : Set(Int64)
     @experimental_adamas : Bool
 
     def initialize(
@@ -33,6 +34,7 @@ module AdamasV2
       @experimental_adamas : Bool = false,
     )
       @prefix_bang_offsets = Set(Int64).new
+      @match_openers = SyntaxSourceLayout.match_opener_starts(@macro_nodes, @experimental_adamas)
       index_framed_prefix_tokens
     end
 
@@ -162,7 +164,8 @@ module AdamasV2
       if token.identifier
         return PreviousToken::PrefixOperator if @logical_word_starts.try(&.includes?(token.start_byte))
         return PreviousToken::PrefixKeyword if !previous.dot? &&
-                                               (PREFIX_KEYWORDS.includes?(text) || @experimental_adamas && text == "try")
+                                               (PREFIX_KEYWORDS.includes?(text) || @experimental_adamas && text == "try" ||
+                                               text == "match" && @match_openers.includes?(token.start_byte))
         return PreviousToken::Identifier
       end
 

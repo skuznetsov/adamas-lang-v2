@@ -332,7 +332,7 @@ module AdamasV2
         exception_handler_owner,
         call_block_owner.parameter_names_by_method,
         method_body_brace_call_block_routes,
-        @prefix_loop_source_shape_validator.not_nil!,
+        prefix_loop_source_shape_validator: @prefix_loop_source_shape_validator.not_nil!,
       ).validate!
 
       {if_chain_members, receiver_brace_members, proc_if_consumer_members, named_call_argument_members, root_c_exports}

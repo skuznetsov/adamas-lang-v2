@@ -436,18 +436,13 @@ module AdamasV2
       @candidate_nodes = candidate_nodes.try(&.dup)
       @aggregate_field_name_spans = Set(Tuple(Int64, Int64, String)).new
       @aggregate_union_header_spans = Set(Tuple(Int64, Int64)).new
-      @match_openers = Set(Int64).new
       if nodes = candidate_nodes
         index_aggregate_field_name_spans(nodes)
         index_aggregate_union_header_spans(nodes)
       end
       @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision, candidate_nodes)
       @layout = layout || SyntaxSourceLayout.new(@revision, candidate_nodes)
-      if @layout.experimental_adamas? && (nodes = candidate_nodes)
-        nodes.each do |node|
-          @match_openers << node.span.start_byte if node.kind.case? && node.value == "match"
-        end
-      end
+      @match_openers = SyntaxSourceLayout.match_opener_starts(candidate_nodes, @layout.experimental_adamas?)
       @adamas_type_syntax_starts = @layout.adamas_type_syntax_marker_starts
       @macro_marker_source_index = nil
       @keyword_inventory_complete = @revision.valid_utf8?

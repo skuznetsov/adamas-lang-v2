@@ -26,6 +26,18 @@ module AdamasV2
       @language_profile.experimental_adamas?
     end
 
+    # Only parser-selected match expressions own an end or introduce a
+    # prefix operand. A local, method or member named match does neither.
+    def self.match_opener_starts(nodes : Array(SyntaxNode)?, experimental_adamas : Bool) : Set(Int64)
+      starts = Set(Int64).new
+      if experimental_adamas && nodes
+        nodes.each do |node|
+          starts << node.span.start_byte if node.kind.case? && node.value == "match"
+        end
+      end
+      starts
+    end
+
     def adamas_type_syntax_marker_starts : Set(Int64)?
       if @language_profile.experimental_adamas? && (nodes = @macro_nodes)
         AdamasGenericHeader.type_syntax_marker_starts(self, nodes)

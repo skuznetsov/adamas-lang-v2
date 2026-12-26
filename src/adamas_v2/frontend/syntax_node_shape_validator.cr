@@ -40,7 +40,7 @@ module AdamasV2
                                CallBlockSourceShapeValidator.new(revision, layout, nodes)
       @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
                                             PrefixLoopSourceShapeValidator.new(revision, layout, nodes,
-                                              IfChainSourceIndex.new(revision, nodes, experimental_adamas: layout.experimental_adamas?))
+                                              IfChainSourceIndex.new(revision, nodes, layout.logical_word_starts, experimental_adamas: layout.experimental_adamas?))
       @macro_expression_source_shape_validator = MacroExpressionSourceShapeValidator.new(revision, layout, nodes)
       typed_literal_source_index = TypedLiteralSourceIndex.new(revision, nodes)
       @character_literal_validator = CharacterLiteralShapeValidator.new(revision)

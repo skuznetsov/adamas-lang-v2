@@ -1264,7 +1264,9 @@ module AdamasV2
     end
 
     private def scalar_source_layout : SyntaxSourceLayout
-      @scalar_source_layout ||= SyntaxSourceLayout.new(@revision, language_profile: @language_profile)
+      # The prefix in "match !flag" is valid only after a contextual
+      # opener in this revision. Use the same syntax facts as the parser.
+      @scalar_source_layout ||= SyntaxSourceLayout.new(@revision, @match_context.try(&.domains.tree.nodes), language_profile: @language_profile)
     end
 
     private def exact_scalar_operator_gap?(left_end : Int64, right_start : Int64, operator : String) : Bool

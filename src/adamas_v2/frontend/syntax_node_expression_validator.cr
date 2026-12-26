@@ -55,7 +55,7 @@ module AdamasV2
                                            CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
       @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
                                             PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes,
-                                              IfChainSourceIndex.new(@revision, @nodes, experimental_adamas: @layout.experimental_adamas?))
+                                              IfChainSourceIndex.new(@revision, @nodes, @layout.logical_word_starts, experimental_adamas: @layout.experimental_adamas?))
       @not_validator = NotNodeShapeValidator.new(@revision, @layout)
       @property_write_source_layout_validator = PropertyWriteSourceLayoutValidator.new(@revision, @layout, @nodes)
       @command_interpolation_text_refs = Set(NodeRef).new

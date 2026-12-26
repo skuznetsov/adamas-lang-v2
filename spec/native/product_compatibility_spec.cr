@@ -814,6 +814,75 @@ end
 
 describe "ProductCompiler native match control flow" do
   {"debug", "release"}.each do |mode|
+    it "runs a negated match subject in #{mode}" do
+      check_matrix_value(<<-ADM, 42, mode: mode)
+        def score(flag : Bool) : Int32
+          match !flag
+          when true then 40
+          when false then 2
+          end
+        end
+        score(false) + score(true)
+        ADM
+    end
+
+    it "advances an enum state machine with a match inside a loop in #{mode}" do
+      check_matrix_value(<<-ADM, 42, mode: mode)
+        enum State
+          Start
+          Running
+          Done
+        end
+        def run(limit : Int32) : Int32
+          steps = 0
+          state = State::Start
+          while steps < limit
+            state = match state
+            when State::Start then State::Running
+            when State::Running then State::Done
+            when State::Done then State::Start
+            end
+            steps += 1
+          end
+          match state
+          when State::Start then 0
+          when State::Running then 1
+          when State::Done then 42
+          end
+        end
+        run(5)
+        ADM
+    end
+
+    it "matches words taken from a remainder in a loop in #{mode}" do
+      source = byte_take_source(<<-ADM)
+        kept, rest = try bytes.take_u16_be(ReadError::First)
+        word = 0_u32
+        while rest.size > ByteCount.new(0_u64)
+          word, rest = try rest.take_u16_be(ReadError::Second)
+          kept = match word
+          when 0_u32, 65535_u32 then kept
+          else word
+          end
+        end
+        kept
+        ADM
+      with_matrix_product(source, mode: mode) do |product, _, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message) ||
+                                          product.snapshot.diagnostics.first?.try(&.message)
+        check_matrix_client(product.native_result.not_nil!.export_paths.not_nil!, directory, "c", <<-HOST)
+          #include "scalar_export.h"
+          int main(void) {
+            const uint8_t words[] = {0, 7, 0, 0, 0, 42, 255, 255};
+            if (read_words(words, 1) != 0x10001) return 1;
+            if (read_words(words, 4) != 7) return 2;
+            if (read_words(words, 7) != 0x10002) return 3;
+            return read_words(words, 8) != 42;
+          }
+          HOST
+      end
+    end
+
     it "evaluates the subject once and only runs the selected arm in #{mode}" do
       check_matrix_value(<<-ADM, 42, mode: mode)
         x = 0

@@ -187,3 +187,36 @@ describe "Experimental Adamas match lookahead" do
     parsed.tree.not_nil!.nodes.find!(&.kind.case?).value.should eq("match")
   end
 end
+
+describe "Experimental Adamas match inside control flow" do
+  value = "match x\nwhen 1 then 2\nelse 3\nend"
+  {
+    "a while body"        => "while x < 5\n#{value}\nx += 1\nend",
+    "an until assignment" => "until x > 1\nx = #{value}\nend",
+    "a loop condition"    => "while match x\nwhen 1 then true\nelse false\nend\nx += 1\nend",
+    "the first if arm"    => "if x == 1\n#{value}\nelsif x == 2\n3\nelse 4\nend",
+    "the last elsif arm"  => "if x == 1\n2\nelsif x == 2\n#{value}\nelse 4\nend",
+    "the final else"      => "if x == 1\n2\nelsif x == 2\n3\nelse\n#{value}\nend",
+    "a negated subject"   => "while x < 2\nmatch !false\nwhen true then 2\nelse 3\nend\nx += 1\nend",
+    "a word operator"     => "while x < 2 and match x\nwhen 1 then true\nelse false\nend\nx += 1\nend",
+  }.each do |label, body|
+    it "keeps the enclosing end and the match end separate in #{label}" do
+      source = "def step(x : Int32)\n#{body}\nend"
+      parsed = parse_adamas_match(source)
+      parsed.status.complete?.should be_true, parsed.issue.try(&.message)
+      tree = parsed.tree.not_nil!
+      matches = tree.nodes.select(&.kind.case?)
+      matches.map(&.value).should eq(["match"])
+      match_source_text(tree, matches.first.end_span.not_nil!).should eq("end")
+      outer = tree.nodes.find! { |node| node.kind.while? || node.kind.until? || node.kind.if? }
+      outer.span.end_byte.should be > matches.first.span.end_byte
+    end
+  end
+
+  it "keeps ordinary variables and calls named match out of the loop frame stack" do
+    source = "match = 1\nwhile match < 2\ntext.match(1)\nmatch = match + 1\nend"
+    parsed = parse_adamas_match(source)
+    parsed.status.complete?.should be_true, parsed.issue.try(&.message)
+    parsed.tree.not_nil!.nodes.any?(&.kind.case?).should be_false
+  end
+end
