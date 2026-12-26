@@ -784,6 +784,7 @@ module AdamasV2
         # These wrappers introduce no declarations. Keep walking the type
         # and operand children in their enclosing header or body context.
         SyntaxNodeKind::FailureRestriction,
+        SyntaxNodeKind::NoAllocRestriction,
         SyntaxNodeKind::FailureReturn,
         SyntaxNodeKind::TryPropagation,
         SyntaxNodeKind::MethodSelfReceiver,

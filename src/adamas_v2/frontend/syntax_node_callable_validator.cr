@@ -36,12 +36,25 @@ module AdamasV2
           raise ArgumentError.new("FunctionDef requires its exact name, signature, body, and complete def/end span")
         end
       when .function_signature?
-        unless children.size >= 1 && no_payload && no_call_metadata && type_node?(children.last.kind) &&
-               children[0...-1].all?(&.kind.parameter?) &&
-               node.span.end_byte == children.last.span.end_byte && valid_function_signature_layout?(node.span, children)
-          raise ArgumentError.new("FunctionSignature requires ordered parameters followed by one result type")
+        marker = children.last?.try { |child| child if child.kind.no_alloc_restriction? }
+        core = marker ? children[0...-1] : children
+        result = core.last?
+        valid_marker = if marker && result
+                         @layout.experimental_adamas? && result.span.end_byte < marker.span.start_byte &&
+                           @layout.skip_horizontal_only(result.span.end_byte, marker.span.start_byte) == marker.span.start_byte &&
+                           marker.span.end_byte == node.span.end_byte
+                       else
+                         !marker && result && result.span.end_byte == node.span.end_byte
+                       end
+        if result && !marker && @layout.experimental_adamas? &&
+           AdamasFailureSyntax.no_alloc_follows?(@layout, @revision, result.span.end_byte)
+          raise ArgumentError.new("FunctionSignature must retain its source-owned NoAllocRestriction")
         end
-        names = children[0...-1].map(&.name.not_nil!)
+        unless result && no_payload && no_call_metadata && type_node?(result.kind) &&
+               core[0...-1].all?(&.kind.parameter?) && valid_marker && valid_function_signature_layout?(node.span, core)
+          raise ArgumentError.new("FunctionSignature requires ordered parameters, one result type, and an optional allocation restriction")
+        end
+        names = core[0...-1].map(&.name.not_nil!)
         raise ArgumentError.new("function parameter names must be unique") unless names.uniq.size == names.size
       when .parameter?
         name = node.name
@@ -302,14 +315,23 @@ module AdamasV2
       children : Array(SyntaxNode),
       parameter_facts : Array(MethodParameterFact),
     ) : Bool
-      forall = children.last?.try { |child| child if child.kind.forall_type_parameter_list? }
-      failure = children.last?.try { |child| child if child.kind.failure_restriction? }
-      content_count = children.size - (forall || failure ? 1 : 0)
+      marker = children.last?.try { |child| child if child.kind.no_alloc_restriction? }
+      suffix_index = children.size - (marker ? 2 : 1)
+      suffix = suffix_index >= 0 ? children[suffix_index] : nil
+      forall = suffix.try { |child| child if child.kind.forall_type_parameter_list? }
+      failure = suffix.try { |child| child if child.kind.failure_restriction? }
+      return false if marker && (forall || !@layout.experimental_adamas?)
+      content_count = children.size - (marker ? 1 : 0) - (forall || failure ? 1 : 0)
       result_index = if content_count > 0 && method_result_type?(children[content_count - 1].kind)
                        content_count - 1
                      end
       result = result_index.try { |index| children[index] }
-      return false if failure && result.nil?
+      return false if (failure || marker) && result.nil?
+      previous_end = failure.try(&.span.end_byte) || result.try(&.span.end_byte)
+      if !marker && previous_end && @layout.experimental_adamas? &&
+         AdamasFailureSyntax.no_alloc_follows?(@layout, @revision, previous_end)
+        return false
+      end
       parameter_count = content_count - (result ? 1 : 0)
       elements = children[0...parameter_count]
       return false unless elements.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter,
@@ -377,19 +399,19 @@ module AdamasV2
         closing = method_parameter_list_end(span, elements)
         return false unless closing
         if @layout.experimental_adamas? && elements.any? { |parameter| adamas_input_extension?(parameter) }
-          return forall.nil? && failure.nil? && !result.nil? && result.span.end_byte == span.end_byte &&
+          return forall.nil? && failure.nil? && marker.nil? && !result.nil? && result.span.end_byte == span.end_byte &&
             AdamasGenericHeader.result_gap?(@layout, closing.end_byte, result.span.start_byte) &&
             valid_adamas_binder_scope?(elements, result)
         end
         if result
           if @layout.experimental_adamas? && failure &&
              AdamasGenericHeader.result_gap?(@layout, closing.end_byte, result.span.start_byte)
-            return valid_method_result_suffix?(span, result.span.end_byte, forall, failure)
+            return valid_method_result_suffix?(span, result.span.end_byte, forall, failure, marker)
           end
           colon = skip_method_header_horizontal(closing.end_byte, result.span.start_byte)
           return false unless colon && colon < result.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
           return false unless horizontal_only?(colon + 1, result.span.start_byte)
-          return valid_method_result_suffix?(span, result.span.end_byte, forall, failure)
+          return valid_method_result_suffix?(span, result.span.end_byte, forall, failure, marker)
         end
         return forall ? valid_method_forall_suffix?(span, closing.end_byte, forall) : closing.end_byte == span.end_byte
       end
@@ -398,11 +420,11 @@ module AdamasV2
       if result
         if @layout.experimental_adamas? && failure &&
            AdamasGenericHeader.result_gap?(@layout, span.start_byte, result.span.start_byte)
-          return valid_method_result_suffix?(span, result.span.end_byte, forall, failure)
+          return valid_method_result_suffix?(span, result.span.end_byte, forall, failure, marker)
         end
         return false unless @revision.byte_at(span.start_byte) == ':'.ord.to_u8
         return false unless horizontal_only?(span.start_byte + 1, result.span.start_byte)
-        valid_method_result_suffix?(span, result.span.end_byte, forall, failure)
+        valid_method_result_suffix?(span, result.span.end_byte, forall, failure, marker)
       elsif forall
         span.start_byte == forall.span.start_byte && forall.span.end_byte == span.end_byte
       else
@@ -435,11 +457,17 @@ module AdamasV2
       !result_name.nil? && AdamasGenericHeader.binding_error(uses, result_name).nil?
     end
 
-    private def valid_method_result_suffix?(span : SourceSpan, previous_end : Int64, forall : SyntaxNode?, failure : SyntaxNode?) : Bool
-      return valid_method_forall_suffix?(span, previous_end, forall) unless failure
-
-      previous_end < failure.span.start_byte && horizontal_only?(previous_end, failure.span.start_byte) &&
-        failure.span.end_byte == span.end_byte
+    private def valid_method_result_suffix?(span : SourceSpan, previous_end : Int64, forall : SyntaxNode?, failure : SyntaxNode?, marker : SyntaxNode?) : Bool
+      if failure
+        return false unless previous_end < failure.span.start_byte && horizontal_only?(previous_end, failure.span.start_byte)
+        previous_end = failure.span.end_byte
+      end
+      if marker
+        return false unless previous_end < marker.span.start_byte && horizontal_only?(previous_end, marker.span.start_byte)
+        previous_end = marker.span.end_byte
+      end
+      return previous_end == span.end_byte if failure || marker
+      valid_method_forall_suffix?(span, previous_end, forall)
     end
 
     private def valid_method_forall_suffix?(span : SourceSpan, previous_end : Int64, forall : SyntaxNode?) : Bool

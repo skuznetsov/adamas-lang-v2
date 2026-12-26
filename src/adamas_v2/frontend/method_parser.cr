@@ -144,6 +144,8 @@ module AdamasV2
       signature_children = parameter_nodes
       signature_children << result_type.not_nil! if result_type
       signature_children << header.forall_type_parameters.not_nil! if header.forall_type_parameters
+      signature_children << header.failure_restriction.not_nil! if header.failure_restriction
+      signature_children << header.no_alloc_restriction.not_nil! if header.no_alloc_restriction
       signature = @session.append(SyntaxNodeKind::MethodSignature, header.signature_span, children: signature_children)
       {header, name, receiver_ref, signature}
     end

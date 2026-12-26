@@ -1,5 +1,6 @@
 require "set"
 require "./project_call_resolver"
+require "./project_no_alloc"
 require "./project_scalar_export"
 require "./project_nominal_static_method_inventory"
 require "./scalar_lowering"
@@ -302,7 +303,7 @@ module AdamasV2
       validate_body_closure!(source_origins, inventory, reachable_bodies, budget, main, expected_export, nominal_method_inventory)
     end
 
-    # With no scalar main, the only seeds are the authored fallible definitions.
+    # Authored contracts and fallible definitions are roots even without a scalar main.
     # Independently rediscover their edges and require the exact body set.
     def self.validate_body_closure!(
       source_origins : ProjectSourceOrigins,
@@ -319,7 +320,7 @@ module AdamasV2
       pending = [] of FunctionRef
       pending << expected_export.reference if expected_export
       inventory.candidates.each do |candidate|
-        pending << candidate.reference if candidate.fallible?
+        pending << candidate.reference if candidate.fallible? || candidate.no_alloc?
       end
       enqueue_calls(source_origins, inventory, root_origin, main, pending, budget, nominal_method_inventory) if main
 
@@ -343,6 +344,15 @@ module AdamasV2
         end
         enqueue_calls(source_origins, inventory, body.origin, body.tree, pending, budget, nominal_method_inventory,
           candidate.failure_domain, expected_export, reference)
+      end
+
+      # Recheck the exact, source-authenticated bodies at publication and
+      # emission. No cached verdict or caller-supplied call list is trusted.
+      if inventory.no_alloc_count > 0
+        refusal = ProjectNoAlloc.new(inventory, budget).check do |candidate|
+          reachable_bodies[candidate.reference].tree
+        end
+        raise ArgumentError.new(refusal.message) if refusal
       end
 
       charge_count!(budget, root_origin.tree.resolve(root_origin.tree.root).span, reachable_bodies.size.to_i64)
@@ -379,6 +389,11 @@ module AdamasV2
         unless resolved.origin.same?(candidate.origin) && ProjectFunctionInventory.candidate_definition?(origins, candidate.origin, resolved.node) &&
                resolved.node.name == candidate.name && same_span?(resolved.node.span, candidate.definition_span, candidate.origin.revision)
           raise ArgumentError.new("project function candidate differs from its exact source definition")
+        end
+        signature = candidate.origin.tree.resolve(resolved.node.children.first)
+        marker = signature.children.last?.try { |ref| candidate.origin.tree.resolve(ref).kind.no_alloc_restriction? } == true
+        unless marker == candidate.no_alloc? && marker == !candidate.no_alloc_span.nil?
+          raise ArgumentError.new("no alloc obligation differs from the source signature")
         end
       end
     end
@@ -741,7 +756,8 @@ module AdamasV2
       expected_signature_kind = candidate.fallible? ? signature.kind.method_signature? : signature.kind.function_signature?
       expected_body_kind = candidate.fallible? ? origin.tree.resolve(body_ref).kind.method_body? : origin.tree.resolve(body_ref).kind.function_body?
       unless signature_result.origin.same?(origin) && expected_signature_kind && expected_body_kind &&
-             signature.ref == signature_ref && body_ref == body.source_body_ref.node_ref &&
+             signature.ref == signature_ref && same_span?(signature.span, signature_fact.span, origin.revision) &&
+             body_ref == body.source_body_ref.node_ref &&
              body.source_body_ref.owner.same?(origins.owner) && body.source_body_ref.unit_key == origin.unit_key &&
              body.source_body_ref.source_revision.same?(origin.revision) && body.source_body_ref.arena_id.same?(origin.tree.arena_id)
         raise ArgumentError.new("function body and signature refs differ from their exact definition")
@@ -755,7 +771,7 @@ module AdamasV2
       signature_children = signature.children
       charge_count!(budget, signature.span, signature_fact.parameter_count.to_i64)
       parameter_facts = signature_fact.parameters
-      expected_signature_children = parameter_facts.size + 1 + (candidate.fallible? ? 1 : 0)
+      expected_signature_children = parameter_facts.size + 1 + (candidate.fallible? ? 1 : 0) + (candidate.no_alloc? ? 1 : 0)
       raise ArgumentError.new("function signature facts differ from source child count") unless signature_children.size == expected_signature_children
       raise ArgumentError.new("function body parameters differ from its signature") unless body.parameter_count == parameter_facts.size
       charge_count!(budget, signature.span, body.parameter_count.to_i64)
@@ -775,7 +791,8 @@ module AdamasV2
       end
       signature_children.each_with_index do |child_ref, index|
         child = origin.tree.resolve(child_ref)
-        unless ordered_refs[index].owner.same?(origins.owner) && ordered_refs[index].unit_key == origin.unit_key &&
+        retained = origins.resolve(ordered_refs[index])
+        unless retained.origin.same?(origin) && retained.node.same?(child) &&
                ordered_refs[index].node_ref == child_ref && same_span?(child.span, ordered_spans[index], origin.revision)
           raise ArgumentError.new("function signature child source facts differ from the exact syntax")
         end
@@ -812,6 +829,20 @@ module AdamasV2
         raise ArgumentError.new("function result type fact differs from its exact source syntax")
       end
 
+      if candidate.no_alloc?
+        marker_ref = signature_fact.no_alloc_restriction_ref || raise ArgumentError.new("no alloc candidate lost its source restriction ref")
+        marker_span = signature_fact.no_alloc_restriction_span || raise ArgumentError.new("no alloc candidate lost its source restriction span")
+        marker_result = origins.resolve(marker_ref)
+        marker = marker_result.node
+        unless marker_result.origin.same?(origin) && marker.ref == signature_children.last &&
+               marker.kind.no_alloc_restriction? && marker.children.empty? &&
+               same_span?(marker.span, marker_span, origin.revision)
+          raise ArgumentError.new("no alloc restriction differs from its exact source syntax")
+        end
+      elsif signature_fact.no_alloc_restriction_span
+        raise ArgumentError.new("no alloc restriction span has no source ref")
+      end
+
       if candidate.fallible?
         restriction_ref = signature_fact.failure_restriction_ref || raise ArgumentError.new("fallible candidate lost its source restriction ref")
         restriction_span = signature_fact.failure_restriction_span || raise ArgumentError.new("fallible candidate lost its source restriction span")
@@ -836,7 +867,7 @@ module AdamasV2
                           spelling.try(&.in?("Int32", "Bool")) == true && ProjectFunctionInventory.scalar_type(origin.tree, type_ref.node_ref) == failure_type
                         end
         unless exact_failure && restriction_result.origin.same?(origin) && type_result.origin.same?(origin) &&
-               restriction_ref.node_ref == signature_children.last && restriction.kind.failure_restriction? &&
+               restriction_ref.node_ref == signature_children[parameter_facts.size + 1] && restriction.kind.failure_restriction? &&
                restriction.children.size == 1 && restriction.children.first == type_ref.node_ref &&
                same_span?(restriction.span, restriction_span, origin.revision) &&
                same_span?(failure_type_node.span, type_span, origin.revision) &&

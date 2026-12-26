@@ -1,6 +1,6 @@
 require "file_utils"
 require "./project_native_instance_slice_compiler"
-require "./failure_restriction_preflight"
+require "./scalar_restriction_preflight"
 require "./scalar_ir"
 require "./scalar_program"
 require "./scalar_lowering"
@@ -108,9 +108,9 @@ module AdamasV2
         staging = create_staging_directory(parent, File.basename(destination))
         staging.not_nil!
       end
-      # Instance lowering cannot check typed failure bodies. Both scalar
-      # routes below own those checks, including for unused declarations.
-      instance = if FailureRestrictionNativePreflight.typed_failure_mode?(origins)
+      # Both scalar routes check authored contracts, including unused
+      # declarations. Instance lowering cannot discharge these obligations.
+      instance = if ScalarRestrictionNativePreflight.required?(origins)
                    ProjectNativeInstanceSliceNotSelected.new
                  else
                    ProjectNativeInstanceSliceCompiler.new(@toolchain_manifest, @pinned_environment, @instance_optimization).compile(

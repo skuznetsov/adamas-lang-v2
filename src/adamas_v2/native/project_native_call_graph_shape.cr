@@ -65,21 +65,30 @@ module AdamasV2
 
     getter failure_count : Int32
 
-    private def initialize(@shapes : Array(ProjectNativeCallGraphSourceShape), @failure_count : Int32)
+    getter no_alloc_count : Int32
+
+    private def initialize(@shapes : Array(ProjectNativeCallGraphSourceShape), @failure_count : Int32, @no_alloc_count : Int32)
     end
 
     def self.build(origins : ProjectSourceOrigins, budget : ScalarCompileBudget) : ProjectNativeCallGraphShapeProbe
       shapes = [] of ProjectNativeCallGraphSourceShape
       failure_count = 0
+      no_alloc_count = 0
 
       origins.origins.each do |origin|
         tree = origin.tree
         root_span = tree.resolve(tree.root).span
         budget.consume!(root_span, tree.node_count.to_i32) if tree.node_count > 0
+        if tree.language_profile.experimental_adamas?
+          no_alloc_count += tree.nodes.count(&.kind.no_alloc_restriction?)
+        end
         declaration_refs(origin).each do |ref|
           node = tree.resolve(ref)
           case node.kind
           when .function_def?
+            # Concrete contracts have a separate checked body closure.
+            signature = tree.resolve(node.children.first)
+            next if signature.children.last?.try { |child| tree.resolve(child).kind.no_alloc_restriction? }
             if shape = function_shape(origin, node)
               shapes << shape
             end
@@ -102,7 +111,7 @@ module AdamasV2
         end
       end
 
-      new(shapes, failure_count)
+      new(shapes, failure_count, no_alloc_count)
     end
 
     def selected_for_root?(root : ProjectSourceOrigin) : Bool

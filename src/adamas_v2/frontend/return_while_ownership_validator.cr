@@ -124,7 +124,7 @@ module AdamasV2
                          @layout.complete_statement_separator_gap?(signature_end, body_start)
                        end
       failure_arrow = @language_profile.experimental_adamas? && callable.kind.method_def? &&
-                      signature.children.last?.try { |ref| @nodes[ref.index.to_i32].kind.failure_restriction? } == true
+                      !AdamasFailureSyntax.failure_child(signature, @nodes).nil?
       return false unless signature_start >= name_span.end_byte && signature_end >= signature_start &&
                           signature_end <= body_start && body_end <= ending_start &&
                           valid_signature_opening?(name_span.end_byte, signature_start, failure_arrow) && valid_body_gap

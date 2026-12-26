@@ -104,11 +104,11 @@ Observability is another typed, per-operation summary, not a generic dependency 
 The freestanding handler experiment needs separate facts for dynamic
 allocation and unwinding. Check each required absence over the reachable
 call graph, including cleanup, indirect targets and runtime calls.
-For a handler under a proposed `no alloc` or `no raise` contract, refuse
-at an external call whose relevant effect is unknown. Typed failure
-returned through an ordinary result path can coexist with a proven
-no-unwind contract. A future check needs a closed positive call graph,
-a transitive forbidden effect and a foreign call without effect evidence.
+The [experimental scalar `no alloc` checker](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#a-checked-allocation-contract)
+refuses unknown external effects and follows calls through typed failure
+and recovery. The separate `no raise` contract remains proposed. Typed
+failure returned through an ordinary result path can coexist with a proven
+no-unwind contract.
 
 1. **Placement and lifetime:** Stack, slab region, heap, and externally supplied storage select where bytes reside; lifetime names the scope, region, reference manager, collector, or foreign owner that keeps them valid. Stack storage is scope-bound and ends at scope exit; it has no individual ARC release, so a stack object cannot receive an ARC/AtomicARC decrement. Slab storage is region-bound and is reclaimed at region end unless an explicitly modeled suballocator says otherwise. A region may also own child references that need drops, roots, or foreign releases before the region storage expires; those child cleanups do not change the region's storage-reclamation rule. Heap placement alone says nothing about lifetime or reclamation. An external buffer/object requires its foreign-owner contract. Stack or slab placement requires complete non-escape evidence for the selected scope/region; unknown escape cannot select either.
 2. **Ownership operations:** Borrow, own/retain, copy, move, drop, and cleanup describe value transfer and lifetime obligations. Plans cover normal return, early return, exception/unwind, and callback boundaries. Internal cleanup/drop is not user `Reference#finalize`, and it cannot silently create RAII semantics.

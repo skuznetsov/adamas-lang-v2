@@ -69,7 +69,7 @@ module AdamasV2
       @profile : ProjectNativeCallGraphShapeProbe,
       @budget : ScalarCompileBudget,
       @macro_call_admission : ProjectNativeMacroCallAdmission?,
-      @failure_inventory : ProjectFunctionInventory?,
+      @contract_inventory : ProjectFunctionInventory?,
     )
       @function_owner = FunctionProgramOwner.issue
       @method_owner = NominalStaticMethodTableOwner.issue
@@ -106,16 +106,17 @@ module AdamasV2
         end
         return ProjectNativeCallGraphNotSelected.new
       end
-      if profile.failure_count > 0
+      if profile.failure_count > 0 || profile.no_alloc_count > 0
         inventory = ProjectFunctionInventory.build(origins)
-        unless inventory.candidates.count(&.fallible?) == profile.failure_count
+        unless inventory.candidates.count(&.fallible?) == profile.failure_count &&
+               inventory.no_alloc_count == profile.no_alloc_count
           return ProjectNativeCallGraphRefused.new(NativeDiagnostic.new(
-            NativeDiagnosticCode::InvalidScalarTree, "graph failure declarations differ from the sealed scalar inventory",
+            NativeDiagnosticCode::InvalidScalarTree, "graph contract declarations differ from the sealed scalar inventory",
             root.tree.resolve(root.tree.root).span,
           ))
         end
         checker = ProjectScalarProgramLowerer.new(origins, inventory, root, macro_call_admission: macro_call_admission)
-        if diagnostic = checker.check_failure_bodies(compile_budget)
+        if diagnostic = checker.check_contract_bodies(compile_budget)
           return ProjectNativeCallGraphRefused.new(diagnostic)
         end
       end
@@ -233,7 +234,7 @@ module AdamasV2
       registration = ->(found : ProjectCallableLookupFound, site : ProjectDeclarationCallSite, argument_types : Array(ScalarValueType)) do
         register_target(found, site, argument_types)
       end
-      ProjectNativeCallGraphSourceResolver.new(@bridge, @index, @session, origin, registration, @macro_call_admission, @failure_inventory)
+      ProjectNativeCallGraphSourceResolver.new(@bridge, @index, @session, origin, registration, @macro_call_admission, @contract_inventory)
     end
 
     private def register_target(
@@ -532,7 +533,7 @@ module AdamasV2
     end
 
     private def checked_failure_member?(blocker : ProjectHirNodeHandle) : Bool
-      inventory = @failure_inventory
+      inventory = @contract_inventory
       return false unless inventory
       resolved = @origins.resolve(@bridge.to_native(blocker))
       inventory.failure_member?(resolved.origin, resolved.node)
@@ -550,7 +551,7 @@ module AdamasV2
       refs.reject do |ref|
         node = origin.tree.resolve(ref)
         node.kind.function_def? || node.kind.method_def? || node.kind.class_def? || node.kind.module_def? || node.kind.require? ||
-          @failure_inventory.try(&.failure_declaration?(origin, node))
+          @contract_inventory.try(&.failure_declaration?(origin, node))
       end
     end
 

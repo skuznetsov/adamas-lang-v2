@@ -246,18 +246,53 @@ def run_control(
         print(f"{mode} refusal {name}: no artifacts published", flush=True)
 
     source_text = SOURCE.read_text(encoding="utf-8")
-    signature = "fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus"
+    signature = "fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus no alloc"
     if source_text.count(signature) != 1:
-        raise ComparisonError("the authored frame export signature is not unique")
+        raise ComparisonError("the authored no-alloc frame export signature is not unique")
+    for helper in ("read_header", "decode"):
+        declaration = (
+            f"def {helper}(bytes : BorrowedBytes, output : FrameOutput) "
+            ": FrameStatus fails FrameError no alloc"
+        )
+        if source_text.count(declaration) != 1:
+            raise ComparisonError(f"the authored no-alloc {helper} declaration is not unique")
     stage = "output.stage(kind, payload_size)"
     payload_guard = "  if ByteCount.new(payload_size.to_u64) > payload.size\n    fail => FrameError::TruncatedPayload"
     if source_text.count(stage) != 1 or source_text.count(payload_guard) != 1:
         raise ComparisonError("the staged result or payload boundary no longer has one source site")
 
+    # The same object checker must reject a real, otherwise valid export with an
+    # unknown import. This control deliberately leaves the symbol unresolved.
+    unknown_source = work / "unknown-frame-import.c"
+    unknown_source.write_text(
+        "extern void adamas_no_alloc_unknown(void);\n"
+        "void adamas_decode_frame(void) { adamas_no_alloc_unknown(); }\n",
+        encoding="utf-8",
+    )
     for mode in ("debug", "release"):
         label = f"{mode}-native-frame"
         output, object_path = compile_product(SOURCE, label, mode)
         require_only_export(object_path, label)
+        unknown_object = work / f"{mode}-unknown-frame-import.o"
+        run(
+            [clang, *compile_flags, "-std=c11", "-O0" if mode == "debug" else "-O2",
+             "-c", str(unknown_source), "-o", str(unknown_object)],
+            f"compile {mode} unknown-import control",
+        )
+        try:
+            require_only_export(unknown_object, f"{mode}-unknown-frame-import")
+        except ComparisonError as error:
+            if (
+                "must have no undefined external symbols" not in str(error)
+                or "_adamas_no_alloc_unknown" not in str(error)
+            ):
+                raise
+        else:
+            raise ComparisonError(f"{mode} object checker accepted the unknown import")
+        print(
+            f"{mode}: no-alloc frame has no undefined symbols; unknown-import control rejected",
+            flush=True,
+        )
         c_executable = compile_caller(object_path, output, mode)
         run(
             [str(c_executable)],
@@ -285,7 +320,7 @@ def run_control(
 
     invalid_signature = source_text.replace(
         signature,
-        "fun adamas_decode_frame(output : FrameOutput, bytes : BorrowedBytes) : FrameStatus",
+        "fun adamas_decode_frame(output : FrameOutput, bytes : BorrowedBytes) : FrameStatus no alloc",
     )
     invalid_stage = source_text.replace(stage, "output.stage(kind, payload_size.to_u64)")
     if invalid_signature == source_text or invalid_stage == source_text:

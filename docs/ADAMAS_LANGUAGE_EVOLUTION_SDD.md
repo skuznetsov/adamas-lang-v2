@@ -557,12 +557,12 @@ the [semantic](SEMANTIC_SDD.md), [memory](MEMORY_SDD.md) and
 
 ## Views, arrays and cost contracts
 
-This section is a proposal for review. The fallible read and `?.` are
+The fallible read and `?.` are
 implemented as [described below](#concrete-error-sets-and-recovery), and
 [Int32 array fields](OPTIMIZATION_SDD.md) exist for Crystal sources only.
 A first take with a remainder is implemented as described in the next
-section, under the provisional name `take_u16_be`. The allocation contract
-is not implemented, and its source syntax is undecided.
+section, under the provisional name `take_u16_be`. The hosted decoder
+also exercises the [checked allocation contract](#a-checked-allocation-contract).
 
 ### A prefix and its remainder
 
@@ -689,28 +689,71 @@ inside the view. Decide this when a remainder needs reads at an offset.
 
 ### A checked allocation contract
 
-The [`no alloc` contract](MEMORY_SDD.md#independent-plan-axes-and-safety-contracts)
-is more useful in Adamas than in a language where the programmer selects
-the placement. Here the compiler selects it and falls back to the heap
-without a report. In one run of the
-[graph benchmark](../tools/benchmarks/graph_lifetime/README.md) the median
-was 2.1 ns with stack placement and 65.5 ns with elided heap objects. That
-program also folds to a constant on the stack, so the ratio is not a general
-cost of allocation.
+In a `.adm` file compiled with `--experimental-adamas`, append `no alloc`
+to a concrete root `def` or a body-bearing C export `fun`. Write the result
+type first, then any `fails` clause, then `no alloc` on the same line.
+The words remain ordinary identifiers outside this position. The Crystal
+profile has no allocation contract.
 
-- A refusal names the allocation, the call path to it, and the first proof
-  obligation that failed.
-- The verdict is the same in debug and release. Stack placement currently
-  exists only in release builds. Either run the placement proof wherever a
-  contract asks for it, or admit only operations that never allocate.
-- An unknown effect of a foreign or indirect call fails the contract. The
-  contract also covers failure and trap paths.
-- The contract does not limit stack use. A bounded stack needs a separate
-  check, which must refuse unbounded recursion.
-- An unrelated object does not change the verdict. Today one object that
-  exceeds the budget or escapes keeps the
-  [whole program](MEMORY_SDD.md#bounded-method-stack-placement) on the
-  collector. A useful contract needs a proof for each function or region.
+```adm
+def increment(x : Int32) : Int32
+  x + 1
+end
+
+def checked(x : Int32) : Int32 fails Int32 no alloc
+  if x < 0
+    fail => x
+  end
+  increment(x)
+end
+```
+
+The promise covers dynamic allocation by the function and every callee,
+including helpers without an annotation. The compiler checks even unused
+promises. It checks both sides of a conditional, short-circuited operands,
+`match` guards and arms, failure values, recovery and overflow paths before
+optimization. An uncalled, unannotated sibling introduces no obligation.
+A recursive component passes only when every reachable body passes.
+Recursion can still exhaust the stack. This contract permits typed failures
+and traps and provides no guarantee about unwinding, termination or stack
+size.
+
+[ProjectNoAlloc](../src/adamas_v2/native/project_no_alloc.cr) walks the
+resolved scalar bodies by function identity. It admits fixed-size scalar
+and variant operations, borrowed byte access, output staging and internal
+calls with checked targets. For example, `ByteCount.new` lowers to a scalar
+conversion. A general object constructor lacks a placement proof in both
+build modes. Release-only optimizations cannot justify a promise. Unknown
+operations and unresolved, foreign or indirect calls fail the check.
+The concrete checker does not certify methods or generic specializations.
+A separate graph entry can coexist with an unused checked function, but
+cannot call through that boundary.
+
+For example, adding `Array(Int32).new` inside `increment` produces
+`NoAllocUnproven` at the constructor with the path `checked -> increment`
+and the missing stack placement proof. The compiler publishes no output.
+A refusal means the compiler could not establish the promise. It does
+not count allocations observed at runtime.
+
+The [publication validator](../src/adamas_v2/native/project_scalar_program.cr)
+checks the original source restrictions and reruns the proof on the bodies
+used for emission. Changed helpers require a fresh proof. Adding an IR
+operation or changing its runtime lowering requires reviewing the admitted
+operations and rerunning the [contract tests](../spec/native/no_alloc_contract_spec.cr)
+in both modes. The [hosted frame control](../scripts/run_hosted_native_frame_control.py)
+also checks the [decoder](../spec/native/fixtures/hosted_native_frame/frame.adm)
+as a C and C++ library, rejects undefined symbols in the object and checks
+that an object with a deliberately unknown import fails this test. The C
+caller and the test harness are outside the exported function's promise.
+
+Placement still matters outside the checked subset. One run of the
+[graph benchmark](../tools/benchmarks/graph_lifetime/README.md) measured a
+median of 2.1 ns with stack placement and 65.5 ns with elided heap objects.
+The stack version also folds to a constant, so these timings cannot isolate
+the cost of allocation. The current [placement pass](MEMORY_SDD.md#bounded-method-stack-placement)
+can keep a whole program on the collector when a single object escapes or
+exceeds its budget. Extending the promise to objects requires independent
+evidence for each function or region.
 
 ### Proposed order
 
@@ -719,7 +762,8 @@ cost of allocation.
 2. Fixed-size arrays of `Int32` with checked reads and writes in loops.
    Crystal sources have them as object fields.
 3. Growable arrays, after the decision about changes under a live view.
-4. The allocation contract, after placement proofs for each function.
+4. Extend `no alloc` to object construction once per-function placement
+   proofs are available in both debug and release.
 
 Safe parsers for binary formats behind a C interface are a suitable first
 workload. They need views, typed failures, [`match` over closed variants](ADAMAS_MATCH_SDD.md) and
