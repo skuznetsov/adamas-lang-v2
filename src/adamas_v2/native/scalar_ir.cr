@@ -4,6 +4,7 @@ require "./scalar_match_context"
 require "./scalar_call_target"
 require "./scalar_local_op_assignment_plan"
 require "./scalar_stack_object_profile"
+require "./scalar_contracts"
 require "./hosted_frame_abi"
 
 module AdamasV2
@@ -244,6 +245,7 @@ module AdamasV2
     OutputExists
     BackendFailure
     NoAllocUnproven
+    InvalidContract
   end
 
   class NativeDiagnostic
@@ -357,6 +359,7 @@ module AdamasV2
     getter failure_type : ScalarValueType?
     getter match_context : ScalarMatchContext?
     getter stack_object_profile : ScalarStackObjectProfile?
+    getter contracts : ScalarContracts?
 
     # Validated private field storage for one invocation before LLVM
     # promotion. Ordinary locals and nested call frames are excluded.
@@ -392,6 +395,7 @@ module AdamasV2
       @allows_local_union : Bool = false,
       @match_context : ScalarMatchContext? = nil,
       @stack_object_profile : ScalarStackObjectProfile? = nil,
+      contract_source : ScalarContractSource? = nil,
     )
       @nodes = nodes.dup
       @local_types = local_types ? local_types.dup : Array(ScalarValueType).new(@local_count, ScalarValueType::Int32)
@@ -402,6 +406,7 @@ module AdamasV2
       @discard_assignment_source_layout = nil
       @scalar_source_layout = nil
       validate!
+      @contracts = ScalarContracts.new(contract_source, self) if contract_source
     end
 
     def nodes : Array(ScalarNode)

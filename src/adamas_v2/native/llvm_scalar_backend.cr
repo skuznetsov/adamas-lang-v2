@@ -4,6 +4,7 @@ require "json"
 require "set"
 require "./project_scalar_emission_plan"
 require "./mixed_stack_plan"
+require "./llvm_scalar_contracts"
 require "./project_native_call_graph_emission_plan"
 require "./scalar_c_export_abi"
 require "./scalar_optimization"
@@ -190,6 +191,8 @@ module AdamasV2
   end
 
   private class ScalarLLVMEmitter
+    include ScalarContractEmission
+
     @tree : ScalarTree
     @program : ScalarProgram?
     @emission_plan : ScalarEmissionPlan?
@@ -364,12 +367,14 @@ module AdamasV2
         @lines << "  store #{llvm_type(type)} %arg#{index}, ptr %local#{index}, align #{llvm_alignment(type)}"
       end
       emit_tree_scratch_allocations
+      @tree.contracts.try { |checks| emit_contract_checks(checks.preconditions) }
 
       last_value = emit_value(@tree.root)
       unless @tree.terminates?(@tree.root)
         case result_type
         when .int32?, .u_int32?, .u_int64?, .byte_offset?, .byte_count?, .bool?, .frame_status?, .enum_value?
           value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function result has no LLVM value")
+          @tree.contracts.try { |checks| emit_contract_checks(checks.postconditions, value) }
           if @direct_export
             @lines << "  ret #{return_type} #{value}"
           else
@@ -500,6 +505,7 @@ module AdamasV2
           value = emit_value(child).not_nil!
           emit_store(@local_types[slot + index], value, "%local#{slot + index}")
         end
+        @tree.contracts.try { |checks| emit_contract_checks(checks.invariants(node.ref)) }
         nil
       when .stack_object_read?
         temporary = temp
@@ -1364,6 +1370,7 @@ module AdamasV2
       exit_label = "while.exit.#{label_id}"
       @lines << "  br label %#{condition_label}"
       emit_label(condition_label)
+      @tree.contracts.try { |checks| emit_contract_checks(checks.invariants(node.ref)) }
       condition = emit_value(condition_ref).not_nil!
       truth = condition_value(condition_ref, condition)
       @lines << "  br i1 #{truth}, label %#{body_label}, label %#{exit_label}"

@@ -12,10 +12,27 @@ module AdamasV2
       @field_types : Array(ScalarValueType)
       @getters : Hash(String, Int32)
 
-      def initialize(@owner : String, @initializer : NodeRef, fields : Array(String), field_types : Array(ScalarValueType), getters : Hash(String, Int32))
+      @invariant_refs : Array(NodeRef)
+
+      def initialize(@owner : String, @initializer : NodeRef, fields : Array(String), field_types : Array(ScalarValueType), getters : Hash(String, Int32), invariants : Array(NodeRef) = [] of NodeRef)
+        @invariant_refs = invariants.dup
         @fields = fields.dup
         @field_types = field_types.dup
         @getters = getters.dup
+      end
+
+      def invariants? : Bool
+        !@invariant_refs.empty?
+      end
+
+      def invariants(source : SyntaxTree, first : Int32, budget : ScalarCompileBudget?) : Array(ScalarContractExpression)
+        bindings = {} of String => ScalarContractBinding
+        @fields.each_with_index do |field, i|
+          bindings["@#{field}"] = ScalarContractBinding.new(first + i, @field_types[i])
+        end
+        @invariant_refs.map do |ref|
+          ScalarContractSyntax.predicate(source, source.resolve(ref), ScalarContractKind::Invariant, bindings, nil, budget)
+        end
       end
 
       def fields : Array(String)
@@ -47,6 +64,7 @@ module AdamasV2
     @source_nodes = {} of Tuple(SyntaxNodeKind, Int64, Int64) => SyntaxNode
 
     getter? mixed : Bool
+    getter? invariants : Bool = false
     @methods = {} of NodeRef => Shape
 
     private def initialize(@tree : SyntaxTree, @mixed : Bool)
@@ -54,6 +72,10 @@ module AdamasV2
 
     def methods : Hash(NodeRef, Shape)
       @methods.dup
+    end
+
+    def validate_invariants!(budget : ScalarCompileBudget) : Nil
+      @classes.each_value { |shape| shape.invariants(@tree, 0, budget) if shape.invariants? }
     end
 
     def int32_fields_only? : Bool
@@ -152,6 +174,7 @@ module AdamasV2
           shape = capture_shape(name, @tree.resolve(klass.children.last))
           return false unless shape
           @classes[name] = shape
+          @invariants ||= shape.invariants?
           @declarations << ref
         elsif node.kind.function_def? || node.kind.method_def?
           next
@@ -199,7 +222,11 @@ module AdamasV2
       init = constructors.first
       return nil unless init.children.size == 2
       signature, init_body = init.children.map { |ref| @tree.resolve(ref) }
-      return nil unless signature.kind.method_signature? && init_body.kind.method_body? && init_body.children.empty?
+      return nil unless signature.kind.method_signature? && init_body.kind.method_body?
+      invariants = ScalarContractSyntax.statements(@tree, init_body.children)
+      unless invariants.empty?
+        return nil unless @mixed && ScalarContractSyntax.prefix(@tree, invariants, invariant: true) == invariants.size
+      end
       signature.children.each do |ref|
         param = @tree.resolve(ref)
         name = param.name
@@ -211,7 +238,7 @@ module AdamasV2
       end
       return nil if fields.empty?
       if @mixed
-        shape = Shape.new(owner, signature.ref, fields, field_types, getters)
+        shape = Shape.new(owner, signature.ref, fields, field_types, getters, invariants)
         names = Set(String).new
         methods.each do |method|
           next if method.ref == init.ref

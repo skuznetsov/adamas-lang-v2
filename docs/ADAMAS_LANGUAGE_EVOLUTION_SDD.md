@@ -687,6 +687,14 @@ inside the view. Decide this when a remainder needs reads at an offset.
   access. Keep the order of a failing check and the writes before it.
   Compare indexed loops and element iteration with safe Rust.
 
+### User contracts
+
+Use [`requires`, `ensures` and `invariant`](ADAMAS_USER_CONTRACTS_SDD.md)
+in experimental Adamas to check arguments, successful results, immutable
+objects and loop heads. The compiler checks the predicates for purity and
+types. Input-dependent checks remain active in debug and release. A
+violation traps, while a typed failure skips the success postconditions.
+
 ### A checked allocation contract
 
 In a `.adm` file compiled with `--experimental-adamas`, append `no alloc`
@@ -1206,7 +1214,9 @@ Require exactly one mapping per variant and reject reserved boundary
 statuses, including success. The generated header and wrapper consume
 the same checked ABI facts. The wrapper dispatches on the outcome tag,
 returns the declared status, and writes success outputs only on success.
-Declaration order leaves status values intact. The mapped scalar export requires `export_result` as its entire body.
+Declaration order leaves status values intact. The mapped scalar export
+requires `export_result` as its only executable statement after any
+contract clauses.
 The frame export maps each error explicitly to a distinct, non-reserved
 `FrameStatus` using `handle`. Legacy throwing calls are outside this slice.
 The future exception contract requires an abort before an exception

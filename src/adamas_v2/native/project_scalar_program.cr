@@ -336,7 +336,7 @@ module AdamasV2
       pending = [] of FunctionRef
       pending << expected_export.reference if expected_export
       inventory.candidates.each do |candidate|
-        pending << candidate.reference if candidate.fallible? || candidate.no_alloc?
+        pending << candidate.reference if candidate.fallible? || candidate.no_alloc? || ScalarContractSyntax.contracted?(candidate)
       end
       enqueue_calls(source_origins, inventory, root_origin, main, pending, budget, nominal_method_inventory) if main
 
@@ -581,6 +581,9 @@ module AdamasV2
         if children.any? { |child| origin.tree.resolve(child).kind.block_argument? }
           raise ArgumentError.new("scalar calls do not admit explicit block arguments")
         end
+        # The closed predicate language is checked independently against
+        # the exact roots and arguments in validate_sequence_tree!.
+        return if ScalarContractSyntax.directive?(origin.tree, node)
         if export_sources && export_sources.stack_getter?(node)
           export_sources.add!(ScalarNodeKind::StackObjectRead, node)
           validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
@@ -929,7 +932,7 @@ module AdamasV2
       export_sources = ExportIntrinsicSources.new(export_kind, candidate.failure_domain, body.tree.match_context, stack_profile) if export_kind.borrows_bytes? || body.tree.uses_local_union? || candidate.failure_domain || inventory.match_domains || stack_profile
       body_roots.each { |ref| validate_scalar_source_node!(origin, ref, budget, export_sources: export_sources, failure_context: candidate.fallible?) }
       validate_export_intrinsics!(origin, body.tree, export_sources, budget) if export_sources
-      validate_sequence_tree!(origins, body.tree, origin, body_roots, budget)
+      validate_sequence_tree!(origins, body.tree, origin, body_roots, budget, candidate)
       charge_count!(budget, body.tree.resolve(body.tree.root).span, body.tree.local_count.to_i64 * 2)
       local_names = body.tree.local_names
       local_types = body.tree.local_types
@@ -1214,7 +1217,15 @@ module AdamasV2
       origin : ProjectSourceOrigin,
       source_refs : Array(NodeRef),
       budget : ScalarCompileBudget,
+      candidate : ProjectFunctionCandidate? = nil,
     ) : Nil
+      if contracts = scalar_tree.contracts
+        unless contracts.bound_to?(origin.tree, source_refs, candidate.try(&.parameter_count) || 0, candidate.try(&.result_type))
+          raise ArgumentError.new("contract guards differ from their exact callable and source")
+        end
+      elsif ScalarContractSyntax.contains?(origin.tree, source_refs)
+        raise ArgumentError.new("scalar sequence lost its source contracts")
+      end
       raise ArgumentError.new("scalar sequence has another source revision") unless scalar_tree.revision.same?(origin.revision)
       unless scalar_tree.language_profile == origin.tree.language_profile
         raise ArgumentError.new("scalar sequence language profile differs from its exact source tree")
@@ -1223,18 +1234,20 @@ module AdamasV2
       root = scalar_tree.resolve(scalar_tree.root)
       raise ArgumentError.new("project scalar body root is not a Sequence") unless root.kind.sequence?
       scalar_children = root.children
-      raise ArgumentError.new("scalar sequence children differ from its source statement count") unless scalar_children.size == source_refs.size
+      prefix = ScalarContractSyntax.prefix(origin.tree, source_refs)
+      raise ArgumentError.new("contract prefix must have an executable body") if prefix > 0 && prefix == source_refs.size
+      raise ArgumentError.new("scalar sequence children differ from its source statement count") unless scalar_children.size == source_refs.size - prefix
       expected_span = if source_refs.empty?
                         SourceSpan.new(origin.revision, 0_i64, 0_i64)
                       else
                         SourceSpan.new(
                           origin.revision,
-                          origin.tree.resolve(source_refs.first).span.start_byte,
+                          origin.tree.resolve(source_refs[prefix]).span.start_byte,
                           origin.tree.resolve(source_refs.last).span.end_byte
                         )
                       end
       raise ArgumentError.new("scalar sequence root span differs from its exact source sequence") unless same_span?(root.span, expected_span, origin.revision)
-      source_refs.each_with_index do |source_ref, index|
+      source_refs.skip(prefix).each_with_index do |source_ref, index|
         budget.consume!(root.span)
         source = origin.tree.resolve(source_ref)
         scalar = scalar_tree.resolve(scalar_children[index])

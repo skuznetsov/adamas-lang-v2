@@ -5,6 +5,9 @@ module AdamasV2
   # authorizes the remaining method markers on concrete class members.
   private class ScalarRestrictionNativePreflight
     getter method_contract : SourceSpan?
+    getter user_contract : SourceSpan?
+    getter? has_classes : Bool = false
+    getter collision : SourceSpan?
     getter? required : Bool = false
     @failure = false
     @root_contract = false
@@ -14,6 +17,11 @@ module AdamasV2
         tree = origin.tree
         next unless tree.language_profile.experimental_adamas?
         tree.nodes.each do |node|
+          @user_contract ||= node.span if ScalarContractSyntax.directive?(tree, node)
+          @has_classes = true if node.kind.class_def?
+          if (node.kind.function_def? || node.kind.method_def?) && node.name.in?("requires", "ensures", "invariant", "old", "result")
+            @collision ||= node.name_span || node.span
+          end
           if node.kind.failure_restriction?
             @failure = true
             @required = true
@@ -37,14 +45,15 @@ module AdamasV2
     # Preserve the full native instance profile for standalone reference
     # programs, and the scalar export and failure profiles for their own ABIs.
     def mixed_profile(origins : ProjectSourceOrigins) : ScalarStackObjectProfile?
-      return nil unless (@root_contract || @method_contract) && !@failure && origins.origin_count == 1
+      return nil unless (@root_contract || @method_contract || (@user_contract && @has_classes)) && !@failure && origins.origin_count == 1
       tree = origins.root_origin.tree
       return nil unless tree.root_c_exports.empty?
       root = tree.resolve(tree.root)
       refs = root.kind.expressions? ? root.children : [root.ref]
       has_functions = refs.any? { |ref| tree.resolve(ref).kind.function_def? }
-      return nil unless has_functions || @method_contract
+      return nil unless has_functions || @method_contract || @user_contract
       profile = ScalarStackObjectProfile.build(origins, mixed: true) || return nil
+      return profile if @user_contract
       if @method_contract
         return profile if has_functions || !profile.int32_fields_only?
       elsif @root_contract
@@ -65,6 +74,13 @@ module AdamasV2
         end
       end
       nil
+    end
+
+    # The scalar C ABI already admits getter-only objects under no alloc.
+    # Reuse that proof only for inert classes with no executable clauses.
+    def scalar_export_objects?(origins : ProjectSourceOrigins) : Bool
+      @root_contract && !@method_contract && !origins.root_origin.tree.root_c_exports.empty? &&
+        !ScalarStackObjectProfile.build(origins).nil?
     end
 
     def unproved_method : NativeCompileResult

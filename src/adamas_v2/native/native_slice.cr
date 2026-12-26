@@ -99,6 +99,10 @@ module AdamasV2
       end
 
       restrictions = ScalarRestrictionNativePreflight.new(origins)
+      if restrictions.user_contract && (collision = restrictions.collision)
+        return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::InvalidContract,
+          "contract names cannot also name functions or methods in a contracted program", collision))
+      end
       if profile = restrictions.mixed_profile(origins)
         plan = begin
           MixedStackPlan.build(origins, profile, macro_call_admission, @pinned_environment)
@@ -117,6 +121,13 @@ module AdamasV2
         File.rename(mixed_stage, destination)
         staging = nil
         return NativeCompileResult.new(File.join(destination, File.basename(executable_path)), nil)
+      end
+      if clause = restrictions.user_contract
+        if restrictions.has_classes? && !restrictions.scalar_export_objects?(origins)
+          return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::InvalidContract,
+            "contracts with classes require a closed stack program with immutable scalar fields", clause))
+        end
+        return compile_scalar_project(origins, destination, toolchain, mode, harness, macro_call_admission)
       end
       if restrictions.method_contract && (restrictions.required? || !origins.root_origin.tree.root_c_exports.empty?)
         return restrictions.unproved_method

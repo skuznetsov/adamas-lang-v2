@@ -142,8 +142,11 @@ module AdamasV2
       export : ProjectFunctionCandidate,
     ) : ScalarStatusMap?
       body = tree.resolve(definition.children.last)
-      return unless body.kind.function_body? && body.children.size == 1
-      expression = tree.resolve(body.children.first)
+      return unless body.kind.function_body?
+      statements = ScalarContractSyntax.statements(tree, body.children)
+      prefix = ScalarContractSyntax.prefix(tree, statements)
+      return unless statements.size == prefix + 1
+      expression = tree.resolve(statements[prefix])
       return unless expression.kind.call? && expression.name == "export_result"
       unless direct_call?(expression) && expression.children.size >= 2
         raise ProjectScalarExportRefusal.new("export_result requires a direct helper call and status mappings", expression.span)
