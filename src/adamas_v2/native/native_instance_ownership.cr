@@ -637,6 +637,22 @@ module AdamasV2
       deepest.each_value.max? || 0_u64
     end
 
+    # All private objects end together, so each can hold another one. A
+    # formal is an object of main, which only a private holder may keep.
+    private def self.stored_object_outlives?(
+      id : Int32,
+      stored : ProjectNativeInstanceTypeKey,
+      fresh : Hash(Int32, ProjectNativeInstanceTypeKey),
+      formals : Array(ProjectNativeInstanceIRFormal),
+      caller_owned : Bool,
+    ) : Bool
+      return true if fresh[id]?.try(&.same_type?(stored))
+      return false if caller_owned || id <= 0
+      formal = formals[id]?
+      return false unless formal && formal.value_id == id
+      formal.value_type.nominal_key.try(&.same_type?(stored)) == true
+    end
+
     # Both storage regions may borrow typed formals from main. The sealed
     # plan follows every link choice and permits a formal only at the last
     # projection step. Only a scalar read can consume that borrowed receiver.
@@ -695,16 +711,15 @@ module AdamasV2
           end
           if reference = call.reference_id
             # The argument and every arm must have the class of the field
-            # that the setter stores. A direct setter may instead store a
-            # formal, whose object in main outlives this call.
+            # that the setter stores. Unless the caller keeps the result, each
+            # can also be a formal, whose object in main outlives this call.
             return unless !call.projection && target.method.owner.same_type?(owner) &&
                           (stored = target.local_reference_setter.try(&.field.value_type.nominal_key)) &&
-                          (fresh[reference]?.try(&.same_type?(stored)) ||
-                          (!caller_owned && call.choice.nil? && reference > 0 && (formal = formals[reference]?) &&
-                          formal.value_id == reference && formal.value_type.nominal_key.try(&.same_type?(stored))))
+                          stored_object_outlives?(reference, stored, fresh, formals, caller_owned)
             if choice = call.choice
               choice.each_guard do |guard|
-                return unless fresh[guard.then_id]?.try(&.same_type?(stored)) && fresh[guard.else_id]?.try(&.same_type?(stored))
+                return unless stored_object_outlives?(guard.then_id, stored, fresh, formals, caller_owned) &&
+                              stored_object_outlives?(guard.else_id, stored, fresh, formals, caller_owned)
               end
             end
           else

@@ -153,6 +153,64 @@ class Node
     tree.branch(0).leaf(0).read(4000)
   end
 
+  # One arm stores the caller's object.
+  def pick(leaf : ::Leaf, value : ::Int32) : ::Int32
+    own = ::Leaf.new(value, 1)
+    branch = ::Branch.new(7, own)
+    if value > 3
+      branch.put(leaf, 0)
+    else
+      branch.put(own, 0)
+    end
+    own.add(1)
+    branch.leaf(0).read(5000)
+  end
+
+  # A nested arm stores it, and an allocation follows.
+  def pick_nested(leaf : ::Leaf, value : ::Int32) : ::Int32
+    own = ::Leaf.new(value, 1)
+    spare = ::Leaf.new(60, 2)
+    branch = ::Branch.new(7, own)
+    unless value > 9
+      if value > 3
+        branch.put(leaf, 0)
+      else
+        branch.put(spare, 0)
+      end
+    else
+      branch.put(own, 0)
+    end
+    later = ::Leaf.new(5, 6)
+    later.add(1)
+    branch.leaf(0).read(6000)
+  end
+
+  # Both arms store it.
+  def pick_both(leaf : ::Leaf, value : ::Int32) : ::Int32
+    own = ::Leaf.new(value, 1)
+    branch = ::Branch.new(7, own)
+    if value > 3
+      branch.put(leaf, 0)
+    else
+      branch.put(leaf, 0)
+    end
+    branch.leaf(0).read(7000)
+  end
+
+  # The last link is private again.
+  def pick_back(leaf : ::Leaf, value : ::Int32) : ::Int32
+    own = ::Leaf.new(value, 1)
+    branch = ::Branch.new(7, own)
+    if value > 3
+      branch.put(own, 0)
+    else
+      branch.put(leaf, 0)
+    end
+    branch.put(own, 0)
+    own.add(2)
+    branch.leaf(0).read(8000)
+  end
+
   # Nothing reads the link.
   def ignore(leaf : ::Leaf, value : ::Int32) : ::Int32
     own = ::Leaf.new(value, 1)
@@ -187,6 +245,13 @@ puts(node.differ(leaf, 3))
 puts(node.differ(leaf, 4))
 puts(node.differ_low(leaf, 3))
 puts(node.differ_low(leaf, 4))
+puts(node.pick(leaf, 3))
+puts(node.pick(leaf, 4))
+puts(node.pick_nested(leaf, 3))
+puts(node.pick_nested(leaf, 4))
+puts(node.pick_nested(leaf, 10))
+puts(node.pick_both(leaf, 3))
+puts(node.pick_back(leaf, 3))
 puts(node.ignore(other, 1))
 puts(node.same_class(node, 9))
 puts(leaf.read(0))

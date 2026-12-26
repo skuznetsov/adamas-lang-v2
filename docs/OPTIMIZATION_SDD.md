@@ -972,7 +972,8 @@ An allocating method can use a sequence of explicit `if/else` or
 authenticated signed `>` comparison of an immutable Int32 parameter with
 a decimal Int32 literal. Each arm is another tree or a single setter call. All
 leaves of one tree share the same fresh receiver, setter and scalar
-literal. A leaf chooses a previously constructed local or alias.
+literal. A leaf chooses a previously constructed local or alias, or
+the reference formal of a method that returns Int32.
 Different trees may update different holders. The
 [method IR](../src/adamas_v2/semantic/project_native_instance_ir.cr)
 records both child origins and nested guards. Authenticate every leaf

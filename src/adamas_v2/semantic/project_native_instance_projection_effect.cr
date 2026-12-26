@@ -5,8 +5,7 @@ module AdamasV2
   module ProjectNativeInstanceProjectionEffect
     # Check each guard's targets only after charging its condition. A short
     # proof must stop before looking through the rest of the setter tree.
-    # Only a complete visit can authorize the link update. A direct setter
-    # in a scalar-returning caller may store one of the caller's formals.
+    # Only a complete visit can authorize the link update.
     def self.visit_setter(caller : ProjectNativeInstanceMethodIR, operation : ProjectNativeInstanceIROperation,
                           allocations, &) : ProjectNativeInstanceReferenceStore?
       call = operation.scalar_call
@@ -14,11 +13,8 @@ module AdamasV2
       store = call.target.local_reference_setter
       receiver = operation.receiver_id
       value = call.reference_id
-      return unless store && receiver && value && allocations.has_key?(receiver)
-      unless allocations.has_key?(value)
-        return unless call.choice.nil? && caller.method.result_type.kind.int32? && value > 0 &&
-                      caller.formals[value]?.try(&.value_type.same_type?(store.field.value_type))
-      end
+      return unless store && receiver && value && allocations.has_key?(receiver) &&
+                    storable?(caller, value, store, allocations)
       return unless store.field.value_type.kind.reference? && store.field.owner.same_type?(call.target.method.owner)
       tail = call.target.reference_tail
       return unless tail
@@ -28,7 +24,7 @@ module AdamasV2
         yield source, nil if source
         if choice
           yield choice.condition, nil
-          return unless allocations.has_key?(choice.then_id) && allocations.has_key?(choice.else_id)
+          return unless storable?(caller, choice.then_id, store, allocations) && storable?(caller, choice.else_id, store, allocations)
           pending << {choice.else_call, choice.else_choice}
           pending << {choice.then_call, choice.then_choice}
         else
@@ -37,6 +33,14 @@ module AdamasV2
         end
       end
       store
+    end
+
+    # A setter in a scalar-returning caller may also store one of the
+    # caller's formals.
+    private def self.storable?(caller : ProjectNativeInstanceMethodIR, value : Int32, store : ProjectNativeInstanceReferenceStore, allocations) : Bool
+      return true if allocations.has_key?(value)
+      caller.method.result_type.kind.int32? && value > 0 &&
+        caller.formals[value]?.try(&.value_type.same_type?(store.field.value_type)) == true
     end
 
     def self.record_initialization(bindings : ProjectNativeInstanceLocalLinks, operation : ProjectNativeInstanceIROperation) : Nil

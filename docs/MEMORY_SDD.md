@@ -1144,7 +1144,7 @@ reference formal. The latter borrows a longer-lived object in main.
 An initializer may copy that reference into a fresh field. Only a
 fresh local can receive a setter. Its incoming reference must already
 be fresh in the same invocation, including every arm of every guarded
-choice. In a scalar-returning method, a setter outside a choice can also
+choice. In a scalar-returning method, the setter or any arm can also
 take the reference formal. The plan traces every getter path. It may end at a reference
 formal only for a sealed scalar read, with every field and nominal owner
 matched to the emitted catalog. No call through that path can publish a
@@ -1191,8 +1191,8 @@ A setter can also [store the caller's object](../spec/native/native_instance_sta
 in a private one. This is the borrow that a constructor already makes:
 the caller keeps the object alive until the method returns, and the
 private holder ends before that. The formal cannot receive a setter, so
-no private address reaches the caller. A factory and an arm of a choice
-still accept only fresh objects.
+no private address reaches the caller. An arm of a choice follows the
+same rule. A factory still accepts only fresh objects, in every arm.
 
 Objects of all active methods exist at the same time. Sum each site's
 eight-byte rounded layout within a method and add the largest sum among

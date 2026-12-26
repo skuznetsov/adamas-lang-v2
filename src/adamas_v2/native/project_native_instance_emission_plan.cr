@@ -351,15 +351,13 @@ module AdamasV2
           if reference_id = call.reference_id
             store = call.target.local_reference_setter
             return false unless call.projection.nil? && store && (stored = store.field.value_type.nominal_key) &&
-                                (receivers[reference_id]?.try(&.same_type?(stored)) ||
-                                (!returns_reference && call.choice.nil? && reference_id > 0 &&
-                                formals[reference_id]?.try(&.value_type.same_type?(store.field.value_type)))) &&
+                                valid_stored_object?(reference_id, formals, receivers, stored, borrow: !returns_reference) &&
                                 call.target.method.owner.same_type?(owner) &&
                                 store.field.owner.same_type?(owner) &&
                                 @program.inventory.resolve_field(owner, store.field.name).try(&.same?(store.field))
             if choice = call.choice
               return false unless choice.then_id == reference_id
-              return false unless valid_reference_choice?(choice, formals, receivers, stored)
+              return false unless valid_reference_choice?(choice, formals, receivers, stored, borrow: !returns_reference)
             end
             states.store(op.receiver_id.not_nil!, store.field, reference_id, call.choice)
           elsif call.choice
@@ -409,7 +407,7 @@ module AdamasV2
       if returns_reference
         if choice = returned.return_choice
           returned.left_id.nil? && ir.returned_allocation_index.nil? &&
-            ir.returned_local_allocation.nil? && valid_reference_choice?(choice, formals, receivers, ir.method.owner)
+            ir.returned_local_allocation.nil? && valid_reference_choice?(choice, formals, receivers, ir.method.owner, borrow: false)
         else
           id = returned.left_id
           !id.nil? && receivers.has_key?(id)
@@ -419,17 +417,33 @@ module AdamasV2
       end
     end
 
+    # A private object of the class, or with borrow a reference parameter.
+    private def valid_stored_object?(
+      id : Int32,
+      formals : Array(ProjectNativeInstanceIRFormal),
+      receivers : Hash(Int32, ProjectNativeInstanceTypeKey),
+      owner : ProjectNativeInstanceTypeKey,
+      *,
+      borrow : Bool,
+    ) : Bool
+      return true if receivers[id]?.try(&.same_type?(owner))
+      borrow && id > 0 && formals[id]?.try(&.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner))) == true
+    end
+
     private def valid_reference_choice?(
       choice : ProjectNativeInstanceIRReferenceChoice,
       formals : Array(ProjectNativeInstanceIRFormal),
       receivers : Hash(Int32, ProjectNativeInstanceTypeKey),
       owner : ProjectNativeInstanceTypeKey,
+      *,
+      borrow : Bool,
     ) : Bool
       valid = true
       choice.each_guard do |guard|
         formal = formals[guard.parameter_id]?
         valid = false unless guard.parameter_id > 0 && formal && formal.value_type.kind.int32? &&
-                             receivers[guard.then_id]?.try(&.same_type?(owner)) && receivers[guard.else_id]?.try(&.same_type?(owner))
+                             valid_stored_object?(guard.then_id, formals, receivers, owner, borrow: borrow) &&
+                             valid_stored_object?(guard.else_id, formals, receivers, owner, borrow: borrow)
         valid = false if guard.then_choice && guard.then_choice.not_nil!.then_id != guard.then_id
         valid = false if guard.else_choice && guard.else_choice.not_nil!.then_id != guard.else_id
         valid = false unless guard.comparison.authorized_for?(@program.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)

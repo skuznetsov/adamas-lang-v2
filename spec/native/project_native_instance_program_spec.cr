@@ -5300,9 +5300,9 @@ describe "independent local reference guards" do
     _, program = build_instance_program(project, "borrowed-setter-escape")
     # After a choice, a path to a caller object is proved only if every link
     # state ends at that object.
-    mixed = {"differ", "differ_low"}
+    mixed = {"differ", "differ_low", "pick", "pick_nested"}
     {"lend" => 3, "reclaim" => 2, "deep" => 3, "settle" => 3, "agree" => 4, "differ" => 4,
-     "differ_low" => 4, "ignore" => 2, "same_class" => 1}.each do |name, sites|
+     "differ_low" => 4, "pick" => 2, "pick_nested" => 4, "pick_both" => 2, "pick_back" => 2, "ignore" => 2, "same_class" => 1}.each do |name, sites|
       ir = program.method_irs.find! { |entry| entry.method.name == name }
       facts = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 4096)
       facts.size.should eq(sites), name

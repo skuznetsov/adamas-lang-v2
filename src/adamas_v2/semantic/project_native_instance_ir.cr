@@ -994,13 +994,13 @@ module AdamasV2
         end
         receiver, argument, literal = node.children.map { |ref| origin.tree.resolve(ref) }
         actual_receiver = receiver.name.try { |name| locals[name]? }
-        actual_reference = argument.name.try { |name| locals[name]? }
+        actual_reference, reference_class = self.class.setter_argument(@method, argument.name, locals, owners) || {nil, nil}
         value = ProjectNativeInstanceReferenceTailSource.literal(literal)
         unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
                actual_receiver == receiver_id && actual_reference && actual_reference == reference_id &&
-               self.class.setter_accepts?(target, owners[actual_reference]) &&
+               reference_class && self.class.setter_accepts?(target, reference_class) &&
                !value.nil? && value == call.argument
-          raise ArgumentError.new("local choice must preserve exact fresh operands and literal")
+          raise ArgumentError.new("local choice must preserve exact operands and literal")
         end
       end
       states.store(receiver_id, store.field, root.then_id, root)
@@ -1985,11 +1985,8 @@ module AdamasV2
           # The scratch frontier prevents a leaf from changing the actual
           # frontier before the enclosing choice has been validated.
           operation = lower_local_call(origin, node, handle, locals, owners, ProjectNativeInstanceLinkStates.new, result_id)
-          unless reference_id = operation.scalar_call.try(&.reference_id)
+          unless operation.scalar_call.try(&.reference_id)
             raise refusal("UnsupportedLocalAllocationCall", "local choice requires direct reference setters", handle)
-          end
-          unless owners.has_key?(reference_id)
-            raise refusal("UnsupportedLocalAllocationCall", "local choice requires a fresh local object in every arm", handle)
           end
           results << {operation, nil}
         end
