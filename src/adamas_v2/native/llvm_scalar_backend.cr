@@ -775,10 +775,10 @@ module AdamasV2
 
     private def emit_comparison_values(operator : String, left_type : ScalarValueType, left : String, right : String) : String
       predicate = case operator
-                  when "<"  then left_type.u_int64? || left_type.byte_unit? ? "ult" : "slt"
-                  when "<=" then left_type.u_int64? || left_type.byte_unit? ? "ule" : "sle"
-                  when ">"  then left_type.u_int64? || left_type.byte_unit? ? "ugt" : "sgt"
-                  when ">=" then left_type.u_int64? || left_type.byte_unit? ? "uge" : "sge"
+                  when "<"  then left_type.unsigned? ? "ult" : "slt"
+                  when "<=" then left_type.unsigned? ? "ule" : "sle"
+                  when ">"  then left_type.unsigned? ? "ugt" : "sgt"
+                  when ">=" then left_type.unsigned? ? "uge" : "sge"
                   when "==" then "eq"
                   when "!=" then "ne"
                   else

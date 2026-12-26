@@ -37,6 +37,14 @@ module AdamasV2
       byte_offset? || byte_count?
     end
 
+    def unsigned? : ::Bool
+      u_int64? || u_int32? || byte_unit?
+    end
+
+    def ordered? : ::Bool
+      int32? || unsigned?
+    end
+
     def borrowed_byte_type? : ::Bool
       byte_view? || byte_unit? || u_int32?
     end
@@ -842,9 +850,9 @@ module AdamasV2
         right_type = type_for(children.last)
         valid = case name
                 when "<", "<=", ">", ">="
-                  left_type == right_type && (left_type.integer? || left_type.byte_unit?)
+                  left_type == right_type && left_type.ordered?
                 when "==", "!="
-                  left_type == right_type && (left_type.integer? || left_type.byte_unit? || left_type.bool?)
+                  left_type == right_type && (left_type.ordered? || left_type.bool?)
                 else
                   false
                 end
@@ -867,7 +875,7 @@ module AdamasV2
           end
           left_type = type_for(children[index])
           right_type = type_for(children[index + 1])
-          valid = left_type == right_type && (left_type.integer? || left_type.byte_unit? || (left_type.bool? && operator.in?("==", "!=")))
+          valid = left_type == right_type && (left_type.ordered? || (left_type.bool? && operator.in?("==", "!=")))
           raise ArgumentError.new("CompareChain edge operands are outside the scalar type rules") unless valid
           unless comparison_operator_gap?(source, children[index].span.end_byte, children[index + 1].span.start_byte, operator, left_type)
             raise ArgumentError.new("CompareChain operator is absent from its operand source gap")
@@ -1229,7 +1237,7 @@ module AdamasV2
     end
 
     private def comparison_operator_gap?(source : Bytes, left_end : Int64, right_start : Int64, operator : String, type : ScalarValueType) : Bool
-      if type.u_int64? || type.byte_unit?
+      if type.unsigned?
         exact_scalar_operator_gap?(left_end, right_start, operator)
       else
         contains_spelling?(source, left_end, right_start, operator)

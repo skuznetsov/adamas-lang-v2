@@ -430,6 +430,123 @@ private def byte_take_source(body : String) : String
     "  handle(read(bytes), on(ReadError::First, 0x10001_u32), on(ReadError::Second, 0x10002_u32))\nend"
 end
 
+describe "ProductCompiler UInt32 comparisons" do
+  {"debug", "release"}.each do |mode|
+    it "orders the full range as unsigned numbers in #{mode}" do
+      source = <<-ADM
+        enum ReadError
+          Short
+        end
+
+        def pick(index : UInt32) : UInt32
+          value = 0_u32
+          value = if index == 1_u32
+            2147483647_u32
+          else
+            value
+          end
+          value = if index == 2_u32
+            2147483648_u32
+          else
+            value
+          end
+          value = if index == 3_u32
+            4294967295_u32
+          else
+            value
+          end
+          value
+        end
+
+        def flag(value : Bool) : UInt32
+          if value
+            1_u32
+          else
+            0_u32
+          end
+        end
+
+        def compare(bytes : BorrowedBytes) : UInt32 fails ReadError
+          first, rest = try bytes.take_u16_be(ReadError::Short)
+          second, rest = try rest.take_u16_be(ReadError::Short)
+          operator, rest = try rest.take_u16_be(ReadError::Short)
+          left = pick(first)
+          right = pick(second)
+          result = flag(1_u32 <= pick(first) < right)
+          result = if operator == 0_u32
+            flag(left == right)
+          else
+            result
+          end
+          result = if operator == 1_u32
+            flag(left != right)
+          else
+            result
+          end
+          result = if operator == 2_u32
+            flag(left < right)
+          else
+            result
+          end
+          result = if operator == 3_u32
+            flag(left <= right)
+          else
+            result
+          end
+          result = if operator == 4_u32
+            flag(left > right)
+          else
+            result
+          end
+          result = if operator == 5_u32
+            flag(left >= right)
+          else
+            result
+          end
+          result
+        end
+
+        fun compare_words(bytes : BorrowedBytes) : UInt32
+          handle(compare(bytes), on(ReadError::Short, 9_u32))
+        end
+        ADM
+      with_matrix_product(source, mode: mode) do |product, _, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+        check_matrix_client(product.native_result.not_nil!.export_paths.not_nil!, directory, "c", <<-HOST)
+          #include "scalar_export.h"
+          int main(void) {
+            static const uint32_t values[] = {0u, 2147483647u, 2147483648u, 4294967295u};
+            for (uint8_t a = 0; a < 4; a++) for (uint8_t b = 0; b < 4; b++) {
+              uint32_t x = values[a], y = values[b];
+              uint32_t expected[] = {x == y, x != y, x < y, x <= y, x > y, x >= y, 1u <= x && x < y};
+              for (uint8_t operator = 0; operator < 7; operator++) {
+                uint8_t bytes[] = {0, a, 0, b, 0, operator};
+                if (compare_words(bytes, sizeof bytes) != expected[operator]) return 10 + operator;
+              }
+            }
+            return 0;
+          }
+          HOST
+      end
+    end
+  end
+
+  {
+    {"an Int32 literal", "word == 1", "equality operands must have the same supported type"},
+    {"a UInt64 value", "word < word.to_u64", "ordered comparisons require operands of the same supported integer type"},
+    {"a byte count", "word == bytes.size", "equality operands must have the same supported type"},
+    {"arithmetic on the operand", "word + 1_u32 == word", "checked arithmetic requires Int32 operands or two UInt64 operands for + and -"},
+  }.each do |label, condition, message|
+    it "refuses a comparison with #{label}" do
+      body = "word = try bytes.read_u16_be(bytes.start, ReadError::First)\nif #{condition}\n  word\nelse\n  0_u32\nend"
+      with_matrix_product(byte_take_source(body)) do |product, _, _|
+        product.compiled?.should be_false
+        product.native_result.not_nil!.diagnostic.not_nil!.message.should eq(message)
+      end
+    end
+  end
+end
+
 describe "ProductCompiler byte views with a remainder" do
   {"debug", "release"}.each do |mode|
     it "reads consecutive prefixes through their remainders in #{mode}" do
@@ -495,7 +612,7 @@ describe "ProductCompiler byte views with a remainder" do
         while rest.size > ByteCount.new(0_u64)
           kind, rest = try rest.take_u16_be(ReadError::Second)
           value, rest = try rest.take_u16_be(ReadError::Second)
-          found = if kind.to_u64 == wanted.to_u64
+          found = if kind == wanted
             value
           else
             found
@@ -568,6 +685,33 @@ describe "ProductCompiler byte views with a remainder" do
     end
   end
 
+  it "reads a list in a loop of a conditional arm" do
+    source = byte_take_source(<<-ADM)
+      word, rest = try bytes.take_u16_be(ReadError::First)
+      if word == 7_u32
+        while rest.size > ByteCount.new(0_u64)
+          word, rest = try rest.take_u16_be(ReadError::Second)
+        end
+        word
+      else
+        0x10003_u32
+      end
+      ADM
+    with_matrix_product(source) do |product, _, directory|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+      check_matrix_client(product.native_result.not_nil!.export_paths.not_nil!, directory, "c", <<-HOST)
+        #include "scalar_export.h"
+        int main(void) {
+          static const uint8_t data[] = {0, 7, 1, 2, 3, 4, 5};
+          if (read_words(data, 1) != 0x10001 || read_words(data, 2) != 7) return 1;
+          if (read_words(data, 3) != 0x10002 || read_words(data, 4) != 0x102) return 2;
+          if (read_words(data, 6) != 0x304 || read_words(data, 7) != 0x10002) return 3;
+          return read_words(data + 1, 6) != 0x10003;
+        }
+        HOST
+    end
+  end
+
   # Both parameters name the C input, so the first take ends both of them.
   two_views = ->(use_before : String, use_after : String) do
     BYTE_TAKE_ERRORS + "def pair(a : BorrowedBytes, b : BorrowedBytes) : UInt32 fails ReadError\n" + use_before +
@@ -631,7 +775,7 @@ describe "ProductCompiler byte views with a remainder" do
      "local reassignment must preserve its established type", "flag"},
     {"a take inside a condition", "if bytes.size > ByteCount.new(4_u64)\n  word, rest = try bytes.take_u16_be(ReadError::First)\nend\n1_u32",
      "take_u16_be must be a statement of the function body or of a loop body", first.chomp},
-    {"a take inside an arm of a loop", first + "while rest.size > ByteCount.new(1_u64)\n  if word.to_u64 == 1_u64\n    word, rest = try rest.take_u16_be(ReadError::Second)\n    word\n  else\n    word\n  end\nend\nword",
+    {"a take inside an arm of a loop", first + "while rest.size > ByteCount.new(1_u64)\n  if word == 1_u32\n    word, rest = try rest.take_u16_be(ReadError::Second)\n    word\n  else\n    word\n  end\nend\nword",
      "take_u16_be must be a statement of the function body or of a loop body", "word, rest = try rest.take_u16_be(ReadError::Second)"},
     {"a take of the input in a loop", "word = 0_u32\nwhile bytes.size > ByteCount.new(1_u64)\n  word, rest = try bytes.take_u16_be(ReadError::First)\nend\nword",
      "a take in a loop must assign the remainder back to the name it is taken from", "rest"},

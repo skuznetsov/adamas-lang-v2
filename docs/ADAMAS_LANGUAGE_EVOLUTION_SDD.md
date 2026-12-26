@@ -1201,7 +1201,8 @@ way. The [rules for a take](#a-prefix-and-its-remainder) end the use of
 
 The C byte-read fixture uses values above 65,535 for truncation and
 invalid arguments to preserve its original scalar interface.
-`UInt32.to_u64` zero-extends a value for count arithmetic.
+`UInt32.to_u64` zero-extends a value for count arithmetic. Two `UInt32`
+values compare directly as unsigned numbers. `UInt32` has no arithmetic.
 
 ### Native frame C ABI
 

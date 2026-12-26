@@ -1150,11 +1150,11 @@ module AdamasV2
         left_type = type_of(children[index])
         right_type = type_of(children[index + 1])
         if operator.in?("<", "<=", ">", ">=")
-          unless left_type == right_type && (left_type.integer? || left_type.byte_unit?)
+          unless left_type == right_type && left_type.ordered?
             message = profile.experimental_adamas? ? "ordered comparisons require operands of the same supported integer type" : "ordered comparisons require Int32 operands"
             fail_lowering(NativeDiagnosticCode::InvalidType, message, span)
           end
-        elsif left_type != right_type || !(left_type.integer? || left_type.byte_unit? || left_type.bool?)
+        elsif left_type != right_type || !(left_type.ordered? || left_type.bool?)
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "equality operands must have the same supported type", span)
         end
       end
