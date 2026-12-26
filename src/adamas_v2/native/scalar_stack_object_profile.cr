@@ -1,21 +1,38 @@
 module AdamasV2
-  # Closed, source-owned class shapes that can be replaced by Int32 slots.
-  # Only direct construction and field access have a closed lowering here.
-  # Inheritance, reopening and methods with effects invalidate the profile.
+  # Closed, source-owned class shapes that can be replaced by scalar slots.
+  # Getter-only scalar lowering and the mixed call graph share construction
+  # and field layout. Mixed method bodies are checked by MixedStackPlan.
   class ScalarStackObjectProfile
     MAX_BYTES = 4096
 
     class Shape
+      getter owner : String
+      getter initializer : NodeRef
       @fields : Array(String)
+      @field_types : Array(ScalarValueType)
       @getters : Hash(String, Int32)
 
-      def initialize(fields : Array(String), getters : Hash(String, Int32))
+      def initialize(@owner : String, @initializer : NodeRef, fields : Array(String), field_types : Array(ScalarValueType), getters : Hash(String, Int32))
         @fields = fields.dup
+        @field_types = field_types.dup
         @getters = getters.dup
       end
 
       def fields : Array(String)
         @fields.dup
+      end
+
+      def field_types : Array(ScalarValueType)
+        @field_types.dup
+      end
+
+      def field_type(index : Int32) : ScalarValueType
+        @field_types[index]
+      end
+
+      # Each field is a separate, ABI-aligned LLVM scalar allocation.
+      def storage_bytes : Int32
+        @field_types.sum { |type| ScalarStackObjectProfile.storage_bytes(type) }
       end
 
       def getter_field(name : String) : Int32?
@@ -29,15 +46,36 @@ module AdamasV2
     @initializers = Set(NodeRef).new
     @source_nodes = {} of Tuple(SyntaxNodeKind, Int64, Int64) => SyntaxNode
 
-    private def initialize(@tree : SyntaxTree)
+    getter? mixed : Bool
+    @methods = {} of NodeRef => Shape
+
+    private def initialize(@tree : SyntaxTree, @mixed : Bool)
     end
 
-    def self.build(origins : ProjectSourceOrigins) : ScalarStackObjectProfile?
+    def methods : Hash(NodeRef, Shape)
+      @methods.dup
+    end
+
+    def int32_fields_only? : Bool
+      @classes.each_value.all? { |shape| shape.field_types.all?(&.int32?) }
+    end
+
+    def self.build(origins : ProjectSourceOrigins, *, mixed : Bool = false) : ScalarStackObjectProfile?
       return nil unless origins.origin_count == 1
       tree = origins.root_origin.tree
       return nil unless tree.language_profile.experimental_adamas?
-      profile = new(tree)
+      profile = new(tree, mixed)
       profile.capture ? profile : nil
+    end
+
+    def self.storage_bytes(type : ScalarValueType) : Int32
+      case type
+      when .bool?             then 1
+      when .int32?, .u_int32? then 4
+      when .u_int64?          then 8
+      else
+        raise ArgumentError.new("unsupported stack field type")
+      end
     end
 
     def self.slot_name(local : String, field : String) : String
@@ -59,7 +97,8 @@ module AdamasV2
     def constructor(node : SyntaxNode) : Shape?
       return nil unless node.kind.call? && node.name == "new" && node.call_form == CallForm::ReceiverParenthesized && !node.children.empty?
       receiver = @tree.resolve(node.children.first)
-      return nil if receiver.path_is_absolute
+      # All captured classes are top-level, unique, and owned by this file.
+      # A single-segment absolute path identifies the very same class.
       name = simple_path(receiver)
       name ? @classes[name]? : nil
     end
@@ -67,6 +106,12 @@ module AdamasV2
     def assignment_constructor(node : SyntaxNode) : Shape?
       return nil unless node.kind.assign? && node.children.size == 2
       constructor(@tree.resolve(node.children.last))
+    end
+
+    def method_receiver(node : SyntaxNode) : String?
+      return nil unless @mixed && node.kind.call? && node.name && node.call_form == CallForm::ReceiverParenthesized && !node.children.empty?
+      receiver = @tree.resolve(node.children.first)
+      receiver.name if receiver.kind.var?
     end
 
     def getter_receiver(node : SyntaxNode) : String?
@@ -81,8 +126,13 @@ module AdamasV2
       child.kind.path_segment? ? child.name : nil
     end
 
-    private def int32?(node : SyntaxNode) : Bool
-      simple_path(node) == "Int32"
+    def field_type(node : SyntaxNode) : ScalarValueType?
+      case node.kind.type_name? ? node.value : simple_path(node)
+      when "Int32"  then ScalarValueType::Int32
+      when "Bool"   then ScalarValueType::Bool
+      when "UInt32" then ScalarValueType::UInt32
+      when "UInt64" then ScalarValueType::UInt64
+      end
     end
 
     protected def capture : Bool
@@ -99,11 +149,14 @@ module AdamasV2
           return false unless name && !OwnerContextProfile.collides_with_root?(name) && !@classes.has_key?(name)
           # These source types belong to the hosted ABI, outside the Crystal catalog.
           return false if name.in?("BorrowedBytes", "ByteCount", "ByteOffset", "ByteRemainder", "FrameStatus", "FrameOutput")
-          shape = capture_shape(@tree.resolve(klass.children.last))
+          shape = capture_shape(name, @tree.resolve(klass.children.last))
           return false unless shape
           @classes[name] = shape
           @declarations << ref
         elsif node.kind.function_def? || node.kind.method_def?
+          next
+        elsif @mixed && (node.kind.call? || node.kind.assign?)
+          @initializers << ref if node.kind.assign?
           next
         elsif node.kind.call? && node.call_form == CallForm::ParenthesizedDirect
           next
@@ -117,7 +170,7 @@ module AdamasV2
           @source_nodes[{node.kind, node.span.start_byte, node.span.end_byte}] = node
         end
       end
-      refs.each do |ref|
+      (refs + @methods.keys).each do |ref|
         node = @tree.resolve(ref)
         next unless (node.kind.function_def? || node.kind.method_def?) && node.children.size == 2
         body = @tree.resolve(node.children.last)
@@ -135,9 +188,10 @@ module AdamasV2
       true
     end
 
-    private def capture_shape(body : SyntaxNode) : Shape?
+    private def capture_shape(owner : String, body : SyntaxNode) : Shape?
       return nil unless body.kind.nominal_body?
       fields = [] of String
+      field_types = [] of ScalarValueType
       getters = {} of String => Int32
       methods = body.children.map { |ref| @tree.resolve(ref) }
       constructors = methods.select { |method| method.kind.method_def? && method.name == "initialize" }
@@ -149,26 +203,41 @@ module AdamasV2
       signature.children.each do |ref|
         param = @tree.resolve(ref)
         name = param.name
-        return nil unless param.kind.instance_variable_parameter? && name && !fields.includes?(name) &&
-                          param.children.size == 1 && int32?(@tree.resolve(param.children.first))
+        return nil unless param.kind.instance_variable_parameter? && name && !fields.includes?(name) && param.children.size == 1
+        type = field_type(@tree.resolve(param.children.first))
+        return nil unless type
         fields << name
+        field_types << type
       end
       return nil if fields.empty?
+      if @mixed
+        shape = Shape.new(owner, signature.ref, fields, field_types, getters)
+        names = Set(String).new
+        methods.each do |method|
+          next if method.ref == init.ref
+          name = method.name
+          return nil unless method.kind.method_def? && name && !name.in?("new", "allocate", "finalize") &&
+                            names.add?(name) && method.children.size == 2
+          @methods[method.ref] = shape
+        end
+        return shape
+      end
       methods.each do |method|
         next if method.ref == init.ref
         name = method.name
         return nil unless method.kind.method_def? && name && !name.in?("new", "allocate", "finalize") && !getters.has_key?(name) && method.children.size == 2
         sig, method_body = method.children.map { |ref| @tree.resolve(ref) }
-        return nil unless sig.kind.method_signature? && sig.children.size == 1 && int32?(@tree.resolve(sig.children.first)) &&
+        return nil unless sig.kind.method_signature? && sig.children.size == 1 &&
                           method_body.kind.method_body? && method_body.children.size == 1
         value = @tree.resolve(method_body.children.first)
         field = value.name.try(&.lchop("@"))
         index = field && fields.index(field)
         return nil unless value.kind.instance_variable? && index
+        return nil unless field_type(@tree.resolve(sig.children.first)) == field_types[index]
         getters[name] = index
       end
       return nil if getters.empty?
-      Shape.new(fields, getters)
+      Shape.new(owner, signature.ref, fields, field_types, getters)
     end
   end
 end

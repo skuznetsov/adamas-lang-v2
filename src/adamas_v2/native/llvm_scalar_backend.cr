@@ -3,6 +3,7 @@ require "file_utils"
 require "json"
 require "set"
 require "./project_scalar_emission_plan"
+require "./mixed_stack_plan"
 require "./project_native_call_graph_emission_plan"
 require "./scalar_c_export_abi"
 require "./scalar_optimization"
@@ -216,7 +217,13 @@ module AdamasV2
       @project_emission_plan : ProjectScalarEmissionPlan? = nil,
       @graph_program : ProjectNativeCallGraphProgram? = nil,
       @graph_emission_plan : ProjectNativeCallGraphEmissionPlan? = nil,
+      @mixed_plan : MixedStackPlan? = nil,
     )
+      if mixed = @mixed_plan
+        unless mixed.class == MixedStackPlan && mixed.main.same?(@tree) && !@program && !@project_program && !@graph_program
+          raise ArgumentError.new("mixed emission requires its own validated main")
+        end
+      end
       if program = @program
         raise ArgumentError.new("single-unit, project, and graph programs cannot share one emitter") if @project_program || @project_emission_plan || @graph_program || @graph_emission_plan
         plan = @emission_plan || raise ArgumentError.new("program emission requires a scalar emission plan")
@@ -252,8 +259,11 @@ module AdamasV2
     def emit : String
       @lines << "source_filename = \"adamas-v2-scalar\""
       emit_checked_arithmetic_declarations
-      if @harness
+      if @harness || @mixed_plan.try(&.prints?)
         @lines << "declare i32 @printf(ptr, ...)"
+      end
+      add_format("fmt_root", "%d\n") if @mixed_plan.try(&.prints?)
+      if @harness
         add_format("fmt_no_value", "NO_VALUE\n")
         add_format("fmt_value", "VALUE %d\n")
         add_format("fmt_bool", "VALUE_BOOL %s\n")
@@ -262,8 +272,10 @@ module AdamasV2
         add_format("bool_false", "false")
       end
       @lines << ""
-      if @program || @project_program || @graph_program
-        entries = if graph_plan = @graph_emission_plan
+      if @program || @project_program || @graph_program || @mixed_plan
+        entries = if mixed = @mixed_plan
+                    mixed.callable_entries
+                  elsif graph_plan = @graph_emission_plan
                     graph_plan.callable_entries
                   elsif project_plan = @project_emission_plan
                     project_plan.callable_entries
@@ -414,7 +426,7 @@ module AdamasV2
     end
 
     private def emit_evaluator : Nil
-      @tree = @program.try(&.main) || @project_program.try(&.main) || @graph_program.try(&.main) || @tree
+      @tree = @program.try(&.main) || @project_program.try(&.main) || @graph_program.try(&.main) || @mixed_plan.try(&.main) || @tree
       if @tree.failure_type
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "standalone scalar evaluation cannot return typed failure")
       end
@@ -431,6 +443,9 @@ module AdamasV2
       last_value = nil.as(String?)
       root.children.each do |child|
         last_value = emit_value(child)
+        if @mixed_plan.try(&.prints?(child))
+          @lines << "  call i32 (ptr, ...) @printf(ptr @fmt_root, i32 #{last_value.not_nil!})"
+        end
       end
       case @tree.result_type
       when .int32?
@@ -483,13 +498,14 @@ module AdamasV2
         slot = node.local_slot.not_nil!
         node.children.each_with_index do |child, index|
           value = emit_value(child).not_nil!
-          emit_store(ScalarValueType::Int32, value, "%local#{slot + index}")
+          emit_store(@local_types[slot + index], value, "%local#{slot + index}")
         end
         nil
       when .stack_object_read?
         temporary = temp
         slot = node.local_slot.not_nil!
-        @lines << "  #{temporary} = load i32, ptr %local#{slot}, align 4"
+        type = @local_types[slot]
+        @lines << "  #{temporary} = load #{llvm_type(type)}, ptr %local#{slot}#{local_alignment(type)}"
         temporary
       when .local_read?
         temporary = temp
@@ -590,7 +606,9 @@ module AdamasV2
 
     private def resolve_call_entry(node : ScalarNode) : ScalarEmissionEntry
       call_target = node.call_target || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar call has no tagged target")
-      if graph_plan = @graph_emission_plan
+      if mixed = @mixed_plan
+        mixed.resolve(call_target)
+      elsif graph_plan = @graph_emission_plan
         graph_plan.resolve(call_target)
       elsif project_plan = @project_emission_plan
         project_plan.resolve(call_target)
@@ -604,6 +622,21 @@ module AdamasV2
       target = resolve_call_entry(node)
       parameter_types = target.parameter_types
       arguments = node.children
+      values = [] of String
+      if node.kind.stack_method_call?
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "stack receiver requires a mixed plan") unless @mixed_plan
+        first = node.local_slot.not_nil!
+        fields = @tree.stack_receiver(node.ref).field_types
+        unless parameter_types.first(fields.size) == fields
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "receiver fields differ from the target")
+        end
+        fields.each_with_index do |type, i|
+          value = temp
+          @lines << "  #{value} = load #{llvm_type(type)}, ptr %local#{first + i}#{local_alignment(type)}"
+          values << "#{llvm_type(type)} #{value}"
+        end
+        parameter_types = parameter_types.skip(fields.size)
+      end
       failure_type = target.body.failure_type
       if node.kind.try_call?
         unless failure_type && failure_type == @tree.failure_type
@@ -624,7 +657,6 @@ module AdamasV2
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar call result type differs from validated target")
       end
 
-      values = [] of String
       arguments.each_with_index do |argument, index|
         value = emit_value(argument).not_nil!
         unless @tree.value_type(argument) == parameter_types[index]
@@ -1546,6 +1578,10 @@ module AdamasV2
       compile_emitter(ScalarLLVMEmitter.new(program.main, harness, program, plan), staging, mode)
     rescue error : ArgumentError
       raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar program validation failed: #{error.message}")
+    end
+
+    def compile(plan : MixedStackPlan, staging : String, harness : Bool, mode : String) : String
+      compile_emitter(ScalarLLVMEmitter.new(plan.main, harness, mixed_plan: plan), staging, mode)
     end
 
     def compile(plan : ProjectScalarEmissionPlan, staging : String, harness : Bool, mode : String) : String

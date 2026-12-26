@@ -1140,6 +1140,15 @@ A [checked Adamas declaration](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#a-checked-alloca
 requires a placement decision before emission in debug and release.
 Root scalar functions can replace closed local objects with private
 [typed field slots](../src/adamas_v2/native/scalar_stack_object_profile.cr).
+Each Boolean contributes one byte, either 32-bit integer contributes four
+and a UInt64 contributes eight. For a file combining scalar functions and
+methods, the [mixed plan](../src/adamas_v2/native/mixed_stack_plan.cr)
+passes immutable fields by value. No receiver address crosses a call.
+The plan checks exact receiver identity, field order and argument types
+before emission. It adds each frame's field bytes to the largest nested
+peak, capped at 4096 bytes. Calls to unmarked helpers use the same check.
+Rebuild the plan from the sealed source whenever any declaration changes.
+
 For native instance methods, [the per-method proof](../src/adamas_v2/native/native_instance_method_frames.cr)
 reuses the typed fresh-object and field checks below. It records own bytes
 and peak bytes by exact method identity. The maximum live path starts at

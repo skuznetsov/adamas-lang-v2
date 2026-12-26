@@ -127,6 +127,7 @@ module AdamasV2
     EnumLiteral
     Match
     MatchCall
+    StackMethodCall
 
     def union_test? : ::Bool
       !union_test_type.nil?
@@ -140,7 +141,7 @@ module AdamasV2
     end
 
     def call? : ::Bool
-      function_call? || try_call? || handled_call? || match_call?
+      function_call? || stack_method_call? || try_call? || handled_call? || match_call?
     end
 
     def integer_literal? : ::Bool
@@ -360,6 +361,11 @@ module AdamasV2
     # Validated private field storage for one invocation before LLVM
     # promotion. Ordinary locals and nested call frames are excluded.
     getter stack_object_bytes : Int32 = 0
+    @stack_receivers = {} of NodeRef => ScalarStackObjectProfile::Shape
+
+    def stack_receiver(ref : NodeRef) : ScalarStackObjectProfile::Shape
+      @stack_receivers[ref]
+    end
 
     @nodes : Array(ScalarNode)
     @local_types : Array(ScalarValueType)
@@ -465,7 +471,7 @@ module AdamasV2
       if @export_kind.borrows_bytes? && !@language_profile.experimental_adamas?
         raise ArgumentError.new("borrowed and frame export scopes require the ExperimentalAdamas source profile")
       end
-      unless @local_types.all?(&.scoped_to?(@export_kind))
+      unless @local_types.all? { |type| type.scoped_to?(@export_kind) || (type.u_int32? && !@stack_object_profile.nil?) }
         raise ArgumentError.new("scalar locals must be available in the root export scope")
       end
       raise ArgumentError.new("scalar tree node count exceeds supported indexing") if @nodes.size > Int32::MAX
@@ -529,6 +535,20 @@ module AdamasV2
           children << child_node
         end
         validate_shape!(source, node, children)
+        if node.kind.stack_method_call?
+          profile = @stack_object_profile || raise ArgumentError.new("stack call has no source profile")
+          syntax = profile.source_node(SyntaxNodeKind::Call, node.span)
+          receiver = profile.method_receiver(syntax)
+          binding = receiver && stack_bindings[receiver]?
+          source_args = syntax.children.skip(1)
+          unless binding && node.local_slot == binding[1] && syntax.ref == node.function_syntax_ref &&
+                 syntax.name == node.name && node.function_ref && source_args.size == children.size &&
+                 children.each_with_index.all? { |child, i| original = profile.tree.resolve(source_args[i]).span
+                 child.span.start_byte == original.start_byte && child.span.end_byte == original.end_byte }
+            raise ArgumentError.new("stack method requires its original bound receiver and arguments")
+          end
+          @stack_receivers[node.ref] = binding[0]
+        end
         if node.kind.stack_object_init? || node.kind.stack_object_read?
           profile = @stack_object_profile || raise ArgumentError.new("stack object requires its source profile")
           syntax = profile.source_node(node.kind.stack_object_init? ? SyntaxNodeKind::Assign : SyntaxNodeKind::Call, node.span)
@@ -543,12 +563,12 @@ module AdamasV2
                    !stack_bindings.has_key?(name) && !@local_names.includes?(name) &&
                    args.size == shape.fields.size && children.size == args.size &&
                    slot >= 0 && slot + args.size <= @local_count &&
-                   children.each_with_index.all? { |child, i| type_for(child).int32? && child.span.start_byte == profile.tree.resolve(args[i]).span.start_byte &&
+                   children.each_with_index.all? { |child, i| type_for(child) == shape.field_type(i) && child.span.start_byte == profile.tree.resolve(args[i]).span.start_byte &&
                    child.span.end_byte == profile.tree.resolve(args[i]).span.end_byte } &&
-                   shape.fields.each_with_index.all? { |field, i| @local_names[slot + i]? == ScalarStackObjectProfile.slot_name(name, field) && @local_types[slot + i].int32? }
+                   shape.fields.each_with_index.all? { |field, i| @local_names[slot + i]? == ScalarStackObjectProfile.slot_name(name, field) && @local_types[slot + i] == shape.field_type(i) }
               raise ArgumentError.new("stack initializer slots differ from their exact source")
             end
-            stack_bytes += args.size * 4
+            stack_bytes += shape.storage_bytes
             raise ArgumentError.new("stack object storage exceeds the per function budget") if stack_bytes > ScalarStackObjectProfile::MAX_BYTES
             stack_bindings[name] = {shape, slot}
           else
@@ -742,9 +762,9 @@ module AdamasV2
         end
       when .u_int32_literal?
         value = node.value
-        unless @export_kind.borrows_bytes? && value.is_a?(UInt64) && value <= UInt32::MAX && node.bool_value.nil? &&
+        unless (@export_kind.borrows_bytes? || (@language_profile.experimental_adamas? && @stack_object_profile)) && value.is_a?(UInt64) && value <= UInt32::MAX && node.bool_value.nil? &&
                node.local_slot.nil? && node.name.nil? && children.empty? && uint32_literal_matches?(source, node.span, value)
-          raise ArgumentError.new("UInt32 literal requires an exact source spelling in a borrowed .adm export")
+          raise ArgumentError.new("UInt32 literal requires an exact source spelling in a borrowed export or stack object profile")
         end
       when .failure_variant?
         unless @failure_type.try { |t| t.int32? || t.enum_value? } && node.value.is_a?(Int32) && node.bool_value.nil? &&
@@ -994,7 +1014,7 @@ module AdamasV2
         name = node.name
         name_span = node.function_name_span
         syntax_ref = node.function_syntax_ref
-        unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && target && result_type && name && !name.empty? &&
+        unless node.value.nil? && node.bool_value.nil? && (node.kind.stack_method_call? == !node.local_slot.nil?) && target && result_type && name && !name.empty? &&
                name_span && syntax_ref && call_value_type?(result_type) && !result_type.call_scoped_handle? &&
                children.first(children.size - (node.match_plan.try(&.tail_count) || 0)).all? { |child| call_value_type?(type_for(child)) } &&
                node.span.start_byte < node.span.end_byte
@@ -1020,7 +1040,7 @@ module AdamasV2
                                      else
                                        case target_ref
                                        when FunctionRef
-                                         name_span.start_byte == node.span.start_byte
+                                         node.kind.stack_method_call? ? name_span.start_byte > node.span.start_byte : name_span.start_byte == node.span.start_byte
                                        when NominalStaticMethodRef
                                          name_span.start_byte > node.span.start_byte
                                        end
@@ -1187,7 +1207,7 @@ module AdamasV2
       when .stack_object_init?
         ScalarValueType::NoValue
       when .stack_object_read?
-        ScalarValueType::Int32
+        @local_types[node.local_slot.not_nil!]
       when .local_read?
         @local_types[node.local_slot.not_nil!]
       when .assign?
@@ -1221,7 +1241,7 @@ module AdamasV2
     end
 
     private def call_value_type?(type : ScalarValueType) : Bool
-      !type.no_value? && !type.int32_or_bool? && (!type.u_int64? || @language_profile.experimental_adamas?) && type.scoped_to?(@export_kind)
+      !type.no_value? && !type.int32_or_bool? && (!type.u_int64? || @language_profile.experimental_adamas?) && (type.scoped_to?(@export_kind) || (type.u_int32? && @stack_object_profile.try(&.mixed?) == true))
     end
 
     private def no_payload?(node : ScalarNode) : Bool

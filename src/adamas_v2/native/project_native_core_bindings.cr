@@ -119,6 +119,8 @@ module AdamasV2
   # This set combines them only after the pinned primitive definitions were
   # captured and the user's exact sealed closure passed the shadow guards.
   class ProjectNativeCoreBindingSet
+    private KERNEL_SOURCE_SHA256 = "305cdae6784e26b44c926490fbb51f0ba7492cd3de758d5aa05b258edffe5d73"
+
     @environment : PinnedCrystalSourceEnvironment
     @inventory : ProjectNativeInstanceInventory
     @checked_int32_add : ProjectNativeCoreBinding
@@ -150,13 +152,12 @@ module AdamasV2
 
       begin
         validate_profile!(environment)
-        validate_user_closure!(inventory)
+        validate_user_closure!(inventory.bridge.source_origins)
         primitive_definitions = capture_locked_source!(environment, "primitives.cr", 18_146_i64,
           "62fe263764198ee4be5ca4a3f5f723686fb233ce2201212927aa911093de80cf", 0_u64)
         primitive_codegen = capture_locked_source!(environment, "compiler/crystal/codegen/primitives.cr", 53_721_i64,
           "a55cda18887f1354fc5279f0310fc3de63f6b64b07ecda456f822b4403d81c10", 1_u64)
-        kernel = capture_locked_source!(environment, "kernel.cr", 21_801_i64,
-          "305cdae6784e26b44c926490fbb51f0ba7492cd3de758d5aa05b258edffe5d73", 2_u64)
+        kernel = capture_kernel_source!(environment)
         arithmetic_sources = [primitive_definitions, primitive_codegen]
 
         checked = ProjectNativeCoreBinding.issue(
@@ -210,6 +211,26 @@ module AdamasV2
       rescue ex : ArgumentError | IndexError | OverflowError | File::Error | IO::Error
         ProjectNativeCoreBindingsRejected.new("InvalidCoreBindingEvidence", "pinned source binding evidence could not be authenticated")
       end
+    end
+
+    # Validates the pinned root definition and the source closure's shadow
+    # guards. Call-site and argument checks remain the caller's responsibility.
+    def self.validate_scalar_puts!(
+      environment : PinnedCrystalSourceEnvironment,
+      origins : ProjectSourceOrigins,
+    ) : Nil
+      unless environment.class == PinnedCrystalSourceEnvironment && origins.class == ProjectSourceOrigins
+        raise ArgumentError.new("scalar puts validation requires an exact loaded source environment and sealed origins")
+      end
+
+      validate_profile!(environment)
+      validate_user_closure!(origins)
+      capture_kernel_source!(environment)
+      nil
+    rescue ex : ProjectNativeCoreBindingRefusal
+      raise ArgumentError.new("#{ex.code}: #{ex.message}")
+    rescue ex : IndexError | OverflowError | File::Error | IO::Error
+      raise ArgumentError.new("pinned scalar puts evidence could not be authenticated")
     end
 
     def checked_int32_add_for(inventory : ProjectNativeInstanceInventory) : ProjectNativeCoreBinding?
@@ -312,7 +333,7 @@ module AdamasV2
                                                                                                           "62fe263764198ee4be5ca4a3f5f723686fb233ce2201212927aa911093de80cf",
                                                                                                           "a55cda18887f1354fc5279f0310fc3de63f6b64b07ecda456f822b4403d81c10",
                                                                                                         ]
-      raise ArgumentError.new("free puts binding is missing pinned kernel provenance") unless @root_puts_definition.source_sha256s == ["305cdae6784e26b44c926490fbb51f0ba7492cd3de758d5aa05b258edffe5d73"]
+      raise ArgumentError.new("free puts binding is missing pinned kernel provenance") unless @root_puts_definition.source_sha256s == [KERNEL_SOURCE_SHA256]
       raise ArgumentError.new("checked Int32 add effect differs from pinned semantics") unless @checked_int32_add.operation.int32_checked_add? &&
                                                                                                @checked_int32_add.effect.raises_overflow? &&
                                                                                                @checked_int32_add.overflow_lowering.trap_until_exception_runtime?
@@ -349,8 +370,8 @@ module AdamasV2
       end
     end
 
-    private def self.validate_user_closure!(inventory : ProjectNativeInstanceInventory) : Nil
-      inventory.bridge.source_origins.origins.each do |origin|
+    private def self.validate_user_closure!(origins : ProjectSourceOrigins) : Nil
+      origins.origins.each do |origin|
         origin.tree.nodes.each do |node|
           if node.kind.macro_def? || node.kind.macro_template_begin? || node.kind.macro_template_if? || node.kind.macro_template_unless? || node.kind.macro_template_for? || node.kind.macro_expression? || node.kind.macro_output_expression? ||
              node.kind.annotation? || node.kind.annotation_def? || node.kind.type_of?
@@ -367,6 +388,10 @@ module AdamasV2
           )
         end
       end
+    end
+
+    private def self.capture_kernel_source!(environment : PinnedCrystalSourceEnvironment) : CapturedUnit
+      capture_locked_source!(environment, "kernel.cr", 21_801_i64, KERNEL_SOURCE_SHA256, 2_u64)
     end
 
     private def self.root_free_puts_definition?(tree : SyntaxTree, ref : NodeRef, inside_nominal : Bool) : Bool

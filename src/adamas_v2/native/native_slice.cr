@@ -99,6 +99,25 @@ module AdamasV2
       end
 
       restrictions = ScalarRestrictionNativePreflight.new(origins)
+      if profile = restrictions.mixed_profile(origins)
+        plan = begin
+          MixedStackPlan.build(origins, profile, macro_call_admission, @pinned_environment)
+        rescue abort : ScalarBudgetExceeded
+          return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, abort.message.not_nil!, abort.range))
+        rescue error : ArgumentError | IndexError | OverflowError
+          return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::InvalidScalarTree,
+            "mixed stack validation failed: #{error.message}", profile.tree.resolve(profile.tree.root).span))
+        end
+        toolchain.verify!
+        parent = File.dirname(destination)
+        FileUtils.mkdir_p(parent)
+        mixed_stage = create_staging_directory(parent, File.basename(destination))
+        staging = mixed_stage
+        executable_path = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile(plan, mixed_stage, harness, mode)
+        File.rename(mixed_stage, destination)
+        staging = nil
+        return NativeCompileResult.new(File.join(destination, File.basename(executable_path)), nil)
+      end
       if restrictions.method_contract && (restrictions.required? || !origins.root_origin.tree.root_c_exports.empty?)
         return restrictions.unproved_method
       end
