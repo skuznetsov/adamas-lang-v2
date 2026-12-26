@@ -97,6 +97,7 @@ end
 describe "no alloc root scalar objects" do
   it "executes a closed object using fixed Int32 slots" do
     compile_root_object(root_object_source("a = LocalPair.new(x, 1)\n  a.read()"), true)
+    compile_root_object(root_object_source("a = ::LocalPair.new(x, 1)\n  a.read()"), true)
   end
 
   it "checks an unmarked helper reached by a marked function" do
@@ -257,6 +258,174 @@ describe "scalar object placement proof" do
           error.code.no_alloc_unproven?.should be_true, error.message
           error.message.should contain("f -> helper")
           error.message.should contain("storage exceeds 4096 bytes")
+        end
+      end
+    end
+  end
+end
+
+describe "typed scalar object fields" do
+  it "preserves exact field types and emits aligned scalar storage without heap calls" do
+    source = <<-ADM
+      class Mixed
+        def initialize(@flag : ::Bool, @small : ::UInt32, @wide : ::UInt64, @value : ::Int32)
+        end
+        def flag() : ::Bool
+          @flag
+        end
+        def small() : ::UInt32
+          @small
+        end
+        def wide() : ::UInt64
+          @wide
+        end
+        def value() : ::Int32
+          @value
+        end
+      end
+      def f(x : Int32) : Int32 no alloc
+        a = Mixed.new(true, 4294967295_u32, 18446744073709551615_u64, x)
+        if a.flag() && a.small() == 4294967295_u32 && a.wide() == 18446744073709551615_u64
+          a.value()
+        else
+          0
+        end
+      end
+      f(42)
+      ADM
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("typed-root-object") do |project|
+      parsed = root_object_snapshot(project, source)
+      parsed.readiness.ready_for_semantic_phase?.should be_true, parsed.diagnostics.first?.try(&.message)
+      origins = root_object_origins(parsed)
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+      lowered = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+      lowered.success?.should be_true, lowered.unavailable.try(&.diagnostic.message)
+      program = lowered.program.not_nil!
+      tree = program.reachable_bodies.values.first.tree
+      tree.stack_object_bytes.should eq(17)
+      init = tree.nodes.find!(&.kind.stack_object_init?)
+      types = tree.local_types
+      types[init.local_slot.not_nil!] = AdamasV2::ScalarValueType::Int32
+      expect_raises(ArgumentError, /stack initializer slots differ/) do
+        AdamasV2::ScalarTree.new(tree.revision, tree.arena_id, tree.root, tree.local_count, tree.nodes,
+          types, tree.local_names, language_profile: tree.language_profile, stack_object_profile: tree.stack_object_profile)
+      end
+      ir = AdamasV2.root_object_ir_for_spec(program)
+      ir.should contain("alloca i1, align 1")
+      ir.should contain("alloca i32, align 4")
+      ir.should contain("alloca i64, align 8")
+      ir.should contain("load i1, ptr %local")
+      ir.should contain("load i64, ptr %local")
+      ir.should contain("store i64 18446744073709551615")
+      ir.should_not match(/@malloc|@calloc|@GC_|@realloc/)
+      compiler = AdamasV2::NativeSliceCompiler.new(AdamasV2::SpecSupport.toolchain_manifest_path)
+      {"debug", "release"}.each do |mode|
+        result = compiler.compile(parsed, File.join(project, mode), AdamasV2::PinnedCrystalProfileLock::TARGET, mode, harness: true)
+        result.success?.should be_true, result.diagnostic.try(&.message)
+        stdout = IO::Memory.new
+        err = IO::Memory.new
+        Process.run(result.executable_path.not_nil!, output: stdout, error: err).success?.should be_true, err.to_s
+        stdout.to_s.should eq("VALUE 42\n")
+      end
+    end
+  end
+
+  it "rejects mismatched constructor values and getter return types" do
+    source = <<-ADM
+      class Typed
+        def initialize(@value : UInt64)
+        end
+        def read() : UInt64
+          @value
+        end
+      end
+      def f(x : Int32) : Int32 no alloc
+        a = Typed.new(1_u64)
+        if a.read() == 1_u64
+          x
+        else
+          0
+        end
+      end
+      f(42)
+      ADM
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("typed-root-negative") do |project|
+      {source.sub("Typed.new(1_u64)", "Typed.new(1)"), source.sub("read() : UInt64", "read() : Int32")}.each do |invalid|
+        parsed = root_object_snapshot(project, invalid)
+        origins = root_object_origins(parsed)
+        inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+        result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+        result.success?.should be_false
+      end
+    end
+  end
+
+  it "rejects unsupported field types even when their getters match" do
+    source = <<-ADM
+      class Typed
+        def initialize(@value : Int64)
+        end
+        def read() : Int64
+          @value
+        end
+      end
+      def f(x : Int32) : Int32 no alloc
+        x
+      end
+      f(42)
+      ADM
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("typed-root-forbidden") do |project|
+      parsed = root_object_snapshot(project, source)
+      parsed.readiness.ready_for_semantic_phase?.should be_true
+      AdamasV2::ScalarStackObjectProfile.build(root_object_origins(parsed)).should be_nil
+    end
+  end
+
+  it "enforces the 4096 byte limit using each scalar field's storage width" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("typed-root-budget") do |project|
+      {false, true}.each do |extra_byte|
+        locals = 240.times.map { |i| "p#{i} = Mixed.new(true, 1_u32, 1_u64, 1)" }.join("\n  ")
+        source = <<-ADM
+          class Mixed
+            def initialize(@flag : Bool, @small : UInt32, @wide : UInt64, @value : Int32)
+            end
+            def value() : Int32
+              @value
+            end
+          end
+          class WidePair
+            def initialize(@a : UInt64, @b : UInt64)
+            end
+            def first() : UInt64
+              @a
+            end
+          end
+          class Flag
+            def initialize(@value : Bool)
+            end
+            def value() : Bool
+              @value
+            end
+          end
+          def f(x : Int32) : Int32 no alloc
+            #{locals}
+            pair = WidePair.new(1_u64, 2_u64)
+            #{"extra = Flag.new(true)" if extra_byte}
+            p0.value()
+          end
+          f(42)
+          ADM
+        parsed = root_object_snapshot(project, source)
+        parsed.readiness.ready_for_semantic_phase?.should be_true, parsed.diagnostics.first?.try(&.message)
+        origins = root_object_origins(parsed)
+        inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+        lowered = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+        unless extra_byte
+          lowered.success?.should be_true, lowered.unavailable.try(&.diagnostic.message)
+          lowered.program.not_nil!.reachable_bodies.values.first.tree.stack_object_bytes.should eq(4096)
+        else
+          lowered.success?.should be_false
+          lowered.unavailable.not_nil!.diagnostic.message.should contain("storage exceeds 4096 bytes")
         end
       end
     end

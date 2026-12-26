@@ -709,6 +709,12 @@ def checked(x : Int32) : Int32 fails Int32 no alloc
 end
 ```
 
+Writing the promise makes a future change to allocation behavior a build
+error. Helpers need no repeated marker. An inferred allocation effect can
+change when a helper changes. This contract also leaves other effects
+independent. Writing a result to caller-provided storage is compatible
+with the allocation check, so the annotation does not imply purity.
+
 The promise covers dynamic allocation by the function and every callee,
 including helpers without an annotation. The compiler checks even unused
 promises. It checks both sides of a conditional, short-circuited operands,
@@ -749,11 +755,14 @@ pick(42)
 
 The [scalar object profile](../src/adamas_v2/native/scalar_stack_object_profile.cr)
 checks a single source file with closed class declarations, root functions and
-direct calls. Each admitted class has an empty initializer with typed `Int32`
-field parameters and only zero-argument field readers. Each construction must
+direct calls. Each admitted class has an empty initializer with typed
+`Int32`, `Bool`, `UInt32` or `UInt64` field parameters and zero-argument
+field readers with the exact declared result types. Each construction must
 initialize a fresh, unconditional function local. Its only uses are exact
 reader calls. The compiler evaluates the arguments in order and reserves a
-private `i32` slot for each field, up to 4096 bytes per invocation. The validated
+separate aligned slot for each field, up to 4096 bytes per invocation.
+The count uses one byte for a Boolean, four for either 32-bit integer
+and eight for a 64-bit integer. The validated
 body exposes this count as `ScalarTree#stack_object_bytes`. No object address
 or identity is materialized. LLVM may promote these slots to registers.
 The same rules apply to unannotated helpers reached by the declaration
@@ -798,10 +807,57 @@ storage only. The rest of the stack frame and the caller are outside it.
 Both modes emit fixed stack storage for the proven methods, including
 unannotated allocating callees. Main and unrelated methods can still use
 the collector in the same executable. A release optimization that happens
-to remove an allocation cannot satisfy the contract. Combining instance
-promises with root contracts, typed failure declarations or C exports in
-one program currently fails closed. The [method tests](../spec/native/no_alloc_method_spec.cr)
+to remove an allocation cannot satisfy the contract. Programs that
+combine methods with scalar functions use the rules below. The [method tests](../spec/native/no_alloc_method_spec.cr)
 exercise mixed placement, compiler snapshots and the live byte boundary.
+
+#### Mixed calls and scalar fields
+
+```adm
+class Reading
+  def initialize(@enabled : Bool, @value : Int32)
+  end
+  def adjusted(delta : Int32) : Int32 no alloc
+    if @enabled
+      add(@value, delta)
+    else
+      0
+    end
+  end
+end
+
+def add(x : Int32, y : Int32) : Int32
+  x + y
+end
+
+def answer(x : Int32) : Int32 no alloc
+  reading = Reading.new(true, x)
+  reading.adjusted(1)
+end
+
+answer(41)
+```
+
+The [mixed plan](../src/adamas_v2/native/mixed_stack_plan.cr) binds calls
+in both directions to one table of declarations from one experimental
+`.adm` file. Each promise is a separate entry point, even if unused.
+Replacing `x + y` with `Array(Int32).new` in the unmarked helper rejects
+the program with the path `answer -> Reading#adjusted -> add`.
+
+The receiver is a fresh local with immutable scalar fields. The internal
+calling convention passes those fields by value in initializer order.
+Only the scalar types above can cross a call. Both `Int32` and `::Int32`
+spellings are accepted. Distinct classes may use the same method name.
+Root-level `puts(Int32)` requires the pinned Crystal profile. A call inside
+a checked body cannot use that output binding. Product builds trap on
+checked overflow. The scalar test harness reports `OVERFLOW` instead.
+
+Each mixed frame adds its object bytes to the largest live callee path.
+The 4096-byte limit counts field storage, excluding ordinary parameters,
+compiler temporaries and machine-frame overhead. Mixed recursion, mutable
+or reference fields, object arguments or results, class reopening, typed
+failure channels and C exports are outside this mixed profile. The existing
+standalone profiles retain their own rules.
 
 #### Refusals and revalidation
 

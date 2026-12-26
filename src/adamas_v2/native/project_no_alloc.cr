@@ -32,24 +32,33 @@ module AdamasV2
               return refusal(candidate, node.span, "call target has no closed allocation effect")
             end
             enqueue(target, reference, node.span)
-          when .sequence?, .group?, .int32_literal?, .bool?, .local_read?, .assign?,
-               .stack_object_init?, .stack_object_read?,
-               .add_checked?, .subtract_checked?, .multiply_checked?, .positive?, .negate_checked?,
-               .boolean_not?, .compare?, .compare_chain?, .and?, .or?, .if?, .unless?, .while?,
-               .local_op_assign_checked?, .discard_assign?, .subtract_wrapping?,
-               .in_half_open_range?, .in_int32_list?, .not_in_half_open_range?, .not_in_int32_list?,
-               .u_int64_literal?, .u_int32_literal?, .byte_count_from_u_int64?, .borrowed_bytes_start?,
-               .borrowed_bytes_size?, .borrowed_bytes_null?, .u_int32_to_u_int64?, .frame_status_literal?,
-               .frame_stage_output?, .failure_variant?, .try_read_u16_be?, .take_u16_be?, .failure_return?,
-               .union_wrap?, .union_is_int32?, .union_is_bool?, .enum_literal?, .match?
-            # Scalar values and fixed stack slots, borrowed loads/stores, and
-            # LLVM overflow intrinsics. Failure and trap paths need no runtime.
           else
+            next if ProjectNoAlloc.local_operation?(node.kind)
             return refusal(candidate, node.span, "unknown allocation effect for #{node.kind}")
           end
         end
       end
       nil
+    end
+
+    # The scalar and mixed plans must agree on every non-call operation.
+    # Calls are checked against their own exact, source-bound tables.
+    def self.local_operation?(kind : ScalarNodeKind) : Bool
+      case kind
+      when .sequence?, .group?, .int32_literal?, .bool?, .local_read?, .assign?,
+           .stack_object_init?, .stack_object_read?,
+           .add_checked?, .subtract_checked?, .multiply_checked?, .positive?, .negate_checked?,
+           .boolean_not?, .compare?, .compare_chain?, .and?, .or?, .if?, .unless?, .while?,
+           .local_op_assign_checked?, .discard_assign?, .subtract_wrapping?,
+           .in_half_open_range?, .in_int32_list?, .not_in_half_open_range?, .not_in_int32_list?,
+           .u_int64_literal?, .u_int32_literal?, .byte_count_from_u_int64?, .borrowed_bytes_start?,
+           .borrowed_bytes_size?, .borrowed_bytes_null?, .u_int32_to_u_int64?, .frame_status_literal?,
+           .frame_stage_output?, .failure_variant?, .try_read_u16_be?, .take_u16_be?, .failure_return?,
+           .union_wrap?, .union_is_int32?, .union_is_bool?, .enum_literal?, .match?
+        true
+      else
+        false
+      end
     end
 
     # A rejected source operation has no IR. Attribute it to the same resolved
@@ -66,29 +75,32 @@ module AdamasV2
       span = diagnostic.range.as?(SourceSpan) || return diagnostic
       span.validate_for!(diagnostic_origin.revision)
       tree = diagnostic_origin.tree
-      @budget.consume!(span, tree.node_count.to_i32)
+      refusal(candidate, span, ProjectNoAlloc.source_reason(tree, span, diagnostic, @budget))
+    end
+
+    def self.source_reason(tree : SyntaxTree, span : SourceSpan, diagnostic : NativeDiagnostic, budget : ScalarCompileBudget) : String
+      budget.consume!(span, tree.node_count.to_i32)
       node = tree.nodes.find { |item| item.span.start_byte == span.start_byte && item.span.end_byte == span.end_byte }
-      reason = case node.try(&.kind)
-               when SyntaxNodeKind::Call
-                 call = node.not_nil!
-                 target = call_name(tree, call)
-                 if call.name == "new" && call.receiver_argument_children
-                   "constructor '#{target}' may allocate on the heap, no stack placement proof"
-                 else
-                   "unknown allocation effect of call '#{target}' (#{diagnostic.message})"
-                 end
-               when SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
-                    SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::TypedHashLiteral
-                 "collection literal may allocate on the heap, no fixed storage proof"
-               else
-                 "unknown allocation effect (#{diagnostic.message})"
-               end
-      refusal(candidate, span, reason)
+      case node.try(&.kind)
+      when SyntaxNodeKind::Call
+        call = node.not_nil!
+        target = call_name(tree, call)
+        if call.name == "new" && call.receiver_argument_children
+          "constructor '#{target}' may allocate on the heap, no stack placement proof"
+        else
+          "unknown allocation effect of call '#{target}' (#{diagnostic.message})"
+        end
+      when SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
+           SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::TypedHashLiteral
+        "collection literal may allocate on the heap, no fixed storage proof"
+      else
+        "unknown allocation effect (#{diagnostic.message})"
+      end
     end
 
     # Include a short type name for the failing call without copying
     # argument values or arbitrary receiver expressions into diagnostics.
-    private def call_name(tree : SyntaxTree, call : SyntaxNode) : String
+    private def self.call_name(tree : SyntaxTree, call : SyntaxNode) : String
       name = call.name || "<unknown>"
       return name unless receiver_ref = call.receiver_argument_children.try(&.first)
       receiver = tree.resolve(receiver_ref)

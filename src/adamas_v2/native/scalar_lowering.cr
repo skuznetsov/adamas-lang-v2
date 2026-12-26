@@ -264,7 +264,7 @@ module AdamasV2
             end
             return append(ScalarNodeKind::UInt64Literal, syntax_node.span, unsigned, nil, nil, [] of NodeRef)
           end
-          if @export_kind.borrows_bytes? && integer_literal.kind.in?(IntegerLiteralKind::DecimalUInt32, IntegerLiteralKind::HexUInt32)
+          if (@export_kind.borrows_bytes? || (adamas && @stack_object_profile)) && integer_literal.kind.in?(IntegerLiteralKind::DecimalUInt32, IntegerLiteralKind::HexUInt32)
             unsigned = integer_literal.value
             unless unsigned.is_a?(UInt64) && unsigned <= UInt32::MAX
               fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "UInt32 literal has an invalid typed payload", syntax_node.span)
@@ -290,6 +290,12 @@ module AdamasV2
                          fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "Bool literal payload must be true or false", syntax_node.span)
                        end
           append(ScalarNodeKind::Bool, syntax_node.span, nil, nil, nil, [] of NodeRef, bool_value)
+        when .instance_variable?
+          name = "@#{syntax_node.name.try(&.lchop("@"))}"
+          if @stack_object_profile.try(&.mixed?) && (slot = @local_slots[name]?)
+            return append(ScalarNodeKind::LocalRead, syntax_node.span, nil, slot, name, [] of NodeRef)
+          end
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "instance variable requires a declared stack receiver field", syntax_node.span)
         when .var?
           name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "variable node has no name", syntax_node.span)
           if @stack_objects.has_key?(name)
@@ -498,20 +504,20 @@ module AdamasV2
         if args.size != shape.fields.size
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "stack object arguments differ from the initializer", syntax_node.span)
         end
-        if @stack_bytes + args.size * 4 > ScalarStackObjectProfile::MAX_BYTES
+        if @stack_bytes + shape.storage_bytes > ScalarStackObjectProfile::MAX_BYTES
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "object storage exceeds #{ScalarStackObjectProfile::MAX_BYTES} bytes in one invocation", syntax_node.span)
         end
         values = args.map { |ref| lower_node(syntax_tree, ref) }
         if @local_slots.has_key?(name) || @stack_objects.has_key?(name)
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "stack object target is bound by its constructor arguments", syntax_node.span)
         end
-        unless values.all? { |value| type_of(value).int32? }
-          fail_lowering(NativeDiagnosticCode::InvalidType, "stack object fields require Int32 values", syntax_node.span)
+        unless values.each_with_index.all? { |value, index| type_of(value) == shape.field_type(index) }
+          fail_lowering(NativeDiagnosticCode::InvalidType, "stack object field values must match their declared types", syntax_node.span)
         end
         first = @local_names.size.to_i32
-        shape.fields.each { |field| bind_local(ScalarStackObjectProfile.slot_name(name, field), ScalarValueType::Int32) }
+        shape.fields.each_with_index { |field, index| bind_local(ScalarStackObjectProfile.slot_name(name, field), shape.field_type(index)) }
         @stack_objects[name] = {shape, first}
-        @stack_bytes += args.size * 4
+        @stack_bytes += shape.storage_bytes
         return append(ScalarNodeKind::StackObjectInit, syntax_node.span, nil, first, name, values)
       end
 
@@ -736,6 +742,23 @@ module AdamasV2
       if profile = @stack_object_profile
         if profile.constructor(syntax_node)
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "stack object construction requires a fresh direct function local", syntax_node.span)
+        end
+        if (stack_receiver = profile.method_receiver(syntax_node)) && (binding = @stack_objects[stack_receiver]?)
+          if wrapper || propagation_span || (@match_depth > 0 && @match_bindings.has_key?(stack_receiver))
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "stack method requires an unshadowed receiver and a direct call", syntax_node.span)
+          end
+          resolver = @call_resolver || fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "missing stack call resolver", syntax_node.span)
+          name = syntax_node.name.not_nil!
+          args = syntax_node.children.skip(1)
+          target = resolver.resolve("#{binding[0].owner}##{name}", args.size, syntax_node.span)
+          types = target.parameter_types
+          arguments = args.map { |ref| lower_node(syntax_tree, ref) }
+          unless arguments.size == types.size && arguments.each_with_index.all? { |argument, i| type_of(argument) == types[i] }
+            fail_lowering(NativeDiagnosticCode::InvalidType, "method arguments differ from their declared types", syntax_node.span)
+          end
+          return append(ScalarNodeKind::StackMethodCall, syntax_node.span, nil, binding[1], name, arguments,
+            function_ref: target.reference, call_result_type: target.result_type,
+            function_name_span: syntax_node.name_span, function_syntax_ref: syntax_node.ref)
         end
         if (stack_name = profile.getter_receiver(syntax_node)) && (binding = @stack_objects[stack_name]?)
           if @match_depth > 0 && @match_bindings.has_key?(stack_name)
@@ -1447,7 +1470,7 @@ module AdamasV2
         else_value = wrap_union_arm(else_value)
       end
       result_type = ScalarFailureFlow.arm_type(type_of(then_value), type_of(else_value), terminates?(then_value), terminates?(else_value))
-      unless result_type && result_type.scoped_to?(@export_kind)
+      unless result_type && (result_type.scoped_to?(@export_kind) || (result_type.u_int32? && @stack_object_profile))
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{form} arms must produce the same supported value type", syntax_node.span)
       end
       append(kind, syntax_node.span, nil, nil, nil, [condition, then_value, else_value])
@@ -1539,7 +1562,7 @@ module AdamasV2
       when .stack_object_init?
         ScalarValueType::NoValue
       when .stack_object_read?
-        ScalarValueType::Int32
+        @local_types[local_slot.not_nil!]
       when .local_read?
         @local_types[local_slot.not_nil!]
       when .assign?

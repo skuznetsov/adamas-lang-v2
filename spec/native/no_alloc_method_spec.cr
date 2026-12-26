@@ -246,9 +246,10 @@ describe "no alloc proof lifetime" do
     end
   end
 
-  it "does not skip an unused class promise when a root definition selects scalar lowering" do
+  it "checks mixed promises even when the root function is unused" do
     source = method_contract_source + "\ndef root(x : Int32) : Int32 no alloc\n  x\nend\n"
-    check_method_contract(source, {"instance method", "outside", "no alloc"})
+    check_method_contract(source)
+    check_method_contract(source.sub("  x\nend", "  missing(x)\nend"), {"root", "missing", "missing(x)"})
   end
 end
 
@@ -285,5 +286,169 @@ describe "nonconstructing method dependencies" do
       frames.keys.map(&.name).sort.should eq(["left", "right"])
       frames.values.all? { |frame| frame.peak_bytes == 0 }.should be_true
     end
+  end
+end
+
+private def mixed_contract_source(body = "add(@value, delta)", helper = "x + y") : String
+  <<-ADM
+    class Cell
+      def initialize(@value : ::Int32)
+      end
+      def bump(delta : ::Int32) : ::Int32 no alloc
+        #{body}
+      end
+    end
+    def add(x : Int32, y : Int32) : Int32
+      #{helper}
+    end
+    def run(x : Int32) : Int32 no alloc
+      item = Cell.new(x)
+      item.bump(1)
+    end
+    puts(run(41))
+    puts(run(19))
+    ADM
+end
+
+describe "mixed no alloc call paths" do
+  it "executes a function, an instance method and another function in order" do
+    check_method_contract(mixed_contract_source)
+    check_method_contract(mixed_contract_source.sub(" no alloc", ""))
+    check_method_contract(mixed_contract_source.sub("Int32 no alloc\n  item", "Int32\n  item"))
+  end
+
+  it "keeps the method and unmarked helper in a rejected path" do
+    source = mixed_contract_source(helper: "Array(Int32).new")
+    check_method_contract(source, {"Cell#bump -> add", "new", "Array(Int32).new"})
+  end
+
+  it "refuses a broken unused method even if main calls only a function" do
+    source = mixed_contract_source("missing(delta)").sub("item = Cell.new(x)\n  item.bump(1)", "x + 1")
+    check_method_contract(source, {"Cell#bump", "missing", "missing(delta)"})
+  end
+
+  it "does not let recursion hide live object storage" do
+    check_method_contract(mixed_contract_source("run(delta)"), {"Cell#bump", "recursive", "run(delta)"})
+  end
+end
+
+private def typed_mixed_source : String
+  <<-ADM
+    class Reading
+      def initialize(@enabled : Bool, @small : UInt32, @wide : UInt64, @value : Int32)
+      end
+      def choose(delta : Int32) : Int32 no alloc
+        if @enabled && valid(@small, @wide)
+          @value + delta
+        else
+          0
+        end
+      end
+    end
+    def valid(small : UInt32, wide : UInt64) : Bool
+      small == 4294967295_u32 && wide == 18446744073709551615_u64
+    end
+    def answer(value : Int32) : Int32 no alloc
+      item = Reading.new(true, 4294967295_u32, 18446744073709551615_u64, value)
+      item.choose(1)
+    end
+    answer(41)
+    ADM
+end
+
+private def check_mixed_result(source : String) : Nil
+  with_method_contract do |project, session, _environment|
+    root = File.join(project, "main.adm")
+    File.write(root, source)
+    parsed = session.run(root_path: root)
+    parsed.readiness.ready_for_semantic_phase?.should be_true, parsed.diagnostics.first?.try(&.message)
+    compiler = AdamasV2::NativeSliceCompiler.new(AdamasV2::SpecSupport.toolchain_manifest_path)
+    {"debug", "release"}.each do |mode|
+      result = compiler.compile(parsed, File.join(project, mode), AdamasV2::PinnedCrystalProfileLock::TARGET, mode, harness: true)
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      stdout = IO::Memory.new
+      Process.run(result.executable_path.not_nil!, output: stdout).success?.should be_true
+      stdout.to_s.should eq("VALUE 42\n")
+    end
+  end
+end
+
+describe "mixed scalar receiver storage" do
+  it "transports exact field values in a pure executable without a pinned output environment" do
+    check_mixed_result(typed_mixed_source)
+  end
+
+  it "passes a getter result into an ordinary UInt32 helper without a hosted export" do
+    check_mixed_result(<<-ADM)
+      class Code
+        def initialize(@n : UInt32)
+        end
+        def get() : UInt32
+          @n
+        end
+      end
+      def valid(value : UInt32) : Bool
+        value == 42_u32
+      end
+      def run(x : Int32) : Int32 no alloc
+        code = Code.new(42_u32)
+        if valid(code.get())
+          x
+        else
+          0
+        end
+      end
+      run(42)
+      ADM
+  end
+
+  it "supports a typed receiver without any root function declarations" do
+    source = method_contract_source.sub("initialize(@value : ::Int32)", "initialize(@value : ::Int32, @flag : ::Bool)")
+      .sub("::Cell.new(value)", "::Cell.new(value, true)").sub("Cell.new(0)", "Cell.new(0, false)")
+      .sub("@value + delta", "if @flag\n      @value + delta\n    else\n      0\n    end")
+    check_method_contract(source)
+  end
+
+  it "rejects a method writing a field or leaking a local" do
+    check_method_contract(mixed_contract_source("@value = delta\n    delta"), {"Cell#bump", "assignment", "@value"})
+    check_method_contract(mixed_contract_source("copy = Cell.new(delta)\n    copy"), {"Cell#bump", "escape", "copy"})
+  end
+
+  it "resolves homonymous methods by exact receiver and rejects implicit shadowing" do
+    other = <<-ADM
+      class Other
+        def initialize(@value : Int32)
+        end
+        def bump(delta : Int32) : Int32
+          @value - delta
+        end
+      end
+      ADM
+    source = other + "\n" + mixed_contract_source.sub("item.bump(1)", "second = Other.new(9)\n  item.bump(3) - second.bump(7)")
+    check_method_contract(source)
+    shadow = mixed_contract_source.sub("  def bump", "  def add(x : Int32, y : Int32) : Int32\n    x - y\n  end\n  def bump")
+    check_method_contract(shadow, {"Cell#bump", "shadow", "add(@value, delta)"})
+    inherited = mixed_contract_source("object_id()") + "\ndef object_id() : Int32\n  42\nend\n"
+    check_method_contract(inherited, {"Cell#bump", "shadow", "object_id()"})
+  end
+
+  it "counts the maximum live mixed path, sharing bytes between sibling calls" do
+    wide = <<-ADM
+      class Wide
+        def initialize(@a : UInt64, @b : UInt64, @c : UInt64, @d : UInt64)
+        end
+      end
+      ADM
+    locals = 64.times.map { |i| "p#{i} = Wide.new(1_u64, 2_u64, 3_u64, 4_u64)" }.join("\n    ")
+    source = wide + "\n" + mixed_contract_source("#{locals}\n    add(@value, delta)")
+    # 63 * 32 + 8 * 4 live bytes in the caller, plus 64 * 32 in bump.
+    outer = 63.times.map { |i| "w#{i} = Wide.new(1_u64, 2_u64, 3_u64, 4_u64)" }.join("\n  ")
+    tail = 7.times.map { |i| "v#{i} = Cell.new(x)" }.join("\n  ")
+    source = source.sub("item = Cell.new(x)", "#{outer}\n  #{tail}\n  item = Cell.new(x)\n  _ = item.bump(1)")
+    check_method_contract(source)
+    check_method_contract(source.sub("puts(run(41))", "holder = Cell.new(1)\nputs(run(41))"),
+      {"mixed program", "4100 live object bytes", "run(41)"})
+    check_method_contract(source.sub("v0 = Cell.new(x)", "extra = Cell.new(x)\n  v0 = Cell.new(x)"),
+      {"run", "4100 live object bytes", "item.bump(1)"})
   end
 end
