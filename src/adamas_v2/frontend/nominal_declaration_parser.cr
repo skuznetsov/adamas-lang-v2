@@ -296,6 +296,7 @@ module AdamasV2
                             body_owner_kind = case declaration_kind
                                               when "module" then NominalBodyOwnerKind::Module
                                               when "struct" then NominalBodyOwnerKind::Struct
+                                              when "class"  then is_abstract ? NominalBodyOwnerKind::AbstractClass : NominalBodyOwnerKind::Class
                                               else               NominalBodyOwnerKind::Class
                                               end
                             body, terminator = parse_nominal_body(separated, statements, body_owner_kind)

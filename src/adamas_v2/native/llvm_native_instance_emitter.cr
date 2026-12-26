@@ -2,6 +2,7 @@ require "./project_native_instance_emission_plan"
 require "./native_instance_optimization"
 require "./native_instance_integer_ranges"
 require "./llvm_native_instance_ownership"
+require "./native_instance_method_frames"
 
 module AdamasV2
   class NativeInstanceEmissionError < Exception
@@ -120,7 +121,8 @@ module AdamasV2
       @walk_root_prefix = !ownership && !@plan.runtime_facts.publishes_roots_once?
       @lines = [] of String?
       @ownership = LLVMNativeInstanceOwnership.new(ownership, @optimization.elide_local_ownership?, @lines) if ownership
-      @method_stack = ownership.is_a?(NativeInstanceMainFrame) && ownership.method_frame_bytes > 0
+      @contract_frames = NativeInstanceOwnership.contract_frames(@plan)
+      @all_methods_on_stack = ownership.is_a?(NativeInstanceMainFrame) && ownership.method_frame_bytes > 0
       @main_values = {} of Int32 => String
       @selected_roots = {} of Int32 => String
       @next_check = 0
@@ -237,11 +239,12 @@ module AdamasV2
         # Sites can create different classes, and each needs its own layout.
         sites = {} of Int32 => ProjectNativeInstancePlannedClass
         ir.each_allocation { |site, klass| sites[site.result_id.not_nil!] = @plan.class_for(klass.type_key) }
-        if allocation && @method_stack && !factory_result
+        if allocation && stack_method?(ir) && !factory_result
           # All links between fresh objects stay in this invocation.
           # Reserve distinct storage per site. Header and
           # field initialization still run at the original source operations.
           sites.each do |id, site|
+            next if virtual_allocation?(ir, id)
             @lines << "  #{value_name(id)} = alloca i8, i64 #{site.layout.size_bytes}, align 8"
           end
           ir.operations.each { |operation| emit_factory_storage(operation) }
@@ -342,7 +345,7 @@ module AdamasV2
                     value_name(result_id)
                   end
             suffix = allocation_index == 0 ? "method_#{method_index}" : "method_#{method_index}_alloc_#{result_id}"
-            unless @method_stack || factory_result
+            unless stack_method?(ir) || factory_result
               emit_allocation(sites[result_id].layout, raw, suffix)
               root = "%result_root"
               if allocation_index > 0
@@ -1518,7 +1521,7 @@ module AdamasV2
       if count > 0
         # A factory passes on a part of the storage that its caller provides.
         passes_storage = caller_owned_factory_site_count(ir) > 0
-        raise NativeInstanceEmissionError.new("InvalidFactoryResult", "factory call has no caller storage") unless passes_storage || @method_stack
+        raise NativeInstanceEmissionError.new("InvalidFactoryResult", "factory call has no caller storage") unless passes_storage || @all_methods_on_stack
         storage = Array(String).new(count) do |site_index|
           passes_storage ? factory_result_storage_argument(root_offset + site_index) : @ownership.not_nil!.factory_result_pointer(result_id, site_index)
         end
@@ -1566,9 +1569,13 @@ module AdamasV2
       count > 1 || (count == 1 && !ir.return_choice.nil?)
     end
 
+    private def stack_method?(ir : ProjectNativeInstanceMethodIR) : Bool
+      @all_methods_on_stack || @contract_frames.has_key?(ir.method)
+    end
+
     # The internal root parameter must agree at the declaration and every call.
     private def uses_method_roots?(ir : ProjectNativeInstanceMethodIR) : Bool
-      !@method_stack && !@field_schedule.try(&.virtualized?(ir))
+      !stack_method?(ir) && !@field_schedule.try(&.virtualized?(ir))
     end
 
     private def virtual_allocation?(ir : ProjectNativeInstanceMethodIR, id : Int32) : Bool

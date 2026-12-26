@@ -166,8 +166,22 @@ module AdamasV2
       getter nodes = {} of Tuple(Int64, Int64) => Tuple(ScalarNodeKind, SyntaxNode)
 
       getter match_context : ScalarMatchContext?
+      getter stack_object_profile : ScalarStackObjectProfile?
+      @stack_locals = {} of String => ScalarStackObjectProfile::Shape
 
-      def initialize(@kind : ScalarExportKind, @domain : DeclaredFailureDomain? = nil, @match_context : ScalarMatchContext? = nil)
+      def bind_stack_local!(target : SyntaxNode, shape : ScalarStackObjectProfile::Shape) : Nil
+        unless target.kind.var? && (name = target.name) && !@stack_locals.has_key?(name)
+          raise ArgumentError.new("stack object must bind a fresh local")
+        end
+        @stack_locals[name] = shape
+      end
+
+      def stack_getter?(node : SyntaxNode) : Bool
+        return false unless receiver = @stack_object_profile.try(&.getter_receiver(node))
+        !@stack_locals[receiver]?.try(&.getter_field(node.name.not_nil!)).nil?
+      end
+
+      def initialize(@kind : ScalarExportKind, @domain : DeclaredFailureDomain? = nil, @match_context : ScalarMatchContext? = nil, @stack_object_profile : ScalarStackObjectProfile? = nil)
       end
 
       def add!(kind : ScalarNodeKind, node : SyntaxNode) : Nil
@@ -290,10 +304,11 @@ module AdamasV2
       export_kind = expected_export.try(&.kind) || ScalarExportKind::Scalar
       validate_inventory!(source_origins, inventory, budget, export_kind)
 
+      stack_profile = ScalarStackObjectProfile.build(source_origins) if inventory.no_alloc_count > 0
       root_nodes = top_level_refs(root_origin)
       expected_roots = root_nodes.reject do |ref|
         node = root_origin.tree.resolve(ref)
-        ProjectFunctionInventory.candidate_definition?(source_origins, root_origin, node) || inventory.failure_declaration?(root_origin, node) || node.kind.require?
+        ProjectFunctionInventory.candidate_definition?(source_origins, root_origin, node) || inventory.failure_declaration?(root_origin, node) || node.kind.require? || stack_profile.try(&.owns?(ref))
       end
       unless same_source_ref_sequence?(source_origins, root_statement_refs, root_origin, expected_roots)
         raise ArgumentError.new("project main statement refs differ from the authenticated root source")
@@ -315,6 +330,7 @@ module AdamasV2
       nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
     ) : Nil
       root_origin = source_origins.root_origin
+      stack_profile = ScalarStackObjectProfile.build(source_origins) if inventory.no_alloc_count > 0
       scalar_arenas = Set(ArenaId).new
       scalar_arenas << main.arena_id if main
       pending = [] of FunctionRef
@@ -332,7 +348,7 @@ module AdamasV2
         next unless checked_bodies.add?(reference)
         candidate = inventory.resolve(reference)
         body = reachable_bodies[reference]? || raise ArgumentError.new("reachable function has no published body record")
-        validate_body!(source_origins, inventory, candidate, body, budget, expected_export)
+        validate_body!(source_origins, inventory, candidate, body, budget, expected_export, stack_profile)
         if expected_export && expected_export.reference == reference && expected_export.abi.status_map
           roots = body.tree.resolve(body.tree.root).children
           unless roots.size == 1 && body.tree.resolve(roots.first).handler.try(&.status_export?)
@@ -349,10 +365,20 @@ module AdamasV2
       # Recheck the exact, source-authenticated bodies at publication and
       # emission. No cached verdict or caller-supplied call list is trusted.
       if inventory.no_alloc_count > 0
+        allowed_stack_bodies = Set(FunctionRef).new
         refusal = ProjectNoAlloc.new(inventory, budget).check do |candidate|
+          allowed_stack_bodies << candidate.reference
           reachable_bodies[candidate.reference].tree
         end
         raise ArgumentError.new(refusal.message) if refusal
+        if stack_profile
+          reachable_bodies.each do |reference, body|
+            next if allowed_stack_bodies.includes?(reference)
+            if body.tree.nodes.any? { |node| node.kind.stack_object_init? || node.kind.stack_object_read? }
+              raise ArgumentError.new("stack object requires a no alloc contract or checked helper")
+            end
+          end
+        end
       end
 
       charge_count!(budget, root_origin.tree.resolve(root_origin.tree.root).span, reachable_bodies.size.to_i64)
@@ -415,10 +441,11 @@ module AdamasV2
         charge_count!(budget, origin.tree.resolve(origin.tree.root).span, origin.tree.node_count)
         top_refs = top_level_refs(origin)
         if origin.same?(root_origin)
-          sources = ExportIntrinsicSources.new(ScalarExportKind::Scalar, match_context: main.match_context) if inventory.match_domains
+          stack_profile = ScalarStackObjectProfile.build(origins) if inventory.no_alloc_count > 0
+          sources = ExportIntrinsicSources.new(ScalarExportKind::Scalar, match_context: main.match_context, stack_object_profile: stack_profile) if inventory.match_domains || stack_profile
           top_refs.each do |ref|
             node = origin.tree.resolve(ref)
-            if ProjectFunctionInventory.candidate_definition?(origins, origin, node) || inventory.failure_declaration?(origin, node) || node.kind.require?
+            if ProjectFunctionInventory.candidate_definition?(origins, origin, node) || inventory.failure_declaration?(origin, node) || node.kind.require? || stack_profile.try(&.owns?(ref))
               next
             end
             validate_scalar_source_node!(origin, ref, budget, nominal_method_inventory, sources)
@@ -500,6 +527,17 @@ module AdamasV2
         budget.consume!(origin.tree.resolve(children.last).span)
         validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
       when .assign?
+        if export_sources && (profile = export_sources.stack_object_profile) && (shape = profile.assignment_constructor(node))
+          unless profile.initializer?(node.ref)
+            raise ArgumentError.new("stack object must be a direct function local")
+          end
+          export_sources.add!(ScalarNodeKind::StackObjectInit, node)
+          validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
+          ctor = origin.tree.resolve(children.last)
+          ctor.children.skip(1).each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, export_sources, failure_context) }
+          export_sources.bind_stack_local!(origin.tree.resolve(children.first), shape)
+          return
+        end
         unless children.size == 2
           raise ArgumentError.new("scalar assignment requires a target and one value")
         end
@@ -543,7 +581,10 @@ module AdamasV2
         if children.any? { |child| origin.tree.resolve(child).kind.block_argument? }
           raise ArgumentError.new("scalar calls do not admit explicit block arguments")
         end
-        if form.implicit? && children.empty? && export_sources && export_sources.match_context
+        if export_sources && export_sources.stack_getter?(node)
+          export_sources.add!(ScalarNodeKind::StackObjectRead, node)
+          validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
+        elsif form.implicit? && children.empty? && export_sources && export_sources.match_context
           # The parser sees an unseeded ok(name) read as an implicit call.
           # Require a validated private-slot read at exactly this source span.
           export_sources.add!(ScalarNodeKind::LocalRead, node)
@@ -728,6 +769,7 @@ module AdamasV2
       body : ProjectScalarFunctionBody,
       budget : ScalarCompileBudget,
       export : ProjectScalarExport?,
+      stack_profile : ScalarStackObjectProfile? = nil,
     ) : Nil
       origin = candidate.origin
       export_kind = export.try(&.kind) || ScalarExportKind::Scalar
@@ -879,7 +921,12 @@ module AdamasV2
       end
 
       body_roots = function_body_roots(origin, body_source)
-      export_sources = ExportIntrinsicSources.new(export_kind, candidate.failure_domain, body.tree.match_context) if export_kind.borrows_bytes? || body.tree.uses_local_union? || candidate.failure_domain || inventory.match_domains
+      if retained = body.tree.stack_object_profile
+        unless stack_profile && retained.tree.same?(origin.tree) && stack_profile.tree.same?(origin.tree)
+          raise ArgumentError.new("stack object profile differs from the exact project source")
+        end
+      end
+      export_sources = ExportIntrinsicSources.new(export_kind, candidate.failure_domain, body.tree.match_context, stack_profile) if export_kind.borrows_bytes? || body.tree.uses_local_union? || candidate.failure_domain || inventory.match_domains || stack_profile
       body_roots.each { |ref| validate_scalar_source_node!(origin, ref, budget, export_sources: export_sources, failure_context: candidate.fallible?) }
       validate_export_intrinsics!(origin, body.tree, export_sources, budget) if export_sources
       validate_sequence_tree!(origins, body.tree, origin, body_roots, budget)
@@ -944,13 +991,25 @@ module AdamasV2
         # Conditional arms wrap at the operand span. An explicit cast
         # covers its operand and the cast's authored target.
         explicit_wrap = node.kind.union_wrap? && node.span.end_byte > tree.resolve(node.children.first).span.end_byte
-        next unless node.kind.failure_variant? || node.kind.export_call_result || node.kind.frame_status_literal? || node.kind.union_test? || explicit_wrap
+        next unless node.kind.failure_variant? || node.kind.export_call_result || node.kind.frame_status_literal? || node.kind.union_test? || explicit_wrap || node.kind.stack_object_init? || node.kind.stack_object_read?
         key = {node.span.start_byte, node.span.end_byte}
         kind, source = sources.nodes.delete(key) || raise ArgumentError.new("export intrinsic has no exact source form")
         unless node.kind == kind
           raise ArgumentError.new("export intrinsic kind differs from its source form")
         end
-        if kind.failure_variant?
+        if kind.stack_object_init? || kind.stack_object_read?
+          operands = if kind.stack_object_init?
+                       ctor = origin.tree.resolve(source.children.last)
+                       ctor.children.skip(1)
+                     else
+                       [] of NodeRef
+                     end
+          children = node.children
+          unless children.size == operands.size && children.each_with_index.all? { |ref, index| same_span?(tree.resolve(ref).span, origin.tree.resolve(operands[index]).span, origin.revision) }
+            raise ArgumentError.new("stack object operands differ from their exact source")
+          end
+          next
+        elsif kind.failure_variant?
           literal = sources.match_context.try(&.literal(source))
           unless node.value == sources.domain.try(&.tag(origin.tree, source)) &&
                  (!literal || sources.domain.not_nil!.fields_for(literal[0]).empty?)

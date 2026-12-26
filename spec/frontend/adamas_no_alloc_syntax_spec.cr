@@ -72,7 +72,6 @@ describe "NoAllocRestriction ownership" do
 
   it "rejects unsupported owners, repeated clauses and reversed ordering" do
     [
-      "class Reader\n  def read() : Int32 no alloc\n    1\n  end\nend",
       "def read(x : type T) -> T no alloc\n  x\nend",
       "def read(x : Int32 = 1) : Int32 no alloc\n  x\nend",
       "def read() : Int32 no alloc no alloc\n  1\nend",
@@ -121,6 +120,56 @@ describe "NoAllocRestriction ownership" do
     expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, tree.nodes,
         language_profile: AdamasV2::SourceLanguageProfile::Crystal)
+    end
+  end
+end
+
+describe "NoAllocRestriction on instance methods" do
+  it "retains the exact marker after the result of a concrete class method" do
+    tree = no_alloc_tree("class Reader\n  def local(value : ::Int32) : ::Int32 no\talloc\n    value\n  end\nend")
+    definition = tree.nodes.find(&.kind.method_def?).not_nil!
+    signature = tree.resolve(definition.children.first)
+    signature.kind.method_signature?.should be_true
+    signature.children.size.should eq(3)
+    tree.resolve(signature.children[0]).kind.method_parameter?.should be_true
+    result = tree.resolve(signature.children[1])
+    result.kind.path?.should be_true
+    result.path_is_absolute.should be_true
+    marker = tree.resolve(signature.children.last)
+    marker.kind.no_alloc_restriction?.should be_true
+    no_alloc_text(tree.revision, marker.span).should eq("no\talloc")
+  end
+
+  it "rejects unsupported instance owners and signatures" do
+    [
+      "class Reader\n  def self.local(value : ::Int32) : ::Int32 no alloc\n    value\n  end\nend",
+      "module Reader\n  def local(value : ::Int32) : ::Int32 no alloc\n    value\n  end\nend",
+      "struct Reader\n  def local(value : ::Int32) : ::Int32 no alloc\n    value\n  end\nend",
+      "abstract class Reader\n  def local(value : ::Int32) : ::Int32 no alloc\n    value\n  end\nend",
+      "abstract class Reader\n  abstract def local(value : ::Int32) : ::Int32 no alloc\nend",
+      "class Reader\n  def initialize() : ::Int32 no alloc\n    1\n  end\nend",
+      "class Reader\n  def local(value : ::Int32 = 1) : ::Int32 no alloc\n    value\n  end\nend",
+      "class Reader\n  def local(value) : ::Int32 no alloc\n    value\n  end\nend",
+      "class Reader\n  def local(value : ::Int32) no alloc\n    value\n  end\nend",
+      "class Reader\n  def local(*values : ::Int32) : ::Int32 no alloc\n    1\n  end\nend",
+      "class Reader\n  def local(external value : ::Int32) : ::Int32 no alloc\n    value\n  end\nend",
+      "class Reader\n  def local(value : ::Int32) : ::Int32 no alloc no alloc\n    value\n  end\nend",
+      "class Reader\n  def local(value : ::Int32) : ::Int32 no alloc forall T\n    value\n  end\nend",
+      "class Reader\n  private def local(value : ::Int32) : ::Int32 no alloc\n    value\n  end\nend",
+      "class Reader\n  def local(@value : ::Int32) : ::Int32 no alloc\n    1\n  end\nend",
+    ].each do |source|
+      result = no_alloc_parse(source)
+      result.status.complete?.should be_false, source
+      result.tree.should be_nil
+    end
+  end
+
+  it "rejects an omitted instance marker even when the arena has no orphan nodes" do
+    tree = no_alloc_tree("class Reader\n  def local(value : ::Int32) : ::Int32 no alloc\n    value\n  end\nend")
+    root, nodes = no_alloc_without_marker(tree)
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, root, nodes,
+        language_profile: AdamasV2::SourceLanguageProfile::ExperimentalAdamas)
     end
   end
 end

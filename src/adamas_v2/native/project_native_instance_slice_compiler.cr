@@ -139,6 +139,7 @@ module AdamasV2
                   built.program
                 when ProjectNativeInstanceProgramRejected
                   code = case built.code
+                         when "NoAllocUnproven"                then NativeDiagnosticCode::NoAllocUnproven
                          when "UseAfterForeignKeyConsumption"  then NativeDiagnosticCode::InvalidType
                          when "UnsupportedForeignKeyRebinding" then NativeDiagnosticCode::UnsupportedSyntax
                          end
@@ -160,6 +161,7 @@ module AdamasV2
       end
 
       plan = ProjectNativeInstanceEmissionPlan.build(program, facts)
+      NativeInstanceOwnership.contract_frames(plan)
       staging = staging_factory.call
       artifact = LLVMNativeInstanceBackend.new(@manifest_path, @instance_optimization).compile(plan, staging, mode)
       executable_relative = validate_artifact!(artifact, staging, facts)
@@ -169,6 +171,10 @@ module AdamasV2
         verify_strict_signature!(collector)
       end
       ProjectNativeInstanceSliceReady.new(artifact, executable_relative)
+    rescue error : NativeInstanceContractError
+      ProjectNativeInstanceSliceRefused.new(NativeDiagnostic.new(
+        NativeDiagnosticCode::NoAllocUnproven, error.message.not_nil!, error.span,
+      ))
     rescue error : NativeInstanceRuntimeFactsError | NativeTargetFactsError
       refused(NativeDiagnosticCode::TargetMismatch, "selected instance runtime or target facts were rejected: #{error.message}")
     rescue error : ProjectNativeInstanceEmissionPlanError | NativeInstanceEmissionError

@@ -67,7 +67,7 @@ module AdamasV2
     def initialize(@session : ParseSession, @expressions : ExpressionParser)
     end
 
-    def parse_header(keyword : ParseToken, name_description : String, *, root : Bool = false) : DefinitionHeaderParts
+    def parse_header(keyword : ParseToken, name_description : String, *, root : Bool = false, concrete_class_instance : Bool = false) : DefinitionHeaderParts
       root_c_export = root && keyword.value == "fun"
       adamas_binders = root && !root_c_export && @session.language_profile.experimental_adamas?
       prefix = @session.with_floor_division_tokens do
@@ -143,9 +143,18 @@ module AdamasV2
       restriction_end = failure_restriction.try { |ref| @session.span_for(ref).end_byte } || header_end
       no_alloc_restriction = parse_no_alloc_restriction(
         restriction_end,
-        allowed: root && @session.language_profile.experimental_adamas? &&
+        allowed: @session.language_profile.experimental_adamas? &&
                  prefix.receiver.nil? && !result_type.nil? && extension.nil? &&
-                 (result_arrow.nil? || !failure_restriction.nil?),
+                 ((root && (result_arrow.nil? || !failure_restriction.nil?)) ||
+                  (concrete_class_instance && name.value != "initialize" && !result_colon.nil? &&
+                   failure_restriction.nil? &&
+                   result_type.try { |ref| @session.node_for(ref).kind.common_type_root? } == true &&
+                   parameters.all? do |parameter|
+                     parameter.restriction.try { |ref| @session.node_for(ref).kind.common_type_root? } == true &&
+                       parameter.default_value.nil? && parameter.special_node.nil? &&
+                       parameter.external_name_token.nil? && parameter.splat_token.nil? &&
+                       !parameter.instance_variable && parameter.type_binder.nil?
+                   end)),
       )
       if no_alloc_restriction
         no_alloc_end = @session.span_for(no_alloc_restriction).end_byte
@@ -231,7 +240,7 @@ module AdamasV2
       return unless words = no_alloc_keyword(previous_end)
       keyword, word = words
       unless allowed
-        @session.unsupported(keyword.span, "'no alloc' requires a concrete root callable with a supported result restriction")
+        @session.unsupported(keyword.span, "'no alloc' requires a concrete root callable or supported class instance method")
       end
       @session.consume_item
       @session.skip_horizontal_space

@@ -98,6 +98,10 @@ module AdamasV2
         ))
       end
 
+      restrictions = ScalarRestrictionNativePreflight.new(origins)
+      if restrictions.method_contract && (restrictions.required? || !origins.root_origin.tree.root_c_exports.empty?)
+        return restrictions.unproved_method
+      end
       unless origins.root_origin.tree.root_c_exports.empty?
         return compile_scalar_project(origins, destination, toolchain, mode, harness, macro_call_admission)
       end
@@ -108,9 +112,8 @@ module AdamasV2
         staging = create_staging_directory(parent, File.basename(destination))
         staging.not_nil!
       end
-      # Both scalar routes check authored contracts, including unused
-      # declarations. Instance lowering cannot discharge these obligations.
-      instance = if ScalarRestrictionNativePreflight.required?(origins)
+      # Every promise must reach a lowering that checks it, even if unused.
+      instance = if restrictions.required?
                    ProjectNativeInstanceSliceNotSelected.new
                  else
                    ProjectNativeInstanceSliceCompiler.new(@toolchain_manifest, @pinned_environment, @instance_optimization).compile(
@@ -119,6 +122,7 @@ module AdamasV2
                  end
       case instance
       when ProjectNativeInstanceSliceNotSelected
+        return restrictions.unproved_method if restrictions.method_contract
         # Existing graph and scalar routes remain eligible only when the
         # source selector found no declared-class constructor candidate.
       when ProjectNativeInstanceSliceRefused

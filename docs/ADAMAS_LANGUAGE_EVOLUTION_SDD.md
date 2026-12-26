@@ -690,8 +690,9 @@ inside the view. Decide this when a remainder needs reads at an offset.
 ### A checked allocation contract
 
 In a `.adm` file compiled with `--experimental-adamas`, append `no alloc`
-to a concrete root `def` or a body-bearing C export `fun`. Write the result
-type first, then any `fails` clause, then `no alloc` on the same line.
+to a concrete root `def`, a body-bearing C export `fun` or a public instance
+method of a concrete class. Write the result type first, then any root
+`fails` clause, then `no alloc` on the same line.
 The words remain ordinary identifiers outside this position. The Crystal
 profile has no allocation contract.
 
@@ -722,12 +723,87 @@ size.
 resolved scalar bodies by function identity. It admits fixed-size scalar
 and variant operations, borrowed byte access, output staging and internal
 calls with checked targets. For example, `ByteCount.new` lowers to a scalar
-conversion. A general object constructor lacks a placement proof in both
-build modes. Release-only optimizations cannot justify a promise. Unknown
-operations and unresolved, foreign or indirect calls fail the check.
-The concrete checker does not certify methods or generic specializations.
-A separate graph entry can coexist with an unused checked function, but
-cannot call through that boundary.
+conversion. Unknown operations and unresolved, foreign or indirect calls fail
+the check. A separate graph entry can coexist with an unused checked function,
+but cannot call through that boundary. Generic specializations remain outside
+this contract.
+
+#### Objects local to a root function
+
+```adm
+class LocalPair
+  def initialize(@left : Int32, @right : Int32)
+  end
+  def second() : Int32
+    @right
+  end
+end
+
+def pick(x : Int32) : Int32 no alloc
+  pair = LocalPair.new(1, x)
+  pair.second()
+end
+
+pick(42)
+```
+
+The [scalar object profile](../src/adamas_v2/native/scalar_stack_object_profile.cr)
+checks a single source file with closed class declarations, root functions and
+direct calls. Each admitted class has an empty initializer with typed `Int32`
+field parameters and only zero-argument field readers. Each construction must
+initialize a fresh, unconditional function local. Its only uses are exact
+reader calls. The compiler evaluates the arguments in order and reserves a
+private `i32` slot for each field, up to 4096 bytes per invocation. The validated
+body exposes this count as `ScalarTree#stack_object_bytes`. No object address
+or identity is materialized. LLVM may promote these slots to registers.
+The same rules apply to unannotated helpers reached by the declaration
+and to local objects inside a checked scalar C export. Object types cannot
+cross the C boundary or replace a hosted type such as `BorrowedBytes`.
+The receiver determines whether `size()` names a field reader or a byte
+view operation. Unused closed classes have no storage cost.
+Aliasing, reassignment, escape, initializer effects and builtin class names
+fail the [root object checks](../spec/native/no_alloc_root_objects_spec.cr).
+
+#### Objects local to an instance method
+
+```adm
+class Cell
+  def initialize(@value : ::Int32)
+  end
+  def read(delta : ::Int32) : ::Int32
+    @value + delta
+  end
+  def local(value : ::Int32) : ::Int32 no alloc
+    item = ::Cell.new(value)
+    item.read(1)
+  end
+end
+
+owner = Cell.new(0)
+puts(owner.local(41))
+```
+
+Use the pinned Crystal source profile and the native instance subset, including
+its absolute type names. The [method proof](../src/adamas_v2/native/native_instance_method_frames.cr)
+starts at each promised declaration, including unused ones. It binds the exact
+typed bodies, classes and target layouts. `NativeInstanceOwnership.contract_frames`
+reports each method's own bytes and peak live bytes. Each invocation owns its fresh
+objects. Links between them can form cycles. Storing a temporary through a
+borrowed receiver, returning a fresh reference, calling a factory that returns
+one, and observable finalization prevent this proof. The sum of aligned object
+sizes in a method plus the largest live nested call must fit 4096 bytes.
+Sequential sibling calls share that allowance. This bound covers object
+storage only. The rest of the stack frame and the caller are outside it.
+
+Both modes emit fixed stack storage for the proven methods, including
+unannotated allocating callees. Main and unrelated methods can still use
+the collector in the same executable. A release optimization that happens
+to remove an allocation cannot satisfy the contract. Combining instance
+promises with root contracts, typed failure declarations or C exports in
+one program currently fails closed. The [method tests](../spec/native/no_alloc_method_spec.cr)
+exercise mixed placement, compiler snapshots and the live byte boundary.
+
+#### Refusals and revalidation
 
 For example, adding `Array(Int32).new` inside `increment` produces
 `NoAllocUnproven` at the constructor with the path `checked -> increment`
@@ -750,10 +826,10 @@ Placement still matters outside the checked subset. One run of the
 [graph benchmark](../tools/benchmarks/graph_lifetime/README.md) measured a
 median of 2.1 ns with stack placement and 65.5 ns with elided heap objects.
 The stack version also folds to a constant, so these timings cannot isolate
-the cost of allocation. The current [placement pass](MEMORY_SDD.md#bounded-method-stack-placement)
-can keep a whole program on the collector when a single object escapes or
-exceeds its budget. Extending the promise to objects requires independent
-evidence for each function or region.
+the cost of allocation. The [whole-program placement pass](MEMORY_SDD.md#bounded-method-stack-placement)
+can fall back to the collector when a single object escapes or exceeds its
+budget. [Per-function placement](MEMORY_SDD.md#per-function-storage-under-no-alloc)
+still applies to each checked method in that program.
 
 ### Proposed order
 
@@ -762,8 +838,8 @@ evidence for each function or region.
 2. Fixed-size arrays of `Int32` with checked reads and writes in loops.
    Crystal sources have them as object fields.
 3. Growable arrays, after the decision about changes under a live view.
-4. Extend `no alloc` to object construction once per-function placement
-   proofs are available in both debug and release.
+4. Extend the checked object subset to more field types and borrowed
+   arguments once their lifetimes can be verified across calls.
 
 Safe parsers for binary formats behind a C interface are a suitable first
 workload. They need views, typed failures, [`match` over closed variants](ADAMAS_MATCH_SDD.md) and

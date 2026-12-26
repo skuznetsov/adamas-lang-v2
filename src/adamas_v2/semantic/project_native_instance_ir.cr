@@ -1548,7 +1548,10 @@ module AdamasV2
     getter message : String
     getter source : ProjectHirNodeHandle?
 
-    def initialize(@code : String, @message : String, @source : ProjectHirNodeHandle? = nil)
+    getter call_path : Array(ProjectNativeInstanceMethod)
+
+    def initialize(@code : String, @message : String, @source : ProjectHirNodeHandle? = nil,
+                   @call_path = [] of ProjectNativeInstanceMethod)
     end
   end
 
@@ -1556,7 +1559,10 @@ module AdamasV2
     getter code : String
     getter source : ProjectHirNodeHandle?
 
-    def initialize(@code : String, message : String, @source : ProjectHirNodeHandle? = nil)
+    getter call_path : Array(ProjectNativeInstanceMethod)
+
+    def initialize(@code : String, message : String, @source : ProjectHirNodeHandle? = nil,
+                   @call_path = [] of ProjectNativeInstanceMethod)
       super(message)
     end
   end
@@ -1732,7 +1738,7 @@ module AdamasV2
       builder = ProjectNativeInstanceMethodLowering.new(inventory, selected.not_nil!, core_bindings, macro_call_admission)
       ProjectNativeInstanceIRBuilt.new(builder.build)
     rescue ex : ProjectNativeInstanceIRRefusal
-      ProjectNativeInstanceIRRejected.new(ex.code, ex.message.not_nil!, ex.source)
+      ProjectNativeInstanceIRRejected.new(ex.code, ex.message.not_nil!, ex.source, ex.call_path)
     rescue ex : ArgumentError | IndexError | OverflowError
       ProjectNativeInstanceIRRejected.new("InvalidInstanceMethod", "instance method IR failed source or type validation")
     end
@@ -2187,7 +2193,7 @@ module AdamasV2
       begin
         leaf = lower_target(target, allow_allocation: allow_allocation)
       rescue error : ProjectNativeInstanceIRRefusal
-        raise refusal("UnsupportedLocalAllocationCall", "unsupported local receiver method: #{error.message}", error.source || source)
+        raise ProjectNativeInstanceIRRefusal.new("UnsupportedLocalAllocationCall", "unsupported local receiver method: #{error.message}", error.source || source, [target] + error.call_path)
       end
       # A target lowered earlier on a shorter path brings its own depth.
       raise too_deep(source) if @active.size + leaf.allocating_call_depth > MAX_ALLOCATING_CALL_DEPTH
@@ -2451,7 +2457,7 @@ module AdamasV2
         begin
           leaf = lower_target(target)
         rescue error : ProjectNativeInstanceIRRefusal
-          raise refusal("UnsupportedLocalAllocationCall", "unsupported local reference setter: #{error.message}", error.source || expression_handle)
+          raise ProjectNativeInstanceIRRefusal.new("UnsupportedLocalAllocationCall", "unsupported local reference setter: #{error.message}", error.source || expression_handle, [target] + error.call_path)
         end
         store = leaf.local_reference_setter || raise refusal("UnsupportedLocalAllocationCall", "reference setter must store one exact owner field and return a literal", expression_handle)
         return ProjectNativeInstanceIROperation.call_int32(result_id, receiver_id, ProjectNativeInstanceIRCall.new(leaf, value, nil, reference_id), expression_handle)
@@ -2489,7 +2495,7 @@ module AdamasV2
           begin
             getter_ir = lower_target(getter)
           rescue error : ProjectNativeInstanceIRRefusal
-            raise refusal("UnsupportedLocalAllocationCall", "unsupported reference getter: #{error.message}", error.source || expression_handle)
+            raise ProjectNativeInstanceIRRefusal.new("UnsupportedLocalAllocationCall", "unsupported reference getter: #{error.message}", error.source || expression_handle, [getter] + error.call_path)
           end
           field = getter_ir.reference_getter_read.try(&.field)
           unless field && (nominal = field.value_type.nominal_key)

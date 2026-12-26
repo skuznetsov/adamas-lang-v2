@@ -49,6 +49,9 @@ module AdamasV2
     @project_nominal_method_resolver : ProjectNominalStaticMethodCallResolver?
     @nominal_method_reservation : NominalStaticMethodReservation?
     @macro_call_admission : ProjectNativeMacroCallAdmission?
+    @stack_objects = {} of String => Tuple(ScalarStackObjectProfile::Shape, Int32)
+    @stack_bytes = 0
+    @stack_object_profile : ScalarStackObjectProfile?
 
     def initialize(
       @revision : SourceRevision,
@@ -108,11 +111,14 @@ module AdamasV2
       project_nominal_method_resolver : ProjectNominalStaticMethodCallResolver? = nil,
       nominal_method_reservation : NominalStaticMethodReservation? = nil,
       source_call_resolver : ScalarSourceCallResolver? = nil,
+      stack_object_profile : ScalarStackObjectProfile? = nil,
     ) : ScalarLoweringResult
       unless syntax_tree.revision.id == @revision.id
         return failure(NativeDiagnosticCode::InvalidScalarTree, "syntax tree belongs to another source revision")
       end
 
+      @stack_objects.clear
+      @stack_bytes = 0
       @match_bindings.clear
       @match_depth = 0
       @match_flow = @match_context.try { |context| ScalarMatchFlow.new(context) }
@@ -127,6 +133,12 @@ module AdamasV2
       @loop_statements.clear
       @call_resolver = call_resolver
       @source_call_resolver = source_call_resolver
+      @stack_object_profile = stack_object_profile
+      if profile = stack_object_profile
+        unless profile.class == ScalarStackObjectProfile && profile.tree.same?(syntax_tree)
+          return failure(NativeDiagnosticCode::InvalidScalarTree, "stack object profile belongs to another parse tree")
+        end
+      end
       @budget = budget
       @nominal_method_index = nominal_method_index
       @project_nominal_method_resolver = project_nominal_method_resolver
@@ -199,6 +211,7 @@ module AdamasV2
         failure_type: @failure_type,
         allows_local_union: @allows_local_union,
         match_context: @match_context,
+        stack_object_profile: @stack_object_profile,
       )
       ScalarLoweringResult.new(tree, nil)
     rescue abort : ScalarLoweringAbort
@@ -279,6 +292,9 @@ module AdamasV2
           append(ScalarNodeKind::Bool, syntax_node.span, nil, nil, nil, [] of NodeRef, bool_value)
         when .var?
           name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "variable node has no name", syntax_node.span)
+          if @stack_objects.has_key?(name)
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "stack object cannot escape or be used as a scalar", syntax_node.span)
+          end
           if name == "self"
             fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "self receiver values are outside native scalar lowering", syntax_node.span)
           end
@@ -470,6 +486,34 @@ module AdamasV2
       end
       name = target.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "assignment target has no name", target.span)
       reject_match_write!(name, target.span)
+      if @stack_objects.has_key?(name)
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "stack object cannot be reassigned", syntax_node.span)
+      end
+      if (profile = @stack_object_profile) && (shape = profile.assignment_constructor(syntax_node))
+        unless profile.initializer?(syntax_node.ref) && @control_depth == 0 && !@local_slots.has_key?(name)
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "stack object requires a fresh direct function local", syntax_node.span)
+        end
+        ctor = syntax_tree.resolve(syntax_children.last)
+        args = ctor.children.skip(1)
+        if args.size != shape.fields.size
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "stack object arguments differ from the initializer", syntax_node.span)
+        end
+        if @stack_bytes + args.size * 4 > ScalarStackObjectProfile::MAX_BYTES
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "object storage exceeds #{ScalarStackObjectProfile::MAX_BYTES} bytes in one invocation", syntax_node.span)
+        end
+        values = args.map { |ref| lower_node(syntax_tree, ref) }
+        if @local_slots.has_key?(name) || @stack_objects.has_key?(name)
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "stack object target is bound by its constructor arguments", syntax_node.span)
+        end
+        unless values.all? { |value| type_of(value).int32? }
+          fail_lowering(NativeDiagnosticCode::InvalidType, "stack object fields require Int32 values", syntax_node.span)
+        end
+        first = @local_names.size.to_i32
+        shape.fields.each { |field| bind_local(ScalarStackObjectProfile.slot_name(name, field), ScalarValueType::Int32) }
+        @stack_objects[name] = {shape, first}
+        @stack_bytes += args.size * 4
+        return append(ScalarNodeKind::StackObjectInit, syntax_node.span, nil, first, name, values)
+      end
 
       # Lower the RHS before introducing a fresh binding. Reassignments keep
       # their old slot available while the RHS is evaluated.
@@ -689,6 +733,21 @@ module AdamasV2
     end
 
     private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode, *, propagation_span : SourceSpan? = nil, wrapper : SyntaxNode? = nil) : NodeRef
+      if profile = @stack_object_profile
+        if profile.constructor(syntax_node)
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "stack object construction requires a fresh direct function local", syntax_node.span)
+        end
+        if (stack_name = profile.getter_receiver(syntax_node)) && (binding = @stack_objects[stack_name]?)
+          if @match_depth > 0 && @match_bindings.has_key?(stack_name)
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "match binding shadows the stack object", syntax_node.span)
+          end
+          field = binding[0].getter_field(syntax_node.name.not_nil!)
+          unless field
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "stack object getter is not declared", syntax_node.span)
+          end
+          return append(ScalarNodeKind::StackObjectRead, syntax_node.span, nil, binding[1] + field, stack_name, [] of NodeRef)
+        end
+      end
       if syntax_node.children.any? { |child| syntax_tree.resolve(child).kind.call_argument_splat? }
         fail_lowering(
           NativeDiagnosticCode::UnsupportedSyntax,
@@ -1477,6 +1536,10 @@ module AdamasV2
         match_plan.not_nil!.result_type(children) { |child| terminates?(child) ? nil : type_of(child) }
       when .call?
         call_result_type || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type", span)
+      when .stack_object_init?
+        ScalarValueType::NoValue
+      when .stack_object_read?
+        ScalarValueType::Int32
       when .local_read?
         @local_types[local_slot.not_nil!]
       when .assign?

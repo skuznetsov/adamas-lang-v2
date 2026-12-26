@@ -104,7 +104,7 @@ Observability is another typed, per-operation summary, not a generic dependency 
 The freestanding handler experiment needs separate facts for dynamic
 allocation and unwinding. Check each required absence over the reachable
 call graph, including cleanup, indirect targets and runtime calls.
-The [experimental scalar `no alloc` checker](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#a-checked-allocation-contract)
+The [experimental `no alloc` checker](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#a-checked-allocation-contract)
 refuses unknown external effects and follows calls through typed failure
 and recovery. The separate `no raise` contract remains proposed. Typed
 failure returned through an ordinary result path can coexist with a proven
@@ -1133,6 +1133,27 @@ Recheck these boundaries on changes to layout, stack budget, address
 observability, publication, method effects or target. The [constant graph
 benchmark](../tools/benchmarks/graph_lifetime/README.md) measures the
 result of folding the entire computation, including the common sink.
+
+### Per-function storage under `no alloc`
+
+A [checked Adamas declaration](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#a-checked-allocation-contract)
+requires a placement decision before emission in debug and release.
+Root scalar functions can replace closed local objects with private
+[typed field slots](../src/adamas_v2/native/scalar_stack_object_profile.cr).
+For native instance methods, [the per-method proof](../src/adamas_v2/native/native_instance_method_frames.cr)
+reuses the typed fresh-object and field checks below. It records own bytes
+and peak bytes by exact method identity. The maximum live path starts at
+each promised method and excludes main. It rejects fresh factory results
+even if a separate whole-program optimization could move them into main.
+
+The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr) rebuilds
+the decision from the validated plan. Every caller uses the same callee
+signature. Proven sites need no result-root parameter. The conservative
+root table can still reserve unused slots for those sites. They never hold
+a stack address. Other methods retain their selected storage and root
+policy. Changes to call targets, source, layout, observer handling or
+runtime lowering require a fresh proof and the
+[mixed placement tests](../spec/native/no_alloc_method_spec.cr).
 
 ### Bounded method stack placement
 

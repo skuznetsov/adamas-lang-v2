@@ -2,6 +2,7 @@ module AdamasV2
   private enum NominalBodyOwnerKind
     Module
     Class
+    AbstractClass
     Struct
   end
 
