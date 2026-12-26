@@ -6,8 +6,6 @@ module AdamasV2
   # A single lifetime for every construction in main. This certificate has
   # no drop schedule and cannot authorize individual releases on a cycle.
   class NativeInstanceMainFrame
-    alias FactorySites = NamedTuple(bytes: UInt64, count: Int32)
-
     getter bytes : UInt64
     getter method_frame_bytes : UInt64
 
@@ -15,7 +13,7 @@ module AdamasV2
       @objects : Array(Tuple(Int32, UInt64)),
       @bytes : UInt64,
       @method_frame_bytes : UInt64,
-      @factory_results : Hash(Int32, FactorySites),
+      @factory_results : Hash(Int32, Array(UInt64)),
     )
     end
 
@@ -25,12 +23,12 @@ module AdamasV2
 
     def each_factory_site(& : Int32, Int32, UInt64 ->) : Nil
       @factory_results.each do |result_id, sites|
-        sites[:count].times { |index| yield result_id, index, sites[:bytes] }
+        sites.each_with_index { |bytes, index| yield result_id, index, bytes }
       end
     end
 
     def factory_site_count(result_id : Int32) : Int32
-      @factory_results[result_id]?.try(&.[:count]) || 0
+      @factory_results[result_id]?.try(&.size) || 0
     end
 
     def factory_result?(result_id : Int32) : Bool
@@ -50,8 +48,9 @@ module AdamasV2
     # LLVM's choice of spills and other frame contents.
     private MAIN_STACK_LIMIT = 4096_u64
     private alias MethodCatalog = Hash(ProjectNativeInstanceMethod, ProjectNativeInstanceMethodIR)
-    # Methods whose fresh result lives in the caller's frame.
-    private alias FactoryMethods = Set(ProjectNativeInstanceMethod)
+    # Methods whose objects live in the caller's frame, with the size of
+    # each object and their sum after rounding.
+    private alias FactoryMethods = Hash(ProjectNativeInstanceMethod, NamedTuple(sites: Array(UInt64), bytes: UInt64))
 
     @atomic : Set(Int32)
     @drops : Array(Array(Tuple(Int32, Int32))?)
@@ -117,8 +116,10 @@ module AdamasV2
                         ir.method.parameters.all? { |p| !p.instance_variable && (p.value_type.kind.int32? || p.value_type.kind.reference?) }
           if ir.method.result_type.kind.reference?
             return unless ir.method.result_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
-                          allocating_method_bytes(ir, classes, methods, caller_owned: true)
-            factory_methods << ir.method
+                          (bytes = allocating_method_bytes(ir, classes, methods, caller_owned: true))
+            sites = [] of UInt64
+            ir.each_allocation { |_, klass| sites << classes[klass.type_key].layout.size_bytes }
+            factory_methods[ir.method] = {sites: sites, bytes: bytes}
             next
           end
           # Only a scalar leaves a private graph. Caller inputs outlive
@@ -221,7 +222,7 @@ module AdamasV2
               return unless scalars.add?(instruction.result_id)
               next
             end
-            return unless factory_methods.includes?(ir.method)
+            return unless factory_methods.has_key?(ir.method)
             return unless bind_witness(instruction.result_id, klass, roots, origins)
           elsif frame && ir.reference_tail
             arg = instruction.argument.as?(ProjectNativeInstanceReference)
@@ -321,34 +322,29 @@ module AdamasV2
       factory_methods : FactoryMethods,
     ) : NativeInstanceMainFrame?
       objects = [] of Tuple(Int32, UInt64)
-      factory_results = {} of Int32 => NativeInstanceMainFrame::FactorySites
+      factory_results = {} of Int32 => Array(UInt64)
       total = 0_u64
       instructions.each do |instruction|
-        count = 1
         case instruction
         when ProjectNativeInstanceConstructInstruction
           entry = classes[instruction.klass.type_key]?
           return unless entry
           bytes = entry.layout.size_bytes
           objects << {instruction.logical_object_id, bytes}
+          # Layout validation bounds the rounding.
+          bytes = (bytes + 7_u64) & ~7_u64
         when ProjectNativeInstanceInvocation
-          method = instruction.method_ir.method
-          next unless factory_methods.includes?(method)
-          entry = classes[method.owner]?
+          next unless factory = factory_methods[instruction.method_ir.method]?
           id = instruction.result_id
-          return unless entry && id >= 0 && !factory_results.has_key?(id)
-          bytes = entry.layout.size_bytes
-          count = instruction.method_ir.allocation_count
-          return unless count > 0
-          factory_results[id] = {bytes: bytes, count: count}
+          return unless id >= 0 && !factory_results.has_key?(id) && factory[:sites].size == instruction.method_ir.allocation_count
+          factory_results[id] = factory[:sites]
+          # Charge every site, even when a runtime choice returns only one.
+          bytes = factory[:bytes]
         else
           next
         end
-        # Layout validation bounds the rounding. Check before multiplying,
-        # charging all sites even when a runtime choice returns only one.
-        stride = (bytes + 7_u64) & ~7_u64
-        return if count.to_u64 > (MAIN_STACK_LIMIT - method_frame_bytes - total) // stride
-        total += stride * count.to_u64
+        return if bytes > MAIN_STACK_LIMIT - method_frame_bytes - total
+        total += bytes
       end
       return if objects.empty? || (!factory_methods.empty? && factory_results.empty?)
       NativeInstanceMainFrame.new(objects, total, method_frame_bytes, factory_results)
@@ -633,8 +629,6 @@ module AdamasV2
           id = op.result_id
           klass = operations[index + 1]?.try(&.initializer).try(&.klass)
           return unless id && !fresh.has_key?(id) && klass && (entry = classes[klass.type_key]?)
-          # The caller reserves equal slots of the result class for a factory.
-          return if caller_owned && !klass.type_key.same_type?(ir.method.owner)
           fresh[id] = klass.type_key
           bytes = entry.layout.size_bytes
           return if bytes > MAIN_STACK_LIMIT - total
@@ -649,9 +643,8 @@ module AdamasV2
           elsif source == receiver
             return unless field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner))
           elsif source && (object = fresh[source]?)
-            # Both objects live until the method returns. A caller-owned
-            # result may refer only to itself and to arguments.
-            return if caller_owned || !field.value_type.same_type?(ProjectNativeInstanceValueType.reference(object))
+            # Both objects end together, with the method or with main.
+            return unless field.value_type.same_type?(ProjectNativeInstanceValueType.reference(object))
           else
             return unless source && source > 0 && (formal = formals[source]?) &&
                           formal.value_id == source && formal.value_type.same_type?(field.value_type)
@@ -700,10 +693,11 @@ module AdamasV2
           if choice = op.return_choice
             return unless caller_owned && op.left_id.nil?
             choice.each_guard do |guard|
-              return unless fresh.has_key?(guard.then_id) && fresh.has_key?(guard.else_id)
+              return unless fresh[guard.then_id]?.try(&.same_type?(ir.method.owner)) &&
+                            fresh[guard.else_id]?.try(&.same_type?(ir.method.owner))
             end
           elsif caller_owned
-            return unless (selected = op.left_id) && fresh.has_key?(selected)
+            return unless (selected = op.left_id) && fresh[selected]?.try(&.same_type?(ir.method.owner))
           end
         else
           return

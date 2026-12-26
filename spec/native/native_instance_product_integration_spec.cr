@@ -3443,7 +3443,7 @@ describe "ProductCompiler native instance integration" do
   it "refuses an allocated return that changes the constructor argument or returns another object" do
     fixture = File.read(File.join(NATIVE_INSTANCE_RETURN_ALLOCATION, "main.cr"))
     {
-      {"::Counter.new(value)", "::Counter.new(41)", "allocated return requires ::Counter.new(value)"},
+      {"::Counter.new(value)", "::Counter.new(41)", "method allocation requires ::Counter.new(value)"},
       {"    result\n", "    self\n", "return the local bound by the construction assignment"},
     }.each do |original, replacement, diagnostic|
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-return-shape") do |scratch|
@@ -4308,7 +4308,7 @@ describe "ProductCompiler factory field forwarding" do
       {"::Holder.new(other, 17)", "::Holder.new(other, other)", "constructor argument requires"},
       {"::Holder.new(other, 17)", "::Holder.new(other)", "constructor arguments must match the sealed initializer formals"},
       {"::Holder.new(other, 17)", "::Holder.new(other, 2147483648)", "constructor literal must fit Int32"},
-      {"::Holder.new(other, 17)", "::Payload.new(other, 17)", "requires an exact same-owner constructor"},
+      {"::Holder.new(other, 17)", "::Payload.new(other, 17)", "requires an exact constructor of a known class"},
     }.each do |original, replacement, diagnostic|
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-factory-refusal") do |scratch|
         root = File.join(scratch, "main.cr")

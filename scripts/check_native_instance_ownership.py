@@ -31,6 +31,8 @@ CASES = (
     ("stack-borrowed-links", "stack", ("elided",), "120\n23\n123\n140\n62\n323\n1023\n1040\n2023\n2023\n3023\n3004\n4003\n4023\n5004\n5023\n6060\n6023\n6010\n7023\n8005\n8\n2\n23\n40\n"),
     ("stack-factory-links", "stack", ("elided",),
      "101\n105\n105\n8\n9\n30\n10\n30\n10\n3\n11\n3\n4\n202\n60\n67\n50\n67\n68\n203\n"),
+    ("stack-factory-graphs", "stack", ("elided",),
+     "21\n31\n7\n32\n3\n21\n32\n40\n50\n3\n50\n11\n12\n73\n73\n36\n36\n80\n14\n50\n"),
     ("stack-pure-holders", "stack", ("elided",), "120\n23\n123\n233\n341\n451\n504\n550\n604\n623\n61\n23\n"),
     ("stack-update", "stack", ("elided",), "-2147483648\n-2147483646\n-2147483642\n107\n"),
     ("method-stack", "stack", ("elided",), "11\n21\n-2147483648\n"),

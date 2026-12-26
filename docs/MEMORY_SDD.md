@@ -1165,9 +1165,9 @@ and captures one in a joined reader.
 
 Private objects can have [other classes](../spec/native/native_instance_stack_other_class_product_spec.cr)
 than their method's receiver. Take the size, type id and field layout of
-each site from its own sealed initializer. Only a scalar result permits
-this, so the caller never sees the class. A factory still returns an
-object of its receiver class. The program also plans the classes that only
+each site from its own sealed initializer. A factory can create them
+[too](#factories-with-several-classes), but it returns an object of its
+receiver class. The program also plans the classes that only
 methods create, which exposes their finalizers to the observer check.
 
 A method can also [call another allocating method](../spec/native/native_instance_stack_nested_calls_product_spec.cr)
@@ -1183,9 +1183,8 @@ external edge and keeps its allocation in the virtual profiles.
 A constructor in a method can [take an earlier private object](../spec/native/native_instance_stack_built_graphs_product_spec.cr)
 of the field's class. All private objects of a call have the same lifetime,
 so the order of construction adds no lifetime rule. The graph profiles can
-then remove a graph of several classes completely. A factory still passes
-only formals and literals, because a returned holder would publish the
-object.
+then remove a graph of several classes completely. A constructor in a
+[factory](#factories-with-several-classes) follows the same rule.
 
 A setter can also [store the caller's object](../spec/native/native_instance_stack_borrowed_links_product_spec.cr)
 in a private one. This is the borrow that a constructor already makes:
@@ -1296,6 +1295,28 @@ allocating method that takes no output pointer. Direct emission retains
 the collector ABI. Recheck these boundaries if result identity, argument
 evaluation, layout, invocation multiplicity or the call ABI changes.
 
+#### Factories with several classes
+
+A factory can create objects of
+[any known class](../spec/native/native_instance_stack_factory_graphs_product_spec.cr)
+and pass an earlier one to a constructor. The caller sees only the result,
+so check the class where the method returns, on every arm of a choice.
+Other objects of the call can have any class, including one that main
+never names. They reach main through the result's fields alone.
+
+Main owns every object of the call, whether or not the result refers to
+it. The order of construction therefore adds no lifetime rule. Size each
+output slot by its own class and round each size separately before adding
+it to the budget. With the collector, take the fields of a new object from
+its constructor arguments, including those that name an earlier object of
+the same call. If such an edge is lost, a policy that releases roots early
+can free a node that main still reads. The product test runs three such
+policies, and one that never releases a root, with the exact collector.
+
+A later object or the object under construction cannot be an argument.
+An object of another class cannot be the result. Recheck these rules
+when a factory can call an allocating method.
+
 #### Graph factories
 
 Reserve a separate main entry alloca for every fresh site of every
@@ -1305,7 +1326,7 @@ Preserve the order of construction, checked calls and link updates.
 The sealed plan checks each allocation and initializer, the nominal
 type of each projection and the return alternatives. The placement proof
 requires a fresh receiver for each setter, a fresh object or a formal on
-every arm and a fresh result on every return path. Nonallocating scalar
+every arm and a fresh result of the receiver's class on every return path. Nonallocating scalar
 calls cannot publish a reference. Cycles and sharing need no recursive escape
 traversal since all nodes live through main.
 
@@ -1327,7 +1348,7 @@ an allocating callee or a change to the output ABI.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The forty-four cases cover factory results and method locals,
+It requires a collector-free bundle. The forty-five cases cover factory results and method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
 recursive setters, stack cycles with and without a joined reader, factory results read by
@@ -1434,7 +1455,8 @@ size from the collector, traps on null, installs the volatile caller root
 and writes the class header.
 Each `InitializeField` stores a typed parameter (values `1..N`), a
 decimal Int32 literal in a multi-field initializer, or the new object
-for the initializer's final `@link = self`. The constructor may reorder
+for the initializer's final `@link = self`. With several allocations it
+can also store an earlier one. The constructor may reorder
 or repeat any compatible parameter. The initializer's formal zero denotes
 the new object, whereas method formal zero denotes the factory receiver.
 The operation has no result. The method validator
@@ -2294,7 +2316,8 @@ source occurrence. Each field carries that argument's saved transfer
 history, even after its original holder changes. A self write creates a
 cycle on the new object. A getter through that cycle visits the producing
 invocation once.
-An unresolved argument leaves the affected slot unknown. The same
+An unresolved argument leaves the affected slot unknown, and so does an
+operand that names an earlier object of the same call. The same
 ordered initializer writes supply historical retention witnesses.
 A factory with further local operations and a statically selected result
 still contributes a fresh returned identity. Its initial fields may have

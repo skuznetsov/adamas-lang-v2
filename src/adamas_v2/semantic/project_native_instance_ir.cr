@@ -801,9 +801,8 @@ module AdamasV2
               raise ArgumentError.new("invalid local allocation alias")
             end
             initialized = ProjectNativeInstanceLocalLinks.new
-            klass = constructed_class!(origin, value, returns_reference)
-            objects = returns_reference ? nil : locals
-            count = validate_constructor!(origin, value, klass, cursor, next_id, initialized, objects, owners)
+            klass = constructed_class!(origin, value)
+            count = validate_constructor!(origin, value, klass, cursor, next_id, initialized, locals, owners)
             initialized.each { |(receiver, field), child| states.store(receiver, field, child) }
             cursor += count
             locals[name] = next_id
@@ -829,7 +828,7 @@ module AdamasV2
       if returns_reference && ProjectNativeLocalChoiceSource.choice?(terminal)
         choice = returned.return_choice || raise ArgumentError.new("missing allocated return choice")
         validate_choice_arms!(origin, terminal, choice, returning: true) do |node, id|
-          unless node.kind.var? && node.children.empty? && node.name.try { |name| locals[name]? } == id
+          unless node.kind.var? && node.children.empty? && node.name.try { |name| locals[name]? } == id && owners[id].same_type?(@method.owner)
             raise ArgumentError.new("return choice must use exact constructed local references")
           end
         end
@@ -842,7 +841,8 @@ module AdamasV2
         return
       end
       expected_return_id = if returns_reference
-                             unless terminal.kind.var? && terminal.children.empty? && (returned_name = terminal.name) && (reference_id = locals[returned_name]?)
+                             unless terminal.kind.var? && terminal.children.empty? && (returned_name = terminal.name) && (reference_id = locals[returned_name]?) &&
+                                    owners[reference_id].same_type?(@method.owner)
                                raise ArgumentError.new("allocated return must use the exact constructed reference")
                              end
                              reference_id
@@ -861,16 +861,16 @@ module AdamasV2
       end
     end
 
-    # Read the class from the source path. A returned object must have the
-    # method's result type; a private object can have any inventoried class.
-    private def constructed_class!(origin : ProjectSourceOrigin, call : SyntaxNode, returns_reference : Bool) : ProjectNativeInstanceTypeKey
+    # Read the class from the source path. It can be any inventoried class,
+    # since only the return requires the method's result type.
+    private def constructed_class!(origin : ProjectSourceOrigin, call : SyntaxNode) : ProjectNativeInstanceTypeKey
       receiver = call.children.first?.try { |ref| origin.tree.resolve(ref) }
       raise ArgumentError.new("construction must select an exact class") unless receiver
       path = receiver.children.map { |ref| origin.tree.resolve(ref) }
       names = path.compact_map(&.name)
       klass = @inventory.class_for_path(names).try(&.type_key)
       unless receiver.kind.path? && receiver.path_is_absolute && path.all?(&.kind.path_segment?) &&
-             names.size == path.size && klass && (!returns_reference || klass.same_type?(@method.owner))
+             names.size == path.size && klass
         raise ArgumentError.new("construction must select an exact class")
       end
       klass
@@ -883,7 +883,7 @@ module AdamasV2
       cursor : Int32,
       result_id : Int32,
       links : ProjectNativeInstanceLocalLinks,
-      objects : Hash(String, Int32)?,
+      objects : Hash(String, Int32),
       owners : Hash(Int32, ProjectNativeInstanceTypeKey),
     ) : Int32
       unless call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
@@ -933,7 +933,7 @@ module AdamasV2
              formal.value_type.same_type?(write.field.value_type)
             value_id = operand
           elsif argument.kind.var? && argument.children.empty? && operand &&
-                objects.try { |ids| argument.name.try { |name| ids[name]? } } == operand &&
+                argument.name.try { |name| objects[name]? } == operand &&
                 self.class.object_fits?(owners[operand], write.field)
             value_id = operand
           elsif writes.size > 1 && write.field.value_type.kind.int32? && argument.kind.number_literal? &&
@@ -1761,7 +1761,7 @@ module AdamasV2
         raise refusal("UnsupportedInstanceMethodSignature", "multiple scalar formals require a local reference choice", @method.declaration)
       end
       if returns_reference && ProjectNativeLocalChoiceSource.choice?(result)
-        choice = lower_return_choice(origin, result, formals, locals)
+        choice = lower_return_choice(origin, result, formals, locals, owners)
         operations << ProjectNativeInstanceIROperation.return_choice(choice, result_handle)
         return operations
       end
@@ -1769,6 +1769,7 @@ module AdamasV2
                       unless result.kind.var? && result.children.empty? && (returned_name = result.name) && (reference_id = locals[returned_name]?)
                         raise refusal("UnsupportedReferenceReturn", "return the local bound by the construction assignment", result_handle)
                       end
+                      require_result_class!(owners[reference_id], result_handle)
                       reference_id
                     else
                       unless result.kind.call? && last_call && operations.last.scalar_call.try(&.reference_id).nil?
@@ -1785,6 +1786,7 @@ module AdamasV2
       root : SyntaxNode,
       formals : Array(ProjectNativeInstanceIRFormal),
       locals : Hash(String, Int32),
+      owners : Hash(Int32, ProjectNativeInstanceTypeKey),
     ) : ProjectNativeInstanceIRReferenceChoice
       pending = [{root, false}]
       results = [] of Tuple(Int32, ProjectNativeInstanceIRReferenceChoice?)
@@ -1821,10 +1823,17 @@ module AdamasV2
           unless node.kind.var? && node.children.empty? && reference_id
             raise refusal("UnsupportedReferenceReturn", "return choice must use an exact constructed local reference", handle)
           end
+          require_result_class!(owners[reference_id], handle)
           results << {reference_id, nil}
         end
       end
       results.first.last.not_nil!
+    end
+
+    # A body can create objects of any class, but returns only its own.
+    private def require_result_class!(klass : ProjectNativeInstanceTypeKey, handle : ProjectHirNodeHandle) : Nil
+      return if klass.same_type?(@method.owner)
+      raise refusal("UnsupportedReferenceReturn", "return an object of ::#{@method.owner.qualified_name}, the method's result class", handle)
     end
 
     private def lower_constructor(
@@ -1848,17 +1857,12 @@ module AdamasV2
           selected = @inventory.class_for_path(path.compact_map(&.name))
         end
       end
-      # Only a private object can have another class. Its owner need not
-      # match, because the object never leaves the method.
-      selected = nil if returns_reference && selected && !selected.type_key.same_type?(@method.owner)
       klass = selected || klass
-      context = returns_reference ? "allocated return" : "method allocation"
-      constructor_message = if klass.fields.size == 1 && parameters.size == 1
-                              "#{context} requires ::#{klass.type_key.qualified_name}.new(#{parameters.first_key})"
-                            elsif returns_reference
-                              "#{context} requires an exact same-owner constructor"
+      constructor_message = if klass.fields.size == 1 && parameters.size == 1 &&
+                               parameters.first_value.value_type.same_type?(klass.fields.first.value_type)
+                              "method allocation requires ::#{klass.type_key.qualified_name}.new(#{parameters.first_key})"
                             else
-                              "#{context} requires an exact constructor of a known class"
+                              "method allocation requires an exact constructor of a known class"
                             end
       raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle) unless selected
       if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, call))
@@ -1904,11 +1908,10 @@ module AdamasV2
             if argument.kind.var? && argument.children.empty? && (name = argument.name) &&
                (formal = parameters[name]?) && formal.value_type.same_type?(write.field.value_type)
               value_id = formal.value_id
-            elsif !returns_reference && argument.kind.var? && argument.children.empty? &&
+            elsif argument.kind.var? && argument.children.empty? &&
                   (object = argument.name.try { |local| locals[local]? }) &&
                   ProjectNativeInstanceMethodIR.object_fits?(owners[object], write.field)
-              # An earlier private object. A factory passes only its own
-              # arguments, which its callers can account for.
+              # An earlier object of this method. All of them live equally long.
               value_id = object
             elsif writes.size == 1 && (returns_reference || write.field.value_type.kind.int32?)
               raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
@@ -1916,8 +1919,7 @@ module AdamasV2
                   (payload = argument.integer_literal) && (payload.kind.decimal? || payload.kind.decimal_int32?)
               literal = payload.int32_value || raise refusal("NonInt32Literal", "constructor literal must fit Int32", @inventory.bridge.to_hir(origin.ref(argument.ref)))
             else
-              accepted = returns_reference ? "the exact typed parameter" : "the exact typed parameter, an earlier local object of its class"
-              raise refusal("UnsupportedMethodConstruction", "constructor argument requires #{accepted} or a decimal Int32 literal", @inventory.bridge.to_hir(origin.ref(argument.ref)))
+              raise refusal("UnsupportedMethodConstruction", "constructor argument requires the exact typed parameter, an earlier local object of its class or a decimal Int32 literal", @inventory.bridge.to_hir(origin.ref(argument.ref)))
             end
           end
           links[{result_id, write.field}] = value_id if write.field.value_type.kind.reference? && value_id

@@ -308,7 +308,6 @@ module AdamasV2
           next_id += 1
           current_initializer = operations[index + 1]?.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
           owner = current_initializer.klass.type_key
-          return false if returns_reference && !owner.same_type?(ir.method.owner)
           validate_initializer!(current_initializer, class_for(owner))
           receivers[id] = owner
           current_initializer.field_writes.each do |write|
@@ -328,8 +327,7 @@ module AdamasV2
               if formal = formals[source_id]?
                 return false unless formal.value_type.same_type?(type)
               else
-                # Only a method that keeps its objects private links them here.
-                object = returns_reference ? nil : receivers[source_id]?
+                object = receivers[source_id]?
                 return false unless object && type.same_type?(ProjectNativeInstanceValueType.reference(object))
               end
             end
@@ -410,7 +408,7 @@ module AdamasV2
             ir.returned_local_allocation.nil? && valid_reference_choice?(choice, formals, receivers, ir.method.owner, borrow: false)
         else
           id = returned.left_id
-          !id.nil? && receivers.has_key?(id)
+          !id.nil? && receivers[id]?.try(&.same_type?(ir.method.owner)) == true
         end
       else
         calls > 0 && operations[-2].kind.call_int32? && operations[-2].scalar_call.try(&.reference_id).nil? && returned.left_id == next_id - 1

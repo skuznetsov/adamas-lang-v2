@@ -237,8 +237,8 @@ module AdamasV2
       bindings = ProjectNativeInstanceLinkStates.for_analysis(ir.method)
       returned_ids = [] of Int32
       classes = {} of Int32 => ProjectNativeInstanceTypeKey
-      # A constructor in a factory can only refer to self or a formal.
-      # Accumulate local setter edges during the budgeted walk, even if later overwritten.
+      # Accumulate the edges between fresh objects during the budgeted walk,
+      # from constructors and setters, even if later overwritten.
       if ir.method.result_type.kind.reference?
         edges = Hash(Int32, Set(Int32)).new { |h, id| h[id] = Set(Int32).new }
       end
@@ -270,8 +270,9 @@ module AdamasV2
                         if value == receiver
                           field.value_type.nominal_key.try(&.same_type?(initializer.klass.type_key))
                         elsif klass = classes[value]?
-                          # A returned holder would also publish this object.
-                          edges.nil? && field.value_type.nominal_key.try(&.same_type?(klass))
+                          # A returned holder also publishes this object.
+                          edges.try { |targets| targets[receiver] << value } if receiver
+                          field.value_type.nominal_key.try(&.same_type?(klass))
                         elsif value > 0
                           ir.formals[value]?.try { |formal| formal.value_type.same_type?(field.value_type) }
                         end

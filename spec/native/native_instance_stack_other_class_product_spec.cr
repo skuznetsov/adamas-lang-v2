@@ -141,7 +141,7 @@ describe "ProductCompiler method-local objects of another class" do
       factory = "  def small(value : ::Int32) : ::Node\n    made = ::Small.new(value)\n    made\n  end"
       other_class_refusal(scratch, "returned", source.sub("  def small(value : ::Int32) : ::Int32\n    made = ::Small.new(value)\n    made.add(1)\n  end", factory)
         .sub("puts(first.small(30))", "third = first.small(30)"))
-        .should contain("allocated return requires an exact same-owner constructor")
+        .should contain("return an object of ::Node, the method's result class")
     end
   end
 end

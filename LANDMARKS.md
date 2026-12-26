@@ -90,10 +90,12 @@ one object too many if it uses the creator's size. A setter can
 Check the argument and both arms of a choice against the class of the
 field, not of the receiver. A constructor can
 [take an earlier private object](spec/native/native_instance_stack_built_graphs_product_spec.cr)
-under the same rule, but not in a factory. A setter can
+under the same rule, also in a factory. A setter can
 [store the reference parameter](spec/native/native_instance_stack_borrowed_links_product_spec.cr)
 of an Int32 method in a private object, also in an arm of a choice.
-Recheck when a factory can return more than one of its objects.
+A factory can [create other classes](spec/native/native_instance_stack_factory_graphs_product_spec.cr),
+but every return arm must have the receiver's class. Round each output slot
+by its own class. Recheck when a factory can call an allocating method.
 A method with private objects can [call another one](spec/native/native_instance_stack_nested_calls_product_spec.cr).
 Give the callee root slots after the caller's own and check that a slot
 range covers the widest callee. If the ranges overlap, a collection in the

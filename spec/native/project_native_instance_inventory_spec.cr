@@ -221,7 +221,7 @@ describe "project native instance inventory" do
     end
   end
 
-  it "refuses a factory that passes its own object to a constructor" do
+  it "lets a factory pass an earlier object, but no later one, to a constructor" do
     # No program can create the first Cell, so lower the methods directly.
     source = <<-CRYSTAL
       class Cell
@@ -234,8 +234,14 @@ describe "project native instance inventory" do
           second
         end
 
-        def pair(prev : ::Cell, n : ::Int32) : ::Cell
+        def drop(prev : ::Cell, n : ::Int32) : ::Cell
           first = ::Cell.new(n, prev)
+          second = ::Cell.new(2, first)
+          first
+        end
+
+        def early(prev : ::Cell, n : ::Int32) : ::Cell
+          first = ::Cell.new(n, second)
           second = ::Cell.new(2, prev)
           second
         end
@@ -247,13 +253,19 @@ describe "project native instance inventory" do
       inventory = AdamasV2::ProjectNativeInstanceInventory.build(origins, native_instance_budget)
         .as(AdamasV2::ProjectNativeInstanceInventoryBuilt).inventory
       key = inventory.class_for_path(["Cell"]).not_nil!.type_key
-      grow, pair = %w(grow pair).map do |name|
+      grow, drop, early = %w(grow drop early).map do |name|
         AdamasV2::ProjectNativeInstanceMethodLowerer.lower(inventory, inventory.resolve_method(key, name, 2).not_nil!)
       end
-      pair.should be_a(AdamasV2::ProjectNativeInstanceIRBuilt)
-      grow.should be_a(AdamasV2::ProjectNativeInstanceIRRejected)
-      grow.as(AdamasV2::ProjectNativeInstanceIRRejected).message
-        .should eq("constructor argument requires the exact typed parameter or a decimal Int32 literal")
+      # The result publishes the objects that it holds, but not its holders.
+      {grow => [true, true], drop => [true, false]}.each do |lowered, published|
+        ir = lowered.as(AdamasV2::ProjectNativeInstanceIRBuilt).ir
+        facts = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 64)
+        facts.map(&.escape.escapes_to_caller?).should eq(published)
+        facts.map(&.escape.no_escape?).should eq(published.map { |value| !value })
+      end
+      early.should be_a(AdamasV2::ProjectNativeInstanceIRRejected)
+      early.as(AdamasV2::ProjectNativeInstanceIRRejected).message
+        .should eq("constructor argument requires the exact typed parameter, an earlier local object of its class or a decimal Int32 literal")
     end
   end
 end

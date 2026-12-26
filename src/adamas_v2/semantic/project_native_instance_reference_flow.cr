@@ -363,7 +363,9 @@ module AdamasV2
         else
           if allocation.is_a?(ProjectNativeInstanceReturnedAllocation)
             operand = operations.not_nil![index].left_id.not_nil!
-            argument = allocation.invocation.argument_at(operand - 1)
+            # Another object of the same body has no identity here, so the
+            # slot stays unknown.
+            argument = allocation.invocation.argument_at(operand - 1) if operand <= allocation.invocation.argument_count
           else
             operand = write.value_id
             argument = arguments.not_nil![operand - 1]
