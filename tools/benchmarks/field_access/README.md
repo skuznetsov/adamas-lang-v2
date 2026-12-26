@@ -186,25 +186,29 @@ The two sides do not check the same things. In Adamas `+` traps on overflow,
 and a negative index of a `.cr` array counts from the end, as in Crystal. Rust
 wraps here and panics at any index outside the array.
 
-On Apple M2 Max with Adamas `34146aa` (LLVM 22.1.8) and Rust 1.100.1
+On Apple M2 Max with Adamas `8008c47` (LLVM 22.1.8) and Rust 1.100.1
 (LLVM 23.1.8), forty processes ran for each link order. The columns are those
 of the loop table.
 
 | Loop | Adamas, ns | Rust, ns | Adamas linked first | Rust linked first |
 |---|---:|---:|---:|---:|
-| `sum` | 0.038 | 0.039 | 0.976, 40/0 | 0.962, 40/0 |
-| `follow` | 0.992 | 0.995 | 0.997, 29/9 | 0.997, 29/11 |
-| `tally` | 0.506 | 0.489 | 1.030, 0/40 | 1.032, 0/40 |
-| `primes` | 0.428 | 0.393 | 1.091, 0/40 | 1.099, 0/40 |
-| `sort` | 0.517 | 0.514 | 1.011, 3/37 | 1.010, 1/39 |
+| `sum` | 0.038 | 0.039 | 0.983, 39/1 | 0.963, 40/0 |
+| `follow` | 0.980 | 0.984 | 0.997, 34/6 | 0.998, 24/16 |
+| `tally` | 0.501 | 0.486 | 1.030, 2/38 | 1.029, 0/40 |
+| `primes` | 0.373 | 0.390 | 0.955, 40/0 | 0.955, 40/0 |
+| `sort` | 0.503 | 0.512 | 0.985, 39/1 | 0.990, 34/6 |
 
-Rust leads in three loops. In `primes` the cause is the overflow check of the
-step: with `&+` in its place Adamas took 0.381 ns, 5% less than Rust, in ten
-processes. In `tally` Adamas computes the element address once more per
-iteration. The cause of the difference in `sort` has not been isolated.
+Rust leads in `tally`, where Adamas computes the element address once more per
+iteration.
 
-Before `34146aa` the adjustment of negative indices preceded every access.
-Then `follow` took 1.819 ns and `tally` 0.555 ns.
+Two changes to the compiler account for most of the table. The first moved the
+adjustment of negative indices out of the normal path. Before it `follow` took
+1.819 ns and `tally` 0.555 ns. The second removed overflow checks that cannot
+fail. Before it `primes` took 0.428 ns and `sort` 0.517 ns, 9% and 1% more
+than Rust. The additions left behind are plain `add` instructions. With `nsw`
+LLVM unrolled the inner loop of `primes` four times and computed its length
+with two divisions at each entry. Then `primes` took 0.610 ns and `sort`
+0.607 ns. Arrays longer than 256 elements were not measured.
 
 The Rust forms matter as much. An element cast directly to `usize` extends the
 sign, and `follow` then takes 1.47 ns. A sieve with a `while` loop takes
