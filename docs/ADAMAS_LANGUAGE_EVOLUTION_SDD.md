@@ -553,6 +553,131 @@ The typed-IR, ownership and representation contracts for containers use
 the [semantic](SEMANTIC_SDD.md), [memory](MEMORY_SDD.md) and
 [layout](LAYOUT_ABI_SDD.md) SDDs.
 
+## Views, arrays and cost contracts
+
+This section is a proposal for review. No part of it is implemented. The
+operation names are placeholders, and the source syntax is undecided.
+
+### A prefix and its remainder
+
+The [frame decoder](../spec/native/fixtures/hosted_native_frame/frame.adm)
+states the header width as the constant `header_size` and implies it again
+through the offset and width of its last read. Nothing relates the two. If
+the constant is 3 instead of 4, the decoder accepts two truncated frames.
+
+| Input bytes | Required status | With the wrong constant | Reported by a fallible read |
+| --- | --- | --- | --- |
+| `00 07 00` | `TruncatedHeader` | `Ok` with `(7, 0)`, because the last read returns its fallback | Yes |
+| `00 07 00 01` | `TruncatedPayload` | `Ok` with `(7, 1)`, because one byte seems available | No, every read is in bounds |
+
+A changed copy of the decoder produced the first result in debug and
+release. The second follows from the source and still needs a run.
+Replacing the fallback read therefore closes only half of the fault.
+
+One operation should return both the value and the unread remainder, or fail
+without changing any position. Take the available payload extent from that
+remainder. There are three candidate shapes.
+
+| Shape | Advantage | Cost |
+| --- | --- | --- |
+| A typed read returns its value and the remaining view | The read states its own width, so no constant is needed | A call needs two results, which the native lane does not have |
+| A cursor advances with each read | One result per call | The position is mutable state. Define what an alias of the cursor sees and that a failed read does not move it |
+| A declared header layout is read at once | One declaration gives widths, order and endianness | Depends on the wire layout candidate [below](#additional-design-candidates) |
+
+A split by a byte count is weaker. A wrong count makes the decoder refuse
+valid frames, although it cannot accept a truncated one when all header
+reads use the prefix and the payload check uses the remainder.
+
+Accept a shape when both inputs from the table are refused with the C
+output unchanged, and when the header width appears in at most one place.
+
+### Positions inside a subview
+
+Keep a `ByteOffset` relative to the original input in every subview. The
+remainder after a four-byte header then starts at offset 4. Reading it at
+an offset saved before the header fails, because that position is outside
+the subview. If each subview started again at zero, the same mistake would
+read a payload byte without a report. An offset that lies inside both views
+names the same byte in both. A parser can also report the input position of
+an error without adding up the origins of its subviews.
+
+The current decoder already starts at `bytes.start` instead of a literal
+zero, so its source fits this rule. The view then needs a start in addition
+to its pointer and extent, and the
+[offset arithmetic](#borrowed-byte-input-at-the-c-boundary) must compare
+origins between a view and its subviews. Measure whether the start remains
+in memory or in a register after optimization.
+Crystal numbers the elements of a `Slice` from zero, and `.cr` keeps that.
+Decide whether the two rules can coexist when bytes use nominal offsets and
+elements use integers.
+
+### Arrays and element views
+
+- **Layout.** Element stride, alignment and extent arithmetic come from the
+  [layout facts](LAYOUT_ABI_SDD.md). Check the extent multiplication before
+  an allocation or an address calculation.
+- **Bounds.** An index outside the array has the same outcome in debug and
+  release. The native lane has no exceptions, so its first slice traps.
+- **Negative index.** Crystal counts a negative index from the end, so
+  `items[i - 1]` with `i = 0` reads the last element. Decide whether `.adm`
+  keeps this for a computed index or only for a literal.
+- **Growth.** Appending can move the buffer while a view still points to the
+  old one. Under the collector the old buffer stays alive and the view reads
+  stale elements. With counted or stack buffers the same program would read
+  released memory. Either refuse growth while a view is live, or let the view
+  retain the buffer. Decide this before admitting such a buffer.
+- **Removed checks.** Remove a bounds check only with a proof for that
+  access. Keep the order of a failing check and the writes before it.
+  Compare indexed loops and element iteration with safe Rust.
+
+### A checked allocation contract
+
+The [`no alloc` contract](MEMORY_SDD.md#independent-plan-axes-and-safety-contracts)
+is more useful in Adamas than in a language where the programmer selects
+the placement. Here the compiler selects it and falls back to the heap
+without a report. In one run of the
+[graph benchmark](../tools/benchmarks/graph_lifetime/README.md) the median
+was 2.1 ns with stack placement and 65.5 ns with elided heap objects. That
+program also folds to a constant on the stack, so the ratio is not a general
+cost of allocation.
+
+- A refusal names the allocation, the call path to it, and the first proof
+  obligation that failed.
+- The verdict is the same in debug and release. Stack placement currently
+  exists only in release builds. Either run the placement proof wherever a
+  contract asks for it, or admit only operations that never allocate.
+- An unrelated object does not change the verdict. Today one object that
+  exceeds the budget or escapes keeps the
+  [whole program](MEMORY_SDD.md#bounded-method-stack-placement) on the
+  collector. A useful contract needs a proof for each function or region.
+
+### Proposed order
+
+1. Byte views with a remainder, after the fallible read replaces the
+   fallback read. The hosted decoder is the witness.
+2. Fixed-size arrays of `Int32` with checked reads and writes in loops.
+3. Growable arrays, after the decision about growth under a live view.
+4. The allocation contract, after placement proofs for each function.
+
+Safe parsers for binary formats behind a C interface are a suitable first
+workload. They need views, typed failures, `match` over closed variants and
+the allocation contract together, and can be compared with safe Rust on the
+same inputs. [Contracts for ownership and thread publication](#additional-design-candidates)
+stay prerequisites for any general comparison of safety with Rust.
+
+### Open source-level decisions
+
+These need a decision from the language owner. None blocks the first view
+operation, whose name can change later.
+
+| Question | Reason to decide |
+| --- | --- |
+| May a function declare several error types, such as `fails IoError \| ParseError`? | The native slice requires an exact match, so a parser that also reads input must wrap one error in another. |
+| Is there a shorter form for using the value of a propagated call, as in `(try read()).value`? | Chains of fallible reads repeat the parentheses. |
+| Should each pair keep both spellings: `->` and `:` for results, `Array of X` and `Array(X)`? | Two spellings cost the reader and the formatter. Some positions admit only one of them today. |
+| Should public generic interfaces prefer `where T is Comparable` to `responds_to?`? | A named contract states intent and gives a stable diagnostic. A structural check can match an unrelated method with the same name. |
+| Does a negative computed index count from the end in `.adm`? | See the array rules above. |
+
 ## Incremental compilation
 
 Use clean compilation as the correctness reference. A per-file store can
