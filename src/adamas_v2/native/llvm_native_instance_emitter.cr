@@ -160,6 +160,8 @@ module AdamasV2
       @lines << "declare void @llvm.trap()"
       if @plan.planned_classes.any?(&.klass.fields.any?(&.value_type.kind.int32_array?))
         @lines << "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)"
+        # An index inside the array is the expected case.
+        @lines << "!0 = !{!\"branch_weights\", i32 2000, i32 1}"
       end
       @lines << "declare i32 @printf(ptr, ...)"
       if joined_thread
@@ -1650,15 +1652,19 @@ module AdamasV2
       index = value(values, operation.left_id)
       scope = "method_#{method_index}_index_#{@next_check}"
       @next_check += 1
-      @lines << "  %#{scope}_negative = icmp slt i32 #{index}, 0"
+      # Only an index outside the array takes the second test. A select would
+      # delay every element address by the adjustment of negative indices.
+      @lines << "  %#{scope}_inside = icmp ult i32 #{index}, #{length}"
+      @lines << "  br i1 %#{scope}_inside, label %#{scope}_ok, label %#{scope}_outside, !prof !0"
+      @lines << "#{scope}_outside:"
       @lines << "  %#{scope}_from_end = add i32 #{index}, #{length}"
-      @lines << "  %#{scope}_position = select i1 %#{scope}_negative, i32 %#{scope}_from_end, i32 #{index}"
-      @lines << "  %#{scope}_inside = icmp ult i32 %#{scope}_position, #{length}"
-      @lines << "  br i1 %#{scope}_inside, label %#{scope}_ok, label %#{scope}_fail"
+      @lines << "  %#{scope}_negative = icmp ult i32 %#{scope}_from_end, #{length}"
+      @lines << "  br i1 %#{scope}_negative, label %#{scope}_ok, label %#{scope}_fail"
       @lines << "#{scope}_fail:"
       @lines << "  call void @llvm.trap()"
       @lines << "  unreachable"
       @lines << "#{scope}_ok:"
+      @lines << "  %#{scope}_position = phi i32 [ #{index}, %#{@current_block} ], [ %#{scope}_from_end, %#{scope}_outside ]"
       @current_block = "#{scope}_ok"
       @lines << "  %#{scope}_offset = zext i32 %#{scope}_position to i64"
       @lines << "  %#{scope}_element = getelementptr inbounds [#{length} x i32], ptr #{pointer}, i64 0, i64 %#{scope}_offset"

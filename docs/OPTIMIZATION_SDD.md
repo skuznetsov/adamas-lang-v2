@@ -469,8 +469,13 @@ such a program exceeds it, the collector holds its objects in every profile,
 because the reference counting proof covers no method that allocates.
 
 The index rule is the one of the pinned `Indexable`: a negative index gets the
-length added, and any other index outside the array traps in every build. The
-operations need the sealed sources of `StaticArray`, `Indexable` and
+length added, and any other index outside the array traps in every build. One
+comparison admits an index inside the array. Only the other branch, marked as
+unlikely, adds the length and compares again. A `select` in place of that
+branch would put the adjustment before every element address, and a loop whose
+elements are its next indices would wait for it in each iteration.
+
+The operations need the sealed sources of `StaticArray`, `Indexable` and
 `Indexable::Mutable`. The parser accepts no `::` before a generic type in this
 position, so the inventory proves instead that the program names `StaticArray`
 only in its array fields. Adamas source is refused, because a computed negative

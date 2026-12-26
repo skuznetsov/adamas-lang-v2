@@ -2,10 +2,11 @@ require "../support/native_instance_build_matrix"
 
 private alias ArrayMatrix = AdamasV2::SpecSupport::NativeInstanceBuildMatrix
 private alias ArrayBridge = AdamasV2::SpecSupport::NativeInstanceBridge
-private ARRAY_FIELDS_OUTPUT = "0\n107\n107\n107\n0\n0\n63\n0\n9\n8\n7\n0\n9\n18\n528\n21\n3\n101\n101\n"
+private ARRAY_FIELDS_OUTPUT  = "0\n107\n107\n107\n0\n0\n63\n0\n9\n8\n7\n0\n9\n18\n528\n21\n3\n101\n101\n"
+private ARRAY_METHODS_OUTPUT = "1\n32640\n1171\n93\n1\n54\n1\n665\n0\n0\n0\n"
 
-private def array_text : String
-  File.read(File.join(__DIR__, "fixtures", "instance-array-fields", "main.cr"))
+private def array_text(fixture : String = "instance-array-fields") : String
+  File.read(File.join(__DIR__, "fixtures", fixture, "main.cr"))
 end
 
 # One array of the given length, with a write and a read at any index.
@@ -55,6 +56,10 @@ describe "ProductCompiler Int32 array fields" do
   {"debug", "release"}.each do |mode|
     it "runs reads and writes of array fields in #{mode} builds" do
       ArrayMatrix.check(array_text, ARRAY_FIELDS_OUTPUT, {mode})
+    end
+
+    it "runs loops over two array fields in #{mode} builds" do
+      ArrayMatrix.check(array_text("instance-array-methods"), ARRAY_METHODS_OUTPUT, {mode}, counted: true)
     end
   end
 
@@ -129,14 +134,16 @@ describe "ProductCompiler Int32 array fields" do
       puts(row.sum(0, 8, 1, 1000))
       puts(row.sum(-1, 3, -2, 0))
       puts(row.sum(2, 1, 0, 0))
+      puts(row.sum(7, 16, -1, 0))
       puts(row.scale(3, 50, 4))
       puts(row.scale(4, 50, 3))
       puts(row.scale(1, 2, 0))
       CRYSTAL
-    ArrayMatrix.check(source, "7\n40\n7\n0\n5\n1051\n11\n40\n108\n121\n124\n", {"debug", "release"}, counted: true)
+    ArrayMatrix.check(source, "7\n40\n7\n0\n5\n1051\n11\n40\n102\n108\n121\n124\n", {"debug", "release"}, counted: true)
     trap = "Index out of bounds (IndexError)"
     ArrayMatrix.check(source + "\nputs(row.set(8, 1))\n", nil, {"release"}, error: trap, counted: true)
     ArrayMatrix.check(source + "\nputs(row.sum(0, 5, 2, 0))\n", nil, {"release"}, error: trap, counted: true)
+    ArrayMatrix.check(source + "\nputs(row.sum(7, 17, -1, 0))\n", nil, {"release"}, error: trap, counted: true)
   end
 
   it "refuses other uses of several parameters" do
