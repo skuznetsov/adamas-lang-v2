@@ -10347,4 +10347,114 @@ describe "arguments computed for constructors" do
       ([7777] + sums.map(&.[2])).each { |scalar| expect_raises(ArgumentError) { issue.call(ir, index, op.left_id, scalar) } }
     end
   end
+
+  it "seals every argument of a call with several arguments" do
+    program = build_foreign_graph_variant(<<-CRYSTAL)
+      class Pair
+        def initialize(@a : ::Int32)
+        end
+
+        def raised(times : ::Int32, step : ::Int32) : ::Int32
+          left = times
+          while left > 0
+            @a = @a + step
+            left = left &- 1
+          end
+          @a
+        end
+
+        def lowered(times : ::Int32, step : ::Int32) : ::Int32
+          left = times
+          while left > 0
+            @a = @a &- step
+            left = left &- 1
+          end
+          @a
+        end
+
+        def fresh(times : ::Int32, step : ::Int32) : ::Int32
+          own = ::Pair.new(5)
+          own.lowered(1, 2)
+          own.raised(times, step &+ 1)
+        end
+      end
+
+      pair = Pair.new(1)
+      puts(pair.fresh(3, 2))
+      CRYSTAL
+    ir = program.method_irs.find! { |entry| entry.method.name == "fresh" }
+    lowered, raised = ir.operations.select(&.kind.call_int32?)
+    issue = ->(call : AdamasV2::ProjectNativeInstanceIRCall) do
+      ops = ir.operations.map do |op|
+        next op unless op.same?(raised)
+        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, call: call)
+      end
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    sealed = raised.scalar_call.not_nil!
+    times, sum = sealed.several.not_nil!.to_a
+    {times, sum.class}.should eq({ir.formals[1], AdamasV2::ProjectNativeInstanceIRComputedArgument})
+    [sealed, sealed.copy_with(several: nil)].each do |call|
+      call.argument_at(0).should eq(times)
+      expect_raises(IndexError) { call.argument_at(call.argument_count) }
+    end
+    issue.call(sealed)
+
+    several = ->(arguments : Array(AdamasV2::ProjectNativeInstanceIRScalarArgument)) do
+      sealed.copy_with(argument: arguments.first, several: AdamasV2::ProjectNativeInstanceIRScalarArguments.new(arguments))
+    end
+    step = ir.formals[2]
+    # A wrong order, value, source or number of arguments.
+    [[sum, times], [step, sum], [3, sum], [times, step], [times, 3], [times], [times, sum, sum]].each do |arguments|
+      call = several.call(arguments.map(&.as(AdamasV2::ProjectNativeInstanceIRScalarArgument)))
+      expect_raises(ArgumentError) { issue.call(call) }
+    end
+    [
+      sealed.copy_with(several: nil),
+      sealed.copy_with(argument: step),
+      sealed.copy_with(reference_id: 0),
+      sealed.copy_with(target: lowered.scalar_call.not_nil!.target),
+      lowered.scalar_call.not_nil!,
+    ].each { |call| expect_raises(ArgumentError) { issue.call(call) } }
+  end
+
+  it "seals the zero fill of an object that a method creates" do
+    program = build_foreign_graph_variant(<<-CRYSTAL)
+      class Row
+        def initialize(@step : ::Int32)
+          @cells = StaticArray(::Int32, 4).new(0)
+          @marks = StaticArray(::Int32, 4).new(0)
+        end
+
+        def at(index : ::Int32) : ::Int32
+          @marks[index] = @step
+          @cells[index]
+        end
+
+        def made(index : ::Int32) : ::Int32
+          own = ::Row.new(7)
+          own.at(index)
+        end
+      end
+
+      row = Row.new(1)
+      puts(row.made(3))
+      CRYSTAL
+    ir = program.method_irs.find! { |entry| entry.method.name == "made" }
+    step, cells, marks = ir.operations.select(&.kind.initialize_field?)
+    own = ir.operations.find!(&.kind.allocate?).result_id.not_nil!
+    {step.initializer_scalar, cells.initializer_scalar, cells.left_id, marks.left_id}.should eq({7, nil, nil, nil})
+    issue = ->(value : Int32?, scalar : Int32?, field : AdamasV2::ProjectNativeInstanceIROperation, kept : Bool) do
+      ops = ir.operations.compact_map do |op|
+        next op unless op.same?(cells)
+        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(op.kind, op.result_id, op.receiver_id, value, nil, field.field, nil, op.source, op.initializer, literal: scalar) if kept
+      end
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    issue.call(nil, nil, cells, true)
+    # A value, a literal, another array and a missing fill.
+    [{0, nil, cells, true}, {1, nil, cells, true}, {own, nil, cells, true}, {nil, 0, cells, true}, {nil, nil, marks, true}, {nil, nil, step, true}, {nil, nil, cells, false}].each do |forged|
+      expect_raises(ArgumentError) { issue.call(*forged) }
+    end
+  end
 end

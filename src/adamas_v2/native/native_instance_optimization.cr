@@ -1358,7 +1358,7 @@ module AdamasV2
         return unless target.method.same?(leaf.method) && target.inventory.same?(leaf.inventory)
         # One pass cannot follow the fields through a loop, and it knows no
         # array elements.
-        return if target.loop? || leaf.loop? || target.array_access? || leaf.array_access?
+        return if target.loop_body? || leaf.loop_body?
         operations = leaf.operations
         nested = target.operations
         return unless operations.size == nested.size

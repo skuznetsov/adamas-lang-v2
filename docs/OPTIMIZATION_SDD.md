@@ -432,15 +432,18 @@ leaf remain outside this profile.
 
 A body with [a `while` loop](../spec/native/native_instance_method_loops_product_spec.cr)
 takes [its own lane](../src/adamas_v2/semantic/project_native_instance_loop_body.cr).
-The method has one Int32 parameter and creates no objects. It assigns Int32
-locals and Int32 fields of its receiver, and the last expression is the
-result. Loops and `if` statements nest and can have empty bodies. The
-`else` is optional and `elsif` works. A condition compares any two Int32
-values with `>`. A read of a local needs an assignment on every path to
-it, because Crystal gives any other local the type `Int32 | Nil`. The
-body of a loop can run zero times, so an assignment in it does not count
-after the loop. Assigning the parameter, `break`, `next`, `return`, calls
-and other operators are refused.
+The method takes one or more Int32 parameters and creates no objects. It
+assigns Int32 locals and Int32 fields of its receiver, and the last expression
+is the result. The main program passes a decimal literal for each parameter.
+Another method can call it on an object that it created, and each argument
+is a literal, an Int32 parameter, or one `+`, `&+` or `&-` of them. Calls of
+methods that create objects follow the same rule. Loops and `if` statements
+nest and can have empty bodies. The `else` is optional and `elsif` works. A
+condition compares any two Int32 values with `>`. A read of a local needs an
+assignment on every path to it, because Crystal gives any other local the
+type `Int32 | Nil`. The body of a loop can run zero times, so an assignment
+in it does not count after the loop. Assigning a parameter, `break`, `next`,
+`return`, calls and other operators are refused.
 
 Each local is a numbered slot, so an SSA value never crosses a statement
 and the IR needs no merges. The method seal replays the source and
@@ -457,9 +460,22 @@ elements. LLVM merges the zero fill with a heap allocation into `calloc`.
 The stack frame holds 4096 bytes of objects, so one array of up to 1023
 elements fits. Otherwise the objects go to the heap.
 
+A method can create an object with arrays, use it and return it, as it can any
+other object. Its zero fill runs at each call. The seal of the method requires
+the fill for exactly the array fields, with no value and no literal, and the
+emission plan, the escape analysis and the ownership proof each check that
+again. The frame limit covers the objects of the longest chain of calls. If
+such a program exceeds it, the collector holds its objects in every profile,
+because the reference counting proof covers no method that allocates.
+
 The index rule is the one of the pinned `Indexable`: a negative index gets the
-length added, and any other index outside the array traps in every build. The
-operations need the sealed sources of `StaticArray`, `Indexable` and
+length added, and any other index outside the array traps in every build. One
+comparison admits an index inside the array. Only the other branch, marked as
+unlikely, adds the length and compares again. A `select` in place of that
+branch would put the adjustment before every element address, and a loop whose
+elements are its next indices would wait for it in each iteration.
+
+The operations need the sealed sources of `StaticArray`, `Indexable` and
 `Indexable::Mutable`. The parser accepts no `::` before a generic type in this
 position, so the inventory proves instead that the program names `StaticArray`
 only in its array fields. Adamas source is refused, because a computed negative
@@ -469,8 +485,8 @@ The length limit is 32768. Pinned Crystal needs about two minutes to compile
 an array of that length and crashes at 65536. The longest array that the
 specs compare with it has 1024 elements.
 
-Next steps are more than one parameter, such as `set(index, value)`, and
-methods that create objects with arrays.
+The next step is one benchmark that parses bytes on both sides, so that the
+safe Rust figure covers views and arrays as well as loops.
 
 Keep a separate field table per allocation SSA ID for the lifetime of
 the method. Each call selects its receiver's table, including calls that

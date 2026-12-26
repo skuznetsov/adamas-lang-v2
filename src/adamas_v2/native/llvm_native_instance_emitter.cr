@@ -160,6 +160,8 @@ module AdamasV2
       @lines << "declare void @llvm.trap()"
       if @plan.planned_classes.any?(&.klass.fields.any?(&.value_type.kind.int32_array?))
         @lines << "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)"
+        # An index inside the array is the expected case.
+        @lines << "!0 = !{!\"branch_weights\", i32 2000, i32 1}"
       end
       @lines << "declare i32 @printf(ptr, ...)"
       if joined_thread
@@ -262,7 +264,7 @@ module AdamasV2
         end
         loops = [] of String
         # A pointer first computed in one arm cannot be reused in its sibling.
-        if ir.loop? || ir.array_access? || operations.any?(&.kind.field_if?)
+        if ir.loop_body? || operations.any?(&.kind.field_if?)
           operations.each do |operation|
             next unless operation.kind.field_read? || operation.kind.field_write? || operation.kind.array_read? || operation.kind.array_write?
             receiver_field_pointer(operation, planned, method_index, field_pointers)
@@ -356,6 +358,10 @@ module AdamasV2
             # Keep reference initialization at its original point, including
             # self edges. Only Int32 stores have a deferred materialization.
             next if scalar_fields && field.value_type.kind.int32?
+            if field.value_type.kind.int32_array?
+              emit_zero_fill(sites[receiver_id], field, value(values, receiver_id), local_suffix(method_index, formals.size, receiver_id))
+              next
+            end
             emit_local_field_store(sites[receiver_id], allocated_pointers, values, method_index, formals.size, receiver_id, field, initializer_value(operation, values))
           when .call_int32?
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
@@ -406,7 +412,11 @@ module AdamasV2
                   end
                 end
               end
-              arguments = "ptr #{receiver}, i32 #{scalar_argument(ir, values, call.argument, "%argument_#{result_id}", method_index)}"
+              arguments = "ptr #{receiver}"
+              call.argument_count.times do |index|
+                name = index == 0 ? "%argument_#{result_id}" : "%argument_#{result_id}_#{index}"
+                arguments += ", i32 #{scalar_argument(ir, values, call.argument_at(index), name, method_index)}"
+              end
               if call.target.allocation
                 # The catalog body fixes the calling convention for both this
                 # call and main. All nested scalar calls share the last range.
@@ -455,9 +465,12 @@ module AdamasV2
       if pointer = pointers[field]?
         emit_field_store(planned, field, pointer, stored)
       else
-        suffix = receiver_id == first_id ? "method_#{method_index}" : "method_#{method_index}_alloc_#{receiver_id}"
-        pointers[field] = emit_field_initialization(planned, field, value(values, receiver_id), stored, suffix)
+        pointers[field] = emit_field_initialization(planned, field, value(values, receiver_id), stored, local_suffix(method_index, first_id, receiver_id))
       end
+    end
+
+    private def local_suffix(method_index : Int32, first_id : Int32, receiver_id : Int32) : String
+      receiver_id == first_id ? "method_#{method_index}" : "method_#{method_index}_alloc_#{receiver_id}"
     end
 
     private def receiver_field_pointer(operation, planned, method_index, field_pointers) : String
@@ -1639,15 +1652,19 @@ module AdamasV2
       index = value(values, operation.left_id)
       scope = "method_#{method_index}_index_#{@next_check}"
       @next_check += 1
-      @lines << "  %#{scope}_negative = icmp slt i32 #{index}, 0"
+      # Only an index outside the array takes the second test. A select would
+      # delay every element address by the adjustment of negative indices.
+      @lines << "  %#{scope}_inside = icmp ult i32 #{index}, #{length}"
+      @lines << "  br i1 %#{scope}_inside, label %#{scope}_ok, label %#{scope}_outside, !prof !0"
+      @lines << "#{scope}_outside:"
       @lines << "  %#{scope}_from_end = add i32 #{index}, #{length}"
-      @lines << "  %#{scope}_position = select i1 %#{scope}_negative, i32 %#{scope}_from_end, i32 #{index}"
-      @lines << "  %#{scope}_inside = icmp ult i32 %#{scope}_position, #{length}"
-      @lines << "  br i1 %#{scope}_inside, label %#{scope}_ok, label %#{scope}_fail"
+      @lines << "  %#{scope}_negative = icmp ult i32 %#{scope}_from_end, #{length}"
+      @lines << "  br i1 %#{scope}_negative, label %#{scope}_ok, label %#{scope}_fail"
       @lines << "#{scope}_fail:"
       @lines << "  call void @llvm.trap()"
       @lines << "  unreachable"
       @lines << "#{scope}_ok:"
+      @lines << "  %#{scope}_position = phi i32 [ #{index}, %#{@current_block} ], [ %#{scope}_from_end, %#{scope}_outside ]"
       @current_block = "#{scope}_ok"
       @lines << "  %#{scope}_offset = zext i32 %#{scope}_position to i64"
       @lines << "  %#{scope}_element = getelementptr inbounds [#{length} x i32], ptr #{pointer}, i64 0, i64 %#{scope}_offset"

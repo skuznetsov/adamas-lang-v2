@@ -54,6 +54,11 @@ module AdamasV2
       node.name if node.kind.var? && node.children.empty? && node.name != "self"
     end
 
+    # The receiver has the value ID 0 and the parameters follow it in order.
+    def self.parameter_id(method : ProjectNativeInstanceMethod, name : String) : Int32?
+      method.parameters.index { |parameter| parameter.name == name }.try(&.+(1))
+    end
+
     def self.field(inventory : ProjectNativeInstanceInventory, method : ProjectNativeInstanceMethod, node : SyntaxNode, kind = ProjectNativeInstanceTypeKind::Int32) : ProjectNativeInstanceField?
       name = node.name
       return unless node.kind.instance_variable? && node.children.empty? && name && name.starts_with?('@')
@@ -75,7 +80,7 @@ module AdamasV2
       @macro_call_admission : ProjectNativeMacroCallAdmission?,
     )
       @operations = [] of ProjectNativeInstanceIROperation
-      @next_id = 2
+      @next_id = @method.parameters.size + 1
       @slots = {} of String => Int32
       @assigned = Set(String).new
     end
@@ -124,7 +129,7 @@ module AdamasV2
         target = children[0]
         stored = value(children[1], depth)
         if name = ProjectNativeLoopBodySource.variable(target)
-          if name == @method.parameters.first.name
+          if ProjectNativeLoopBodySource.parameter_id(@method, name)
             raise refusal("UnsupportedLoopStatement", "a method with a loop cannot assign its parameter", target)
           end
           slot = @slots[name] ||= @slots.size
@@ -159,7 +164,9 @@ module AdamasV2
         return issue { |id| ProjectNativeInstanceIROperation.binary_int32(id, left, right, binding(node), handle(node)) }
       end
       if name = ProjectNativeLoopBodySource.variable(node)
-        return 1 if name == @method.parameters.first.name
+        if id = ProjectNativeLoopBodySource.parameter_id(@method, name)
+          return id
+        end
         unless (slot = @slots[name]?) && @assigned.includes?(name)
           raise refusal("UnassignedLoopLocal", "a method with a loop reads a local that some path does not assign", node)
         end
@@ -248,7 +255,7 @@ module AdamasV2
       @operations : Array(ProjectNativeInstanceIROperation),
     )
       @cursor = 0
-      @next_id = 2
+      @next_id = @method.parameters.size + 1
       @slots = [] of String
       @assigned = Set(String).new
     end
@@ -292,7 +299,7 @@ module AdamasV2
         raise ArgumentError.new("invalid assignment in a loop body") unless children.size == 2
         stored = value(children[1], depth)
         if name = ProjectNativeLoopBodySource.variable(children[0])
-          raise ArgumentError.new("loop body assigns its parameter") if parameter?(name)
+          raise ArgumentError.new("loop body assigns its parameter") if ProjectNativeLoopBodySource.parameter_id(@method, name)
           @slots << name unless @slots.includes?(name)
           @assigned << name
           source!(take(:local_write, left: stored, slot: @slots.index!(name)), node)
@@ -333,7 +340,9 @@ module AdamasV2
                          end
         op = take(kind, result: @next_id, left: left, right: right, operator: operator)
       elsif name = ProjectNativeLoopBodySource.variable(node)
-        return 1 if parameter?(name)
+        if id = ProjectNativeLoopBodySource.parameter_id(@method, name)
+          return id
+        end
         raise ArgumentError.new("loop body reads an unassigned local") unless @assigned.includes?(name)
         op = take(:local_read, result: @next_id, slot: @slots.index!(name))
       elsif node.kind.instance_variable?
@@ -392,10 +401,6 @@ module AdamasV2
 
     private def field!(node : SyntaxNode) : ProjectNativeInstanceField
       ProjectNativeLoopBodySource.field(@inventory, @method, node) || raise ArgumentError.new("invalid field in a loop body")
-    end
-
-    private def parameter?(name : String) : Bool
-      @method.parameters.first.name == name
     end
 
     private def check_depth(depth : Int32) : Nil

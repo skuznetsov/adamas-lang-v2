@@ -159,9 +159,9 @@ module AdamasV2
         entry = classes[ir.method.owner]?
         fields = fields_by_class[ir.method.owner]?
         return unless entry && fields
-        if ir.method.result_type.kind.int32? && ir.method.parameters.size == 1
-          parameter = ir.method.parameters.first
-          return unless parameter.value_type.kind.int32? && !parameter.instance_variable &&
+        parameters = ir.method.parameters
+        if ir.method.result_type.kind.int32? && (parameters.size == 1 || ir.loop_body?)
+          return unless parameters.all? { |parameter| parameter.value_type.kind.int32? && !parameter.instance_variable } &&
                         scalar_leaf?(ir, entry.klass, fields)
         else
           # A forwarded result is one of two operands that main already owns.
@@ -560,12 +560,13 @@ module AdamasV2
                           ir.class == ProjectNativeInstanceMethodIR &&
                           methods[method]?.try(&.inventory.same?(ir.inventory)) &&
                           method.owner.same_type?(klass.type_key) && method.result_type.kind.int32? &&
-                          method.parameters.size == 1 && method.parameters.first.value_type.kind.int32? &&
-                          call.counter.nil? && call.argument_count == 1
-      arg = call.argument
-      return false unless arg.is_a?(Int32) ||
-                          (arg.is_a?(ProjectNativeInstanceScalarRef) && scalars.includes?(arg.value_id))
-      true
+                          (method.parameters.size == 1 || ir.loop_body?) &&
+                          method.parameters.all?(&.value_type.kind.int32?) &&
+                          call.counter.nil? && call.argument_count == method.parameters.size
+      call.argument_count.times.all? do |index|
+        arg = call.argument_at(index)
+        arg.is_a?(Int32) || (arg.is_a?(ProjectNativeInstanceScalarRef) && scalars.includes?(arg.value_id))
+      end
     end
 
     # Nested callers keep their objects while a callee runs. Charge the
@@ -653,7 +654,9 @@ module AdamasV2
           receiver = op.receiver_id
           return unless field && receiver && (owner = fresh[receiver]?) && field.owner.same_type?(owner)
           source = op.left_id
-          if op.initializer_scalar
+          if field.value_type.kind.int32_array?
+            return unless source.nil? && op.initializer_scalar.nil?
+          elsif op.initializer_scalar
             return unless field.value_type.kind.int32? && source.nil?
           elsif source == receiver
             return unless field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner))
@@ -678,7 +681,7 @@ module AdamasV2
             # The argument and every arm must have the class of the field
             # that the setter stores. Each can also be a formal, since its
             # object stays in main's frame as long as any factory result.
-            return unless !call.projection && target.method.owner.same_type?(owner) &&
+            return unless !call.projection && call.several.nil? && target.method.owner.same_type?(owner) &&
                           (stored = target.local_reference_setter.try(&.field.value_type.nominal_key)) &&
                           stored_object_outlives?(reference, stored, fresh, formals)
             if choice = call.choice
@@ -688,7 +691,8 @@ module AdamasV2
               end
             end
           else
-            return unless !call.choice && target.method.result_type.kind.int32? && !target.reference_tail
+            return unless !call.choice && target.method.result_type.kind.int32? && !target.reference_tail &&
+                          call.argument_count == target.method.parameters.size && (call.several.nil? || !call.projection)
             projected_owner = owner
             if path = call.projection
               return unless target.projected_scalar_read
@@ -744,7 +748,7 @@ module AdamasV2
       fields : Array(ProjectNativeInstanceField),
     ) : Bool
       return false if ir.reference_tail || ir.allocation_count != 0
-      values = Set{1} # explicit Int32 argument; receiver is formal 0
+      values = Set.new(1..ir.method.parameters.size) # Int32 arguments; receiver is formal 0
       operations = ir.operations
       return false if operations.empty?
       operations.each_with_index do |op, index|
