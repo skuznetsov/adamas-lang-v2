@@ -309,7 +309,7 @@ module AdamasV2
       @physical_root_count = plan.root_slot_count
       project_virtual_roots(plan)
       projection = @physical_slots if plan.runtime_facts.reuses_factory_roots?
-      @root_schedule = schedule = NativeInstanceRootLifetime.analyze(plan, projection: projection, max_choice_visits: max_choice_visits)
+      @root_schedule = schedule = NativeInstanceRootLifetime.analyze(plan, projection: projection, partial: @partial, max_choice_visits: max_choice_visits)
       return unless schedule && plan.runtime_facts.reuses_root_slots?
       return if plan.program.joined_thread || plan.program.foreign_retention
 

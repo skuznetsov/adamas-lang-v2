@@ -38,7 +38,8 @@ module AdamasV2
     @branches = {} of Int32 => NativeInstanceRootSchedule::Releases
 
     private def initialize(@plan : ProjectNativeInstanceEmissionPlan, @remaining : Int32,
-                           @projection : Array(Int32?)?)
+                           @projection : Array(Int32?)?,
+                           @partial : Hash(ProjectNativeInstanceMethodIR, Set(Int32))?)
       @last = Array(Int32).new(@plan.root_slot_count, -1)
     end
 
@@ -49,10 +50,11 @@ module AdamasV2
 
     def self.analyze(plan : ProjectNativeInstanceEmissionPlan, *,
                      projection : Array(Int32?)? = nil,
+                     partial : Hash(ProjectNativeInstanceMethodIR, Set(Int32))? = nil,
                      max_choice_visits : Int32 = MAX_CHOICE_VISITS) : NativeInstanceRootSchedule?
       raise ArgumentError.new("graph choice budget must be nonnegative") if max_choice_visits < 0
       return if plan.program.joined_thread || plan.program.foreign_retention
-      new(plan, Math.min(max_choice_visits, MAX_CHOICE_VISITS), projection).schedule
+      new(plan, Math.min(max_choice_visits, MAX_CHOICE_VISITS), projection, partial).schedule
     end
 
     protected def schedule : NativeInstanceRootSchedule?
@@ -519,16 +521,32 @@ module AdamasV2
     # Map a method's sealed SSA namespace into the logical range that starts
     # at first: its own objects, then the range of each factory that it calls.
     # All intermediate targets are protected until the main call returns.
-    private def replay_factory(ir : ProjectNativeInstanceMethodIR, first : Int32, values : Hash(Int32, Targets)) : Targets?
-      own = first
+    #
+    # The slots of a call in main follow the source order, and the projection
+    # retires those of virtual objects. A nested range keeps all its slots.
+    # Its callee fills them from the start with physical objects, so virtual
+    # objects take the slots after those.
+    private def replay_factory(ir : ProjectNativeInstanceMethodIR, first : Int32, values : Hash(Int32, Targets), *,
+                               nested : Bool = false) : Targets?
+      virtual = @partial.try(&.[ir]?) if nested
+      own = [] of Int32
+      physical = first
+      unwritten = first + ir.allocation_count - (virtual.try(&.size) || 0)
       nested_first = first + ir.allocation_count
       nested_end = nested_first
-      fresh = ->(slot : Int32) { first <= slot < own || nested_first <= slot < nested_end }
+      fresh = ->(slot : Int32) { own.includes?(slot) || nested_first <= slot < nested_end }
       ir.operations.each do |op|
         case op.kind
         when .allocate?
-          values[op.result_id.not_nil!] = own
-          own += 1
+          id = op.result_id.not_nil!
+          if virtual.try(&.includes?(id))
+            own << unwritten
+            unwritten += 1
+          else
+            own << physical
+            physical += 1
+          end
+          values[id] = own.last
         when .initialize_field?
           field = op.field.not_nil!
           next unless field.value_type.kind.reference?
@@ -562,7 +580,7 @@ module AdamasV2
             next unless id = argument.reference_id
             arguments[i + 1] = values[id]? || return
           end
-          values[op.result_id.not_nil!] = replay_factory(target, nested_end, arguments) || return
+          values[op.result_id.not_nil!] = replay_factory(target, nested_end, arguments, nested: true) || return
           nested_end += target.shared_root_offset
         when .return_value?
           if choice = op.return_choice
@@ -570,7 +588,7 @@ module AdamasV2
           end
           result = values[op.left_id.not_nil!]?
           index = ir.returned_allocation_index || return
-          return result if result == first + index
+          return result if result == own[index]?
           return
         else
           return

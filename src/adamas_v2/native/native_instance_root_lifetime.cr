@@ -13,11 +13,12 @@ module AdamasV2
 
     def self.analyze(plan : ProjectNativeInstanceEmissionPlan, *,
                      projection : Array(Int32?)? = nil,
+                     partial : Hash(ProjectNativeInstanceMethodIR, Set(Int32))? = nil,
                      max_choice_visits : Int32 = NativeInstanceGraphLifetime::MAX_CHOICE_VISITS) : NativeInstanceRootSchedule?
       return unless plan.runtime_facts.clears_roots_after_last_use?
       return if ProjectNativeInstancePlacementAnalysis.implicit_observer(plan)
       if plan.runtime_facts.tracks_graph_lifetimes?
-        if graph = NativeInstanceGraphLifetime.analyze(plan, projection: projection, max_choice_visits: max_choice_visits)
+        if graph = NativeInstanceGraphLifetime.analyze(plan, projection: projection, partial: partial, max_choice_visits: max_choice_visits)
           return graph
         end
       end

@@ -1399,6 +1399,9 @@ to the caller:
 - A policy that clears roots early replays the bodies of all levels. If a
   setter changes a nested result that is one of several objects, the replay
   gives up and the coarser schedule applies.
+- A called factory that removes its private objects writes the others to the
+  first slots of its part. The replay must use the same slots. Otherwise it
+  clears the only root of an object that the caller still holds.
 
 A factory returns only an object that it constructs itself. The caller finds
 it among the first slots of the range. The result of another factory cannot

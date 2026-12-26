@@ -58,6 +58,23 @@ private def selected_receiver_source : String
       CRYSTAL
 end
 
+# trim keeps only its last object in memory if the optimizer can remove objects.
+private def trimming_factory_text : String
+  nested_factory_text.sub("  # The caller cannot know", <<-CRYSTAL)
+      def trim(value : ::Int32) : ::Leaf
+        spare = ::Leaf.new(value, 13)
+        holder = ::Branch.new(value, spare)
+        spare.add(2)
+        holder.leaf(0).read(1)
+        made = ::Leaf.new(value, 14)
+        made.add(3)
+        made
+      end
+
+      # The caller cannot know
+    CRYSTAL
+end
+
 # One class with more methods, and one object of it in main.
 private def nested_factory_node(methods : String, main : String) : String
   <<-CRYSTAL
@@ -403,20 +420,7 @@ describe "ProductCompiler factories that call factories" do
   end
 
   it "finds a nested result after the roots that the callee does not write" do
-    # trim keeps only its last object in memory.
-    source = nested_factory_text.sub("  # The caller cannot know", <<-CRYSTAL)
-        def trim(value : ::Int32) : ::Leaf
-          spare = ::Leaf.new(value, 13)
-          holder = ::Branch.new(value, spare)
-          spare.add(2)
-          holder.leaf(0).read(1)
-          made = ::Leaf.new(value, 14)
-          made.add(3)
-          made
-        end
-
-        # The caller cannot know
-      CRYSTAL
+    source = trimming_factory_text
     source.scan(/= made\.build\(value \+ 1\)|= chosen\.build\(value \+ 10\)|= inner\.twice\(value &\+ 20\)|= seed\.build\(value \+ 30\)/).size.should eq(4)
     source = source.gsub(/\.build\((value \+ \d+)\)/, ".trim(\\1)").sub("inner.twice(value &+ 20)", "inner.trim(value &+ 20)")
     NestedFactoryBridge.with_scratch("nested-factory-partial") do |scratch|
@@ -439,6 +443,67 @@ describe "ProductCompiler factories that call factories" do
         result = NestedFactoryProduct.arc_run(output)
         result[:code].should eq(0), "#{policy}: #{result[:stderr]}"
         result[:stdout].should eq(oracle[:stdout]), policy
+      end
+    end
+  end
+
+  it "keeps a nested result that main still holds after the link to it is gone" do
+    template = trimming_factory_text.sub("  # The result holds an object that another factory chose", <<-CRYSTAL)
+        def wrap(value : ::Int32) : ::Branch
+          seed = ::Leaf.new(value, 15)
+          inner = seed.trim(value)
+          made = ::Branch.new(value, inner)
+          made
+        end
+
+        # The result holds an object that another factory chose
+      CRYSTAL
+    template = template.split("\nseed = ", 2).first + <<-CRYSTAL
+
+      seed = ::Leaf.new(1, 2)
+      root = ::Branch.new(3, seed)
+      wrapped = root.wrap(10)
+      held = wrapped.leaf(0)
+      puts(wrapped.put(seed, 0))
+      extra = ::Leaf.new(99, 98)
+      puts(held.read(0))
+      puts(extra.read(0))
+      CRYSTAL
+    # The callee writes one root or two, and none for its two virtual objects.
+    returned = "    made.add(3)\n    made\n"
+    template.scan(returned).size.should eq(1)
+    chosen = template.sub(returned, <<-CRYSTAL)
+          made.add(3)
+          other = ::Leaf.new(value, 16)
+          if value > 3
+            made
+          else
+            other
+          end
+
+      CRYSTAL
+    observer_source = File.join(__DIR__, "fixtures/instance-exact-roots.c")
+    NestedFactoryBridge.with_scratch("nested-factory-held") do |scratch|
+      observer = NestedFactoryBridge.compile_probe_host(scratch, observer_source, NestedFactoryProduct::ARC_PRODUCT_MANIFEST)
+      {"one" => {template, 1}, "two" => {chosen, 2}}.each do |label, (source, physical)|
+        project = nested_factory_project(scratch, label, source)
+        oracle = NestedFactoryBridge.run_pinned(project)
+        oracle[:success].should be_true, oracle[:stderr]
+        oracle[:stdout].should eq("3\n13\n99\n")
+        %w(publish-once-v2 graph-v5 factory-reuse-v8 offset-reuse-v16).each do |policy|
+          manifest = nested_factory_roots_manifest(scratch, policy, "partial-graph-locals-v1")
+          output = File.join(scratch, "#{label}-#{policy}")
+          expose = ->(ir : String) do
+            trim = ir.scan(/^define internal [^\n]*\{\n(.*?)^\}/m).map(&.[1]).select(&.includes?("i32 14"))
+            trim.size.should eq(1)
+            trim[0].scan("@GC_malloc(").size.should eq(physical)
+            expose_nested_factory_roots(ir)
+          end
+          NestedFactoryProduct.arc_compile(project, output, manifest, "debug", NestedFactoryMode::ScalarReplaceLocalFields,
+            transform: expose, observer: observer, collector: true)
+          result = NestedFactoryProduct.arc_run(output)
+          {result[:code], result[:stdout]}.should eq({0, oracle[:stdout]}), "#{label}-#{policy}: #{result[:stderr]}"
+        end
       end
     end
   end
