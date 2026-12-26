@@ -63,20 +63,19 @@ describe "ProductCompiler graphs built from method-local objects" do
 
   it "matches Crystal with the collector in every optimization mode" do
     BuiltBridge.with_scratch("collector-built") do |scratch|
-      # Four graphs are closed, so the graph profiles need no objects for them.
-      # Crate has no Int32 field, which excludes it from field tracking, and
-      # borrow reaches the caller's Leaf.
-      open = [12, 16, 24, 16]
+      # Five graphs are closed, so the graph profiles need no objects for them.
+      # Only borrow reaches the caller's Leaf.
+      open = [24, 16]
       # The number counts the getter calls left in methods.
       cases = [
         {"scanned-instance-v1", BuiltMode::Direct, BUILT_SITES, 13},
         {"scanned-instance-v1", BuiltMode::EmptySchedule, BUILT_SITES, 13},
         {"scanned-instance-v1", BuiltMode::ForwardLocalFields, BUILT_SITES, 13},
         {"scanned-instance-v1", BuiltMode::ElideLocalStores, BUILT_SITES, 13},
-        {"scanned-instance-v1", BuiltMode::ScalarReplaceLocalFields, BUILT_SITES, 1},
-        {"virtual-scalar-locals-v1", BuiltMode::ScalarReplaceLocalFields, BUILT_SITES, 1},
-        {"virtual-graph-locals-v1", BuiltMode::ScalarReplaceLocalFields, open, 1},
-        {"partial-graph-locals-v1", BuiltMode::ScalarReplaceLocalFields, open, 1},
+        {"scanned-instance-v1", BuiltMode::ScalarReplaceLocalFields, BUILT_SITES, 0},
+        {"virtual-scalar-locals-v1", BuiltMode::ScalarReplaceLocalFields, BUILT_SITES, 0},
+        {"virtual-graph-locals-v1", BuiltMode::ScalarReplaceLocalFields, open, 0},
+        {"partial-graph-locals-v1", BuiltMode::ScalarReplaceLocalFields, open, 0},
       ]
       cases.each do |profile, optimization, sites, getters|
         manifest = BuiltProduct.arc_manifest(scratch, "bdwgc-8.2.12-#{profile}")

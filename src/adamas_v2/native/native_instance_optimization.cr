@@ -686,7 +686,7 @@ module AdamasV2
           only_scalars = false if count != fields.size
           known_carriers = false unless fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? }
         end
-        next if scalar_counts.any? { |_, count| count == 0 } || (!only_scalars && !mode.scalar_replace_local_fields?)
+        next if !only_scalars && !mode.scalar_replace_local_fields?
         # One emitted method has one calling convention. Every invocation
         # must use this exact IR before we can drop its caller-owned roots.
         calls = calls_by_method.try(&.[ir.method]?)

@@ -1311,7 +1311,7 @@ an allocating callee or a change to the output ABI.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The thirty-nine cases cover factory results and method locals,
+It requires a collector-free bundle. The forty-three cases cover factory results and method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
 recursive setters, stack cycles with and without a joined reader, factory results read by
