@@ -179,15 +179,15 @@ describe "bounded method-local graph placement" do
     expect_raises(Exception, /reference store requires a fresh local receiver/) do
       with_method_graph_plan(unsafe) { |_| fail "published a private node" }
     end
+    # The path may end at the caller object or go on through its links.
     borrowed = source.sub("first.replace(second, 0)", "first.replace(caller, 0)")
-    expect_raises(Exception, /getter must select a fresh local or a final typed reference parameter/) do
-      with_method_graph_plan(borrowed) { |_| fail "read a link of the caller object" }
-    end
-    # The path may end at the caller object.
     ending = borrowed.sub("first.link(0).link(0).read(1)", "first.link(0).read(1)")
-    with_method_graph_plan(ending) do |plan|
-      frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
-      frame.method_frame_bytes.should eq(32_u64)
+    ending.should_not eq(borrowed)
+    {borrowed, ending}.each do |text|
+      with_method_graph_plan(text) do |plan|
+        frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
+        frame.method_frame_bytes.should eq(32_u64)
+      end
     end
   end
 

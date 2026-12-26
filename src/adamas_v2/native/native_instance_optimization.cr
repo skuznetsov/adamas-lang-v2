@@ -1297,7 +1297,7 @@ module AdamasV2
             @allocation, @current = child_state
             return unless @current.size == scalar_counts[source]?
           else
-            # A formal is legal only as the final scalar receiver.
+            # Only a path that ends at a formal has a known target.
             formal = ir.formals[source]?
             origin = formal.try(&.parameter).try(&.syntax)
             return unless step_index == projection.size - 1 && formal && origin &&

@@ -1054,11 +1054,11 @@ direct. This can reject a tree that would simplify with more work.
 The limits bound visits and live alternatives. Comparing or copying a
 map still depends on the number of initialized links.
 
-The checks in lowering, in the IR validator and in the emission plan
-refuse a linked read past these limits if an earlier link can lead to a
-reference parameter or a factory result.
+These limits bound only the analyses. The checks in lowering, in the IR
+validator and in the emission plan need no states, since
+[the declared types suffice](MEMORY_SDD.md#local-field-forwarding-proof).
 [Factories with two Int32 formals and a reference](../spec/native/native_instance_factory_inputs_product_spec.cr)
-check the values, the traps and both refusals.
+check the values and the traps, also past the limits.
 
 The [product tests](../spec/native/native_instance_product_integration_spec.cr)
 check the twelve regions for x, y and z, then add overwritten inputs

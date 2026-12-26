@@ -3119,12 +3119,12 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     end
   end
 
-  it "refuses to use an external parameter as an intermediate local graph holder" do
+  it "requires each getter of a path in the declared class of an external object" do
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-links/main.cr"))
       .sub("    item.link(0).read(1)", "    item.link(0).link(1).read(1)")
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-local-path-external") do |scratch|
       File.write(File.join(scratch, "main.cr"), source)
-      expect_raises(Exception, /final typed reference parameter/) do
+      expect_raises(Exception, /getter must return an exact nominal reference field/) do
         build_instance_program(File.realpath(scratch), "native-local-path-external")
       end
     end
@@ -5687,19 +5687,6 @@ describe "independent local reference guards" do
         states.exhausted?.should eq(count > 5)
         states.size.should be <= AdamasV2::ProjectNativeInstanceLinkStates::MAX_INDEPENDENT_STATES
         states.size.should eq(32) if count == 5
-        # The checks may use one state for all of them, unless a link can lead
-        # to a factory result.
-        {false, true}.each do |opaque|
-          checks = AdamasV2::ProjectNativeInstanceLinkStates.for_validation(ir.method)
-          checks.add_factory_result(choices.last.scalar_call.not_nil!.choice.not_nil!.else_id) if opaque
-          choices.each do |op|
-            call = op.scalar_call.not_nil!
-            checks.store(op.receiver_id.not_nil!, call.target.local_reference_setter.not_nil!.field,
-              call.reference_id.not_nil!, call.choice)
-          end
-          checks.exhausted?.should eq(opaque && count > 5)
-          checks.size.should eq(count > 5 ? 1 : states.size) unless opaque
-        end
         gap = AdamasV2::ProjectNativeInstanceTaintAnalysis.query(ir, max_operations: 4096).coverage_gap
         escape = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 4096)
         escape.size.should eq(ir.allocations.size)

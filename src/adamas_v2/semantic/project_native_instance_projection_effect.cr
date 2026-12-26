@@ -59,7 +59,8 @@ module AdamasV2
     end
 
     # Resolve one edge against the current caller state. A formal may be the
-    # final receiver, but cannot be used as the holder of another getter.
+    # final receiver. Its own links are unknown, so a path through it has no
+    # known target.
     def self.step_origin(
       caller : ProjectNativeInstanceMethodIR,
       holder : Int32,

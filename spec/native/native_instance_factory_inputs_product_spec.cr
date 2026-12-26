@@ -66,19 +66,6 @@ private def input_node_source(body : String) : String
     CRYSTAL
 end
 
-private def check_input_refusal(source : String, message : String) : Nil
-  with_input_project(source) do |scratch, project|
-    INPUT_BUILDS.each do |profile, optimization|
-      output = File.join(scratch, profile + optimization.to_s)
-      error = expect_raises(Exception, "ARC product compilation failed") do
-        input_compile(scratch, project, output, profile, optimization, "debug")
-      end
-      error.message.not_nil!.should contain(message)
-      File.exists?(output).should be_false
-    end
-  end
-end
-
 private def check_input_result(source : String) : Nil
   with_input_project(source) do |scratch, project|
     oracle = InputBridge.run_pinned(project)
@@ -134,7 +121,7 @@ describe "ProductCompiler factories with several Int32 parameters" do
     end
   end
 
-  it "refuses a linked read past a parameter that only one combination reaches" do
+  it "reads past a parameter that only one combination reaches" do
     source = input_node_source(<<-CRYSTAL)
         near = ::Node.new(first)
         far = ::Node.new(second)
@@ -152,13 +139,13 @@ describe "ProductCompiler factories with several Int32 parameters" do
         made.link(0).link(0).link(0).read(1)
         made
       CRYSTAL
-    check_input_refusal(source, "getter must select a fresh local or a final typed reference parameter")
+    check_input_result(source)
     # With one parameter for both choices, the read never passes the other object.
     source.scan("if second > 3").size.should eq(1)
     check_input_result(source.sub("if second > 3", "if first > 3"))
   end
 
-  it "refuses a linked read after too many combinations of choices" do
+  it "reads a link after more combinations of choices than the analyses keep" do
     body = String.build do |text|
       text << "    left = ::Node.new(first)\n    right = ::Node.new(second)\n"
       5.times do |index|
@@ -169,15 +156,12 @@ describe "ProductCompiler factories with several Int32 parameters" do
       end
       text << "    first_0.link(0).read(1)\n    left\n"
     end
-    # All links lead to objects of the method itself, so any state can stand for
-    # the others.
     known = input_node_source(body)
     check_input_result(known)
-    # A link that can lead to the parameter needs every state.
+    # One of the links can lead to the parameter.
     source = known.sub("second_4.put(left, 0)", "second_4.put(other, 0)")
     source.should_not eq(known)
-    check_input_refusal(source, "too many combinations of choices precede this linked read")
-    # Without the read, or with one parameter, nothing depends on the combinations.
+    check_input_result(source)
     check_input_result(source.sub("    first_0.link(0).read(1)\n", ""))
     check_input_result(source.gsub("if second >", "if first >"))
   end

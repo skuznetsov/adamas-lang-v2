@@ -294,7 +294,6 @@ module AdamasV2
       next_id = formals.size
       receivers = {} of Int32 => ProjectNativeInstanceTypeKey
       returns_reference = ir.method.result_type.kind.reference?
-      states = ProjectNativeInstanceLinkStates.for_validation(ir.method)
       index = 0
       calls = 0
       constructed = 0
@@ -334,9 +333,6 @@ module AdamasV2
                 return false unless object && type.same_type?(ProjectNativeInstanceValueType.reference(object))
               end
             end
-            if type.kind.reference? && source_id
-              states.store(id, write.field, source_id)
-            end
           end
         elsif op.kind.call_int32?
           call = op.scalar_call
@@ -361,14 +357,13 @@ module AdamasV2
               return false unless choice.then_id == reference_id
               return false unless valid_reference_choice?(choice, formals, receivers, stored, borrow: true)
             end
-            states.store(op.receiver_id.not_nil!, store.field, reference_id, call.choice)
           elsif call.choice
             return false
           elsif call.target.reference_tail
             return false
           elsif projection = call.projection
             return false unless call.target.projected_scalar_read
-            projection.each_with_index do |step, step_index|
+            projection.each do |step|
               getter = step.target
               field = getter.reference_getter_read.try(&.field)
               return false unless getter.inventory.same?(@program.inventory) &&
@@ -379,20 +374,6 @@ module AdamasV2
                                   (nominal = field.value_type.nominal_key) &&
                                   @program.method_index?(getter.method) != nil
               owner = nominal
-            end
-            return false if states.exhausted?
-            states.each do |links, _|
-              current_id = op.receiver_id.not_nil!
-              projection.each_with_index do |step, step_index|
-                field = step.target.reference_getter_read.not_nil!.field.not_nil!
-                source_id = links[{current_id, field}]?
-                fresh = source_id && receivers[source_id]?.try { |key| field.value_type.same_type?(ProjectNativeInstanceValueType.reference(key)) }
-                typed = source_id && source_id > 0 && step_index == projection.size - 1 &&
-                        (formal = formals[source_id]?) && formal.value_type.kind.reference? &&
-                        formal.value_type.same_type?(field.value_type)
-                return false unless source_id && (fresh || typed)
-                current_id = source_id
-              end
             end
             return false unless owner.same_type?(call.target.method.owner)
           else
@@ -406,7 +387,6 @@ module AdamasV2
                               valid_factory_call?(call, owner, formals, receivers)
           receivers[next_id] = owner
           factory_results << next_id
-          states.add_factory_result(next_id)
           next_id += 1
         else
           return false

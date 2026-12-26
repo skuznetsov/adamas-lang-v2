@@ -1147,9 +1147,9 @@ An initializer may copy that reference into a fresh field. Only a
 fresh local can receive a setter. Its incoming reference must already
 be fresh in the same invocation, including every arm of every guarded
 choice. In a scalar-returning method, the setter or any arm can also
-take the reference formal. The plan traces every getter path. It may end at a reference
-formal only for a sealed scalar read, with every field and nominal owner
-matched to the emitted catalog. No call through that path can publish a
+take the reference formal. A getter path can end only in a sealed scalar
+read, with every field and nominal owner matched to the emitted catalog. It
+can pass objects of the caller. No call through that path can publish a
 temporary. Scalar leaves can update fresh Int32 fields without exporting
 a reference. The [graph tests](../spec/native/native_instance_method_graph_spec.cr)
 reject a write of a fresh pointer into a caller of the same type,
@@ -1755,16 +1755,19 @@ its result is discarded.
 A [linked read](../spec/native/fixtures/instance-bridge-local-links/main.cr)
 can use a finite path of direct strong-field getters before a checked
 scalar leaf. Seal each getter, its source and its literal argument in
-receiver evaluation order. Resolve each step against the current field
-of its exact fresh local holder. A repeated allocation or declaration
-still consumes a step. Only the last getter may select a typed reference
+receiver evaluation order. The path starts at a fresh local or a factory
+result. Resolve each getter in the declared class of the previous field. A
+repeated allocation or declaration still consumes a step. The path can pass
+[a reference parameter or a factory result](../spec/native/native_instance_linked_reads_product_spec.cr).
+Its links are unknown to the method, so both proofs give up there and the
+whole method keeps direct emission. They still accept a path that ends at a
 parameter. Intermediate pointers need no new root slots because these
 getters cannot allocate, publish or invoke other methods. The original
 local roots and strong stores remain live.
 
 Resolve the leaf against the declared type of the last field. Admit only
 a field read, checked Int32 addition and return. Reject computed getter
-arguments, writes through projections and paths through external holders.
+arguments and writes through projections.
 Both proof budgets must cover every repeated getter or the whole method
 retains direct emission.
 
@@ -2026,16 +2029,13 @@ with only two maps. An incomplete transfer leaves every allocation's
 escape result unknown and field coverage interrupted with
 `BudgetExhausted`. No partial replacement or delayed writeback survives.
 
-Validation authenticates every source guard, arm and field
-without constructing the product. A constructor sets each link of its
-object, and a setter replaces it by an object of the same class. While
-links lead only to objects that the method constructs itself, one state
-suffices to validate initialization and projection types. The checks use
-it once the limits above are passed. It cannot justify a scalar
-replacement. The method does not know the links inside a reference
-parameter or a factory result. If a link can lead to either, the checks
-need every state, and a linked read past the limits is refused. Revisit
-this distinction before admitting optional links.
+Validation authenticates every source guard, arm and field without
+constructing the product. It keeps no link states. A constructor sets each
+link of its object, and a setter replaces it by an object of exactly the
+declared class. So the declared types prove every
+[linked read](../spec/native/native_instance_linked_reads_product_spec.cr),
+even past these limits. They cannot justify a scalar replacement. Revisit
+this argument before admitting optional links or subclasses.
 
 Source-only alias bindings are checked before these queries. They change
 neither the IR operation count nor the allocation identity of a witness.

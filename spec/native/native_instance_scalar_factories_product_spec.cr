@@ -80,7 +80,7 @@ private def scalar_stem_source(params : String, guard : String, first : String, 
     CRYSTAL
 end
 
-private def with_scalar_project(source : String, & : String, String ->) : Nil
+private def with_scalar_project(source : String, & : String, String -> T) : T forall T
   ScalarBridge.with_scratch("scalar-factories") do |scratch|
     project = File.join(scratch, "source")
     Dir.mkdir(project)
@@ -111,33 +111,32 @@ describe "ProductCompiler factories with only Int32 parameters" do
     end
   end
 
-  # A single state cannot decide this. It shows only one arm of the choice.
+  # Each source runs with arguments for either arm of its choice.
   {false, true}.each do |factory|
-    it "refuses reads of the links inside a factory result on any path (#{factory ? "factory" : "Int32 method"})" do
+    it "reads the links inside a factory result on any path (#{factory ? "factory" : "Int32 method"})" do
       {
-        {"a : ::Int32", "a", "own", "made", "1"},
-        {"a : ::Int32", "a", "made", "own", "4"},
-        {"a : ::Int32, b : ::Int32", "b", "own", "made", "4, 1"},
-        {"a : ::Int32, b : ::Int32", "b", "made", "own", "1, 4"},
-      }.each do |(params, guard, first, second, arguments)|
-        source = scalar_stem_source(params, guard, first, second, "    stem.branch(0).leaf(0).read(1)", factory).sub("ARGUMENTS", arguments)
-        with_scalar_project(source) do |scratch, project|
-          output = File.join(scratch, "refused")
-          error = expect_raises(Exception, "ARC product compilation failed") do
-            scalar_compile(scratch, project, output, "hybrid-stack-v1", ScalarMode::ElideLocalOwnership, "debug")
-          end
-          error.message.not_nil!.should contain("getter must select a fresh local or a final typed reference parameter")
-          File.exists?(output).should be_false
-        end
+        {"a : ::Int32", "a", "own", "made", {"1", "4"}},
+        {"a : ::Int32", "a", "made", "own", {"1", "4"}},
+        {"a : ::Int32, b : ::Int32", "b", "own", "made", {"4, 1", "2, 5"}},
+        {"a : ::Int32, b : ::Int32", "b", "made", "own", {"4, 1", "2, 5"}},
+      }.each do |(params, guard, first, second, calls)|
+        linked = scalar_stem_source(params, guard, first, second, "    stem.branch(0).leaf(0).read(1)", factory)
         # The result itself can be the last receiver.
-        source = source.sub("stem.branch(0).leaf(0).read(1)", "stem.branch(0).tag(1)")
-        with_scalar_project(source) do |scratch, project|
-          oracle = ScalarBridge.run_pinned(project)
-          oracle[:success].should be_true, oracle[:stderr]
-          output = File.join(scratch, "accepted")
-          scalar_compile(scratch, project, output, "hybrid-stack-v1", ScalarMode::ElideLocalOwnership, "debug")
-          result = ScalarProduct.arc_run(output)
-          {result[:code], result[:stdout]}.should eq({0, oracle[:stdout]})
+        ending = linked.sub("stem.branch(0).leaf(0).read(1)", "stem.branch(0).tag(1)")
+        ending.should_not eq(linked)
+        {linked, ending}.each do |source|
+          outputs = calls.map do |arguments|
+            with_scalar_project(source.sub("ARGUMENTS", arguments)) do |scratch, project|
+              oracle = ScalarBridge.run_pinned(project)
+              oracle[:success].should be_true, oracle[:stderr]
+              output = File.join(scratch, "accepted")
+              scalar_compile(scratch, project, output, "hybrid-stack-v1", ScalarMode::ElideLocalOwnership, "debug")
+              result = ScalarProduct.arc_run(output)
+              {result[:code], result[:stdout]}.should eq({0, oracle[:stdout]})
+              result[:stdout]
+            end
+          end
+          outputs[0].should_not eq(outputs[1])
         end
       end
     end
