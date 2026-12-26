@@ -270,7 +270,9 @@ module AdamasV2
                         kind = op.kind
                         kind.field_if? || kind.field_else? || kind.field_end? ||
                           kind.field_read? || kind.field_write? || kind.checked_add_int32? ||
-                          kind.wrapping_add_int32? || kind.wrapping_subtract_int32? || kind.return_value?
+                          kind.wrapping_add_int32? || kind.wrapping_subtract_int32? || kind.return_value? ||
+                          kind.loop_start? || kind.loop_condition? || kind.loop_end? ||
+                          kind.local_read? || kind.local_write? || kind.constant_int32?
                       end
                     end
         types = ir.method.physical_parameter_types

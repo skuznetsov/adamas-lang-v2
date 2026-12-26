@@ -430,6 +430,26 @@ operand IDs, arm delimiters and source identities. An implicit else,
 `elsif`, a conditional as the method result and calls inside the scalar
 leaf remain outside this profile.
 
+A body with [a `while` loop](../spec/native/native_instance_method_loops_product_spec.cr)
+takes [its own lane](../src/adamas_v2/semantic/project_native_instance_loop_body.cr).
+The method has one Int32 parameter and creates no objects. It assigns Int32
+locals and Int32 fields of its receiver, and the last expression is the
+result. Loops and `if` statements nest and can have empty bodies. The
+`else` is optional and `elsif` works. A condition compares any two Int32
+values with `>`. A read of a local needs an assignment on every path to
+it, because Crystal gives any other local the type `Int32 | Nil`. The
+body of a loop can run zero times, so an assignment in it does not count
+after the loop. Assigning the parameter, `break`, `next`, `return`, calls
+and other operators are refused.
+
+Each local is a numbered slot, so an SSA value never crosses a statement
+and the IR needs no merges. The method seal replays the source and
+requires exactly the operations, slots and value IDs that it implies. The
+emitter gives each slot one `alloca` in the entry block, and LLVM's
+`mem2reg` turns it into values. One pass over such a method is not its
+access order. The field tracker therefore stops at a call of it, and the
+calling method keeps its physical fields.
+
 Keep a separate field table per allocation SSA ID for the lifetime of
 the method. Each call selects its receiver's table, including calls that
 resume updates after a different object was constructed or modified.

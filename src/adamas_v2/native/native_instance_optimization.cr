@@ -1356,6 +1356,8 @@ module AdamasV2
       private def track_call(call, receiver_id, target, leaf) : NativeInstanceForwardedField?
         return if target.reference_tail || leaf.reference_tail || target.allocation || leaf.allocation
         return unless target.method.same?(leaf.method) && target.inventory.same?(leaf.inventory)
+        # One pass cannot follow the fields through a loop.
+        return if target.loop? || leaf.loop?
         operations = leaf.operations
         nested = target.operations
         return unless operations.size == nested.size

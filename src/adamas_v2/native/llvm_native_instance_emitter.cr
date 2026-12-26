@@ -251,9 +251,15 @@ module AdamasV2
         scalar_fields = @field_schedule.try { |schedule| schedule if schedule.scalarized?(ir) }
         forwarded_writes = nil
         forwarded_merges = nil
-        # A pointer first computed in one arm cannot be reused in its sibling.
         operations = ir.operations
-        if operations.any?(&.kind.field_if?)
+        # LLVM turns these slots into values. One per local keeps the frame
+        # independent of the number of iterations.
+        operations.compact_map(&.local_slot).uniq!.each do |slot|
+          @lines << "  #{local_slot(slot)} = alloca i32, align 4"
+        end
+        loops = [] of String
+        # A pointer first computed in one arm cannot be reused in its sibling.
+        if ir.loop? || operations.any?(&.kind.field_if?)
           operations.each do |operation|
             next unless operation.kind.field_read? || operation.kind.field_write?
             receiver_field_pointer(operation, planned, method_index, field_pointers)
@@ -274,6 +280,20 @@ module AdamasV2
             emit_field_else(branches)
           when .field_end?
             emit_field_end(branches)
+          when .loop_start?
+            loops << emit_loop_start
+          when .loop_condition?
+            emit_loop_condition(ir, operation, values, loops)
+          when .loop_end?
+            emit_loop_end(loops)
+          when .constant_int32?
+            values[operation.result_id.not_nil!] = operation.literal.not_nil!.to_s
+          when .local_read?
+            result_id = operation.result_id.not_nil!
+            values[result_id] = value_name(result_id)
+            @lines << "  #{values[result_id]} = load i32, ptr #{local_slot(operation.local_slot.not_nil!)}, align 4"
+          when .local_write?
+            @lines << "  store i32 #{value(values, operation.left_id)}, ptr #{local_slot(operation.local_slot.not_nil!)}, align 4"
           when .field_read?, .field_write?
             field_pointer = receiver_field_pointer(operation, planned, method_index, field_pointers)
             field = operation.field.not_nil!
@@ -683,19 +703,49 @@ module AdamasV2
       operation : ProjectNativeInstanceIROperation,
       values : Hash(Int32, String),
     ) : NativeFieldBranch
+      prefix = "field_if_#{@next_field_branch}"
+      @next_field_branch += 1
+      emit_field_comparison(ir, operation, values, prefix, "then", "else")
+      NativeFieldBranch.new(prefix)
+    end
+
+    # Continue in the block that a true comparison selects.
+    private def emit_field_comparison(ir, operation, values, prefix : String, yes : String, no : String) : Nil
       binding = operation.core_binding
       unless binding && binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
         raise NativeInstanceEmissionError.new("MissingCoreBinding", "field branch lacks authenticated Int32 comparison authority")
       end
-      prefix = "field_if_#{@next_field_branch}"
-      @next_field_branch += 1
       left = value(values, operation.left_id)
       right = operation.right_id ? value(values, operation.right_id) : "0"
       @lines << "  %#{prefix}_condition = icmp sgt i32 #{left}, #{right}"
-      @lines << "  br i1 %#{prefix}_condition, label %#{prefix}_then, label %#{prefix}_else"
-      @lines << "#{prefix}_then:"
-      @current_block = "#{prefix}_then"
-      NativeFieldBranch.new(prefix)
+      @lines << "  br i1 %#{prefix}_condition, label %#{prefix}_#{yes}, label %#{prefix}_#{no}"
+      @lines << "#{prefix}_#{yes}:"
+      @current_block = "#{prefix}_#{yes}"
+    end
+
+    private def local_slot(slot : Int32) : String
+      "%local_slot_#{slot}"
+    end
+
+    private def emit_loop_start : String
+      prefix = "field_loop_#{@next_field_branch}"
+      @next_field_branch += 1
+      @lines << "  br label %#{prefix}_head"
+      @lines << "#{prefix}_head:"
+      @current_block = "#{prefix}_head"
+      prefix
+    end
+
+    private def emit_loop_condition(ir, operation, values, loops : Array(String)) : Nil
+      prefix = loops.last? || raise NativeInstanceEmissionError.new("InvalidFieldBranch", "loop condition has no matching loop")
+      emit_field_comparison(ir, operation, values, prefix, "body", "end")
+    end
+
+    private def emit_loop_end(loops : Array(String)) : Nil
+      prefix = loops.pop? || raise NativeInstanceEmissionError.new("InvalidFieldBranch", "loop end has no matching loop")
+      @lines << "  br label %#{prefix}_head"
+      @lines << "#{prefix}_end:"
+      @current_block = "#{prefix}_end"
     end
 
     private def emit_field_else(branches : Array(NativeFieldBranch)) : Nil

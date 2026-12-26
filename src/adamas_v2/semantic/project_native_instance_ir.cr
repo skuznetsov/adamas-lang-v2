@@ -19,6 +19,12 @@ module AdamasV2
     FieldElse
     FieldEnd
     CallFactory
+    ConstantInt32
+    LocalRead
+    LocalWrite
+    LoopStart
+    LoopCondition
+    LoopEnd
   end
 
   # Formal IDs are stable within one method IR: receiver is ID 0, then
@@ -183,6 +189,9 @@ module AdamasV2
     getter initializer_scalar : Int32 | ProjectNativeInstanceIRComputedArgument | Nil
     getter return_choice : ProjectNativeInstanceIRReferenceChoice?
     getter factory_call : ProjectNativeInstanceIRFactoryCall?
+    # An Int32 local of a method with a loop.
+    getter local_slot : Int32?
+    getter literal : Int32?
 
     protected def initialize(
       @kind : ProjectNativeInstanceIROperationKind,
@@ -198,6 +207,8 @@ module AdamasV2
       @initializer_scalar : Int32 | ProjectNativeInstanceIRComputedArgument | Nil = nil,
       @return_choice : ProjectNativeInstanceIRReferenceChoice? = nil,
       @factory_call : ProjectNativeInstanceIRFactoryCall? = nil,
+      @local_slot : Int32? = nil,
+      @literal : Int32? = nil,
     )
     end
 
@@ -216,6 +227,27 @@ module AdamasV2
     protected def self.field_marker(kind : ProjectNativeInstanceIROperationKind, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
       raise ArgumentError.new("invalid field marker") unless kind.field_else? || kind.field_end?
       new(kind, nil, nil, nil, nil, nil, nil, source)
+    end
+
+    protected def self.loop_marker(kind : ProjectNativeInstanceIROperationKind, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      raise ArgumentError.new("invalid loop marker") unless kind.loop_start? || kind.loop_end?
+      new(kind, nil, nil, nil, nil, nil, nil, source)
+    end
+
+    protected def self.loop_condition(left_id : Int32, right_id : Int32, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::LoopCondition, nil, nil, left_id, right_id, nil, binding, source)
+    end
+
+    protected def self.local_read(result_id : Int32, slot : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::LocalRead, result_id, nil, nil, nil, nil, nil, source, local_slot: slot)
+    end
+
+    protected def self.local_write(slot : Int32, value_id : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::LocalWrite, nil, nil, value_id, nil, nil, nil, source, local_slot: slot)
+    end
+
+    protected def self.constant_int32(result_id : Int32, literal : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::ConstantInt32, result_id, nil, nil, nil, nil, nil, source, literal: literal)
     end
 
     protected def self.binary_int32(result_id : Int32, left_id : Int32, right_id : Int32, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
@@ -377,6 +409,12 @@ module AdamasV2
                     @method.parameters[0].value_type.same_type?(store.field.value_type) &&
                     @inventory.resolve_field(@method.owner, store.field.name).try(&.same?(store.field))
       store
+    end
+
+    # Such a method can read and write a field any number of times, so one
+    # pass over its operations is not its access order.
+    def loop? : Bool
+      @operations.any?(&.kind.loop_start?)
     end
 
     def allocations : Array(ProjectNativeInstanceIROperation)
@@ -558,6 +596,9 @@ module AdamasV2
       unless @operations.all? { |op| op.factory_call.nil? != op.kind.call_factory? }
         raise ArgumentError.new("a factory call needs its own operation")
       end
+      unless @operations.all? { |op| op.local_slot.nil? != (op.kind.local_read? || op.kind.local_write?) && op.literal.nil? != op.kind.constant_int32? }
+        raise ArgumentError.new("a local or a literal needs its own operation")
+      end
       reference_forwarding = self.class.reference_forwarding_signature?(@method)
       allocated_reference = @method.allocated_reference_signature?
       reference_field_result = self.class.reference_field_result_signature?(@method)
@@ -617,6 +658,10 @@ module AdamasV2
         return
       end
 
+      if ProjectNativeLoopBodySource.loop?(origin, expression)
+        ProjectNativeLoopBodyReplay.new(@inventory, @method, origin, @operations).validate!(expression)
+        return
+      end
       if expression.kind.expressions?
         validate_field_sequence!(origin, expression, parameter)
         return
@@ -1668,6 +1713,13 @@ module AdamasV2
         ]
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
+      if scalar && ProjectNativeLoopBodySource.loop?(origin, expression)
+        unless @method.parameters.size == 1
+          raise refusal("UnsupportedLoopMethod", "a method with a loop takes exactly one Int32 parameter", expression_handle)
+        end
+        operations = ProjectNativeLoopBodyLowering.new(@inventory, @method, origin, @core_bindings, @macro_call_admission).lower(expression)
+        return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
+      end
       if allow_allocation && ((allocated_reference && (!reference_forwarding || expression.kind.expressions?)) ||
          ((scalar || borrowing) && local_allocation))
         if @active.size >= MAX_ALLOCATING_CALL_DEPTH
@@ -2380,3 +2432,5 @@ module AdamasV2
     end
   end
 end
+
+require "./project_native_instance_loop_body"

@@ -948,6 +948,11 @@ but an overflowing addition on the untaken arm must never run. Exercise
 both outcomes and the nested three-path case after changing the field IR,
 validator or worker boundary.
 
+It also covers [methods with loops](../spec/native/native_instance_method_loops_product_spec.cr).
+Their locals hold only Int32 values, so no number of iterations changes a
+reference edge or adds storage. The receiver stays borrowed until the
+call returns. A joined worker does not run such a method.
+
 Resolve the capture in main before inspecting the worker. For a getter
 evaluated in main, the returned child itself can be the capture. For a
 getter executed by the worker, the holder is the capture. The worker's
@@ -1885,7 +1890,9 @@ Presence means an access occurs in the sealed code. An execution takes
 only one arm. Count `FieldIf`, `FieldElse` and `FieldEnd` against both
 escape and effect budgets. The markers cannot publish a reference or
 access a field themselves. A condition that reads a field has its own
-explicit `FieldRead` witness.
+explicit `FieldRead` witness. Visit the condition and body of a loop once
+in the same way. An execution can repeat those accesses or skip the body,
+so their order in the list is not an execution order.
 
 The ordered `field_accesses` list distinguishes `InitializeField` from
 later `FieldWrite` operations and includes repeated reads. It is a copy
