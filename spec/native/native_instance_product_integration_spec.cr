@@ -3106,6 +3106,25 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
+  # A computed negative index is out of bounds in Adamas source and counts from
+  # the end in Crystal. The array lane has only the Crystal rule.
+  it "refuses array fields in Adamas source" do
+    fixture = File.read(File.join(__DIR__, "fixtures", "instance-array-fields", "main.cr"))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-array-language") do |scratch|
+      {"main.cr", "main.adm"}.each do |name|
+        source = File.join(scratch, name)
+        File.write(source, fixture)
+        output = File.join(scratch, "output-#{name}")
+        result = native_instance_product_compiler(scratch, experimental_adamas: true).compile(
+          root_path: source, output_directory: output, target: NATIVE_INSTANCE_PRODUCT_TARGET, mode: "debug")
+        result.compiled?.should eq(name == "main.cr"), native_instance_failure_detail(result)
+        next if result.compiled?
+        native_instance_failure_detail(result).should contain("initializer body permits only a single direct self write")
+        File.exists?(output).should be_false
+      end
+    end
+  end
+
   it "runs a method allocation twice and keeps both returned references usable" do
     source_root = NATIVE_INSTANCE_RETURN_ALLOCATION
     oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)

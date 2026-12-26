@@ -147,6 +147,32 @@ describe AdamasV2::ProjectNativeInstanceLayout do
     reference_field.representation_profile_sha256.size.should eq(64)
   end
 
+  it "measures inline Int32 arrays and requires one length for each" do
+    target = AdamasV2::NativeTargetFacts.load(native_target_manifest_path)
+    query = ->(lengths : Array(Int32)) do
+      AdamasV2::ProjectNativeInstanceLayout.query(target, [
+        AdamasV2::NativeInstanceFieldCarrier::Int32Array,
+        AdamasV2::NativeInstanceFieldCarrier::Bool,
+        AdamasV2::NativeInstanceFieldCarrier::Int32Array,
+        AdamasV2::NativeInstanceFieldCarrier::Reference,
+      ], lengths)
+    end
+    layout = query.call([3, 1])
+    layout.array_lengths.should eq([3, 1])
+    layout.field_offsets_bytes.should eq([4_u64, 16_u64, 20_u64, 24_u64])
+    layout.field_size_bytes.should eq([12_u64, 1_u64, 4_u64, 8_u64])
+    layout.field_alignment_bytes.should eq([4_u32, 1_u32, 4_u32, 8_u32])
+    layout.size_bytes.should eq(32_u64)
+    layout.alignment_bytes.should eq(8_u32)
+    query.call([4, 1]).size_bytes.should eq(40_u64)
+    query.call([1, 3]).representation_profile_sha256.should_not eq(layout.representation_profile_sha256)
+
+    [[] of Int32, [3], [3, 1, 1], [0, 1], [3, -1]].each do |lengths|
+      error = expect_raises(AdamasV2::NativeTargetFactsError) { query.call(lengths) }
+      error.message.not_nil!.should contain("each native instance array carrier needs one positive length")
+    end
+  end
+
   it "rejects invalid enum values instead of treating them as Int32" do
     target = AdamasV2::NativeTargetFacts.load(native_target_manifest_path)
     invalid = AdamasV2::NativeInstanceFieldCarrier.new(99)

@@ -1,62 +1,14 @@
-require "../support/native_instance_arc_product"
-require "../support/native_instance_program"
+require "../support/native_instance_build_matrix"
 
 private alias LoopProduct = AdamasV2::SpecSupport::ArcProduct
 private alias LoopBridge = AdamasV2::SpecSupport::NativeInstanceBridge
+private alias LoopMatrix = AdamasV2::SpecSupport::NativeInstanceBuildMatrix
 private alias LoopMode = AdamasV2::NativeInstanceOptimizationMode
 private METHOD_LOOP_PROJECT = File.join(__DIR__, "fixtures", "instance-method-loops")
 private METHOD_LOOP_OUTPUT  = "0\n55\n56\n-980107325\n21\n1071\n1000\n1135\n1003\n1003\n27\n50\n5\n244\n2\n7\n38\n-980107325\n"
-private METHOD_LOOP_BUILDS  = {
-  {"hybrid-stack-v1", LoopMode::ElideLocalOwnership},
-  {"hybrid-arc-v1", LoopMode::Direct},
-  {"scanned-instance-v1", LoopMode::Direct},
-  {"scanned-instance-v1", LoopMode::ElideLocalStores},
-  {"scanned-instance-v1", LoopMode::ScalarReplaceLocalFields},
-  {"virtual-graph-locals-v1", LoopMode::ScalarReplaceLocalFields},
-  {"partial-graph-locals-v1", LoopMode::ScalarReplaceLocalFields},
-}
 
 private def loop_text : String
   File.read(File.join(METHOD_LOOP_PROJECT, "main.cr"))
-end
-
-private def with_loop_project(source : String, & : String, String ->) : Nil
-  LoopBridge.with_scratch("method-loops") do |scratch|
-    project = File.join(scratch, "source")
-    Dir.mkdir(project)
-    File.write(File.join(project, "main.cr"), source)
-    yield scratch, project
-  end
-end
-
-# Runs one source in every build. Without output, each build must trap.
-private def check_loops(source : String, output : String?, modes = {"debug"}) : Nil
-  with_loop_project(source) do |scratch, project|
-    oracle = LoopBridge.run_pinned(project)
-    oracle[:success].should eq(!output.nil?), oracle[:stderr]
-    if output
-      oracle[:stdout].should eq(output)
-    else
-      oracle[:stderr].should contain("Arithmetic overflow (OverflowError)")
-    end
-    METHOD_LOOP_BUILDS.each do |profile, optimization|
-      modes.each do |mode|
-        label = "#{mode}-#{profile}-#{optimization}"
-        binary = File.join(scratch, label)
-        LoopProduct.arc_compile(project, binary, LoopProduct.arc_manifest(scratch, "bdwgc-8.2.12-#{profile}"), mode, optimization,
-          collector: profile != "hybrid-stack-v1", inspect_optimized: ->(optimized : String) do
-          optimized.should_not contain("@GC_")
-          optimized.should_not contain("@malloc(") if profile == "hybrid-stack-v1"
-        end)
-        result = LoopProduct.arc_run(binary)
-        if output
-          {result[:code], result[:stdout]}.should eq({0, output}), "#{label}: #{result[:signal]} #{result[:stderr]}"
-        else
-          result[:signal].should eq(Signal::TRAP), label
-        end
-      end
-    end
-  end
 end
 
 # Without a proof the schedule must not forward any read of the method.
@@ -79,7 +31,7 @@ end
 describe "ProductCompiler Int32 methods with loops" do
   {"debug", "release"}.each do |mode|
     it "runs loops over fields and locals in #{mode} builds" do
-      check_loops(loop_text, METHOD_LOOP_OUTPUT, {mode})
+      LoopMatrix.check(loop_text, METHOD_LOOP_OUTPUT, {mode})
     end
   end
 
@@ -97,11 +49,11 @@ describe "ProductCompiler Int32 methods with loops" do
     }.each do |before, after|
       if after
         source.scan(before).size.should eq(1), before
-        check_loops(source.sub(before, after).sub("puts(counted.rows(0))\n", "").sub("puts(counted.walk(1))\n", ""), nil)
+        LoopMatrix.check(source.sub(before, after).sub("puts(counted.rows(0))\n", "").sub("puts(counted.walk(1))\n", ""), nil)
       else
         changed = source.sub("  # The values decide", "  def edge(count : ::Int32) : ::Int32\n    #{before}\n      count\n    end\n    7\n  end\n\n  # The values decide")
-        check_loops(changed + "puts(pair.edge(4))\n", METHOD_LOOP_OUTPUT + "7\n")
-        check_loops(changed + "puts(pair.edge(2147483647))\n", nil)
+        LoopMatrix.check(changed + "puts(pair.edge(4))\n", METHOD_LOOP_OUTPUT + "7\n")
+        LoopMatrix.check(changed + "puts(pair.edge(2147483647))\n", nil)
       end
     end
   end
@@ -137,7 +89,7 @@ describe "ProductCompiler Int32 methods with loops" do
         # The values decide
       CRYSTAL
     source += "edges = Pair.new(1, 2)\n" + {0, 3, 4, 5, 6}.map { |count| "puts(edges.edges(#{count}))\n" }.join
-    check_loops(source, METHOD_LOOP_OUTPUT + "42\n43\n48\n48\n58\n", {"debug", "release"})
+    LoopMatrix.check(source, METHOD_LOOP_OUTPUT + "42\n43\n48\n48\n58\n", {"debug", "release"})
   end
 
   it "refuses other bodies" do
@@ -167,7 +119,7 @@ describe "ProductCompiler Int32 methods with loops" do
       {"      @n = @n &- 3\n", "      @n = @n &- 3\n      @pair\n", "a method with a loop uses only its locals and Int32 fields of its receiver"},
     }.each do |before, after, message|
       source.scan(before).size.should eq(1), before
-      with_loop_project(source.sub(before, after)) do |scratch, project|
+      LoopMatrix.with_project(source.sub(before, after)) do |scratch, project|
         LoopBridge.run_pinned(project)[:success].should be_true, after
         expect_raises(Exception, message) do
           AdamasV2::SpecSupport::NativeInstanceProgram.build(project, "method-loops-refusal")
@@ -182,10 +134,10 @@ describe "ProductCompiler Int32 methods with loops" do
     {
       {"    own.fibonacci(count)\n    own.read(100)", empty + "    own.read(100)", "a method with a loop supports only Int32 assignments"},
       {"    own.fibonacci(count)\n    own\n", empty + "    own\n", "expected a scalar method call on the constructed local"},
-      {"def straight(delta : ::Int32) : ::Int32\n", "def straight(delta : ::Int32, count : ::Int32) : ::Int32\n" + empty, "a method with a loop takes exactly one Int32 parameter"},
+      {"def straight(delta : ::Int32) : ::Int32\n", "def straight(delta : ::Int32, count : ::Int32) : ::Int32\n" + empty, "a method with a loop or an array access takes exactly one Int32 parameter"},
     }.each do |before, after, message|
       source.scan(before).size.should eq(1), before
-      with_loop_project(source.sub(before, after).sub("straight(2)", after.includes?("delta") ? "straight(2, 3)" : "straight(2)")) do |scratch, project|
+      LoopMatrix.with_project(source.sub(before, after).sub("straight(2)", after.includes?("delta") ? "straight(2, 3)" : "straight(2)")) do |scratch, project|
         LoopBridge.run_pinned(project)[:success].should be_true
         expect_raises(Exception, message) do
           AdamasV2::SpecSupport::NativeInstanceProgram.build(project, "method-loops-refusal")

@@ -25,6 +25,8 @@ module AdamasV2
     LoopStart
     LoopCondition
     LoopEnd
+    ArrayRead
+    ArrayWrite
   end
 
   # Formal IDs are stable within one method IR: receiver is ID 0, then
@@ -246,6 +248,14 @@ module AdamasV2
       new(ProjectNativeInstanceIROperationKind::LocalWrite, nil, nil, value_id, nil, nil, nil, source, local_slot: slot)
     end
 
+    protected def self.array_read(result_id : Int32, index_id : Int32, field : ProjectNativeInstanceField, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::ArrayRead, result_id, 0, index_id, nil, field, binding, source)
+    end
+
+    protected def self.array_write(index_id : Int32, value_id : Int32, field : ProjectNativeInstanceField, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::ArrayWrite, nil, 0, index_id, value_id, field, binding, source)
+    end
+
     protected def self.constant_int32(result_id : Int32, literal : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
       new(ProjectNativeInstanceIROperationKind::ConstantInt32, result_id, nil, nil, nil, nil, nil, source, literal: literal)
     end
@@ -415,6 +425,10 @@ module AdamasV2
     # pass over its operations is not its access order.
     def loop? : Bool
       @operations.any?(&.kind.loop_start?)
+    end
+
+    def array_access? : Bool
+      @operations.any? { |op| op.kind.array_read? || op.kind.array_write? }
     end
 
     def allocations : Array(ProjectNativeInstanceIROperation)
@@ -658,7 +672,7 @@ module AdamasV2
         return
       end
 
-      if ProjectNativeLoopBodySource.loop?(origin, expression)
+      if ProjectNativeLoopBodySource.applies?(origin, expression)
         ProjectNativeLoopBodyReplay.new(@inventory, @method, origin, @operations).validate!(expression)
         return
       end
@@ -1713,9 +1727,9 @@ module AdamasV2
         ]
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
-      if scalar && ProjectNativeLoopBodySource.loop?(origin, expression)
+      if scalar && ProjectNativeLoopBodySource.applies?(origin, expression)
         unless @method.parameters.size == 1
-          raise refusal("UnsupportedLoopMethod", "a method with a loop takes exactly one Int32 parameter", expression_handle)
+          raise refusal("UnsupportedLoopMethod", "a method with a loop or an array access takes exactly one Int32 parameter", expression_handle)
         end
         operations = ProjectNativeLoopBodyLowering.new(@inventory, @method, origin, @core_bindings, @macro_call_admission).lower(expression)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
@@ -2214,7 +2228,9 @@ module AdamasV2
         writes.each_with_index do |write, index|
           value_id : Int32? = nil
           scalar : Int32 | ProjectNativeInstanceIRComputedArgument | Nil = nil
-          if write.value_id == 0
+          if write.zero_fill?
+            raise refusal("UnsupportedMethodConstruction", "a method cannot create an object with array fields yet", call_handle)
+          elsif write.value_id == 0
             unless index == writes.size - 1 && write.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(klass.type_key))
               raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
             end

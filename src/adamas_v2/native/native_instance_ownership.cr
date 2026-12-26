@@ -94,7 +94,7 @@ module AdamasV2
         fields = entry.klass.fields
         layout = entry.layout
         alignment = layout.alignment_bytes
-        return if fields.empty? || !fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? } ||
+        return if fields.empty? || !fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? || field.value_type.kind.int32_array? } ||
                   alignment == 0 || 8_u32 % alignment != 0 || layout.size_bytes == 0 || layout.size_bytes > UInt64::MAX - 8_u64
         classes[entry.klass.type_key] = entry
         fields_by_class[entry.klass.type_key] = fields
@@ -189,6 +189,10 @@ module AdamasV2
           field_links = nil.as(Hash(Int32, Int32)?)
           initializer.field_writes.each do |write|
             field = write.field
+            if write.zero_fill?
+              return unless write.receiver_id == 0 && field.value_type.kind.int32_array?
+              next
+            end
             return unless write.receiver_id == 0 && write.value_id >= 0 &&
                           (formal = formals[write.value_id]?) && formal.value_id == write.value_id &&
                           formal.value_type.same_type?(field.value_type)
@@ -771,6 +775,23 @@ module AdamasV2
           else
             id = op.result_id
             return false unless id && values.add?(id)
+          end
+        when .array_read?, .array_write?
+          # The index check keeps the access inside the field, and an element
+          # is never a reference.
+          field = op.field
+          element = op.left_id
+          return false unless op.receiver_id == 0 && field && field.value_type.kind.int32_array? &&
+                              field.owner.same_type?(klass.type_key) && fields[field.index]?.try(&.same?(field)) &&
+                              element && values.includes?(element)
+          if op.kind.array_write?
+            value = op.right_id
+            return false unless op.result_id.nil? && value && values.includes?(value) &&
+                                op.core_binding.try(&.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32ArrayWrite))
+          else
+            id = op.result_id
+            return false unless op.right_id.nil? && id && values.add?(id) &&
+                                op.core_binding.try(&.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32ArrayRead))
           end
         when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
           id = op.result_id

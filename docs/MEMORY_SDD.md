@@ -953,6 +953,11 @@ Their locals hold only Int32 values, so no number of iterations changes a
 reference edge or adds storage. The receiver stays borrowed until the
 call returns. A joined worker does not run such a method.
 
+An [Int32 array field](../spec/native/native_instance_array_fields_product_spec.cr)
+is storage inside its object. It holds no references and nothing can point at
+an element, so it needs no owner of its own. The index check keeps each access
+inside the field.
+
 Resolve the capture in main before inspecting the worker. For a getter
 evaluated in main, the returned child itself can be the capture. For a
 getter executed by the worker, the holder is the capture. The worker's

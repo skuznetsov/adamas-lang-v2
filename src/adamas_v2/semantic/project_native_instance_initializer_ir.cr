@@ -14,8 +14,12 @@ module AdamasV2
     end
   end
 
-  # A source-authorized field initialization from an ivar parameter or self.
+  # A source-authorized field initialization from an ivar parameter, self, or
+  # the zero fill of an inline array.
   class ProjectNativeInstanceFieldWrite
+    # The value id of a zero fill. It names no formal.
+    ZERO_FILL = -1
+
     getter receiver_id : Int32
     getter value_id : Int32
     getter field : ProjectNativeInstanceField
@@ -26,6 +30,10 @@ module AdamasV2
 
     protected def self.issue(receiver_id : Int32, value_id : Int32, field : ProjectNativeInstanceField, source : ProjectHirNodeHandle) : ProjectNativeInstanceFieldWrite
       new(receiver_id, value_id, field, source)
+    end
+
+    def zero_fill? : Bool
+      @value_id == ZERO_FILL
     end
   end
 
@@ -79,11 +87,12 @@ module AdamasV2
                raise ArgumentError.new("initializer source is outside the sealed closure")
       body = @inventory.bridge.hir_snapshot.resolve(@method.body)
       self_write = ProjectNativeInstanceInitializerSource.self_write(origin, body)
-      unless body.kind.method_body? && (body.children.empty? || self_write)
-        raise ArgumentError.new("initializer body permits only a single direct self write")
+      arrays = ProjectNativeInstanceArraySource.writes(origin, body) || [] of ProjectNativeInstanceArrayWrite
+      unless body.kind.method_body? && (body.children.empty? || self_write || !arrays.empty?)
+        raise ArgumentError.new("initializer body permits only a single direct self write or array fields")
       end
       raise ArgumentError.new("initializer requires at least one field write") if @field_writes.empty?
-      expected_count = @method.parameters.size + (self_write ? 1 : 0)
+      expected_count = @method.parameters.size + (self_write ? 1 : 0) + arrays.size
       raise ArgumentError.new("initializer field-write count differs from source") unless @field_writes.size == expected_count
 
       receiver = @formals.first
@@ -143,7 +152,22 @@ module AdamasV2
         end
         @inventory.bridge.hir_snapshot.resolve(write.source)
       end
+      arrays.each_with_index { |array, index| validate_array_write!(origin, array, @field_writes[@method.parameters.size + index]) }
       raise ArgumentError.new("initializer receiver lost its reference type") unless receiver_type.kind.reference?
+    end
+
+    private def validate_array_write!(origin : ProjectSourceOrigin, array : ProjectNativeInstanceArrayWrite, write : ProjectNativeInstanceFieldWrite) : Nil
+      snapshot = @inventory.bridge.hir_snapshot
+      field = write.field
+      selected = @inventory.resolve_field(@klass.type_key, array.field_name)
+      unless write.receiver_id == 0 && write.zero_fill? && selected && field.same?(selected) &&
+             field.owner.same_type?(@klass.type_key) &&
+             field.value_type.same_type?(ProjectNativeInstanceValueType.int32_array(array.length)) &&
+             field.declaration.source_ref == snapshot.handle(origin.unit_key, origin.tree, array.target.ref).source_ref &&
+             write.source.source_ref == snapshot.handle(origin.unit_key, origin.tree, array.statement.ref).source_ref
+        raise ArgumentError.new("initializer array write differs from exact source field and length")
+      end
+      snapshot.resolve(write.source)
     end
   end
 
@@ -208,10 +232,15 @@ module AdamasV2
                raise ProjectNativeInstanceInitializerRefusal.new("MissingInitializerOrigin", "initializer source is outside the sealed closure", initializer.not_nil!.body)
       body = inventory.bridge.hir_snapshot.resolve(initializer.not_nil!.body)
       self_write = ProjectNativeInstanceInitializerSource.self_write(origin, body)
-      unless body.children.empty? || self_write
-        raise ProjectNativeInstanceInitializerRefusal.new("EmptyInitializerRequired", "initializer body permits only a single direct self write", initializer.not_nil!.body)
+      arrays = ProjectNativeInstanceArraySource.writes(origin, body) || [] of ProjectNativeInstanceArrayWrite
+      unless body.children.empty? || self_write || !arrays.empty?
+        raise ProjectNativeInstanceInitializerRefusal.new(
+          "EmptyInitializerRequired",
+          "initializer body permits only a single direct self write, or fields of the form StaticArray(::Int32, N).new(0) with N from 1 to #{ProjectNativeInstanceArraySource::MAX_LENGTH}",
+          initializer.not_nil!.body,
+        )
       end
-      if initializer.not_nil!.parameters.empty? && !self_write
+      if initializer.not_nil!.parameters.empty? && !self_write && arrays.empty?
         raise ProjectNativeInstanceInitializerRefusal.new("UnsupportedInitializerParameters", "initializer must initialize at least one field", initializer.not_nil!.body)
       end
 
@@ -235,6 +264,15 @@ module AdamasV2
         end
         source = inventory.bridge.hir_snapshot.handle(origin.unit_key, origin.tree, statement.ref)
         writes << ProjectNativeInstanceFieldWrite.issue(0, 0, field, source)
+      end
+      arrays.each do |array|
+        field = inventory.resolve_field(klass.type_key, array.field_name) ||
+                raise ProjectNativeInstanceInitializerRefusal.new("UnknownInitializerField", "array write has no exact field", initializer.not_nil!.body)
+        unless field.value_type.same_type?(ProjectNativeInstanceValueType.int32_array(array.length))
+          raise ProjectNativeInstanceInitializerRefusal.new("InitializerFieldTypeMismatch", "array write type differs from its exact field", initializer.not_nil!.body)
+        end
+        source = inventory.bridge.hir_snapshot.handle(origin.unit_key, origin.tree, array.statement.ref)
+        writes << ProjectNativeInstanceFieldWrite.issue(0, ProjectNativeInstanceFieldWrite::ZERO_FILL, field, source)
       end
       ir = ProjectNativeInstanceInitializerIR.issue(inventory, klass, initializer.not_nil!, formals, writes)
       ProjectNativeInstanceInitializerBuilt.new(ir)

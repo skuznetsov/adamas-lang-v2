@@ -183,6 +183,11 @@ module AdamasV2
           witness = ProjectNativeInstanceFieldWitness.new(receiver_origin, field.declaration, operation.source)
           @field_read ||= witness if operation.kind.field_read?
           @field_accesses << ProjectNativeInstanceFieldAccess.new(operation.kind, witness)
+        when .array_read?, .array_write?
+          unless operation.receiver_id == 0 && operation.field.try(&.value_type.kind.int32_array?) == true &&
+                 operation.left_id.try(&.>(0)) == true && (operation.kind.array_read? || operation.right_id.try(&.>(0)) == true)
+            return ProjectNativeInstanceTaintGap::UncoveredOperation
+          end
         when .return_value?
           operation.return_choice.try &.each_guard do |guard|
             unless cover(guard.condition) && cover(guard.then_call) && cover(guard.else_call)

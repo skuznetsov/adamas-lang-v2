@@ -133,10 +133,10 @@ module AdamasV2
       @lines << ""
       @plan.planned_classes.each do |planned|
         fields = planned.klass.fields
-        unless !fields.empty? && fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? }
-          raise NativeInstanceEmissionError.new("UnsupportedRecordShape", "instance emitter requires Int32 fields or strong-reference fields")
+        unless !fields.empty? && fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? || field.value_type.kind.int32_array? }
+          raise NativeInstanceEmissionError.new("UnsupportedRecordShape", "instance emitter requires Int32 fields, strong-reference fields, or Int32 array fields")
         end
-        carriers = fields.join(", ") { |field| llvm_type(field.value_type) }
+        carriers = fields.join(", ") { |field| field_carrier(field.value_type) }
         @lines << "%#{type_name(planned)} = type { i32, #{carriers} }"
       end
       joined_thread = @program.joined_thread
@@ -158,6 +158,9 @@ module AdamasV2
       end
       @lines << "declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)"
       @lines << "declare void @llvm.trap()"
+      if @plan.planned_classes.any?(&.klass.fields.any?(&.value_type.kind.int32_array?))
+        @lines << "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)"
+      end
       @lines << "declare i32 @printf(ptr, ...)"
       if joined_thread
         @lines << "declare i32 @#{thread_api}_create(ptr, ptr, ptr, ptr)"
@@ -259,9 +262,9 @@ module AdamasV2
         end
         loops = [] of String
         # A pointer first computed in one arm cannot be reused in its sibling.
-        if ir.loop? || operations.any?(&.kind.field_if?)
+        if ir.loop? || ir.array_access? || operations.any?(&.kind.field_if?)
           operations.each do |operation|
-            next unless operation.kind.field_read? || operation.kind.field_write?
+            next unless operation.kind.field_read? || operation.kind.field_write? || operation.kind.array_read? || operation.kind.array_write?
             receiver_field_pointer(operation, planned, method_index, field_pointers)
           end
         end
@@ -306,6 +309,15 @@ module AdamasV2
             result = value_name(operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "field read has no SSA result"))
             @lines << "  #{result} = load #{llvm_type(field.value_type)}, ptr #{field_pointer}, align #{field_layout}"
             values[operation.result_id.not_nil!] = result
+          when .array_read?, .array_write?
+            element = emit_array_element(ir, operation, planned, values, method_index, field_pointers)
+            if operation.kind.array_write?
+              @lines << "  store i32 #{value(values, operation.right_id)}, ptr #{element}, align 4"
+            else
+              result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "array read has no SSA result")
+              values[result_id] = value_name(result_id)
+              @lines << "  #{values[result_id]} = load i32, ptr #{element}, align 4"
+            end
           when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "integer arithmetic has no SSA result")
             emit_arithmetic(ir, operation.kind, operation.core_binding, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index)
@@ -1340,6 +1352,11 @@ module AdamasV2
       name
     end
 
+    # An array lives inside the object. It has no value carrier.
+    private def field_carrier(type : ProjectNativeInstanceValueType) : String
+      type.kind.int32_array? ? "[#{type.array_length} x i32]" : llvm_type(type)
+    end
+
     private def llvm_type(type : ProjectNativeInstanceValueType) : String
       case type.kind
       when .int32?
@@ -1379,6 +1396,10 @@ module AdamasV2
       end
       emit_object_header(planned, raw, suffix)
       instruction.initializer.field_writes.each do |write|
+        if write.zero_fill?
+          emit_zero_fill(planned, write.field, raw, suffix)
+          next
+        end
         # Formal zero is the newly allocated receiver. Other formals are
         # source arguments, whose positions need not match field writes.
         initial_value = if write.value_id == 0
@@ -1584,6 +1605,53 @@ module AdamasV2
       @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr #{raw}, i32 0, i32 #{field.index + 1}"
       emit_field_store(planned, field, field_pointer, initial_value)
       field_pointer
+    end
+
+    private def emit_zero_fill(planned : ProjectNativeInstancePlannedClass, field : ProjectNativeInstanceField, raw : String, suffix : String) : Nil
+      size = planned.layout.field_size_bytes[field.index]?
+      alignment = planned.layout.field_alignment_bytes[field.index]?
+      unless size && alignment && field.value_type.kind.int32_array? && size == field.value_type.array_length.to_u64 * 4
+        raise NativeInstanceEmissionError.new("InvalidFieldLayout", "array field has no exact target layout")
+      end
+      field_pointer = "%constructor_field_#{suffix}_#{field.index}"
+      @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr #{raw}, i32 0, i32 #{field.index + 1}"
+      @lines << "  call void @llvm.memset.p0.i64(ptr align #{alignment} #{field_pointer}, i8 0, i64 #{size}, i1 false)"
+    end
+
+    # A negative index counts from the end, as in Indexable#[]. Every build
+    # keeps the check.
+    private def emit_array_element(
+      ir : ProjectNativeInstanceMethodIR,
+      operation : ProjectNativeInstanceIROperation,
+      planned : ProjectNativeInstancePlannedClass,
+      values : Hash(Int32, String),
+      method_index : Int32,
+      field_pointers : Hash(ProjectNativeInstanceField, String),
+    ) : String
+      expected = operation.kind.array_read? ? ProjectNativeCoreBindingOperation::Int32ArrayRead : ProjectNativeCoreBindingOperation::Int32ArrayWrite
+      unless operation.core_binding.try(&.authorized_for?(ir.inventory, expected))
+        raise NativeInstanceEmissionError.new("InvalidArrayAccess", "array access has no pinned Crystal binding")
+      end
+      field = operation.field || raise NativeInstanceEmissionError.new("InvalidArrayAccess", "array access has no field")
+      length = field.value_type.array_length
+      raise NativeInstanceEmissionError.new("InvalidArrayAccess", "array access needs an Int32 array field") unless field.value_type.kind.int32_array? && length > 0
+      pointer = receiver_field_pointer(operation, planned, method_index, field_pointers)
+      index = value(values, operation.left_id)
+      scope = "method_#{method_index}_index_#{@next_check}"
+      @next_check += 1
+      @lines << "  %#{scope}_negative = icmp slt i32 #{index}, 0"
+      @lines << "  %#{scope}_from_end = add i32 #{index}, #{length}"
+      @lines << "  %#{scope}_position = select i1 %#{scope}_negative, i32 %#{scope}_from_end, i32 #{index}"
+      @lines << "  %#{scope}_inside = icmp ult i32 %#{scope}_position, #{length}"
+      @lines << "  br i1 %#{scope}_inside, label %#{scope}_ok, label %#{scope}_fail"
+      @lines << "#{scope}_fail:"
+      @lines << "  call void @llvm.trap()"
+      @lines << "  unreachable"
+      @lines << "#{scope}_ok:"
+      @current_block = "#{scope}_ok"
+      @lines << "  %#{scope}_offset = zext i32 %#{scope}_position to i64"
+      @lines << "  %#{scope}_element = getelementptr inbounds [#{length} x i32], ptr #{pointer}, i64 0, i64 %#{scope}_offset"
+      "%#{scope}_element"
     end
 
     private def emit_field_store(planned : ProjectNativeInstancePlannedClass, field : ProjectNativeInstanceField, pointer : String, stored : String) : Nil

@@ -96,7 +96,7 @@ module AdamasV2
       parameters = ir.method.parameters
       return false if fields.empty? || writes.size != fields.size || parameters.size > writes.size
       return false unless ir.klass.type_key.same_type?(klass.type_key)
-      return false unless fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? }
+      return false unless fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? || field.value_type.kind.int32_array? }
       return false unless writes.map(&.field.index).uniq.size == fields.size
       writes.each_with_index.all? do |write, index|
         field = write.field
@@ -105,6 +105,8 @@ module AdamasV2
         if parameter = parameters[index]?
           write.value_id == index + 1 && parameter.instance_variable &&
             parameter.name == field.name && parameter.value_type.same_type?(field.value_type)
+        elsif field.value_type.kind.int32_array?
+          write.zero_fill?
         else
           write.value_id == 0 && field.value_type.nominal_key.try(&.same_type?(klass.type_key)) == true
         end
@@ -1591,7 +1593,10 @@ module AdamasV2
              raise refusal("InitializerRejected", "initializer lowering returned an unsupported result")
            end
       unless ProjectNativeInstanceConstructInstruction.supported_initializer?(klass, ir)
-        raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using Int32 parameters or strong references from parameters and self")
+        raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using Int32 parameters, strong references from parameters and self, or zero-filled Int32 arrays")
+      end
+      if ir.field_writes.any?(&.zero_fill?) && !@core_bindings.int32_array_source_for?(@inventory)
+        raise refusal("UnsupportedArraySource", "array fields need the pinned Crystal StaticArray source")
       end
       @initializers << {klass, ir}
       ir

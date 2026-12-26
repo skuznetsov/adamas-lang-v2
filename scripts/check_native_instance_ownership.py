@@ -36,6 +36,8 @@ CASES = (
     ("factory-inputs", "stack", ("elided",), "1\n11\n5\n21\n3\n2147483647\n4\n42\n0\n52\n"),
     ("linked-reads", "stack", ("elided",), "105\n7\n9\n8\n9\n203\n5\n6\n34\n9\n2147483647\n1\n"),
     ("method-inputs", "stack", ("elided",), "3\n60\n50\n60\n35\n45\n202\n201\n202\n201\n"),
+    ("array-fields", "stack", ("elided",),
+     "0\n107\n107\n107\n0\n0\n63\n0\n9\n8\n7\n0\n9\n18\n528\n21\n3\n101\n101\n"),
     ("method-loops", "stack", ("elided",),
      "0\n55\n56\n-980107325\n21\n1071\n1000\n1135\n1003\n1003\n27\n50\n5\n244\n2\n7\n38\n-980107325\n"),
     ("scalar-factories", "stack", ("elided",),

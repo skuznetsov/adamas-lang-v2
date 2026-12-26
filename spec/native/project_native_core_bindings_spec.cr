@@ -117,6 +117,33 @@ describe "pinned native core bindings" do
     bindings.wrapping_int32_subtract_for(other_inventory).should be_nil
   end
 
+  it "binds Int32 array reads and writes to the pinned index rule" do
+    origins = core_origins(File.realpath(File.expand_path("fixtures/instance-array-fields", __DIR__)))
+    inventory = core_inventory(origins)
+    bindings = AdamasV2::ProjectNativeCoreBindingSet.build(pinned_core_environment, inventory).as(AdamasV2::ProjectNativeCoreBindingsBuilt).bindings
+    bindings.int32_array_source_for?(inventory).should be_true
+    static_array = "d5ccfb1e00ec7d2bc4aa840ed0e994b787e1499ed2f8ec7defa5a1b5e24d9344"
+    indexable = "cc658c7c0be1827fbb8bf364d80ce5bce68859404c5c397db0be90fc044a47c8"
+    mutable = "21e66af00153c1052dbd75f53a76dec9dac9fd8f540dfb540ad98960802c54de"
+    read = bindings.int32_array_read_for(inventory).not_nil!
+    read.operation.should eq(AdamasV2::ProjectNativeCoreBindingOperation::Int32ArrayRead)
+    read.semantic_signature.should eq("::StaticArray(::Int32, N)#[](index : ::Int32) : ::Int32")
+    read.source_sha256s.should eq([static_array, indexable])
+    write = bindings.int32_array_write_for(inventory).not_nil!
+    write.operation.should eq(AdamasV2::ProjectNativeCoreBindingOperation::Int32ArrayWrite)
+    write.semantic_signature.should eq("::StaticArray(::Int32, N)#[]=(index : ::Int32, value : ::Int32) : ::Int32")
+    write.source_sha256s.should eq([static_array, indexable, mutable])
+    [read, write].each do |binding|
+      binding.effect.should eq(AdamasV2::ProjectNativeCoreEffect::RaisesIndexError)
+      binding.overflow_lowering.should eq(AdamasV2::ProjectNativeCoreOverflowLowering::TrapUntilExceptionRuntime)
+    end
+
+    other = core_inventory(origins)
+    bindings.int32_array_source_for?(other).should be_false
+    bindings.int32_array_read_for(other).should be_nil
+    bindings.int32_array_write_for(other).should be_nil
+  end
+
   it "refuses a user root-scope puts definition before binding the pinned free definition" do
     origins = core_origins(PUTS_SHADOW_PROJECT)
     inventory = core_inventory(origins)

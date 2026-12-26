@@ -424,11 +424,15 @@ module AdamasV2
                    operation.field.try(&.value_type.kind.int32?) == true
                when .field_if?, .field_else?, .field_end?,
                     .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?,
-                    .loop_start?, .loop_condition?, .loop_end?, .constant_int32?
+                    .loop_start?, .loop_condition?, .loop_end?, .constant_int32?, .local_read?
                  true
-               when .local_read?, .local_write?
+               when .local_write?
                  # A local holds an Int32. The receiver is not one.
-                 operation.left_id != 0
+                 operation.left_id != nil && operation.left_id != 0
+               when .array_read?, .array_write?
+                 operation.receiver_id == 0 && operation.left_id != nil && operation.left_id != 0 &&
+                   (operation.kind.array_read? || (operation.right_id != nil && operation.right_id != 0)) &&
+                   operation.field.try(&.value_type.kind.int32_array?) == true
                when .return_value?
                  operation.left_id != 0 && ir.method.result_type.kind.int32?
                else

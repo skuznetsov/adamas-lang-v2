@@ -7,12 +7,13 @@ module AdamasV2
     # Source controls the nesting, and both walks recurse once per level.
     MAX_DEPTH = 64
 
-    # Only bodies with a loop take this lane. The scan does not recurse.
-    def self.loop?(origin : ProjectSourceOrigin, body : SyntaxNode) : Bool
-      return false unless body.kind.expressions?
+    # Only bodies with a loop or an array access take this lane. The scan does
+    # not recurse.
+    def self.applies?(origin : ProjectSourceOrigin, body : SyntaxNode) : Bool
       pending = [body]
       while node = pending.pop?
-        return true if node.kind.while?
+        return true if node.kind.while? && body.kind.expressions?
+        return true if node.kind.call? && node.call_form.try { |form| form.index_read? || form.index_write? }
         node.children.each { |ref| pending << origin.tree.resolve(ref) }
       end
       false
@@ -38,22 +39,33 @@ module AdamasV2
       {origin.tree.resolve(node.children.first), origin.tree.resolve(node.children.last)}
     end
 
+    # The receiver, the index, and the stored value of an array access.
+    def self.array_access(origin : ProjectSourceOrigin, node : SyntaxNode) : Tuple(SyntaxNode, SyntaxNode, SyntaxNode?)?
+      return unless node.kind.call? && (form = node.call_form)
+      parts = children(origin, node)
+      if form.index_read? && node.name == "[]" && parts.size == 2
+        {parts[0], parts[1], nil}
+      elsif form.index_write? && node.name == "[]=" && parts.size == 3
+        {parts[0], parts[1], parts[2]}
+      end
+    end
+
     def self.variable(node : SyntaxNode) : String?
       node.name if node.kind.var? && node.children.empty? && node.name != "self"
     end
 
-    def self.field(inventory : ProjectNativeInstanceInventory, method : ProjectNativeInstanceMethod, node : SyntaxNode) : ProjectNativeInstanceField?
+    def self.field(inventory : ProjectNativeInstanceInventory, method : ProjectNativeInstanceMethod, node : SyntaxNode, kind = ProjectNativeInstanceTypeKind::Int32) : ProjectNativeInstanceField?
       name = node.name
       return unless node.kind.instance_variable? && node.children.empty? && name && name.starts_with?('@')
       field = inventory.resolve_field(method.owner, name[1..])
-      field if field && field.value_type.kind.int32?
+      field if field && field.value_type.kind == kind
     end
   end
 
-  # An Int32 method with a loop. Its Int32 locals are numbered slots, so a value
-  # ID never crosses a statement and no block needs a merge of its own. A read
-  # of a local needs an assignment on every path to it: Crystal gives any
-  # other local the type `Int32 | Nil`.
+  # An Int32 method with a loop or an array access. Its Int32 locals are
+  # numbered slots, so a value ID never crosses a statement and no block needs
+  # a merge of its own. A read of a local needs an assignment on every path to
+  # it: Crystal gives any other local the type `Int32 | Nil`.
   private class ProjectNativeLoopBodyLowering
     def initialize(
       @inventory : ProjectNativeInstanceInventory,
@@ -157,8 +169,26 @@ module AdamasV2
         field = int32_field(node)
         return issue { |id| ProjectNativeInstanceIROperation.field_read(id, field, handle(node)) }
       end
+      if access = ProjectNativeLoopBodySource.array_access(@origin, node)
+        return array_access(node, access, depth)
+      end
       literal = ProjectNativeInstanceReferenceTailSource.literal(node) || raise unsupported(node)
       issue { |id| ProjectNativeInstanceIROperation.constant_int32(id, literal, handle(node)) }
+    end
+
+    # Both operands are evaluated before the index is checked. A store has the
+    # value that it stored.
+    private def array_access(node : SyntaxNode, access : Tuple(SyntaxNode, SyntaxNode, SyntaxNode?), depth : Int32) : Int32
+      receiver, index_node, stored_node = access
+      field = ProjectNativeLoopBodySource.field(@inventory, @method, receiver, ProjectNativeInstanceTypeKind::Int32Array) ||
+              raise refusal("InvalidArrayReceiver", "an index needs an Int32 array field of the receiver", node)
+      index = value(index_node, depth + 1)
+      unless stored_node
+        return issue { |id| ProjectNativeInstanceIROperation.array_read(id, index, field, binding(node), handle(node)) }
+      end
+      stored = value(stored_node, depth + 1)
+      @operations << ProjectNativeInstanceIROperation.array_write(index, stored, field, binding(node), handle(node))
+      stored
     end
 
     private def issue(& : Int32 -> ProjectNativeInstanceIROperation) : Int32
@@ -174,10 +204,12 @@ module AdamasV2
       end
       selected = @core_bindings.try do |bindings|
         case node.name
-        when "+"  then bindings.checked_int32_add_for(@inventory)
-        when "&+" then bindings.wrapping_int32_add_for(@inventory)
-        when "&-" then bindings.wrapping_int32_subtract_for(@inventory)
-        when ">"  then bindings.int32_greater_than_for(@inventory)
+        when "+"   then bindings.checked_int32_add_for(@inventory)
+        when "&+"  then bindings.wrapping_int32_add_for(@inventory)
+        when "&-"  then bindings.wrapping_int32_subtract_for(@inventory)
+        when ">"   then bindings.int32_greater_than_for(@inventory)
+        when "[]"  then bindings.int32_array_read_for(@inventory)
+        when "[]=" then bindings.int32_array_write_for(@inventory)
         end
       end
       selected || raise refusal("UnresolvedOperatorBinding", "operator spelling and scalar annotations do not prove the selected pinned Int32 operation", node)
@@ -198,7 +230,7 @@ module AdamasV2
     end
 
     private def unsupported(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
-      refusal("UnsupportedLoopStatement", "a method with a loop supports only Int32 assignments, 'if', 'while', and decimal literals with '+', '&+' or '&-'", node)
+      refusal("UnsupportedLoopStatement", "a method with a loop supports only Int32 assignments, 'if', 'while', and decimal literals with '+', '&+' or '&-', and an index into an Int32 array field", node)
     end
 
     private def refusal(code : String, message : String, node : SyntaxNode) : ProjectNativeInstanceIRRefusal
@@ -223,7 +255,7 @@ module AdamasV2
 
     def validate!(body : SyntaxNode) : Nil
       statements = ProjectNativeLoopBodySource.statements(@origin, body)
-      raise ArgumentError.new("loop body has no result") if statements.size < 2
+      raise ArgumentError.new("loop body has no result") if statements.empty?
       statements[...-1].each { |statement| replay(statement, 0) }
       result = value(statements.last, 0)
       returned = take(:return_value, left: result)
@@ -306,6 +338,17 @@ module AdamasV2
         op = take(:local_read, result: @next_id, slot: @slots.index!(name))
       elsif node.kind.instance_variable?
         op = take(:field_read, result: @next_id, receiver: 0, field: field!(node))
+      elsif access = ProjectNativeLoopBodySource.array_access(@origin, node)
+        receiver, index_node, stored_node = access
+        array = ProjectNativeLoopBodySource.field(@inventory, @method, receiver, ProjectNativeInstanceTypeKind::Int32Array) ||
+                raise ArgumentError.new("invalid array receiver in a loop body")
+        index = value(index_node, depth + 1)
+        if stored_node
+          stored = value(stored_node, depth + 1)
+          source!(take(:array_write, receiver: 0, left: index, right: stored, field: array, operator: ProjectNativeCoreBindingOperation::Int32ArrayWrite), node)
+          return stored
+        end
+        op = take(:array_read, result: @next_id, receiver: 0, left: index, field: array, operator: ProjectNativeCoreBindingOperation::Int32ArrayRead)
       else
         literal = ProjectNativeInstanceReferenceTailSource.literal(node) || raise ArgumentError.new("invalid value in a loop body")
         op = take(:constant_int32, result: @next_id, literal: literal)

@@ -2,6 +2,7 @@ require "./project_nominal_index"
 require "./project_hir/project_hir_identity"
 require "../native/project_source_origin"
 require "../native/project_hir_native_source_bridge"
+require "./project_native_instance_array_source"
 
 module AdamasV2
   # The narrow source form that initializes a strong reference to the receiver.
@@ -27,6 +28,7 @@ module AdamasV2
     Int32
     Bool
     Reference
+    Int32Array
   end
 
   # A nominal type key is semantic within one authenticated source snapshot.
@@ -94,10 +96,15 @@ module AdamasV2
   class ProjectNativeInstanceValueType
     getter kind : ProjectNativeInstanceTypeKind
     getter nominal_key : ProjectNativeInstanceTypeKey?
+    # The element count of an inline array, and zero for every other type.
+    getter array_length : Int32
 
-    private def initialize(@kind : ProjectNativeInstanceTypeKind, @nominal_key : ProjectNativeInstanceTypeKey? = nil)
+    private def initialize(@kind : ProjectNativeInstanceTypeKind, @nominal_key : ProjectNativeInstanceTypeKey? = nil, @array_length : Int32 = 0)
       raise ArgumentError.new("reference value type requires a nominal owner") if @kind.reference? && !@nominal_key
       raise ArgumentError.new("only reference types may carry a nominal owner") if !@kind.reference? && @nominal_key
+      unless @kind.int32_array? ? 1 <= @array_length <= ProjectNativeInstanceArraySource::MAX_LENGTH : @array_length == 0
+        raise ArgumentError.new("only an inline array carries an element count")
+      end
     end
 
     def self.no_value : ProjectNativeInstanceValueType
@@ -116,8 +123,14 @@ module AdamasV2
       new(ProjectNativeInstanceTypeKind::Reference, key)
     end
 
+    # Only a field may have this type. No parameter, result, or local does.
+    def self.int32_array(length : Int32) : ProjectNativeInstanceValueType
+      new(ProjectNativeInstanceTypeKind::Int32Array, nil, length)
+    end
+
     def same_type?(other : ProjectNativeInstanceValueType) : Bool
-      return false unless other.class == ProjectNativeInstanceValueType && @kind == other.@kind
+      return false unless other.class == ProjectNativeInstanceValueType && @kind == other.@kind &&
+                          @array_length == other.@array_length
       if key = @nominal_key
         other.@nominal_key.try { |candidate| key.same_type?(candidate) } == true
       else
@@ -451,6 +464,7 @@ module AdamasV2
 
   private class ProjectNativeInstanceInventoryBuilder
     @class_keys = {} of Array(String) => ProjectNativeInstanceTypeKey
+    @array_type_names = Set(ProjectNominalNodeRef).new
 
     def initialize(
       @bridge : ProjectHirNativeSourceBridge,
@@ -476,6 +490,7 @@ module AdamasV2
         {key, slot, event}
       end
       classes = class_slots.map { |key, slot, event| build_class(key, slot, event) }
+      validate_array_type_names!
       ProjectNativeInstanceInventory.issue(@bridge, @issuer, classes)
     end
 
@@ -515,6 +530,21 @@ module AdamasV2
       actual = events.map(&.source_ref).to_set
       unless actual.size == events.size && actual == expected
         raise refusal("IncompleteClassDeclarationCoverage", "source class nodes and sealed class declaration events differ")
+      end
+    end
+
+    # An array field names its type by a relative path. A source declaration
+    # of that name in any scope could own it, so the sealed closure may
+    # contain the name only inside the admitted array fields.
+    private def validate_array_type_names! : Nil
+      return if @array_type_names.empty?
+      @bridge.source_origins.origins.each do |origin|
+        origin.tree.nodes.each do |node|
+          next unless node.name == ProjectNativeInstanceArraySource::TYPE_NAME
+          handle = @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref)
+          next if @array_type_names.includes?(handle.source_ref)
+          raise refusal("ArrayTypeNameUnproved", "a program with array fields may name StaticArray only in them", handle)
+        end
       end
     end
 
@@ -622,6 +652,17 @@ module AdamasV2
             raise refusal("DuplicateInstanceField", "initializer writes the same instance field twice", field_declaration)
           end
           fields << ProjectNativeInstanceField.issue(key, name, field_declaration, fields.size, ProjectNativeInstanceValueType.reference(key))
+        end
+        if member.name == "initialize" && (arrays = ProjectNativeInstanceArraySource.writes(origin, method_body))
+          arrays.each do |array|
+            field_declaration = @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, array.target.ref)
+            if fields.any? { |field| field.name == array.field_name }
+              raise refusal("DuplicateInstanceField", "initializer writes the same instance field twice", field_declaration)
+            end
+            fields << ProjectNativeInstanceField.issue(key, array.field_name, field_declaration, fields.size,
+              ProjectNativeInstanceValueType.int32_array(array.length))
+            @array_type_names << @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, array.type_name.ref).source_ref
+          end
         end
         methods << ProjectNativeInstanceMethod.issue(
           key,

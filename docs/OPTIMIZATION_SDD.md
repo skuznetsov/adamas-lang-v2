@@ -450,6 +450,28 @@ emitter gives each slot one `alloca` in the entry block, and LLVM's
 access order. The field tracker therefore stops at a call of it, and the
 calling method keeps its physical fields.
 
+[Int32 array fields](../spec/native/native_instance_array_fields_product_spec.cr)
+use the same lane. An `initialize` body consists of statements such as
+`@items = StaticArray(::Int32, 8).new(0)`, and the object layout contains the
+elements. LLVM merges the zero fill with a heap allocation into `calloc`.
+The stack frame holds 4096 bytes of objects, so one array of up to 1023
+elements fits. Otherwise the objects go to the heap.
+
+The index rule is the one of the pinned `Indexable`: a negative index gets the
+length added, and any other index outside the array traps in every build. The
+operations need the sealed sources of `StaticArray`, `Indexable` and
+`Indexable::Mutable`. The parser accepts no `::` before a generic type in this
+position, so the inventory proves instead that the program names `StaticArray`
+only in its array fields. Adamas source is refused, because a computed negative
+index is an error there.
+
+The length limit is 32768. Pinned Crystal needs about two minutes to compile
+an array of that length and crashes at 65536. The longest array that the
+specs compare with it has 1024 elements.
+
+Next steps are more than one parameter, such as `set(index, value)`, and
+methods that create objects with arrays.
+
 Keep a separate field table per allocation SSA ID for the lifetime of
 the method. Each call selects its receiver's table, including calls that
 resume updates after a different object was constructed or modified.

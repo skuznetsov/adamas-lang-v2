@@ -2497,45 +2497,68 @@ describe "field sequence IR seal" do
 end
 
 describe "loop body IR seal" do
-  it "rejects every changed, missing, repeated or reordered operation" do
-    project = File.realpath(File.expand_path("fixtures/instance-method-loops", __DIR__))
-    _, program = build_instance_program(project, "native-instance-loop-seal")
-    irs = program.invocations.map(&.method_ir).select(&.loop?).uniq!
-    irs.map(&.method.name).should eq(["fibonacci", "gcd", "rows", "walk", "down"])
-    seal = AdamasV2::ProjectNativeInstanceMethodIR
-    bindings = irs.flat_map(&.operations).compact_map(&.core_binding).uniq!(&.operation)
-    bindings.size.should eq(4)
-    irs.each do |ir|
-      ops = ir.operations
-      fields = ir.inventory.class_for_path(ir.method.owner.qualified_path).not_nil!.fields
-      seal.issue_for_spec(ir, ops.dup).operations.should eq(ops)
-      ops.each_with_index do |op, index|
-        variants = [] of AdamasV2::ProjectNativeInstanceIROperation
-        forge = ->(kind : SpecInstanceOpKind, ids : Array(Int32?), field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle) do
-          variants << AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(kind, ids[0], ids[1], ids[2], ids[3], field, binding, source, slot: ids[4], constant: ids[5])
-        end
-        ids = [op.result_id, op.receiver_id, op.left_id, op.right_id, op.local_slot, op.literal]
-        SpecInstanceOpKind.each { |kind| forge.call(kind, ids, op.field, op.core_binding, op.source) unless kind == op.kind }
-        ids.each_with_index do |id, position|
-          [nil, 0, 1, 2, id.try(&.+(1))].uniq!.each do |other|
-            forge.call(op.kind, ids.dup.tap { |changed| changed[position] = other }, op.field, op.core_binding, op.source) unless other == id
+  {
+    {"instance-method-loops", ["fibonacci", "gcd", "rows", "walk", "down"], 4},
+    {"instance-array-fields", ["get", "mark", "last", "back", "follow", "order", "fill", "total", "primes"], 6},
+  }.each do |fixture, names, binding_count|
+    it "rejects every changed, missing, repeated or reordered operation of #{fixture}" do
+      project = File.realpath(File.expand_path("fixtures/#{fixture}", __DIR__))
+      _, program = build_instance_program(project, "native-instance-loop-seal")
+      irs = program.invocations.map(&.method_ir).select { |ir| ir.loop? || ir.operations.any? { |op| op.kind.array_read? || op.kind.array_write? } }.uniq!
+      irs.map(&.method.name).should eq(names)
+      seal = AdamasV2::ProjectNativeInstanceMethodIR
+      bindings = irs.flat_map(&.operations).compact_map(&.core_binding).uniq!(&.operation)
+      bindings.size.should eq(binding_count)
+      irs.each do |ir|
+        ops = ir.operations
+        fields = ir.inventory.class_for_path(ir.method.owner.qualified_path).not_nil!.fields
+        seal.issue_for_spec(ir, ops.dup).operations.should eq(ops)
+        ops.each_with_index do |op, index|
+          variants = [] of AdamasV2::ProjectNativeInstanceIROperation
+          forge = ->(kind : SpecInstanceOpKind, ids : Array(Int32?), field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle) do
+            variants << AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(kind, ids[0], ids[1], ids[2], ids[3], field, binding, source, slot: ids[4], constant: ids[5])
           end
+          ids = [op.result_id, op.receiver_id, op.left_id, op.right_id, op.local_slot, op.literal]
+          SpecInstanceOpKind.each { |kind| forge.call(kind, ids, op.field, op.core_binding, op.source) unless kind == op.kind }
+          ids.each_with_index do |id, position|
+            [nil, 0, 1, 2, id.try(&.+(1))].uniq!.each do |other|
+              forge.call(op.kind, ids.dup.tap { |changed| changed[position] = other }, op.field, op.core_binding, op.source) unless other == id
+            end
+          end
+          ([nil] + fields).each { |field| forge.call(op.kind, ids, field, op.core_binding, op.source) unless field.same?(op.field) }
+          ([nil] + bindings).each { |binding| forge.call(op.kind, ids, op.field, binding, op.source) unless binding.try(&.operation) == op.core_binding.try(&.operation) }
+          ops.map(&.source).uniq!(&.source_ref).each { |source| forge.call(op.kind, ids, op.field, op.core_binding, source) unless source.source_ref == op.source.source_ref }
+          variants.size.should be > 25
+          changed = variants.map { |variant| ops.dup.tap { |list| list[index] = variant } }
+          changed << ops.dup.tap(&.delete_at(index))
+          changed << ops.dup.tap(&.insert(index, op))
+          changed << ops.dup.tap(&.swap(index, index + 1)) if index + 1 < ops.size
+          accepted = changed.reject do |list|
+            seal.issue_for_spec(ir, list)
+            false
+          rescue ArgumentError
+            true
+          end
+          accepted.map { |list| {ir.method.name, index, list[index]?.try(&.kind)} }.should be_empty
         end
-        ([nil] + fields).each { |field| forge.call(op.kind, ids, field, op.core_binding, op.source) unless field.same?(op.field) }
-        ([nil] + bindings).each { |binding| forge.call(op.kind, ids, op.field, binding, op.source) unless binding.try(&.operation) == op.core_binding.try(&.operation) }
-        ops.map(&.source).uniq!(&.source_ref).each { |source| forge.call(op.kind, ids, op.field, op.core_binding, source) unless source.source_ref == op.source.source_ref }
-        variants.size.should be > 25
-        changed = variants.map { |variant| ops.dup.tap { |list| list[index] = variant } }
-        changed << ops.dup.tap(&.delete_at(index))
-        changed << ops.dup.tap(&.insert(index, op))
-        changed << ops.dup.tap(&.swap(index, index + 1)) if index + 1 < ops.size
-        accepted = changed.reject do |list|
-          seal.issue_for_spec(ir, list)
-          false
-        rescue ArgumentError
-          true
+      end
+    end
+  end
+
+  it "rejects array operations in a body without an array access" do
+    project = File.realpath(File.expand_path("fixtures/instance-array-fields", __DIR__))
+    _, program = build_instance_program(project, "native-instance-array-foreign")
+    irs = program.invocations.map(&.method_ir).uniq!
+    kinds = irs.flat_map(&.operations).select { |op| op.kind.array_read? || op.kind.array_write? }.uniq!(&.kind)
+    kinds.size.should eq(2)
+    others = irs.select(&.method.name.in?("table", "fresh"))
+    others.size.should eq(2)
+    others.each do |ir|
+      kinds.each do |op|
+        forged = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(op.kind, op.result_id, op.receiver_id, op.left_id, op.right_id, op.field, op.core_binding, ir.operations.first.source)
+        (0..ir.operations.size).each do |index|
+          expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ir.operations.dup.insert(index, forged)) }
         end
-        accepted.map { |list| {ir.method.name, index, list[index]?.try(&.kind)} }.should be_empty
       end
     end
   end

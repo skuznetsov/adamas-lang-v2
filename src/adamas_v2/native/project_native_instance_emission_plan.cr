@@ -114,13 +114,16 @@ module AdamasV2
             NativeInstanceFieldCarrier::Bool
           when .reference?
             NativeInstanceFieldCarrier::Reference
+          when .int32_array?
+            NativeInstanceFieldCarrier::Int32Array
           else
             raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedFieldCarrier", "instance field carrier is outside the measured layout profile")
           end
         end.to_a
-        layout = ProjectNativeInstanceLayout.query(runtime_facts.target_facts, carriers)
+        array_lengths = klass.fields.compact_map { |field| field.value_type.array_length if field.value_type.kind.int32_array? }
+        layout = ProjectNativeInstanceLayout.query(runtime_facts.target_facts, carriers, array_lengths)
         unless layout.target_key_sha256 == runtime_facts.target_key_sha256 &&
-               layout.field_carriers == carriers &&
+               layout.field_carriers == carriers && layout.array_lengths == array_lengths &&
                layout.field_offsets_bytes.size == klass.fields.size &&
                layout.field_alignment_bytes.size == klass.fields.size &&
                layout.size_bytes > 0_u64 && layout.alignment_bytes > 0_u32 &&
@@ -266,13 +269,14 @@ module AdamasV2
                     else
                       # Source and SSA are sealed by MethodIR. Keep the set
                       # of leaf effects supported by this ABI explicit.
-                      operations.size >= 3 && operations.all? do |op|
+                      operations.size >= (ir.array_access? ? 2 : 3) && operations.all? do |op|
                         kind = op.kind
                         kind.field_if? || kind.field_else? || kind.field_end? ||
                           kind.field_read? || kind.field_write? || kind.checked_add_int32? ||
                           kind.wrapping_add_int32? || kind.wrapping_subtract_int32? || kind.return_value? ||
                           kind.loop_start? || kind.loop_condition? || kind.loop_end? ||
-                          kind.local_read? || kind.local_write? || kind.constant_int32?
+                          kind.local_read? || kind.local_write? || kind.constant_int32? ||
+                          kind.array_read? || kind.array_write?
                       end
                     end
         types = ir.method.physical_parameter_types
@@ -493,6 +497,7 @@ module AdamasV2
              initializer.inventory.same?(@program.inventory) &&
              ProjectNativeInstanceConstructInstruction.supported_initializer?(planned.klass, initializer) &&
              formals.size == initializer.method.parameters.size + 1 && writes.all? do |write|
+               next write.field.value_type.kind.int32_array? if write.zero_fill?
                formal = write.value_id >= 0 ? formals[write.value_id]? : nil
                formal && formal.value_id == write.value_id && formal.value_type.same_type?(write.field.value_type)
              end

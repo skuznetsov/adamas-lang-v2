@@ -9,12 +9,15 @@ module AdamasV2
     RootFreePutsDefinition
     Int32WrappingSubtract
     Int32GreaterThan
+    Int32ArrayRead
+    Int32ArrayWrite
   end
 
   enum ProjectNativeCoreEffect
     Pure
     RaisesOverflow
     WritesStdout
+    RaisesIndexError
   end
 
   enum ProjectNativeCoreOverflowLowering
@@ -123,6 +126,7 @@ module AdamasV2
     @wrapping_int32_subtract : ProjectNativeCoreBinding
     @int32_greater_than : ProjectNativeCoreBinding
     @root_puts_definition : ProjectNativeCoreBinding
+    @int32_array : Tuple(ProjectNativeCoreBinding, ProjectNativeCoreBinding)?
 
     private def initialize(
       @environment : PinnedCrystalSourceEnvironment,
@@ -232,6 +236,57 @@ module AdamasV2
     def root_puts_definition_for(inventory : ProjectNativeInstanceInventory) : ProjectNativeCoreBinding?
       return nil unless @inventory.same?(inventory)
       @root_puts_definition.authorized_for?(inventory, ProjectNativeCoreBindingOperation::RootFreePutsDefinition) ? @root_puts_definition : nil
+    end
+
+    def int32_array_source_for?(inventory : ProjectNativeInstanceInventory) : Bool
+      !int32_array_bindings_for(inventory).nil?
+    end
+
+    def int32_array_read_for(inventory : ProjectNativeInstanceInventory) : ProjectNativeCoreBinding?
+      binding = int32_array_bindings_for(inventory).try(&.first)
+      binding if binding && binding.authorized_for?(inventory, ProjectNativeCoreBindingOperation::Int32ArrayRead)
+    end
+
+    def int32_array_write_for(inventory : ProjectNativeInstanceInventory) : ProjectNativeCoreBinding?
+      binding = int32_array_bindings_for(inventory).try(&.last)
+      binding if binding && binding.authorized_for?(inventory, ProjectNativeCoreBindingOperation::Int32ArrayWrite)
+    end
+
+    # The array fields depend on the pinned StaticArray, its zero fill, and the
+    # index rule of Indexable. Programs without arrays skip these captures.
+    private def int32_array_bindings_for(inventory : ProjectNativeInstanceInventory) : Tuple(ProjectNativeCoreBinding, ProjectNativeCoreBinding)?
+      return nil unless @inventory.same?(inventory) && !inventory.bridge.hir_snapshot.nominal_index.root_slot_named("StaticArray")
+      @int32_array ||= self.class.issue_int32_array(@environment, inventory)
+    rescue ProjectNativeCoreBindingRefusal | ArgumentError | IndexError | OverflowError | File::Error | IO::Error
+      nil
+    end
+
+    protected def self.issue_int32_array(environment : PinnedCrystalSourceEnvironment, inventory : ProjectNativeInstanceInventory) : Tuple(ProjectNativeCoreBinding, ProjectNativeCoreBinding)
+      static_array = capture_locked_source!(environment, "static_array.cr", 12_409_i64,
+        "d5ccfb1e00ec7d2bc4aa840ed0e994b787e1499ed2f8ec7defa5a1b5e24d9344", 5_u64)
+      indexable = capture_locked_source!(environment, "indexable.cr", 43_237_i64,
+        "cc658c7c0be1827fbb8bf364d80ce5bce68859404c5c397db0be90fc044a47c8", 6_u64)
+      mutable = capture_locked_source!(environment, "indexable/mutable.cr", 14_769_i64,
+        "21e66af00153c1052dbd75f53a76dec9dac9fd8f540dfb540ad98960802c54de", 7_u64)
+      read = ProjectNativeCoreBinding.issue(
+        ProjectNativeCoreBindingOperation::Int32ArrayRead,
+        ProjectNativeCoreEffect::RaisesIndexError,
+        ProjectNativeCoreOverflowLowering::TrapUntilExceptionRuntime,
+        "::StaticArray(::Int32, N)#[](index : ::Int32) : ::Int32",
+        environment,
+        inventory,
+        [static_array, indexable],
+      )
+      write = ProjectNativeCoreBinding.issue(
+        ProjectNativeCoreBindingOperation::Int32ArrayWrite,
+        ProjectNativeCoreEffect::RaisesIndexError,
+        ProjectNativeCoreOverflowLowering::TrapUntilExceptionRuntime,
+        "::StaticArray(::Int32, N)#[]=(index : ::Int32, value : ::Int32) : ::Int32",
+        environment,
+        inventory,
+        [static_array, indexable, mutable],
+      )
+      {read, write}
     end
 
     # The joined-thread corridor depends on the pinned Thread definition and

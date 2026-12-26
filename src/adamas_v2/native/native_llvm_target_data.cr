@@ -11,6 +11,7 @@ module AdamasV2
     Int32
     Bool
     Reference
+    Int32Array
   end
 
   private class NativeLLVMTargetDataError < Exception
@@ -64,6 +65,7 @@ module AdamasV2
       "LLVMInt32TypeInContext",
       "LLVMPointerTypeInContext",
       "LLVMStructTypeInContext",
+      "LLVMArrayType2",
       "LLVMABISizeOfType",
       "LLVMABIAlignmentOfType",
       "LLVMOffsetOfElement",
@@ -182,6 +184,7 @@ module AdamasV2
       def query_instance_layout(
         data : Void*,
         field_carriers : Array(NativeInstanceFieldCarrier),
+        array_lengths : Array(Int32),
       ) : NativeLLVMInstanceLayoutFacts
         context = Proc(Void*).new(address("LLVMContextCreate"), Pointer(Void).null).call
         raise NativeLLVMTargetDataError.new("LLVM could not create a type context") if context.null?
@@ -196,6 +199,8 @@ module AdamasV2
 
           element_types = [int32]
           field_types = [] of Void*
+          array_type = Proc(Void*, UInt64, Void*).new(address("LLVMArrayType2"), Pointer(Void).null)
+          remaining = array_lengths.dup
           field_carriers.each do |carrier|
             field_type = case carrier
                          when NativeInstanceFieldCarrier::Int32
@@ -204,9 +209,13 @@ module AdamasV2
                            int1
                          when NativeInstanceFieldCarrier::Reference
                            pointer
+                         when NativeInstanceFieldCarrier::Int32Array
+                           length = remaining.shift? || raise NativeLLVMTargetDataError.new("native instance array carrier has no length")
+                           array_type.call(int32, length.to_u64)
                          else
                            raise NativeLLVMTargetDataError.new("unsupported native instance field carrier")
                          end
+            raise NativeLLVMTargetDataError.new("LLVM could not create a field type") if field_type.null?
             field_types << field_type
             element_types << field_type
           end
@@ -264,12 +273,13 @@ module AdamasV2
       expected_triple : String,
       expected_data_layout : String,
       field_carriers : Array(NativeInstanceFieldCarrier),
+      array_lengths : Array(Int32),
     ) : NativeLLVMInstanceLayoutFacts
       with_target_data(library_path, library_sha256, expected_llvm_version, expected_triple) do |library, _machine, data, layout|
         unless layout == expected_data_layout
           raise NativeLLVMTargetDataError.new("live LLVM TargetData differs from validated target facts")
         end
-        library.query_instance_layout(data, field_carriers)
+        library.query_instance_layout(data, field_carriers, array_lengths)
       end
     end
 
