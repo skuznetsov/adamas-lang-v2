@@ -475,6 +475,17 @@ unlikely, adds the length and compares again. A `select` in place of that
 branch would put the adjustment before every element address, and a loop whose
 elements are its next indices would wait for it in each iteration.
 
+The optimized builds also drop overflow checks that a
+[range analysis](../src/adamas_v2/native/native_instance_integer_ranges.cr)
+proves unnecessary in methods with a loop or an array access. An access that
+did not trap bounds its index, and a comparison bounds both of its sides in
+each arm. A loop starts with no facts about the locals it assigns, so one visit
+of its body holds for every iteration. A value read from memory has no bounds.
+LLVM drops most of these checks without help, but not the one in the inner
+loop of a sieve. The direct builds keep every check, so the build matrix would
+expose a wrong proof. The remaining addition carries no `nsw`, because LLVM
+then interleaves that inner loop and divides twice before each short run.
+
 The operations need the sealed sources of `StaticArray`, `Indexable` and
 `Indexable::Mutable`. The parser accepts no `::` before a generic type in this
 position, so the inventory proves instead that the program names `StaticArray`

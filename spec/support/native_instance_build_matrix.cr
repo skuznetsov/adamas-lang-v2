@@ -26,7 +26,7 @@ module AdamasV2::SpecSupport::NativeInstanceBuildMatrix
   # Without the oracle, the caller derives the output.
   # Counted objects without shared references need no collector. Collected
   # programs have no proof for the frame or for counts in any profile.
-  def self.check(source : String, output : String?, modes = {"debug"}, *, error = "Arithmetic overflow (OverflowError)", stack = true, counted = false, collected = false, oracle = true) : Nil
+  def self.check(source : String, output : String?, modes = {"debug"}, *, error = "Arithmetic overflow (OverflowError)", stack = true, counted = false, collected = false, oracle = true, builds = BUILDS) : Nil
     with_project(source) do |scratch, project|
       if oracle
         pinned = NativeInstanceBridge.run_pinned(project)
@@ -37,7 +37,7 @@ module AdamasV2::SpecSupport::NativeInstanceBuildMatrix
           pinned[:stderr].should contain(error)
         end
       end
-      BUILDS.each do |profile, optimization|
+      builds.each do |profile, optimization|
         modes.each do |mode|
           label = "#{mode}-#{profile}-#{optimization}"
           binary = File.join(scratch, label)

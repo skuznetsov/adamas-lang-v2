@@ -16,6 +16,11 @@ module AdamasV2
     def field_forwarding_enabled? : Bool
       forward_local_fields? || elide_local_stores? || scalar_replace_local_fields?
     end
+
+    # The direct builds keep every check, so they can expose a wrong proof.
+    def removes_proven_checks? : Bool
+      !direct? && !empty_schedule?
+    end
   end
 
   alias NativeInstanceFieldSource = ProjectNativeInstanceIROperation | NativeInstanceFieldWrite | NativeInstanceFieldMerge

@@ -1,5 +1,6 @@
 require "./project_native_instance_emission_plan"
 require "./native_instance_optimization"
+require "./native_instance_integer_ranges"
 require "./llvm_native_instance_ownership"
 
 module AdamasV2
@@ -83,6 +84,7 @@ module AdamasV2
       unless plan.class == ProjectNativeInstanceEmissionPlan
         raise NativeInstanceEmissionError.new("InvalidPlan", "native instance emission requires an exact emission plan")
       end
+      use_ranges = optimization.removes_proven_checks?
       # Validate the sealed input before either storage strategy emits code.
       ownership = NativeInstanceOwnership.for_emission(plan, elide: optimization.elide_local_ownership?)
       unless ownership
@@ -97,7 +99,7 @@ module AdamasV2
           choices = NativeInstanceOptimizationSchedule.choice_forwards(plan, optimization)
         end
       end
-      ir = new(plan, fields, references, choices, optimization, ownership).emit
+      ir = new(plan, fields, references, choices, optimization, ownership, use_ranges).emit
       {ir: ir, requires_collector: ownership.nil?}
     rescue error : ProjectNativeInstanceEmissionPlanError
       raise NativeInstanceEmissionError.new(error.code, error.message.not_nil!)
@@ -110,6 +112,7 @@ module AdamasV2
       @forwarded_choices : Hash(ProjectNativeInstanceInvocation, ProjectNativeInstanceChoiceOrigin)?,
       @optimization : NativeInstanceOptimizationMode,
       ownership : NativeInstanceOwnership | NativeInstanceMainFrame | Nil,
+      @use_ranges : Bool,
     )
       @program = @plan.program
       # Each selective policy publishes once per generation. A later
@@ -263,6 +266,7 @@ module AdamasV2
           @lines << "  #{local_slot(slot)} = alloca i32, align 4"
         end
         loops = [] of String
+        without_overflow = NativeInstanceIntegerRanges.additions_without_overflow(ir) if @use_ranges
         # A pointer first computed in one arm cannot be reused in its sibling.
         if ir.loop_body? || operations.any?(&.kind.field_if?)
           operations.each do |operation|
@@ -322,7 +326,8 @@ module AdamasV2
             end
           when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "integer arithmetic has no SSA result")
-            emit_arithmetic(ir, operation.kind, operation.core_binding, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index)
+            fits = without_overflow.try(&.includes?(operation)) || false
+            emit_arithmetic(ir, operation.kind, operation.core_binding, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index, fits)
             values[result_id] = value_name(result_id)
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
@@ -800,6 +805,7 @@ module AdamasV2
       right : String,
       result : String,
       method_index : Int32,
+      fits : Bool = false,
     ) : Nil
       raise NativeInstanceEmissionError.new("MissingCoreBinding", "integer arithmetic has no authenticated primitive binding") unless binding
       case kind
@@ -807,7 +813,10 @@ module AdamasV2
         unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "checked add lacks source-authenticated Int32#+ authority")
         end
-        emit_checked_add(left, right, result, "method_#{method_index}")
+        return emit_checked_add(left, right, result, "method_#{method_index}") unless fits
+        # Without `nsw`: with it LLVM interleaves the inner loop of a sieve
+        # and divides twice before each of its short runs.
+        @lines << "  #{result} = add i32 #{left}, #{right}"
       when .wrapping_add_int32?
         unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32WrappingAdd)
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping add lacks source-authenticated Int32#&+ authority")
