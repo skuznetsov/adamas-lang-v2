@@ -18,6 +18,7 @@ module AdamasV2
     FieldIf
     FieldElse
     FieldEnd
+    CallFactory
   end
 
   # Formal IDs are stable within one method IR: receiver is ID 0, then
@@ -110,6 +111,31 @@ module AdamasV2
     reference_id : Int32? = nil,
     choice : ProjectNativeInstanceIRReferenceChoice? = nil
 
+  # A literal, or the ID of a parameter or object of the calling method.
+  record ProjectNativeInstanceIRFactoryArgument,
+    value_id : Int32?,
+    literal : Int32? = nil
+
+  # The callee returns a new object of its own class, which the calling
+  # method then owns like the objects it constructs.
+  struct ProjectNativeInstanceIRFactoryCall
+    include Indexable(ProjectNativeInstanceIRFactoryArgument)
+
+    getter target : ProjectNativeInstanceMethodIR
+
+    def initialize(@target : ProjectNativeInstanceMethodIR, arguments : Array(ProjectNativeInstanceIRFactoryArgument))
+      @arguments = arguments.dup
+    end
+
+    def size : Int32
+      @arguments.size
+    end
+
+    def unsafe_fetch(index : Int) : ProjectNativeInstanceIRFactoryArgument
+      @arguments.unsafe_fetch(index)
+    end
+  end
+
   record ProjectNativeInstanceReferenceStore,
     field : ProjectNativeInstanceField,
     source : ProjectHirNodeHandle
@@ -141,6 +167,7 @@ module AdamasV2
     getter scalar_call : ProjectNativeInstanceIRCall?
     getter initializer_literal : Int32?
     getter return_choice : ProjectNativeInstanceIRReferenceChoice?
+    getter factory_call : ProjectNativeInstanceIRFactoryCall?
 
     protected def initialize(
       @kind : ProjectNativeInstanceIROperationKind,
@@ -155,6 +182,7 @@ module AdamasV2
       @scalar_call : ProjectNativeInstanceIRCall? = nil,
       @initializer_literal : Int32? = nil,
       @return_choice : ProjectNativeInstanceIRReferenceChoice? = nil,
+      @factory_call : ProjectNativeInstanceIRFactoryCall? = nil,
     )
     end
 
@@ -208,6 +236,10 @@ module AdamasV2
     protected def self.call_int32(result_id : Int32, receiver_id : Int32, call : ProjectNativeInstanceIRCall, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
       new(ProjectNativeInstanceIROperationKind::CallInt32, result_id, receiver_id, nil, nil, nil, nil, source, scalar_call: call)
     end
+
+    protected def self.call_factory(result_id : Int32, receiver_id : Int32, call : ProjectNativeInstanceIRFactoryCall, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::CallFactory, result_id, receiver_id, nil, nil, nil, nil, source, factory_call: call)
+    end
   end
 
   class ProjectNativeInstanceMethodIR
@@ -215,9 +247,11 @@ module AdamasV2
     getter method : ProjectNativeInstanceMethod
     getter reference_tail : ProjectNativeInstanceReferenceTail?
     getter allocation_count : Int32
-    # Own allocations first, then one range shared by all nested calls. They
-    # run one after another, so the widest callee bounds the range.
+    # Own allocations first, then the objects of each factory call, which stay
+    # live, then one range shared by all scalar calls. They run one after
+    # another, so the widest callee bounds the shared range.
     getter root_slot_count : Int32
+    getter shared_root_offset : Int32
     # Allocating methods on the longest call path from here, itself included.
     getter allocating_call_depth : Int32
     getter returned_local_allocation : ProjectNativeInstanceIROperation?
@@ -248,8 +282,18 @@ module AdamasV2
         end
         @allocation_count += 1
       end
-      @root_slot_count = @allocation_count + (@operations.max_of? { |op| op.scalar_call.try(&.target.root_slot_count) || 0 } || 0)
-      @allocating_call_depth = @allocation_count == 0 ? 0 : 1 + (@operations.max_of? { |op| op.scalar_call.try(&.target.allocating_call_depth) || 0 } || 0)
+      # The objects of a factory stay rooted for the rest of this method. The
+      # slots of its nested calls are free again when the factory returns.
+      @shared_root_offset = @allocation_count
+      @root_slot_count = 0
+      @operations.each do |op|
+        next unless factory = op.factory_call
+        @root_slot_count = Math.max(@root_slot_count, @shared_root_offset + factory.target.root_slot_count)
+        @shared_root_offset += factory.target.allocation_count
+      end
+      nested = @operations.max_of? { |op| op.scalar_call.try(&.target.root_slot_count) || 0 } || 0
+      @root_slot_count = Math.max(@root_slot_count, @shared_root_offset + nested)
+      @allocating_call_depth = @allocation_count == 0 ? 0 : 1 + (@operations.max_of? { |op| (op.scalar_call || op.factory_call).try(&.target.allocating_call_depth) || 0 } || 0)
       validate!
     end
 
@@ -410,6 +454,34 @@ module AdamasV2
       {index + 1, nominal}
     end
 
+    # A method can call a factory on an object that it owns. The result is
+    # always new, so the caller can treat it as an object of its own.
+    protected def self.factory_target?(target : ProjectNativeInstanceMethodIR) : Bool
+      target.method.allocated_reference_signature? && !target.allocation.nil?
+    end
+
+    # The factory can keep a reference argument in its result. Both that
+    # object and the result live at least as long as the calling method.
+    protected def self.factory_argument(
+      method : ProjectNativeInstanceMethod,
+      node : SyntaxNode,
+      type : ProjectNativeInstanceValueType,
+      formals : Array(ProjectNativeInstanceIRFormal),
+      locals : Hash(String, Int32),
+      owners : Hash(Int32, ProjectNativeInstanceTypeKey),
+    ) : ProjectNativeInstanceIRFactoryArgument?
+      if type.kind.int32?
+        case argument = scalar_argument(node, formals)
+        in Int32                         then ProjectNativeInstanceIRFactoryArgument.new(nil, argument)
+        in ProjectNativeInstanceIRFormal then ProjectNativeInstanceIRFactoryArgument.new(argument.value_id)
+        in Nil                           then nil
+        end
+      elsif node.kind.var? && node.children.empty? && (object = setter_argument(method, node.name, locals, owners)) &&
+            type.same_type?(ProjectNativeInstanceValueType.reference(object[1]))
+        ProjectNativeInstanceIRFactoryArgument.new(object[0])
+      end
+    end
+
     # A scalar call takes a decimal literal or forwards an Int32 parameter. A
     # local cannot reuse a parameter's name, so the name alone identifies it.
     protected def self.scalar_argument(node : SyntaxNode, formals : Array(ProjectNativeInstanceIRFormal)) : Int32 | ProjectNativeInstanceIRFormal | Nil
@@ -435,6 +507,9 @@ module AdamasV2
       end
       unless @operations.all? { |op| op.return_choice.nil? || (op.kind.return_value? && op.same?(@operations.last) && allocation && @method.allocated_reference_signature?) }
         raise ArgumentError.new("reference return choice is only permitted on an allocating method's terminal return")
+      end
+      unless @operations.all? { |op| op.factory_call.nil? != op.kind.call_factory? }
+        raise ArgumentError.new("a factory call needs its own operation")
       end
       reference_forwarding = self.class.reference_forwarding_signature?(@method)
       allocated_reference = @method.allocated_reference_signature?
@@ -804,6 +879,14 @@ module AdamasV2
           end
           if value.kind.var? && value.children.empty? && (source_name = value.name) && locals.has_key?(source_name)
             locals[name] = locals[source_name]
+          elsif !locals.empty? && value.kind.call? && value.name != "new"
+            raise ArgumentError.new("a factory cannot call another factory") if returns_reference
+            klass = validate_factory_call!(origin, value, locals, owners, cursor, next_id)
+            reads_scalar ||= factory_reads_scalar?(@operations[cursor])
+            cursor += 1
+            locals[name] = next_id
+            owners[next_id] = klass
+            next_id += 1
           else
             unless locals.empty? || (value.kind.call? && value.name == "new")
               raise ArgumentError.new("invalid local allocation alias")
@@ -868,6 +951,50 @@ module AdamasV2
         raise ArgumentError.new("allocated return must use the exact constructed reference") if returns_reference
         raise ArgumentError.new("local allocation must return the exact scalar call result")
       end
+    end
+
+    private def factory_reads_scalar?(operation : ProjectNativeInstanceIROperation) : Bool
+      operation.factory_call.try(&.any? { |argument| argument.value_id.try { |id| @formals[id]? }.try(&.value_type.kind.int32?) }) || false
+    end
+
+    private def validate_factory_call!(
+      origin : ProjectSourceOrigin,
+      expression : SyntaxNode,
+      locals : Hash(String, Int32),
+      owners : Hash(Int32, ProjectNativeInstanceTypeKey),
+      operation_index : Int32,
+      result_id : Int32,
+    ) : ProjectNativeInstanceTypeKey
+      operation = @operations[operation_index]? || raise ArgumentError.new("missing factory call")
+      call = operation.factory_call || raise ArgumentError.new("missing sealed factory call")
+      name = expression.name
+      unless name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size >= 2
+        raise ArgumentError.new("a factory call requires a local receiver and arguments")
+      end
+      receiver = origin.tree.resolve(expression.children.first)
+      receiver_id = receiver.name.try { |local| locals[local]? }
+      raise ArgumentError.new("a factory call requires a local receiver and arguments") unless receiver.kind.var? && receiver.children.empty? && receiver_id
+      owner = owners[receiver_id]
+      target = @inventory.resolve_method(owner, name, expression.children.size - 1)
+      unless target && !target.same?(@method) && call.target.class == ProjectNativeInstanceMethodIR &&
+             call.target.inventory.same?(@inventory) && call.target.method.same?(target) &&
+             self.class.factory_target?(call.target)
+        raise ArgumentError.new("a factory call requires a method that returns a new object")
+      end
+      parameters = target.parameters
+      unless call.size == parameters.size && parameters.each_with_index.all? { |parameter, index|
+               node = origin.tree.resolve(expression.children[index + 1])
+               self.class.factory_argument(@method, node, parameter.value_type, @formals, locals, owners) == call[index]
+             }
+        raise ArgumentError.new("factory arguments must match the source and the parameter types")
+      end
+      unless operation.kind.call_factory? && operation.result_id == result_id && operation.receiver_id == receiver_id &&
+             operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? && operation.core_binding.nil? &&
+             operation.initializer.nil? && operation.scalar_call.nil? &&
+             @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
+        raise ArgumentError.new("factory call must use its exact receiver, result and source")
+      end
+      owner
     end
 
     # Read the class from the source path. It can be any inventoried class,
@@ -1735,6 +1862,16 @@ module AdamasV2
           end
           if value.kind.var? && value.children.empty? && (source_name = value.name) && locals.has_key?(source_name)
             locals[name] = locals[source_name]
+          elsif value.kind.call? && value.name != "new" && local_receiver?(origin, value, locals)
+            if returns_reference
+              raise refusal("UnsupportedLocalAllocationCall", "a factory cannot call another factory", source)
+            end
+            operation = lower_factory_call(origin, value, formals, locals, owners, next_id)
+            reads_scalar ||= operation.factory_call.not_nil!.any? { |argument| argument.value_id.try { |id| formals[id]? }.try(&.value_type.kind.int32?) }
+            operations << operation
+            locals[name] = next_id
+            owners[next_id] = operation.factory_call.not_nil!.target.method.owner
+            next_id += 1
           else
             unless locals.empty? || (value.kind.call? && value.name == "new")
               raise refusal("UnsupportedLocalAllocationAlias", "bind a fresh local to an already constructed local or alias", source)
@@ -1785,6 +1922,56 @@ module AdamasV2
                     end
       operations << ProjectNativeInstanceIROperation.return_value(returned_id, result_handle)
       operations
+    end
+
+    private def local_receiver?(origin : ProjectSourceOrigin, call : SyntaxNode, locals : Hash(String, Int32)) : Bool
+      return false unless call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
+      receiver = origin.tree.resolve(call.children.first)
+      receiver.kind.var? && receiver.children.empty? && receiver.name.try { |name| locals.has_key?(name) } == true
+    end
+
+    private def lower_factory_call(
+      origin : ProjectSourceOrigin,
+      call : SyntaxNode,
+      formals : Array(ProjectNativeInstanceIRFormal),
+      locals : Hash(String, Int32),
+      owners : Hash(Int32, ProjectNativeInstanceTypeKey),
+      result_id : Int32,
+    ) : ProjectNativeInstanceIROperation
+      call_handle = @inventory.bridge.to_hir(origin.ref(call.ref))
+      receiver_id = locals[origin.tree.resolve(call.children.first).name.not_nil!]
+      target = @inventory.resolve_method(owners[receiver_id], call.name.not_nil!, call.children.size - 1)
+      unless target && target.allocated_reference_signature?
+        raise refusal("UnsupportedLocalAllocationCall", "a local can hold the result of a method that returns a new object of its own class", call_handle)
+      end
+      if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, call))
+        raise refusal("MacroAdmissionRefused", message, call_handle)
+      end
+      arguments = target.parameters.map_with_index do |parameter, index|
+        node = origin.tree.resolve(call.children[index + 1])
+        ProjectNativeInstanceMethodIR.factory_argument(@method, node, parameter.value_type, formals, locals, owners) ||
+          raise refusal("UnsupportedLocalAllocationCall", "a factory argument requires a decimal Int32 literal, an Int32 parameter, or an object of the parameter's class",
+            @inventory.bridge.to_hir(origin.ref(node.ref)))
+      end
+      leaf = lower_allocating_target(target, call_handle)
+      unless ProjectNativeInstanceMethodIR.factory_target?(leaf)
+        raise refusal("UnsupportedLocalAllocationCall", "a local can hold the result of a method that returns a new object of its own class", call_handle)
+      end
+      ProjectNativeInstanceIROperation.call_factory(result_id, receiver_id, ProjectNativeInstanceIRFactoryCall.new(leaf, arguments), call_handle)
+    end
+
+    private def lower_allocating_target(target : ProjectNativeInstanceMethod, source : ProjectHirNodeHandle, allow_allocation : Bool = true) : ProjectNativeInstanceMethodIR
+      if @active.includes?(target)
+        raise refusal("UnsupportedLocalAllocationCall", "a method-local allocation cannot reenter its allocating method", source)
+      end
+      begin
+        leaf = lower_target(target, allow_allocation: allow_allocation)
+      rescue error : ProjectNativeInstanceIRRefusal
+        raise refusal("UnsupportedLocalAllocationCall", "unsupported local receiver method: #{error.message}", error.source || source)
+      end
+      # A target lowered earlier on a shorter path brings its own depth.
+      raise too_deep(source) if @active.size + leaf.allocating_call_depth > MAX_ALLOCATING_CALL_DEPTH
+      leaf
     end
 
     private def lower_return_choice(
@@ -2115,16 +2302,7 @@ module AdamasV2
                  end
         raise refusal("UnsupportedLocalAllocationCall", detail, expression_handle)
       end
-      if @active.includes?(target)
-        raise refusal("UnsupportedLocalAllocationCall", "a method-local allocation cannot reenter its allocating method", expression_handle)
-      end
-      begin
-        leaf = lower_target(target, allow_allocation: projection.nil?)
-      rescue error : ProjectNativeInstanceIRRefusal
-        raise refusal("UnsupportedLocalAllocationCall", "unsupported local receiver method: #{error.message}", error.source || expression_handle)
-      end
-      # A target lowered earlier on a shorter path brings its own depth.
-      raise too_deep(expression_handle) if @active.size + leaf.allocating_call_depth > MAX_ALLOCATING_CALL_DEPTH
+      leaf = lower_allocating_target(target, expression_handle, allow_allocation: projection.nil?)
       if projection && !leaf.projected_scalar_read
         raise refusal("UnsupportedLocalAllocationCall", "projected scalar method must be a pure checked arithmetic leaf", expression_handle)
       end

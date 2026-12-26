@@ -99,7 +99,7 @@ describe "bounded method stack placement" do
       frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
       frame.bytes.should eq(24_u64)
       frame.method_frame_bytes.should eq(8_u64)
-      frame.factory_results?.should be_false
+      frame.factories?.should be_false
       AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: false).should be_nil
     end
   end
@@ -128,7 +128,7 @@ describe "bounded method stack placement" do
       frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
       frame.bytes.should eq(16_u64)
       frame.method_frame_bytes.should eq(0_u64)
-      frame.factory_results?.should be_true
+      frame.factories?.should be_true
       AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: false).should be_nil
     end
     with_method_plan(escaping, METHOD_ARC_PROFILE) do |plan|

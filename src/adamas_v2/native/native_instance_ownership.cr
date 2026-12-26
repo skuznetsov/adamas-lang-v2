@@ -14,6 +14,7 @@ module AdamasV2
       @bytes : UInt64,
       @method_frame_bytes : UInt64,
       @factory_results : Hash(Int32, Array(UInt64)),
+      @factories : Bool,
     )
     end
 
@@ -35,8 +36,9 @@ module AdamasV2
       @factory_results.has_key?(result_id)
     end
 
-    def factory_results? : Bool
-      !@factory_results.empty?
+    # Any factory in the program, including one that only methods call.
+    def factories? : Bool
+      @factories
     end
   end
 
@@ -109,23 +111,26 @@ module AdamasV2
       if methods.each_value.any? { |ir| ir.allocation_count > 0 }
         # The sealed joined worker cannot call an allocating method.
         return unless frame_allowed
-        methods.each_value do |ir|
-          next if ir.allocation_count == 0
+        # A caller also holds the objects of the factories that it calls.
+        factories, scalar_methods = methods.values.reject { |ir| ir.allocation_count == 0 }.partition(&.method.result_type.kind.reference?)
+        (factories + scalar_methods).each do |ir|
           entry = classes[ir.method.owner]?
           return unless entry && !ir.reference_tail && !ir.method.parameters.empty? &&
                         ir.method.parameters.all? { |p| !p.instance_variable && (p.value_type.kind.int32? || p.value_type.kind.reference?) }
           if ir.method.result_type.kind.reference?
             return unless ir.method.result_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
-                          (bytes = allocating_method_bytes(ir, classes, methods, caller_owned: true))
+                          (bytes = allocating_method_bytes(ir, classes, methods, FactoryMethods.new, caller_owned: true))
             sites = [] of UInt64
             ir.each_allocation { |_, klass| sites << classes[klass.type_key].layout.size_bytes }
             factory_methods[ir.method] = {sites: sites, bytes: bytes}
+            # Its own frame has no objects, but the methods it calls can.
+            method_bytes[ir.method] = 0_u64
             next
           end
           # Only a scalar leaves a private graph. Caller inputs outlive
           # its fields and never enter the set of writable fresh objects.
           return unless ir.method.result_type.kind.int32?
-          bytes = allocating_method_bytes(ir, classes, methods)
+          bytes = allocating_method_bytes(ir, classes, methods, factory_methods)
           return unless bytes
           method_bytes[ir.method] = bytes
         end
@@ -346,8 +351,8 @@ module AdamasV2
         return if bytes > MAIN_STACK_LIMIT - method_frame_bytes - total
         total += bytes
       end
-      return if objects.empty? || (!factory_methods.empty? && factory_results.empty?)
-      NativeInstanceMainFrame.new(objects, total, method_frame_bytes, factory_results)
+      return if objects.empty?
+      NativeInstanceMainFrame.new(objects, total, method_frame_bytes, factory_results, !factory_methods.empty?)
     end
 
     # The object a getter or factory returns is known only by its class. Root
@@ -570,7 +575,7 @@ module AdamasV2
             next
           end
           targets = methods[method].operations.compact_map do |op|
-            target = op.scalar_call.try(&.target)
+            target = (op.scalar_call || op.factory_call).try(&.target)
             target.method if target && target.allocation_count > 0
           end
           if open.add?(method)
@@ -614,6 +619,7 @@ module AdamasV2
       ir : ProjectNativeInstanceMethodIR,
       classes : Hash(ProjectNativeInstanceTypeKey, ProjectNativeInstancePlannedClass),
       methods : MethodCatalog,
+      factory_methods : FactoryMethods,
       *,
       caller_owned : Bool = false,
     ) : UInt64?
@@ -688,6 +694,22 @@ module AdamasV2
             end
             return unless target.method.owner.same_type?(projected_owner)
           end
+        when .call_factory?
+          call = op.factory_call
+          id = op.result_id
+          receiver = op.receiver_id
+          return unless call && id && !fresh.has_key?(id) && receiver && (owner = fresh[receiver]?) &&
+                        (target = catalog_target(call.target, methods)) && target.method.owner.same_type?(owner) &&
+                        (factory = factory_methods[target.method]?) && call.size == target.method.parameters.size
+          # The result can keep any reference argument.
+          return unless call.each_with_index.all? do |argument, i|
+                          type = target.method.parameters[i].value_type
+                          next true unless nominal = type.nominal_key
+                          argument.value_id.try { |value| stored_object_outlives?(value, nominal, fresh, formals) }
+                        end
+          return if factory[:bytes] > MAIN_STACK_LIMIT - total
+          total += factory[:bytes]
+          fresh[id] = owner
         when .return_value?
           if choice = op.return_choice
             return unless caller_owned && op.left_id.nil?

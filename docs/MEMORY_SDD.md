@@ -1200,8 +1200,9 @@ same rule.
 The setter of a factory can [store the caller's object](../spec/native/native_instance_stack_factory_links_product_spec.cr)
 in the same way, although the caller keeps the holder. This is the link
 that a factory already makes when it passes a formal to a constructor.
-Only main calls a factory, and main owns both the argument and the result
-until it returns. With the collector, the link itself retains the object:
+Main or an [Int32 method](#factory-calls-in-int32-methods) calls the
+factory. The argument lives at least as long as that caller, and so does
+the result. With the collector, the link itself retains the object:
 root analysis joins every reference argument to the result, and field
 tracking unites all possible targets of each arm. The factory still
 returns only its own objects. A factory with one object can call setters
@@ -1234,8 +1235,9 @@ instruction set, catalog identity, publication, nesting or call ABI.
 
 ### Caller-owned factory results
 
-The elided stack profile reserves output storage for factories called
-from main. In the simplest case the body allocates one object of the receiver class,
+The elided stack profile reserves output storage for factories in the
+frame of the caller, which is main or an
+[Int32 method](#factory-calls-in-int32-methods). In the simplest case the body allocates one object of the receiver class,
 initializes every field exactly once and returns that exact object.
 Int32 fields come from a scalar formal or a literal. A reference field
 can name the fresh allocation itself or a reference formal of the exact
@@ -1365,7 +1367,41 @@ need to stay free only until the factory returns. Price the search with
 the same width.
 
 A factory cannot call another factory, and a projected read cannot call
-an allocating method. Recheck the split when methods can call factories.
+an allocating method. Recheck the split when factories can call each other.
+
+#### Factory calls in Int32 methods
+
+An Int32 method can
+[keep the result of a factory](../spec/native/native_instance_stack_method_factories_product_spec.cr)
+in a local. The receiver is an object that the method owns. An argument is
+a decimal literal, an Int32 parameter, a reference parameter or an owned
+object of the parameter's class. The result is always new, so the method
+can use it like an object from its own constructor. It can alias, update
+or link the result and call its methods, including another factory.
+
+The result can refer to its arguments and to every object that the factory
+created. All of them must outlive the calling method's last use:
+
+- Without a collector, the method reserves one output slot for each object
+  of the factory and passes the addresses, as main does. Charge these slots
+  to the method, once per call. The factory's own frame holds no objects,
+  but a path through it can reach an allocating Int32 method. That path
+  still counts toward the frame limit.
+- With a collector, the method's range has three parts: its own objects,
+  the objects of each factory call in source order, and one part that all
+  scalar calls share. A factory may write past its own objects, because
+  its nested calls need roots too. Those slots are free when it returns, so
+  the next call can reuse them. The range must cover the widest call.
+
+A factory may keep an argument in its result. A method with a factory call
+therefore keeps all its own objects in memory in the virtual profiles.
+A factory can still remove its private objects. It then writes
+fewer roots, and the caller must skip the missing ones to find the result.
+
+The receiver cannot be `self`, a parameter or a projected object. A method
+that returns its argument, a field or an Int32 cannot supply the local.
+A factory counts toward the limit of 64 nested calls. Recheck the root
+layout when a method can branch around a call or repeat it.
 
 #### Graph factories
 
@@ -1398,7 +1434,7 @@ an allocating callee or a change to the output ABI.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The forty-five cases cover factory results and method locals,
+It requires a collector-free bundle. The cases cover factory results in main and in methods, method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
 recursive setters, stack cycles with and without a joined reader, factory results read by

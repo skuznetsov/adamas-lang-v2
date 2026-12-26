@@ -743,6 +743,9 @@ module AdamasV2
         return false if (reference = op.scalar_call.try(&.reference_id)) && dropped.includes?(reference)
         if op.kind.allocate?
           return false unless (id = op.result_id) && locals.add?(id)
+        elsif op.kind.call_factory?
+          # The callee can store its arguments in a physical object.
+          return false
         elsif op.kind.return_value? && virtual
           # Check the publication boundary independently of escape facts.
           # A whole isolated cycle can be internally closed yet returned.

@@ -1504,7 +1504,7 @@ describe "ProductCompiler native instance integration" do
         "new-rebind"       => {template.sub("second = first", "first = ::Counter.new(value, 40)\n    second = first"), alias_error},
         "other-owner"      => {template.sub("first = obj", "first = ::Other.new(value, 40)"), "requires an exact constructor of a known class"},
         "unknown"          => {template.sub("first = obj", "first = missing"), alias_error},
-        "scalar-call"      => {template.sub("first = obj", "first = obj.step(2)"), alias_error},
+        "scalar-call"      => {template.sub("first = obj", "first = obj.step(2)"), "a method that returns a new object of its own class"},
         "field-store"      => {template.sub("first = obj", "@value = obj"), alias_error},
         "terminal"         => {template.sub("third.read(1)", "last = third"), "end the local allocation method with a scalar call"},
       }.each do |label, pair|

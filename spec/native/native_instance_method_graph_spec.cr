@@ -79,7 +79,7 @@ describe "bounded method-local graph placement" do
       call = plan.program.invocations.find!(&.method_ir.method.name.==("fresh"))
       frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
       frame.method_frame_bytes.should eq(0_u64)
-      frame.factory_results?.should be_true
+      frame.factories?.should be_true
       planned = plan.class_for(method.method.owner)
       planned.klass.fields.any?(&.value_type.kind.reference?).should be_true
       layout_bytes = planned.layout.size_bytes
@@ -135,7 +135,7 @@ describe "bounded method-local graph placement" do
       call = plan.program.invocations.find!(&.method_ir.method.name.==("fresh"))
       frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
       frame.factory_result?(call.result_id).should be_true
-      frame.factory_results?.should be_true
+      frame.factories?.should be_true
     end
   end
 
@@ -148,7 +148,7 @@ describe "bounded method-local graph placement" do
       frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
       frame.bytes.should eq(16_u64)
       frame.method_frame_bytes.should eq(96_u64)
-      frame.factory_results?.should be_false
+      frame.factories?.should be_false
     end
   end
 
@@ -162,7 +162,7 @@ describe "bounded method-local graph placement" do
           frame = proof.as(AdamasV2::NativeInstanceMainFrame)
           frame.bytes.should eq(48_u64 + count * 8)
           frame.method_frame_bytes.should eq(32_u64)
-          frame.factory_results?.should be_false
+          frame.factories?.should be_false
         else
           proof.should be_nil
         end

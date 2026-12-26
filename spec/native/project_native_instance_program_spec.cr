@@ -212,8 +212,8 @@ class AdamasV2::ProjectNativeInstanceIROperation
     return_choice(choice, source)
   end
 
-  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil, literal : Int32? = nil)
-    new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call, literal)
+  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil, literal : Int32? = nil, factory : AdamasV2::ProjectNativeInstanceIRFactoryCall? = nil)
+    new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call, literal, factory_call: factory)
   end
 end
 
@@ -6397,6 +6397,76 @@ describe "parameters forwarded to nested scalar calls" do
       origins = series_selection_origins(source.sub("b.change(10)", "b.change(#{bound})"))
       origins.should eq([nil, origin, origin || 1])
     end
+  end
+end
+
+describe "factory calls in Int32 methods" do
+  it "seals the exact receiver, target, arguments and result of each call" do
+    project = File.realpath(File.expand_path("fixtures/instance-stack-method-factories", __DIR__))
+    _, program = build_instance_program(project, "method-factories")
+    operation = AdamasV2::ProjectNativeInstanceIROperation
+    call_type = AdamasV2::ProjectNativeInstanceIRFactoryCall
+    argument_type = AdamasV2::ProjectNativeInstanceIRFactoryArgument
+    holds, linked = %w(holds linked).map { |name| program.method_irs.find! { |ir| ir.method.name == name } }
+    replace = ->(ir : AdamasV2::ProjectNativeInstanceMethodIR, index : Int32, op : AdamasV2::ProjectNativeInstanceIROperation) do
+      ops = ir.operations.dup
+      ops[index] = op
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    forge = ->(op : AdamasV2::ProjectNativeInstanceIROperation, call : AdamasV2::ProjectNativeInstanceIRFactoryCall) do
+      operation.forge_for_spec(op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, factory: call)
+    end
+    calls = holds.operations.each_index.select { |index| holds.operations[index].kind.call_factory? }.to_a
+    sealed = calls.map { |index| holds.operations[index].factory_call.not_nil! }
+    sealed.map(&.target.method.name).should eq(%w(join join build))
+    leaf, twig, seed = holds.allocations.map(&.result_id.not_nil!)
+    near, far, made = calls.map { |index| holds.operations[index].result_id.not_nil! }
+    calls.map { |index| holds.operations[index].receiver_id }.should eq([seed, near, leaf])
+    # The parameters are the receiver, other and value, in this order.
+    sealed.map(&.map { |argument| {argument.value_id, argument.literal} }).should eq([[{leaf, nil}, {2, nil}], [{1, nil}, {nil, 33}], [{nil, 34}]])
+
+    message = /factory arguments must match/
+    calls.each_with_index do |index, position|
+      op = holds.operations[index]
+      call = sealed[position]
+      replace.call(holds, index, forge.call(op, call_type.new(call.target, call.to_a))).root_slot_count.should eq(holds.root_slot_count)
+      call.each_with_index do |argument, place|
+        [argument_type.new(nil), argument_type.new(0), argument_type.new(twig), argument_type.new(made), argument_type.new(far),
+         argument_type.new(nil, 35), argument_type.new(argument.value_id, 35)].each do |wrong|
+          arguments = call.to_a
+          arguments[place] = wrong
+          expect_raises(ArgumentError, message) { replace.call(holds, index, forge.call(op, call_type.new(call.target, arguments))) }
+        end
+      end
+      [call.to_a[0...-1], call.to_a + [argument_type.new(nil, 1)]].each do |arguments|
+        expect_raises(ArgumentError, message) { replace.call(holds, index, forge.call(op, call_type.new(call.target, arguments))) }
+      end
+      other = position == 2 ? "pick" : "build"
+      target = program.method_irs.find! { |ir| ir.method.name == other }
+      expect_raises(ArgumentError, "a factory call requires a method that returns a new object") do
+        replace.call(holds, index, forge.call(op, call_type.new(target, call.to_a)))
+      end
+      source = holds.operations[calls[position - 1]].source
+      [{op.result_id.not_nil! + 1, op.receiver_id, op.source}, {op.result_id, twig, op.source}, {op.result_id, op.receiver_id, source}].each do |result, receiver, handle|
+        expect_raises(ArgumentError, "factory call must use its exact receiver, result and source") do
+          replace.call(holds, index, operation.forge_for_spec(op.kind, result, receiver, nil, nil, nil, nil, handle, factory: call))
+        end
+      end
+      # The kind and the payload always come together.
+      [{op.kind, nil}, {AdamasV2::ProjectNativeInstanceIROperationKind::CallInt32, call}].each do |kind, payload|
+        expect_raises(ArgumentError, "a factory call needs its own operation") do
+          replace.call(holds, index, operation.forge_for_spec(kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, factory: payload))
+        end
+      end
+    end
+
+    # A call can also drop out or take the place of a construction.
+    ops = holds.operations.reject(&.same?(holds.operations[calls.last]))
+    expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(holds, ops) }
+    picks = linked.operations.compact_map(&.factory_call).map(&.target)
+    picks.map(&.returned_allocation_index).should eq([nil, 0])
+    linked.shared_root_offset.should eq(3 + 2 + 1)
+    linked.root_slot_count.should eq(3 + 2 + 1 + 2)
   end
 end
 

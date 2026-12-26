@@ -97,8 +97,11 @@ A factory can [create other classes](spec/native/native_instance_stack_factory_g
 but every return arm must have the receiver's class. Round each output slot
 by its own class. It can also
 [call an allocating Int32 method](spec/native/native_instance_stack_factory_calls_product_spec.cr).
-Loans of released roots must then cover the nested slots as well. Recheck
-when a method can call a factory.
+Loans of released roots must then cover the nested slots as well.
+An Int32 method can [call a factory](spec/native/native_instance_stack_method_factories_product_spec.cr)
+and owns every object of that call. Give each call its own root slots for
+those objects. If two calls share them, a collection loses the first
+result. Recheck when a call can be conditional or repeated.
 A nested scalar call can [pass on an Int32 parameter](spec/native/native_instance_stack_forwarded_arguments_product_spec.cr).
 A leaf that compares a field with such an argument gives no fixed cut. If
 the optimizer takes one, a later linked read returns a stale value. Recheck

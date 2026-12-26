@@ -297,6 +297,7 @@ module AdamasV2
       states = ProjectNativeInstanceLinkStates.for_validation(ir.method)
       index = 0
       calls = 0
+      constructed = 0
       while index < operations.size - 1
         op = operations[index]
         if op.kind.allocate?
@@ -310,6 +311,7 @@ module AdamasV2
           owner = current_initializer.klass.type_key
           validate_initializer!(current_initializer, class_for(owner))
           receivers[id] = owner
+          constructed += 1
           current_initializer.field_writes.each do |write|
             index += 1
             init = operations[index]?
@@ -395,13 +397,20 @@ module AdamasV2
           end
           next_id += 1
           calls += 1
+        elsif op.kind.call_factory?
+          return false if returns_reference
+          owner = op.receiver_id.try { |id| receivers[id]? }
+          return false unless op.result_id == next_id && owner && (call = op.factory_call) &&
+                              valid_factory_call?(call, owner, formals, receivers)
+          receivers[next_id] = owner
+          next_id += 1
         else
           return false
         end
         index += 1
       end
       returned = operations.last
-      return false unless returned.kind.return_value? && !receivers.empty? && receivers.size == ir.allocation_count
+      return false unless returned.kind.return_value? && constructed > 0 && constructed == ir.allocation_count
       if returns_reference
         if choice = returned.return_choice
           returned.left_id.nil? && ir.returned_allocation_index.nil? &&
@@ -412,6 +421,33 @@ module AdamasV2
         end
       else
         calls > 0 && operations[-2].kind.call_int32? && operations[-2].scalar_call.try(&.reference_id).nil? && returned.left_id == next_id - 1
+      end
+    end
+
+    # The caller reserves storage or roots for the body that the catalog emits.
+    private def valid_factory_call?(
+      call : ProjectNativeInstanceIRFactoryCall,
+      owner : ProjectNativeInstanceTypeKey,
+      formals : Array(ProjectNativeInstanceIRFormal),
+      receivers : Hash(Int32, ProjectNativeInstanceTypeKey),
+    ) : Bool
+      target = call.target
+      parameters = target.method.parameters
+      return false unless target.inventory.same?(@program.inventory) && target.method.owner.same_type?(owner) &&
+                          target.method.allocated_reference_signature? && (index = @program.method_index?(target.method))
+      emitted = @program.method_ir_at(index)
+      return false unless target.allocation_count > 0 && emitted.allocation_count == target.allocation_count &&
+                          emitted.root_slot_count == target.root_slot_count && call.size == parameters.size
+      call.each_with_index.all? do |argument, i|
+        type = parameters[i].value_type
+        id = argument.value_id
+        if nominal = type.nominal_key
+          argument.literal.nil? && !id.nil? && valid_stored_object?(id, formals, receivers, nominal, borrow: true)
+        elsif id
+          argument.literal.nil? && id > 0 && formals[id]?.try(&.value_type.same_type?(type)) == true
+        else
+          !argument.literal.nil?
+        end
       end
     end
 

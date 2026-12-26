@@ -817,11 +817,14 @@ module AdamasV2
         while ir = pending.pop?
           next if ir.allocation && !visited.add?(ir.method)
           ir.operations.each do |operation|
-            next unless edge = operation.scalar_call
-            if projection = edge.projection
-              projection.each { |step| roots << step.target }
+            if edge = operation.scalar_call
+              edge.projection.try(&.each { |step| roots << step.target })
+              target = edge.target
+            elsif factory = operation.factory_call
+              target = factory.target
+            else
+              next
             end
-            target = edge.target
             if target.allocation
               target = invoked[target.method]? || target
               pending << target

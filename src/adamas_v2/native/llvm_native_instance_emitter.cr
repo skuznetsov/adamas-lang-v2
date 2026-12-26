@@ -236,6 +236,7 @@ module AdamasV2
           sites.each do |id, site|
             @lines << "  #{value_name(id)} = alloca i8, i64 #{site.layout.size_bytes}, align 8"
           end
+          ir.operations.each { |operation| emit_factory_storage(operation) }
         end
         @current_block = "entry"
         @next_field_branch = 0
@@ -244,6 +245,7 @@ module AdamasV2
         allocated_pointers = {} of Int32 => Hash(ProjectNativeInstanceField, String)
         allocation_roots = {} of Int32 => String
         allocation_index = 0
+        factory_root = ir.allocation_count
         branches = [] of NativeFieldBranch
         # Forwarded values belong to this allocating method and its call sites.
         scalar_fields = @field_schedule.try { |schedule| schedule if schedule.scalarized?(ir) }
@@ -373,19 +375,27 @@ module AdamasV2
               arguments = "ptr #{receiver}, i32 #{call_argument(values, call)}"
               if call.target.allocation
                 # The catalog body fixes the calling convention for both this
-                # call and main. All nested calls share the range after the
-                # caller's own roots, which stay published throughout.
-                callee = @program.method_ir_at(@program.method_index?(call.target.method).not_nil!)
+                # call and main. All nested scalar calls share the last range.
+                # The roots before it stay published throughout.
+                callee = emitted_method(call.target)
                 if uses_method_roots?(callee)
                   raise NativeInstanceEmissionError.new("MissingRoot", "nested allocating call has no caller roots") unless method_roots
                   root = "%nested_root_#{result_id}"
-                  @lines << "  #{root} = getelementptr inbounds ptr, ptr %result_root, i64 #{ir.allocation_count}"
+                  @lines << "  #{root} = getelementptr inbounds ptr, ptr %result_root, i64 #{ir.shared_root_offset}"
                   arguments += ", ptr #{root}"
                 end
               end
               @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(#{arguments})"
               values[result_id] = value_name(result_id)
             end
+          when .call_factory?
+            call = operation.factory_call || raise NativeInstanceEmissionError.new("MissingCall", "factory call has no sealed target")
+            result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "factory call has no SSA result")
+            unless @method_stack || method_roots
+              raise NativeInstanceEmissionError.new("MissingRoot", "nested factory call has no caller roots")
+            end
+            values[result_id] = emit_factory_call(call, result_id, value(values, operation.receiver_id), values, factory_root)
+            factory_root += call.target.allocation_count
           when .return_value?
             if choice = operation.return_choice
               targets = factory_result ? values : allocation_roots
@@ -1323,6 +1333,69 @@ module AdamasV2
       end
     end
 
+    # The result and every object that it can refer to live in the frame of
+    # the calling method.
+    private def emit_factory_storage(operation : ProjectNativeInstanceIROperation) : Nil
+      return unless call = operation.factory_call
+      result_id = operation.result_id.not_nil!
+      site_index = 0
+      emitted_method(call.target).each_allocation do |_, klass|
+        storage = @ownership.not_nil!.factory_result_pointer(result_id, site_index)
+        @lines << "  #{storage} = alloca i8, i64 #{@plan.class_for(klass.type_key).layout.size_bytes}, align 8"
+        site_index += 1
+      end
+    end
+
+    # The callee uses the same calling convention as for main. On the heap no
+    # later call reuses the roots of the callee's own objects.
+    private def emit_factory_call(
+      call : ProjectNativeInstanceIRFactoryCall,
+      result_id : Int32,
+      receiver : String,
+      values : Hash(Int32, String),
+      root_offset : Int32,
+    ) : String
+      callee = emitted_method(call.target)
+      symbol = @plan.method_symbol(callee)
+      result = value_name(result_id)
+      arguments = String.build do |args|
+        args << "ptr " << receiver
+        callee.method.parameters.each_with_index do |parameter, index|
+          argument = call[index]
+          args << ", " << llvm_type(parameter.value_type) << ' ' << (argument.literal || value(values, argument.value_id))
+        end
+      end
+      if @method_stack
+        count = caller_owned_factory_site_count(callee)
+        raise NativeInstanceEmissionError.new("InvalidFactoryResult", "factory call has no caller storage") if count == 0
+        storage = Array(String).new(count) { |site_index| @ownership.not_nil!.factory_result_pointer(result_id, site_index) }
+        arguments += storage.join { |pointer| ", ptr #{pointer}" }
+        if returns_caller_pointer?(callee, count)
+          @lines << "  #{result} = call ptr @#{symbol}(#{arguments})"
+          return result
+        end
+        @lines << "  call void @#{symbol}(#{arguments})"
+        return storage.first
+      end
+      root = "%factory_root_#{result_id}"
+      selected = "%selected_root_#{result_id}"
+      @lines << "  #{root} = getelementptr inbounds ptr, ptr %result_root, i64 #{root_offset}"
+      if index = callee.returned_allocation_index
+        @lines << "  call void @#{symbol}(#{arguments}, ptr #{root})"
+        # The callee gives consecutive roots to its physical objects only.
+        ordinal = callee.allocations.first(index).count { |site| !virtual_allocation?(callee, site.result_id.not_nil!) }
+        @lines << "  #{selected} = getelementptr inbounds ptr, ptr #{root}, i64 #{ordinal}"
+      else
+        @lines << "  #{selected} = call ptr @#{symbol}(#{arguments}, ptr #{root})"
+      end
+      @lines << "  #{result} = load volatile ptr, ptr #{selected}"
+      result
+    end
+
+    private def emitted_method(ir : ProjectNativeInstanceMethodIR) : ProjectNativeInstanceMethodIR
+      @program.method_ir_at(@program.method_index?(ir.method).not_nil!)
+    end
+
     private def factory_result_storage_argument(site_index : Int32) : String
       raise NativeInstanceEmissionError.new("InvalidFactoryResult", "factory result site index must be nonnegative") if site_index < 0
       site_index == 0 ? "%result_storage" : "%result_storage_#{site_index}"
@@ -1331,7 +1404,7 @@ module AdamasV2
     # The frame proof admits all allocating reference methods together.
     # Check each call against this signature without rescanning main.
     private def caller_owned_factory_site_count(ir : ProjectNativeInstanceMethodIR) : Int32
-      return 0 unless @ownership.try(&.factory_results?) && ir.method.result_type.kind.reference?
+      return 0 unless @ownership.try(&.factories?) && ir.method.result_type.kind.reference?
       ir.allocation_count
     end
 

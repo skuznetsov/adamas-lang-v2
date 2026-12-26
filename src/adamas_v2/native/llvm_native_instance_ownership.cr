@@ -69,8 +69,8 @@ module AdamasV2
       end
     end
 
-    def factory_results? : Bool
-      @stack.try(&.factory_results?) || false
+    def factories? : Bool
+      @stack.try(&.factories?) || false
     end
 
     def factory_site_count(result_id : Int32) : Int32
