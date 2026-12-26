@@ -121,6 +121,9 @@ module AdamasV2
           end
         end.to_a
         array_lengths = klass.fields.compact_map { |field| field.value_type.array_length if field.value_type.kind.int32_array? }
+        unless array_lengths.empty? || program.core_bindings.int32_array_source_for?(program.inventory)
+          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedFieldCarrier", "array fields differ from the pinned StaticArray source")
+        end
         layout = ProjectNativeInstanceLayout.query(runtime_facts.target_facts, carriers, array_lengths)
         unless layout.target_key_sha256 == runtime_facts.target_key_sha256 &&
                layout.field_carriers == carriers && layout.array_lengths == array_lengths &&
