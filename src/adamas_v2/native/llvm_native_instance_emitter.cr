@@ -343,7 +343,7 @@ module AdamasV2
                          else
                            value(values, reference_id)
                          end
-              @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, ptr #{argument}, i32 #{call.argument})"
+              @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, ptr #{argument}, i32 #{call_argument(values, call)})"
               values[result_id] = value_name(result_id)
             elsif forwarded = @field_schedule.try { |schedule| schedule.forwards[operation]? }
               forwarded_writes ||= {} of Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation) => String
@@ -351,7 +351,7 @@ module AdamasV2
               pointers = unless virtual_allocation?(ir, forwarded.receiver_id)
                 allocated_pointers[forwarded.receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
               end
-              values[result_id] = emit_forwarded_leaf(forwarded, sites[forwarded.receiver_id], pointers, values, call.argument, method_index, operation, forwarded_writes, forwarded_merges)
+              values[result_id] = emit_forwarded_leaf(forwarded, sites[forwarded.receiver_id], pointers, values, call_argument(values, call), method_index, operation, forwarded_writes, forwarded_merges)
             else
               if virtual_allocation?(ir, operation.receiver_id.not_nil!)
                 raise NativeInstanceEmissionError.new("MissingForward", "virtual allocation has a non-forwarded local call")
@@ -370,7 +370,7 @@ module AdamasV2
                   end
                 end
               end
-              arguments = "ptr #{receiver}, i32 #{call.argument}"
+              arguments = "ptr #{receiver}, i32 #{call_argument(values, call)}"
               if call.target.allocation
                 # The catalog body fixes the calling convention for both this
                 # call and main. All nested calls share the range after the
@@ -519,12 +519,17 @@ module AdamasV2
       condition.name
     end
 
+    private def call_argument(values : Hash(Int32, String), call : ProjectNativeInstanceIRCall) : String
+      argument = call.argument
+      argument.is_a?(Int32) ? argument.to_s : value(values, argument.value_id)
+    end
+
     private def emit_forwarded_leaf(
       forwarded : NativeInstanceForwardedField,
       planned : ProjectNativeInstancePlannedClass,
       field_pointers : Hash(ProjectNativeInstanceField, String)?,
       caller_values : Hash(Int32, String),
-      argument : Int32,
+      argument : String,
       method_index : Int32,
       call_operation : ProjectNativeInstanceIROperation,
       writes : Hash(Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation), String),
@@ -532,7 +537,7 @@ module AdamasV2
     ) : String
       # The constructor input and the scalar leaf's argument belong to
       # different SSA scopes, even though both formals have ID 1.
-      values = {1 => argument.to_s} of Int32 => String
+      values = {1 => argument} of Int32 => String
       branches = [] of NativeFieldBranch
       call_id = call_operation.result_id.not_nil!
       forward_prefix = call_id == 3 ? "forward" : "forward_call_#{call_id}"

@@ -1173,7 +1173,8 @@ receiver class. The program also plans the classes that only
 methods create, which exposes their finalizers to the observer check.
 
 A method can also [call another allocating method](../spec/native/native_instance_stack_nested_calls_product_spec.cr)
-on one of its private objects. The callee takes a decimal Int32 literal,
+on one of its private objects. The callee takes one Int32
+[argument](#scalar-arguments-of-nested-calls),
 returns an Int32 and never touches the receiver's fields, so no private
 address reaches it. A factory can make such a call [too](#allocating-calls-in-factories).
 Lowering rejects recursion through allocating methods and more than 64
@@ -1318,6 +1319,27 @@ policies, and one that never releases a root, with the exact collector.
 
 A later object or the object under construction cannot be an argument.
 An object of another class cannot be the result.
+
+#### Scalar arguments of nested calls
+
+A scalar call inside a method can
+[pass on an Int32 parameter](../spec/native/native_instance_stack_forwarded_arguments_product_spec.cr)
+of that method instead of a decimal literal. This holds for a leaf, a
+linked read and an allocating callee, in Int32 methods and in factories.
+The sealed call stores the parameter itself, not its name or a number.
+Validation resolves the source argument again and requires the same
+parameter object, so a call cannot switch to another parameter or method.
+
+A number carries no address. Frame sizes, root ranges and lifetimes do not
+depend on it. One proof does: a leaf that compares a field with its
+argument gives a fixed cut on the caller's parameter only when the argument
+is a literal. With a forwarded bound the two arms stay unrelated to earlier
+selections, and a later linked read selects its value again.
+
+A method with several Int32 parameters must use one in a choice or pass one
+on. The second argument of a setter, which the callee ignores, and the
+argument of a getter stay literals. A sum, a field or a local cannot be an
+argument yet. Recheck the comparison rule when computed arguments are added.
 
 #### Allocating calls in factories
 
@@ -1603,7 +1625,8 @@ after layout or rooting changes. Production keeps the direct root.
 
 In a scalar method, admit one or more constructions of inventoried classes interleaved
 with fresh alias bindings and calls on previously constructed objects.
-Scalar calls take a decimal Int32 literal and return an Int32. A
+Scalar calls take a decimal Int32 literal or an
+[Int32 parameter](#scalar-arguments-of-nested-calls) and return an Int32. A
 reference setter also takes a local of the receiver's class as its first
 argument. The two operands may alias.
 The final statement must be a scalar call and supplies the result

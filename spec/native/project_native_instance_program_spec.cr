@@ -2302,7 +2302,7 @@ describe "whole-source native instance emission" do
       op.forge_for_spec(SpecInstanceOpKind::CallInt32, 3, 0, nil, nil, nil, nil, call.source, call: scalar_call),
       op.forge_for_spec(SpecInstanceOpKind::CallInt32, 2, 2, nil, nil, nil, nil, call.source, call: scalar_call),
       op.forge_for_spec(SpecInstanceOpKind::CallInt32, 3, 2, nil, nil, nil, nil, call.source,
-        call: AdamasV2::ProjectNativeInstanceIRCall.new(scalar_call.target, scalar_call.argument + 1)),
+        call: AdamasV2::ProjectNativeInstanceIRCall.new(scalar_call.target, scalar_call.argument.as(Int32) + 1)),
     ].each do |forged|
       expect_raises(ArgumentError) do
         AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(alpha, [allocation, initialization, forged, returned])
@@ -6345,6 +6345,57 @@ describe "conditional writes to projected scalar fields" do
         root = reusable ? first : after
         proof.forwards[repeated].selection_origin.try(&.result_id).should eq(root.result_id)
       end
+    end
+  end
+end
+
+describe "parameters forwarded to nested scalar calls" do
+  it "seals the exact parameter of each call" do
+    project = File.realpath(File.expand_path("fixtures/instance-stack-forwarded-arguments", __DIR__))
+    _, program = build_instance_program(project, "forwarded-arguments")
+    issue = ->(ir : AdamasV2::ProjectNativeInstanceMethodIR, index : Int32, argument : Int32 | AdamasV2::ProjectNativeInstanceIRFormal) do
+      ops = ir.operations.dup
+      op = ops[index]
+      ops[index] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+        op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, call: op.scalar_call.not_nil!.copy_with(argument: argument))
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    irs = %w(both last triple).map { |name| program.method_irs.find! { |ir| ir.method.name == name } }
+    both, last, triple = irs
+    expected = {both => ["second", "second", "first"], last => ["third"], triple => ["value", "value"]}
+    expected.each do |ir, names|
+      calls = ir.operations.each_index.select { |index| !ir.operations[index].scalar_call.nil? }.to_a
+      calls.map { |index| ir.operations[index].scalar_call.not_nil!.argument.as(AdamasV2::ProjectNativeInstanceIRFormal).parameter.not_nil!.name }
+        .should eq(names)
+      calls.each do |index|
+        sealed = ir.operations[index].scalar_call.not_nil!.argument.as(AdamasV2::ProjectNativeInstanceIRFormal)
+        issue.call(ir, index, sealed)
+        # Every other parameter of these methods, the receiver and a literal.
+        wrong = irs.flat_map(&.formals).reject(&.same?(sealed))
+        wrong.size.should eq(8)
+        wrong.each do |formal|
+          expect_raises(ArgumentError, /exact constructed receiver/) { issue.call(ir, index, formal) }
+        end
+        expect_raises(ArgumentError, /exact constructed receiver/) { issue.call(ir, index, sealed.value_id) }
+      end
+    end
+    # A literal stays a literal.
+    nested = program.method_irs.find! { |ir| ir.method.name == "nested" }
+    index = nested.operations.index! { |op| op.scalar_call.try(&.argument) == 2 }
+    issue.call(nested, index, 2)
+    expect_raises(ArgumentError, /exact constructed receiver/) { issue.call(nested, index, nested.formals.last) }
+  end
+
+  it "does not take a forwarded bound for a fixed cut" do
+    source = File.read(File.join(__DIR__, "fixtures/instance-bridge-guarded-write/scalar.cr"))
+      .sub("local(value : ::Int32)", "local(value : ::Int32, limit : ::Int32)")
+      .sub("if value > 10", "if value > 0")
+      .sub("    a.link(0).read(2)", "    a.link(0).read(2)\n    a.link(0).read(3)")
+    source = source.split("puts(owner.local(9))", 2).first + "puts(owner.local(9, 0))\n"
+    # At -2 and -5 the write reaches the object that the first read selects.
+    {"0" => 0, "limit" => nil, "value" => nil}.each do |bound, origin|
+      origins = series_selection_origins(source.sub("b.change(10)", "b.change(#{bound})"))
+      origins.should eq([nil, origin, origin || 1])
     end
   end
 end

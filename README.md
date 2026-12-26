@@ -57,6 +57,8 @@ and a self link. [Setters](spec/native/fixtures/instance-stack-factory-links/mai
 can store the same references. The graph can [join several classes](spec/native/fixtures/instance-stack-factory-graphs/main.cr),
 but the result has the class of the receiver. The factory can also
 [call methods with temporaries](spec/native/fixtures/instance-stack-factory-calls/main.cr).
+Methods can [pass on](spec/native/fixtures/instance-stack-forwarded-arguments/main.cr)
+their Int32 parameters to the scalar methods that they call.
 Saved getter results keep the original object even if a later argument
 replaces the field.
 Each invocation reserves separate storage for every fresh node, including

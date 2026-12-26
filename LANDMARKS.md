@@ -99,6 +99,10 @@ by its own class. It can also
 [call an allocating Int32 method](spec/native/native_instance_stack_factory_calls_product_spec.cr).
 Loans of released roots must then cover the nested slots as well. Recheck
 when a method can call a factory.
+A nested scalar call can [pass on an Int32 parameter](spec/native/native_instance_stack_forwarded_arguments_product_spec.cr).
+A leaf that compares a field with such an argument gives no fixed cut. If
+the optimizer takes one, a later linked read returns a stale value. Recheck
+when an argument can be computed.
 A method with private objects can [call another one](spec/native/native_instance_stack_nested_calls_product_spec.cr).
 Give the callee root slots after the caller's own and check that a slot
 range covers the widest callee. If the ranges overlap, a collection in the

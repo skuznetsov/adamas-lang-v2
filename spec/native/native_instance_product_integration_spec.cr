@@ -1528,7 +1528,7 @@ describe "ProductCompiler native instance integration" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-call-refusal") do |scratch|
       {
         "receiver" => {"self.step(-2)", "exact constructed local"},
-        "argument" => {"obj.step(value)", "decimal Int32 literal"},
+        "argument" => {"obj.step(missing)", "a decimal Int32 literal or an Int32 parameter"},
         "target"   => {"obj.unknown(-2)", "exact scalar method of the object's class"},
         "reentry"  => {"obj.local(-2)", "cannot reenter its allocating method"},
         "rebind"   => {"obj = ::Counter.new(value, 42)", "bind a fresh local to an already constructed local or alias"},
