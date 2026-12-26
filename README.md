@@ -64,7 +64,8 @@ without recursion.
 Methods can [pass on](spec/native/fixtures/instance-stack-forwarded-arguments/main.cr)
 their Int32 parameters to the methods that they call, or
 [compute an argument](spec/native/fixtures/instance-stack-computed-arguments/main.cr)
-from them.
+from them. Constructors in methods
+[take such arguments](spec/native/fixtures/instance-stack-constructor-arguments/main.cr) too.
 Saved getter results keep the original object even if a later argument
 replaces the field.
 Each invocation reserves separate storage for every fresh node, including

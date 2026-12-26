@@ -104,7 +104,7 @@ module AdamasV2
   end
 
   # One integer operation on literals and Int32 parameters of the calling
-  # method. It belongs to the call and runs just before it.
+  # method. It belongs to a call or a constructor and runs just before it.
   record ProjectNativeInstanceIRComputedArgument,
     left : Int32 | ProjectNativeInstanceIRFormal,
     right : Int32 | ProjectNativeInstanceIRFormal,
@@ -179,7 +179,8 @@ module AdamasV2
     getter source : ProjectHirNodeHandle
     getter initializer : ProjectNativeInstanceInitializerIR?
     getter scalar_call : ProjectNativeInstanceIRCall?
-    getter initializer_literal : Int32?
+    # An Int32 field takes this value instead of the one that left_id names.
+    getter initializer_scalar : Int32 | ProjectNativeInstanceIRComputedArgument | Nil
     getter return_choice : ProjectNativeInstanceIRReferenceChoice?
     getter factory_call : ProjectNativeInstanceIRFactoryCall?
 
@@ -194,7 +195,7 @@ module AdamasV2
       @source : ProjectHirNodeHandle,
       @initializer : ProjectNativeInstanceInitializerIR? = nil,
       @scalar_call : ProjectNativeInstanceIRCall? = nil,
-      @initializer_literal : Int32? = nil,
+      @initializer_scalar : Int32 | ProjectNativeInstanceIRComputedArgument | Nil = nil,
       @return_choice : ProjectNativeInstanceIRReferenceChoice? = nil,
       @factory_call : ProjectNativeInstanceIRFactoryCall? = nil,
     )
@@ -246,8 +247,8 @@ module AdamasV2
       new(ProjectNativeInstanceIROperationKind::Allocate, result_id, nil, nil, nil, nil, nil, source)
     end
 
-    protected def self.initialize_field(receiver_id : Int32, value_id : Int32?, initializer : ProjectNativeInstanceInitializerIR, write : ProjectNativeInstanceFieldWrite, initializer_literal : Int32? = nil) : ProjectNativeInstanceIROperation
-      new(ProjectNativeInstanceIROperationKind::InitializeField, nil, receiver_id, value_id, nil, write.field, nil, write.source, initializer, initializer_literal: initializer_literal)
+    protected def self.initialize_field(receiver_id : Int32, value_id : Int32?, initializer : ProjectNativeInstanceInitializerIR, write : ProjectNativeInstanceFieldWrite, initializer_scalar : Int32 | ProjectNativeInstanceIRComputedArgument | Nil = nil) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::InitializeField, nil, receiver_id, value_id, nil, write.field, nil, write.source, initializer, initializer_scalar: initializer_scalar)
     end
 
     protected def self.call_int32(result_id : Int32, receiver_id : Int32, call : ProjectNativeInstanceIRCall, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
@@ -508,7 +509,7 @@ module AdamasV2
       formals.find { |formal| formal.value_type.kind.int32? && formal.parameter.try(&.name) == node.name }
     end
 
-    # Whether the call uses an Int32 parameter of the calling method.
+    # Whether the argument uses an Int32 parameter of the calling method.
     protected def self.reads_parameter?(argument : ProjectNativeInstanceIRScalarArgument?) : Bool
       case argument
       in Int32, Nil                    then false
@@ -516,6 +517,13 @@ module AdamasV2
       in ProjectNativeInstanceIRComputedArgument
         reads_parameter?(argument.left) || reads_parameter?(argument.right)
       end
+    end
+
+    # Whether a constructor takes an Int32 parameter of the calling method.
+    protected def self.initializes_from_parameter?(operation : ProjectNativeInstanceIROperation, formals : Array(ProjectNativeInstanceIRFormal)) : Bool
+      return false unless operation.kind.initialize_field?
+      return true if reads_parameter?(operation.initializer_scalar)
+      operation.left_id.try { |id| formals[id]? }.try(&.value_type.kind.int32?) == true
     end
 
     # The field that a setter writes has the type of its parameter, so this
@@ -531,8 +539,8 @@ module AdamasV2
         raise ArgumentError.new("instance IR method is not the exact inventory binding")
       end
       snapshot = @inventory.bridge.hir_snapshot
-      unless @operations.all? { |op| op.kind.initialize_field? || op.initializer_literal.nil? }
-        raise ArgumentError.new("initializer literal is only permitted on field initialization")
+      unless @operations.all? { |op| op.kind.initialize_field? || op.initializer_scalar.nil? }
+        raise ArgumentError.new("initializer value is only permitted on field initialization")
       end
       unless @operations.all? { |op| op.return_choice.nil? || (op.kind.return_value? && op.same?(@operations.last) && allocation && @method.allocated_reference_signature?) }
         raise ArgumentError.new("reference return choice is only permitted on an allocating method's terminal return")
@@ -939,6 +947,7 @@ module AdamasV2
             klass = constructed_class!(origin, value)
             count = validate_constructor!(origin, value, klass, cursor, next_id, initialized, locals, owners)
             initialized.each { |(receiver, field), child| states.store(receiver, field, child) }
+            reads_scalar ||= @operations[cursor, count].any? { |op| self.class.initializes_from_parameter?(op, @formals) }
             cursor += count
             locals[name] = next_id
             owners[next_id] = klass
@@ -1097,7 +1106,7 @@ module AdamasV2
         op = @operations[cursor + index + 1]? || raise ArgumentError.new("missing field initialization")
         selected = @inventory.resolve_field(klass, write.field.name)
         value_id : Int32? = nil
-        literal : Int32? = nil
+        scalar : Int32 | ProjectNativeInstanceIRComputedArgument | Nil = nil
         if write.value_id == 0
           # A sealed initializer self-write refers to the newly allocated object.
           value_id = result_id
@@ -1119,9 +1128,13 @@ module AdamasV2
                 argument.name.try { |name| objects[name]? } == operand &&
                 self.class.object_fits?(owners[operand], write.field)
             value_id = operand
-          elsif writes.size > 1 && write.field.value_type.kind.int32? && argument.kind.number_literal? &&
+          elsif write.field.value_type.kind.int32? && argument.kind.number_literal? &&
                 (payload = argument.integer_literal) && (payload.kind.decimal? || payload.kind.decimal_int32?)
-            literal = payload.int32_value || raise ArgumentError.new("constructor literal must fit Int32")
+            scalar = payload.int32_value || raise ArgumentError.new("constructor literal must fit Int32")
+          elsif write.field.value_type.kind.int32? &&
+                (computed = op.initializer_scalar).is_a?(ProjectNativeInstanceIRComputedArgument) &&
+                exact_scalar_argument?(origin, argument, computed)
+            scalar = computed
           else
             raise ArgumentError.new(invalid_write)
           end
@@ -1130,7 +1143,7 @@ module AdamasV2
           end
         end
         unless op.kind.initialize_field? && op.result_id.nil? && op.receiver_id == result_id &&
-               op.left_id == value_id && op.initializer_literal == literal && op.right_id.nil? &&
+               op.left_id == value_id && op.initializer_scalar == scalar && op.right_id.nil? &&
                op.core_binding.nil? && op.scalar_call.nil? && op.initializer.try(&.same?(initializer)) &&
                write.receiver_id == 0 && write.field.owner.same_type?(klass) &&
                selected.try(&.same?(write.field)) && op.field.try(&.same?(write.field)) &&
@@ -1930,6 +1943,7 @@ module AdamasV2
             initialized = ProjectNativeInstanceLocalLinks.new
             construction = lower_constructor(origin, value, parameters, next_id, returns_reference, initialized, locals, owners)
             initialized.each { |(receiver, field), child| states.store(receiver, field, child) }
+            reads_scalar ||= construction.any? { |operation| ProjectNativeInstanceMethodIR.initializes_from_parameter?(operation, formals) }
             operations.concat(construction)
             locals[name] = next_id
             owners[next_id] = construction[1].initializer.not_nil!.klass.type_key
@@ -2164,7 +2178,7 @@ module AdamasV2
         operations = [ProjectNativeInstanceIROperation.allocate_instance(result_id, call_handle)]
         writes.each_with_index do |write, index|
           value_id : Int32? = nil
-          literal : Int32? = nil
+          scalar : Int32 | ProjectNativeInstanceIRComputedArgument | Nil = nil
           if write.value_id == 0
             unless index == writes.size - 1 && write.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(klass.type_key))
               raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
@@ -2184,17 +2198,18 @@ module AdamasV2
                   ProjectNativeInstanceMethodIR.object_fits?(owners[object], write.field)
               # An earlier object of this method. All of them live equally long.
               value_id = object
-            elsif writes.size == 1 && (returns_reference || write.field.value_type.kind.int32?)
-              raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
             elsif write.field.value_type.kind.int32? && argument.kind.number_literal? &&
                   (payload = argument.integer_literal) && (payload.kind.decimal? || payload.kind.decimal_int32?)
-              literal = payload.int32_value || raise refusal("NonInt32Literal", "constructor literal must fit Int32", @inventory.bridge.to_hir(origin.ref(argument.ref)))
+              scalar = payload.int32_value || raise refusal("NonInt32Literal", "constructor literal must fit Int32", @inventory.bridge.to_hir(origin.ref(argument.ref)))
+            elsif write.field.value_type.kind.int32? &&
+                  (computed = lower_scalar_argument(origin, argument, parameters.values)).is_a?(ProjectNativeInstanceIRComputedArgument)
+              scalar = computed
             else
-              raise refusal("UnsupportedMethodConstruction", "constructor argument requires the exact typed parameter, an earlier local object of its class or a decimal Int32 literal", @inventory.bridge.to_hir(origin.ref(argument.ref)))
+              raise refusal("UnsupportedMethodConstruction", "constructor argument requires the exact typed parameter, an earlier local object of its class, a decimal Int32 literal, or one +, &+ or &- of literals and Int32 parameters", @inventory.bridge.to_hir(origin.ref(argument.ref)))
             end
           end
           links[{result_id, write.field}] = value_id if write.field.value_type.kind.reference? && value_id
-          operations << ProjectNativeInstanceIROperation.initialize_field(result_id, value_id, initializer.ir, write, literal)
+          operations << ProjectNativeInstanceIROperation.initialize_field(result_id, value_id, initializer.ir, write, scalar)
         end
         operations
       when ProjectNativeInstanceInitializerRejected

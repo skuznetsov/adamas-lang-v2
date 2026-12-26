@@ -37,6 +37,8 @@ CASES = (
     ("stack-forwarded-arguments", "stack", ("elided",), "21\n33\n144\n15\n63\n31\n-6\n-4\n-2\n21\n10\n50\n"),
     ("stack-computed-arguments", "stack", ("elided",),
      "145\n-17\n190\n-2147483645\n18\n139\n37\n1075\n123\n31\n-6\n-4\n-2\n31\n50\n"),
+    ("stack-constructor-arguments", "stack", ("elided",),
+     "-40\n8\n-5\n-2147483645\n-86\n25\n27\n14\n215\n204\n14\n-52\n60\n-17\n-23\n7\n80\n-30\n61\n-5\n74\n1\n"),
     ("stack-method-factories", "stack", ("elided",), "12\n12\n5\n206\n77\n40\n42\n2\n205\n94\n81\n82\n50\n209\n"),
     ("stack-nested-factories", "stack", ("elided",),
      "167\n172\n94\n2\n50\n121\n5\n204\n124\n4\n50\n74\n7\n206\n77\n170\n"),

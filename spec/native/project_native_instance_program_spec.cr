@@ -212,7 +212,7 @@ class AdamasV2::ProjectNativeInstanceIROperation
     return_choice(choice, source)
   end
 
-  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil, literal : Int32? = nil, factory : AdamasV2::ProjectNativeInstanceIRFactoryCall? = nil)
+  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil, literal : Int32 | AdamasV2::ProjectNativeInstanceIRComputedArgument | Nil = nil, factory : AdamasV2::ProjectNativeInstanceIRFactoryCall? = nil)
     new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call, literal, factory_call: factory)
   end
 end
@@ -2533,7 +2533,7 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       leaf = plan.method_irs.find!(&.method.name.==("mix"))
       ops = caller.operations
       _, a, b, c, call, _ = ops
-      [a, b, c].map(&.initializer_literal).should eq([31, nil, 47])
+      [a, b, c].map(&.initializer_scalar).should eq([31, nil, 47])
       [a, b, c].map(&.left_id).should eq([nil, 1, nil])
       schedule = AdamasV2::NativeInstanceOptimizationSchedule
       mode = AdamasV2::NativeInstanceOptimizationMode::ForwardLocalFields
@@ -2835,7 +2835,7 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       wrong = op.receiver_id == 2 ? 4 : 2
       changed = ops.dup
       changed[index] = forge.forge_for_spec(op.kind, op.result_id, wrong, op.left_id, op.right_id,
-        op.field, op.core_binding, op.source, op.initializer, op.scalar_call, op.initializer_literal)
+        op.field, op.core_binding, op.source, op.initializer, op.scalar_call, op.initializer_scalar)
       expect_raises(ArgumentError) { seal.issue_for_spec(caller, changed) }
     end
     reused = ops.dup
@@ -3893,7 +3893,7 @@ describe "multi-field returned factory IR seal" do
     ops.map(&.kind.to_s).should eq(["Allocate", "InitializeField", "InitializeField", "InitializeField", "ReturnValue"])
     allocation, item, tag, link, returned = ops
     item.left_id.should eq(1)
-    tag.initializer_literal.should eq(17)
+    tag.initializer_scalar.should eq(17)
     link.left_id.should eq(2)
     link.receiver_id.should eq(2)
     returned.left_id.should eq(2)
@@ -3970,7 +3970,7 @@ describe "multi-reference factory IR seal" do
     allocation, right, token, left, tag, link, returned = ops
     allocation.result_id.should eq(4)
     [right.left_id, token.left_id, left.left_id].should eq([3, 2, 1])
-    tag.initializer_literal.should eq(17)
+    tag.initializer_scalar.should eq(17)
     link.left_id.should eq(4)
     returned.left_id.should eq(4)
     initializer = right.initializer.not_nil!
@@ -10203,5 +10203,61 @@ describe "per-offset root search reservations" do
     current.loans.size.should eq(2)
     current.should eq(budget_root_schedule(program, FRAGMENT_REUSE_ROOT_POLICY, 35))
     budget_root_schedule(program, OFFSET_REUSE_ROOT_POLICY, 34).loans.should be_empty
+  end
+end
+
+describe "arguments computed for constructors" do
+  it "seals the operator, operands and source of each field value" do
+    project = File.realpath(File.expand_path("fixtures/instance-stack-constructor-arguments", __DIR__))
+    _, program = build_instance_program(project, "constructor-arguments")
+    computed = AdamasV2::ProjectNativeInstanceIRComputedArgument
+    issue = ->(ir : AdamasV2::ProjectNativeInstanceMethodIR, index : Int32, value_id : Int32?, scalar : Int32 | AdamasV2::ProjectNativeInstanceIRComputedArgument | Nil) do
+      ops = ir.operations.dup
+      op = ops[index]
+      ops[index] = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(
+        op.kind, op.result_id, op.receiver_id, value_id, nil, op.field, nil, op.source, op.initializer, literal: scalar)
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    writes = program.method_irs.flat_map do |ir|
+      ir.operations.each_with_index.select { |op, _| op.kind.initialize_field? }.map { |op, index| {ir, index, op} }.to_a
+    end
+    sums = writes.compact_map { |ir, index, op| op.initializer_scalar.as?(AdamasV2::ProjectNativeInstanceIRComputedArgument).try { |scalar| {ir, index, scalar} } }
+    names = ->(operand : Int32 | AdamasV2::ProjectNativeInstanceIRFormal) do
+      operand.is_a?(Int32) ? operand : operand.parameter.not_nil!.name
+    end
+    settled = sums.select { |ir, _, _| ir.method.name == "settled" }.map { |_, _, scalar| {names.call(scalar.left), scalar.kind.to_s, names.call(scalar.right)} }
+    settled.should eq([{"value", "CheckedAddInt32", 5}, {2, "WrappingSubtractInt32", "value"}])
+    bindings = sums.map { |_, _, scalar| scalar.core_binding }.uniq!(&.operation)
+    bindings.size.should eq(3)
+    literals = writes.compact_map { |ir, index, op| op.initializer_scalar.as?(Int32).try { |scalar| {ir, index, scalar} } }
+    literals.map { |ir, _, scalar| {ir.method.name, scalar} }.should eq([{"fixed", -41}, {"unused", 1}, {"chosen", 8}, {"constant", 7}])
+
+    sums.each do |ir, index, sealed|
+      sealed.class.should eq(computed)
+      issue.call(ir, index, nil, sealed)
+      other = sums.find! { |_, _, scalar| scalar.source != sealed.source }[2]
+      foreign = sums.find! { |owner, _, _| !owner.same?(ir) }[0].formals.last
+      wrong = [nil, 7777, other, sealed.copy_with(source: other.source)] of Int32 | AdamasV2::ProjectNativeInstanceIRComputedArgument | Nil
+      (ir.formals + [foreign, 7777]).each do |operand|
+        wrong << sealed.copy_with(left: operand) unless operand == sealed.left
+        wrong << sealed.copy_with(right: operand) unless operand == sealed.right
+      end
+      wrong << sealed.copy_with(left: sealed.right, right: sealed.left) unless sealed.left == sealed.right
+      bindings.each { |binding| wrong << sealed.copy_with(core_binding: binding) unless binding.operation == sealed.core_binding.operation }
+      wrong.each { |scalar| expect_raises(ArgumentError) { issue.call(ir, index, nil, scalar) } }
+      # A field cannot take a parameter and a computed value at once.
+      ir.formals.each_index { |id| expect_raises(ArgumentError) { issue.call(ir, index, id, sealed) } }
+    end
+    literals.each do |ir, index, sealed|
+      issue.call(ir, index, nil, sealed)
+      ([nil, sealed + 1] + sums.map(&.[2])).each { |scalar| expect_raises(ArgumentError) { issue.call(ir, index, nil, scalar) } }
+      expect_raises(ArgumentError) { issue.call(ir, index, 1, sealed) }
+    end
+    # Plain parameters and references stay values with an ID.
+    writes.each do |ir, index, op|
+      next if op.initializer_scalar
+      issue.call(ir, index, op.left_id, nil)
+      ([7777] + sums.map(&.[2])).each { |scalar| expect_raises(ArgumentError) { issue.call(ir, index, op.left_id, scalar) } }
+    end
   end
 end

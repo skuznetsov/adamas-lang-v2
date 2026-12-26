@@ -265,7 +265,7 @@ describe "project native instance inventory" do
       end
       early.should be_a(AdamasV2::ProjectNativeInstanceIRRejected)
       early.as(AdamasV2::ProjectNativeInstanceIRRejected).message
-        .should eq("constructor argument requires the exact typed parameter, an earlier local object of its class or a decimal Int32 literal")
+        .should eq("constructor argument requires the exact typed parameter, an earlier local object of its class, a decimal Int32 literal, or one +, &+ or &- of literals and Int32 parameters")
     end
   end
 end

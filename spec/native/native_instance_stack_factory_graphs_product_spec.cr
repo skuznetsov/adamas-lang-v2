@@ -234,7 +234,7 @@ describe "ProductCompiler graphs built by factories" do
     source = File.read(File.join(FACTORY_GRAPH_PROJECT, "main.cr"))
     grow = "    leaf = ::Leaf.new(value, 1)\n    made = ::Branch.new(7, leaf)\n    made\n"
     source.should contain(grow)
-    argument = "constructor argument requires the exact typed parameter, an earlier local object of its class or a decimal Int32 literal"
+    argument = "constructor argument requires the exact typed parameter, an earlier local object of its class, a decimal Int32 literal, or one +, &+ or &- of literals and Int32 parameters"
     unknown = "method allocation requires an exact constructor of a known class"
     result_class = "return an object of ::Branch, the method's result class"
     FactoryGraphBridge.with_scratch("factory-graph-refusal") do |scratch|

@@ -322,9 +322,9 @@ module AdamasV2
             source_id = init.left_id
             if write.value_id == 0
               # Initializer self is the fresh allocation, never the method receiver.
-              return false unless type.kind.reference? && init.initializer_literal.nil? && source_id == id
-            elsif init.initializer_literal
-              return false unless type.kind.int32? && source_id.nil?
+              return false unless type.kind.reference? && init.initializer_scalar.nil? && source_id == id
+            elsif scalar = init.initializer_scalar
+              return false unless type.kind.int32? && source_id.nil? && valid_scalar_argument?(scalar, formals)
             else
               return false unless source_id && source_id > 0 && source_id != id
               if formal = formals[source_id]?
@@ -342,7 +342,7 @@ module AdamasV2
           call = op.scalar_call
           owner = op.receiver_id.try { |id| receivers[id]? }
           return false unless op.result_id == next_id && owner &&
-                              op.initializer_literal.nil? && call && call.target.inventory.same?(@program.inventory) &&
+                              op.initializer_scalar.nil? && call && call.target.inventory.same?(@program.inventory) &&
                               valid_scalar_argument?(call.argument, formals) &&
                               (target_index = @program.method_index?(call.target.method)) != nil
           if call.target.allocation

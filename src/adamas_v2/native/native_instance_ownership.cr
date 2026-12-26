@@ -649,7 +649,7 @@ module AdamasV2
           receiver = op.receiver_id
           return unless field && receiver && (owner = fresh[receiver]?) && field.owner.same_type?(owner)
           source = op.left_id
-          if op.initializer_literal
+          if op.initializer_scalar
             return unless field.value_type.kind.int32? && source.nil?
           elsif source == receiver
             return unless field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner))

@@ -1078,7 +1078,7 @@ describe "ProductCompiler native instance integration" do
         "local-arity" => {template.sub("::Counter.new(value, 40)", "::Counter.new(value)"), "constructor requires matching Int32 fields"},
         "overflow"    => {template.sub("value, 40", "value, 2147483648"), "constructor literal must fit Int32"},
         "wide"        => {template.sub("value, 40", "value, 40_i64"), "constructor literal must fit Int32"},
-        "expression"  => {template.sub("value, 40", "value, value + 1"), "constructor argument requires"},
+        "expression"  => {template.sub("value, 40", "value, value - 1"), "constructor argument requires"},
         "mixed"       => {template.sub("@right : ::Int32", "@right : ::Counter"), "reference initializer argument must name a previously constructed ::Counter local"},
       }.each do |label, pair|
         project = File.join(scratch, label)
@@ -3443,7 +3443,7 @@ describe "ProductCompiler native instance integration" do
   it "refuses an allocated return that changes the constructor argument or returns another object" do
     fixture = File.read(File.join(NATIVE_INSTANCE_RETURN_ALLOCATION, "main.cr"))
     {
-      {"::Counter.new(value)", "::Counter.new(41)", "method allocation requires ::Counter.new(value)"},
+      {"::Counter.new(value)", "::Counter.new(value - 1)", "constructor argument requires"},
       {"    result\n", "    self\n", "return the local bound by the construction assignment"},
     }.each do |original, replacement, diagnostic|
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-return-shape") do |scratch|

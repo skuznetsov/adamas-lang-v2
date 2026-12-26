@@ -97,7 +97,7 @@ describe "ProductCompiler graphs built from method-local objects" do
   it "refuses an argument that is not an earlier object of the field's class" do
     source = File.read(File.join(BUILT_PROJECT, "main.cr"))
     BuiltBridge.with_scratch("built-refusal") do |scratch|
-      wrong = "an earlier local object of its class or a decimal Int32 literal"
+      wrong = "an earlier local object of its class, a decimal Int32 literal, or one +, &+ or &-"
       built_refusal(scratch, "class", source.sub("::Tree.new(8, branch)", "::Tree.new(8, own)")).should contain(wrong)
       built_refusal(scratch, "scalar", source.sub("::Branch.new(7, own)", "::Branch.new(own, own)")).should contain(wrong)
       built_refusal(scratch, "single", source.sub("::Tree.new(8, branch)", "::Crate.new(branch)")).should contain(wrong)

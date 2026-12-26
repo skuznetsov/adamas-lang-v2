@@ -259,7 +259,7 @@ module AdamasV2
             receiver_field_pointer(operation, planned, method_index, field_pointers)
           end
         end
-        operations.each do |operation|
+        operations.each_with_index do |operation, position|
           # Publish dirty scalar fields before the next GC request or normal return.
           if scalar_fields && method_roots && (operation.kind.allocate? || operation.kind.return_value?)
             scalar_fields.materializations_before(operation).each do |entry|
@@ -292,6 +292,7 @@ module AdamasV2
             values[result_id] = value_name(result_id)
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
+            emit_constructor_arguments(ir, operations, position + 1, values, method_index)
             next if virtual_allocation?(ir, result_id)
             raw = if factory_result
                     if allocation_index >= ir.allocation_count
@@ -440,7 +441,35 @@ module AdamasV2
     end
 
     private def initializer_value(op : ProjectNativeInstanceIROperation, caller_values : Hash(Int32, String)) : String
-      op.initializer_literal.try(&.to_s) || value(caller_values, op.left_id)
+      case scalar = op.initializer_scalar
+      in Int32                                   then scalar.to_s
+      in ProjectNativeInstanceIRComputedArgument then constructor_argument_name(op)
+      in Nil                                     then value(caller_values, op.left_id)
+      end
+    end
+
+    # A constructor computes its arguments before it requests memory, even if
+    # the object or its field is never materialized. Every later use of the
+    # field takes the same value, which this point dominates.
+    private def emit_constructor_arguments(
+      ir : ProjectNativeInstanceMethodIR,
+      operations : Array(ProjectNativeInstanceIROperation),
+      index : Int32,
+      values : Hash(Int32, String),
+      method_index : Int32,
+    ) : Nil
+      while (op = operations[index]?) && op.kind.initialize_field?
+        argument = op.initializer_scalar
+        if argument.is_a?(ProjectNativeInstanceIRComputedArgument)
+          scalar_argument(ir, values, argument, constructor_argument_name(op), method_index)
+        end
+        index += 1
+      end
+    end
+
+    private def constructor_argument_name(op : ProjectNativeInstanceIROperation) : String
+      field = op.field || raise NativeInstanceEmissionError.new("UnsupportedInitializer", "field initialization has no source-owned field")
+      "%field_argument_#{op.receiver_id}_#{field.index}"
     end
 
     private alias PendingLink = NativeInstanceRangeSelect(String)

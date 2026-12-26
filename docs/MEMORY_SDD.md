@@ -1352,10 +1352,22 @@ the receiver. An overflow of `+` traps there, even if the callee ignores
 its parameter. All arguments of a factory call are ready before it starts.
 
 A method with several Int32 parameters must use one in a choice or in an
-argument. The second argument of a setter, which the callee ignores, and
-the argument of a getter stay literals. A nested sum, a field or a local
-cannot be an argument yet. Recheck the order of reads and writes when an
-argument can read a field.
+argument of a call or constructor. The second argument of a setter, which
+the callee ignores, and the argument of a getter stay literals. A nested
+sum, a field or a local cannot be an argument yet. Recheck the order of
+reads and writes when an argument can read a field.
+
+A constructor inside a method
+[takes the same scalar arguments](../spec/native/native_instance_stack_constructor_arguments_product_spec.cr),
+also when its class has a single field. A literal or computed value belongs
+to the write that initializes the field and has no value ID. A plain
+parameter keeps its ID. Validation permits one of the two, never both, and
+checks it against the source argument.
+
+The method computes the arguments from left to right before it creates the
+object. It still computes them if the optimizer removes the object or if
+nothing reads the field, because `+` can trap. Forwarded reads use that one
+result.
 
 #### Allocating calls in factories
 
@@ -1712,8 +1724,8 @@ reference setter also takes a local of the receiver's class as its first
 argument. The two operands may alias.
 The final statement must be a scalar call and supplies the result
 of the allocating method.
-In a multi-field constructor, an Int32 operand can be a decimal literal
-or the method's scalar parameter. A strong reference operand must be
+In a constructor, an Int32 operand can be a decimal literal, an Int32
+parameter or one sum or difference of them. A strong reference operand must be
 an exact nominal reference parameter. A scalar-returning method may also
 pass an earlier local or its alias of the field's class. A final initializer assignment
 such as `@link = self` binds the fresh allocation's ID. The enclosing
