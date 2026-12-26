@@ -116,10 +116,15 @@ module AdamasV2
       @caller_origin : ProjectSourceOrigin,
       @budget : ScalarCompileBudget,
       @deferred_generic_definitions : Hash(String, SourceSpan),
+      @mapped_entry : FunctionRef? = nil,
     )
       @resolver = ProjectCallResolver.new(source_origins, inventory, @caller_origin)
       @call_sites = [] of ProjectScalarCallSite
       @failure = nil
+    end
+
+    def declared_function?(name : String) : Bool
+      !@resolver.inventory.candidates_named(name).empty? || @deferred_generic_definitions.has_key?(name)
     end
 
     def zero_argument_function?(name : String) : Bool
@@ -137,6 +142,10 @@ module AdamasV2
         @budget.consume!(span, count.to_i32) if count > 0
       end
       resolved = @resolver.resolve(name, argument_count, span)
+      if @mapped_entry == resolved.reference
+        raise ProjectCallResolutionError.new(@caller_origin, ProjectCallResolutionFailureKind::UnsupportedSignature,
+          NativeDiagnosticCode::InvalidType, "a status-mapped C entry cannot be called as a scalar helper", span)
+      end
       @call_sites << ProjectScalarCallSite.new(span, resolved.reference)
       resolved
     rescue error : ProjectCallResolutionError
@@ -216,7 +225,7 @@ module AdamasV2
       root_statements = root_refs.reject do |ref|
         node = tree.resolve(ref)
         ProjectFunctionInventory.candidate_definition?(@source_origins, @root_origin, node) ||
-          node.kind.require? || defer_generic_definition?(tree, node, budget)
+          @inventory.failure_declaration?(@root_origin, node) || node.kind.require? || defer_generic_definition?(tree, node, budget)
       end
       root_span = sequence_span(@root_origin, root_statements)
       root_resolver = ProjectScalarCallResolverAdapter.new(
@@ -225,6 +234,7 @@ module AdamasV2
         @root_origin,
         budget,
         @deferred_generic_definitions,
+        export && export.abi.status_map ? export.reference : nil,
       )
       root_result = ScalarLowerer.new(
         @root_origin.revision,
@@ -596,7 +606,7 @@ module AdamasV2
       export_kind = export.try(&.kind) || ScalarExportKind::Scalar
       if candidate.fallible? && !candidate.failure_type
         failure_span = candidate.failure_type_span || candidate.failure_restriction_span || candidate.definition_span
-        unsupported!(candidate.origin, failure_span, "typed failure error type must be unqualified Int32 or Bool")
+        unsupported!(candidate.origin, failure_span, candidate.unsupported_reason || "unsupported typed failure error type")
       end
       unless candidate.supported? && candidate.signature_fact.try(&.supported_shape) == true &&
              !candidate.result_type.nil? && parameter_types.size == candidate.parameter_count
@@ -671,13 +681,16 @@ module AdamasV2
       end
       body_span = sequence_span(origin, body_roots)
       resolver = ProjectScalarCallResolverAdapter.new(
-        @source_origins, @inventory, origin, budget, @deferred_generic_definitions
+        @source_origins, @inventory, origin, budget, @deferred_generic_definitions,
+        export && export.abi.status_map ? export.reference : nil,
       )
       body_result = ScalarLowerer.new(
         origin.revision,
         macro_call_admission: @macro_call_admission,
         export_kind: export.try(&.kind) || ScalarExportKind::Scalar,
-        allows_local_union: export.try(&.allows_local_union?) == true,
+        allows_local_union: !candidate.fallible? && export.try(&.allows_local_union?) == true,
+        failure_domain: candidate.failure_domain,
+        status_map: export && export.reference == candidate.reference ? export.abi.status_map : nil,
         allow_typed_failure: @inventory.typed_failure_mode?,
         failure_type: candidate.fallible? ? candidate.failure_type : nil,
       ).lower_roots(

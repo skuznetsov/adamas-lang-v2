@@ -40,9 +40,10 @@ NEGATIVE_CASES = (
     (
         "wrong_unit",
         "InvalidType",
-        "ByteCount.new(cursor)",
-        "read_u16_be requires a BorrowedBytes receiver, a ByteOffset, and a UInt32 fallback",
+        "ByteCount.new(0_u64)",
+        "fallible read requires BorrowedBytes and a ByteOffset",
     ),
+    ("implicit_fallback", "InvalidType", "bytes.read_u16_be", "read_u16_be requires 'try' and a declared error variant"),
     ("offset_plus_offset", "InvalidType", "bytes.start + bytes.start", None),
     ("raw_pointer_parameter", "UnsupportedSyntax", "Pointer(UInt8)", None),
     ("raw_index", "UnsupportedSyntax", "bytes[cursor]", None),

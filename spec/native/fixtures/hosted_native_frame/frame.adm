@@ -1,29 +1,32 @@
 # Scoped borrowed-bytes decoder for the hosted native frame ABI control.
 
-def read_u16_be(bytes : BorrowedBytes, at : ByteOffset) : UInt32
-  bytes.read_u16_be(at, 0_u32)
+enum FrameError
+  TruncatedHeader
+  TruncatedPayload
 end
 
-def read_header(bytes : BorrowedBytes, available : ByteCount, output : FrameOutput) : FrameStatus
-  kind = read_u16_be(bytes, bytes.start + ByteCount.new(0_u64))
-  payload_size = read_u16_be(bytes, bytes.start + ByteCount.new(2_u64))
+def read_u16_be(bytes : BorrowedBytes, at : ByteOffset) : UInt32 fails FrameError
+  try bytes.read_u16_be(at, FrameError::TruncatedHeader)
+end
+
+def read_header(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus fails FrameError
+  width = ByteCount.new(2_u64)
+  at = bytes.start + width
+  kind = try read_u16_be(bytes, bytes.start + ByteCount.new(0_u64))
+  payload_size = try read_u16_be(bytes, at)
+  consumed = (at + width) - bytes.start
+  available = bytes.size - consumed
   if ByteCount.new(payload_size.to_u64) > available
-    FrameStatus::TruncatedPayload
-  else
-    output.stage(kind, payload_size)
-    FrameStatus::Ok
+    fail => FrameError::TruncatedPayload
   end
+  output.stage(kind, payload_size)
+  FrameStatus::Ok
 end
 
-def decode(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
-  header_size = ByteCount.new(4_u64)
-  if bytes.size < header_size
-    FrameStatus::TruncatedHeader
-  else
-    read_header(bytes, bytes.size - header_size, output)
-  end
+def decode(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus fails FrameError
+  try read_header(bytes, output)
 end
 
 fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
-  decode(bytes, output)
+  handle(decode(bytes, output), on(FrameError::TruncatedHeader, FrameStatus::TruncatedHeader), on(FrameError::TruncatedPayload, FrameStatus::TruncatedPayload))
 end

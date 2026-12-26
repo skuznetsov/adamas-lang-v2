@@ -44,18 +44,19 @@ private def with_hosted_export_program(source : String, &)
   end
 end
 
-private def validate_export_with_replaced_node!(program : AdamasV2::ProjectScalarProgram, replacement : AdamasV2::ScalarNode)
+private def validate_export_with_replaced_node!(program : AdamasV2::ProjectScalarProgram, replacement : AdamasV2::ScalarNode, reference = program.export.not_nil!.reference)
   export = program.export.not_nil!
-  body = program.resolve(export.reference)
+  body = program.resolve(reference)
   tree = body.tree
   nodes = tree.nodes
   nodes[replacement.ref.index.to_i] = replacement
   forged_tree = AdamasV2::ScalarTree.new(
     tree.revision, tree.arena_id, tree.root, tree.local_count, nodes, tree.local_types, tree.local_names,
     language_profile: tree.language_profile, export_kind: tree.export_kind,
+    failure_type: tree.failure_type, allows_local_union: tree.allows_local_union?,
   )
   forged_bodies = program.reachable_bodies
-  forged_bodies[export.reference] = AdamasV2::ProjectScalarFunctionBody.issue(
+  forged_bodies[reference] = AdamasV2::ProjectScalarFunctionBody.issue(
     body.candidate, body.origin, body.source_body_ref, forged_tree, body.parameters,
   )
   AdamasV2::ProjectScalarProgramValidator.validate!(
@@ -64,14 +65,35 @@ private def validate_export_with_replaced_node!(program : AdamasV2::ProjectScala
 end
 
 describe "hosted borrowed byte source authority" do
+  it "rejects swapped tags for an authored failure and a checked read" do
+    source = File.read(File.join(__DIR__, "fixtures/hosted_borrowed_bytes/export.adm"))
+    with_hosted_export_program(source) do |program|
+      body = program.reachable_bodies.values.find!(&.candidate.fallible?)
+      variants = body.tree.nodes.select(&.kind.failure_variant?)
+      variants.size.should eq(2)
+      variants.each do |variant|
+        replacement = AdamasV2::ScalarNode.new(
+          variant.ref, variant.kind, variant.span, 1 - variant.value.not_nil!, nil, nil, variant.children,
+        )
+        expect_raises(ArgumentError, "error variant differs from its exact source declaration") do
+          validate_export_with_replaced_node!(program, replacement, body.candidate.reference)
+        end
+      end
+    end
+  end
+
   it "binds the public borrowed wrapper to the root even with a same-signature helper" do
     source = <<-ADAMAS
-      def head(bytes : BorrowedBytes, cursor : UInt64) : UInt32
-        bytes.read_u16_be(bytes.start + ByteCount.new(cursor), 0x10000_u32)
+      enum ReadError
+        Short
+      end
+
+      def head(bytes : BorrowedBytes, cursor : UInt64) : UInt32 fails ReadError
+        try bytes.read_u16_be(bytes.start + ByteCount.new(cursor), ReadError::Short)
       end
 
       fun read_head(bytes : BorrowedBytes, cursor : UInt64) : UInt32
-        _ = head(bytes, cursor)
+        _ = handle(head(bytes, cursor), on(ReadError::Short, 0x10000_u32))
         2_u32
       end
       ADAMAS
@@ -95,6 +117,14 @@ describe "hosted borrowed byte source authority" do
 
   it "lowers each allowed unit operation to checked unsigned arithmetic" do
     source = <<-ADAMAS
+      enum ReadError
+        Short
+      end
+
+      def head(bytes : BorrowedBytes, at : ByteOffset) : UInt32 fails ReadError
+        try bytes.read_u16_be(at, ReadError::Short)
+      end
+
       fun adamas_read_u16_be(bytes : BorrowedBytes, cursor : UInt64) : UInt32
         input = bytes
         start = input.start
@@ -102,7 +132,7 @@ describe "hosted borrowed byte source authority" do
         used = at - start
         available = input.size
         if used <= available and available - used >= ByteCount.new(2_u64)
-          input.read_u16_be(at, 0x10000_u32)
+          handle(head(input, at), on(ReadError::Short, 0x10000_u32))
         else
           0x10000_u32
         end

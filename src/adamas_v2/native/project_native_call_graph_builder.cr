@@ -186,11 +186,17 @@ module AdamasV2
         # demand traversal above separately checks every emitted body and call edge.
         reconciliation.raw_coverage_state
       when ProjectCallableBatchBlocked
-        return refused(
-          NativeDiagnosticCode::UnsupportedSyntax,
-          "selected graph declaration batch reconciliation is blocked (#{reconciliation.blockers.size} source barriers)",
-          main_origin.tree.resolve(main_origin.tree.root).span,
-        )
+        # The generic declaration pass does not interpret enum members.
+        # A checked failure inventory can account only for the exact unit
+        # members of admitted root enums. Other barriers still block emission.
+        blockers = reconciliation.blockers
+        unless blockers.all? { |blocker| checked_failure_member?(blocker) }
+          return refused(
+            NativeDiagnosticCode::UnsupportedSyntax,
+            "selected graph declaration batch reconciliation is blocked (#{blockers.size} source barriers)",
+            main_origin.tree.resolve(main_origin.tree.root).span,
+          )
+        end
       else
         return refused(NativeDiagnosticCode::InvalidScalarTree, "selected graph batch returned an unsupported reconciliation", nil)
       end
@@ -525,6 +531,13 @@ module AdamasV2
       )
     end
 
+    private def checked_failure_member?(blocker : ProjectHirNodeHandle) : Bool
+      inventory = @failure_inventory
+      return false unless inventory
+      resolved = @origins.resolve(@bridge.to_native(blocker))
+      inventory.failure_member?(resolved.origin, resolved.node)
+    end
+
     private def expression_roots(origin : ProjectSourceOrigin) : Array(NodeRef)
       root = origin.tree.resolve(origin.tree.root)
       refs = if root.kind.nop?
@@ -536,7 +549,8 @@ module AdamasV2
              end
       refs.reject do |ref|
         node = origin.tree.resolve(ref)
-        node.kind.function_def? || node.kind.method_def? || node.kind.class_def? || node.kind.module_def? || node.kind.require?
+        node.kind.function_def? || node.kind.method_def? || node.kind.class_def? || node.kind.module_def? || node.kind.require? ||
+          @failure_inventory.try(&.failure_declaration?(origin, node))
       end
     end
 

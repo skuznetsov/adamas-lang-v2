@@ -37,14 +37,14 @@ module AdamasV2
     end
 
     private def emit_borrowed_read_u16_be(node : ScalarNode) : String
-      view_ref, offset_ref, fallback_ref = node.children
-      unless @tree.value_type(offset_ref).byte_offset? && @tree.value_type(fallback_ref).u_int32?
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "BorrowedReadU16BE requires ByteOffset and UInt32 operands")
+      view_ref, offset_ref, variant = node.children
+      unless @tree.value_type(offset_ref).byte_offset? && @tree.resolve(variant).kind.failure_variant? && @tree.failure_type.try(&.int32?)
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "fallible byte read requires an offset and a declared error")
       end
 
       view = emit_borrowed_view(view_ref)
       offset = emit_value(offset_ref).not_nil!
-      fallback = emit_value(fallback_ref).not_nil!
+      error = emit_value(variant).not_nil!
       data = temp
       extent = temp
       @lines << "  #{data} = extractvalue { ptr, i64 } #{view}, 0"
@@ -57,22 +57,29 @@ module AdamasV2
       @lines << "  #{offset_in_extent} = icmp ule i64 #{offset}, #{extent}"
       @lines << "  #{invalid} = xor i1 #{offset_in_extent}, true"
       invalid_or_null = temp
-      @lines << "  #{invalid_or_null} = or i1 #{is_null}, #{invalid}"
+      unrepresentable = temp
+      outside = temp
+      @lines << "  #{unrepresentable} = icmp ugt i64 #{offset}, #{Int64::MAX - 1}"
+      @lines << "  #{outside} = or i1 #{unrepresentable}, #{invalid}"
+      @lines << "  #{invalid_or_null} = or i1 #{is_null}, #{outside}"
 
       label_id = @next_label
       @next_label += 1
       remaining_label = "bytes.remaining.#{label_id}"
       read_label = "bytes.read.#{label_id}"
-      fallback_label = "bytes.fallback.#{label_id}"
-      merge_label = "bytes.merge.#{label_id}"
-      @lines << "  br i1 #{invalid_or_null}, label %#{fallback_label}, label %#{remaining_label}"
+      failure_label = "bytes.failure.#{label_id}"
+      @lines << "  br i1 #{invalid_or_null}, label %#{failure_label}, label %#{remaining_label}"
 
       emit_label(remaining_label)
       remaining = temp
       enough_bytes = temp
       @lines << "  #{remaining} = sub i64 #{extent}, #{offset}"
       @lines << "  #{enough_bytes} = icmp uge i64 #{remaining}, 2"
-      @lines << "  br i1 #{enough_bytes}, label %#{read_label}, label %#{fallback_label}"
+      @lines << "  br i1 #{enough_bytes}, label %#{read_label}, label %#{failure_label}"
+
+      emit_label(failure_label)
+      emit_store(ScalarValueType::Int32, error, "%error")
+      @lines << "  ret i2 1"
 
       emit_label(read_label)
       first_pointer = temp
@@ -91,14 +98,7 @@ module AdamasV2
       @lines << "  #{second_wide} = zext i8 #{second_byte} to i32"
       @lines << "  #{shifted_first} = shl i32 #{first_wide}, 8"
       @lines << "  #{result} = or i32 #{shifted_first}, #{second_wide}"
-      @lines << "  br label %#{merge_label}"
-
-      emit_label(fallback_label)
-      @lines << "  br label %#{merge_label}"
-      emit_label(merge_label)
-      value = temp
-      @lines << "  #{value} = phi i32 [ #{fallback}, %#{fallback_label} ], [ #{result}, %#{read_label} ]"
-      value
+      result
     end
   end
 end

@@ -202,6 +202,7 @@ module AdamasV2
     @next_label : Int32
     @export_transport_symbols : Bool
     @direct_export : Tuple(FunctionRef | NominalStaticMethodRef, String)? = nil
+    @status_map : ScalarStatusMap? = nil
     @export_optimization : ScalarOptimizationMode? = nil
     @known_union_tests : Hash(NodeRef, Bool)? = nil
 
@@ -288,7 +289,9 @@ module AdamasV2
       export_kind = export.kind
       @export_transport_symbols = true
       # The sealed integer export graph needs no overflow status or ABI adapter.
-      @direct_export = {entry.reference, export.name} if export_kind.scalar?
+      if export_kind.scalar? && !plan.callable_entries.any?(&.body.failure_type)
+        @direct_export = {entry.reference, export.name}
+      end
       @export_optimization = optimization unless optimization.direct?
       @lines << "source_filename = \"adamas-v2-scalar-export\""
       emit_checked_arithmetic_declarations
@@ -300,8 +303,8 @@ module AdamasV2
       case export_kind
       when .hosted_frame?
         emit_hosted_frame_export_wrapper(entry, export)
-      when .borrowed_bytes?
-        emit_borrowed_export_wrapper(entry, export)
+      when .borrowed_bytes?, .scalar?
+        emit_result_export_wrapper(entry, export) unless @direct_export || export.abi.status_map
       end
       @lines.join("\n") + "\n"
     end
@@ -316,21 +319,33 @@ module AdamasV2
       parameter_types = entry.parameter_types
       arguments = incoming_arguments(parameter_types)
       failure_type = @tree.failure_type
-      if failure_type && (!@project_program || @project_program.try(&.export))
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "typed failure requires a standalone scalar project function")
+      if failure_type && !@project_program
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "typed failure requires a scalar project function")
       end
+      export = @project_program.try(&.export)
+      @status_map = export && export.reference == entry.reference ? export.abi.status_map : nil
       result_type = entry.result_type
-      if @direct_export
+      if @status_map
+        arguments << "ptr %result"
+        return_type = "i32"
+      elsif @direct_export
         return_type = llvm_type(result_type)
       else
         arguments << "ptr %result"
         arguments << "ptr %error" if failure_type
         return_type = failure_type ? "i2" : "i1"
       end
-      public_name = direct_export_name(entry)
+      public_name = @status_map ? export.not_nil!.name : direct_export_name(entry)
       linkage = public_name ? "" : "internal "
-      @lines << "define #{linkage}#{return_type} @#{transport_symbol(entry)}(#{arguments.join(", ")}) {"
+      @lines << "define #{linkage}#{return_type} @#{public_name || transport_symbol(entry)}(#{arguments.join(", ")}) {"
       @lines << "entry:"
+      if @status_map
+        @lines << "  %missing.output = icmp eq ptr %result, null"
+        @lines << "  br i1 %missing.output, label %export.invalid, label %export.invoke"
+        emit_label("export.invalid")
+        @lines << "  ret i32 -1"
+        emit_label("export.invoke")
+      end
       emit_local_allocations
       parameter_types.each_with_index do |type, index|
         @lines << "  store #{llvm_type(type)} %arg#{index}, ptr %local#{index}, align #{llvm_alignment(type)}"
@@ -346,7 +361,7 @@ module AdamasV2
             @lines << "  ret #{return_type} #{value}"
           else
             emit_store(result_type, value, "%result")
-            @lines << (failure_type ? "  ret i2 0" : "  ret i1 false")
+            @lines << (@status_map ? "  ret i32 0" : (failure_type ? "  ret i2 0" : "  ret i1 false"))
           end
         else
           raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function has no supported result storage")
@@ -382,7 +397,7 @@ module AdamasV2
         elsif node.kind.call? && !@direct_export
           type = node.call_result_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type")
           @lines << "  %callout#{node.ref.index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
-          if node.kind.try_call?
+          if node.kind.try_call? || node.kind.handled_call?
             target = resolve_call_entry(node)
             error_type = target.body.failure_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "TryCall target has no typed failure")
             @lines << "  %callerr#{node.ref.index} = alloca #{llvm_type(error_type)}, align #{llvm_alignment(error_type)}"
@@ -444,7 +459,7 @@ module AdamasV2
         last
       when .group?
         emit_value(node.children.first)
-      when .int32_literal?, .u_int32_literal?, .u_int64_literal?
+      when .int32_literal?, .u_int32_literal?, .u_int64_literal?, .failure_variant?
         node.value.not_nil!.to_s
       when .bool?
         node.bool_value.not_nil! ? "true" : "false"
@@ -530,7 +545,7 @@ module AdamasV2
         emit_borrowed_bytes_size(node)
       when ScalarNodeKind::BorrowedBytesNull
         emit_borrowed_bytes_null(node)
-      when ScalarNodeKind::BorrowedReadU16BE
+      when ScalarNodeKind::TryReadU16BE
         emit_borrowed_read_u16_be(node)
       when ScalarNodeKind::UInt32ToUInt64
         emit_uint32_to_uint64(node)
@@ -564,6 +579,11 @@ module AdamasV2
         unless failure_type && failure_type == @tree.failure_type
           raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "TryCall requires matching typed failure channels")
         end
+      elsif handler = node.handler
+        unless failure_type && arguments.size == parameter_types.size + handler.arms.size
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "handled call lost its failure channel or arms")
+        end
+        arguments = arguments.first(parameter_types.size)
       elsif failure_type
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall target unexpectedly has typed failure")
       end
@@ -607,10 +627,14 @@ module AdamasV2
         emit_label(failure_label)
         error = temp
         @lines << "  #{error} = load #{llvm_type(failure_type)}, ptr %callerr#{node.ref.index}, align #{llvm_alignment(failure_type)}"
-        emit_store(failure_type, error, "%error")
-        @lines << "  ret i2 1"
+        if handler = node.handler
+          emit_failure_handler(node, handler, error, label_id, success_label, invalid_label)
+        else
+          emit_store(failure_type, error, "%error")
+          @lines << "  ret i2 1"
+        end
         emit_label(overflow_label)
-        @lines << "  ret i2 2"
+        emit_overflow_exit
         emit_label(invalid_label)
         @lines << "  unreachable"
         emit_label(success_label)
@@ -628,6 +652,30 @@ module AdamasV2
       result = temp
       @lines << "  #{result} = load #{llvm_type(result_type)}, ptr %callout#{node.ref.index}, align #{llvm_alignment(result_type)}"
       result
+    end
+
+    private def emit_failure_handler(node : ScalarNode, handler : ScalarFailureHandler, error : String,
+                                     label_id : Int32, success_label : String, invalid_label : String) : Nil
+      tags = handler.tags
+      unless tags.empty?
+        @lines << "  switch i32 #{error}, label %#{invalid_label} ["
+        tags.each_with_index { |tag, index| @lines << "    i32 #{tag}, label %recover.#{label_id}.#{index}" }
+        @lines << "  ]"
+      end
+      if handler.status_export?
+        map = @status_map || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "unbound C status mapping")
+        map.codes.each_with_index do |code, index|
+          emit_label("recover.#{label_id}.#{index}")
+          @lines << "  ret i32 #{code}"
+        end
+      else
+        node.children.last(handler.arms.size).each_with_index do |arm, index|
+          emit_label("recover.#{label_id}.#{index}") unless tags.empty?
+          value = emit_value(arm).not_nil!
+          emit_store(node.call_result_type.not_nil!, value, "%callout#{node.ref.index}")
+          @lines << "  br label %#{success_label}"
+        end
+      end
     end
 
     private def llvm_type(type : ScalarValueType) : String
@@ -677,7 +725,7 @@ module AdamasV2
     end
 
     private def emit_overflow_exit : Nil
-      if @direct_export
+      if @direct_export || @status_map
         @lines << "  call void @llvm.trap()"
         @lines << "  unreachable"
       elsif @tree.failure_type
@@ -962,20 +1010,21 @@ module AdamasV2
       @lines << "}"
     end
 
-    private def emit_borrowed_export_wrapper(entry : ScalarEmissionEntry, export : ProjectScalarExport) : Nil
+    private def emit_result_export_wrapper(entry : ScalarEmissionEntry, export : ProjectScalarExport) : Nil
       result_type = export.abi.result_type
       arguments = c_export_arguments(export.abi)
       call_arguments = incoming_arguments(entry.parameter_types)
-      call_arguments.shift # Replace the source borrow with the packed C pointer and extent.
       call_arguments << "ptr %result"
       @lines << "define #{llvm_type(result_type)} @#{export.name}(#{arguments.join(", ")}) {"
       @lines << "entry:"
       @lines << "  %result = alloca #{llvm_type(result_type)}, align #{llvm_alignment(result_type)}"
-      borrowed = temp
-      aggregate = temp
-      @lines << "  #{borrowed} = insertvalue { ptr, i64 } poison, ptr %arg0_data, 0"
-      @lines << "  #{aggregate} = insertvalue { ptr, i64 } #{borrowed}, i64 %arg0_extent, 1"
-      call_arguments.unshift("{ ptr, i64 } #{aggregate}")
+      if export.kind.borrowed_bytes?
+        borrowed = temp
+        aggregate = temp
+        @lines << "  #{borrowed} = insertvalue { ptr, i64 } poison, ptr %arg0_data, 0"
+        @lines << "  #{aggregate} = insertvalue { ptr, i64 } #{borrowed}, i64 %arg0_extent, 1"
+        call_arguments[0] = "{ ptr, i64 } #{aggregate}"
+      end
       status = temp
       @lines << "  #{status} = call i1 @#{transport_symbol(entry)}(#{call_arguments.join(", ")})"
       @lines << "  br i1 #{status}, label %export.overflow, label %export.continue"

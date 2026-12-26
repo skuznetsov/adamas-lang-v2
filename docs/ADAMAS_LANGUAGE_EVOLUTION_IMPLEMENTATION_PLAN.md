@@ -1481,8 +1481,23 @@ the slice to restore the prior native refusals.
 
 ### Typed failure in the hosted decoder
 
-Qualify the [typed propagation contract](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation)
-before migrating the two call sites in `decode -> read_header -> read_u16_be`.
+The [typed propagation contract](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation)
+now covers both header reads in `decode -> read_header -> read_u16_be`.
+The independent controls below protect the concrete single-file profile.
+Run the following commands with the pinned Crystal and host manifest.
+
+```sh
+python3 -B scripts/test.py --crystal "$P" --toolchain-manifest "$M"
+python3 -B scripts/run_hosted_borrowed_bytes_control.py --adamas "$ADAMAS" --toolchain-manifest "$M" --temp-root "$D"
+python3 -B scripts/run_whole_ast_differential.py --crystal "$P" --temp-root "$D"
+```
+
+Use an owned temporary directory for `D` and a fresh build of
+`bin/adamas-v2.cr` for `ADAMAS`. The unfiltered suite runs the hosted
+frame control on macOS ARM64. Recheck after changing syntax ownership,
+domain resolution, propagation, LLVM emission or the host toolchain.
+Revert the concrete change and both decoder fixtures together to recover
+the former primitive-only subset and eager byte-read fallback.
 
 #### Propagation prefix syntax
 
@@ -1521,7 +1536,7 @@ source and block ownership checks when expression or call grammar changes.
 
 #### Failure declaration and exit syntax
 
-Parse `fails ErrorType` on a concrete root `def` with a colon result
+Parse `fails ErrorType` on a concrete root `def` with a `:` or `->` result
 restriction and `fail => value` inside that function's body. Keep the
 success restriction, error restriction, and failure operand in distinct
 source-owned roles. Check the spans, the same-line rule, and lexical
@@ -1534,8 +1549,8 @@ Preserve ordinary calls to `fail` and `fails` and the hash rocket. The
 pinned Crystal profile keeps its grammar.
 
 In `spec/native/failure_restriction_native_refusal_spec.cr`, check that
-standalone compilation refuses an error type outside its scalar slice and
-hosted compilation refuses at `fails` before publishing artifacts, including
+standalone and hosted compilation refuse an unresolved error type before
+publishing artifacts, including
 when the declared function is unused. Run the unfiltered `scripts/test.py`
 suite and the pinned whole-AST comparison. Revert native admission before
 reverting the grammar slice.
@@ -1546,7 +1561,7 @@ Start with standalone concrete root `.adm` functions and `Int32` or
 `Bool` errors. Run `scripts/test.py -- spec/native/adamas_native_typed_failure_spec.cr`
 with the pinned toolchain. Drive the compiled private callables from a
 test-only LLVM entry in debug and release. The authored program root
-refuses a call without `try` or a `try` without an enclosing channel.
+refuses an unhandled call or a `try` without an enclosing channel.
 Check both refusals before artifact publication. Check the outcome tag
 and the selected payload even when success and failure have the same type
 and value. Checked overflow must use its own outcome. For
@@ -1573,10 +1588,13 @@ failure type still prevents artifact publication.
 
 #### Declared error identity
 
-Admit a closed set of named error variants in the standalone native path
-before adding a C wrapper. Resolve the type and the member from the captured
+Check closed error sets with `spec/native/declared_failure_domain_spec.cr`
+and `spec/native/product_compatibility_spec.cr`. Resolve the type and the member from the captured
 declaration. Qualify the direct `fail => ErrorType::Variant` form and
-propagation through a helper using `spec/native/adamas_native_typed_failure_spec.cr`.
+propagation through a helper. Widen a named set into a union and refuse
+narrowing. Change the private tag on each of the two failure exits in
+`spec/native/hosted_borrowed_bytes_spec.cr` and require source validation
+to reject both. Check lazy, exhaustive recovery at the program root.
 Use two declared error types with the same member name and carrier value.
 Require a valid propagation to preserve its variant and a cross-type
 propagation to refuse at `try` before publication. Check a missing variant
@@ -1586,8 +1604,8 @@ Reverting the slice restores the existing scalar-only error carriers.
 
 #### Hosted status mapping
 
-Qualify the export's mapping syntax and its ownership by one root export
-before admitting it. Start with a scalar success output and two declared
+Exercise `export_result(call(), status(E::Variant, 7), ...)` as the
+complete body of a root export. Start with a scalar success output and two declared
 error variants so the wrapper can be exercised before introducing a
 source-declared frame layout. Use an authored `.adm` in the ordinary
 compile path in debug and release. Link independent C and C++ clients
@@ -1603,7 +1621,7 @@ statuses. Change one mapped code and observe the corresponding change in
 both the header and calls through the emitted wrapper. Reverting the
 wrapper slice restores the hosted refusal for typed failures.
 
-Then verify automatic status mapping for the frame ABI. Execute
+Verify the explicit `handle` mapping to the fixed frame ABI. Execute
 `decode → read_header → read_u16_be` from C and C++ in debug and release.
 Link the clients against the compiler-published object and include its
 generated header. The control must run without editing or supplying LLVM
@@ -1612,7 +1630,8 @@ unfiltered `scripts/test.py` run invokes. Retain the independent C layout
 and status assertions. Check that an error cannot map to the frame's
 invalid-pointer status. Keep a sentinel in the C output on failure,
 including after the decoder stages a result.
-Run a legacy throwing call through the same prefix in an isolated
+
+Future exception admission must run a legacy throwing call through the same prefix in an isolated
 subprocess. When its exception reaches the C boundary, observe process
 abort before control or an exception reaches the C caller. Refuse an
 export whose non-unwinding boundary contract is unproven.
@@ -1633,15 +1652,15 @@ skipped, repeated, or issued after failed acquisition. Qualify the
 fixture's bounded host calls and the scope cleanup path before claiming
 that the runtime check observes resource lifetime.
 
-#### Retire the fixed frame ABI and fallback read
+#### Fallible byte reads and future frame ABI work
 
-Migrate both header reads to the fallible bounds-checked primitive and
-propagate each result. Migrate the standalone borrowed-byte fixture in
-the same change and remove the fallback spelling. Exercise reads at
-`size - 1`, `size`, and the maximum offset, and a successful read of two
-zero bytes. Relax the decoder's four-byte header precheck by one byte.
-The three-byte frame must still report a truncated header through the
-fallible read and preserve the C output.
+Both header reads and the standalone borrowed-byte fixture use the same
+fallible primitive. Check `size - 1`, `size`, extreme offsets, a guard
+page and a successful read of two zero bytes. Reject the former fallback
+argument. Run the explicit legacy fallback control with a four-byte
+header, then change only its precheck to three. It must misclassify both
+three bytes and a four-byte header promising one missing byte. The current
+decoder must distinguish the two truncations and preserve the C output.
 
 Replace the frame-specific compiler types and emission once source
 declarations drive the success layout and finite error-to-status

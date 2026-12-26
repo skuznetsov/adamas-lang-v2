@@ -222,9 +222,9 @@ private ADAMAS_NATIVE_TYPED_FAILURE_UNTAKEN_MISMATCHED_TRY = <<-ADM
   ADM
 
 private ADAMAS_NATIVE_TYPED_FAILURE_REFUSALS = [
-  {"top-level-call", ADAMAS_NATIVE_TYPED_FAILURE_UNHANDLED_ROOT_CALL, "leaf()", "fallible call 'leaf' requires 'try'"},
+  {"top-level-call", ADAMAS_NATIVE_TYPED_FAILURE_UNHANDLED_ROOT_CALL, "leaf()", "fallible call 'leaf' requires 'try' or 'handle'"},
   {"top-level-try", ADAMAS_NATIVE_TYPED_FAILURE_ROOT_TRY, "try leaf()", "'try' requires an enclosing function with a typed error channel"},
-  {"discarded-call", ADAMAS_NATIVE_TYPED_FAILURE_UNHANDLED_DISCARDED_CALL, "leaf()", "fallible call 'leaf' requires 'try'"},
+  {"discarded-call", ADAMAS_NATIVE_TYPED_FAILURE_UNHANDLED_DISCARDED_CALL, "leaf()", "fallible call 'leaf' requires 'try' or 'handle'"},
   {"mismatched-channel", ADAMAS_NATIVE_TYPED_FAILURE_CHANNEL_MISMATCH, "try leaf()", "'try' cannot propagate Int32 into the enclosing Bool error channel"},
   {"plain-call-try", ADAMAS_NATIVE_TYPED_FAILURE_PLAIN_CALL_TRY, "try plain()", "'try' requires a typed error channel on 'plain'"},
   {"missing-owner-channel", ADAMAS_NATIVE_TYPED_FAILURE_MISSING_OWNER, "try leaf()", "'try' requires an enclosing function with a typed error channel"},

@@ -109,7 +109,7 @@ module AdamasV2
           )
         end
         result_type = candidate.result_type || raise ArgumentError.new("supported project function has no result type")
-        ScalarResolvedCall.new(candidate.reference, candidate.parameter_types, result_type, candidate.failure_type)
+        ScalarResolvedCall.new(candidate.reference, candidate.parameter_types, result_type, candidate.failure_type, candidate.failure_domain)
       else
         raise ProjectCallResolutionError.new(
           @caller_origin,

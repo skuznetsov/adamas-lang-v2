@@ -9,7 +9,11 @@ module AdamasV2
       invalid_argument = temp
       @lines << "  #{input_is_null} = icmp eq ptr %arg0_data, null"
       @lines << "  #{output_is_null} = icmp eq ptr %arg1_output, null"
-      @lines << "  #{invalid_argument} = or i1 #{input_is_null}, #{output_is_null}"
+      missing_pointer = temp
+      invalid_extent = temp
+      @lines << "  #{missing_pointer} = or i1 #{input_is_null}, #{output_is_null}"
+      @lines << "  #{invalid_extent} = icmp ugt i64 %arg0_extent, #{Int64::MAX}"
+      @lines << "  #{invalid_argument} = or i1 #{missing_pointer}, #{invalid_extent}"
       @lines << "  br i1 #{invalid_argument}, label %export.invalid, label %export.invoke"
 
       @lines << "export.invalid:"

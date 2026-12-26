@@ -1,3 +1,4 @@
+require "./scalar_failure_handler"
 require "./scalar_call_target"
 require "./scalar_local_op_assignment_plan"
 require "./hosted_frame_abi"
@@ -91,11 +92,13 @@ module AdamasV2
     BorrowedBytesStart
     BorrowedBytesSize
     BorrowedBytesNull
-    BorrowedReadU16BE
     UInt32ToUInt64
     FrameStatusLiteral
     FrameStageOutput
     TryCall
+    HandledCall
+    FailureVariant
+    TryReadU16BE
     FailureReturn
     UnionWrap
     UnionIsInt32
@@ -113,7 +116,7 @@ module AdamasV2
     end
 
     def call? : ::Bool
-      function_call? || try_call?
+      function_call? || try_call? || handled_call?
     end
 
     def integer_literal? : ::Bool
@@ -132,7 +135,7 @@ module AdamasV2
       when .byte_count_from_u_int64?, .borrowed_bytes_size? then ScalarValueType::ByteCount
       when .borrowed_bytes_start?                           then ScalarValueType::ByteOffset
       when .borrowed_bytes_null?                            then ScalarValueType::Bool
-      when .borrowed_read_u16_be?                           then ScalarValueType::UInt32
+      when .try_read_u16_be?                                then ScalarValueType::UInt32
       when .u_int32_to_u_int64?                             then ScalarValueType::UInt64
       when .frame_stage_output?                             then ScalarValueType::NoValue
       end
@@ -141,7 +144,7 @@ module AdamasV2
     def export_call_operands : Tuple(ScalarValueType) | Tuple(ScalarValueType, ScalarValueType, ScalarValueType)
       case self
       when .byte_count_from_u_int64? then {ScalarValueType::UInt64}
-      when .borrowed_read_u16_be?    then {ScalarValueType::BorrowedBytes, ScalarValueType::ByteOffset, ScalarValueType::UInt32}
+      when .try_read_u16_be?         then {ScalarValueType::BorrowedBytes, ScalarValueType::ByteOffset, ScalarValueType::Int32}
       when .u_int32_to_u_int64?      then {ScalarValueType::UInt32}
       when .frame_stage_output?      then {ScalarValueType::FrameOutput, ScalarValueType::UInt32, ScalarValueType::UInt32}
       else                                {ScalarValueType::BorrowedBytes}
@@ -235,6 +238,7 @@ module AdamasV2
     getter function_syntax_ref : NodeRef?
     getter local_op_assignment_operator : ScalarLocalOpAssignmentOperator?
     getter operator_span : SourceSpan?
+    getter handler : ScalarFailureHandler?
 
     @comparison_operators : Array(String)
     @comparison_middle_policies : Array(CompareMiddlePolicy)
@@ -259,6 +263,7 @@ module AdamasV2
       call_target : ScalarCallTarget? = nil,
       @local_op_assignment_operator : ScalarLocalOpAssignmentOperator? = nil,
       @operator_span : SourceSpan? = nil,
+      @handler : ScalarFailureHandler? = nil,
     )
       if function_ref && call_target
         raise ArgumentError.new("scalar call cannot carry two target lanes")
@@ -391,7 +396,7 @@ module AdamasV2
         raise ArgumentError.new("union locals require the private scalar union scope")
       end
       if (failure_type = @failure_type) &&
-         (!@language_profile.experimental_adamas? || !@export_kind.scalar? || !failure_type.typed_failure_payload?)
+         (!@language_profile.experimental_adamas? || !failure_type.typed_failure_payload?)
         raise ArgumentError.new("typed failure requires a supported Adamas scalar error type")
       end
       raise ArgumentError.new("scalar tree requires valid UTF-8 source") unless @revision.valid_utf8?
@@ -428,6 +433,9 @@ module AdamasV2
         unless node.kind.compare_chain? || node.comparison_metadata_empty?
           raise ArgumentError.new("comparison metadata is only valid on CompareChain nodes")
         end
+        unless node.kind.handled_call? == !node.handler.nil?
+          raise ArgumentError.new("only handled calls carry a failure handler")
+        end
         unless node.kind.call? || (node.call_target.nil? && node.call_result_type.nil? && node.function_name_span.nil? && node.function_syntax_ref.nil?)
           raise ArgumentError.new("function-call metadata requires a scalar call node")
         end
@@ -438,6 +446,9 @@ module AdamasV2
         node.children.each do |child|
           child.validate_for!(@arena_id, index.to_i64)
           child_node = @nodes[child.index.to_i32]
+          if child_node.kind.failure_variant? && !(node.kind.failure_return? || (node.kind.try_read_u16_be? && children.size == 2))
+            raise ArgumentError.new("an error variant cannot be used as an ordinary value")
+          end
           unless child_node.span.start_byte >= node.span.start_byte && child_node.span.end_byte <= node.span.end_byte
             raise ArgumentError.new("scalar child span must be contained in its parent")
           end
@@ -538,6 +549,11 @@ module AdamasV2
                node.local_slot.nil? && node.name.nil? && children.empty? && uint32_literal_matches?(source, node.span, value)
           raise ArgumentError.new("UInt32 literal requires an exact source spelling in a borrowed .adm export")
         end
+      when .failure_variant?
+        unless @failure_type.try(&.int32?) && node.value.is_a?(Int32) && node.bool_value.nil? &&
+               node.local_slot.nil? && node.name.nil? && children.empty?
+          raise ArgumentError.new("declared failure requires one private discriminator")
+        end
       when .frame_status_literal?
         value = node.value
         unless @export_kind.hosted_frame? && value.is_a?(Int32) && HostedFrameStatus.from_value?(value) &&
@@ -545,8 +561,11 @@ module AdamasV2
           raise ArgumentError.new("FrameStatus requires a closed status literal in a hosted frame export")
         end
       when .byte_count_from_u_int64?, .borrowed_bytes_start?, .borrowed_bytes_size?, .borrowed_bytes_null?,
-           .borrowed_read_u16_be?, .u_int32_to_u_int64?, .frame_stage_output?
+           .try_read_u16_be?, .u_int32_to_u_int64?, .frame_stage_output?
         expected = node.kind.export_call_operands
+        if node.kind.try_read_u16_be? && (!@failure_type || !children.last?.try(&.kind.failure_variant?))
+          raise ArgumentError.new("a fallible read requires a declared failure operand")
+        end
         unless @export_kind.borrows_bytes? && expected.all?(&.scoped_to?(@export_kind)) &&
                no_payload?(node) && children.size == expected.size &&
                children.each_with_index.all? { |child, index| type_for(child) == expected[index] }
@@ -760,7 +779,12 @@ module AdamasV2
         end
         name_span.validate_for!(@revision)
         target_ref = target.reference
-        source_name_position_valid = if node.kind.try_call?
+        source_name_position_valid = if handler = node.handler
+                                       keyword = handler.keyword
+                                       @language_profile.experimental_adamas? && target_ref.is_a?(FunctionRef) &&
+                                         name_span.start_byte > node.span.start_byte + keyword.bytesize &&
+                                         scalar_source_layout.receiver_free_identifier_token_at?(node.span.start_byte, node.span.start_byte + keyword.bytesize, keyword)
+                                     elsif node.kind.try_call?
                                        @failure_type && target_ref.is_a?(FunctionRef) &&
                                          name_span.start_byte >= node.span.start_byte + 3 &&
                                          scalar_source_layout.receiver_free_identifier_token_at?(node.span.start_byte, node.span.start_byte + 3, "try")
@@ -914,7 +938,7 @@ module AdamasV2
         node.children.empty? ? ScalarValueType::NoValue : type_for_ref(node.children.last)
       when .group?
         type_for_ref(node.children.first)
-      when .int32_literal?, .multiply_checked?, .subtract_wrapping?, .positive?, .negate_checked?
+      when .int32_literal?, .failure_variant?, .multiply_checked?, .subtract_wrapping?, .positive?, .negate_checked?
         ScalarValueType::Int32
       when .u_int64_literal?
         ScalarValueType::UInt64

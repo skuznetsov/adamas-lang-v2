@@ -5,7 +5,7 @@ fun adamas_read_u16_be(bytes : BorrowedBytes, cursor : UInt64) : UInt32
     if BorrowedBytes.new(bytes, bytes.size).null?
       65537_u32
     else
-      bytes.read_u16_be(bytes.start + ByteCount.new(cursor), 65536_u32)
+      65536_u32
     end
   end
 end

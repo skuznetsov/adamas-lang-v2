@@ -22,6 +22,52 @@ private def adamas_failure_tree(source : String) : AdamasV2::SyntaxTree
 end
 
 describe "Experimental Adamas typed failure syntax" do
+  it "projects arrow and colon failure signatures into the same method AST" do
+    [
+      {"def read(x : Int32) : Int32 fails FrameError", "def read(x : Int32) -> Int32 fails FrameError"},
+      {"def read : Int32 | Bool fails (FrameError | ReadError)", "def read -> Int32 | Bool fails (FrameError | ReadError)"},
+      {"def read() : Int32 fails FrameError", "def read() -> Int32 fails FrameError"},
+      {"def read(x : Int32 = 1) : Int32 fails FrameError", "def read(x : Int32 = 1) -> Int32 fails FrameError"},
+    ].each do |colon_header, arrow_header|
+      colon = adamas_failure_tree("#{colon_header}\n  fail => FrameError::Truncated\nend")
+      arrow = adamas_failure_tree("#{arrow_header}\n  fail => FrameError::Truncated\nend")
+      arrow.nodes.map { |node| {node.kind, node.name, node.value} }.should eq(
+        colon.nodes.map { |node| {node.kind, node.name, node.value} },
+      ), arrow_header
+      method = arrow.resolve(arrow.root)
+      method.kind.method_def?.should be_true
+      signature = arrow.resolve(method.children.first)
+      signature.kind.method_signature?.should be_true
+      failure = arrow.resolve(signature.children.last)
+      failure.kind.failure_restriction?.should be_true
+      colon_signature = colon.resolve(colon.resolve(colon.root).children.first)
+      colon_failure = colon.resolve(colon_signature.children.last)
+      adamas_failure_text(arrow.revision, failure.span).should eq(adamas_failure_text(colon.revision, colon_failure.span))
+    end
+  end
+
+  it "keeps arrow failures within the same concrete root and profile boundaries" do
+    [
+      "def read(x : type T) -> T fails FrameError\n  x\nend",
+      "def read(x : Int32) -> Int32 fails FrameError forall T\n  x\nend",
+      "def read(x : Int32) -> Int32 forall T fails FrameError\n  x\nend",
+      "fun read(x : Int32) -> Int32 fails FrameError\n  x\nend",
+      "class Reader\n  def read(x : Int32) -> Int32 fails FrameError\n    x\n  end\nend",
+      "def read(x : Int32) -> Int32\n  x\nend",
+      "def read(x : Int32) -> Int32 or Bool fails FrameError\n  x\nend",
+      "def read(x : Int32) -> Int32 fails FrameError fails ReadError\n  x\nend",
+      "def read(x : Int32) -> Int32\nfails FrameError\n  x\nend",
+    ].each do |source|
+      result = adamas_failure_parse(source)
+      result.status.complete?.should be_false, source
+      result.tree.should be_nil
+    end
+    source = "def read(x : Int32) -> Int32 fails FrameError\n  x\nend"
+    crystal = adamas_failure_parse(source, AdamasV2::SourceLanguageProfile::Crystal)
+    crystal.status.complete?.should be_false
+    crystal.tree.should be_nil
+  end
+
   it "preserves the success type, error type, and explicit failure operand separately" do
     source = <<-ADM
       # UTF-8 offset π

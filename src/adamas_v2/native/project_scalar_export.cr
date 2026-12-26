@@ -38,7 +38,7 @@ module AdamasV2
     end
 
     def same_declaration?(other : ProjectScalarExport) : Bool
-      @candidate.same?(other.@candidate)
+      @candidate.same?(other.@candidate) && @abi.same_abi?(other.abi)
     end
 
     def self.capture(
@@ -62,7 +62,8 @@ module AdamasV2
         root_node.children.each do |ref|
           node = root.tree.resolve(ref)
           budget.consume!(node.span)
-          next if node.kind.function_def?
+          next if node.kind.function_def? || inventory.failure_declaration?(root, node)
+          next if ProjectFunctionInventory.failure_method_definition?(origins, root, node)
 
           refuse_helper!(root.tree, node) if node.kind.method_def?
           if node.kind.visibility_modifier?
@@ -102,7 +103,95 @@ module AdamasV2
                   end
         raise ProjectScalarExportRefusal.new(message, signature.span)
       end
+      if inventory.typed_failure_mode? && inventory.candidates_named("export_result").empty? &&
+         (status_map = capture_status_map(root.tree, inventory, definition, candidate))
+        names = status_map.c_names(name)
+        prefix = name.underscore.upcase
+        identifiers = ["#{prefix}_OK", "#{prefix}_INVALID_ARGUMENT"] + names
+        unless identifiers.all? { |identifier| identifier.matches?(/\A[A-Z][A-Z0-9_]*\z/) } &&
+               identifiers.uniq.size == identifiers.size && !identifiers.includes?(name)
+          raise ProjectScalarExportRefusal.new("scalar C export status names must be distinct ASCII C identifiers", candidate.name_span)
+        end
+        abi = ScalarCExportABI.capture(parameters, result_type.not_nil!, status_map)
+        raise ProjectScalarExportRefusal.new("status-mapped scalar C export requires an Int32 result", signature.span) unless abi
+      end
       new(candidate, abi)
+    end
+
+    # The only mapped export form is a single direct helper call followed by
+    # explicit status entries. No expression in this list is evaluated here.
+    private def self.capture_status_map(
+      tree : SyntaxTree,
+      inventory : ProjectFunctionInventory,
+      definition : SyntaxNode,
+      export : ProjectFunctionCandidate,
+    ) : ScalarStatusMap?
+      body = tree.resolve(definition.children.last)
+      return unless body.kind.function_body? && body.children.size == 1
+      expression = tree.resolve(body.children.first)
+      return unless expression.kind.call? && expression.name == "export_result"
+      unless direct_call?(expression) && expression.children.size >= 2
+        raise ProjectScalarExportRefusal.new("export_result requires a direct helper call and status mappings", expression.span)
+      end
+      unless export.result_type == ScalarValueType::Int32 && export.parameter_types.all?(&.integer?)
+        raise ProjectScalarExportRefusal.new("status-mapped scalar C export requires an Int32 result and scalar integer parameters", export.name_span)
+      end
+
+      call = tree.resolve(expression.children.first)
+      unless direct_call?(call) && (helper_name = call.name) &&
+             call.children.all? { |ref| simple_argument?(tree.resolve(ref)) }
+        raise ProjectScalarExportRefusal.new("export_result requires a direct named fallible scalar helper call", call.span)
+      end
+      lookup = inventory.lookup_top_level_free_function(helper_name)
+      unless lookup.is_a?(ProjectFunctionUnique)
+        raise ProjectScalarExportRefusal.new("export_result requires a unique named fallible scalar helper", call.span)
+      end
+      helper = lookup.candidate
+      domain = helper.failure_domain
+      unless !helper.same?(export) && helper.supported? && helper.fallible? && domain &&
+             helper.result_type == export.result_type
+        raise ProjectScalarExportRefusal.new("export_result requires a named fallible scalar helper with the same Int32 result", call.span)
+      end
+
+      variants = [] of SyntaxNode
+      tags = [] of Int32
+      codes = [] of Int32
+      expression.children.skip(1).each do |ref|
+        status = tree.resolve(ref)
+        unless direct_call?(status) && status.name == "status" && status.children.size == 2
+          raise ProjectScalarExportRefusal.new("expected status(Domain::Variant, positive Int32 literal)", status.span)
+        end
+        variant, literal = status.children.map { |child| tree.resolve(child) }
+        tag = domain.tag(tree, variant)
+        unless tag
+          raise ProjectScalarExportRefusal.new("status variant must belong to the helper's declared failure domain", variant.span)
+        end
+        if tags.includes?(tag)
+          raise ProjectScalarExportRefusal.new("duplicate status variant in export_result", variant.span)
+        end
+        code = literal.kind.number_literal? ? literal.integer_literal.try(&.int32_value) : nil
+        unless code && code > 0
+          raise ProjectScalarExportRefusal.new("status code must be a positive Int32 literal", literal.span)
+        end
+        if codes.includes?(code)
+          raise ProjectScalarExportRefusal.new("status codes must be distinct", literal.span)
+        end
+        variants << variant
+        tags << tag
+        codes << code
+      end
+      unless tags.sort == domain.tags.sort
+        raise ProjectScalarExportRefusal.new("status mappings must cover every declared failure variant exactly once", expression.span)
+      end
+      ScalarStatusMap.capture(tree, domain, variants, codes)
+    end
+
+    private def self.direct_call?(node : SyntaxNode) : Bool
+      node.kind.call? && node.call_form == CallForm::ParenthesizedDirect
+    end
+
+    private def self.simple_argument?(node : SyntaxNode) : Bool
+      !node.kind.named_argument? && !node.kind.call_argument_splat? && !node.kind.block_argument?
     end
 
     private def self.refuse_helper!(tree : SyntaxTree, node : SyntaxNode) : NoReturn

@@ -1,3 +1,17 @@
+enum ReadError
+  Truncated
+  InvalidArgument
+end
+
+def read_u16_be(bytes : BorrowedBytes, at : ByteOffset) : UInt32 fails ReadError
+  if bytes.null?
+    fail => ReadError::InvalidArgument
+  end
+  try bytes.read_u16_be(ByteCount.new(0_u64), ReadError::Truncated)
+end
+
 fun adamas_read_u16_be(bytes : BorrowedBytes, cursor : UInt64) : UInt32
-  bytes.read_u16_be(ByteCount.new(cursor), 65536_u32)
+  handle(read_u16_be(bytes, bytes.start + ByteCount.new(cursor)),
+    on(ReadError::Truncated, 65536_u32),
+    on(ReadError::InvalidArgument, 65537_u32))
 end
