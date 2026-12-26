@@ -232,6 +232,7 @@ module AdamasV2
         ProjectFunctionInventory.candidate_definition?(@source_origins, @root_origin, node) ||
           @inventory.failure_declaration?(@root_origin, node) || node.kind.require? || defer_generic_definition?(tree, node, budget)
       end
+      bodies = lower_no_alloc_bodies(budget, export)
       root_span = sequence_span(@root_origin, root_statements)
       root_resolver = ProjectScalarCallResolverAdapter.new(
         @source_origins,
@@ -256,7 +257,7 @@ module AdamasV2
       )
       main = root_result.tree || raise_lowering_failure(root_result.diagnostic.not_nil!, @root_origin, root_resolver.failure)
 
-      bodies = lower_bodies(budget, export, root_resolver)
+      lower_bodies(budget, export, root_resolver, bodies)
 
       @deferred_generic_definitions.each do |name, span|
         unsupported!(@root_origin, span, "generic definition '#{name}' requires native call-graph lowering. #{NATIVE_CALL_GRAPH_ENTRY_HINT}")
@@ -310,8 +311,8 @@ module AdamasV2
     end
 
     # A graph-selected root has its own typed main and callable identities.
-    # Check the disjoint, non-emitted failure closure on the same source seal.
-    def check_failure_bodies(budget : ScalarCompileBudget) : NativeDiagnostic?
+    # Check the disjoint, non-emitted contract closure on the same source seal.
+    def check_contract_bodies(budget : ScalarCompileBudget) : NativeDiagnostic?
       root_span = @root_origin.tree.resolve(@root_origin.tree.root).span
       charge_inputs!(budget, root_span)
       validate_project_sources!(budget)
@@ -323,26 +324,56 @@ module AdamasV2
         when .function_def?, .method_def?
           # Include generic MethodDefs that the concrete inventory cannot resolve.
           unless (name = node.name) && names.add?(name)
-            unsupported!(@root_origin, node.name_span || node.span, "mixed typed failure and graph declarations require unique root function names")
+            unsupported!(@root_origin, node.name_span || node.span, "mixed contract and graph declarations require unique root function names")
           end
           defer_generic_definition?(@root_origin.tree, node, budget)
         end
       end
-      bodies = lower_bodies(budget, nil, nil)
+      bodies = lower_no_alloc_bodies(budget, nil, check_signatures: true)
+      lower_bodies(budget, nil, nil, bodies)
       ProjectScalarProgramValidator.validate_body_closure!(@source_origins, @inventory, bodies, budget)
       nil
     rescue abort : ProjectScalarProgramLoweringAbort
       abort.unavailable.diagnostic
     end
 
+    private def lower_no_alloc_bodies(
+      budget : ScalarCompileBudget,
+      export : ProjectScalarExport?,
+      *, check_signatures : Bool = false,
+    ) : Hash(FunctionRef, ProjectScalarFunctionBody)
+      bodies = {} of FunctionRef => ProjectScalarFunctionBody
+      return bodies if @inventory.no_alloc_count == 0
+
+      proof = ProjectNoAlloc.new(@inventory, budget)
+      refusal = proof.check do |candidate|
+        begin
+          admit_candidate!(candidate, budget, export) if check_signatures
+          body, _ = lower_function_body(candidate, budget, export)
+          bodies[candidate.reference] = body
+          body.tree
+        rescue abort : ProjectScalarProgramLoweringAbort
+          previous = abort.unavailable
+          diagnostic = proof.explain(candidate, previous.caller_origin, previous.diagnostic)
+          raise ProjectScalarProgramLoweringAbort.new(ProjectScalarProgramUnavailable.new(
+            previous.reason, previous.caller_origin, diagnostic, previous.call_failure_kind))
+        end
+      end
+      if refusal
+        span = refusal.range.as(SourceSpan)
+        raise_lowering_failure(refusal, origin_for_span(span) || @root_origin, nil)
+      end
+      bodies
+    end
+
     private def lower_bodies(
       budget : ScalarCompileBudget,
       export : ProjectScalarExport?,
       root_resolver : ProjectScalarCallResolverAdapter?,
-    ) : Hash(FunctionRef, ProjectScalarFunctionBody)
+      bodies : Hash(FunctionRef, ProjectScalarFunctionBody),
+    ) : Nil
       reachable = Set(FunctionRef).new
       pending = [] of ProjectFunctionCandidate
-      bodies = {} of FunctionRef => ProjectScalarFunctionBody
       if export
         budget.consume!(export.span)
         reachable << export.reference
@@ -372,7 +403,6 @@ module AdamasV2
         bodies[reference] = body
         enqueue_reached!(resolver, reachable, pending, budget)
       end
-      bodies
     end
 
     private def charge_inputs!(budget : ScalarCompileBudget, span : SourceSpan) : Nil
@@ -538,6 +568,7 @@ module AdamasV2
       origins = @source_origins.origins
       charge_count!(budget, root_span, @source_origins.require_edge_count.to_i64)
       all_edges = @source_origins.require_edges
+      no_alloc_count = 0
       origins.each do |origin|
         charge_count!(budget, origin.tree.resolve(origin.tree.root).span, origin.tree.node_count)
         top_refs = top_level_refs(origin)
@@ -546,6 +577,7 @@ module AdamasV2
         charge_count!(budget, origin.tree.resolve(origin.tree.root).span, origin.tree.node_count)
         origin_nodes = origin.tree.nodes
         origin_nodes.each do |node|
+          no_alloc_count += 1 if node.kind.no_alloc_restriction?
           next unless node.kind.require?
           require_refs << node.ref
           unless top_set.includes?(node.ref)
@@ -562,6 +594,9 @@ module AdamasV2
             unsupported!(origin, node.span, "dependency units may contain only free functions, validated Require declarations, and the admitted method class")
           end
         end
+      end
+      unless no_alloc_count == @inventory.no_alloc_count
+        raise ArgumentError.new("no alloc declarations differ from the sealed scalar inventory")
       end
     end
 
@@ -987,9 +1022,9 @@ module AdamasV2
       @macro_call_admission = macro_call_admission
     end
 
-    def check_failure_bodies(budget : ScalarCompileBudget) : NativeDiagnostic?
+    def check_contract_bodies(budget : ScalarCompileBudget) : NativeDiagnostic?
       ProjectScalarProgramLoweringEngine.new(
-        @source_origins, @inventory, @root_origin, macro_call_admission: @macro_call_admission).check_failure_bodies(budget)
+        @source_origins, @inventory, @root_origin, macro_call_admission: @macro_call_admission).check_contract_bodies(budget)
     end
 
     def lower(budget : ScalarCompileBudget = ScalarCompileBudget.new) : ProjectScalarProgramLoweringResult

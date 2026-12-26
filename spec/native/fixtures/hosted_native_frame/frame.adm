@@ -5,7 +5,7 @@ enum FrameError
   TruncatedPayload
 end
 
-def read_header(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus fails FrameError
+def read_header(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus fails FrameError no alloc
   kind, after_kind = try bytes.take_u16_be(FrameError::TruncatedHeader)
   payload_size, payload = try after_kind.take_u16_be(FrameError::TruncatedHeader)
   if ByteCount.new(payload_size.to_u64) > payload.size
@@ -15,10 +15,10 @@ def read_header(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus fails
   FrameStatus::Ok
 end
 
-def decode(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus fails FrameError
+def decode(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus fails FrameError no alloc
   try read_header(bytes, output)
 end
 
-fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
+fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus no alloc
   handle(decode(bytes, output), on(FrameError::TruncatedHeader, FrameStatus::TruncatedHeader), on(FrameError::TruncatedPayload, FrameStatus::TruncatedPayload))
 end

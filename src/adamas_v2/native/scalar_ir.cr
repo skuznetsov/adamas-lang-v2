@@ -239,6 +239,7 @@ module AdamasV2
     TargetMismatch
     OutputExists
     BackendFailure
+    NoAllocUnproven
   end
 
   class NativeDiagnostic

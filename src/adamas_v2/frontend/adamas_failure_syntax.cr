@@ -53,6 +53,42 @@ module AdamasV2
       end
     end
 
+    # A restriction leaf authenticates both complete identifier tokens and the
+    # horizontal gap. No trivia, payload, or child can supply its authority.
+    def self.validate_no_alloc_shape!(layout : SyntaxSourceLayout, node : SyntaxNode, children : Array(SyntaxNode), facts : SyntaxNodeShapeFacts) : Nil
+      start = node.span.start_byte
+      finish = node.span.end_byte
+      no_end = start + 2
+      alloc_start = finish - 5
+      unless layout.experimental_adamas? && children.empty? && facts.no_payload && facts.no_call_metadata &&
+             node.multi_assignment_layout.nil? && node.block_parameters.empty? && node.header_span.nil? &&
+             alloc_start > no_end && layout.identifier_token_at?(start, no_end, "no") &&
+             layout.skip_horizontal_only(no_end, alloc_start) == alloc_start &&
+             layout.identifier_token_at?(alloc_start, finish, "alloc")
+        raise ArgumentError.new("NoAllocRestriction requires exact source-owned 'no alloc' tokens")
+      end
+    end
+
+    # A signature may not omit an immediately following source clause. This
+    # also prevents reinterpreting its words as the first body expression.
+    def self.no_alloc_follows?(layout : SyntaxSourceLayout, revision : SourceRevision, previous_end : Int64) : Bool
+      start = layout.skip_horizontal_only(previous_end, revision.byte_size)
+      return false unless start && start > previous_end && start + 2 <= revision.byte_size &&
+                          layout.identifier_token_at?(start, start + 2, "no")
+      word = layout.skip_horizontal_only(start + 2, revision.byte_size)
+      !!(word && word > start + 2 && word + 5 <= revision.byte_size &&
+        layout.identifier_token_at?(word, word + 5, "alloc"))
+    end
+
+    def self.failure_child(signature : SyntaxNode, nodes : Array(SyntaxNode)) : SyntaxNode?
+      index = signature.children.size - 1
+      return nil if index < 0
+      index -= 1 if nodes[signature.children[index].index.to_i32].kind.no_alloc_restriction?
+      return nil if index < 0
+      child = nodes[signature.children[index].index.to_i32]
+      child if child.kind.failure_restriction?
+    end
+
     def self.validate_ownership!(revision : SourceRevision, root : NodeRef, nodes : Array(SyntaxNode), parents : Array(Int32)) : Nil
       nodes.each do |node|
         if node.kind.try_propagation? && (operand = node.children.first?) &&
@@ -67,10 +103,25 @@ module AdamasV2
         elsif node.kind.failure_restriction?
           signature = parent(node, nodes, parents)
           definition = signature.try { |owner| parent(owner, nodes, parents) }
-          unless signature && definition && signature.kind.method_signature? && signature.children.last? == node.ref &&
+          unless signature && definition && signature.kind.method_signature? && failure_child(signature, nodes) == node &&
                  root_method?(definition, root, nodes, parents)
             raise ArgumentError.new("FailureRestriction requires the signature of a root MethodDef")
           end
+        elsif node.kind.no_alloc_restriction?
+          signature = parent(node, nodes, parents)
+          definition = signature.try { |owner| parent(owner, nodes, parents) }
+          valid_owner = if signature && definition && signature.children.last? == node.ref
+                          if signature.kind.method_signature?
+                            root_method?(definition, root, nodes, parents) && !failure_child(signature, nodes).nil?
+                          elsif signature.kind.function_signature?
+                            root_function?(definition, root, nodes, parents)
+                          else
+                            false
+                          end
+                        else
+                          false
+                        end
+          raise ArgumentError.new("NoAllocRestriction requires the final signature slot of a concrete root callable") unless valid_owner
         elsif node.kind.failure_return?
           if message = failure_return_refusal(node, root, nodes, parents)
             keyword = SourceSpan.new(revision, node.span.start_byte, node.span.start_byte + 4)
@@ -87,8 +138,7 @@ module AdamasV2
           definition = parent(owner, nodes, parents)
           return CHANNEL_REQUIRED unless definition && root_method?(definition, root, nodes, parents)
           signature = nodes[definition.children.first.index.to_i32]
-          restriction = signature.children.last?
-          return nil if restriction && nodes[restriction.index.to_i32].kind.failure_restriction?
+          return nil if failure_child(signature, nodes)
           return CHANNEL_REQUIRED
         when .function_body?, .block?, .proc_literal_body?
           return CHANNEL_REQUIRED
@@ -114,6 +164,11 @@ module AdamasV2
 
     private def self.root_method?(node : SyntaxNode, root : NodeRef, nodes : Array(SyntaxNode), parents : Array(Int32)) : Bool
       return false unless node.kind.method_def? && node.children.size == 2
+      node.ref == root || (nodes[root.index.to_i32].kind.expressions? && parents[node.ref.index.to_i32] == root.index)
+    end
+
+    private def self.root_function?(node : SyntaxNode, root : NodeRef, nodes : Array(SyntaxNode), parents : Array(Int32)) : Bool
+      return false unless node.kind.function_def? && node.children.size == 2
       node.ref == root || (nodes[root.index.to_i32].kind.expressions? && parents[node.ref.index.to_i32] == root.index)
     end
 

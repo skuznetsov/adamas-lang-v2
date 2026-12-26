@@ -173,6 +173,8 @@ module AdamasV2
     FailureReturn
     EnumPayloadField
     VariantApplication
+    # Source-owned experimental callable allocation contract. Keep append-only.
+    NoAllocRestriction
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

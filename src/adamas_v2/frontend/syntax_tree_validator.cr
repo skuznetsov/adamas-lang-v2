@@ -671,7 +671,8 @@ module AdamasV2
         (children.size == 1 || children.size == 2 && @nodes[children[1].index.to_i32].kind.parameter_default?) && slot == 0 &&
           valid_instance_variable_parameter_owner?(owner_index, parent_index)
       when .function_signature?
-        !children.empty? && slot == children.size - 1 && valid_function_signature_owner?(owner_index, parent_index)
+        marker = children.last?.try { |ref| @nodes[ref.index.to_i32].kind.no_alloc_restriction? } == true
+        !children.empty? && slot == children.size - (marker ? 2 : 1) && valid_function_signature_owner?(owner_index, parent_index)
       when .method_signature?
         slot == method_signature_result_index(owner) && valid_method_signature_owner?(owner_index, parent_index)
       when .failure_restriction?
@@ -929,8 +930,14 @@ module AdamasV2
 
     private def method_signature_content_limit(signature : SyntaxNode) : Int32
       children = signature.children
-      last = children.last?.try { |ref| @nodes[ref.index.to_i32] }
-      children.size - (last.try(&.kind.in?(SyntaxNodeKind::ForallTypeParameterList, SyntaxNodeKind::FailureRestriction)) ? 1 : 0)
+      count = children.size
+      if count > 0 && @nodes[children[count - 1].index.to_i32].kind.no_alloc_restriction?
+        count -= 1
+      end
+      if count > 0 && @nodes[children[count - 1].index.to_i32].kind.in?(SyntaxNodeKind::ForallTypeParameterList, SyntaxNodeKind::FailureRestriction)
+        count -= 1
+      end
+      count
     end
 
     private def method_signature_forall_list_index(signature : SyntaxNode) : Int32?

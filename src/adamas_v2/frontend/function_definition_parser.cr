@@ -76,6 +76,11 @@ module AdamasV2
         return build_typed_function(open, name, header, "fun")
       end
 
+      if header.no_alloc_restriction && !typed_profile && !header.failure_restriction
+        @session.unsupported(@session.span_for(header.no_alloc_restriction.not_nil!),
+          "'no alloc' requires a supported scalar root def signature")
+      end
+
       if typed_profile
         build_typed_function(open, name, header, "def")
       elsif refusal = @definitions.method_signature_layout_refusal(header) || root_method_projection_refusal(header)
@@ -128,7 +133,7 @@ module AdamasV2
       signature = @session.append(
         SyntaxNodeKind::FunctionSignature,
         header.signature_span,
-        children: parameter_nodes + [return_type]
+        children: parameter_nodes + [return_type] + (header.no_alloc_restriction.try { |ref| [ref] } || [] of NodeRef)
       )
       finish_root_callable(
         open, name, signature, SyntaxNodeKind::FunctionBody,
@@ -177,6 +182,7 @@ module AdamasV2
       signature_children << header.result_type.not_nil! if header.result_type
       signature_children << header.forall_type_parameters.not_nil! if header.forall_type_parameters
       signature_children << header.failure_restriction.not_nil! if header.failure_restriction
+      signature_children << header.no_alloc_restriction.not_nil! if header.no_alloc_restriction
       signature = @session.append(SyntaxNodeKind::MethodSignature, header.signature_span, children: signature_children)
       finish_root_callable(
         open, name, signature, SyntaxNodeKind::MethodBody,
