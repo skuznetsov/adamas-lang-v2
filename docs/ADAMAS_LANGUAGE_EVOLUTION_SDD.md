@@ -633,8 +633,11 @@ inside the view. Decide this when a remainder needs reads at an offset.
 - **Bounds.** An index outside the array has the same outcome in debug and
   release. The native lane has no exceptions, so its first slice traps.
 - **Negative index.** Crystal counts a negative index from the end, so
-  `items[i - 1]` with `i = 0` reads the last element. Decide whether `.adm`
-  keeps this for a computed index or only for a literal.
+  `items[i - 1]` with `i = 0` reads the last element. The language owner
+  chose to keep this in `.adm` only for a literal such as `items[-1]`. A
+  computed negative index is out of bounds there. A `.cr` file keeps the
+  Crystal rule. Computed indexes from the end can be added later if a safe
+  form is shown.
 - **Changes under a live view.** Appending can move the buffer while a view
   still points to the old one. Under the collector the view then reads stale
   elements. With counted or stack buffers it would read released memory.
@@ -702,11 +705,15 @@ size = (try read_header(bytes)).payload_size
 Both lines have the same meaning. An error leaves the enclosing function
 through its failure channel. On success the member is read from the value.
 Neither the `.adm` parser nor pinned Crystal accepts `?.` after a closing
-parenthesis today, so the form is free there. The parser needs these rules.
+parenthesis today, so the form is free there. A `.cr` file keeps refusing it.
+The parser needs these rules.
 
-- The operand ends with a closing parenthesis, and `?.` follows it without
-  a space. A chain such as `read()?.header()?.size` propagates at each
-  marked call.
+- The operand is a call that ends with its own closing parenthesis, and `?.`
+  follows it without a space. A grouped operand such as `(a ? b() : c())?.x`
+  can be admitted later. A chain such as `read()?.header()?.size` propagates
+  at each marked call.
+- What follows binds as it does after `(try read())`. This covers an index,
+  another member and an assignment.
 - `read?.size` keeps its meaning as a call of a method named `read?`, and
   `items[i]?.size` keeps the nilable index read. When `read?` does not exist
   and `read` can fail, suggest `read()?.size`.
@@ -730,7 +737,6 @@ operation, whose name can change later.
 | May a function declare several error types, such as `fails IoError \| ParseError`? | The native slice requires an exact match, so a parser that also reads input must wrap one error in another. |
 | Should each pair keep both spellings: `->` and `:` for results, `Array of X` and `Array(X)`? | Two spellings cost the reader and the formatter. Some positions admit only one of them today. |
 | Should public generic interfaces prefer `where T is Comparable` to `responds_to?`? | A named contract states intent and gives a stable diagnostic. A structural check can match an unrelated method with the same name. |
-| Does a negative computed index count from the end in `.adm`? | See the array rules above. |
 | Must a condition in `.adm` be a `Bool`? | An `Int32` condition is always true, including zero, as in Crystal. A forgotten comparison then goes unnoticed. |
 | Which spelling calls a method only when the receiver is present? | The sketched `obj?.fly` would share `?.` with propagation. |
 
