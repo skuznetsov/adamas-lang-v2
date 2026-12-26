@@ -298,13 +298,14 @@ module AdamasV2
       index = 0
       calls = 0
       constructed = 0
+      factory_results = Set(Int32).new
       while index < operations.size - 1
         op = operations[index]
         if op.kind.allocate?
           id = op.result_id
           return false unless id == next_id && id && !receivers.has_key?(id)
           if operations.last.left_id == id
-            return false unless ir.returned_local_allocation.try(&.same?(op)) && ir.returned_allocation_index == receivers.size
+            return false unless ir.returned_local_allocation.try(&.same?(op)) && ir.returned_allocation_index == constructed
           end
           next_id += 1
           current_initializer = operations[index + 1]?.try(&.initializer) || raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "allocated object has no sealed field initialization")
@@ -399,11 +400,11 @@ module AdamasV2
           next_id += 1
           calls += 1
         elsif op.kind.call_factory?
-          return false if returns_reference
           owner = op.receiver_id.try { |id| receivers[id]? }
           return false unless op.result_id == next_id && owner && (call = op.factory_call) &&
                               valid_factory_call?(call, owner, formals, receivers)
           receivers[next_id] = owner
+          factory_results << next_id
           next_id += 1
         else
           return false
@@ -413,12 +414,15 @@ module AdamasV2
       returned = operations.last
       return false unless returned.kind.return_value? && constructed > 0 && constructed == ir.allocation_count
       if returns_reference
+        # Callers find the result among the first slots of the range, which
+        # belong to the objects that this method constructs itself.
         if choice = returned.return_choice
+          own = receivers.reject { |id, _| factory_results.includes?(id) }
           returned.left_id.nil? && ir.returned_allocation_index.nil? &&
-            ir.returned_local_allocation.nil? && valid_reference_choice?(choice, formals, receivers, ir.method.owner, borrow: false)
+            ir.returned_local_allocation.nil? && valid_reference_choice?(choice, formals, own, ir.method.owner, borrow: false)
         else
           id = returned.left_id
-          !id.nil? && receivers[id]?.try(&.same_type?(ir.method.owner)) == true
+          !id.nil? && !factory_results.includes?(id) && receivers[id]?.try(&.same_type?(ir.method.owner)) == true
         end
       else
         calls > 0 && operations[-2].kind.call_int32? && operations[-2].scalar_call.try(&.reference_id).nil? && returned.left_id == next_id - 1
@@ -438,6 +442,7 @@ module AdamasV2
                           target.method.allocated_reference_signature? && (index = @program.method_index?(target.method))
       emitted = @program.method_ir_at(index)
       return false unless target.allocation_count > 0 && emitted.allocation_count == target.allocation_count &&
+                          emitted.shared_root_offset == target.shared_root_offset &&
                           emitted.root_slot_count == target.root_slot_count && call.size == parameters.size
       call.each_with_index.all? do |argument, i|
         type = parameters[i].value_type

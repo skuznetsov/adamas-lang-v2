@@ -294,7 +294,7 @@ describe "ProductCompiler factories that call allocating methods" do
     end
   end
 
-  it "refuses a call to another factory and a projected call" do
+  it "refuses an unbound factory result and a projected call" do
     source = File.read(File.join(FACTORY_CALL_PROJECT, "main.cr"))
     call = "    made.probe(11)\n"
     source.should contain(call)

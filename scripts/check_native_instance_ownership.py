@@ -38,6 +38,8 @@ CASES = (
     ("stack-computed-arguments", "stack", ("elided",),
      "145\n-17\n190\n-2147483645\n18\n139\n37\n1075\n123\n31\n-6\n-4\n-2\n31\n50\n"),
     ("stack-method-factories", "stack", ("elided",), "12\n12\n5\n206\n77\n40\n42\n2\n205\n94\n81\n82\n50\n209\n"),
+    ("stack-nested-factories", "stack", ("elided",),
+     "167\n172\n94\n2\n50\n121\n5\n204\n124\n4\n50\n74\n7\n206\n77\n170\n"),
     ("stack-pure-holders", "stack", ("elided",), "120\n23\n123\n233\n341\n451\n504\n550\n604\n623\n61\n23\n"),
     ("stack-update", "stack", ("elided",), "-2147483648\n-2147483646\n-2147483642\n107\n"),
     ("method-stack", "stack", ("elided",), "11\n21\n-2147483648\n"),

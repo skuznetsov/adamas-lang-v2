@@ -1280,6 +1280,7 @@ if any required site cannot fit. The [budget tests](../spec/native/native_instan
 cover the exact limit and one extra object with and without temporaries.
 The [mixed graph](../spec/native/native_instance_method_graph_spec.cr)
 checks that result storage counts even when another factory borrows it.
+A result includes the objects of [nested factory calls](#factory-calls-in-factories).
 The two-site cases cover both a fixed second result and a runtime
 choice at 4096 bytes and at 4104 bytes.
 
@@ -1379,8 +1380,34 @@ overwrites the root of a neighbour that main can still read. Nested slots
 need to stay free only until the factory returns. Price the search with
 the same width.
 
-A factory cannot call another factory, and a projected read cannot call
-an allocating method. Recheck the split when factories can call each other.
+A projected read cannot call an allocating method.
+
+#### Factory calls in factories
+
+A factory can also
+[keep the result of another factory](../spec/native/native_instance_stack_nested_factories_product_spec.cr),
+under the same rules as an [Int32 method](#factory-calls-in-int32-methods).
+Its own result can refer to every object of that call, so all of them pass
+to the caller:
+
+- A factory's persistent range starts with the objects that it constructs.
+  The ranges of the factories that it calls follow in call order. Main and
+  Int32 methods reserve this whole range, on the stack and in the root table.
+- Without a collector, a factory passes on a part of the addresses that it
+  received. It has no storage of its own.
+- With a collector, the roots of scalar calls come after the whole range.
+- A policy that clears roots early replays the bodies of all levels. If a
+  setter changes a nested result that is one of several objects, the replay
+  gives up and the coarser schedule applies.
+
+A factory returns only an object that it constructs itself. The caller finds
+it among the first slots of the range. The result of another factory cannot
+be returned, either directly or by an arm of a choice.
+
+Each level can double the number of objects, so the depth limit does not
+bound them. The factories called from one factory can create at most 1024
+objects together. Recheck these rules when a method can return its argument
+or a nested result.
 
 #### Factory calls in Int32 methods
 

@@ -575,6 +575,45 @@ describe "partial graph placement" do
     end
   end
 
+  it "drops dynamic getter provenance at a factory that calls another factory" do
+    source = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr"))
+      .sub("    first\n  end", "    if value > 11\n      first\n    else\n      second\n    end\n  end")
+    outer = <<-CRYSTAL
+
+        def outer(value : ::Int32) : ::Node
+          made = ::Node.new(value)
+          inner = made.local(value)
+          made.replace(inner, 0)
+          made
+        end
+      end
+
+      owner = Node.new(10)
+      selected = owner.local(12)
+      puts(selected.link(0).read(1))
+      other = owner.outer(3)
+      puts(selected.link(0).read(1))
+      puts(other.link(0).read(1))
+      puts(selected.replace(owner, 0))
+      puts(selected.link(0).read(1))
+      CRYSTAL
+    head = source[0, source.index!("\nend\n") + 1]
+    {true, false}.each do |nested|
+      text = head + outer
+      text = text.sub("made.local(value)", "::Node.new(value)") unless nested
+      program = build_foreign_graph_variant(text)
+      getters = program.invocations.select(&.direct_reference_getter?)
+      getters.size.should eq(4)
+      flow = AdamasV2::ProjectNativeInstanceChoiceFlow.new(program, 64)
+      before, after, inside, stored = getters.map { |getter| flow.origin_of_result(getter).try(&.targets) }
+      before.should_not be_nil
+      after.should eq(nested ? nil : before)
+      inside.should be_nil if nested
+      root = AdamasV2::ProjectNativeInstanceRootRef.new(0)
+      stored.should eq({0 => root, 2 => root})
+    end
+  end
+
   it "bounds dynamic getter provenance by distinct factory results after nested choices and forwarding" do
     prefix = File.read(File.join(PARTIAL_GRAPH_PROJECT, "main.cr")).split("    first = ", 2).first
     {8, 9}.each do |count|
@@ -6531,6 +6570,55 @@ describe "factory calls in Int32 methods" do
     picks.map(&.returned_allocation_index).should eq([nil, 0])
     linked.shared_root_offset.should eq(3 + 2 + 1)
     linked.root_slot_count.should eq(3 + 2 + 1 + 2)
+  end
+
+  it "seals the factory calls and the returned object of a factory" do
+    project = File.realpath(File.expand_path("fixtures/instance-stack-nested-factories", __DIR__))
+    _, program = build_instance_program(project, "nested-factories")
+    operation = AdamasV2::ProjectNativeInstanceIROperation
+    call_type = AdamasV2::ProjectNativeInstanceIRFactoryCall
+    methods = program.method_irs.to_h { |ir| {ir.method.name, ir} }
+    either = methods["either"]
+    replace = ->(ir : AdamasV2::ProjectNativeInstanceMethodIR, index : Int32, op : AdamasV2::ProjectNativeInstanceIROperation) do
+      ops = ir.operations.dup
+      ops[index] = op
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    calls = either.operations.each_index.select { |index| either.operations[index].kind.call_factory? }.to_a
+    sealed = calls.map { |index| either.operations[index].factory_call.not_nil! }
+    sealed.map(&.target.method.name).should eq(%w(join build grow))
+    seed, twig, first, second = either.allocations.map(&.result_id.not_nil!)
+    near, late, grown = calls.map { |index| either.operations[index].result_id.not_nil! }
+    calls.map { |index| either.operations[index].receiver_id }.should eq([first, seed, twig])
+    sealed.map(&.map(&.reference_id)).should eq([[seed, nil], [nil], [late, nil]])
+    calls.each_with_index do |index, position|
+      op = either.operations[index]
+      call = sealed[position]
+      issue = ->(result : Int32?, receiver : Int32?, target : AdamasV2::ProjectNativeInstanceMethodIR) do
+        payload = call_type.new(target, call.to_a)
+        replace.call(either, index, operation.forge_for_spec(op.kind, result, receiver, nil, nil, nil, nil, op.source, factory: payload))
+      end
+      issue.call(op.result_id, op.receiver_id, call.target).shared_root_offset.should eq(either.shared_root_offset)
+      expect_raises(ArgumentError, "factory call must use its exact receiver, result and source") { issue.call(op.result_id, second, call.target) }
+      expect_raises(ArgumentError, "a factory call requires a method that returns a new object") { issue.call(op.result_id, op.receiver_id, methods["twice"]) }
+      expect_raises(ArgumentError) { AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(either, either.operations.reject(&.same?(op))) }
+    end
+
+    # The result cannot change to an object that another factory made.
+    returned = either.operations.last
+    choice = returned.return_choice.not_nil!
+    {choice.then_id, choice.else_id}.should eq({second, first})
+    twice = methods["twice"]
+    result = twice.operations.last
+    result.left_id.should eq(twice.allocations.first.result_id)
+    twice.operations.compact_map(&.factory_call).size.should eq(2)
+    twice.operations.select(&.kind.call_factory?).each do |op|
+      expect_raises(ArgumentError) do
+        replace.call(twice, twice.operations.size - 1, operation.forge_for_spec(result.kind, nil, nil, op.result_id, nil, nil, nil, result.source))
+      end
+    end
+    near.should be < late
+    late.should be < grown
   end
 end
 

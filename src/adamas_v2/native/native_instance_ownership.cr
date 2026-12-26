@@ -113,15 +113,18 @@ module AdamasV2
         return unless frame_allowed
         # A caller also holds the objects of the factories that it calls.
         factories, scalar_methods = methods.values.reject { |ir| ir.allocation_count == 0 }.partition(&.method.result_type.kind.reference?)
-        (factories + scalar_methods).each do |ir|
+        # A factory leaves the objects of its own factory calls to its caller
+        # too, so a called factory comes first. Its call path is shorter.
+        (factories.sort_by(&.allocating_call_depth) + scalar_methods).each do |ir|
           entry = classes[ir.method.owner]?
           return unless entry && !ir.reference_tail && !ir.method.parameters.empty? &&
                         ir.method.parameters.all? { |p| !p.instance_variable && (p.value_type.kind.int32? || p.value_type.kind.reference?) }
           if ir.method.result_type.kind.reference?
             return unless ir.method.result_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
-                          (bytes = allocating_method_bytes(ir, classes, methods, FactoryMethods.new, caller_owned: true))
+                          (bytes = allocating_method_bytes(ir, classes, methods, factory_methods, caller_owned: true))
             sites = [] of UInt64
             ir.each_allocation { |_, klass| sites << classes[klass.type_key].layout.size_bytes }
+            ir.operations.each { |op| op.factory_call.try { |call| sites.concat(factory_methods[call.target.method][:sites]) } }
             factory_methods[ir.method] = {sites: sites, bytes: bytes}
             # Its own frame has no objects, but the methods it calls can.
             method_bytes[ir.method] = 0_u64
@@ -341,7 +344,7 @@ module AdamasV2
         when ProjectNativeInstanceInvocation
           next unless factory = factory_methods[instruction.method_ir.method]?
           id = instruction.result_id
-          return unless id >= 0 && !factory_results.has_key?(id) && factory[:sites].size == instruction.method_ir.allocation_count
+          return unless id >= 0 && !factory_results.has_key?(id) && factory[:sites].size == instruction.method_ir.shared_root_offset
           factory_results[id] = factory[:sites]
           # Charge every site, even when a runtime choice returns only one.
           bytes = factory[:bytes]
@@ -628,6 +631,7 @@ module AdamasV2
       total = 0_u64
       # Sites can create different classes. Size and check each by its own.
       fresh = {} of Int32 => ProjectNativeInstanceTypeKey
+      constructed = Set(Int32).new
       operations = ir.operations
       operations.each_with_index do |op, index|
         case op.kind
@@ -636,6 +640,7 @@ module AdamasV2
           klass = operations[index + 1]?.try(&.initializer).try(&.klass)
           return unless id && !fresh.has_key?(id) && klass && (entry = classes[klass.type_key]?)
           fresh[id] = klass.type_key
+          constructed << id
           bytes = entry.layout.size_bytes
           return if bytes > MAIN_STACK_LIMIT - total
           total += (bytes + 7_u64) & ~7_u64
@@ -714,11 +719,11 @@ module AdamasV2
           if choice = op.return_choice
             return unless caller_owned && op.left_id.nil?
             choice.each_guard do |guard|
-              return unless fresh[guard.then_id]?.try(&.same_type?(ir.method.owner)) &&
-                            fresh[guard.else_id]?.try(&.same_type?(ir.method.owner))
+              return unless constructed.includes?(guard.then_id) && fresh[guard.then_id].same_type?(ir.method.owner) &&
+                            constructed.includes?(guard.else_id) && fresh[guard.else_id].same_type?(ir.method.owner)
             end
           elsif caller_owned
-            return unless (selected = op.left_id) && fresh[selected]?.try(&.same_type?(ir.method.owner))
+            return unless (selected = op.left_id) && constructed.includes?(selected) && fresh[selected].same_type?(ir.method.owner)
           end
         else
           return

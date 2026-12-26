@@ -260,6 +260,10 @@ module AdamasV2
   end
 
   class ProjectNativeInstanceMethodIR
+    # Each level of nested factories can double the objects of the level below,
+    # so the depth limit alone does not bound them.
+    MAX_NESTED_FACTORY_OBJECTS = 1024
+
     getter inventory : ProjectNativeInstanceInventory
     getter method : ProjectNativeInstanceMethod
     getter reference_tail : ProjectNativeInstanceReferenceTail?
@@ -268,6 +272,8 @@ module AdamasV2
     # live, then one range shared by all scalar calls. They run one after
     # another, so the widest callee bounds the shared range.
     getter root_slot_count : Int32
+    # Start of that shared range. A factory keeps every slot before it live
+    # after it returns: its own objects and those of the factories it called.
     getter shared_root_offset : Int32
     # Allocating methods on the longest call path from here, itself included.
     getter allocating_call_depth : Int32
@@ -306,7 +312,7 @@ module AdamasV2
       @operations.each do |op|
         next unless factory = op.factory_call
         @root_slot_count = Math.max(@root_slot_count, @shared_root_offset + factory.target.root_slot_count)
-        @shared_root_offset += factory.target.allocation_count
+        @shared_root_offset += factory.target.shared_root_offset
       end
       nested = @operations.max_of? { |op| op.scalar_call.try(&.target.root_slot_count) || 0 } || 0
       @root_slot_count = Math.max(@root_slot_count, @shared_root_offset + nested)
@@ -322,6 +328,11 @@ module AdamasV2
       reference_tail : ProjectNativeInstanceReferenceTail? = nil,
     ) : ProjectNativeInstanceMethodIR
       new(inventory, method, formals, operations, reference_tail)
+    end
+
+    # Objects that the factories called from this method leave to it.
+    def nested_factory_objects : Int32
+      @shared_root_offset - @allocation_count
     end
 
     def formals : Array(ProjectNativeInstanceIRFormal)
@@ -890,8 +901,12 @@ module AdamasV2
       end
       locals = {} of String => Int32
       owners = {} of Int32 => ProjectNativeInstanceTypeKey
+      constructed = Set(Int32).new
       states = ProjectNativeInstanceLinkStates.for_validation(@method)
       reads_scalar = false
+      if returns_reference && nested_factory_objects > MAX_NESTED_FACTORY_OBJECTS
+        raise ArgumentError.new("the factories called from a factory create too many objects")
+      end
       cursor = 0
       next_id = @formals.size
       terminal = origin.tree.resolve(expression.children.last)
@@ -910,7 +925,6 @@ module AdamasV2
           if value.kind.var? && value.children.empty? && (source_name = value.name) && locals.has_key?(source_name)
             locals[name] = locals[source_name]
           elsif !locals.empty? && value.kind.call? && value.name != "new"
-            raise ArgumentError.new("a factory cannot call another factory") if returns_reference
             klass = validate_factory_call!(origin, value, locals, owners, cursor, next_id)
             reads_scalar ||= @operations[cursor].factory_call.not_nil!.any? { |argument| self.class.reads_parameter?(argument.scalar) }
             cursor += 1
@@ -928,6 +942,7 @@ module AdamasV2
             cursor += count
             locals[name] = next_id
             owners[next_id] = klass
+            constructed << next_id
             next_id += 1
           end
         else
@@ -950,7 +965,7 @@ module AdamasV2
       if returns_reference && ProjectNativeLocalChoiceSource.choice?(terminal)
         choice = returned.return_choice || raise ArgumentError.new("missing allocated return choice")
         validate_choice_arms!(origin, terminal, choice, returning: true) do |node, id|
-          unless node.kind.var? && node.children.empty? && node.name.try { |name| locals[name]? } == id && owners[id].same_type?(@method.owner)
+          unless node.kind.var? && node.children.empty? && node.name.try { |name| locals[name]? } == id && owners[id].same_type?(@method.owner) && constructed.includes?(id)
             raise ArgumentError.new("return choice must use exact constructed local references")
           end
         end
@@ -964,7 +979,7 @@ module AdamasV2
       end
       expected_return_id = if returns_reference
                              unless terminal.kind.var? && terminal.children.empty? && (returned_name = terminal.name) && (reference_id = locals[returned_name]?) &&
-                                    owners[reference_id].same_type?(@method.owner)
+                                    owners[reference_id].same_type?(@method.owner) && constructed.includes?(reference_id)
                                raise ArgumentError.new("allocated return must use the exact constructed reference")
                              end
                              reference_id
@@ -1861,6 +1876,8 @@ module AdamasV2
       operations = [] of ProjectNativeInstanceIROperation
       locals = {} of String => Int32
       owners = {} of Int32 => ProjectNativeInstanceTypeKey
+      constructed = Set(Int32).new
+      nested_objects = 0
       states = ProjectNativeInstanceLinkStates.for_validation(@method)
       reads_scalar = false
       parameters = {} of String => ProjectNativeInstanceIRFormal
@@ -1895,14 +1912,16 @@ module AdamasV2
           if value.kind.var? && value.children.empty? && (source_name = value.name) && locals.has_key?(source_name)
             locals[name] = locals[source_name]
           elsif value.kind.call? && value.name != "new" && local_receiver?(origin, value, locals)
-            if returns_reference
-              raise refusal("UnsupportedLocalAllocationCall", "a factory cannot call another factory", source)
-            end
             operation = lower_factory_call(origin, value, formals, locals, owners, next_id)
-            reads_scalar ||= operation.factory_call.not_nil!.any? { |argument| ProjectNativeInstanceMethodIR.reads_parameter?(argument.scalar) }
+            factory = operation.factory_call.not_nil!
+            nested_objects += factory.target.shared_root_offset
+            if returns_reference && nested_objects > ProjectNativeInstanceMethodIR::MAX_NESTED_FACTORY_OBJECTS
+              raise refusal("UnsupportedLocalAllocationCall", "the factories called from a factory create more than #{ProjectNativeInstanceMethodIR::MAX_NESTED_FACTORY_OBJECTS} objects", source)
+            end
+            reads_scalar ||= factory.any? { |argument| ProjectNativeInstanceMethodIR.reads_parameter?(argument.scalar) }
             operations << operation
             locals[name] = next_id
-            owners[next_id] = operation.factory_call.not_nil!.target.method.owner
+            owners[next_id] = factory.target.method.owner
             next_id += 1
           else
             unless locals.empty? || (value.kind.call? && value.name == "new")
@@ -1914,6 +1933,7 @@ module AdamasV2
             operations.concat(construction)
             locals[name] = next_id
             owners[next_id] = construction[1].initializer.not_nil!.klass.type_key
+            constructed << next_id
             next_id += 1
           end
         else
@@ -1936,7 +1956,7 @@ module AdamasV2
         raise refusal("UnsupportedInstanceMethodSignature", "multiple scalar formals require a local reference choice or a forwarded parameter", @method.declaration)
       end
       if returns_reference && ProjectNativeLocalChoiceSource.choice?(result)
-        choice = lower_return_choice(origin, result, formals, locals, owners)
+        choice = lower_return_choice(origin, result, formals, locals, owners, constructed)
         operations << ProjectNativeInstanceIROperation.return_choice(choice, result_handle)
         return operations
       end
@@ -1944,7 +1964,7 @@ module AdamasV2
                       unless result.kind.var? && result.children.empty? && (returned_name = result.name) && (reference_id = locals[returned_name]?)
                         raise refusal("UnsupportedReferenceReturn", "return the local bound by the construction assignment", result_handle)
                       end
-                      require_result_class!(owners[reference_id], result_handle)
+                      require_result!(reference_id, owners, constructed, result_handle)
                       reference_id
                     else
                       unless result.kind.call? && last_call && operations.last.scalar_call.try(&.reference_id).nil?
@@ -2032,6 +2052,7 @@ module AdamasV2
       formals : Array(ProjectNativeInstanceIRFormal),
       locals : Hash(String, Int32),
       owners : Hash(Int32, ProjectNativeInstanceTypeKey),
+      constructed : Set(Int32),
     ) : ProjectNativeInstanceIRReferenceChoice
       pending = [{root, false}]
       results = [] of Tuple(Int32, ProjectNativeInstanceIRReferenceChoice?)
@@ -2068,17 +2089,22 @@ module AdamasV2
           unless node.kind.var? && node.children.empty? && reference_id
             raise refusal("UnsupportedReferenceReturn", "return choice must use an exact constructed local reference", handle)
           end
-          require_result_class!(owners[reference_id], handle)
+          require_result!(reference_id, owners, constructed, handle)
           results << {reference_id, nil}
         end
       end
       results.first.last.not_nil!
     end
 
-    # A body can create objects of any class, but returns only its own.
-    private def require_result_class!(klass : ProjectNativeInstanceTypeKey, handle : ProjectHirNodeHandle) : Nil
-      return if klass.same_type?(@method.owner)
-      raise refusal("UnsupportedReferenceReturn", "return an object of ::#{@method.owner.qualified_name}, the method's result class", handle)
+    # A body can create objects of any class, but returns only one of its own
+    # class that it constructs itself.
+    private def require_result!(id : Int32, owners : Hash(Int32, ProjectNativeInstanceTypeKey), constructed : Set(Int32), handle : ProjectHirNodeHandle) : Nil
+      unless owners[id].same_type?(@method.owner)
+        raise refusal("UnsupportedReferenceReturn", "return an object of ::#{@method.owner.qualified_name}, the method's result class", handle)
+      end
+      unless constructed.includes?(id)
+        raise refusal("UnsupportedReferenceReturn", "return an object that the method constructs itself, not the result of another method", handle)
+      end
     end
 
     private def lower_constructor(

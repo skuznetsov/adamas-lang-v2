@@ -58,7 +58,9 @@ can store the same references. The graph can [join several classes](spec/native/
 but the result has the class of the receiver. The factory can also
 [call methods with temporaries](spec/native/fixtures/instance-stack-factory-calls/main.cr).
 An Int32 method can [call a factory](spec/native/fixtures/instance-stack-method-factories/main.cr)
-too and keeps the graph until it returns.
+too and keeps the graph until it returns. Factories can
+[call each other](spec/native/fixtures/instance-stack-nested-factories/main.cr)
+without recursion.
 Methods can [pass on](spec/native/fixtures/instance-stack-forwarded-arguments/main.cr)
 their Int32 parameters to the methods that they call, or
 [compute an argument](spec/native/fixtures/instance-stack-computed-arguments/main.cr)

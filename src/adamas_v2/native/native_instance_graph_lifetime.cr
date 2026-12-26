@@ -495,8 +495,6 @@ module AdamasV2
       compact(slots) unless slots.empty?
     end
 
-    # Map the method's sealed SSA namespace into this invocation's logical
-    # range. All intermediate targets are protected until the call returns.
     private def factory(call : ProjectNativeInstanceInvocation, first : Int32) : Bool
       ir = call.method_ir
       values = {} of Int32 => Targets
@@ -506,56 +504,86 @@ module AdamasV2
           values[i + 1] = origin(arg) || return false
         end
       end
-      ordinal = 0
+      result = replay_factory(ir, first, values) || return false
+      if ir.return_choice
+        if @plan.runtime_facts.releases_unselected_roots? && result.is_a?(Set(Int32))
+          return false unless plan_branches(call, first, result)
+        end
+      else
+        return false unless result == @plan.invocation_result_root_slot(call.result_id)
+      end
+      @results[call.result_id] = result
+      true
+    end
+
+    # Map a method's sealed SSA namespace into the logical range that starts
+    # at first: its own objects, then the range of each factory that it calls.
+    # All intermediate targets are protected until the main call returns.
+    private def replay_factory(ir : ProjectNativeInstanceMethodIR, first : Int32, values : Hash(Int32, Targets)) : Targets?
+      own = first
+      nested_first = first + ir.allocation_count
+      nested_end = nested_first
+      fresh = ->(slot : Int32) { first <= slot < own || nested_first <= slot < nested_end }
       ir.operations.each do |op|
         case op.kind
         when .allocate?
-          values[op.result_id.not_nil!] = first + ordinal
-          ordinal += 1
+          values[op.result_id.not_nil!] = own
+          own += 1
         when .initialize_field?
           field = op.field.not_nil!
           next unless field.value_type.kind.reference?
-          owner = values[op.receiver_id.not_nil!]?.as?(Int32) || return false
-          return false unless (first...(first + ordinal)).includes?(owner)
-          target = values[op.left_id.not_nil!]? || return false
+          owner = values[op.receiver_id.not_nil!]?.as?(Int32) || return
+          return unless fresh.call(owner)
+          target = values[op.left_id.not_nil!]? || return
           (@fields[owner] ||= {} of Int32 => Targets)[field.index] = target
         when .call_int32?
           nested = op.scalar_call.not_nil!
           next unless id = nested.reference_id
-          store = nested.target.local_reference_setter || return false
-          owner = values[op.receiver_id.not_nil!]?.as?(Int32) || return false
-          return false unless (first...(first + ordinal)).includes?(owner)
+          store = nested.target.local_reference_setter || return
+          # A nested factory can return one of several objects. A store to an
+          # unknown one of them has no exact transfer here.
+          owner = values[op.receiver_id.not_nil!]?.as?(Int32) || return
+          return unless fresh.call(owner)
           target = if choice = nested.choice
-                     alternatives(choice, values) || return false
+                     alternatives(choice, values) || return
                    else
-                     values[id]? || return false
+                     values[id]? || return
                    end
-          fields = @fields[owner]? || return false
+          fields = @fields[owner]? || return
           fields[store.field.index] = target
+        when .call_factory?
+          factory = op.factory_call.not_nil!
+          target = factory.target
+          # Unlike the body that main calls, nested bodies can repeat for each
+          # level, so their operations are not free.
+          return unless charge(target.operations.size)
+          arguments = {} of Int32 => Targets
+          factory.each_with_index do |argument, i|
+            next unless id = argument.reference_id
+            arguments[i + 1] = values[id]? || return
+          end
+          values[op.result_id.not_nil!] = replay_factory(target, nested_end, arguments) || return
+          nested_end += target.shared_root_offset
         when .return_value?
           if choice = op.return_choice
-            origins = alternatives(choice, values) || return false
-            @results[call.result_id] = origins
-            if @plan.runtime_facts.releases_unselected_roots? && origins.is_a?(Set(Int32))
-              return false unless plan_branches(call, first, origins)
-            end
-          else
-            result = @plan.invocation_result_root_slot(call.result_id) || return false
-            return false unless values[op.left_id.not_nil!]? == result
-            @results[call.result_id] = result
+            return alternatives(choice, values)
           end
+          result = values[op.left_id.not_nil!]?
+          index = ir.returned_allocation_index || return
+          return result if result == first + index
+          return
         else
-          return false
+          return
         end
       end
-      true
+      nil
     end
 
     # Take the snapshot here, before later setters in main can sever an
     # edge. Only the selected fresh result escapes this sealed invocation.
     # All stores have fresh receivers, so older arguments cannot lead back.
     private def plan_branches(call : ProjectNativeInstanceInvocation, first : Int32, origins : Set(Int32)) : Bool
-      count = call.method_ir.allocation_count
+      count = call.method_ir.shared_root_offset
       # Reserve the full alternatives x fresh slots matrix before expansion.
       # This also bounds the number of conditional stores in the emitted IR.
       return false unless charge(count.to_i64 * origins.size)

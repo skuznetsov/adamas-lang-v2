@@ -314,7 +314,6 @@ describe "ProductCompiler methods that call factories" do
         {"terminal", "far.right(0).read(5)", "last = leaf.build(35)", "end the local allocation method with a scalar call"},
         # Only the callee knows what its result holds.
         {"unknown-link", "    far.turn(made, 0)\n", "", "getter must select a fresh local or a final typed reference parameter"},
-        {"factory", "    inner.first(11)\n", "    extra = inner.build(11)\n", "a factory cannot call another factory"},
         {"reentry", "(value, 5)\n    made.add(1)\n", "(value, 5)\n    made.first(1)\n", "cannot reenter its allocating method"},
       }.each do |label, before, after, message|
         source.scan(before).size.should eq(1), label

@@ -294,7 +294,7 @@ module AdamasV2
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
             next if virtual_allocation?(ir, result_id)
             raw = if factory_result
-                    if allocation_index >= factory_site_count
+                    if allocation_index >= ir.allocation_count
                       raise NativeInstanceEmissionError.new("InvalidFactoryResult", "factory emitted more allocation sites than caller storage provides")
                     end
                     factory_result_storage_argument(allocation_index)
@@ -392,11 +392,8 @@ module AdamasV2
           when .call_factory?
             call = operation.factory_call || raise NativeInstanceEmissionError.new("MissingCall", "factory call has no sealed target")
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "factory call has no SSA result")
-            unless @method_stack || method_roots
-              raise NativeInstanceEmissionError.new("MissingRoot", "nested factory call has no caller roots")
-            end
             values[result_id] = emit_factory_call(ir, call, result_id, value(values, operation.receiver_id), values, factory_root, method_index)
-            factory_root += call.target.allocation_count
+            factory_root += call.target.shared_root_offset
           when .return_value?
             if choice = operation.return_choice
               targets = factory_result ? values : allocation_roots
@@ -412,7 +409,7 @@ module AdamasV2
             raise NativeInstanceEmissionError.new("UnsupportedMethodOperation", "instance method IR operation is outside the emitter profile")
           end
         end
-        if factory_result && allocation_index != factory_site_count
+        if factory_result && (allocation_index != ir.allocation_count || factory_root != factory_site_count)
           raise NativeInstanceEmissionError.new("InvalidFactoryResult", "factory emitted fewer allocation sites than caller storage provides")
         end
         @lines << "}"
@@ -1350,20 +1347,27 @@ module AdamasV2
     end
 
     # The result and every object that it can refer to live in the frame of
-    # the calling method.
+    # the calling Int32 method, also those of factories that it calls.
     private def emit_factory_storage(operation : ProjectNativeInstanceIROperation) : Nil
       return unless call = operation.factory_call
       result_id = operation.result_id.not_nil!
-      site_index = 0
-      emitted_method(call.target).each_allocation do |_, klass|
+      factory_sites(emitted_method(call.target)).each_with_index do |klass, site_index|
         storage = @ownership.not_nil!.factory_result_pointer(result_id, site_index)
         @lines << "  #{storage} = alloca i8, i64 #{@plan.class_for(klass.type_key).layout.size_bytes}, align 8"
-        site_index += 1
       end
     end
 
+    # The classes of a factory's persistent slots in their order: its own
+    # objects, then those of each factory call.
+    private def factory_sites(ir : ProjectNativeInstanceMethodIR) : Array(ProjectNativeInstanceClass)
+      sites = [] of ProjectNativeInstanceClass
+      ir.each_allocation { |_, klass| sites << klass }
+      ir.operations.each { |op| op.factory_call.try { |call| sites.concat(factory_sites(emitted_method(call.target))) } }
+      sites
+    end
+
     # The callee uses the same calling convention as for main. On the heap no
-    # later call reuses the roots of the callee's own objects.
+    # later call reuses the roots that the callee leaves live.
     private def emit_factory_call(
       ir : ProjectNativeInstanceMethodIR,
       call : ProjectNativeInstanceIRFactoryCall,
@@ -1388,10 +1392,14 @@ module AdamasV2
           args << ", " << llvm_type(parameter.value_type) << ' ' << passed
         end
       end
-      if @method_stack
-        count = caller_owned_factory_site_count(callee)
-        raise NativeInstanceEmissionError.new("InvalidFactoryResult", "factory call has no caller storage") if count == 0
-        storage = Array(String).new(count) { |site_index| @ownership.not_nil!.factory_result_pointer(result_id, site_index) }
+      count = caller_owned_factory_site_count(callee)
+      if count > 0
+        # A factory passes on a part of the storage that its caller provides.
+        passes_storage = caller_owned_factory_site_count(ir) > 0
+        raise NativeInstanceEmissionError.new("InvalidFactoryResult", "factory call has no caller storage") unless passes_storage || @method_stack
+        storage = Array(String).new(count) do |site_index|
+          passes_storage ? factory_result_storage_argument(root_offset + site_index) : @ownership.not_nil!.factory_result_pointer(result_id, site_index)
+        end
         arguments += storage.join { |pointer| ", ptr #{pointer}" }
         if returns_caller_pointer?(callee, count)
           @lines << "  #{result} = call ptr @#{symbol}(#{arguments})"
@@ -1400,6 +1408,7 @@ module AdamasV2
         @lines << "  call void @#{symbol}(#{arguments})"
         return storage.first
       end
+      raise NativeInstanceEmissionError.new("MissingRoot", "nested factory call has no caller roots") unless uses_method_roots?(ir)
       root = "%factory_root_#{result_id}"
       selected = "%selected_root_#{result_id}"
       @lines << "  #{root} = getelementptr inbounds ptr, ptr %result_root, i64 #{root_offset}"
@@ -1428,7 +1437,7 @@ module AdamasV2
     # Check each call against this signature without rescanning main.
     private def caller_owned_factory_site_count(ir : ProjectNativeInstanceMethodIR) : Int32
       return 0 unless @ownership.try(&.factories?) && ir.method.result_type.kind.reference?
-      ir.allocation_count
+      ir.shared_root_offset
     end
 
     private def returns_caller_pointer?(ir : ProjectNativeInstanceMethodIR, count : Int32) : Bool

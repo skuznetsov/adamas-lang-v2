@@ -323,6 +323,9 @@ module AdamasV2
           elsif scalar.target.reference_tail || scalar.target.operations.any? { |child| (child.kind.field_write? && child.field.try(&.value_type.kind.reference?)) || child.scalar_call || child.kind.allocate? }
             clear_fields
           end
+        elsif op.kind.call_factory?
+          # Like an allocating scalar call. Its result has no known origin.
+          clear_fields
         end
       end
       return unless ir.returned_local_allocation || ir.return_choice
