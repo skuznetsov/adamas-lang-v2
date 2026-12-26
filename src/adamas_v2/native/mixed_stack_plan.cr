@@ -87,8 +87,15 @@ module AdamasV2
           refuse(node.span, "unbound no alloc declaration")
         end
       end
-      @functions.each_value { |decl| prove(decl, decl.definition.span) if decl.marker }
+      @profile.validate_invariants!(@budget)
+      @functions.each_value do |decl|
+        if decl.marker || ScalarContractSyntax.contains?(@tree, [decl.definition.ref])
+          prove(decl, decl.definition.span)
+        end
+      end
       lower_main(statements)
+    rescue error : ScalarContractError
+      raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidContract, error.message.not_nil!, error.span)
     end
 
     private def declare(node : SyntaxNode, receiver : ScalarStackObjectProfile::Shape?) : Nil
@@ -237,13 +244,14 @@ module AdamasV2
     private def lower_roots(roots : Array(NodeRef), args : Array(ScalarParameter)) : ScalarTree
       span = span_for(roots)
       lowered = ScalarLowerer.new(@tree.revision, macro_call_admission: @admission).lower_roots(
-        @tree, roots, span, args, self, @budget, stack_object_profile: @profile)
+        @tree, roots, span, args, self, @budget, stack_object_profile: @profile,
+        contract_result: @active.last?.try(&.result))
       if tree = lowered.tree
         return tree
       end
       diagnostic = lowered.diagnostic.not_nil!
       location = diagnostic.range.as?(SourceSpan) || span
-      if diagnostic.code.budget_exceeded? || @active.empty?
+      if diagnostic.code.budget_exceeded? || diagnostic.code.invalid_contract? || @active.empty?
         raise NativeBackendAbort.new(diagnostic.code, diagnostic.message, location)
       end
       reason = if diagnostic.code.unsupported_syntax? || diagnostic.code.unresolved_implicit_call?
@@ -256,6 +264,9 @@ module AdamasV2
 
     private def refuse(span : SourceSpan, reason : String) : NoReturn
       path = @active.empty? ? "mixed program" : @active.map(&.name).join(" -> ")
+      if @active.none?(&.marker) && !@tree.nodes.any?(&.kind.no_alloc_restriction?)
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidContract, "cannot check contracts for #{path}: #{reason}", span)
+      end
       raise NativeBackendAbort.new(NativeDiagnosticCode::NoAllocUnproven, "cannot prove no alloc for #{path}: #{reason}", span)
     end
   end

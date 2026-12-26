@@ -58,6 +58,28 @@ private def check_matrix_value(source : String, expected : Int32, extension : St
   end
 end
 
+describe "ProductCompiler contract profile isolation" do
+  it "keeps explicitly declared functions callable in both profiles" do
+    source = <<-CR
+      def requires(x : Int32) : Int32
+        x + 1
+      end
+      def ensures(x : Int32) : Int32
+        x + 1
+      end
+      def invariant(x : Int32) : Int32
+        x + 1
+      end
+      def old(x : Int32) : Int32
+        x + 1
+      end
+      requires(ensures(invariant(old(38))))
+      CR
+    check_matrix_value(source, 42, "cr")
+    check_matrix_value(source, 42, "adm")
+  end
+end
+
 describe "ProductCompiler local compound assignment" do
   {
     {"cr", "y = 2\ny += 1\ny", "y = 2\ny = y + 1\ny", 3},
@@ -295,6 +317,51 @@ describe "ProductCompiler declared failure boundary" do
         one * 10000 + two * 1000 + three * 100 + four
         ADM
       check_matrix_value(source, 427341, mode: mode)
+    end
+
+    it "allows contracted C entries to use getter-only stack objects in #{mode}" do
+      source = <<-ADM
+        class LocalPair
+          def initialize(@first : Int32, @second : Int32)
+          end
+          def read() : Int32
+            @first
+          end
+        end
+        fun checked_pair(x : Int32) : Int32 no alloc
+          requires(x >= 0)
+          ensures(result == old(x))
+          item = LocalPair.new(x, 1)
+          item.read()
+        end
+        ADM
+      with_matrix_product(source, mode: mode) do |product, _, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+        paths = product.native_result.not_nil!.export_paths.not_nil!
+        check_matrix_client(paths, directory, "c", <<-HOST)
+          #include "scalar_export.h"
+          int main(void) { return checked_pair(42) == 42 ? 0 : 1; }
+          HOST
+      end
+    end
+
+    it "checks contracted C entries after null validation and only on mapped success in #{mode}" do
+      source = MATRIX_ERROR_SOURCE + <<-ADM
+        fun outcome(x : Int32) : Int32 no alloc
+          requires(x >= -1)
+          ensures(x > 0 && result == old(x))
+          export_result(both(x), #{MATRIX_STATUS_ARMS})
+        end
+        ADM
+      with_matrix_product(source, mode: mode) do |product, _, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+        paths = product.native_result.not_nil!.export_paths.not_nil!
+        check_mapped_client(paths, directory, "c", 7)
+        check_matrix_client(paths, directory, "cpp", <<-HOST)
+          #include "scalar_export.h"
+          int main() { return outcome(-2, nullptr) == -1 ? 0 : 1; }
+          HOST
+      end
     end
 
     it "maps private errors to stable C and C++ statuses and writes only success in #{mode}" do

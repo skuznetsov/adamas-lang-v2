@@ -384,13 +384,11 @@ module AdamasV2
         reachable << export.reference
         pending << @inventory.resolve(export.reference)
       end
-      if @inventory.typed_failure_mode?
-        @inventory.candidates.each do |candidate|
-          next unless candidate.fallible?
-          next unless reachable.add?(candidate.reference)
-          budget.consume!(candidate.definition_span)
-          pending << candidate
-        end
+      @inventory.candidates.each do |candidate|
+        next unless candidate.fallible? || ScalarContractSyntax.contracted?(candidate)
+        next unless reachable.add?(candidate.reference)
+        budget.consume!(candidate.definition_span)
+        pending << candidate
       end
       enqueue_reached!(root_resolver, reachable, pending, budget) if root_resolver
 
@@ -749,6 +747,7 @@ module AdamasV2
         resolver,
         budget,
         stack_object_profile: (allow_stack_objects && origin.same?(@root_origin)) ? @stack_object_profile : nil,
+        contract_result: result_type,
       )
       tree = body_result.tree || raise_lowering_failure(body_result.diagnostic.not_nil!, origin, resolver.failure)
       unless tree.result_type == result_type || (candidate.fallible? && tree.terminates?(tree.root))

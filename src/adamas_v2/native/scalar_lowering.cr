@@ -51,6 +51,7 @@ module AdamasV2
     @macro_call_admission : ProjectNativeMacroCallAdmission?
     @stack_objects = {} of String => Tuple(ScalarStackObjectProfile::Shape, Int32)
     @stack_bytes = 0
+    @mapped_export_statement : NodeRef?
     @stack_object_profile : ScalarStackObjectProfile?
 
     def initialize(
@@ -112,6 +113,7 @@ module AdamasV2
       nominal_method_reservation : NominalStaticMethodReservation? = nil,
       source_call_resolver : ScalarSourceCallResolver? = nil,
       stack_object_profile : ScalarStackObjectProfile? = nil,
+      contract_result : ScalarValueType? = nil,
     ) : ScalarLoweringResult
       unless syntax_tree.revision.id == @revision.id
         return failure(NativeDiagnosticCode::InvalidScalarTree, "syntax tree belongs to another source revision")
@@ -188,16 +190,28 @@ module AdamasV2
         @local_types << parameter.value_type
       end
 
-      lowered_statements = roots.map_with_index do |ref, index|
+      prefix = ScalarContractSyntax.prefix(syntax_tree, roots)
+      if prefix > 0 && (!contract_result || prefix == roots.size)
+        fail_lowering(NativeDiagnosticCode::InvalidContract, "requires and ensures need a typed callable with a body", syntax_tree.resolve(roots.first).span)
+      end
+      executable = prefix > 0 ? roots.skip(prefix) : roots
+      @mapped_export_statement = @status_map && executable.size == 1 ? executable.first : nil
+      lowered_statements = executable.map_with_index do |ref, index|
         statement = syntax_tree.resolve(ref)
         if call = ScalarExportSyntax.byte_take_call(syntax_tree, statement, @export_kind)
-          lower_byte_take(syntax_tree, statement, call, result: index == roots.size - 1)
+          lower_byte_take(syntax_tree, statement, call, result: index == executable.size - 1)
         else
           lower_node(syntax_tree, ref)
         end
       end
+      if prefix > 0
+        sequence_span = SourceSpan.new(@revision, syntax_tree.resolve(executable.first).span.start_byte, sequence_span.end_byte)
+      end
       root = append(ScalarNodeKind::Sequence, sequence_span, nil, nil, nil, lowered_statements)
       @match_flow.try(&.validate_result!(@nodes.last))
+      if prefix > 0 || ScalarContractSyntax.contains?(syntax_tree, roots) || @stack_object_profile.try(&.invariants?)
+        contracts = ScalarContractSource.new(syntax_tree, roots, parameters.size, contract_result, budget)
+      end
       tree = ScalarTree.new(
         @revision,
         @arena_id,
@@ -212,8 +226,11 @@ module AdamasV2
         allows_local_union: @allows_local_union,
         match_context: @match_context,
         stack_object_profile: @stack_object_profile,
+        contract_source: contracts,
       )
       ScalarLoweringResult.new(tree, nil)
+    rescue error : ScalarContractError
+      ScalarLoweringResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::InvalidContract, error.message.not_nil!, error.span))
     rescue abort : ScalarLoweringAbort
       ScalarLoweringResult.new(nil, abort.diagnostic)
     rescue abort : ScalarCallResolutionError
@@ -739,6 +756,9 @@ module AdamasV2
     end
 
     private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode, *, propagation_span : SourceSpan? = nil, wrapper : SyntaxNode? = nil) : NodeRef
+      if ScalarContractSyntax.directive?(syntax_tree, syntax_node)
+        fail_lowering(NativeDiagnosticCode::InvalidContract, "misplaced #{syntax_node.name} clause or old value", syntax_node.span)
+      end
       if profile = @stack_object_profile
         if profile.constructor(syntax_node)
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "stack object construction requires a fresh direct function local", syntax_node.span)
@@ -852,7 +872,7 @@ module AdamasV2
       form = syntax_node.call_form || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no call form", syntax_node.span)
       if @allow_typed_failure && form.parenthesized_direct? && name.in?("handle", "export_result") &&
          !wrapper && !propagation_span && !@call_resolver.try(&.declared_function?(name))
-        if name == "export_result" && (!@status_map || !syntax_tree.parent_of(syntax_node.ref).try(&.kind.function_body?))
+        if name == "export_result" && syntax_node.ref != @mapped_export_statement
           fail_lowering(NativeDiagnosticCode::InvalidType, "export_result must be the complete body of a mapped C export", syntax_node.span)
         end
         call = syntax_node.children.first?.try { |ref| syntax_tree.resolve(ref) }
@@ -1489,8 +1509,19 @@ module AdamasV2
           fail_lowering(NativeDiagnosticCode::InvalidType, "while conditions must be Bool or Int32", syntax_node.span)
         end
         loop_body = syntax_tree.resolve(children[1])
-        @loop_statements.concat(loop_body.kind.expressions? ? loop_body.children : [children[1]])
-        body = lower_node(syntax_tree, children[1])
+        statements = loop_body.kind.expressions? ? loop_body.children : [children[1]]
+        prefix = ScalarContractSyntax.prefix(syntax_tree, statements, invariant: true)
+        @loop_statements.concat(statements)
+        if prefix == 0
+          body = lower_node(syntax_tree, children[1])
+        else
+          if prefix == statements.size
+            fail_lowering(NativeDiagnosticCode::InvalidContract, "a loop invariant requires an executable loop body", loop_body.span)
+          end
+          lowered = statements.skip(prefix).map { |ref| lower_node(syntax_tree, ref) }
+          span = SourceSpan.new(@revision, syntax_tree.resolve(statements[prefix]).span.start_byte, loop_body.span.end_byte)
+          body = append(ScalarNodeKind::Sequence, span, nil, nil, nil, lowered)
+        end
       ensure
         @control_depth -= 1
       end
