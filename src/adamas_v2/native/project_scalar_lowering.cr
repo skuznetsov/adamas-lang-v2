@@ -354,7 +354,7 @@ module AdamasV2
           body.tree
         rescue abort : ProjectScalarProgramLoweringAbort
           previous = abort.unavailable
-          diagnostic = proof.explain(candidate, previous.diagnostic)
+          diagnostic = proof.explain(candidate, previous.caller_origin, previous.diagnostic)
           raise ProjectScalarProgramLoweringAbort.new(ProjectScalarProgramUnavailable.new(
             previous.reason, previous.caller_origin, diagnostic, previous.call_failure_kind))
         end

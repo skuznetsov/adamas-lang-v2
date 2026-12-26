@@ -53,11 +53,18 @@ module AdamasV2
 
     # A rejected source operation has no IR. Attribute it to the same resolved
     # call path without inferring purity or an actual allocation from a name.
-    def explain(candidate : ProjectFunctionCandidate, diagnostic : NativeDiagnostic) : NativeDiagnostic
+    def explain(
+      candidate : ProjectFunctionCandidate,
+      diagnostic_origin : ProjectSourceOrigin,
+      diagnostic : NativeDiagnostic,
+    ) : NativeDiagnostic
       return diagnostic unless diagnostic.code.unsupported_syntax? || diagnostic.code.unresolved_implicit_call?
+      # A diagnostic owned by another source must retain that ownership.
+      # Its byte offsets cannot be interpreted as part of this candidate.
+      return diagnostic unless candidate.origin.same?(diagnostic_origin)
       span = diagnostic.range.as?(SourceSpan) || return diagnostic
-      span.validate_for!(candidate.origin.revision)
-      tree = candidate.origin.tree
+      span.validate_for!(diagnostic_origin.revision)
+      tree = diagnostic_origin.tree
       @budget.consume!(span, tree.node_count.to_i32)
       node = tree.nodes.find { |item| item.span.start_byte == span.start_byte && item.span.end_byte == span.end_byte }
       reason = case node.try(&.kind)
