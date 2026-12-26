@@ -1054,8 +1054,9 @@ direct. This can reject a tree that would simplify with more work.
 The limits bound visits and live alternatives. Comparing or copying a
 map still depends on the number of initialized links.
 
-If a linked read needs the combinations and they pass a limit, refuse
-the program in lowering, in the IR validator and in the emission plan.
+The checks in lowering, in the IR validator and in the emission plan
+refuse a linked read past these limits if an earlier link can lead to a
+reference parameter or a factory result.
 [Factories with two Int32 formals and a reference](../spec/native/native_instance_factory_inputs_product_spec.cr)
 check the values, the traps and both refusals.
 

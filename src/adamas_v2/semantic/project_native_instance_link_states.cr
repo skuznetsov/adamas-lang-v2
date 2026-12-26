@@ -40,23 +40,26 @@ module AdamasV2
     # Single-input intervals in descending order. The first extends to
     # Int32::MAX. Each later interval starts at its guard's inclusive cut.
     @intervals = [nil] of ProjectNativeInstanceIRReferenceChoice?
-    getter? exhausted = false
+    @exhausted = false
     getter? multi_input : Bool
     getter? conditional = false
+    # One feasible state for the checks to use once there are too many. Its
+    # links lead only to objects that the method constructs itself.
+    @representative : ProjectNativeInstanceLocalLinks?
+    @factory_results = Set(Int32).new
 
-    def initialize(@multi_input = false, @shape_only = false)
+    def initialize(@multi_input = false, @formals : Int32? = nil)
+      @representative = ProjectNativeInstanceLocalLinks.new if @multi_input && @formals
     end
 
-    # With only Int32 inputs a link field starts at self or at an earlier fresh
-    # object of its declared class. A setter's argument and both arms of its
-    # choice have that class too, so the field can hold only fresh objects of
-    # it. A representative suffices for type and initialization checks, never
-    # for forwarding. A field can also hold a reference parameter if there is
-    # one, so the checks then need every state.
+    # A constructor sets every link of its object, and a setter replaces it by
+    # an object of the same class. As long as links lead only to objects that
+    # the method constructs itself, one state answers the type and
+    # initialization checks for all of them. The method does not know the links
+    # inside a reference parameter or a factory result. Once a link leads
+    # there, the checks need every state. Forwarding always does.
     def self.for_validation(method : ProjectNativeInstanceMethod) : self
-      several = several_inputs?(method)
-      references = method.parameters.any?(&.value_type.kind.reference?)
-      new(multi_input: several && references, shape_only: several && !references)
+      new(multi_input: several_inputs?(method), formals: method.parameters.size)
     end
 
     def self.for_analysis(method : ProjectNativeInstanceMethod) : self
@@ -69,18 +72,50 @@ module AdamasV2
       method.parameters.count(&.value_type.kind.int32?) > 1
     end
 
+    # The states are incomplete and no single one can stand for all of them.
+    def exhausted? : Bool
+      @exhausted && @representative.nil?
+    end
+
+    # Call this before storing the result of a factory call.
+    def add_factory_result(id : Int32) : Nil
+      @factory_results << id
+    end
+
     def first : ProjectNativeInstanceLocalLinks
-      @maps.first
+      maps.first
     end
 
     def size : Int32
-      @maps.size
+      maps.size
+    end
+
+    private def maps : Array(ProjectNativeInstanceLocalLinks)
+      links = @representative
+      @exhausted && links ? [links] : @maps
+    end
+
+    private def constructed?(id : Int32, formals : Int32) : Bool
+      id > formals && !@factory_results.includes?(id)
+    end
+
+    private def store_representative(key, child_id : Int32, choice : ProjectNativeInstanceIRReferenceChoice?) : Nil
+      return unless (links = @representative) && (formals = @formals)
+      known = constructed?(child_id, formals)
+      choice.try(&.each_guard do |guard|
+        known &&= constructed?(guard.then_id, formals) && constructed?(guard.else_id, formals)
+      end)
+      if known
+        links[key] = child_id
+      else
+        @representative = nil
+      end
     end
 
     # Both proofs and the forwarding cursor consume one trace per map,
     # in first-visit order. Never repeat the trace for a disconnected path.
     def each(& : ProjectNativeInstanceLocalLinks, Int32 ->) : Nil
-      @maps.each_with_index { |links, index| yield links, index }
+      maps.each_with_index { |links, index| yield links, index }
     end
 
     def each_interval_cut(& : Int32, ProjectNativeInstanceIRReferenceChoice ->) : Nil
@@ -93,12 +128,13 @@ module AdamasV2
       child_id : Int32,
       choice : ProjectNativeInstanceIRReferenceChoice? = nil,
     ) : Nil
-      return if @exhausted
       key = {receiver_id, field}
+      store_representative(key, child_id, choice)
+      return if @exhausted
       # Initialization adds the same fresh key to every distinct map.
       # Replacing an existing link can instead make two maps identical.
       can_merge = @multi_input && size > 1 && first.has_key?(key)
-      if @shape_only || (!choice && !can_merge)
+      if !choice && !can_merge
         @maps.each { |links| links[key] = child_id }
         return
       end

@@ -1545,8 +1545,9 @@ of leaks or safety of all executions. Leak detection is disabled.
 ### First returned method allocation
 
 A two-statement factory returns its exact absolute owner type. It takes
-one `::Int32` or a positional list containing at least one reference.
-In a list, references and `::Int32` parameters can appear in any order.
+one or more parameters. References and `::Int32` parameters can appear
+in any order. [Factories with only `::Int32` parameters](../spec/native/native_instance_scalar_factories_product_spec.cr)
+can take several of them, too.
 Each reference in a multi-parameter signature must name the exact class
 of a declared strong field. Reference arguments can name local aliases,
 earlier factory results or saved getter results. In main a chain rooted
@@ -2026,12 +2027,15 @@ escape result unknown and field coverage interrupted with
 `BudgetExhausted`. No partial replacement or delayed writeback survives.
 
 Validation authenticates every source guard, arm and field
-without constructing the product. In this all-Int32 profile, reference
-fields start at self and every alternative names a fully initialized
-fresh local of that class. One representative suffices to validate
-initialization and projection types. It cannot justify a scalar
-replacement. Revisit this distinction before admitting an external
-reference, optional link or heterogeneous target in this profile.
+without constructing the product. A constructor sets each link of its
+object, and a setter replaces it by an object of the same class. While
+links lead only to objects that the method constructs itself, one state
+suffices to validate initialization and projection types. The checks use
+it once the limits above are passed. It cannot justify a scalar
+replacement. The method does not know the links inside a reference
+parameter or a factory result. If a link can lead to either, the checks
+need every state, and a linked read past the limits is refused. Revisit
+this distinction before admitting optional links.
 
 Source-only alias bindings are checked before these queries. They change
 neither the IR operation count nor the allocation identity of a witness.

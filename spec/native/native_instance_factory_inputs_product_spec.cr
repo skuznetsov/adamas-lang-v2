@@ -169,7 +169,13 @@ describe "ProductCompiler factories with several Int32 parameters" do
       end
       text << "    first_0.link(0).read(1)\n    left\n"
     end
-    source = input_node_source(body)
+    # All links lead to objects of the method itself, so any state can stand for
+    # the others.
+    known = input_node_source(body)
+    check_input_result(known)
+    # A link that can lead to the parameter needs every state.
+    source = known.sub("second_4.put(left, 0)", "second_4.put(other, 0)")
+    source.should_not eq(known)
     check_input_refusal(source, "too many combinations of choices precede this linked read")
     # Without the read, or with one parameter, nothing depends on the combinations.
     check_input_result(source.sub("    first_0.link(0).read(1)\n", ""))

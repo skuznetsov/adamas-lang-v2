@@ -406,6 +406,7 @@ module AdamasV2
                               valid_factory_call?(call, owner, formals, receivers)
           receivers[next_id] = owner
           factory_results << next_id
+          states.add_factory_result(next_id)
           next_id += 1
         else
           return false

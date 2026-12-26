@@ -938,6 +938,7 @@ module AdamasV2
             cursor += 1
             locals[name] = next_id
             owners[next_id] = klass
+            states.add_factory_result(next_id)
             next_id += 1
           else
             unless locals.empty? || (value.kind.call? && value.name == "new")
@@ -1936,6 +1937,7 @@ module AdamasV2
             operations << operation
             locals[name] = next_id
             owners[next_id] = factory.target.method.owner
+            states.add_factory_result(next_id)
             next_id += 1
           else
             unless locals.empty? || (value.kind.call? && value.name == "new")

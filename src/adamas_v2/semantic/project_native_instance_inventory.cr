@@ -223,13 +223,12 @@ module AdamasV2
       [ProjectNativeInstanceValueType.reference(@owner)] + @parameters.map(&.value_type)
     end
 
-    # Multi-argument factories need at least one reference. Int32 arguments
-    # may occur anywhere. Scalar-only multi-argument forms remain unsupported.
+    # A factory returns a new object of its owner's class. It takes references
+    # and Int32 values in any order.
     def allocated_reference_signature? : Bool
       return false unless @result_type.nominal_key.try(&.same_type?(@owner))
       return false if @parameters.empty? || @parameters.any?(&.instance_variable)
-      (@parameters.size == 1 || @parameters.any?(&.value_type.kind.reference?)) &&
-        @parameters.all? { |p| p.value_type.kind.reference? || p.value_type.kind.int32? }
+      @parameters.all? { |p| p.value_type.kind.reference? || p.value_type.kind.int32? }
     end
 
     protected def self.issue(

@@ -34,6 +34,8 @@ CASES = (
     ("stack-factory-graphs", "stack", ("elided",),
      "21\n31\n7\n32\n3\n21\n32\n40\n50\n3\n50\n11\n12\n73\n73\n36\n36\n80\n14\n50\n"),
     ("factory-inputs", "stack", ("elided",), "1\n11\n5\n21\n3\n2147483647\n4\n42\n0\n52\n"),
+    ("scalar-factories", "stack", ("elided",),
+     "46\n70\n5\n80\n42\n31\n32\n1\n11\n5\n21\n6\n107\n0\n100\n0\n100\n23\n0\n"),
     ("stack-factory-calls", "stack", ("elided",), "21\n30\n9\n41\n3\n11\n104\n105\n13\n64\n21\n50\n3\n71\n"),
     ("stack-forwarded-arguments", "stack", ("elided",), "21\n33\n144\n15\n63\n31\n-6\n-4\n-2\n21\n10\n50\n"),
     ("stack-computed-arguments", "stack", ("elided",),
