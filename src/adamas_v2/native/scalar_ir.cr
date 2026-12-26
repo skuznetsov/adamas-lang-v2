@@ -518,19 +518,25 @@ module AdamasV2
     end
 
     # A take gives the unread bytes one new name. Every borrowed view of a hosted
-    # call names the whole C input, so the first take ends all of them. A take is a
-    # statement of the function body, so source order is run order.
+    # call names the whole C input, so the first take ends all of them. Such a take
+    # is a statement of the function body, so source order is run order. A take that
+    # stores the rest under the name it reads can also be a statement of a loop.
     private def validate_byte_takes! : Nil
       remainder_count = @local_types.count(&.byte_remainder?)
       statements = resolve(@root).children.map { |ref| resolve(ref) }
-      takes = [] of Tuple(ScalarNode, ScalarNode)
-      statements.each do |statement|
-        next unless statement.kind.assign? || statement.kind.discard_assign?
-        value = resolve(statement.children.first)
-        takes << {statement, value} if value.kind.take_u16_be?
+      takes = byte_take_statements(statements)
+      loop_takes = @nodes.select(&.kind.while?).flat_map do |node|
+        body = resolve(node.children.last)
+        byte_take_statements(body.kind.sequence? ? body.children.map { |ref| resolve(ref) } : [body])
       end
-      unless takes.size == @nodes.count(&.kind.take_u16_be?)
-        raise ArgumentError.new("take_u16_be must be a statement of the function body")
+      unless takes.size + loop_takes.size == @nodes.count(&.kind.take_u16_be?)
+        raise ArgumentError.new("take_u16_be must be a statement of the function body or of a loop body")
+      end
+      loop_takes.each do |statement, take|
+        raise ArgumentError.new("a take in a loop must keep its name") unless rebinds_remainder?(take)
+        unless byte_take_targets_match?(statement, take)
+          raise ArgumentError.new("take_u16_be must name its value and remainder in the source")
+        end
       end
       raise ArgumentError.new("a byte remainder requires its take") if takes.empty? && remainder_count > 0
       return if takes.empty?
@@ -543,6 +549,11 @@ module AdamasV2
       ended = {} of Int32 => Int64
       started = {} of Int32 => Int64
       takes.each do |statement, take|
+        unless byte_take_targets_match?(statement, take)
+          raise ArgumentError.new("take_u16_be must name its value and remainder in the source")
+        end
+        next if rebinds_remainder?(take)
+
         receiver = resolve(take.children.first)
         position = receiver.span.start_byte
         first = if type_for(receiver).borrowed_bytes?
@@ -555,9 +566,6 @@ module AdamasV2
           unless started.put_if_absent(slot, take.span.end_byte) == take.span.end_byte
             raise ArgumentError.new("a byte remainder requires one take")
           end
-        end
-        unless byte_take_targets_match?(statement, take)
-          raise ArgumentError.new("take_u16_be must name its value and remainder in the source")
         end
       end
       raise ArgumentError.new("a byte remainder requires its take") unless started.size == remainder_count
@@ -572,6 +580,18 @@ module AdamasV2
           raise ArgumentError.new("a byte remainder cannot be read before its take")
         end
       end
+    end
+
+    private def byte_take_statements(statements : Array(ScalarNode)) : Array(Tuple(ScalarNode, ScalarNode))
+      statements.compact_map do |statement|
+        next unless statement.kind.assign? || statement.kind.discard_assign?
+        value = resolve(statement.children.first)
+        {statement, value} if value.kind.take_u16_be?
+      end
+    end
+
+    private def rebinds_remainder?(take : ScalarNode) : Bool
+      take.local_slot == resolve(take.children.first).local_slot
     end
 
     private def byte_take_targets_match?(statement : ScalarNode, take : ScalarNode) : Bool

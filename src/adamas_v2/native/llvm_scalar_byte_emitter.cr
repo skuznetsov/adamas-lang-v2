@@ -99,14 +99,18 @@ module AdamasV2
       error = emit_value(variant).not_nil!
       data = temp
       extent = temp
-      is_null = temp
       too_short = temp
-      unavailable = temp
       @lines << "  #{data} = extractvalue { ptr, i64 } #{view}, 0"
       @lines << "  #{extent} = extractvalue { ptr, i64 } #{view}, 1"
-      @lines << "  #{is_null} = icmp eq ptr #{data}, null"
       @lines << "  #{too_short} = icmp ult i64 #{extent}, 2"
-      @lines << "  #{unavailable} = or i1 #{is_null}, #{too_short}"
+      unavailable = too_short
+      # A remainder exists only after a take that checked its view for null.
+      unless @tree.value_type(view_ref).byte_remainder?
+        is_null = temp
+        unavailable = temp
+        @lines << "  #{is_null} = icmp eq ptr #{data}, null"
+        @lines << "  #{unavailable} = or i1 #{is_null}, #{too_short}"
+      end
 
       label_id = @next_label
       @next_label += 1

@@ -609,21 +609,33 @@ neither. No shape is sufficient
 alone, because older views stay in scope. A payload check against the view
 from before the last read, or against the original input, accepts
 `00 07 00 01` again. A take therefore ends the use of the name it is called
-on. The first version keeps the check simple.
+on, unless the remainder is assigned back to that name.
 
-- A take is a statement of the outermost function body and not its last
-  one. It is refused in a conditional arm, in the right operand of `and` or
-  `or`, and in a loop.
+- A take is a statement of the function body or of a loop body, and not the
+  last one of the function. It is refused in a conditional arm and in the
+  right operand of `and` or `or`.
 - Every later read of the consumed name is refused, also inside arms and
   loops. The take runs before all of them, so source order decides. The
   failure exit of `try` leaves the function and adds no path back to the name.
 - A hosted call has one input, so every other name of that input ends with
   the first take, including a copy and a second view parameter. Replace this
   rule before a second independent view source is admitted.
-- The remainder needs a new local name, so `x, rest = try rest.take_u16_be(…)`
-  is refused. Either result can be `_`.
+- The remainder of the input needs a new local name. A take of a remainder can
+  assign the rest back to its own name, as in the loop below. That name then
+  always holds the unread bytes, whichever path ran. A take in a loop must
+  have this form. The value can be `_`. Outside a loop, so can the remainder.
 - A remainder supports only `size` and a take. It cannot be passed to a
   helper or returned.
+
+```adamas
+while rest.size > ByteCount.new(0_u64)
+  kind, rest = try rest.take_u16_be(ReadError::Truncated)
+  value, rest = try rest.take_u16_be(ReadError::Truncated)
+end
+```
+
+Both value names must exist before the loop. A remainder is never null, so
+only a take of the input checks the pointer.
 
 A byte count saved before the take can still be compared by mistake. The C
 control requires that both inputs from the table are refused with the C

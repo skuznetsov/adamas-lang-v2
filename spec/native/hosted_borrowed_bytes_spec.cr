@@ -295,6 +295,54 @@ describe "hosted byte view with a remainder" do
     end
   end
 
+  it "rejects a take in a loop that changes the name of its remainder" do
+    source = <<-ADM
+      enum ReadError
+        Short
+      end
+
+      def last(bytes : BorrowedBytes) : UInt32 fails ReadError
+        word, rest = try bytes.take_u16_be(ReadError::Short)
+        _, rest_tail = try rest.take_u16_be(ReadError::Short)
+        while rest_tail.size > ByteCount.new(0_u64)
+          word, rest_tail = try rest_tail.take_u16_be(ReadError::Short)
+        end
+        word
+      end
+
+      fun last_word(bytes : BorrowedBytes) : UInt32
+        handle(last(bytes), on(ReadError::Short, 0x10001_u32))
+      end
+      ADM
+    with_hosted_export_program(source) do |program|
+      ir = AdamasV2.borrowed_byte_ir_for_spec(program)
+      # Only the take of the input can meet a null pointer.
+      ir.scan(/icmp eq ptr %\S+, null/).size.should eq(1)
+      ir.scan("bytes.take.").size.should be > 3
+
+      body = program.reachable_bodies.values.find! { |candidate| candidate.tree.nodes.any?(&.kind.take_u16_be?) }
+      names = body.tree.local_names
+      take = body.tree.nodes.select(&.kind.take_u16_be?).max_by(&.span.start_byte)
+      take.local_slot.should eq(names.index!("rest_tail"))
+      validate_export_with_replaced_node!(program, replaced_scalar_node(take), body.candidate.reference)
+
+      forged = replaced_scalar_node(take, slot: names.index!("rest"), name: "rest")
+      expect_raises(ArgumentError, "a take in a loop must keep its name") do
+        validate_export_with_replaced_node!(program, forged, body.candidate.reference)
+      end
+      receiver = body.tree.resolve(take.children.first)
+      span = AdamasV2::SourceSpan.new(body.tree.revision, receiver.span.start_byte, receiver.span.start_byte + "rest".bytesize)
+      forged = replaced_scalar_node(receiver, slot: names.index!("rest"), name: "rest", span: span)
+      expect_raises(ArgumentError, "a take in a loop must keep its name") do
+        validate_export_with_replaced_node!(program, forged, body.candidate.reference)
+      end
+      statement = body.tree.nodes.find!(&.kind.while?)
+      condition = body.tree.resolve(statement.children.first)
+      forged = replaced_scalar_node(statement, children: [statement.children.last, condition.ref])
+      expect_raises(ArgumentError) { validate_export_with_replaced_node!(program, forged, body.candidate.reference) }
+    end
+  end
+
   it "rejects a take whose targets differ from the source" do
     with_frame_header_body do |program, body|
       nodes = body.tree.nodes

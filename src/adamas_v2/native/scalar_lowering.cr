@@ -40,6 +40,7 @@ module AdamasV2
     @arena_id : ArenaId
     @control_depth : Int32
     @taken_views : Set(Int32)
+    @loop_statements : Set(NodeRef)
     @call_resolver : ScalarCallResolver?
     @source_call_resolver : ScalarSourceCallResolver?
     @budget : ScalarCompileBudget?
@@ -68,6 +69,7 @@ module AdamasV2
       @arena_id = ArenaId.create(@revision, "scalar")
       @control_depth = 0
       @taken_views = Set(Int32).new
+      @loop_statements = Set(NodeRef).new
       @call_resolver = nil
       @source_call_resolver = nil
       @budget = nil
@@ -117,6 +119,7 @@ module AdamasV2
       @local_names.clear
       @control_depth = 0
       @taken_views.clear
+      @loop_statements.clear
       @call_resolver = call_resolver
       @source_call_resolver = source_call_resolver
       @budget = budget
@@ -283,8 +286,12 @@ module AdamasV2
         when .assign?
           lower_assignment(syntax_tree, syntax_node)
         when .multi_assign?
-          message = if ScalarExportSyntax.byte_take_call(syntax_tree, syntax_node, @export_kind)
-                      "take_u16_be must be a statement of the function body, outside conditions and loops"
+          take_call = ScalarExportSyntax.byte_take_call(syntax_tree, syntax_node, @export_kind)
+          if take_call && @loop_statements.includes?(syntax_node.ref)
+            return lower_byte_take(syntax_tree, syntax_node, take_call, result: false)
+          end
+          message = if take_call
+                      "take_u16_be must be a statement of the function body or of a loop body"
                     elsif @export_kind.borrows_bytes?
                       "a multiple assignment here must be written 'value, rest = try view.take_u16_be(Error::Variant)'"
                     else
@@ -464,7 +471,8 @@ module AdamasV2
 
     # Lowers `value, rest = try view.take_u16_be(Error::Variant)`. `rest` holds
     # the bytes after the value. Every borrowed view of a hosted call names the
-    # whole C input, so taking one of them ends all of them.
+    # whole C input, so taking one of them ends all of them. A take that assigns
+    # the remainder back to its own name keeps that name, so it can run in a loop.
     private def lower_byte_take(tree : SyntaxTree, node : SyntaxNode, call : SyntaxNode, *, result : Bool) : NodeRef
       @budget.try(&.consume!(node.span))
       first, second, source = node.children.map { |ref| tree.resolve(ref) }
@@ -479,19 +487,26 @@ module AdamasV2
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "take_u16_be cannot be the last statement of a function", node.span)
       end
 
+      rebinds = @local_types[slot].byte_remainder? && second.name == name
+      if @control_depth > 0 && !rebinds
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "a take in a loop must assign the remainder back to the name it is taken from", second.span)
+      end
+
       view = lower_byte_receiver(tree, receiver_ref)
       variant = lower_variant(tree, variant_ref)
-      if @local_types[slot].borrowed_bytes?
+      if rebinds
+        remainder_slot = slot
+      elsif @local_types[slot].borrowed_bytes?
         @local_types.each_with_index { |type, index| @taken_views << index if type.borrowed_bytes? }
       else
         @taken_views << slot
       end
 
       if remainder = second.name
-        if @local_slots.has_key?(remainder) || remainder == first.name
+        if remainder == first.name || (!rebinds && @local_slots.has_key?(remainder))
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "the remainder of take_u16_be requires a new local name", second.span)
         end
-        remainder_slot = bind_local(remainder, ScalarValueType::ByteRemainder)
+        remainder_slot ||= bind_local(remainder, ScalarValueType::ByteRemainder)
       end
       take = append(ScalarNodeKind::TakeU16BE, source.span, nil, remainder_slot, remainder, [view, variant])
       return append(ScalarNodeKind::DiscardAssign, node.span, nil, nil, nil, [take]) if first.kind.discard_target?
@@ -500,6 +515,8 @@ module AdamasV2
       value_slot = @local_slots[value_name]?
       if value_slot && !@local_types[value_slot].u_int32?
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "local reassignment must preserve its established type", first.span)
+      elsif !value_slot && @control_depth > 0
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "fresh locals inside a control expression are outside this slice", first.span)
       end
       append(ScalarNodeKind::Assign, node.span, nil, value_slot || bind_local(value_name, ScalarValueType::UInt32), value_name, [take])
     end
@@ -1338,6 +1355,8 @@ module AdamasV2
         unless condition_type.int32? || condition_type.bool?
           fail_lowering(NativeDiagnosticCode::InvalidType, "while conditions must be Bool or Int32", syntax_node.span)
         end
+        loop_body = syntax_tree.resolve(children[1])
+        @loop_statements.concat(loop_body.kind.expressions? ? loop_body.children : [children[1]])
         body = lower_node(syntax_tree, children[1])
       ensure
         @control_depth -= 1

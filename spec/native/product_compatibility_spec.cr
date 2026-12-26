@@ -485,6 +485,89 @@ describe "ProductCompiler byte views with a remainder" do
     end
   end
 
+  {"debug", "release"}.each do |mode|
+    it "reads a list of pairs in a loop in #{mode}" do
+      source = byte_take_source(<<-ADM)
+        wanted, rest = try bytes.take_u16_be(ReadError::First)
+        found = 0x10003_u32
+        kind = 0_u32
+        value = 0_u32
+        while rest.size > ByteCount.new(0_u64)
+          kind, rest = try rest.take_u16_be(ReadError::Second)
+          value, rest = try rest.take_u16_be(ReadError::Second)
+          found = if kind.to_u64 == wanted.to_u64
+            value
+          else
+            found
+          end
+        end
+        found
+        ADM
+      with_matrix_product(source, mode: mode) do |product, _, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+        check_matrix_client(product.native_result.not_nil!.export_paths.not_nil!, directory, "c", <<-HOST)
+          #include "scalar_export.h"
+          #include <stddef.h>
+          static const uint8_t data[] = {0xff, 0x00, 0x07, 0x00, 0x01, 0xaa, 0xbb, 0x00, 0x07, 0x12, 0x34, 0x00, 0x08, 0xcc, 0xdd, 0x00, 0x07, 0xfe, 0xdc};
+          static uint32_t expected(const uint8_t *bytes, uint64_t size) {
+            if (size < 2) return 0x10001;
+            uint32_t wanted = bytes[0] * 256u + bytes[1], found = 0x10003;
+            for (uint64_t at = 2; at < size; at += 4) {
+              if (size - at < 4) return 0x10002;
+              if (bytes[at] * 256u + bytes[at + 1] == wanted) found = bytes[at + 2] * 256u + bytes[at + 3];
+            }
+            return found;
+          }
+          int main(void) {
+            const uint8_t *odd = data + 1;
+            if (read_words(NULL, 0) != 0x10001 || read_words(NULL, 8) != 0x10001) return 1;
+            for (uint64_t size = 0; size < sizeof data; size++) {
+              if (read_words(odd, size) != expected(odd, size)) return (int)size + 2;
+            }
+            if (expected(odd, 6) != 0x10003 || expected(odd, 10) != 0x1234 || expected(odd, 18) != 0xfedc) return 30;
+            return expected(odd, 17) != 0x10002;
+          }
+          HOST
+      end
+    end
+  end
+
+  it "keeps the name of a remainder across takes, loops and calls of the function" do
+    source = byte_take_source(<<-ADM)
+      count, rest = try bytes.take_u16_be(ReadError::First)
+      word, rest = try rest.take_u16_be(ReadError::First)
+      while rest.size > ByteCount.new(4_u64)
+        while rest.size > ByteCount.new(6_u64)
+          _, rest = try rest.take_u16_be(ReadError::Second)
+        end
+        word, rest = try rest.take_u16_be(ReadError::Second)
+      end
+      last, tail = try rest.take_u16_be(ReadError::Second)
+      if tail.size == ByteCount.new(count.to_u64)
+        last
+      else
+        word
+      end
+      ADM
+    with_matrix_product(source) do |product, _, directory|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+      check_matrix_client(product.native_result.not_nil!.export_paths.not_nil!, directory, "c", <<-HOST)
+        #include "scalar_export.h"
+        int main(void) {
+          static const uint8_t data[] = {0, 2, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6};
+          if (read_words(data, 3) != 0x10001) return 1;
+          if (read_words(data, 4) != 0x10002) return 2;
+          if (read_words(data, 6) != 1) return 3;
+          if (read_words(data, 7) != 1) return 4;
+          if (read_words(data, 8) != 2) return 5;
+          if (read_words(data, 10) != 3) return 6;
+          if (read_words(data, 14) != 5) return 7;
+          return read_words(data, 13) != 4;
+        }
+        HOST
+    end
+  end
+
   # Both parameters name the C input, so the first take ends both of them.
   two_views = ->(use_before : String, use_after : String) do
     BYTE_TAKE_ERRORS + "def pair(a : BorrowedBytes, b : BorrowedBytes) : UInt32 fails ReadError\n" + use_before +
@@ -528,8 +611,10 @@ describe "ProductCompiler byte views with a remainder" do
      "'bytes' cannot be used after take_u16_be. Use the remainder", "bytes"},
     {"a remainder used after its take", first + "next_word, tail = try rest.take_u16_be(ReadError::Second)\nif rest.size > tail.size\n  word\nelse\n  next_word\nend",
      "'rest' cannot be used after take_u16_be. Use the remainder", "rest"},
-    {"a remainder bound to a used name", first + "other, rest = try rest.take_u16_be(ReadError::Second)\nword",
+    {"a remainder bound to another used name", first + "other, tail = try rest.take_u16_be(ReadError::Second)\nlast, rest = try tail.take_u16_be(ReadError::Second)\nword",
      "the remainder of take_u16_be requires a new local name", "rest"},
+    {"a remainder bound to the name of its view", "word, bytes = try bytes.take_u16_be(ReadError::First)\nword",
+     "the remainder of take_u16_be requires a new local name", "bytes"},
     {"one name for both results", "word, word = try bytes.take_u16_be(ReadError::First)\nword",
      "the remainder of take_u16_be requires a new local name", "word"},
     {"a copied remainder", first + "copy = rest\nword",
@@ -545,7 +630,17 @@ describe "ProductCompiler byte views with a remainder" do
     {"a value of another type", "flag = true\nflag, rest = try bytes.take_u16_be(ReadError::First)\n1_u32",
      "local reassignment must preserve its established type", "flag"},
     {"a take inside a condition", "if bytes.size > ByteCount.new(4_u64)\n  word, rest = try bytes.take_u16_be(ReadError::First)\nend\n1_u32",
-     "take_u16_be must be a statement of the function body, outside conditions and loops", first.chomp},
+     "take_u16_be must be a statement of the function body or of a loop body", first.chomp},
+    {"a take inside an arm of a loop", first + "while rest.size > ByteCount.new(1_u64)\n  if word.to_u64 == 1_u64\n    word, rest = try rest.take_u16_be(ReadError::Second)\n    word\n  else\n    word\n  end\nend\nword",
+     "take_u16_be must be a statement of the function body or of a loop body", "word, rest = try rest.take_u16_be(ReadError::Second)"},
+    {"a take of the input in a loop", "word = 0_u32\nwhile bytes.size > ByteCount.new(1_u64)\n  word, rest = try bytes.take_u16_be(ReadError::First)\nend\nword",
+     "a take in a loop must assign the remainder back to the name it is taken from", "rest"},
+    {"a take in a loop that drops the remainder", first + "while rest.size > ByteCount.new(1_u64)\n  word, _ = try rest.take_u16_be(ReadError::Second)\nend\nword",
+     "a take in a loop must assign the remainder back to the name it is taken from", "_"},
+    {"a take in a loop with a new value name", first + "while rest.size > ByteCount.new(1_u64)\n  next_word, rest = try rest.take_u16_be(ReadError::Second)\nend\nword",
+     "fresh locals inside a control expression are outside this slice", "next_word"},
+    {"a loop over a remainder that was taken", first + "_, tail = try rest.take_u16_be(ReadError::Second)\nwhile tail.size > ByteCount.new(1_u64)\n  word, rest = try rest.take_u16_be(ReadError::Second)\nend\nword",
+     "'rest' cannot be used after take_u16_be. Use the remainder", "rest"},
     {"another multiple assignment", "word, rest = (try bytes.take_u16_be(ReadError::First))\nword",
      "a multiple assignment here must be written 'value, rest = try view.take_u16_be(Error::Variant)'", "word, rest = (try bytes.take_u16_be(ReadError::First))"},
     {"a take as the function result", first.chomp,
