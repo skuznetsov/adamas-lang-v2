@@ -13,9 +13,28 @@ module AdamasV2
         end
       end
       value = lower_node(tree, subject.ref)
-      plan = ScalarMatchPlan.capture(tree, node, type_of(value), flow.subject_domain(value))
+      plan = ScalarMatchPlan.capture(tree, node, type_of(value), flow.subject_domain(value), binding_slot: @local_names.size)
       arms = lower_match_arms(tree, plan)
       append(ScalarNodeKind::Match, node.span, nil, nil, nil, [value] + arms, match_plan: plan)
+    end
+
+    private def lower_enum_literal(tree : SyntaxTree, node : SyntaxNode, literal : Tuple(String, Int32)) : NodeRef
+      path, tag = literal
+      args = node.children.skip(1) if node.kind.variant_application?
+      fields = @match_context.not_nil!.domains.fields_for(path)
+      unless (args ? !fields.empty? && fields.size == args.size : fields.empty?)
+        raise ScalarMatchError.new(node.span, "#{path} requires #{fields.size} fields")
+      end
+      children = [] of NodeRef
+      args.try &.each_with_index do |ref, index|
+        value = lower_node(tree, ref)
+        field = fields[index]
+        unless type_of(value) == field.type
+          raise ScalarMatchError.new(tree.resolve(ref).span, "#{path} field '#{field.name}' requires #{field.enum_name || field.type}")
+        end
+        children << value
+      end
+      append(ScalarNodeKind::EnumLiteral, node.span, tag, nil, path, children)
     end
 
     private def reject_match_write!(name : String, span : SourceSpan) : Nil
@@ -24,35 +43,50 @@ module AdamasV2
       end
     end
 
-    private def lower_match_arms(tree : SyntaxTree, plan : ScalarMatchPlan, callee : FunctionRef? = nil) : Array(NodeRef)
-      if slot = plan.binding_slot
-        bind_local(ScalarMatchPlan.local_name(slot), plan.type)
-        @match_flow.not_nil!.bind_success(slot, callee.not_nil!) if plan.type.enum_value?
+    private def lower_match_arms(tree : SyntaxTree, plan : ScalarMatchPlan) : Array(NodeRef)
+      bindings = plan.bindings
+      bindings.each do |group|
+        group.each do |binding|
+          slot = bind_local(ScalarMatchPlan.local_name(binding.slot), binding.type)
+          raise ArgumentError.new("noncontiguous private match slots") unless slot == binding.slot
+          @match_flow.not_nil!.bind_field(binding)
+        end
       end
+      guards = plan.guards
+      result = [] of NodeRef
       @control_depth += 1
       @match_depth += 1
       begin
-        plan.arms.map_with_index do |ref, index|
-          if index == plan.success_index && (name = plan.binding_name)
-            previous = @match_bindings[name]?
-            @match_bindings[name] = plan.binding_slot.not_nil!
-            begin
-              lower_match_body(tree, ref)
-            ensure
-              if previous
-                @match_bindings[name] = previous
+        plan.arms.each_with_index do |ref, index|
+          group = bindings[index]
+          previous = group.map { |binding| @match_bindings[binding.name]? }
+          group.each { |binding| @match_bindings[binding.name] = binding.slot }
+          begin
+            if guard = guards[index]
+              start = @nodes.size
+              test = lower_node(tree, guard)
+              (start...@nodes.size).each { |i| @match_flow.not_nil!.validate_guard_node!(@nodes[i]) }
+              unless type_of(test).bool?
+                raise ScalarMatchError.new(tree.resolve(guard).span, "native match guard requires Bool")
+              end
+              result << test
+            end
+            result << lower_match_body(tree, ref)
+          ensure
+            group.each_with_index do |binding, i|
+              if slot = previous[i]
+                @match_bindings[binding.name] = slot
               else
-                @match_bindings.delete(name)
+                @match_bindings.delete(binding.name)
               end
             end
-          else
-            lower_match_body(tree, ref)
           end
         end
       ensure
         @control_depth -= 1
         @match_depth -= 1
       end
+      result
     end
 
     private def lower_match_body(tree : SyntaxTree, ref : NodeRef) : NodeRef

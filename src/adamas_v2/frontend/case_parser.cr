@@ -33,7 +33,7 @@ module AdamasV2
         else_arm : NodeRef? = nil
         while token = @session.current_token
           break unless token.kind.keyword? && token.value == "when"
-          arms << parse_when_arm(token, subject, context, statements, expressions, loop_transfers_authorized)
+          arms << parse_when_arm(token, subject, context, statements, expressions, loop_transfers_authorized, spelling == "match")
         end
 
         if token = @session.current_token
@@ -98,47 +98,84 @@ module AdamasV2
       statements : StatementContinuation,
       expressions : ExpressionContinuation,
       loop_transfers_authorized : Bool,
+      match_syntax : Bool,
     ) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
-      conditions = parse_conditions(subject, context, expressions)
-      header = @session.append(
-        SyntaxNodeKind::WhenHeader,
-        @session.source_span(keyword.span.start_byte, @session.span_for(conditions.last).end_byte),
-        children: conditions
-      )
-      then_keyword = @session.current_token
-      if then_keyword && then_keyword.kind.keyword? && then_keyword.value == "then"
-        @session.consume_item
-        if consume_optional_line_breaks(
-             context,
-             symbol_expression_entry: true,
-             initial_symbol_expression_entry: true,
-           )
-          body_statements = parse_arm_body(context, statements, loop_transfers_authorized)
-        else
-          body_statements = parse_inline_case_body(
-            context,
-            statements,
-            loop_transfers_authorized,
-            "when arm",
-            "then requires one same-line statement or a line break"
-          )
-        end
-      else
-        consume_required_line_breaks!(context, "when header requires a line break before its body", symbol_expression_entry: true)
-        body_statements = parse_arm_body(context, statements, loop_transfers_authorized)
+      conditions = if match_syntax
+                     @session.with_match_pattern { parse_conditions(subject, context, expressions) }
+                   else
+                     parse_conditions(subject, context, expressions)
+                   end
+      names = [] of String
+      if match_syntax
+        conditions.each { |condition| collect_variant_bindings(condition, names) }
       end
-      body = if body_statements.empty?
-               empty_statement_body_node(SyntaxNodeKind::WhenBody)
-             else
-               statement_body_node(SyntaxNodeKind::WhenBody, body_statements)
-             end
-      @session.append(
-        SyntaxNodeKind::WhenArm,
-        @session.source_span(keyword.span.start_byte, @session.span_for(body).end_byte),
-        children: [header, body]
-      )
+      @session.with_match_arm_bindings(names) do
+        guarded = false
+        @session.skip_horizontal_and_comments
+        if match_syntax && (guard = @session.current_token) && guard.kind.keyword? && guard.value == "if"
+          @session.consume_item
+          @session.skip_horizontal_and_comments
+          guard_start = @session.current_item
+          if guard_start.nil? || (guard_start.is_a?(ParseTrivia) && guard_start.kind.newline?) ||
+             (guard_start.is_a?(ParseToken) && guard_start.kind.keyword? && guard_start.value.in?("then", "else", "end", "when"))
+            @session.reject(guard_start.try(&.span) || guard.span, ParseIssueCode::ExpectedExpression, "expected a guard expression on the same line as 'if'")
+          end
+          conditions << expressions.call(context)
+          guarded = true
+        end
+        header = @session.append(
+          SyntaxNodeKind::WhenHeader,
+          @session.source_span(keyword.span.start_byte, @session.span_for(conditions.last).end_byte),
+          value: guarded ? "guard" : nil,
+          children: conditions
+        )
+        then_keyword = @session.current_token
+        if then_keyword && then_keyword.kind.keyword? && then_keyword.value == "then"
+          @session.consume_item
+          if consume_optional_line_breaks(
+               context,
+               symbol_expression_entry: true,
+               initial_symbol_expression_entry: true,
+             )
+            body_statements = parse_arm_body(context, statements, loop_transfers_authorized)
+          else
+            body_statements = parse_inline_case_body(
+              context,
+              statements,
+              loop_transfers_authorized,
+              "when arm",
+              "then requires one same-line statement or a line break"
+            )
+          end
+        else
+          consume_required_line_breaks!(context, "when header requires a line break before its body", symbol_expression_entry: true)
+          body_statements = parse_arm_body(context, statements, loop_transfers_authorized)
+        end
+        body = if body_statements.empty?
+                 empty_statement_body_node(SyntaxNodeKind::WhenBody)
+               else
+                 statement_body_node(SyntaxNodeKind::WhenBody, body_statements)
+               end
+        @session.append(
+          SyntaxNodeKind::WhenArm,
+          @session.source_span(keyword.span.start_byte, @session.span_for(body).end_byte),
+          children: [header, body]
+        )
+      end
+    end
+
+    private def collect_variant_bindings(ref : NodeRef, names : Array(String)) : Nil
+      node = @session.node_for(ref)
+      if node.kind.variant_application?
+        node.children[1..].each { |child| collect_variant_bindings(child, names) }
+      elsif node.kind.call? && node.name == "ok" && node.child_count == 1
+        argument = node.children.first
+        collect_variant_bindings(argument, names) if @session.node_for(argument).kind.variant_application?
+      elsif node.kind.var? && (name = node.name)
+        names << name
+      end
     end
 
     private def parse_conditions(

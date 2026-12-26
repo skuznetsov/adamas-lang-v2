@@ -243,3 +243,41 @@ describe "Native Adamas match receiver scope" do
     end
   end
 end
+
+describe "Native Adamas match with private payloads and borrowed reads" do
+  {"debug", "release"}.each do |mode|
+    it "keeps a unit read failure distinct from a successful UInt32 field in #{mode}" do
+      source = MATCH_BORROWED_READ + <<-ADM
+
+        enum Packet
+          Word(n : UInt32)
+          Empty
+        end
+        fun inspect_word(bytes : BorrowedBytes) : UInt32
+          packet = match read_word(bytes)
+          when ok(n) then Packet::Word(n)
+          when ReadError::Short then Packet::Empty
+          end
+          match packet
+          when Packet::Word(n) if n > 32767_u32 then n
+          when Packet::Word(_) then 41_u32
+          when Packet::Empty then 42_u32
+          end
+        end
+        ADM
+      with_match_borrowed_product(source, mode) do |product, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message) ||
+                                          product.snapshot.diagnostics.first?.try(&.message)
+        run_match_borrowed_client(product.native_result.not_nil!.export_paths.not_nil!, directory, <<-C)
+          #include "scalar_export.h"
+          int main(void) {
+            const uint8_t words[] = {0xff, 0xff, 0, 1};
+            if (inspect_word(words, 1) != 42) return 1;
+            if (inspect_word(words, 2) != 65535) return 2;
+            return inspect_word(words + 2, 2) != 41;
+          }
+          C
+      end
+    end
+  end
+end

@@ -657,6 +657,10 @@ module AdamasV2
       end
 
       if declaration && (name = declaration_name_info(declaration))
+        if declaration.kind.enum_def? && @tree.language_profile.experimental_adamas? &&
+           @tree.resolve(declaration.children.last).children.any? { |ref| @tree.resolve(ref).value == "payload" }
+          return refusal("native payload enum '#{name[:name]}' requires a referenced, acyclic scalar layout in a match root (at most #{DeclaredFailureDomains::MAX_LAYOUT_DEPTH} levels and #{DeclaredFailureDomains::MAX_PAYLOAD_WORDS} payload words)", name[:span])
+        end
         return refusal("native macro admission cannot model #{kind} '#{name[:name]}' declaration effects", name[:span])
       end
       refusal("native macro admission cannot model this declaration effect", declaration.try(&.span) || node.span)

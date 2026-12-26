@@ -118,6 +118,7 @@ module AdamasV2
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
 
       validate_valued_enum_member_owners!(parent_index)
+      validate_enum_payload_field_owners!(parent_index)
 
       # Authenticate MultiAssign metadata before constructing any other
       # source index. This proves its local target/value split and punctuation;
@@ -688,6 +689,8 @@ module AdamasV2
           (valid_method_block_proc_type_owner?(owner_index, parent_index) ||
             valid_type_alias_proc_type_owner?(owner_index, parent_index) ||
             valid_lib_type_def_proc_type_owner?(owner_index, parent_index))
+      when .enum_payload_field?
+        children.size == 1 && slot == 0 && common_type_root_child?(children, slot)
       when .type_declaration?
         (children.size == 2 || children.size == 3) && slot == 1
       when .typed_local_declaration?
@@ -1326,6 +1329,17 @@ module AdamasV2
     private def receiver_bearing_method?(node : SyntaxNode) : Bool
       first = node.children.first?
       first ? @nodes[first.index.to_i32].kind.method_self_receiver? : false
+    end
+
+    private def validate_enum_payload_field_owners!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |field, index|
+        next unless field.kind.enum_payload_field?
+        owner_index = parent_index[index]
+        owner = owner_index >= 0 ? @nodes[owner_index]? : nil
+        unless owner && owner.kind.enum_member? && owner.value == "payload" && owner.children.includes?(field.ref)
+          raise ArgumentError.new("EnumPayloadField must belong to a payload EnumMember")
+        end
+      end
     end
 
     private def validate_valued_enum_member_owners!(parent_index : Array(Int32)) : Nil

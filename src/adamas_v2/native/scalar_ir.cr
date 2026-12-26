@@ -201,7 +201,7 @@ module AdamasV2
   private module ScalarFailureFlow
     def self.terminates?(kind : ScalarNodeKind, children : Array(NodeRef), plan : ScalarMatchPlan? = nil, &terminates : NodeRef -> Bool) : Bool
       case kind
-      when .match?, .match_call? then children.last(plan.not_nil!.arm_count).all? { |ref| yield ref }
+      when .match?, .match_call? then plan.not_nil!.arm_refs(children).all? { |ref| yield ref }
       when .failure_return?      then true
       when .sequence?            then children.any? { |child| yield child }
       when .group?               then yield children.first
@@ -433,7 +433,8 @@ module AdamasV2
         raise ArgumentError.new("union locals require the private scalar union scope")
       end
       if (failure_type = @failure_type) &&
-         (!@language_profile.experimental_adamas? || !failure_type.typed_failure_payload?)
+         (!@language_profile.experimental_adamas? || !(failure_type.typed_failure_payload? ||
+         (failure_type.enum_value? && @match_context.try(&.candidate).try(&.failure_type) == failure_type)))
         raise ArgumentError.new("typed failure requires a supported Adamas scalar error type")
       end
       raise ArgumentError.new("scalar tree requires valid UTF-8 source") unless @revision.valid_utf8?
@@ -697,7 +698,7 @@ module AdamasV2
           raise ArgumentError.new("UInt32 literal requires an exact source spelling in a borrowed .adm export")
         end
       when .failure_variant?
-        unless @failure_type.try(&.int32?) && node.value.is_a?(Int32) && node.bool_value.nil? &&
+        unless @failure_type.try { |t| t.int32? || t.enum_value? } && node.value.is_a?(Int32) && node.bool_value.nil? &&
                node.local_slot.nil? && node.name.nil? && children.empty?
           raise ArgumentError.new("declared failure requires one private discriminator")
         end
@@ -738,10 +739,12 @@ module AdamasV2
           raise ArgumentError.new("Bool literal spelling does not match its source span")
         end
       when .enum_literal?
-        unless node.value.is_a?(Int32) && node.name && node.local_slot.nil? && node.bool_value.nil? && children.empty? &&
-               bytes_equal?(source, node.span.start_byte, node.span.end_byte, node.name.not_nil!)
+        name = node.name
+        unless node.value.is_a?(Int32) && name && node.local_slot.nil? && node.bool_value.nil? &&
+               bytes_equal?(source, node.span.start_byte, node.span.start_byte + name.bytesize, name)
           raise ArgumentError.new("enum literal must retain its exact variant name")
         end
+        @match_context.not_nil!.validate_literal!(node, children) { |child| type_for(child) }
       when .match?
         raise ArgumentError.new("match cannot carry a value payload") unless no_payload?(node)
       when .local_read?
@@ -938,7 +941,7 @@ module AdamasV2
         syntax_ref = node.function_syntax_ref
         unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && target && result_type && name && !name.empty? &&
                name_span && syntax_ref && call_value_type?(result_type) && !result_type.call_scoped_handle? &&
-               children.first(children.size - (node.match_plan.try(&.arm_count) || 0)).all? { |child| call_value_type?(type_for(child)) } &&
+               children.first(children.size - (node.match_plan.try(&.tail_count) || 0)).all? { |child| call_value_type?(type_for(child)) } &&
                node.span.start_byte < node.span.end_byte
           raise ArgumentError.new("FunctionCall requires a name, owner reference, supported result hint, and value arguments")
         end

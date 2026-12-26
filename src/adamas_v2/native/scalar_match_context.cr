@@ -1,6 +1,6 @@
 module AdamasV2
   # Only isolated experimental roots with a parsed match may introduce enum
-  # values. Their private i32 representation never conveys nominal identity.
+  # values. Their private representation never conveys nominal identity.
   class ScalarMatchContext
     getter inventory : ProjectFunctionInventory
     getter candidate : ProjectFunctionCandidate?
@@ -20,13 +20,41 @@ module AdamasV2
     end
 
     def literal(node : SyntaxNode) : Tuple(String, Int32)?
-      return unless node.kind.path? && !node.path_is_absolute && node.children.size == 2
       tree = @domains.tree
+      node = tree.resolve(node.children.first) if node.kind.variant_application?
+      return unless node.kind.path? && !node.path_is_absolute && node.children.size == 2
       name = tree.resolve(node.children.first).name
       return unless name && @domains.declaration_for(name)
       path = "#{name}::#{tree.resolve(node.children.last).name}"
       tag = @domains.variants_for(name).not_nil![path]?
       {path, tag} if tag
+    end
+
+    def validate_literal!(node : ScalarNode, children : Array(ScalarNode), &type_for : ScalarNode -> ScalarValueType) : Nil
+      path = node.name.not_nil!
+      fields = @domains.fields_for(path)
+      if fields.empty?
+        unless children.empty? && node.span.end_byte == node.span.start_byte + path.bytesize
+          raise ArgumentError.new("unit variant must retain its exact path")
+        end
+        return
+      end
+      source = @inventory.constructor_at(node.span.start_byte)
+      unless source && source.span.end_byte == node.span.end_byte && literal(source) == {path, node.value} &&
+             source.child_count == fields.size + 1 && children.size == fields.size
+        raise ArgumentError.new("enum constructor differs from its source")
+      end
+      args = source.children
+      children.each_with_index do |child, i|
+        span = @domains.tree.resolve(args[i + 1]).span
+        unless span.start_byte == child.span.start_byte && span.end_byte == child.span.end_byte && (yield child) == fields[i].type
+          raise ArgumentError.new("enum field differs from its typed source argument")
+        end
+      end
+    end
+
+    def result_domain(ref : FunctionRef) : DeclaredFailureDomain
+      DeclaredFailureDomain.new(@domains, [result_name(@inventory.resolve(ref))])
     end
 
     def result_name(candidate : ProjectFunctionCandidate) : String
@@ -41,7 +69,8 @@ module AdamasV2
     @locals = {} of Int32 => String
     @values = {} of NodeRef => String
     @private_slots = Set(Int32).new
-    @success_arms = {} of NodeRef => Tuple(String, Int32)
+    @scopes = {} of NodeRef => Array(ScalarMatchBinding)
+    @guards = Set(NodeRef).new
 
     def initialize(@context : ScalarMatchContext)
       if caller = @context.candidate
@@ -57,8 +86,10 @@ module AdamasV2
       end
     end
 
-    def bind_success(slot : Int32, callee : FunctionRef) : Nil
-      @locals[slot] = @context.result_name(@context.inventory.resolve(callee))
+    def bind_field(binding : ScalarMatchBinding) : Nil
+      if name = binding.enum_name
+        @locals[binding.slot] = name
+      end
     end
 
     def record(node : ScalarNode, type : ScalarValueType) : Nil
@@ -87,6 +118,11 @@ module AdamasV2
                unless @context.domains.variants_for(owner).try(&.[path]?) == node.value
                  raise ScalarMatchError.new(node.span, "unknown native enum variant #{path}")
                end
+               @context.domains.fields_for(path).each_with_index do |field, i|
+                 if expected = field.enum_name
+                   check!(node, @values[children[i]]?, expected)
+                 end
+               end
                owner
              when .local_read?
                @locals[node.local_slot.not_nil!]?
@@ -99,9 +135,9 @@ module AdamasV2
              when .sequence?, .group?, .discard_assign?
                @values[children.last]?
              when .match?, .match_call?, .if?, .unless?
-               arms = node.match_plan.try(&.arm_count) || 2
+               arms = node.match_plan.try(&.arm_refs(children)) || children.last(2)
                # A terminating arm has no value and contributes no identity.
-               names = children.last(arms).compact_map { |ref| @values[ref]? }.uniq
+               names = arms.compact_map { |ref| @values[ref]? }.uniq
                raise ScalarMatchError.new(node.span, "native branches must return the same enum type") unless names.size == 1
                names.first
              end
@@ -132,12 +168,16 @@ module AdamasV2
       nodes.each do |node|
         next unless plan = node.match_plan
         raise ArgumentError.new("unsupported match plan") unless plan.class == ScalarMatchPlan
-        next unless slot = plan.binding_slot
-        unless node.kind.match_call? && slot >= 0 && names[slot]? == ScalarMatchPlan.local_name(slot) &&
-               types[slot]? == plan.type && @private_slots.add?(slot) && (callee = node.function_ref)
-          raise ArgumentError.new("native match binding requires one private, typed slot")
+        plan.bindings.each do |group|
+          group.each do |binding|
+            slot = binding.slot
+            unless slot >= 0 && names[slot]? == ScalarMatchPlan.local_name(slot) &&
+                   types[slot]? == binding.type && @private_slots.add?(slot)
+              raise ArgumentError.new("native match binding requires one private, typed slot")
+            end
+            bind_field(binding)
+          end
         end
-        bind_success(slot, callee) if plan.type.enum_value?
       end
       names.each_with_index do |name, slot|
         if name.starts_with?("$match:") && !@private_slots.includes?(slot)
@@ -146,28 +186,40 @@ module AdamasV2
       end
     end
 
-    # Walk the validated tree in lexical order. A containing source span alone
-    # cannot distinguish nested bindings with the same name. The nearest
-    # active success arm owns every such read, including reads of outer locals.
+    def validate_guard_node!(node : ScalarNode) : Nil
+      if (target = node.function_ref) && @context.inventory.resolve(target).parameter_types.any?(&.frame_output?)
+        raise ScalarMatchError.new(node.span, "native match guard cannot pass an output handle")
+      end
+      case node.kind
+      when .assign?, .discard_assign?, .local_op_assign_checked?, .take_u16_be?, .try_read_u16_be?,
+           .frame_stage_output?, .try_call?, .failure_return?, .match_call?, .handled_call?
+        raise ScalarMatchError.new(node.span, "native match guard cannot assign, write output or transfer failure")
+      end
+    end
+
+    # Guard and body share the same binders. Walking each subtree separately
+    # restores outer slots before a sibling guard can read them.
     def validate_scopes!(nodes : Array(ScalarNode), root : NodeRef) : Nil
-      return if @private_slots.empty? && !nodes.any?(&.kind.take_u16_be?)
+      return if @private_slots.empty? && @guards.empty? && !nodes.any?(&.kind.take_u16_be?)
       active = {} of String => Array(Int32)
       pending = [{root, false}]
       depth = 0
+      guard_depth = 0
       until pending.empty?
         ref, leaving = pending.pop
         node = nodes[ref.index.to_i32]
-        binding = @success_arms[ref]?
+        bindings = @scopes[ref]?
+        guard = @guards.includes?(ref)
         if leaving
-          active[binding[0]].pop if binding
+          bindings.try &.each { |binding| active[binding.name].pop }
           depth -= 1 if node.match_plan
+          guard_depth -= 1 if guard
           next
         end
-        if binding
-          name, slot = binding
-          (active[name] ||= [] of Int32) << slot
-        end
+        bindings.try &.each { |binding| (active[binding.name] ||= [] of Int32) << binding.slot }
         depth += 1 if node.match_plan
+        guard_depth += 1 if guard
+        validate_guard_node!(node) if guard_depth > 0
         if depth > 0 && node.kind.take_u16_be?
           raise ArgumentError.new("take_u16_be is outside the native match scope")
         end
@@ -175,11 +227,11 @@ module AdamasV2
           expected = active[name]?.try(&.last?)
           if expected || @private_slots.includes?(slot)
             unless node.kind.local_read? && slot == expected
-              raise ArgumentError.new("native match binding differs from its innermost success arm")
+              raise ArgumentError.new("native match binding differs from its innermost arm")
             end
           end
         end
-        pending << {ref, true} if binding || node.match_plan
+        pending << {ref, true} if bindings || node.match_plan || guard
         node.children.reverse_each { |child| pending << {child, false} }
       end
     end
@@ -187,41 +239,56 @@ module AdamasV2
     def validate_plan!(node : ScalarNode, plan : ScalarMatchPlan, children : Array(ScalarNode), types : Array(ScalarValueType)) : Nil
       tree = @context.domains.tree
       unless plan.class == ScalarMatchPlan && tree.same?(plan.tree) && plan.node.span.same?(node.span) &&
-             plan.fallible? == node.kind.match_call? && children.size >= plan.arm_count
+             plan.fallible? == node.kind.match_call? && children.size >= plan.tail_count
         raise ArgumentError.new("native match lost its source or arms")
       end
       subject = tree.resolve(plan.node.children.first)
       if node.kind.match_call?
         target = node.function_ref || raise ArgumentError.new("native match requires a function")
         callee = @context.inventory.resolve(target)
-        unless subject.ref == node.function_syntax_ref && children.size == callee.parameter_count + plan.arm_count &&
+        unless subject.ref == node.function_syntax_ref && children.size == callee.parameter_count + plan.tail_count &&
                callee.fallible? && callee.result_type == plan.type && callee.failure_domain.same?(plan.domain)
           raise ArgumentError.new("native match differs from the source call")
         end
         domain = callee.failure_domain
+        success = @context.result_domain(target) if plan.type.enum_value?
       else
-        unless children.size == 1 + plan.arm_count && same_span?(children.first.span, subject.span) &&
+        unless children.size == 1 + plan.tail_count && same_span?(children.first.span, subject.span) &&
                types[children.first.ref.index.to_i32] == plan.type
           raise ArgumentError.new("native match differs from the source subject")
         end
         domain = subject_domain(children.first.ref)
       end
-      expected = ScalarMatchPlan.capture(tree, plan.node, plan.type, domain, fallible: plan.fallible?, binding_slot: plan.binding_slot)
-      unless plan.keys == expected.keys && plan.arms == expected.arms && plan.success_index == expected.success_index &&
+      expected = ScalarMatchPlan.capture(tree, plan.node, plan.type, domain, fallible: plan.fallible?,
+        binding_slot: plan.binding_slot, success_domain: success)
+      unless plan.keys == expected.keys && plan.arms == expected.arms && plan.success_indices == expected.success_indices &&
+             plan.guards == expected.guards && plan.bindings == expected.bindings && plan.tests == expected.tests &&
              plan.binding_slot == expected.binding_slot && plan.binding_name == expected.binding_name &&
              plan.fallback_index == expected.fallback_index &&
              plan.domain.try(&.type_names) == expected.domain.try(&.type_names)
         raise ArgumentError.new("native match dispatch differs from its source")
       end
-      arms = children.last(plan.arm_count)
-      if (slot = expected.binding_slot) && (name = expected.binding_name) && (index = expected.success_index)
-        @success_arms[arms[index].ref] = {name, slot}
-      end
+      bindings = expected.bindings
+      guards = expected.guards
+      cursor = children.size - expected.tail_count
       expected.arms.each_with_index do |ref, index|
+        group = bindings[index]
+        if guard = guards[index]
+          test = children[cursor]
+          cursor += 1
+          unless same_span?(test.span, tree.resolve(guard).span) && types[test.ref.index.to_i32].bool?
+            raise ArgumentError.new("native match guard differs from its Bool source")
+          end
+          @guards << test.ref
+          @scopes[test.ref] = group unless group.empty?
+        end
+        arm = children[cursor]
+        cursor += 1
+        @scopes[arm.ref] = group unless group.empty?
         body = tree.resolve(ref)
         first = body.kind.when_body? || body.kind.else_arm? ? tree.resolve(body.children.first) : body
         last = body.kind.when_body? || body.kind.else_arm? ? tree.resolve(body.children.last) : body
-        unless arms[index].span.start_byte == first.span.start_byte && arms[index].span.end_byte == last.span.end_byte
+        unless arm.span.start_byte == first.span.start_byte && arm.span.end_byte == last.span.end_byte
           raise ArgumentError.new("native match arm differs from its source")
         end
       end

@@ -4,9 +4,9 @@ module AdamasV2
   private class ProjectScalarExportRefusal < ArgumentError
     getter diagnostic : NativeDiagnostic
 
-    def initialize(message : String, span : SourceSpan)
+    def initialize(message : String, span : SourceSpan, code : NativeDiagnosticCode = NativeDiagnosticCode::UnsupportedSyntax)
       super(message)
-      @diagnostic = NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax, message, span)
+      @diagnostic = NativeDiagnostic.new(code, message, span)
     end
   end
 
@@ -42,6 +42,20 @@ module AdamasV2
     end
 
     def self.capture(
+      origins : ProjectSourceOrigins,
+      inventory : ProjectFunctionInventory,
+      budget : ScalarCompileBudget,
+    ) : ProjectScalarExport?
+      export = capture_entry(origins, inventory, budget)
+      # Field types belong to the whole root. Its synthetic main always has
+      # scalar scope, even when the authenticated C entry borrows bytes.
+      if (span = inventory.match_domains.try(&.borrowed_field_span)) && !export.try(&.kind.borrows_bytes?)
+        raise ProjectScalarExportRefusal.new("a UInt32 enum field requires a borrowed export", span, NativeDiagnosticCode::InvalidType)
+      end
+      export
+    end
+
+    private def self.capture_entry(
       origins : ProjectSourceOrigins,
       inventory : ProjectFunctionInventory,
       budget : ScalarCompileBudget,
@@ -153,6 +167,9 @@ module AdamasV2
         raise ProjectScalarExportRefusal.new("export_result requires a named fallible scalar helper with the same Int32 result", call.span)
       end
 
+      if domain.has_payload?
+        raise ProjectScalarExportRefusal.new("export_result cannot map errors with fields", call.span)
+      end
       variants = [] of SyntaxNode
       tags = [] of Int32
       codes = [] of Int32

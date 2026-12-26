@@ -537,6 +537,23 @@ module AdamasV2
       @complete
     end
 
+    # Resolve the syntax ambiguity between Foo::Bar(Type) and a variant
+    # constructor before its declaration. Only code tokens can introduce
+    # an owner here. The native inventory still authenticates declarations.
+    def simple_enum_names : Set(String)
+      names = Set(String).new
+      return names unless @keyword_inventory_complete
+      @root_tokens.each_with_index do |token, i|
+        next unless token.text == "enum" && keyword_token?(@root_tokens, i, "enum")
+        next if @declaration_parameter_names.includes?(token.start_byte, token.end_byte)
+        name = @root_tokens[i + 1]?
+        next unless name && name.identifier && !name.line_before
+        next if @root_tokens[i + 2]?.try(&.text) == "::"
+        names << name.text
+      end
+      names
+    end
+
     # Returns source spans for the requested context keyword from independently
     # authenticated code scopes. An incomplete lexical inventory is represented
     # by nil so callers cannot confuse unfinished coverage with an empty set.

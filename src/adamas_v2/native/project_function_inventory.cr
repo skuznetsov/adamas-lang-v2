@@ -245,6 +245,7 @@ module AdamasV2
     @candidates : Array(ProjectFunctionCandidate)
     @candidates_by_name : Hash(String, Array(ProjectFunctionCandidate))
     getter match_domains : DeclaredFailureDomains?
+    @constructors = {} of Int64 => SyntaxNode
     @typed_failure_mode : Bool
     @failure_domains : DeclaredFailureDomains
     @failure_declaration_refs : Set(NodeRef)
@@ -271,22 +272,40 @@ module AdamasV2
           refs.each { |ref| @failure_domains.resolve(ref.node_ref).try { |domain| names << domain.type_names.first } }
         end
         @failure_domains.tree.nodes.each do |node|
+          if node.kind.variant_application?
+            @constructors[node.span.start_byte] = node
+          end
           next unless node.kind.path? && !node.path_is_absolute && node.children.size == 2
           if name = @failure_domains.tree.resolve(node.children.first).name
             names << name
           end
         end
       end
-      names.each do |name|
+      # A nested type can be used only through a wildcard or a field.
+      pending = names.to_a
+      while name = pending.pop?
         if declaration = @failure_domains.declaration_for(name)
           @failure_declaration_refs << declaration.ref
-          @failure_domains.tree.resolve(declaration.children.last).children.each { |ref| @failure_member_refs << ref }
+          @failure_domains.tree.resolve(declaration.children.last).children.each do |ref|
+            @failure_member_refs << ref
+            member = @failure_domains.tree.resolve(ref)
+            next unless member.value == "payload"
+            @failure_domains.fields_for("#{name}::#{member.name}").each do |field|
+              if (nested = field.enum_name) && names.add?(nested)
+                pending << nested
+              end
+            end
+          end
         end
       end
       @candidates_by_name = Hash(String, Array(ProjectFunctionCandidate)).new do |hash, name|
         hash[name] = [] of ProjectFunctionCandidate
       end
       @candidates.each { |candidate| @candidates_by_name[candidate.name] << candidate }
+    end
+
+    def constructor_at(start_byte : Int64) : SyntaxNode?
+      @constructors[start_byte]?
     end
 
     def typed_failure_mode? : Bool
@@ -502,8 +521,10 @@ module AdamasV2
       failure_domain = if failure_domains.tree.same?(origin.tree)
                          failure_type_ref.try { |ref| failure_domains.resolve(ref) }
                        end
+      # A payload channel needs the same verified context as its constructors.
+      failure_domain = nil if !failure_domains.match_enabled? && failure_domain.try(&.has_payload?)
       failure_type = if failure_domain
-                       ScalarValueType::Int32
+                       failure_domains.match_enabled? && failure_domains.payload_words > 0 ? ScalarValueType::EnumValue : ScalarValueType::Int32
                      else
                        failure_type_ref.try { |ref| typed_failure_type(origin.tree, ref, failure_domains) }
                      end

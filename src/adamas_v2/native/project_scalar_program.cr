@@ -453,16 +453,24 @@ module AdamasV2
           if arm.kind.when_arm? && arm.child_count == 2
             header = origin.tree.resolve(arm.children.first)
             budget.consume!(header.span)
-            header.children.each { |pattern| budget.consume!(origin.tree.resolve(pattern).span) }
+            patterns = header.children
+            if header.value == "guard"
+              guard = patterns.pop
+              validate_scalar_source_node!(origin, guard, budget, nominal_method_inventory, export_sources, failure_context)
+            end
+            patterns.each { |pattern| budget.consume!(origin.tree.resolve(pattern).span) }
             body = origin.tree.resolve(arm.children.last)
           elsif !arm.kind.else_arm?
             raise ArgumentError.new("native match requires ordered when and else arms")
           end
           body.children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, export_sources, failure_context) }
         end
-      when .path?
+      when .path?, .variant_application?
         if export_sources && export_sources.match_context.try(&.literal(node))
           export_sources.add!(ScalarNodeKind::EnumLiteral, node)
+          if node.kind.variant_application?
+            children.skip(1).each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, export_sources, failure_context) }
+          end
           return
         end
         unless export_sources && export_sources.kind.hosted_frame? && ScalarExportSyntax.frame_status(origin.tree, node)
@@ -609,7 +617,7 @@ module AdamasV2
         unless failure_context && origin.tree.language_profile.experimental_adamas? && children.size == 1
           raise ArgumentError.new("FailureReturn is outside an admitted typed failure body")
         end
-        if export_sources && export_sources.domain
+        if export_sources && export_sources.domain && !export_sources.match_context.try(&.candidate).try(&.failure_type).try(&.enum_value?)
           export_sources.add!(ScalarNodeKind::FailureVariant, origin.tree.resolve(children.first))
         else
           validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
@@ -822,7 +830,8 @@ module AdamasV2
                      nil
                    end
         exact_failure = if domain = candidate.failure_domain
-                          failure_type.int32? && inventory.matches_failure_domain?(type_ref.node_ref, domain)
+                          expected = (inventory.match_domains.try(&.payload_words) || 0) > 0 ? ScalarValueType::EnumValue : ScalarValueType::Int32
+                          failure_type == expected && inventory.matches_failure_domain?(type_ref.node_ref, domain)
                         else
                           spelling.try(&.in?("Int32", "Bool")) == true && ProjectFunctionInventory.scalar_type(origin.tree, type_ref.node_ref) == failure_type
                         end
@@ -831,7 +840,7 @@ module AdamasV2
                restriction.children.size == 1 && restriction.children.first == type_ref.node_ref &&
                same_span?(restriction.span, restriction_span, origin.revision) &&
                same_span?(failure_type_node.span, type_span, origin.revision) &&
-               failure_type.typed_failure_payload? && candidate.failure_type == signature_fact.failure_scalar_type
+               candidate.failure_type == signature_fact.failure_scalar_type
           raise ArgumentError.new("typed failure restriction differs from its exact source type and span")
         end
       elsif body.tree.failure_type
@@ -891,8 +900,15 @@ module AdamasV2
             next
           end
         end
-        if node.kind.failure_return? && tree.resolve(node.children.first).kind.failure_variant? != !sources.domain.nil?
-          raise ArgumentError.new("failure operand differs from its declared error domain")
+        if node.kind.failure_return?
+          operand = tree.resolve(node.children.first)
+          if (domain = sources.domain) && tree.failure_type.try(&.enum_value?)
+            unless operand.kind.enum_literal? && (name = operand.name) && domain.variants[name]? == operand.value
+              raise ArgumentError.new("failure constructor differs from its declared error domain")
+            end
+          elsif operand.kind.failure_variant? != !sources.domain.nil?
+            raise ArgumentError.new("failure operand differs from its declared error domain")
+          end
         end
         # Conditional arms wrap at the operand span. An explicit cast
         # covers its operand and the cast's authored target.
@@ -904,7 +920,9 @@ module AdamasV2
           raise ArgumentError.new("export intrinsic kind differs from its source form")
         end
         if kind.failure_variant?
-          unless node.value == sources.domain.try(&.tag(origin.tree, source))
+          literal = sources.match_context.try(&.literal(source))
+          unless node.value == sources.domain.try(&.tag(origin.tree, source)) &&
+                 (!literal || sources.domain.not_nil!.fields_for(literal[0]).empty?)
             raise ArgumentError.new("error variant differs from its exact source declaration")
           end
           next
@@ -1043,7 +1061,7 @@ module AdamasV2
         syntax_arguments = syntax_call.children
         if plan = node.match_plan
           unless wrapper && plan.node.same?(wrapper) && candidate.failure_domain && plan.domain == candidate.failure_domain &&
-                 arguments.size == parameter_types.size + plan.arm_count
+                 arguments.size == parameter_types.size + plan.tail_count
             raise ArgumentError.new("fallible match differs from its resolved function")
           end
           arguments = arguments.first(parameter_types.size)

@@ -139,6 +139,25 @@ module AdamasV2
         @nonempty_hash_validator.validate_typed!(input)
       when SyntaxNodeKind::CustomCollectionLiteral
         @custom_collection_validator.validate!(input)
+      when SyntaxNodeKind::EnumPayloadField
+        name = node.name
+        name_span = node.name_span
+        unless @layout.experimental_adamas? && name && name_span && input.children.size == 1 &&
+               node.value.nil? && node.call_form.nil? && node.span.start_byte == name_span.start_byte &&
+               input.children.first.kind.common_type_root? && node.span.end_byte == input.children.first.span.end_byte &&
+               @layout.identifier_token_at?(name_span.start_byte, name_span.end_byte, name) &&
+               @layout.valid_colon_gap?(name_span, input.children.first.span)
+          raise ArgumentError.new("EnumPayloadField requires an exact named type declaration")
+        end
+      when SyntaxNodeKind::VariantApplication
+        children = input.children
+        unless @layout.experimental_adamas? && node.name.nil? && node.value.nil? && node.call_form.nil? &&
+               children.size >= 2 && children.first.kind.path? && !children.first.path_is_absolute &&
+               children[1..].all? { |child| ExpressionGrammar.ordinary_expression_kind?(child.kind) || child.kind.wildcard_pattern? } &&
+               children.first.children.size >= 2 &&
+               @layout.valid_generic_type_layout?(children.first.span, children[1..].map(&.span), node.span)
+          raise ArgumentError.new("VariantApplication requires a qualified path and source-owned arguments")
+        end
       when SyntaxNodeKind::GenericApplication
         @generic_application_validator.validate!(input)
       when SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType, SyntaxNodeKind::ProcTypeInputs, SyntaxNodeKind::WildcardType

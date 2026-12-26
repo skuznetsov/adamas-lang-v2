@@ -1029,7 +1029,7 @@ describe "ProductCompiler native match boundaries" do
     {"a binding write", "match both(1)\nwhen ok(n) then n = 3\nelse 0\nend", "binding 'n' is read-only", "n"},
     {"a compound binding write", "n = 1\nmatch both(1)\nwhen ok(n) then n += 3\nelse 0\nend", "binding 'n' is read-only", "n"},
     {"an uncovered error", "match both(1)\nwhen ok(n) then n\nwhen LeftError::Bad then 0\nend", "missing RightError::Bad", nil},
-    {"a fallback without success", "match both(1)\nwhen LeftError::Bad then 0\nelse 1\nend", "requires exactly one ok arm", nil},
+    {"a fallback without success", "match both(1)\nwhen LeftError::Bad then 0\nelse 1\nend", "requires an ok arm", nil},
     {"a foreign error", "match left(1)\nwhen ok then 0\nwhen RightError::Bad then 1\nend", "must be a variant of LeftError", "RightError::Bad"},
     {"an ill-typed untaken arm", "match true\nwhen true then 1\nelse 2 + false\nend", "checked arithmetic requires", "2 + false"},
     {"inconsistent arm types", "match true\nwhen true then 1\nelse false\nend", "arms must have the same type", nil},
@@ -1059,5 +1059,203 @@ describe "ProductCompiler native match enum declarations" do
       when false then 0
       end
       ADM
+  end
+end
+
+private MATRIX_PACKET = <<-ADM
+  enum Packet
+    Data(code : Int32, ready : Bool)
+    Done
+  end
+
+  ADM
+
+describe "ProductCompiler native payload match" do
+  {"debug", "release"}.each do |mode|
+    it "evaluates fields once in order and guards only after the pattern matches in #{mode}" do
+      check_matrix_value(MATRIX_PACKET + <<-ADM, 42, mode: mode)
+        n = 0
+        code = 40
+        result = match Packet::Data((n = n + 1), n == 1)
+        when Packet::Done if 2147483647 + 1 > 0 then 0
+        when Packet::Data(code, false) if 2147483647 + code > 0 then 0
+        when Packet::Data(code, ready) if code == 0 then 0
+        when Packet::Data(code, ready) if ready then code
+        when Packet::Data(_, _) then -1
+        when Packet::Done then -2
+        end
+        result + n + code
+        ADM
+    end
+
+    it "copies nested payloads through helpers and distinguishes every Bool case in #{mode}" do
+      check_matrix_value(MATRIX_PACKET + <<-ADM, 42, mode: mode)
+        enum Envelope
+          Wrapped(item : Packet, serial : UInt64)
+          Empty
+        end
+        def wrap(p : Packet) : Envelope
+          Envelope::Wrapped(p, 18446744073709551615_u64)
+        end
+        def score(e : Envelope) : Int32
+          match e
+          when Envelope::Wrapped(Packet::Data(n, true), s) if s == 18446744073709551615_u64
+            n
+          when Envelope::Wrapped(Packet::Data(_, false), _) then -10
+          when Envelope::Wrapped(Packet::Data(_, true), _) then -20
+          when Envelope::Wrapped(Packet::Done, _) then 2
+          when Envelope::Empty then -30
+          end
+        end
+        score(wrap(Packet::Data(40, true))) + score(wrap(Packet::Done))
+        ADM
+    end
+
+    it "preserves error fields through a wider try and retries guarded success arms in #{mode}" do
+      check_matrix_value(<<-ADM, 42, mode: mode)
+        enum Problem
+          Invalid(code : Int32)
+          Lost
+        end
+        enum Other
+          Detail(a : UInt64, b : UInt64)
+        end
+        def checked(n : Int32) : Int32 fails Problem
+          if n < 0
+            fail => Problem::Invalid(0 - n)
+          end
+          n
+        end
+        def relay(n : Int32) : Int32 fails Problem | Other
+          try checked(n)
+        end
+        def score(n : Int32) : Int32
+          match relay(n)
+          when ok(x) if x > 10 then x
+          when ok(x) then x + 1
+          when Problem::Invalid(code) if code < 20 then -1
+          when Problem::Invalid(code) then code
+          when Problem::Lost then -2
+          when Other::Detail(_, _) then -3
+          end
+        end
+        score(-28) + score(11) + score(2)
+        ADM
+    end
+  end
+end
+
+describe "ProductCompiler native match guards and nested fields" do
+  {"debug", "release"}.each do |mode|
+    it "destructures a successful call, switching to a sibling pattern after a false guard in #{mode}" do
+      check_matrix_value(MATRIX_PACKET + MATRIX_LEFT_ERROR + <<-ADM, 42, mode: mode)
+        def receive(n : Int32) : Packet fails LeftError
+          if n == 0
+            fail => LeftError::Bad
+          end
+          Packet::Data(n, n > 0)
+        end
+        def score(n : Int32) : Int32
+          match receive(n)
+          when ok(Packet::Data(x, true)) if x > 20 then x
+          when ok(Packet::Data(x, true)) then x + 1
+          when ok(Packet::Data(_, false)) then 1
+          when ok(Packet::Done) then -3
+          when LeftError::Bad then 2
+          end
+        end
+        score(30) + score(8) + score(-1) + score(0)
+        ADM
+    end
+
+    it "binds complete nested enum values and restores the enclosing local after a guard in #{mode}" do
+      check_matrix_value(MATRIX_PACKET + <<-ADM, 42, mode: mode)
+        enum Box
+          Put(packet : Packet)
+          Stop
+        end
+        x = 2
+        total = 0
+        value = Box::Stop
+        while total < 40
+          value = Box::Put(Packet::Data(10, true))
+          total += match value
+          when Box::Put(x)
+            match x
+            when Packet::Data(x, _) if x > 0 then x
+            else 40
+            end
+          when Box::Stop then 40
+          end
+        end
+        total + x
+        ADM
+    end
+
+    it "preserves checked overflow in a selected guard in #{mode}" do
+      source = MATRIX_PACKET + <<-ADM
+        match Packet::Data(2147483647, true)
+        when Packet::Data(n, _) if n + 1 > 0 then 1
+        else 42
+        end
+        ADM
+      with_matrix_product(source, mode: mode) do |product, native, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+        harness = native.compile(product.snapshot, File.join(directory, "harness"), MATRIX_TARGET, mode, true)
+        harness.success?.should be_true, harness.diagnostic.try(&.message)
+        run_matrix_product(harness.executable_path.not_nil!, "OVERFLOW\n")
+      end
+    end
+  end
+end
+
+describe "ProductCompiler native match payload diagnostics" do
+  {
+    {"a foreign error constructor", "enum Wrong\n  Lost(code : Int32)\nend\ndef run() : Int32 fails Packet\n  fail => Wrong::Lost(0)\nend\nmatch run()\nwhen ok(x) then x\nelse 0\nend", "expected a declared error variant of Packet", "Wrong::Lost(0)"},
+    {"a tag-only handler for errors with fields", "def run() : Int32 fails Packet\n  fail => Packet::Data(0, true)\nend\nmatch handle(run(), on(Packet::Data, 0), on(Packet::Done, 1))\nwhen 0 then 0\nelse 1\nend", "use match to handle errors with fields", "handle(run(), on(Packet::Data, 0), on(Packet::Done, 1))"},
+    {"failure propagation inside a guard", "def run() : Bool fails Packet\n  fail => Packet::Done\nend\ndef read() : Int32 fails Packet\n  match Packet::Done\n  when Packet::Done if try run() then 1\n  else 0\n  end\nend\nmatch read()\nwhen ok(n) then n\nelse 0\nend", "guard cannot assign, write output or transfer failure", "try run()"},
+    {"a read after the last arm", "match Packet::Data(1, true)\nwhen Packet::Data(code, _) then code\nelse 0\nend\ncode", "unresolved implicit call code", "code"},
+    {"a non-Bool guard", "match Packet::Data(4, true)\nwhen Packet::Data(code, _) if code then 1\nelse 0\nend", "guard requires Bool", "code"},
+    {"an assignment in a guard", "x = false\nmatch Packet::Done\nwhen Packet::Done if (x = true) then 42\nelse 0\nend", "guard cannot assign", "x = true"},
+    {"guard-only coverage", "match Packet::Done\nwhen Packet::Data(_, _) if true then 1\nwhen Packet::Done then 0\nend", "missing Packet::Data", nil},
+    {"too few constructor arguments", "match Packet::Data(1)\nwhen Packet::Data(_, _) then 1\nelse 0\nend", "Packet::Data requires 2 fields", "Packet::Data(1)"},
+    {"an omitted constructor argument list", "match Packet::Data\nwhen Packet::Data(_, _) then 1\nelse 0\nend", "Packet::Data requires 2 fields", "Packet::Data"},
+    {"a binding write", "match Packet::Data(1, true)\nwhen Packet::Data(x, _) then x = 3\nelse 0\nend", "binding 'x' is read-only", "x"},
+    {"a sibling guard reading a binding", "match Packet::Data(1, true)\nwhen Packet::Data(x, _) if x < 0 then x\nwhen Packet::Data(_, _) if x > 0 then 2\nelse 0\nend", "unresolved implicit call x", "x"},
+    {"an incorrect field type", "match Packet::Data(true, 1)\nwhen Packet::Data(_, _) then 1\nelse 0\nend", "Packet::Data field 'code' requires Int32", "true"},
+    {"a foreign nested enum", "enum Wrong\n  Done\nend\nenum Wrapper\n  Put(p : Packet)\nend\nmatch Wrapper::Put(Wrong::Done)\nwhen Wrapper::Put(_) then 1\nend", "enum type must be Packet", "Wrapper::Put(Wrong::Done)"},
+    {"an omitted pattern argument list", "match Packet::Done\nwhen Packet::Data then 1\nelse 0\nend", "requires 2 payload patterns", "Packet::Data"},
+    {"a guarded success without fallback", "def read() : Int32 fails Packet\n fail => Packet::Data(42, true)\nend\nmatch read()\nwhen ok(x) if x > 0 then x\nelse 0\nend", "missing ok", "match read()\nwhen ok(x) if x > 0 then x\nelse 0\nend"},
+  }.each do |label, expression, message, fragment|
+    it "rejects #{label} at the authored span" do
+      code = message.starts_with?("unresolved") ? AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall : AdamasV2::NativeDiagnosticCode::InvalidType
+      check_matrix_refusal(MATRIX_PACKET + expression, code, message, fragment || expression)
+    end
+  end
+
+  {"n", "_", "0_u32"}.each do |pattern|
+    it "rejects a UInt32 field outside a borrowed export with pattern #{pattern}" do
+      source = "enum Packet\n  Word(n : UInt32)\n  Done\nend\nmatch Packet::Done\nwhen Packet::Word(#{pattern}) then 1\nelse 0\nend"
+      check_matrix_refusal(source, AdamasV2::NativeDiagnosticCode::InvalidType, "UInt32 enum field requires a borrowed export", "UInt32")
+    end
+  end
+
+  it "diagnoses a recursive enum layout at its declaration" do
+    check_matrix_refusal("enum Rec\n  Next(other : Rec)\n  Last\nend\nmatch Rec::Last\nwhen Rec::Next(_) then 1\nelse 0\nend", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax, "acyclic scalar layout", "Rec")
+  end
+
+  {"debug", "release"}.each do |mode|
+    it "retries grouped scalar alternatives in source order in #{mode}" do
+      check_matrix_value(<<-ADM, 42, mode: mode)
+        def score(x : Int32) : Int32
+          match x
+          when 1, 2 if x == 2 then 40
+          when 1 if x > 0 then 2
+          else -1
+          end
+        end
+        score(1) + score(2)
+        ADM
+    end
   end
 end

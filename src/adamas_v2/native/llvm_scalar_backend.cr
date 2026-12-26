@@ -1,6 +1,7 @@
 require "digest/sha256"
 require "file_utils"
 require "json"
+require "set"
 require "./project_scalar_emission_plan"
 require "./project_native_call_graph_emission_plan"
 require "./scalar_c_export_abi"
@@ -465,8 +466,13 @@ module AdamasV2
         last
       when .group?
         emit_value(node.children.first)
-      when .int32_literal?, .u_int32_literal?, .u_int64_literal?, .failure_variant?, .enum_literal?
+      when .int32_literal?, .u_int32_literal?, .u_int64_literal?
         node.value.not_nil!.to_s
+      when .failure_variant?
+        tag = node.value.not_nil!.to_s
+        @tree.failure_type.try(&.enum_value?) ? enum_tag_constant(tag) : tag
+      when .enum_literal?
+        emit_enum_literal(node)
       when .bool?
         node.bool_value.not_nil! ? "true" : "false"
       when .union_wrap?
@@ -640,7 +646,7 @@ module AdamasV2
         error = temp
         @lines << "  #{error} = load #{llvm_type(failure_type)}, ptr %callerr#{node.ref.index}, align #{llvm_alignment(failure_type)}"
         if handler = node.handler
-          emit_failure_handler(node, handler, error, label_id, success_label, invalid_label)
+          emit_failure_handler(node, handler, error, failure_type, label_id, success_label, invalid_label)
         else
           emit_store(failure_type, error, "%error")
           @lines << "  ret i2 1"
@@ -666,11 +672,12 @@ module AdamasV2
       result
     end
 
-    private def emit_failure_handler(node : ScalarNode, handler : ScalarFailureHandler, error : String,
+    private def emit_failure_handler(node : ScalarNode, handler : ScalarFailureHandler, error : String, failure_type : ScalarValueType,
                                      label_id : Int32, success_label : String, invalid_label : String) : Nil
       tags = handler.tags
       unless tags.empty?
-        @lines << "  switch i32 #{error}, label %#{invalid_label} ["
+        tag = failure_type.enum_value? ? emit_enum_tag(error) : error
+        @lines << "  switch i32 #{tag}, label %#{invalid_label} ["
         tags.each_with_index { |tag, index| @lines << "    i32 #{tag}, label %recover.#{label_id}.#{index}" }
         @lines << "  ]"
       end
@@ -692,35 +699,44 @@ module AdamasV2
 
     private def emit_match(node : ScalarNode) : String?
       plan = node.match_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match has no dispatch plan")
-      subject_ref = node.children.first
+      children = node.children
+      subject_ref = children.first
       subject = emit_value(subject_ref) || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match subject has no LLVM value")
+      subject_type = @tree.value_type(subject_ref)
       label_id = @next_label
       @next_label += 1
       invalid_label = "match.invalid.#{label_id}"
-      emit_match_switch(plan, subject, @tree.value_type(subject_ref), label_id, invalid_label)
+      ordered = plan.guard_count > 0 || plan.tests.any? { |tests| !tests.empty? }
+      if ordered
+        emit_match_search(children, plan, subject, subject_type, (0...plan.arm_count).to_a, label_id, invalid_label)
+      else
+        emit_match_switch(plan, subject, subject_type, label_id, invalid_label)
+      end
       emit_label(invalid_label)
       @lines << "  unreachable"
-      emit_match_arms(node, plan, node.children.skip(1), label_id)
+      emit_match_arms(node, plan, plan.arm_refs(children), label_id,
+        ordered ? nil : subject, ordered ? nil : subject_type)
     end
 
     private def emit_match_call(node : ScalarNode) : String?
       plan = node.match_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall has no dispatch plan")
-      success_index = plan.success_index || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall has no success arm")
       target = resolve_call_entry(node)
       failure_type = target.body.failure_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall target has no typed failure")
-      unless !@direct_export && llvm_type(failure_type) == "i32" && node.call_result_type == target.result_type
-        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall requires a typed result and i32 error tags")
+      success_indices = plan.success_indices
+      unless !@direct_export && node.call_result_type == target.result_type && !success_indices.empty?
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall requires a typed result and success arms")
       end
 
       children = node.children
-      argument_count = target.parameter_types.size
-      arms = children.skip(argument_count)
-      unless arms.size == plan.keys.size && success_index >= 0 && success_index < arms.size
+      parameter_types = target.parameter_types
+      argument_count = parameter_types.size
+      arms = plan.arm_refs(children)
+      unless arms.size == plan.arm_count
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall arms differ from its dispatch plan")
       end
       values = [] of String
       children.first(argument_count).each_with_index do |argument, index|
-        type = target.parameter_types[index]
+        type = parameter_types[index]
         unless @tree.value_type(argument) == type
           raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall argument type differs from validated target")
         end
@@ -734,30 +750,52 @@ module AdamasV2
 
       label_id = @next_label
       @next_label += 1
+      success_label = "match.success.#{label_id}"
       failure_label = "match.failure.#{label_id}"
       overflow_label = "match.overflow.#{label_id}"
       invalid_label = "match.invalid.#{label_id}"
+      ordered = plan.guard_count > 0 || plan.tests.any? { |tests| !tests.empty? } || success_indices.size != 1
       @lines << "  switch i2 #{status}, label %#{invalid_label} ["
-      @lines << "    i2 0, label %match.arm.#{label_id}.#{success_index}"
+      if ordered
+        @lines << "    i2 0, label %#{success_label}"
+      else
+        @lines << "    i2 0, label %match.arm.#{label_id}.#{success_indices.first}"
+      end
       @lines << "    i2 1, label %#{failure_label}"
       @lines << "    i2 2, label %#{overflow_label}"
       @lines << "  ]"
+      if ordered
+        emit_label(success_label)
+        result = temp
+        @lines << "  #{result} = load #{llvm_type(target.result_type)}, ptr %callout#{node.ref.index}, align #{llvm_alignment(target.result_type)}"
+        emit_match_search(children, plan, result, target.result_type, success_indices, label_id, invalid_label)
+      end
       emit_label(failure_label)
       error = temp
-      @lines << "  #{error} = load i32, ptr %callerr#{node.ref.index}, align 4"
-      emit_match_switch(plan, error, failure_type, label_id, invalid_label)
+      @lines << "  #{error} = load #{llvm_type(failure_type)}, ptr %callerr#{node.ref.index}, align #{llvm_alignment(failure_type)}"
+      if ordered
+        success_set = success_indices.to_set
+        indices = (0...plan.arm_count).reject { |index| success_set.includes?(index) }
+        emit_match_search(children, plan, error, failure_type, indices, label_id, invalid_label)
+      else
+        emit_match_switch(plan, error, failure_type, label_id, invalid_label)
+      end
       emit_label(overflow_label)
       emit_overflow_exit
       emit_label(invalid_label)
       @lines << "  unreachable"
-      emit_match_arms(node, plan, arms, label_id)
+      emit_match_arms(node, plan, arms, label_id, nil, nil, ordered ? nil : failure_type)
     end
 
+    # The switch fast path is valid only when each matching key has one arm
+    # and no guard or nested test can fall through to a later arm.
     private def emit_match_switch(plan : ScalarMatchPlan, subject : String, type : ScalarValueType,
                                   label_id : Int32, invalid_label : String) : Nil
-      unless type.bool? || type.int32? || type.u_int32? || type.u_int64? || type.enum_value?
+      unless type.bool? || type.int32? || type.u_int32? || type.u_int64? || type.enum_value? || type.byte_unit? || type.frame_status?
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match subject has no supported switch type")
       end
+      switch_type = type.enum_value? ? "i32" : llvm_type(type)
+      switch_value = type.enum_value? ? emit_enum_tag(subject) : subject
       default_label = if index = plan.fallback_index
                         "match.arm.#{label_id}.#{index}"
                       else
@@ -767,31 +805,128 @@ module AdamasV2
       if keys.all?(&.empty?)
         @lines << "  br label %#{default_label}"
       else
-        @lines << "  switch #{llvm_type(type)} #{subject}, label %#{default_label} ["
+        @lines << "  switch #{switch_type} #{switch_value}, label %#{default_label} ["
         keys.each_with_index do |arm_keys, index|
-          arm_keys.each { |key| @lines << "    #{llvm_type(type)} #{key}, label %match.arm.#{label_id}.#{index}" }
+          arm_keys.each { |key| @lines << "    #{switch_type} #{key}, label %match.arm.#{label_id}.#{index}" }
         end
         @lines << "  ]"
       end
     end
 
-    private def emit_match_arms(node : ScalarNode, plan : ScalarMatchPlan, arms : Array(NodeRef), label_id : Int32) : String?
-      unless arms.size == plan.keys.size
+    # Search only the arms belonging to the current value channel. Each guard
+    # is evaluated after its pattern and bindings, and false resumes the search.
+    private def emit_match_search(children : Array(NodeRef), plan : ScalarMatchPlan, subject : String, type : ScalarValueType,
+                                  indices : Array(Int32), label_id : Int32, invalid_label : String) : Nil
+      guards = plan.guard_refs(children)
+      keys = plan.keys
+      tests = plan.tests
+      bindings = plan.bindings
+      first = indices.first?
+      @lines << "  br label %#{first ? "match.search.#{label_id}.#{first}" : invalid_label}"
+      indices.each_with_index do |index, position|
+        search_label = "match.search.#{label_id}.#{index}"
+        prepare_label = "match.prepare.#{label_id}.#{index}"
+        next_label = if following = indices[position + 1]?
+                       "match.search.#{label_id}.#{following}"
+                     else
+                       invalid_label
+                     end
+        test_label = "match.test.#{label_id}.#{index}.0"
+        matched_label = tests[index].empty? ? prepare_label : test_label
+        emit_label(search_label)
+        if keys[index].empty?
+          @lines << "  br label %#{matched_label}"
+        else
+          matched = emit_match_key_test(subject, type, keys[index])
+          @lines << "  br i1 #{matched}, label %#{matched_label}, label %#{next_label}"
+        end
+        tests[index].each_with_index do |test, test_index|
+          emit_label("match.test.#{label_id}.#{index}.#{test_index}")
+          value = emit_match_component(subject, type, test.offset, test.type)
+          matched = emit_match_key_test(value, test.type, [test.key])
+          following_test = test_index + 1 < tests[index].size ? "match.test.#{label_id}.#{index}.#{test_index + 1}" : prepare_label
+          @lines << "  br i1 #{matched}, label %#{following_test}, label %#{next_label}"
+        end
+        emit_label(prepare_label)
+        emit_match_bindings(bindings[index], subject, type)
+        if guard = guards[index]
+          condition = emit_value(guard) || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match guard has no LLVM value")
+          @lines << "  br i1 #{condition}, label %match.arm.#{label_id}.#{index}, label %#{next_label}"
+        else
+          @lines << "  br label %match.arm.#{label_id}.#{index}"
+        end
+      end
+    end
+
+    private def emit_match_key_test(subject : String, type : ScalarValueType, keys : Array(String)) : String
+      value = type.enum_value? ? emit_enum_tag(subject) : subject
+      storage = type.enum_value? ? "i32" : llvm_type(type)
+      result : String? = nil
+      keys.each do |key|
+        matched = temp
+        @lines << "  #{matched} = icmp eq #{storage} #{value}, #{key}"
+        if previous = result
+          combined = temp
+          @lines << "  #{combined} = or i1 #{previous}, #{matched}"
+          result = combined
+        else
+          result = matched
+        end
+      end
+      result || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match key test is empty")
+    end
+
+    private def emit_match_component(subject : String, subject_type : ScalarValueType, offset : Int32, type : ScalarValueType,
+                                     width : Int32 = 1) : String
+      if offset == 0 && subject_type == type
+        return subject
+      end
+      unless subject_type.enum_value? && enum_word_count > 1
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match field requires a packed enum subject")
+      end
+      if type.enum_value?
+        value = "zeroinitializer"
+        width.times do |word_index|
+          value = emit_enum_insert(value, emit_enum_word(subject, offset + word_index), word_index)
+        end
+        value
+      else
+        emit_from_word(type, emit_enum_word(subject, offset))
+      end
+    end
+
+    private def emit_match_bindings(bindings : Array(ScalarMatchBinding), subject : String, type : ScalarValueType) : Nil
+      bindings.each do |binding|
+        unless @local_types[binding.slot] == binding.type
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match binding type differs from its local")
+        end
+        value = emit_match_component(subject, type, binding.offset, binding.type, binding.width)
+        emit_store(binding.type, value, "%local#{binding.slot}")
+      end
+    end
+
+    private def emit_match_arms(node : ScalarNode, plan : ScalarMatchPlan, arms : Array(NodeRef), label_id : Int32,
+                                subject : String? = nil, subject_type : ScalarValueType? = nil,
+                                call_failure_type : ScalarValueType? = nil) : String?
+      unless arms.size == plan.arm_count
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match arms differ from its dispatch plan")
       end
       type = @tree.value_type(node.ref)
       merge_label = "match.merge.#{label_id}"
+      bindings = plan.bindings
+      success_indices = plan.success_indices.to_set
       arms.each_with_index do |arm, index|
         emit_label("match.arm.#{label_id}.#{index}")
-        if plan.success_index == index
-          if slot = plan.binding_slot
-            result_type = node.call_result_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall binding has no result type")
-            unless @local_types[slot] == result_type
-              raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall binding type differs from the result")
-            end
+        if !bindings[index].empty? && (subject || call_failure_type)
+          if subject && subject_type
+            emit_match_bindings(bindings[index], subject, subject_type)
+          else
+            success = success_indices.includes?(index)
+            binding_type = success ? node.call_result_type.not_nil! : call_failure_type.not_nil!
+            pointer = success ? "%callout#{node.ref.index}" : "%callerr#{node.ref.index}"
             value = temp
-            @lines << "  #{value} = load #{llvm_type(result_type)}, ptr %callout#{node.ref.index}#{local_alignment(result_type)}"
-            emit_store(result_type, value, "%local#{slot}")
+            @lines << "  #{value} = load #{llvm_type(binding_type)}, ptr #{pointer}#{local_alignment(binding_type)}"
+            emit_match_bindings(bindings[index], value, binding_type)
           end
         end
         value = emit_value(arm)
@@ -811,11 +946,95 @@ module AdamasV2
       result
     end
 
+    # All private enums in a source unit share the same word layout when any
+    # variant carries a payload. Unit-only programs keep the original i32 ABI.
+    private def enum_word_count : Int32
+      1 + (@tree.match_context.try(&.domains.payload_words) || 0)
+    end
+
+    private def enum_tag_constant(tag : String) : String
+      return tag if enum_word_count == 1
+      "[" + (["i64 #{tag}"] + Array.new(enum_word_count - 1, "i64 0")).join(", ") + "]"
+    end
+
+    private def emit_enum_word(value : String, offset : Int32) : String
+      unless enum_word_count > 1 && offset >= 0 && offset < enum_word_count
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "enum word offset is outside its private layout")
+      end
+      result = temp
+      @lines << "  #{result} = extractvalue #{llvm_type(ScalarValueType::EnumValue)} #{value}, #{offset}"
+      result
+    end
+
+    private def emit_enum_tag(value : String) : String
+      return value if enum_word_count == 1
+      word = emit_enum_word(value, 0)
+      tag = temp
+      @lines << "  #{tag} = trunc i64 #{word} to i32"
+      tag
+    end
+
+    private def emit_to_word(type : ScalarValueType, value : String) : String
+      return value if type.u_int64? || type.byte_unit?
+      conversion = case type
+                   when .bool?, .u_int32?       then "zext"
+                   when .int32?, .frame_status? then "sext"
+                   else
+                     raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "unsupported enum field type")
+                   end
+      result = temp
+      @lines << "  #{result} = #{conversion} #{llvm_type(type)} #{value} to i64"
+      result
+    end
+
+    private def emit_from_word(type : ScalarValueType, word : String) : String
+      return word if type.u_int64? || type.byte_unit?
+      unless type.bool? || type.int32? || type.u_int32? || type.frame_status?
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "unsupported enum field type")
+      end
+      result = temp
+      @lines << "  #{result} = trunc i64 #{word} to #{llvm_type(type)}"
+      result
+    end
+
+    private def emit_enum_insert(value : String, word : String, offset : Int32) : String
+      unless enum_word_count > 1 && offset >= 0 && offset < enum_word_count
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "enum word offset is outside its private layout")
+      end
+      result = temp
+      @lines << "  #{result} = insertvalue #{llvm_type(ScalarValueType::EnumValue)} #{value}, i64 #{word}, #{offset}"
+      result
+    end
+
+    private def emit_enum_literal(node : ScalarNode) : String
+      tag = node.value.not_nil!.to_s
+      context = @tree.match_context || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "enum literal requires a match context")
+      fields = context.domains.fields_for(node.name.not_nil!)
+      children = node.children
+      unless fields.size == children.size
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "enum literal fields differ from its declared layout")
+      end
+      return tag if enum_word_count == 1
+      value = enum_tag_constant(tag)
+      fields.each_with_index do |field, index|
+        child = emit_value(children[index]) || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "enum field has no value")
+        if field.type.enum_value?
+          field.width.times do |word_index|
+            word = emit_enum_word(child, word_index)
+            value = emit_enum_insert(value, word, field.offset + word_index)
+          end
+        else
+          value = emit_enum_insert(value, emit_to_word(field.type, child), field.offset)
+        end
+      end
+      value
+    end
+
     private def llvm_type(type : ScalarValueType) : String
       case type
       when .int32?                     then "i32"
       when .frame_status?              then "i32"
-      when .enum_value?                then "i32"
+      when .enum_value?                then enum_word_count == 1 ? "i32" : "[#{enum_word_count} x i64]"
       when .u_int32?                   then "i32"
       when .u_int64?                   then "i64"
       when .byte_offset?, .byte_count? then "i64"
@@ -830,11 +1049,12 @@ module AdamasV2
 
     private def llvm_alignment(type : ScalarValueType) : Int32
       case type
-      when .int32?, .frame_status?, .u_int32?, .enum_value? then 4
-      when .u_int64?                                        then 8
-      when .byte_offset?, .byte_count?, .byte_view?         then 8
-      when .frame_output?                                   then 8
-      else                                                       1
+      when .int32?, .frame_status?, .u_int32?       then 4
+      when .enum_value?                             then enum_word_count == 1 ? 4 : 8
+      when .u_int64?                                then 8
+      when .byte_offset?, .byte_count?, .byte_view? then 8
+      when .frame_output?                           then 8
+      else                                               1
       end
     end
 

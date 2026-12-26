@@ -233,6 +233,10 @@ module AdamasV2
         start_byte = (abstract_keyword || open).span.start_byte
         name_path = parse_path("#{declaration_kind} name")
         children = [name_path]
+        if declaration_kind == "enum" && @session.language_profile.experimental_adamas?
+          enum_name = @session.node_for(name_path).children.map { |ref| @session.node_for(ref).name }.join("::")
+          @session.register_enum(enum_name)
+        end
         @session.skip_horizontal_and_comments
 
         if @session.current_token.try(&.kind.left_paren?)
@@ -561,7 +565,11 @@ module AdamasV2
           elsif token.kind.constant?
             @session.consume_item
             @session.skip_horizontal_space
-            if assignment = @session.current_token
+            if @session.language_profile.experimental_adamas? && (opening = @session.current_token) && opening.kind.left_paren? &&
+               token.span.end_byte == opening.span.start_byte
+              members << parse_payload_member(token, opening, context)
+              ensure_enum_member_terminator!
+            elsif assignment = @session.current_token
               if assignment.kind.assign?
                 @session.consume_item
                 skip_enum_value_prefix_trivia
@@ -600,6 +608,48 @@ module AdamasV2
           @session.unsupported(item.span, "enum member syntax is outside the parser slice")
         end
         separated = consume_declaration_separators
+      end
+    end
+
+    private def parse_payload_member(name : ParseToken, opening : ParseToken, context : StatementContext) : NodeRef
+      @session.with_nesting(opening.span, "enum payload") do
+        @session.consume_item
+        fields = [] of NodeRef
+        loop do
+          @session.skip_horizontal_and_comments
+          field = @session.current_token
+          unless field && field.kind.identifier?
+            @session.reject(field.try(&.span) || @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a payload field name")
+          end
+          @session.consume_item
+          @session.skip_horizontal_and_comments
+          @session.with_scan_decision(LexScanDecision::TypeColon) do
+            colon = @session.current_token
+            unless colon && colon.kind.colon?
+              @session.reject(colon.try(&.span) || @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ':' after payload field")
+            end
+            @session.consume_item
+          end
+          type = @expressions.parse_type("enum payload", context)
+          fields << @session.append(SyntaxNodeKind::EnumPayloadField,
+            @session.source_span(field.span.start_byte, @session.span_for(type).end_byte),
+            name: field.value, name_span: field.span, children: [type])
+          @session.skip_horizontal_and_comments
+          delimiter = @session.current_token
+          unless delimiter
+            @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after payload field")
+          end
+          if delimiter.kind.right_paren?
+            @session.consume_item
+            return @session.append(SyntaxNodeKind::EnumMember,
+              @session.source_span(name.span.start_byte, delimiter.span.end_byte),
+              name: name.value, value: "payload", name_span: name.span, children: fields)
+          end
+          unless delimiter.kind.comma?
+            @session.reject(delimiter.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after payload field")
+          end
+          @session.consume_item
+        end
       end
     end
 

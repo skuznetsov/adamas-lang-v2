@@ -1047,7 +1047,7 @@ generated header.
 |---|---|
 | Primary constructors, grouped field types, `Self` and expression-bodied definitions | Keep field and method roles visible. Check shadowing, initialization order, and the readable ordinary definition form. |
 | UFCS and extension methods | Pin precedence and diagnostics when both a real member and an in-scope free function match. |
-| Algebraic data types, destructuring and exhaustive `match` | The [native scalar slice](ADAMAS_MATCH_SDD.md) rejects omitted closed variants. Extend coverage to payloads and cross-file consumers while preserving ordinary inheritance and open hierarchy semantics. |
+| Algebraic data types, destructuring and exhaustive `match` | The [native scalar slice](ADAMAS_MATCH_SDD.md) checks nested variant fields and excludes guarded arms from coverage. Extend this check to cross-file consumers while preserving ordinary inheritance and open hierarchy semantics. |
 | Contextual construction, short lambdas and pipelines | Check for ambiguous conversions and capture behavior. A fused pipeline needs the same observation order, results and exceptions as the explicit pipeline. |
 | Declared wire layout and nominal byte units | Start with byte reads and checked offsets in `frame.adm`. Qualify a layout declaration against those reads with explicit endianness, field widths, alignment and truncation. Qualify distinct offset and count types by rejecting their interchange. |
 | Ownership across calls | Propose explicit borrow and transfer contracts at public and FFI boundaries after the shadow analysis. Track mutation and retention independently. Infer within a checked body where coverage suffices. See the [memory experiment](MEMORY_SDD.md#first-bounded-memory-slice). |
