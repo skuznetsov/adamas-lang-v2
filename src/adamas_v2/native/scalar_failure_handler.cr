@@ -27,6 +27,9 @@ module AdamasV2
              wrapper.call_form.try(&.parenthesized_direct?) && !refs.empty?
         raise ArgumentError.new("a failure handler requires a direct call")
       end
+      if domain.try(&.has_payload?)
+        raise ArgumentError.new("use match to handle errors with fields")
+      end
       if wrapper.name == "export_result"
         unless status_map && domain && domain.same?(status_map.domain) && result_type.int32?
           raise ArgumentError.new("export_result requires the mapped fallible call of the root C export")

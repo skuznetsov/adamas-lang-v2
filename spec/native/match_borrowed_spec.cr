@@ -68,6 +68,43 @@ private MATCH_BORROWED_READ = <<-ADM
   ADM
 
 describe "Native Adamas match with borrowed bytes" do
+  it "lowers bound success names in comparison chains in guards and bodies" do
+    source = <<-ADM
+      enum ReadError
+        Short
+      end
+      def read(n : Int32) : Int32 fails ReadError
+        n
+      end
+      fun classify(n : Int32) : Int32
+        match read(n)
+        when ok(v) if 0 < v < 10
+          if 2 < v < 8
+            1
+          else
+            2
+          end
+        when ok(v) then v
+        when ReadError::Short then -1
+        end
+      end
+      ADM
+    with_match_borrowed_product(source) do |product, directory|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message) ||
+                                        product.snapshot.diagnostics.first?.try(&.message)
+      run_match_borrowed_client(product.native_result.not_nil!.export_paths.not_nil!, directory, <<-C)
+        #include "scalar_export.h"
+        int main(void) {
+          if (classify(-2) != -2) return 1;
+          if (classify(1) != 2) return 2;
+          if (classify(5) != 1) return 3;
+          if (classify(9) != 2) return 4;
+          return classify(10) != 10;
+        }
+        C
+    end
+  end
+
   {"debug", "release"}.each do |mode|
     it "dispatches the read result and unsigned word values through a C client in #{mode}" do
       source = MATCH_BORROWED_READ + <<-ADM
@@ -240,6 +277,44 @@ describe "Native Adamas match receiver scope" do
           return classify_count(bytes, 2) != 42 || classify_count(bytes, 1) != 0;
         }
         C
+    end
+  end
+end
+
+describe "Native Adamas match with private payloads and borrowed reads" do
+  {"debug", "release"}.each do |mode|
+    it "keeps a unit read failure distinct from a successful UInt32 field in #{mode}" do
+      source = MATCH_BORROWED_READ + <<-ADM
+
+        enum Packet
+          Word(n : UInt32)
+          Empty
+        end
+        fun inspect_word(bytes : BorrowedBytes) : UInt32
+          packet = match read_word(bytes)
+          when ok(n) then Packet::Word(n)
+          when ReadError::Short then Packet::Empty
+          end
+          match packet
+          when Packet::Word(n) if n > 32767_u32 then n
+          when Packet::Word(_) then 41_u32
+          when Packet::Empty then 42_u32
+          end
+        end
+        ADM
+      with_match_borrowed_product(source, mode) do |product, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message) ||
+                                          product.snapshot.diagnostics.first?.try(&.message)
+        run_match_borrowed_client(product.native_result.not_nil!.export_paths.not_nil!, directory, <<-C)
+          #include "scalar_export.h"
+          int main(void) {
+            const uint8_t words[] = {0xff, 0xff, 0, 1};
+            if (inspect_word(words, 1) != 42) return 1;
+            if (inspect_word(words, 2) != 65535) return 2;
+            return inspect_word(words + 2, 2) != 41;
+          }
+          C
+      end
     end
   end
 end

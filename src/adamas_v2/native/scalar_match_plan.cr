@@ -1,5 +1,6 @@
 require "./declared_failure_domain"
 require "./scalar_ir"
+require "./scalar_match_patterns"
 require "set"
 
 module AdamasV2
@@ -23,11 +24,16 @@ module AdamasV2
     getter fallback_index : Int32?
     getter success_index : Int32?
     getter binding_slot : Int32?
+    getter guard_count : Int32
 
     @keys : Array(Array(String))
     @arms : Array(NodeRef)
     @binding_name : String?
     @fallible : Bool
+    @guards : Array(NodeRef?)
+    @success_indices : Array(Int32)
+    @bindings : Array(Array(ScalarMatchBinding))
+    @tests : Array(Array(ScalarMatchTest))
 
     private def initialize(
       @tree : SyntaxTree,
@@ -41,10 +47,19 @@ module AdamasV2
       @binding_slot : Int32?,
       binding_name : String?,
       @fallible : Bool,
+      guards : Array(NodeRef?),
+      success_indices : Array(Int32),
+      bindings : Array(Array(ScalarMatchBinding)),
+      tests : Array(Array(ScalarMatchTest)),
     )
       @keys = keys.map { |list| list.map { |key| String.new(key.to_slice) } }
       @arms = arms.dup
       @binding_name = binding_name.try { |name| String.new(name.to_slice) }
+      @guards = guards.dup
+      @guard_count = guards.count { |guard| !guard.nil? }
+      @success_indices = success_indices.dup
+      @bindings = bindings.map(&.dup)
+      @tests = tests.map(&.dup)
     end
 
     def self.local_name(slot : Int32) : String
@@ -55,9 +70,51 @@ module AdamasV2
       @arms.size
     end
 
+    def tail_count : Int32
+      arm_count + @guard_count
+    end
+
+    def guards : Array(NodeRef?)
+      @guards.dup
+    end
+
+    def success_indices : Array(Int32)
+      @success_indices.dup
+    end
+
+    def bindings : Array(Array(ScalarMatchBinding))
+      @bindings.map(&.dup)
+    end
+
+    def tests : Array(Array(ScalarMatchTest))
+      @tests.map(&.dup)
+    end
+
+    # Scalar IR children retain source order, including guards immediately
+    # before their respective bodies.
+    def arm_refs(children : Array(NodeRef)) : Array(NodeRef)
+      tail_refs(children).map { |pair| pair[1] }
+    end
+
+    def guard_refs(children : Array(NodeRef)) : Array(NodeRef?)
+      tail_refs(children).map { |pair| pair[0] }
+    end
+
+    private def tail_refs(children : Array(NodeRef)) : Array(Tuple(NodeRef?, NodeRef))
+      raise ArgumentError.new("native match lost its arms") if children.size < tail_count
+      index = children.size - tail_count
+      @guards.map do |guard|
+        guard_ref = guard ? children[index] : nil
+        index += 1 if guard
+        body = children[index]
+        index += 1
+        {guard_ref, body}
+      end
+    end
+
     def result_type(children : Array(NodeRef), &type_of : NodeRef -> ScalarValueType?) : ScalarValueType
       result : ScalarValueType? = nil
-      children.last(arm_count).each do |ref|
+      arm_refs(children).each do |ref|
         next unless type = yield ref
         if type.no_value? || type.call_scoped_handle? || type.int32_or_bool?
           raise ScalarMatchError.new(@node.span, "native match arms must produce scalar values")
@@ -94,6 +151,7 @@ module AdamasV2
       *,
       fallible : Bool = false,
       binding_slot : Int32? = nil,
+      success_domain : DeclaredFailureDomain? = nil,
     ) : self
       # Do not trust virtual accessors on a subclass or a node from a
       # different arena. The diagnostic is always anchored in this tree.
@@ -129,13 +187,27 @@ module AdamasV2
         raise ScalarMatchError.new(node.span, "native match requires a supported scalar subject")
       end
 
+      if fallible && type.enum_value? && !success_domain
+        raise ScalarMatchError.new(node.span, "native enum success requires one declared enum domain")
+      end
+      if success_domain && (!fallible || !type.enum_value? || success_domain.class != DeclaredFailureDomain || !success_domain.bound_to?(tree) || success_domain.type_names.size != 1)
+        raise ScalarMatchError.new(node.span, "native match has an incompatible success domain")
+      end
+
       keys = [] of Array(String)
       arms = [] of NodeRef
+      guards = [] of NodeRef?
+      bindings = [] of Array(ScalarMatchBinding)
+      tests = [] of Array(ScalarMatchTest)
+      success_indices = [] of Int32
       fallback_index : Int32? = nil
-      success_index : Int32? = nil
       success_name : String? = nil
-      success_slot : Int32? = nil
-      seen = Set(String).new
+      next_slot = binding_slot
+      # Every root pattern has one explicit discriminator. Check only rows
+      # with that discriminator so distinct integer and unit arms stay linear.
+      rows = Hash(String, Array(Array(ScalarPattern))).new { |hash, key| hash[key] = [] of Array(ScalarPattern) }
+      success_rows = [] of Array(ScalarPattern)
+      coverage = ScalarPatternCoverage.new(domain || success_domain)
       children = node.children
       if children.size < 2
         raise ScalarMatchError.new(node.span, "native match requires at least one when arm")
@@ -149,6 +221,9 @@ module AdamasV2
           end
           fallback_index = index
           keys << [] of String
+          guards << nil
+          bindings << [] of ScalarMatchBinding
+          tests << [] of ScalarMatchTest
           arms << body_ref!(tree, arm)
           next
         end
@@ -162,56 +237,89 @@ module AdamasV2
         end
         arms << body_ref!(tree, body)
         patterns = header.children.map { |ref| tree.resolve(ref) }
+        guard = header.value == "guard" ? patterns.pop : nil
+        guards << guard.try(&.ref)
+        arm_bindings = [] of ScalarMatchBinding
+        arm_tests = [] of ScalarMatchTest
+        arm_keys = [] of String
+        used_names = Set(String).new
         if fallible && patterns.any? { |pattern| ok_pattern?(pattern) }
           unless patterns.size == 1
             raise ScalarMatchError.new(header.span, "native match ok arm must be separate")
           end
           pattern = patterns.first
-          if success_index
+          success_wildcard = wildcard(type, success_domain.try(&.type_names) || [] of String)
+          unless coverage.useful?(success_rows, [success_wildcard], pattern.span)
             raise ScalarMatchError.new(pattern.span, "duplicate native match ok arm")
           end
-          name = ok_binding!(tree, pattern)
-          if name
-            slot = binding_slot
-            unless slot && slot >= 0
-              raise ScalarMatchError.new(pattern.span, "native match ok binding requires a local slot")
+          argument = ok_argument!(tree, pattern)
+          pointer = [next_slot] of Int32?
+          success_pattern = if argument
+                              parse_pattern!(tree, argument, type, success_domain, success_domain.try(&.type_names) || [] of String,
+                                0, true, true, arm_bindings, arm_tests, used_names, pointer)
+                            else
+                              wildcard(type, success_domain.try(&.type_names) || [] of String)
+                            end
+          next_slot = pointer[0]
+          unless coverage.useful?(success_rows, [success_pattern], pattern.span)
+            raise ScalarMatchError.new(pattern.span, "duplicate native match ok arm")
+          end
+          success_rows << [success_pattern] unless guard
+          success_indices << index
+          success_name ||= arm_bindings.first?.try(&.name) if arm_bindings.first?.try(&.offset) == 0
+        else
+          alternatives = Set(String).new
+          patterns.each do |pattern|
+            pointer = [next_slot] of Int32?
+            parsed = parse_pattern!(tree, pattern, fallible ? ScalarValueType::EnumValue : type, domain,
+              domain.try(&.type_names) || [] of String, 0, false, false, arm_bindings, arm_tests, used_names, pointer)
+            next_slot = pointer[0]
+            key = parsed.key.not_nil!
+            unless alternatives.add?(key) && coverage.useful?(rows[key], [parsed], pattern.span)
+              display = if parsed.type.enum_value?
+                          source_text(tree, pattern)
+                        elsif parsed.key
+                          literal_key!(pattern, parsed.type)[1]
+                        else
+                          source_text(tree, pattern)
+                        end
+              raise ScalarMatchError.new(pattern.span, "duplicate native match pattern #{display}")
             end
-            success_name = name
-            success_slot = slot
+            if patterns.size > 1 && (!arm_bindings.empty? || !arm_tests.empty?)
+              raise ScalarMatchError.new(header.span, "native match alternatives cannot bind or test payload fields")
+            end
+            rows[key] << [parsed] unless guard
+            arm_keys << key
           end
-          success_index = index
-          keys << [] of String
-          next
         end
-
-        arm_keys = [] of String
-        patterns.each do |pattern|
-          key, display = if fallible || type.enum_value?
-                           enum_key!(tree, pattern, domain.not_nil!)
-                         else
-                           literal_key!(pattern, type)
-                         end
-          unless seen.add?(key)
-            raise ScalarMatchError.new(pattern.span, "duplicate native match pattern #{display}")
-          end
-          arm_keys << key
-        end
+        bindings << arm_bindings
+        tests << arm_tests
         keys << arm_keys
       end
 
-      if fallible && success_index.nil?
-        raise ScalarMatchError.new(node.span, "native fallible match requires exactly one ok arm")
+      if fallible && success_indices.empty?
+        raise ScalarMatchError.new(node.span, "native fallible match requires an ok arm")
       end
 
-      # Integer subjects are open even when the authored keys happen to span
-      # a small range. Boolean and declared enum subjects have a finite set.
+      # A guard can fail. Only unguarded rows establish coverage.
       missing = if fallible || type.enum_value?
-                  domain.not_nil!.variants.reject { |_, tag| seen.includes?(tag.to_s) }.keys
+                  domain.not_nil!.variants.compact_map do |path, tag|
+                    constructor = constructor_for(domain.not_nil!, path, tag, ScalarValueType::EnumValue, domain.not_nil!.type_names)
+                    path if coverage.useful?(rows[tag.to_s], [constructor], node.span)
+                  end
                 elsif type.bool?
-                  ["false", "true"].reject { |name| seen.includes?(name == "true" ? "1" : "0") }
+                  ["false", "true"].compact_map do |name|
+                    key = name == "true" ? "1" : "0"
+                    candidate = ScalarPattern.new(type, [] of String, key, [] of ScalarPattern)
+                    name if coverage.useful?(rows[key], [candidate], node.span)
+                  end
                 else
                   nil
                 end
+      missing_success = fallible && coverage.useful?(success_rows, [wildcard(type, success_domain.try(&.type_names) || [] of String)], node.span)
+      if missing_success
+        raise ScalarMatchError.new(node.span, "non-exhaustive native match, missing ok")
+      end
       if fallback_index
         if missing && missing.empty?
           fallback = tree.resolve(children[fallback_index + 1])
@@ -225,7 +333,21 @@ module AdamasV2
         raise ScalarMatchError.new(node.span, "native match requires an else arm for #{type}")
       end
 
-      new(tree, node, type, domain, keys, arms, fallback_index, success_index, success_slot, success_name, fallible)
+      used_slot = bindings.any? { |arm_bindings| !arm_bindings.empty? } ? binding_slot : nil
+      new(tree, node, type, domain, keys, arms, fallback_index, success_indices.first?, used_slot,
+        success_name, fallible, guards, success_indices, bindings, tests)
+    end
+
+    private def self.wildcard(type : ScalarValueType, names : Array(String)) : ScalarPattern
+      ScalarPattern.new(type, names, nil, [] of ScalarPattern)
+    end
+
+    private def self.constructor_for(domain : DeclaredFailureDomain, path : String, tag : Int32,
+                                     type : ScalarValueType, names : Array(String)) : ScalarPattern
+      children = domain.fields_for(path).map do |field|
+        wildcard(field.type, field.enum_name.try { |n| [n] } || [] of String)
+      end
+      ScalarPattern.new(type, names, tag.to_s, children)
     end
 
     private def self.owned_node?(tree : SyntaxTree, node : SyntaxNode) : Bool
@@ -246,40 +368,107 @@ module AdamasV2
       (node.kind.call? || node.kind.var?) && node.name == "ok"
     end
 
-    private def self.ok_binding!(tree : SyntaxTree, pattern : SyntaxNode) : String?
+    private def self.ok_argument!(tree : SyntaxTree, pattern : SyntaxNode) : SyntaxNode?
       if pattern.children.empty? &&
          (pattern.kind.var? || (pattern.kind.call? && pattern.call_form.try(&.implicit?))) &&
          source_text(tree, pattern) == "ok"
         return nil
       end
       unless pattern.kind.call? && pattern.call_form.try(&.parenthesized_direct?) && pattern.children.size == 1
-        raise ScalarMatchError.new(pattern.span, "native match requires a bare ok binding name")
+        raise ScalarMatchError.new(pattern.span, "native match expects ok, ok(name) or an ok variant pattern")
       end
       argument = tree.resolve(pattern.children.first)
-      name = argument.name
-      bare = argument.kind.var? || (argument.kind.call? && argument.call_form.try(&.implicit?))
-      unless bare && argument.children.empty? && name && name != "self" && name != "_" &&
-             name.matches?(/\A[a-z_][a-zA-Z0-9_]*\z/) && source_text(tree, argument) == name
-        raise ScalarMatchError.new(argument.span, "native match requires a bare ok binding name")
+      unless bare_name?(tree, argument) || argument.kind.variant_application? || argument.kind.path?
+        raise ScalarMatchError.new(argument.span, "native match expects ok, ok(name) or an ok variant pattern")
       end
-      name
+      argument
+    end
+
+    private def self.bare_name?(tree : SyntaxTree, node : SyntaxNode) : Bool
+      name = node.name
+      bare = node.kind.var? || (node.kind.call? && node.call_form.try(&.implicit?))
+      !!(bare && node.children.empty? && name && name != "self" && name != "_" &&
+        name.matches?(/\A[a-z_][a-zA-Z0-9_]*\z/) && source_text(tree, node) == name)
+    end
+
+    # Root dispatch compares the first key separately. Nested discriminators
+    # and literals become ordered tests at offsets in the flattened payload.
+    private def self.parse_pattern!(
+      tree : SyntaxTree,
+      pattern : SyntaxNode,
+      type : ScalarValueType,
+      domain : DeclaredFailureDomain?,
+      names : Array(String),
+      offset : Int32,
+      allow_binding : Bool,
+      emit_test : Bool,
+      bindings : Array(ScalarMatchBinding),
+      tests : Array(ScalarMatchTest),
+      used_names : Set(String),
+      next_slot : Array(Int32?),
+    ) : ScalarPattern
+      if allow_binding && pattern.kind.wildcard_pattern?
+        return wildcard(type, names)
+      end
+      if allow_binding && bare_name?(tree, pattern)
+        name = pattern.name.not_nil!
+        unless used_names.add?(name)
+          raise ScalarMatchError.new(pattern.span, "duplicate native match binding #{name}")
+        end
+        slot = next_slot[0]
+        unless slot && slot >= 0
+          message = offset == 0 ? "native match ok binding requires a local slot" : "native match binding requires a local slot"
+          raise ScalarMatchError.new(pattern.span, message)
+        end
+        enum_name = names.first? if type.enum_value?
+        width = if type.enum_value?
+                  enum_domain = domain.try(&.nested_domain(enum_name.not_nil!))
+                  raise ScalarMatchError.new(pattern.span, "native match requires a declared enum binding") unless enum_domain
+                  1 + enum_domain.payload_words
+                else
+                  1
+                end
+        bindings << ScalarMatchBinding.new(name, slot, type, offset, width, enum_name)
+        next_slot[0] = slot + 1
+        return wildcard(type, names)
+      end
+
+      if type.enum_value?
+        path = pattern.kind.variant_application? ? tree.resolve(pattern.children.first) : pattern
+        args = pattern.kind.variant_application? ? pattern.children[1..].map { |ref| tree.resolve(ref) } : [] of SyntaxNode
+        owner = if path.kind.path? && !path.path_is_absolute && path.children.size == 2
+                  tree.resolve(path.children.first).name
+                end
+        owned_domain = owner && names.includes?(owner) ? domain.try(&.nested_domain(owner)) : nil
+        tag = owned_domain.try { |d| d.tag(tree, path) }
+        unless tag
+          description = names.join(" | ")
+          raise ScalarMatchError.new(pattern.span, "native match pattern must be a variant of #{description}")
+        end
+        variant_name = tree.resolve(path.children.last).name.not_nil!
+        full_path = "#{owner}::#{variant_name}"
+        fields = owned_domain.not_nil!.fields_for(full_path)
+        unless args.size == fields.size
+          raise ScalarMatchError.new(pattern.span, "native match variant #{full_path} requires #{fields.size} payload patterns")
+        end
+        tests << ScalarMatchTest.new(offset, type, tag.to_s) if emit_test
+        children = [] of ScalarPattern
+        args.each_with_index do |arg, index|
+          field = fields[index]
+          children << parse_pattern!(tree, arg, field.type, domain, field.enum_name.try { |n| [n] } || [] of String,
+            offset + field.offset, true, true, bindings, tests, used_names, next_slot)
+        end
+        return ScalarPattern.new(type, names, tag.to_s, children)
+      end
+
+      key, _ = literal_key!(pattern, type)
+      tests << ScalarMatchTest.new(offset, type, key) if emit_test
+      ScalarPattern.new(type, names, key, [] of ScalarPattern)
     end
 
     private def self.source_text(tree : SyntaxTree, node : SyntaxNode) : String
       span = node.span
       String.new(tree.revision.bytes[span.start_byte.to_i32...span.end_byte.to_i32])
-    end
-
-    private def self.enum_key!(
-      tree : SyntaxTree,
-      pattern : SyntaxNode,
-      domain : DeclaredFailureDomain,
-    ) : Tuple(String, String)
-      tag = domain.tag(tree, pattern)
-      unless tag
-        raise ScalarMatchError.new(pattern.span, "native match pattern must be a variant of #{domain.describe}")
-      end
-      {tag.to_s, source_text(tree, pattern)}
     end
 
     private def self.literal_key!(pattern : SyntaxNode, type : ScalarValueType) : Tuple(String, String)

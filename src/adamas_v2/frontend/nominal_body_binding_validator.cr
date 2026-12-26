@@ -9,6 +9,7 @@ module AdamasV2
   # Authenticates lexical local classification only in the nominal-body
   # expression corridor. Existing declaration owners keep their own targets.
   private class NominalBodyBindingValidator
+    include MatchPatternBindings
     @layout : SyntaxSourceLayout
     @bindings : Hash(String, NominalBodyBindingState)
     @argument_value_roots : ArgumentValueRootIndex
@@ -90,6 +91,12 @@ module AdamasV2
         walk_type_syntax(last_child(node))
       when .type_of?
         walk_type_syntax(node)
+      when .case?
+        if node.value == "match"
+          walk_expression(node)
+        else
+          node.children.each { |child| walk_top_level(node_for(child)) }
+        end
       else
         node.children.each { |child| walk_top_level(node_for(child)) }
       end
@@ -216,6 +223,12 @@ module AdamasV2
         with_copied_bindings do
           node.children.each { |child| walk_expression(node_for(child), macro_names) }
         end
+      when .case?
+        if node.value == "match"
+          walk_match_case(node) { |child| walk_expression(child, macro_names) }
+        else
+          node.children.each { |child| walk_expression(node_for(child), macro_names) }
+        end
       when .custom_collection_literal?
         unless node.children.size == 2
           raise ArgumentError.new("nominal binding: CustomCollectionLiteral requires type head and brace body")
@@ -224,6 +237,8 @@ module AdamasV2
         walk_expression(node_for(node.children[1]), macro_names)
       when .assign?
         process_assignment(node, first_child(node), macro_names)
+      when .multi_assign?
+        process_root_multi_assignment(node)
       when .op_assign?
         process_op_assignment(node, macro_names)
       when .type_declaration?
@@ -480,6 +495,14 @@ module AdamasV2
         yield
       ensure
         @bindings = outer_bindings
+      end
+    end
+
+    private def with_match_pattern_bindings(names : Array(String), &block : -> T) : T forall T
+      return yield if names.empty?
+      with_copied_bindings do
+        names.each { |name| @bindings[name] = NominalBodyBindingState::Bound }
+        yield
       end
     end
 

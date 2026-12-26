@@ -91,7 +91,7 @@ module AdamasV2
       @parameter_types = parameter_types.dup
       raise ArgumentError.new("function call result type must carry a value") if @result_type.no_value?
       raise ArgumentError.new("function parameter types must carry values") if @parameter_types.any?(&.no_value?)
-      if (failure_type = @failure_type) && !failure_type.typed_failure_payload?
+      if (failure_type = @failure_type) && !failure_type.typed_failure_payload? && !(failure_type.enum_value? && @failure_domain)
         raise ArgumentError.new("function error type is outside the typed scalar failure slice")
       end
     end

@@ -1,7 +1,62 @@
 module AdamasV2
+  # Match constructors declare their payload names for the guard and body.
+  # The same traversal is used when parsing and when replaying lexical scopes.
+  private module MatchPatternBindings
+    private def each_match_pattern_leaf(
+      node : SyntaxNode,
+      argument : Bool = false,
+      &block : SyntaxNode, String? ->
+    ) : Nil
+      if node.kind.variant_application?
+        node.children.skip(1).each do |child|
+          each_match_pattern_leaf(node_for(child), true, &block)
+        end
+      elsif node.kind.call? && node.name == "ok" && node.children.size == 1
+        each_match_pattern_leaf(node_for(node.children.first), true, &block)
+      else
+        name = node.name
+        binding = node.kind.var? || (argument && node.kind.call? && node.call_form == CallForm::Implicit)
+        if binding && node.children.empty? && name && name != "self" && name != "_" &&
+           ContextualNameGrammar.local_binding_name?(name)
+          yield node, name
+        else
+          yield node, nil
+        end
+      end
+    end
+
+    private def walk_match_case(match : SyntaxNode, &walk : SyntaxNode ->) : Nil
+      walk.call(node_for(match.children.first))
+      match.children.skip(1).each do |arm_ref|
+        arm = node_for(arm_ref)
+        unless arm.kind.when_arm?
+          walk.call(arm)
+          next
+        end
+        header = node_for(arm.children[0])
+        patterns = header.value == "guard" ? header.children[0...-1] : header.children
+        names = [] of String
+        patterns.each do |pattern|
+          each_match_pattern_leaf(node_for(pattern)) do |leaf, name|
+            if name
+              names << name
+            else
+              walk.call(leaf)
+            end
+          end
+        end
+        with_match_pattern_bindings(names) do
+          walk.call(node_for(header.children.last)) if header.value == "guard"
+          walk.call(node_for(arm.children[1]))
+        end
+      end
+    end
+  end
+
   # Owns the bounded statement-form Case grammar. Statement dispatch supplies
   # the existing expression/assignment routes and a Case-arm continuation.
   private class CaseParser
+    include MatchPatternBindings
     @session : ParseSession
     @transfer_entry_guard : CommonTransferEntryGuard
 
@@ -33,7 +88,7 @@ module AdamasV2
         else_arm : NodeRef? = nil
         while token = @session.current_token
           break unless token.kind.keyword? && token.value == "when"
-          arms << parse_when_arm(token, subject, context, statements, expressions, loop_transfers_authorized)
+          arms << parse_when_arm(token, subject, context, statements, expressions, loop_transfers_authorized, spelling == "match")
         end
 
         if token = @session.current_token
@@ -98,47 +153,80 @@ module AdamasV2
       statements : StatementContinuation,
       expressions : ExpressionContinuation,
       loop_transfers_authorized : Bool,
+      match_syntax : Bool,
     ) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
-      conditions = parse_conditions(subject, context, expressions)
-      header = @session.append(
-        SyntaxNodeKind::WhenHeader,
-        @session.source_span(keyword.span.start_byte, @session.span_for(conditions.last).end_byte),
-        children: conditions
-      )
-      then_keyword = @session.current_token
-      if then_keyword && then_keyword.kind.keyword? && then_keyword.value == "then"
-        @session.consume_item
-        if consume_optional_line_breaks(
-             context,
-             symbol_expression_entry: true,
-             initial_symbol_expression_entry: true,
-           )
-          body_statements = parse_arm_body(context, statements, loop_transfers_authorized)
-        else
-          body_statements = parse_inline_case_body(
-            context,
-            statements,
-            loop_transfers_authorized,
-            "when arm",
-            "then requires one same-line statement or a line break"
-          )
+      conditions = if match_syntax
+                     @session.with_match_pattern { parse_conditions(subject, context, expressions) }
+                   else
+                     parse_conditions(subject, context, expressions)
+                   end
+      names = [] of String
+      if match_syntax
+        conditions.each do |condition|
+          each_match_pattern_leaf(node_for(condition)) do |_leaf, name|
+            names << name if name
+          end
         end
-      else
-        consume_required_line_breaks!(context, "when header requires a line break before its body", symbol_expression_entry: true)
-        body_statements = parse_arm_body(context, statements, loop_transfers_authorized)
       end
-      body = if body_statements.empty?
-               empty_statement_body_node(SyntaxNodeKind::WhenBody)
-             else
-               statement_body_node(SyntaxNodeKind::WhenBody, body_statements)
-             end
-      @session.append(
-        SyntaxNodeKind::WhenArm,
-        @session.source_span(keyword.span.start_byte, @session.span_for(body).end_byte),
-        children: [header, body]
-      )
+      @session.with_match_arm_bindings(names) do
+        guarded = false
+        @session.skip_horizontal_and_comments
+        if match_syntax && (guard = @session.current_token) && guard.kind.keyword? && guard.value == "if"
+          @session.consume_item
+          @session.skip_horizontal_and_comments
+          guard_start = @session.current_item
+          if guard_start.nil? || (guard_start.is_a?(ParseTrivia) && guard_start.kind.newline?) ||
+             (guard_start.is_a?(ParseToken) && guard_start.kind.keyword? && guard_start.value.in?("then", "else", "end", "when"))
+            @session.reject(guard_start.try(&.span) || guard.span, ParseIssueCode::ExpectedExpression, "expected a guard expression on the same line as 'if'")
+          end
+          conditions << expressions.call(context)
+          guarded = true
+        end
+        header = @session.append(
+          SyntaxNodeKind::WhenHeader,
+          @session.source_span(keyword.span.start_byte, @session.span_for(conditions.last).end_byte),
+          value: guarded ? "guard" : nil,
+          children: conditions
+        )
+        then_keyword = @session.current_token
+        if then_keyword && then_keyword.kind.keyword? && then_keyword.value == "then"
+          @session.consume_item
+          if consume_optional_line_breaks(
+               context,
+               symbol_expression_entry: true,
+               initial_symbol_expression_entry: true,
+             )
+            body_statements = parse_arm_body(context, statements, loop_transfers_authorized)
+          else
+            body_statements = parse_inline_case_body(
+              context,
+              statements,
+              loop_transfers_authorized,
+              "when arm",
+              "then requires one same-line statement or a line break"
+            )
+          end
+        else
+          consume_required_line_breaks!(context, "when header requires a line break before its body", symbol_expression_entry: true)
+          body_statements = parse_arm_body(context, statements, loop_transfers_authorized)
+        end
+        body = if body_statements.empty?
+                 empty_statement_body_node(SyntaxNodeKind::WhenBody)
+               else
+                 statement_body_node(SyntaxNodeKind::WhenBody, body_statements)
+               end
+        @session.append(
+          SyntaxNodeKind::WhenArm,
+          @session.source_span(keyword.span.start_byte, @session.span_for(body).end_byte),
+          children: [header, body]
+        )
+      end
+    end
+
+    private def node_for(ref : NodeRef) : SyntaxNode
+      @session.node_for(ref)
     end
 
     private def parse_conditions(

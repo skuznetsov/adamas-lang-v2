@@ -39,7 +39,7 @@ module AdamasV2
 
     private def emit_borrowed_read_u16_be(node : ScalarNode) : String
       view_ref, offset_ref, variant = node.children
-      unless @tree.value_type(offset_ref).byte_offset? && @tree.resolve(variant).kind.failure_variant? && @tree.failure_type.try(&.int32?)
+      unless @tree.value_type(offset_ref).byte_offset? && @tree.resolve(variant).kind.failure_variant? && @tree.failure_type.try { |type| type.int32? || type.enum_value? }
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "fallible byte read requires an offset and a declared error")
       end
 
@@ -79,7 +79,7 @@ module AdamasV2
       @lines << "  br i1 #{enough_bytes}, label %#{read_label}, label %#{failure_label}"
 
       emit_label(failure_label)
-      emit_store(ScalarValueType::Int32, error, "%error")
+      emit_store(@tree.failure_type.not_nil!, error, "%error")
       @lines << "  ret i2 1"
 
       emit_label(read_label)
@@ -91,7 +91,7 @@ module AdamasV2
     # Reads two bytes and stores the rest of the view, or returns the error.
     private def emit_take_u16_be(node : ScalarNode) : String
       view_ref, variant = node.children
-      unless @tree.resolve(variant).kind.failure_variant? && @tree.failure_type.try(&.int32?)
+      unless @tree.resolve(variant).kind.failure_variant? && @tree.failure_type.try { |type| type.int32? || type.enum_value? }
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "take_u16_be requires a declared error")
       end
 
@@ -119,7 +119,7 @@ module AdamasV2
       @lines << "  br i1 #{unavailable}, label %#{failure_label}, label %#{take_label}"
 
       emit_label(failure_label)
-      emit_store(ScalarValueType::Int32, error, "%error")
+      emit_store(@tree.failure_type.not_nil!, error, "%error")
       @lines << "  ret i2 1"
 
       emit_label(take_label)

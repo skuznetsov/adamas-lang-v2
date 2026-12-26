@@ -291,10 +291,11 @@ module AdamasV2
             fail_lowering(NativeDiagnosticCode::InvalidType, "'#{name}' is a byte remainder. It supports only size and take_u16_be", syntax_node.span)
           end
           append(ScalarNodeKind::LocalRead, syntax_node.span, nil, slot, name, [] of NodeRef)
-        when .path?
+        when .path?, .variant_application?
           if literal = @match_context.try(&.literal(syntax_node))
-            path, tag = literal
-            return append(ScalarNodeKind::EnumLiteral, syntax_node.span, tag, nil, path, [] of NodeRef)
+            return lower_enum_literal(syntax_tree, syntax_node, literal)
+          elsif syntax_node.kind.variant_application?
+            raise ScalarMatchError.new(syntax_node.span, "expected a declared enum constructor")
           end
           unless @export_kind.hosted_frame? && (status = ScalarExportSyntax.frame_status(syntax_tree, syntax_node))
             fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", syntax_node.span)
@@ -658,6 +659,9 @@ module AdamasV2
       node = tree.resolve(ref)
       domain = @failure_domain || fail_lowering(NativeDiagnosticCode::InvalidType, "a fallible read requires an enclosing declared error type", node.span)
       tag = domain.tag(tree, node) || fail_lowering(NativeDiagnosticCode::InvalidType, "expected a declared error variant of #{domain.describe}", node.span)
+      if (literal = @match_context.try(&.literal(node))) && !domain.fields_for(literal[0]).empty?
+        raise ScalarMatchError.new(node.span, "a fallible byte operation requires a unit error variant")
+      end
       append(ScalarNodeKind::FailureVariant, node.span, tag, nil, nil, [] of NodeRef)
     end
 
@@ -666,7 +670,17 @@ module AdamasV2
       unless @allow_typed_failure && failure_type && syntax_tree.language_profile.experimental_adamas?
         fail_lowering(NativeDiagnosticCode::InvalidType, "'fail =>' requires a function with a typed error channel", node.span)
       end
-      value = @failure_domain ? lower_variant(syntax_tree, node.children.first) : lower_node(syntax_tree, node.children.first)
+      operand = node.children.first
+      if (domain = @failure_domain) && failure_type.enum_value?
+        source = syntax_tree.resolve(operand)
+        literal = @match_context.try(&.literal(source))
+        unless literal && domain.variants[literal[0]]? == literal[1]
+          raise ScalarMatchError.new(source.span, "expected a declared error variant of #{domain.describe}")
+        end
+        value = lower_enum_literal(syntax_tree, source, literal)
+      else
+        value = @failure_domain ? lower_variant(syntax_tree, operand) : lower_node(syntax_tree, operand)
+      end
       unless type_of(value) == failure_type
         span = @nodes[value.index.to_i32].span
         fail_lowering(NativeDiagnosticCode::InvalidType, "'fail =>' requires an error value of type #{failure_type}", span)
@@ -865,11 +879,13 @@ module AdamasV2
         policies = [] of CompareMiddlePolicy
         index = 1
         while index < operand_syntax_refs.size - 1
-          syntax_operand = syntax_tree.resolve(operand_syntax_refs[index])
-          policy = case syntax_operand.kind
-                   when .number_literal?
+          # Match bindings may be parsed as implicit Calls and lowered to
+          # LocalRead. The policy must describe the actual scalar operand.
+          operand_kind = @nodes[children[index].index.to_i32].kind
+          policy = case operand_kind
+                   when .integer_literal?
                      CompareMiddlePolicy::ReuseNumber
-                   when .var?
+                   when .local_read?
                      CompareMiddlePolicy::ReadLocalAgain
                    else
                      CompareMiddlePolicy::MaterializeOnce
@@ -924,9 +940,10 @@ module AdamasV2
           end
         end
         if wrapper && wrapper.kind.case?
+          success = @match_context.not_nil!.result_domain(resolution.reference) if resolution.result_type.enum_value?
           plan = ScalarMatchPlan.capture(syntax_tree, wrapper, resolution.result_type, resolution.failure_domain,
-            fallible: true, binding_slot: @local_names.size)
-          arguments.concat(lower_match_arms(syntax_tree, plan, resolution.reference))
+            fallible: true, binding_slot: @local_names.size, success_domain: success)
+          arguments.concat(lower_match_arms(syntax_tree, plan))
         elsif handler
           @control_depth += 1
           begin

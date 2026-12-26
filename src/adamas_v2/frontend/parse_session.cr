@@ -6,6 +6,42 @@ module AdamasV2
     getter budget : ParseBudget
     getter language_profile : SourceLanguageProfile
 
+    @declared_enums = Set(String).new
+    @forward_enums : Set(String)?
+    @in_match_pattern = false
+
+    def register_enum(name : String) : Nil
+      @declared_enums << name
+    end
+
+    def declared_enum?(path : SyntaxNode) : Bool
+      return false unless @language_profile.experimental_adamas? && path.kind.path? && !path.path_is_absolute && path.children.size >= 2
+      owner = path.children[0...-1].map { |ref| node_for(ref).name }.join("::")
+      return true if @declared_enums.includes?(owner)
+      return false unless path.child_count == 2
+      forward = @forward_enums ||= @source_layout.named_call_arguments_source_index.simple_enum_names
+      forward.includes?(owner)
+    end
+
+    def with_match_arm_bindings(names : Array(String), &block : -> T) : T forall T
+      return yield if names.empty?
+      with_proc_literal_binding_scope(names) { yield }
+    end
+
+    def in_match_pattern? : Bool
+      @in_match_pattern
+    end
+
+    def with_match_pattern(&block : -> T) : T forall T
+      previous = @in_match_pattern
+      @in_match_pattern = true
+      begin
+        yield
+      ensure
+        @in_match_pattern = previous
+      end
+    end
+
     @cursor : TokenCursor
     @arena : SyntaxArenaBuilder
     @bindings : Hash(String, ParseBindingState)

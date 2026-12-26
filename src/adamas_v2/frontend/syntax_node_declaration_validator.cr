@@ -110,7 +110,16 @@ module AdamasV2
       when .enum_member?
         name = node.name
         valid_spelling = name ? valid_path_segment_spelling?(name) : false
-        if children.empty?
+        if node.value == "payload"
+          name_span = node.name_span
+          unless @layout.experimental_adamas? && name && valid_spelling && name_span && !children.empty? &&
+                 children.all?(&.kind.enum_payload_field?) && node.span.start_byte == name_span.start_byte &&
+                 @layout.identifier_token_at?(name_span.start_byte, name_span.end_byte, name) &&
+                 @layout.valid_generic_type_layout?(name_span, children.map(&.span), node.span) &&
+                 node.call_form.nil? && no_declaration_metadata
+            raise ArgumentError.new("payload EnumMember requires source-owned field declarations")
+          end
+        elsif children.empty?
           unless node.name_span.nil? && node.value.nil? && no_call_metadata && name && !name.empty? &&
                  valid_spelling && @layout.span_matches?(node.span, name)
             raise ArgumentError.new("EnumMember requires one exact source spelling and no children")

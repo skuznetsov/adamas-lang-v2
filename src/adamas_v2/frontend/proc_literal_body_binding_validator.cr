@@ -8,6 +8,7 @@ module AdamasV2
   # statements and bounded MethodBody brace call blocks. MultiAssign RHS replay
   # applies a strict Var/implicit-Call check without changing runtime order.
   private class ProcLiteralBodyBindingValidator
+    include MatchPatternBindings
     @layout : SyntaxSourceLayout
     @bindings : Hash(String, ProcLiteralBindingState)
     @nominal_depth : Int32
@@ -87,6 +88,12 @@ module AdamasV2
         # binding environment.
       when .proc_literal?
         walk_proc_literal(node)
+      when .case?
+        if node.value == "match"
+          walk_match_case(node) { |child| walk_source(child) }
+        else
+          node.children.each { |child| walk_source(node_for(child)) }
+        end
       when .multi_assign?
         process_source_multi_assignment(node)
       when .if?, .unless?
@@ -785,6 +792,12 @@ module AdamasV2
         walk_proc_call_with_block(node, diagnostic_prefix)
       when .proc_literal?
         walk_proc_literal(node)
+      when .case?
+        if node.value == "match"
+          walk_match_case(node) { |child| walk_proc_expression(child, diagnostic_prefix) }
+        else
+          node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
+        end
       when .type_of?
         with_copied_bindings do
           node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
@@ -834,6 +847,14 @@ module AdamasV2
         walk_proc_expression(children[0], diagnostic_prefix)
         walk_proc_statement(children[1], diagnostic_prefix)
         walk_proc_statement(children[2], diagnostic_prefix)
+      end
+    end
+
+    private def with_match_pattern_bindings(names : Array(String), &block : -> T) : T forall T
+      return yield if names.empty?
+      with_copied_bindings do
+        names.each { |name| @bindings[name] = ProcLiteralBindingState::Bound }
+        yield
       end
     end
 

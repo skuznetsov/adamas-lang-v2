@@ -1266,7 +1266,14 @@ module AdamasV2
           end
         end
         path = parse_path("expression", yield_before_multiplicative: true)
-        head = @generic_applications.after_path(path, context, expression_parse_context)
+        head = if @session.language_profile.experimental_adamas? &&
+                  (opening = @session.current_token) && opening.kind.left_paren? &&
+                  @session.span_for(path).end_byte == opening.span.start_byte &&
+                  @session.declared_enum?(@session.node_for(path))
+                 parse_variant_application(path, opening, context)
+               else
+                 @generic_applications.after_path(path, context, expression_parse_context)
+               end
         parse_custom_collection_literal_after(head, context, expression_parse_context)
       when .identifier?, .underscore?
         if @session.contextual_match_ahead?(token)
@@ -2483,6 +2490,47 @@ module AdamasV2
           @session.source_span(opening.span.start_byte, closing.span.end_byte),
           children: [inner]
         )
+      end
+    end
+
+    private def parse_variant_application(path : NodeRef, opening : ParseToken, context : StatementContext) : NodeRef
+      @session.with_nesting(opening.span, "enum variant application") do
+        @session.consume_item
+        children = [path]
+        @session.skip_horizontal_and_comments
+        if closing = @session.current_token
+          if closing.kind.right_paren?
+            @session.reject(closing.span, ParseIssueCode::UnexpectedToken, "variant application requires at least one argument")
+          end
+        end
+        loop do
+          @session.skip_horizontal_and_comments
+          token = @session.current_token
+          if @session.in_match_pattern? && token && token.kind.underscore?
+            @session.consume_item
+            children << @session.append(SyntaxNodeKind::WildcardPattern, token.span)
+          elsif @session.in_match_pattern? && token && token.kind.identifier? &&
+                !@session.peek_after_ignored(1).try { |item| item.as?(ParseToken).try(&.kind.left_paren?) }
+            @session.consume_item
+            children << @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
+          else
+            children << parse(context)
+          end
+          @session.skip_horizontal_and_comments
+          delimiter = @session.current_token
+          unless delimiter
+            @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after variant argument")
+          end
+          break if delimiter.kind.right_paren?
+          unless delimiter.kind.comma?
+            @session.reject(delimiter.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after variant argument")
+          end
+          @session.consume_item
+        end
+        closing = @session.current_token.not_nil!
+        @session.consume_item
+        @session.append(SyntaxNodeKind::VariantApplication,
+          @session.source_span(@session.span_for(path).start_byte, closing.span.end_byte), children: children)
       end
     end
 

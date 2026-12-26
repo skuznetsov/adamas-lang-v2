@@ -171,6 +171,8 @@ module AdamasV2
     TryPropagation
     FailureRestriction
     FailureReturn
+    EnumPayloadField
+    VariantApplication
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

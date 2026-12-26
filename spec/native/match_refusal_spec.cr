@@ -149,12 +149,12 @@ describe "native match refusal" do
   end
 
   {
-    {"missing ok", "when Color::Red then 1\nwhen Color::Blue then 2", "native fallible match requires exactly one ok arm"},
+    {"missing ok", "when Color::Red then 1\nwhen Color::Blue then 2", "native fallible match requires an ok arm"},
     {"duplicate ok", "when ok then 1\nwhen ok(value) then 2\nelse 3", "duplicate native match ok arm"},
     {"combined ok", "when ok(value), Color::Red then 1\nelse 2", "native match ok arm must be separate"},
-    {"literal binding", "when ok(1) then 1\nelse 2", "native match requires a bare ok binding name"},
-    {"receiver binding", "when ok(value.foo) then 1\nelse 2", "native match requires a bare ok binding name"},
-    {"empty binding", "when ok() then 1\nelse 2", "native match requires a bare ok binding name"},
+    {"literal binding", "when ok(1) then 1\nelse 2", "native match expects ok, ok(name) or an ok variant pattern"},
+    {"receiver binding", "when ok(value.foo) then 1\nelse 2", "native match expects ok, ok(name) or an ok variant pattern"},
+    {"empty binding", "when ok() then 1\nelse 2", "native match expects ok, ok(name) or an ok variant pattern"},
     {"missing slot", "when ok(value) then 1\nelse 2", "native match ok binding requires a local slot"},
     {"else after full coverage", "when ok then 1\nwhen Color::Red, Color::Blue then 2\nelse 3", "native match else arm is unreachable"},
   }.each do |label, arms, message|
@@ -229,6 +229,62 @@ describe "native match binding ownership" do
             tree.local_types, tree.local_names, language_profile: tree.language_profile, match_context: tree.match_context)
         end
       end
+    end
+  end
+end
+
+describe "native match payload validation" do
+  it "rejects guard and body reads substituted from a sibling or outer slot" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("match-guard-slots") do |project|
+      root = File.join(project, "main.adm")
+      File.write(root, <<-ADM)
+        enum E
+          Data(n : Int32)
+        end
+        n = 1
+        match E::Data(42)
+        when E::Data(n) if n < 0 then n
+        when E::Data(n) if n > 0 then n
+        else n
+        end
+        ADM
+      tree = match_refusal_lower(match_refusal_session(project), root).program.not_nil!.main
+      reads = tree.nodes.select(&.kind.local_read?).sort_by(&.span.start_byte)
+      reads.map(&.local_slot).should eq([1, 1, 2, 2, 0])
+      [{0, 2}, {1, 2}, {2, 1}, {3, 0}, {4, 2}].each do |index, slot|
+        read = reads[index]
+        nodes = tree.nodes
+        nodes[read.ref.index.to_i] = AdamasV2::ScalarNode.new(read.ref, read.kind, read.span, nil, slot, read.name, read.children)
+        expect_raises(ArgumentError, /match binding/) do
+          AdamasV2::ScalarTree.new(tree.revision, tree.arena_id, tree.root, tree.local_count, nodes,
+            tree.local_types, tree.local_names, language_profile: tree.language_profile, match_context: tree.match_context)
+        end
+      end
+    end
+  end
+
+  it "rechecks nested coverage after adding a member to a field type" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("match-nested-revisions") do |project|
+      root = File.join(project, "main.adm")
+      session = match_refusal_session(project)
+      source = <<-ADM
+        enum Packet
+          Wrapped(item : Inner)
+        end
+        enum Inner
+          A
+          B
+        end
+        match Packet::Wrapped(Inner::A)
+        when Packet::Wrapped(Inner::A) then 1
+        when Packet::Wrapped(Inner::B) then 2
+        end
+        ADM
+      File.write(root, source)
+      match_refusal_lower(session, root).success?.should be_true
+      File.write(root, source.sub("  B\n", "  B\n  C\n"))
+      diagnostic = match_refusal_lower(session, root).unavailable.not_nil!.diagnostic
+      diagnostic.message.should contain("missing Packet::Wrapped")
     end
   end
 end

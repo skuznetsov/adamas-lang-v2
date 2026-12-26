@@ -56,6 +56,13 @@ module AdamasV2
           unless parent && parent.kind.when_arm? && parent.children.first? == node.ref
             raise ArgumentError.new("WhenHeader must be child slot 0 of WhenArm")
           end
+          if node.value == "guard"
+            arm = parent
+            owner = parent_node(arm.ref.index.to_i32, nodes, parent_index)
+            unless owner && owner.kind.case? && owner.value == "match"
+              raise ArgumentError.new("guarded WhenHeader requires an experimental match")
+            end
+          end
           validate_tuple_condition_arities!(index, nodes, parent_index)
         when .when_body?
           parent = parent_node(index, nodes, parent_index)
@@ -73,10 +80,32 @@ module AdamasV2
           validate_tuple_pattern_owner!(index, nodes, parent_index)
         when .wildcard_pattern?
           parent = parent_node(index, nodes, parent_index)
-          unless parent && parent.kind.tuple_pattern? && parent.children.includes?(node.ref)
-            raise ArgumentError.new("WildcardPattern must be a direct TuplePattern child")
+          tuple_owner = parent && parent.kind.tuple_pattern? && parent.children.includes?(node.ref)
+          variant_owner = parent && parent.kind.variant_application? && parent.children[1..].includes?(node.ref) &&
+                          variant_pattern_owner?(parent, nodes, parent_index)
+          unless tuple_owner || variant_owner
+            raise ArgumentError.new("WildcardPattern must belong to a tuple or match variant pattern")
           end
         end
+      end
+    end
+
+    private def variant_pattern_owner?(variant : SyntaxNode, nodes : Array(SyntaxNode), parent_index : Array(Int32)) : Bool
+      current = variant
+      loop do
+        owner = parent_node(current.ref.index.to_i32, nodes, parent_index)
+        return false unless owner
+        if owner.kind.when_header?
+          patterns = owner.value == "guard" ? owner.children[0...-1] : owner.children
+          return false unless patterns.includes?(current.ref)
+          arm = parent_node(owner.ref.index.to_i32, nodes, parent_index)
+          match = arm.try { |a| parent_node(a.ref.index.to_i32, nodes, parent_index) }
+          return !!(match && match.kind.case? && match.value == "match")
+        end
+        # A pattern may sit inside ok(...). The typed planner checks the
+        # enclosing expression and rejects unsupported pattern operators.
+        return false if owner.kind.when_arm? || owner.kind.case?
+        current = owner
       end
     end
 
@@ -267,7 +296,9 @@ module AdamasV2
     end
 
     private def validate_when_header!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
-      unless plain_wrapper?(node) && !children.empty? && @layout.keyword_matches_at?(node.span.start_byte, "when") &&
+      guarded = node.value == "guard" && @layout.experimental_adamas?
+      plain = plain_wrapper?(node, guarded ? "guard" : nil)
+      unless plain && (!guarded || children.size >= 2) && !children.empty? && @layout.keyword_matches_at?(node.span.start_byte, "when") &&
              node.span.end_byte == children.last.span.end_byte &&
              node.span.start_byte + 4 <= children.first.span.start_byte &&
              @layout.skip_complete_syntax_trivia(node.span.start_byte + 4, children.first.span.start_byte) == children.first.span.start_byte &&
@@ -282,6 +313,15 @@ module AdamasV2
         next if index == children.size - 1
 
         next_condition = children[index + 1]
+        if guarded && index == children.size - 2
+          condition_end = expression_consumed_end(condition)
+          marker = condition_end.try { |finish| @layout.skip_horizontal_only(finish, next_condition.span.start_byte) }
+          unless marker && @layout.keyword_token_at?(marker, marker + 2, "if") &&
+                 @layout.skip_horizontal_only(marker + 2, next_condition.span.start_byte) == next_condition.span.start_byte
+            raise ArgumentError.new("guard must follow its exact if token")
+          end
+          next
+        end
         condition_end = expression_consumed_end(condition)
         comma = condition_end.try { |finish| @layout.skip_horizontal_only(finish, next_condition.span.start_byte) }
         unless comma && comma < next_condition.span.start_byte && @revision.byte_at(comma) == ','.ord.to_u8 &&
@@ -462,8 +502,8 @@ module AdamasV2
       parent >= 0 ? nodes[parent] : nil
     end
 
-    private def plain_wrapper?(node : SyntaxNode) : Bool
-      node.name.nil? && node.value.nil? && node.call_form.nil? && node.name_span.nil? &&
+    private def plain_wrapper?(node : SyntaxNode, value : String? = nil) : Bool
+      node.name.nil? && node.value == value && node.call_form.nil? && node.name_span.nil? &&
         !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
         node.end_span.nil? && node.integer_literal.nil?
     end
