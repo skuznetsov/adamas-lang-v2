@@ -33,6 +33,7 @@ module AdamasV2
             end
             enqueue(target, reference, node.span)
           when .sequence?, .group?, .int32_literal?, .bool?, .local_read?, .assign?,
+               .stack_object_init?, .stack_object_read?,
                .add_checked?, .subtract_checked?, .multiply_checked?, .positive?, .negate_checked?,
                .boolean_not?, .compare?, .compare_chain?, .and?, .or?, .if?, .unless?, .while?,
                .local_op_assign_checked?, .discard_assign?, .subtract_wrapping?,

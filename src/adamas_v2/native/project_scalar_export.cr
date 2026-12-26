@@ -73,10 +73,11 @@ module AdamasV2
 
       root_node = root.tree.resolve(root.tree.root)
       if root_node.kind.expressions?
+        stack_profile = ScalarStackObjectProfile.build(origins) if inventory.no_alloc_count > 0
         root_node.children.each do |ref|
           node = root.tree.resolve(ref)
           budget.consume!(node.span)
-          next if node.kind.function_def? || inventory.failure_declaration?(root, node)
+          next if node.kind.function_def? || inventory.failure_declaration?(root, node) || stack_profile.try(&.owns?(ref))
           next if ProjectFunctionInventory.failure_method_definition?(origins, root, node)
 
           refuse_helper!(root.tree, node) if node.kind.method_def?

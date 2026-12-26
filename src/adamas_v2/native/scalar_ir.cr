@@ -3,6 +3,7 @@ require "./scalar_match_plan"
 require "./scalar_match_context"
 require "./scalar_call_target"
 require "./scalar_local_op_assignment_plan"
+require "./scalar_stack_object_profile"
 require "./hosted_frame_abi"
 
 module AdamasV2
@@ -81,6 +82,8 @@ module AdamasV2
     Int32Literal
     Bool
     LocalRead
+    StackObjectInit
+    StackObjectRead
     Assign
     AddChecked
     SubtractChecked
@@ -352,6 +355,11 @@ module AdamasV2
     getter? allows_local_union : Bool
     getter failure_type : ScalarValueType?
     getter match_context : ScalarMatchContext?
+    getter stack_object_profile : ScalarStackObjectProfile?
+
+    # Validated private field storage for one invocation before LLVM
+    # promotion. Ordinary locals and nested call frames are excluded.
+    getter stack_object_bytes : Int32 = 0
 
     @nodes : Array(ScalarNode)
     @local_types : Array(ScalarValueType)
@@ -377,6 +385,7 @@ module AdamasV2
       @failure_type : ScalarValueType? = nil,
       @allows_local_union : Bool = false,
       @match_context : ScalarMatchContext? = nil,
+      @stack_object_profile : ScalarStackObjectProfile? = nil,
     )
       @nodes = nodes.dup
       @local_types = local_types ? local_types.dup : Array(ScalarValueType).new(@local_count, ScalarValueType::Int32)
@@ -470,6 +479,13 @@ module AdamasV2
       elsif @local_types.any?(&.enum_value?) || @local_names.any?(&.starts_with?("$match:"))
         raise ArgumentError.new("private match locals require a source context")
       end
+      if profile = @stack_object_profile
+        unless profile.class == ScalarStackObjectProfile && @language_profile.experimental_adamas? && profile.tree.revision.same?(@revision)
+          raise ArgumentError.new("stack object profile belongs to another source")
+        end
+      end
+      stack_bindings = {} of String => Tuple(ScalarStackObjectProfile::Shape, Int32)
+      stack_bytes = 0
       source = @revision.bytes
       @nodes.each_with_index do |node, index|
         node.ref.validate_for!(@arena_id, @nodes.size.to_i64)
@@ -513,6 +529,37 @@ module AdamasV2
           children << child_node
         end
         validate_shape!(source, node, children)
+        if node.kind.stack_object_init? || node.kind.stack_object_read?
+          profile = @stack_object_profile || raise ArgumentError.new("stack object requires its source profile")
+          syntax = profile.source_node(node.kind.stack_object_init? ? SyntaxNodeKind::Assign : SyntaxNodeKind::Call, node.span)
+          name = node.name.not_nil!
+          slot = node.local_slot.not_nil!
+          if node.kind.stack_object_init?
+            shape = profile.assignment_constructor(syntax) || raise ArgumentError.new("stack initializer differs from its source")
+            target = profile.tree.resolve(syntax.children.first)
+            ctor = profile.tree.resolve(syntax.children.last)
+            args = ctor.children.skip(1)
+            unless profile.initializer?(syntax.ref) && target.kind.var? && target.name == name &&
+                   !stack_bindings.has_key?(name) && !@local_names.includes?(name) &&
+                   args.size == shape.fields.size && children.size == args.size &&
+                   slot >= 0 && slot + args.size <= @local_count &&
+                   children.each_with_index.all? { |child, i| type_for(child).int32? && child.span.start_byte == profile.tree.resolve(args[i]).span.start_byte &&
+                   child.span.end_byte == profile.tree.resolve(args[i]).span.end_byte } &&
+                   shape.fields.each_with_index.all? { |field, i| @local_names[slot + i]? == ScalarStackObjectProfile.slot_name(name, field) && @local_types[slot + i].int32? }
+              raise ArgumentError.new("stack initializer slots differ from their exact source")
+            end
+            stack_bytes += args.size * 4
+            raise ArgumentError.new("stack object storage exceeds the per function budget") if stack_bytes > ScalarStackObjectProfile::MAX_BYTES
+            stack_bindings[name] = {shape, slot}
+          else
+            binding = stack_bindings[name]?
+            field = binding && binding[0].getter_field(syntax.name || "")
+            unless profile.getter_receiver(syntax) == name &&
+                   binding && field && slot == binding[1] + field
+              raise ArgumentError.new("stack getter differs from its exact initialized field")
+            end
+          end
+        end
         if plan = node.match_plan
           flow.not_nil!.validate_plan!(node, plan, children, @node_types)
         end
@@ -552,6 +599,7 @@ module AdamasV2
       raise ArgumentError.new("scalar tree root must be a Sequence") unless resolve(@root).kind.sequence?
       flow.try(&.validate_scopes!(@nodes, @root))
       validate_byte_takes!
+      @stack_object_bytes = stack_bytes
     end
 
     # A take gives the unread bytes one new name. Every borrowed view of a hosted
@@ -748,6 +796,12 @@ module AdamasV2
         @match_context.not_nil!.validate_literal!(node, children) { |child| type_for(child) }
       when .match?
         raise ArgumentError.new("match cannot carry a value payload") unless no_payload?(node)
+      when .stack_object_init?, .stack_object_read?
+        slot = node.local_slot
+        unless node.value.nil? && node.bool_value.nil? && slot && slot >= 0 && slot < @local_count &&
+               node.name && (node.kind.stack_object_init? ? !children.empty? : children.empty?)
+          raise ArgumentError.new("stack object node requires a valid slot and name")
+        end
       when .local_read?
         slot = node.local_slot
         name = node.name
@@ -1130,6 +1184,10 @@ module AdamasV2
         ScalarValueType::Int32OrBool
       when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?, .union_test?
         ScalarValueType::Bool
+      when .stack_object_init?
+        ScalarValueType::NoValue
+      when .stack_object_read?
+        ScalarValueType::Int32
       when .local_read?
         @local_types[node.local_slot.not_nil!]
       when .assign?

@@ -112,7 +112,8 @@ module AdamasV2
           definition = signature.try { |owner| parent(owner, nodes, parents) }
           valid_owner = if signature && definition && signature.children.last? == node.ref
                           if signature.kind.method_signature?
-                            root_method?(definition, root, nodes, parents) && !failure_child(signature, nodes).nil?
+                            (root_method?(definition, root, nodes, parents) && !failure_child(signature, nodes).nil?) ||
+                              instance_method?(definition, signature, nodes, parents)
                           elsif signature.kind.function_signature?
                             root_function?(definition, root, nodes, parents)
                           else
@@ -121,7 +122,7 @@ module AdamasV2
                         else
                           false
                         end
-          raise ArgumentError.new("NoAllocRestriction requires the final signature slot of a concrete root callable") unless valid_owner
+          raise ArgumentError.new("NoAllocRestriction requires the final signature slot of a supported concrete callable") unless valid_owner
         elsif node.kind.failure_return?
           if message = failure_return_refusal(node, root, nodes, parents)
             keyword = SourceSpan.new(revision, node.span.start_byte, node.span.start_byte + 4)
@@ -165,6 +166,33 @@ module AdamasV2
     private def self.root_method?(node : SyntaxNode, root : NodeRef, nodes : Array(SyntaxNode), parents : Array(Int32)) : Bool
       return false unless node.kind.method_def? && node.children.size == 2
       node.ref == root || (nodes[root.index.to_i32].kind.expressions? && parents[node.ref.index.to_i32] == root.index)
+    end
+
+    # Only a direct, public instance method of a concrete class may own this
+    # restriction. A forged signature must not acquire authority by moving its
+    # marker to a receiver, initializer, wrapper, or unsupported formal.
+    private def self.instance_method?(definition : SyntaxNode, signature : SyntaxNode, nodes : Array(SyntaxNode), parents : Array(Int32)) : Bool
+      return false unless definition.kind.method_def? && definition.children.size == 2 &&
+                          definition.children.first == signature.ref && definition.name != "initialize" &&
+                          !definition.is_abstract && definition.visibility.nil?
+      body_index = parents[definition.ref.index.to_i32]
+      return false if body_index < 0
+      body = nodes[body_index]
+      return false unless body.kind.nominal_body?
+      owner_index = parents[body_index]
+      return false if owner_index < 0
+      owner = nodes[owner_index]
+      return false unless owner.kind.class_def? && !owner.is_struct && !owner.is_abstract && owner.children.last? == body.ref
+      return false if failure_child(signature, nodes)
+      children = signature.children
+      return false if children.size < 2
+      result = nodes[children[-2].index.to_i32]
+      return false unless result.kind.common_type_root?
+      children[0...-2].all? do |ref|
+        parameter = nodes[ref.index.to_i32]
+        parameter.kind.method_parameter? && parameter.children.size == 1 &&
+          parameter.external_parameter_name.nil? && nodes[parameter.children.first.index.to_i32].kind.common_type_root?
+      end
     end
 
     private def self.root_function?(node : SyntaxNode, root : NodeRef, nodes : Array(SyntaxNode), parents : Array(Int32)) : Bool

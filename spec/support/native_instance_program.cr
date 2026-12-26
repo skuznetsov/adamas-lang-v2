@@ -47,6 +47,10 @@ module AdamasV2::SpecSupport::NativeInstanceProgram
 
   def self.build(project_root : String, workspace_id : String) : Tuple(AdamasV2::ProjectSourceOrigins, AdamasV2::ProjectNativeInstanceProgram)
     origins = capture_instance_program_origins(project_root, workspace_id)
+    {origins, build_from_origins(origins)}
+  end
+
+  def self.build_from_origins(origins : AdamasV2::ProjectSourceOrigins) : AdamasV2::ProjectNativeInstanceProgram
     built_inventory = AdamasV2::ProjectNativeInstanceInventory.build(origins, instance_program_budget)
     unless built_inventory.is_a?(AdamasV2::ProjectNativeInstanceInventoryBuilt)
       rejected = built_inventory.as(AdamasV2::ProjectNativeInstanceInventoryRejected)
@@ -63,7 +67,7 @@ module AdamasV2::SpecSupport::NativeInstanceProgram
     result = AdamasV2::ProjectNativeInstanceProgramBuilder.build(inventory, bindings)
     case result
     when AdamasV2::ProjectNativeInstanceProgramBuilt
-      {origins, result.program}
+      result.program
     when AdamasV2::ProjectNativeInstanceProgramRejected
       raise "program rejected: #{result.code}: #{result.message}"
     else

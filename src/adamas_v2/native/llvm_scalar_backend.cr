@@ -479,6 +479,18 @@ module AdamasV2
         emit_union_wrap(node)
       when .union_test?
         emit_union_test(node)
+      when .stack_object_init?
+        slot = node.local_slot.not_nil!
+        node.children.each_with_index do |child, index|
+          value = emit_value(child).not_nil!
+          emit_store(ScalarValueType::Int32, value, "%local#{slot + index}")
+        end
+        nil
+      when .stack_object_read?
+        temporary = temp
+        slot = node.local_slot.not_nil!
+        @lines << "  #{temporary} = load i32, ptr %local#{slot}, align 4"
+        temporary
       when .local_read?
         temporary = temp
         slot = node.local_slot.not_nil!

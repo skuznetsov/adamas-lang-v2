@@ -15,10 +15,11 @@ module AdamasV2
       statements : StatementContinuation,
       context : StatementContext,
       visibility_wrapped : Bool = false,
+      concrete_class_instance : Bool = false,
     ) : NodeRef
       @session.with_definition_scope do
         @session.with_bindings(Set(String).new) do
-          parse_definition_in_scope(keyword, statements, context, visibility_wrapped)
+          parse_definition_in_scope(keyword, statements, context, visibility_wrapped, concrete_class_instance)
         end
       end
     end
@@ -58,12 +59,14 @@ module AdamasV2
       statements : StatementContinuation,
       context : StatementContext,
       visibility_wrapped : Bool,
+      concrete_class_instance : Bool,
     ) : NodeRef
       _header, name, receiver_ref, signature = project_header(
         keyword,
         context,
         visibility_wrapped,
-        allow_typed_receiver_block_parameter: true
+        allow_typed_receiver_block_parameter: true,
+        concrete_class_instance: concrete_class_instance
       )
       @session.with_empty_typed_hash_preflight do
         @definitions.consume_body_separator!("method", StatementContext::MethodBody)
@@ -86,8 +89,9 @@ module AdamasV2
       visibility_wrapped : Bool,
       allow_abstract_receiver : Bool = false,
       allow_typed_receiver_block_parameter : Bool = false,
+      concrete_class_instance : Bool = false,
     ) : Tuple(DefinitionHeaderParts, DefinitionNameParts, NodeRef?, NodeRef)
-      header = @definitions.parse_header(keyword, "method name")
+      header = @definitions.parse_header(keyword, "method name", concrete_class_instance: concrete_class_instance)
       prefix = header.prefix
       name = prefix.name
       unless method_name_token?(name)

@@ -45,7 +45,8 @@ module AdamasV2
       end
 
       if token.kind.keyword? && token.value == "def"
-        return parse_method_definition(token, statements)
+        return @methods.parse_definition(token, statements, StatementContext::NominalBody,
+          concrete_class_instance: owner_kind.class?)
       end
 
       if (token.kind.identifier? || ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)) &&

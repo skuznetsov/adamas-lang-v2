@@ -206,6 +206,7 @@ module AdamasV2
     getter signature : ProjectHirNodeHandle
     getter body : ProjectHirNodeHandle
     getter result_type : ProjectNativeInstanceValueType
+    getter no_alloc_span : SourceSpan?
     @name : String
     @parameters : Array(ProjectNativeInstanceParameter)
 
@@ -217,6 +218,7 @@ module AdamasV2
       @body : ProjectHirNodeHandle,
       parameters : Array(ProjectNativeInstanceParameter),
       @result_type : ProjectNativeInstanceValueType,
+      @no_alloc_span : SourceSpan?,
     )
       @name = String.new(name.to_slice)
       @parameters = parameters.dup
@@ -228,6 +230,10 @@ module AdamasV2
 
     def parameters : Array(ProjectNativeInstanceParameter)
       @parameters.dup
+    end
+
+    def no_alloc? : Bool
+      !@no_alloc_span.nil?
     end
 
     # The first physical argument is always the exact receiver type. Explicit
@@ -252,8 +258,9 @@ module AdamasV2
       body : ProjectHirNodeHandle,
       parameters : Array(ProjectNativeInstanceParameter),
       result_type : ProjectNativeInstanceValueType,
+      no_alloc_span : SourceSpan?,
     ) : ProjectNativeInstanceMethod
-      new(owner, name, declaration, signature, body, parameters, result_type)
+      new(owner, name, declaration, signature, body, parameters, result_type, no_alloc_span)
     end
   end
 
@@ -353,6 +360,10 @@ module AdamasV2
       @classes.dup
     end
 
+    def no_alloc_methods : Array(ProjectNativeInstanceMethod)
+      @classes.flat_map(&.methods).select(&.no_alloc?)
+    end
+
     def class_for_path(path : Array(String), kind : NominalKind = NominalKind::Class) : ProjectNativeInstanceClass?
       @classes.find do |candidate|
         key = candidate.type_key
@@ -428,6 +439,22 @@ module AdamasV2
         method_resolution_keys = Set(Tuple(String, Int32)).new
         klass.methods.each do |method|
           raise ArgumentError.new("instance method owner differs from containing class") unless method.owner.same_type?(key)
+          signature = @bridge.hir_snapshot.resolve(method.signature)
+          origin = @bridge.source_origins.origin_for(method.signature.source_ref.unit_key) ||
+                   raise ArgumentError.new("instance method signature is outside the source closure")
+          marker = signature.children.last?.try do |ref|
+            node = origin.tree.resolve(ref)
+            node if node.kind.no_alloc_restriction?
+          end
+          unless signature.kind.method_signature? && method.no_alloc? == !marker.nil?
+            raise ArgumentError.new("instance no alloc obligation differs from the source signature")
+          end
+          if span = method.no_alloc_span
+            span.validate_for!(origin.revision)
+            unless marker && span.same?(marker.span)
+              raise ArgumentError.new("instance no alloc span differs from the source signature")
+            end
+          end
           parameters = method.parameters
           resolution_key = {method.name, parameters.size}
           raise ArgumentError.new("instance method resolution key is duplicated") unless method_resolution_keys.add?(resolution_key)
@@ -580,7 +607,7 @@ module AdamasV2
       end
 
       method_resolution_keys = Set(Tuple(String, Int32)).new
-      prepared_methods = [] of Tuple(SyntaxNode, SyntaxNode, SyntaxNode, Array(ProjectNativeInstanceParameter), ProjectNativeInstanceValueType)
+      prepared_methods = [] of Tuple(SyntaxNode, SyntaxNode, SyntaxNode, Array(ProjectNativeInstanceParameter), ProjectNativeInstanceValueType, SourceSpan?)
       body.children.each do |member_ref|
         member = origin.tree.resolve(member_ref)
         unless member.kind.method_def? && member.visibility.nil? && !member.is_abstract && member.name
@@ -607,7 +634,7 @@ module AdamasV2
         if method_event.callable_forall_list_ref
           raise refusal("GenericMethodUnsupported", "method-level forall signatures are outside the instance profile", method_handle)
         end
-        parameters, result_type = parse_signature(origin, signature, member.name == "initialize" ? nil : key)
+        parameters, result_type, no_alloc_span = parse_signature(origin, signature, member.name == "initialize" ? nil : key)
         resolution_key = {member.name.not_nil!, parameters.size}
         unless method_resolution_keys.add?(resolution_key)
           raise refusal(
@@ -616,7 +643,7 @@ module AdamasV2
             @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, member.ref),
           )
         end
-        prepared_methods << {member, signature, method_body, parameters, result_type}
+        prepared_methods << {member, signature, method_body, parameters, result_type, no_alloc_span}
       end
 
       initializer_declarations = prepared_methods.select { |entry| entry[0].name == "initialize" }
@@ -632,7 +659,7 @@ module AdamasV2
       fields = [] of ProjectNativeInstanceField
       methods = [] of ProjectNativeInstanceMethod
       prepared_methods.each do |entry|
-        member, signature, method_body, parameters, result_type = entry
+        member, signature, method_body, parameters, result_type, no_alloc_span = entry
         parameters.each do |parameter|
           next unless parameter.instance_variable
           unless member.name == "initialize"
@@ -672,6 +699,7 @@ module AdamasV2
           @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, method_body.ref),
           parameters,
           result_type,
+          no_alloc_span,
         )
       end
       ProjectNativeInstanceClass.issue(
@@ -686,8 +714,29 @@ module AdamasV2
       origin : ProjectSourceOrigin,
       signature : SyntaxNode,
       reference_owner : ProjectNativeInstanceTypeKey?,
-    ) : Tuple(Array(ProjectNativeInstanceParameter), ProjectNativeInstanceValueType)
+    ) : Tuple(Array(ProjectNativeInstanceParameter), ProjectNativeInstanceValueType, SourceSpan?)
       children = signature.children
+      no_alloc_span : SourceSpan? = nil
+      if last = children.last?
+        marker = origin.tree.resolve(last)
+        if marker.kind.no_alloc_restriction?
+          unless reference_owner && marker.children.empty? && children.size >= 2
+            raise refusal("UnsupportedNoAllocRestriction", "no alloc requires a concrete non-initializer instance signature",
+              @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, marker.ref))
+          end
+          marker.span.validate_for!(origin.revision)
+          result = origin.tree.resolve(children[-2])
+          layout = SyntaxSourceLayout.new(origin.revision, language_profile: origin.tree.language_profile)
+          unless origin.tree.language_profile.experimental_adamas? && result.kind.common_type_root? &&
+                 layout.skip_horizontal_only(result.span.end_byte, marker.span.start_byte) == marker.span.start_byte &&
+                 AdamasFailureSyntax.no_alloc_follows?(layout, origin.revision, result.span.end_byte)
+            raise refusal("UnsupportedNoAllocRestriction", "no alloc must be the source-owned final signature clause",
+              @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, marker.ref))
+          end
+          no_alloc_span = marker.span
+          children.pop
+        end
+      end
       parameters = [] of ProjectNativeInstanceParameter
       result_ref = nil.as(NodeRef?)
       saw_result = false
@@ -718,10 +767,10 @@ module AdamasV2
       end
 
       if reference_owner.nil? && result_ref.nil?
-        return {parameters, ProjectNativeInstanceValueType.no_value}
+        return {parameters, ProjectNativeInstanceValueType.no_value, no_alloc_span}
       end
       result_ref || raise refusal("MissingMethodResult", "non-initializer instance methods require a result annotation")
-      {parameters, parse_method_type(origin, result_ref.not_nil!, reference_owner, allow_class_reference: !reference_owner.nil?)}
+      {parameters, parse_method_type(origin, result_ref.not_nil!, reference_owner, allow_class_reference: !reference_owner.nil?), no_alloc_span}
     end
 
     private def parse_method_type(

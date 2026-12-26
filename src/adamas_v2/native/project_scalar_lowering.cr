@@ -199,6 +199,8 @@ module AdamasV2
     @macro_call_admission : ProjectNativeMacroCallAdmission?
     @deferred_generic_definitions = {} of String => SourceSpan
 
+    @stack_object_profile : ScalarStackObjectProfile? = nil
+
     def initialize(
       @source_origins : ProjectSourceOrigins,
       @inventory : ProjectFunctionInventory,
@@ -225,12 +227,14 @@ module AdamasV2
       export = ProjectScalarExport.capture(@source_origins, @inventory, budget)
       admit_inventory!(budget, export)
 
+      @stack_object_profile = ScalarStackObjectProfile.build(@source_origins) if @inventory.no_alloc_count > 0
       root_refs = top_level_refs(@root_origin)
       tree = @root_origin.tree
       root_statements = root_refs.reject do |ref|
         node = tree.resolve(ref)
         ProjectFunctionInventory.candidate_definition?(@source_origins, @root_origin, node) ||
-          @inventory.failure_declaration?(@root_origin, node) || node.kind.require? || defer_generic_definition?(tree, node, budget)
+          @inventory.failure_declaration?(@root_origin, node) || node.kind.require? ||
+          @stack_object_profile.try(&.owns?(ref)) || defer_generic_definition?(tree, node, budget)
       end
       bodies = lower_no_alloc_bodies(budget, export)
       root_span = sequence_span(@root_origin, root_statements)
@@ -316,6 +320,7 @@ module AdamasV2
       root_span = @root_origin.tree.resolve(@root_origin.tree.root).span
       charge_inputs!(budget, root_span)
       validate_project_sources!(budget)
+      @stack_object_profile = ScalarStackObjectProfile.build(@source_origins) if @inventory.no_alloc_count > 0
       names = Set(String).new
       top_level_refs(@root_origin).each do |ref|
         node = @root_origin.tree.resolve(ref)
@@ -349,7 +354,7 @@ module AdamasV2
       refusal = proof.check do |candidate|
         begin
           admit_candidate!(candidate, budget, export) if check_signatures
-          body, _ = lower_function_body(candidate, budget, export)
+          body, _ = lower_function_body(candidate, budget, export, allow_stack_objects: true)
           bodies[candidate.reference] = body
           body.tree
         rescue abort : ProjectScalarProgramLoweringAbort
@@ -686,6 +691,7 @@ module AdamasV2
       candidate : ProjectFunctionCandidate,
       budget : ScalarCompileBudget,
       export : ProjectScalarExport?,
+      allow_stack_objects : Bool = false,
     ) : Tuple(ProjectScalarFunctionBody, ProjectScalarCallResolverAdapter)
       origin = candidate.origin
       definition = @source_origins.resolve(candidate.definition_ref).node
@@ -742,6 +748,7 @@ module AdamasV2
         parameters,
         resolver,
         budget,
+        stack_object_profile: (allow_stack_objects && origin.same?(@root_origin)) ? @stack_object_profile : nil,
       )
       tree = body_result.tree || raise_lowering_failure(body_result.diagnostic.not_nil!, origin, resolver.failure)
       unless tree.result_type == result_type || (candidate.fallible? && tree.terminates?(tree.root))

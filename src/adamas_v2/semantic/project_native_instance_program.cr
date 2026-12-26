@@ -372,12 +372,13 @@ module AdamasV2
       instructions : Array(ProjectNativeInstanceProgramInstruction),
       require_order : Array(SourceUnitKey),
       reference_methods : Array(ProjectNativeInstanceMethodIR),
+      contracts : Array(ProjectNativeInstanceMethodIR),
     )
       @instructions = instructions.dup
       @require_order = require_order.dup
       @method_irs = [] of ProjectNativeInstanceMethodIR
       validate!
-      @method_irs = seal_method_graph!(reference_methods)
+      @method_irs = seal_method_graph!(reference_methods, contracts)
       @method_indices = {} of ProjectNativeInstanceMethod => Int32
       @method_irs.each_with_index { |ir, index| @method_indices[ir.method] = index }
 
@@ -398,8 +399,9 @@ module AdamasV2
       instructions : Array(ProjectNativeInstanceProgramInstruction),
       require_order : Array(SourceUnitKey),
       reference_methods : Array(ProjectNativeInstanceMethodIR) = [] of ProjectNativeInstanceMethodIR,
+      contracts : Array(ProjectNativeInstanceMethodIR) = [] of ProjectNativeInstanceMethodIR,
     ) : ProjectNativeInstanceProgram
-      new(inventory, core_bindings, instructions, require_order, reference_methods)
+      new(inventory, core_bindings, instructions, require_order, reference_methods, contracts)
     end
 
     def instructions : Array(ProjectNativeInstanceProgramInstruction)
@@ -470,6 +472,13 @@ module AdamasV2
       # Follow the classes of main with those that only methods create.
       @method_irs.each do |ir|
         ir.each_allocation { |_, klass| result << klass if seen.add?(klass.type_key) }
+      end
+      # An unused contract can be the only mention of its receiver class.
+      # Append those owners without renumbering any constructed class.
+      @method_irs.each do |ir|
+        if ir.method.no_alloc? && seen.add?(ir.method.owner)
+          result << @inventory.class_for_path(ir.method.owner.qualified_path, ir.method.owner.kind).not_nil!
+        end
       end
       result
     end
@@ -798,7 +807,14 @@ module AdamasV2
       end
     end
 
-    private def seal_method_graph!(reference_methods : Array(ProjectNativeInstanceMethodIR)) : Array(ProjectNativeInstanceMethodIR)
+    private def seal_method_graph!(
+      reference_methods : Array(ProjectNativeInstanceMethodIR),
+      contracts : Array(ProjectNativeInstanceMethodIR),
+    ) : Array(ProjectNativeInstanceMethodIR)
+      expected = @inventory.no_alloc_methods
+      unless contracts.map(&.method) == expected
+        raise ArgumentError.new("instance method contracts differ from the sealed inventory")
+      end
       calls = invocations
       if thread = joined_thread
         calls << thread.invocation
@@ -808,14 +824,15 @@ module AdamasV2
       end
       # Main and another method can lower one allocating method separately.
       # Its callers from main name the catalog body by identity.
-      invoked = calls.map(&.method_ir).to_h { |ir| {ir.method, ir} }
+      entries = calls.map(&.method_ir) + contracts
+      invoked = entries.to_h { |ir| {ir.method, ir} }
       roots = [] of ProjectNativeInstanceMethodIR
       visited = Set(ProjectNativeInstanceMethod).new
-      calls.each do |call|
-        roots << call.method_ir
+      entries.each do |entry|
+        roots << entry
         # An allocating target contributes its own calls. The IR tree is
         # finite, and each declaration is expanded once.
-        pending = [call.method_ir]
+        pending = [entry]
         while ir = pending.pop?
           next if ir.allocation && !visited.add?(ir.method)
           ir.operations.each do |operation|
@@ -1088,6 +1105,17 @@ module AdamasV2
       origins = @inventory.bridge.source_origins
       require_order = validate_closure_and_get_require_order(origins)
       validate_inventory_declarations!(origins)
+      # Lower promises before main so unsupported operations fail at their
+      # source even when the method is never called. Reuse these exact IRs.
+      contracts = @inventory.no_alloc_methods.map do |method|
+        begin
+          method_ir_for(method)
+        rescue error : ProjectNativeInstanceProgramRefusal
+          raise error if error.code == "NoAllocUnproven"
+          name = "#{method.owner.qualified_name}##{method.name}"
+          raise refusal("NoAllocUnproven", "cannot prove no alloc for #{name}: #{error.message}", error.source || method.declaration)
+        end
+      end
       root = origins.root_origin
       statements = source_statements(root)
       foreign_library = statements.find(&.kind.lib_def?)
@@ -1155,7 +1183,7 @@ module AdamasV2
         raise refusal("MissingForeignRetention", "ForeignSlot requires its source-owned retention region", handle(root, foreign_library.ref))
       end
       reference_methods = @method_irs.values.select { |ir| !ir.reference_tail.nil? }
-      ProjectNativeInstanceProgram.issue(@inventory, @core_bindings, @instructions, require_order, reference_methods)
+      ProjectNativeInstanceProgram.issue(@inventory, @core_bindings, @instructions, require_order, reference_methods, contracts)
     end
 
     private def lower_foreign_retention!(origin : ProjectSourceOrigin, start : SyntaxNode, source : ProjectNativeInstanceForeignRetentionSource) : Nil
@@ -1620,6 +1648,10 @@ module AdamasV2
       when ProjectNativeInstanceIRBuilt
         result.ir
       when ProjectNativeInstanceIRRejected
+        if method.no_alloc?
+          path = ([method] + result.call_path).join(" -> ") { |entry| "#{entry.owner.qualified_name}##{entry.name}" }
+          raise refusal("NoAllocUnproven", "cannot prove no alloc for #{path}: #{result.message}", result.source || method.declaration)
+        end
         raise refusal("MethodRejected:#{result.code}", result.message, result.source)
       else
         raise refusal("MethodRejected", "instance method lowering returned an unsupported result")
