@@ -157,7 +157,9 @@ module AdamasV2
     end
 
     def argument_at(index : Int32) : ProjectNativeInstanceIRScalarArgument
-      several.try(&.[index]) || argument
+      return several.not_nil![index] if several
+      raise IndexError.new unless index == 0
+      argument
     end
   end
 
@@ -1200,7 +1202,7 @@ module AdamasV2
       objects : Hash(String, Int32),
       owners : Hash(Int32, ProjectNativeInstanceTypeKey),
     ) : Int32
-      unless call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
+      unless ProjectNativeInstanceConstructInstruction.constructor_call?(call)
         raise ArgumentError.new("method allocation does not match its source binding and constructor")
       end
       arguments = call.children.skip(1).map { |ref| origin.tree.resolve(ref) }
@@ -1229,7 +1231,9 @@ module AdamasV2
         selected = @inventory.resolve_field(klass, write.field.name)
         value_id : Int32? = nil
         scalar : Int32 | ProjectNativeInstanceIRComputedArgument | Nil = nil
-        if write.value_id == 0
+        if write.zero_fill?
+          raise ArgumentError.new(invalid_write) unless write.field.value_type.kind.int32_array?
+        elsif write.value_id == 0
           # A sealed initializer self-write refers to the newly allocated object.
           value_id = result_id
           unless index == writes.size - 1 && write.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(klass))
@@ -2264,7 +2268,7 @@ module AdamasV2
       klass = @inventory.class_for_path(@method.owner.qualified_path) ||
               raise refusal("UnknownConstructorOwner", "constructor does not resolve on the exact inventory owner", call_handle)
       selected = nil
-      if call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
+      if ProjectNativeInstanceConstructInstruction.constructor_call?(call)
         receiver = origin.tree.resolve(call.children.first)
         path = receiver.children.map { |ref| origin.tree.resolve(ref) }
         if receiver.kind.path? && receiver.path_is_absolute && path.all? { |node| node.kind.path_segment? && node.name }
@@ -2302,14 +2306,17 @@ module AdamasV2
         # Main has already checked the owner, but not a class that only
         # methods create.
         unless ProjectNativeInstanceConstructInstruction.supported_initializer?(klass, initializer.ir)
-          raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using Int32 parameters or strong references from parameters and self", call_handle)
+          raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using Int32 parameters, strong references from parameters and self, or zero-filled Int32 arrays", call_handle)
+        end
+        if writes.any?(&.zero_fill?) && @core_bindings.try(&.int32_array_source_for?(@inventory)) != true
+          raise refusal("UnsupportedArraySource", "array fields need the pinned Crystal StaticArray source", call_handle)
         end
         operations = [ProjectNativeInstanceIROperation.allocate_instance(result_id, call_handle)]
         writes.each_with_index do |write, index|
           value_id : Int32? = nil
           scalar : Int32 | ProjectNativeInstanceIRComputedArgument | Nil = nil
           if write.zero_fill?
-            raise refusal("UnsupportedMethodConstruction", "a method cannot create an object with array fields yet", call_handle)
+            # The emitter fills the array inside the object. There is no value.
           elsif write.value_id == 0
             unless index == writes.size - 1 && write.field.value_type.same_type?(ProjectNativeInstanceValueType.reference(klass.type_key))
               raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)

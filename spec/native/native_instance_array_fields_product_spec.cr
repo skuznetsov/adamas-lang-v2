@@ -155,6 +155,151 @@ describe "ProductCompiler Int32 array fields" do
     end
   end
 
+  {"debug", "release"}.each do |mode|
+    it "creates objects with array fields in methods in #{mode} builds" do
+      source = <<-CRYSTAL
+        class Row
+          def initialize
+            @cells = StaticArray(::Int32, 8).new(0)
+          end
+
+          def set(index : ::Int32, value : ::Int32) : ::Int32
+            @cells[index] = value
+          end
+
+          def fill(count : ::Int32) : ::Int32
+            index = 0
+            while count > index
+              @cells[index] = @cells[index] + index
+              index = index + 1
+            end
+            index
+          end
+
+          def sum(count : ::Int32) : ::Int32
+            total = 0
+            index = 0
+            while count > index
+              total = total + @cells[index]
+              index = index + 1
+            end
+            total
+          end
+
+          def twin(count : ::Int32) : ::Row
+            spare = ::Row.new()
+            other = ::Row.new
+            spare.set(0, 1000)
+            other.fill(count)
+            other
+          end
+
+          def either(count : ::Int32) : ::Row
+            short = ::Row.new
+            long = ::Row.new
+            short.set(1, 7)
+            long.set(1, count)
+            if count > 3
+              long
+            else
+              short
+            end
+          end
+        end
+
+        # The arrays follow the other fields, and the class has its own size.
+        class Shelf
+          def initialize(@step : ::Int32, @row : ::Row)
+            @marks = StaticArray(::Int32, 3).new(0)
+            @last = StaticArray(::Int32, 1).new(0)
+          end
+
+          def mark(index : ::Int32) : ::Int32
+            @last[0] = index
+            @marks[index] = @marks[index] + @step
+          end
+
+          def row(unused : ::Int32) : ::Row
+            @row
+          end
+
+          def replace(value : ::Row, unused : ::Int32) : ::Int32
+            @row = value
+            5
+          end
+
+          def another(row : ::Row, count : ::Int32) : ::Shelf
+            made = ::Shelf.new(count, row)
+            made.mark(0)
+            made
+          end
+        end
+
+        class Work
+          def initialize(@base : ::Int32)
+          end
+
+          def local(count : ::Int32) : ::Int32
+            row = ::Row.new
+            row.fill(count)
+            row.set(1, count)
+            row.sum(8)
+          end
+
+          def shelves(count : ::Int32) : ::Int32
+            first = ::Row.new
+            second = ::Row.new
+            left = ::Shelf.new(count + 1, first)
+            right = ::Shelf.new(100, second)
+            left.replace(second, 0)
+            left.mark(-1)
+            right.mark(2)
+            left.mark(2)
+          end
+        end
+
+        work = Work.new(1)
+        puts(work.local(4))
+        puts(work.local(4))
+        puts(work.shelves(5))
+        puts(work.shelves(6))
+        row = Row.new
+        puts(row.set(0, 9))
+        twin = row.twin(6)
+        puts(twin.sum(8))
+        puts(row.sum(8))
+        short = row.either(3)
+        long = row.either(4)
+        puts(short.sum(8))
+        puts(long.sum(8))
+        first = Shelf.new(1, row)
+        shelf = first.another(twin, 20)
+        puts(shelf.mark(0))
+        puts(shelf.mark(1))
+        held = shelf.row(0)
+        puts(held.set(7, 100))
+        puts(twin.sum(8))
+        CRYSTAL
+      ArrayMatrix.check(source, "9\n9\n12\n14\n9\n15\n9\n7\n4\n40\n20\n100\n115\n", {mode})
+    end
+  end
+
+  it "traps out of the bounds of an array created in a method" do
+    made = "  def made(index : ::Int32) : ::Int32\n    own = ::Row.new\n    own.at(index)\n  end\n\n  def at("
+    source = one_array(8, "@cells[index]", "puts(row.made(8))").sub("  def at(", made)
+    ArrayMatrix.check(source, nil, {"release"}, error: "Index out of bounds (IndexError)")
+  end
+
+  # One frame holds the objects of main and of the method. A program with an
+  # allocating method has no counted form, so the collector holds the rest.
+  { {510, true}, {520, false} }.each do |length, stack|
+    it "stores #{length} elements of a method in the #{stack ? "frame" : "collected heap"}" do
+      made = "  def made(index : ::Int32) : ::Int32\n    own = ::Row.new\n    own.at(index)\n    own.at(index)\n  end\n\n  def at("
+      source = one_array(length, "@cells[index] = @cells[index] &+ index", "puts(row.made(#{length - 1}))\nputs(row.made(1))\nputs(row.at(1))").sub("  def at(", made)
+      ArrayMatrix.check(source, "#{2 * (length - 1)}\n2\n1\n", {"debug", "release"}, collected: !stack)
+    end
+  end
+
   # Pinned Crystal needs minutes for the longest array and crashes at 65536.
   # The object header takes four bytes of the 4096 that the frame can hold.
   { {1023, true}, {1024, false}, {32768, false} }.each do |length, stack|
@@ -182,11 +327,17 @@ describe "ProductCompiler Int32 array fields" do
     })
   end
 
+  it "refuses an object with an array field in a loop" do
+    made = "  def made(index : ::Int32) : ::Int32\n    own = ::Row.new\n    own.at(index)\n  end\n\n  def at("
+    source = one_array(8, "@cells[index]", "puts(row.made(1))").sub("  def at(", made)
+    check_refusals({
+      {replaced(source, "    own.at(index)\n", "    count = 0\n    while index > count\n      own = ::Row.new\n      count = count + 1\n    end\n    own.at(index)\n"), "a method with a loop supports only Int32 assignments"},
+    })
+  end
+
   it "refuses other uses of an array field" do
     source = one_array(8, "@cells[index]", "puts(row.at(1))")
     read = "    @cells[index]\n"
-    made = "  def made(index : ::Int32) : ::Int32\n    own = ::Row.new(1)\n    own.at(index)\n  end\n\n  def at("
-    counted = replaced(replaced(source, "def initialize\n", "def initialize(@count : ::Int32)\n"), "  def at(", made).sub("= Row.new\n", "= Row.new(1)\n").sub("row.at(1)", "row.made(1)")
     unsupported = "a method with a loop supports only Int32 assignments"
     check_refusals({
       {replaced(source, read, "    @cells[index] += 1\n"), unsupported},
@@ -195,7 +346,6 @@ describe "ProductCompiler Int32 array fields" do
       {replaced(source, read, "    @cells[index]?\n    3\n"), "MethodRejected"},
       {replaced(source, read, "    @cells.unsafe_fetch(index)\n"), "MethodRejected"},
       {replaced(source, read, "    @cells.size\n"), "MethodRejected"},
-      {counted, "a method cannot create an object with array fields yet"},
       {replaced(source, "puts(row.at(1))", "result = 0\n::Thread.new { result = row.at(1) }.join\nputs(result)"), "worker method limited to a field read and wrapping Int32 arithmetic"},
     })
   end

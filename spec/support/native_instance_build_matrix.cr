@@ -24,8 +24,9 @@ module AdamasV2::SpecSupport::NativeInstanceBuildMatrix
 
   # Without output, Crystal must raise the error and each build must trap.
   # Without the oracle, the caller derives the output.
-  # Counted objects without shared references need no collector.
-  def self.check(source : String, output : String?, modes = {"debug"}, *, error = "Arithmetic overflow (OverflowError)", stack = true, counted = false, oracle = true) : Nil
+  # Counted objects without shared references need no collector. Collected
+  # programs have no proof for the frame or for counts in any profile.
+  def self.check(source : String, output : String?, modes = {"debug"}, *, error = "Arithmetic overflow (OverflowError)", stack = true, counted = false, collected = false, oracle = true) : Nil
     with_project(source) do |scratch, project|
       if oracle
         pinned = NativeInstanceBridge.run_pinned(project)
@@ -41,10 +42,10 @@ module AdamasV2::SpecSupport::NativeInstanceBuildMatrix
           label = "#{mode}-#{profile}-#{optimization}"
           binary = File.join(scratch, label)
           ArcProduct.arc_compile(project, binary, ArcProduct.arc_manifest(scratch, "bdwgc-8.2.12-#{profile}"), mode, optimization,
-            collector: !(profile == "hybrid-stack-v1" || (counted && profile == "hybrid-arc-v1")), inspect_optimized: ->(optimized : String) do
+            collector: collected || !(profile == "hybrid-stack-v1" || (counted && profile == "hybrid-arc-v1")), inspect_optimized: ->(optimized : String) do
             optimized.should_not contain("@GC_")
             # LLVM merges an allocation with its zero fill into calloc.
-            optimized.matches?(/@[mc]alloc\(/).should eq(!stack) if profile == "hybrid-stack-v1"
+            optimized.matches?(/@[mc]alloc\(/).should eq(!stack) if profile == "hybrid-stack-v1" && !collected
           end)
           result = ArcProduct.arc_run(binary)
           if output

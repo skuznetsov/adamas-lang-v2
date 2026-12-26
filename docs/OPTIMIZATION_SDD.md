@@ -460,6 +460,14 @@ elements. LLVM merges the zero fill with a heap allocation into `calloc`.
 The stack frame holds 4096 bytes of objects, so one array of up to 1023
 elements fits. Otherwise the objects go to the heap.
 
+A method can create an object with arrays, use it and return it, as it can any
+other object. Its zero fill runs at each call. The seal of the method requires
+the fill for exactly the array fields, with no value and no literal, and the
+emission plan, the escape analysis and the ownership proof each check that
+again. The frame limit covers the objects of the longest chain of calls. If
+such a program exceeds it, the collector holds its objects in every profile,
+because the reference counting proof covers no method that allocates.
+
 The index rule is the one of the pinned `Indexable`: a negative index gets the
 length added, and any other index outside the array traps in every build. The
 operations need the sealed sources of `StaticArray`, `Indexable` and
@@ -472,7 +480,8 @@ The length limit is 32768. Pinned Crystal needs about two minutes to compile
 an array of that length and crashes at 65536. The longest array that the
 specs compare with it has 1024 elements.
 
-The next step is methods that create objects with arrays.
+The next step is one benchmark that parses bytes on both sides, so that the
+safe Rust figure covers views and arrays as well as loops.
 
 Keep a separate field table per allocation SSA ID for the lifetime of
 the method. Each call selects its receiver's table, including calls that

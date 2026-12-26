@@ -266,6 +266,7 @@ module AdamasV2
           # Subsequent setters write only into fresh locals of this body, so
           # no edge can publish a fresh object into caller-owned storage.
           scalar = field.try(&.value_type.kind.int32?) && (!value || !by_id.has_key?(value))
+          zero_fill = field.try(&.value_type.kind.int32_array?) && !value
           reference = if field && field.value_type.kind.reference? && value && initializer
                         if value == receiver
                           field.value_type.nominal_key.try(&.same_type?(initializer.klass.type_key))
@@ -277,7 +278,7 @@ module AdamasV2
                           ir.formals[value]?.try { |formal| formal.value_type.same_type?(field.value_type) }
                         end
                       end
-          unless receiver && by_id.has_key?(receiver) && (scalar || reference) && initializer
+          unless receiver && by_id.has_key?(receiver) && (scalar || zero_fill || reference) && initializer
             reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
             break
           end

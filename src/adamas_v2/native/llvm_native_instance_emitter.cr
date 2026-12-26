@@ -356,6 +356,10 @@ module AdamasV2
             # Keep reference initialization at its original point, including
             # self edges. Only Int32 stores have a deferred materialization.
             next if scalar_fields && field.value_type.kind.int32?
+            if field.value_type.kind.int32_array?
+              emit_zero_fill(sites[receiver_id], field, value(values, receiver_id), local_suffix(method_index, formals.size, receiver_id))
+              next
+            end
             emit_local_field_store(sites[receiver_id], allocated_pointers, values, method_index, formals.size, receiver_id, field, initializer_value(operation, values))
           when .call_int32?
             call = operation.scalar_call || raise NativeInstanceEmissionError.new("MissingCall", "local allocation call has no sealed target")
@@ -459,9 +463,12 @@ module AdamasV2
       if pointer = pointers[field]?
         emit_field_store(planned, field, pointer, stored)
       else
-        suffix = receiver_id == first_id ? "method_#{method_index}" : "method_#{method_index}_alloc_#{receiver_id}"
-        pointers[field] = emit_field_initialization(planned, field, value(values, receiver_id), stored, suffix)
+        pointers[field] = emit_field_initialization(planned, field, value(values, receiver_id), stored, local_suffix(method_index, first_id, receiver_id))
       end
+    end
+
+    private def local_suffix(method_index : Int32, first_id : Int32, receiver_id : Int32) : String
+      receiver_id == first_id ? "method_#{method_index}" : "method_#{method_index}_alloc_#{receiver_id}"
     end
 
     private def receiver_field_pointer(operation, planned, method_index, field_pointers) : String
