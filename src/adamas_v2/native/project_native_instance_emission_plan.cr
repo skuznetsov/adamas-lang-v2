@@ -351,7 +351,9 @@ module AdamasV2
           if reference_id = call.reference_id
             store = call.target.local_reference_setter
             return false unless call.projection.nil? && store && (stored = store.field.value_type.nominal_key) &&
-                                receivers[reference_id]?.try(&.same_type?(stored)) &&
+                                (receivers[reference_id]?.try(&.same_type?(stored)) ||
+                                (!returns_reference && call.choice.nil? && reference_id > 0 &&
+                                formals[reference_id]?.try(&.value_type.same_type?(store.field.value_type)))) &&
                                 call.target.method.owner.same_type?(owner) &&
                                 store.field.owner.same_type?(owner) &&
                                 @program.inventory.resolve_field(owner, store.field.name).try(&.same?(store.field))

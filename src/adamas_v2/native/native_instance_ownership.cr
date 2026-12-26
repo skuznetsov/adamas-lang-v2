@@ -695,10 +695,13 @@ module AdamasV2
           end
           if reference = call.reference_id
             # The argument and every arm must have the class of the field
-            # that the setter stores.
+            # that the setter stores. A direct setter may instead store a
+            # formal, whose object in main outlives this call.
             return unless !call.projection && target.method.owner.same_type?(owner) &&
                           (stored = target.local_reference_setter.try(&.field.value_type.nominal_key)) &&
-                          fresh[reference]?.try(&.same_type?(stored))
+                          (fresh[reference]?.try(&.same_type?(stored)) ||
+                          (!caller_owned && call.choice.nil? && reference > 0 && (formal = formals[reference]?) &&
+                          formal.value_id == reference && formal.value_type.nominal_key.try(&.same_type?(stored))))
             if choice = call.choice
               choice.each_guard do |guard|
                 return unless fresh[guard.then_id]?.try(&.same_type?(stored)) && fresh[guard.else_id]?.try(&.same_type?(stored))

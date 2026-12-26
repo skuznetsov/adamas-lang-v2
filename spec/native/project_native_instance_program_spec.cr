@@ -3397,10 +3397,10 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
   it "refuses outside receivers, nonlocal references and unproven local setters" do
     source = File.read(File.join(__DIR__, "fixtures/instance-bridge-local-graphs/main.cr"))
     {
-      {"a.replace(b_alias, 0)", "self.replace(b_alias, 0)", /two fresh local objects/},
-      {"a.replace(b_alias, 0)", "a.replace(self, 0)", /two fresh local objects/},
+      {"a.replace(b_alias, 0)", "self.replace(b_alias, 0)", /reference store requires a fresh local receiver/},
+      {"a.replace(b_alias, 0)", "a.replace(self, 0)", /reference store requires a fresh local receiver/},
       {"a.replace(b_alias, 0)", "a.replace(b, value)", /NonInt32Literal/},
-      {"a.replace(b_alias, 0)", "a.link(0).replace(b, 0)", /two fresh local objects/},
+      {"a.replace(b_alias, 0)", "a.link(0).replace(b, 0)", /reference store requires a fresh local receiver/},
       {"a.link(0).read(1)", "a.replace(c, 0)", /end the local allocation method/},
       {"@link = other\n    17", "17", /reference setter/},
       {"    17", "    if unused > 0\n      self.replace(other, unused &- 1)\n    else\n      17\n    end", /reference setter/},
@@ -5279,7 +5279,7 @@ describe "independent local reference guards" do
     # An eager validation pass would reject it before visiting the condition.
     known = {op.receiver_id.not_nil! => true, call.reference_id.not_nil! => true}
     sources = [] of AdamasV2::ProjectHirNodeHandle
-    result = AdamasV2::ProjectNativeInstanceProjectionEffect.visit_setter(op, known) do |source, _|
+    result = AdamasV2::ProjectNativeInstanceProjectionEffect.visit_setter(ir, op, known) do |source, _|
       sources << source
     end
     sources.should eq([guard.condition])
@@ -5293,6 +5293,20 @@ describe "independent local reference guards" do
     facts = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: stop)
     facts.size.should eq(ir.allocations.size)
     facts.all? { |fact| fact.escape.unknown? && fact.unknown_reason.try(&.budget_exhausted?) }.should be_true
+  end
+
+  it "follows a setter to a caller object without publishing the private holder" do
+    project = File.realpath(File.join(__DIR__, "fixtures/instance-stack-borrowed-links"))
+    _, program = build_instance_program(project, "borrowed-setter-escape")
+    # A path to a caller object is not proved while a choice keeps several
+    # link states, even if a later setter gives all of them the same target.
+    {"lend" => 3, "reclaim" => 2, "deep" => 3, "settle" => 3, "ignore" => 2, "same_class" => 1}.each do |name, sites|
+      ir = program.method_irs.find! { |entry| entry.method.name == name }
+      facts = AdamasV2::ProjectNativeInstanceEscapeAnalysis.query_all(ir, max_operations: 4096)
+      facts.size.should eq(sites), name
+      facts.all?(&.escape.no_escape?).should eq(name != "settle"), name
+      facts.all?(&.unknown_reason.try(&.uncovered_use?)).should eq(name == "settle"), name
+    end
   end
 
   it "bounds depth even when every nested test is implied" do

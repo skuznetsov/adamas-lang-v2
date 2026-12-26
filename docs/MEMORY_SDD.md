@@ -1142,9 +1142,10 @@ Within each allocating invocation, record fresh SSA identities in order.
 Each reference field starts at its own newly allocated receiver or a
 reference formal. The latter borrows a longer-lived object in main.
 An initializer may copy that reference into a fresh field. Only a
-fresh local can receive a setter, and its incoming reference must already
+fresh local can receive a setter. Its incoming reference must already
 be fresh in the same invocation, including every arm of every guarded
-choice. The plan traces every getter path. It may end at a reference
+choice. In a scalar-returning method, a setter outside a choice can also
+take the reference formal. The plan traces every getter path. It may end at a reference
 formal only for a sealed scalar read, with every field and nominal owner
 matched to the emitted catalog. No call through that path can publish a
 temporary. Scalar leaves can update fresh Int32 fields without exporting
@@ -1185,6 +1186,13 @@ so the order of construction adds no lifetime rule. The graph profiles can
 then remove a graph of several classes completely. A factory still passes
 only formals and literals, because a returned holder would publish the
 object.
+
+A setter can also [store the caller's object](../spec/native/native_instance_stack_borrowed_links_product_spec.cr)
+in a private one. This is the borrow that a constructor already makes:
+the caller keeps the object alive until the method returns, and the
+private holder ends before that. The formal cannot receive a setter, so
+no private address reaches the caller. A factory and an arm of a choice
+still accept only fresh objects.
 
 Objects of all active methods exist at the same time. Sum each site's
 eight-byte rounded layout within a method and add the largest sum among

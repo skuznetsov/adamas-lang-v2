@@ -171,17 +171,23 @@ describe "bounded method-local graph placement" do
     end
   end
 
-  it "rejects a store of a fresh node into a same-class caller object" do
+  it "stores a caller object into a fresh node but never the reverse" do
     source = method_graph_source.sub("local(value : ::Int32)", "local(caller : ::Node, value : ::Int32)")
       .sub("owner.local(7)", "owner.local(owner, 7)")
     with_method_graph_plan(source) { |plan| plan.program.invocations.size.should eq(1) }
     unsafe = source.sub("first.replace(second, 0)", "caller.replace(second, 0)")
-    expect_raises(Exception, /reference store requires two fresh local objects/) do
+    expect_raises(Exception, /reference store requires a fresh local receiver/) do
       with_method_graph_plan(unsafe) { |_| fail "published a private node" }
     end
     borrowed = source.sub("first.replace(second, 0)", "first.replace(caller, 0)")
-    expect_raises(Exception, /reference store requires two fresh local objects/) do
-      with_method_graph_plan(borrowed) { |_| fail "linked a private node to a caller object through a setter" }
+    expect_raises(Exception, /getter must select a fresh local or a final typed reference parameter/) do
+      with_method_graph_plan(borrowed) { |_| fail "read a link of the caller object" }
+    end
+    # The path may end at the caller object.
+    ending = borrowed.sub("first.link(0).link(0).read(1)", "first.link(0).read(1)")
+    with_method_graph_plan(ending) do |plan|
+      frame = AdamasV2::NativeInstanceOwnership.for_emission(plan, elide: true).as(AdamasV2::NativeInstanceMainFrame)
+      frame.method_frame_bytes.should eq(32_u64)
     end
   end
 

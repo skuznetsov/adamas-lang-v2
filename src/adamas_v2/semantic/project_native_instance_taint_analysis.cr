@@ -129,7 +129,7 @@ module AdamasV2
           end
           if call.target.reference_tail
             @dependencies << call.target.method.declaration
-            store = ProjectNativeInstanceProjectionEffect.visit_setter(operation, allocations) do |source, write|
+            store = ProjectNativeInstanceProjectionEffect.visit_setter(ir, operation, allocations) do |source, write|
               return ProjectNativeInstanceTaintGap::BudgetExhausted unless cover(source)
               next unless write
               witness = ProjectNativeInstanceFieldWitness.new(allocation.source, write.field.declaration, source)

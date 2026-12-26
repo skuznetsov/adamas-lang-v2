@@ -45,7 +45,8 @@ both sets count. Calls can reuse this capacity when only Int32 results leave
 the method. The temporary objects can have [other classes](spec/native/fixtures/instance-stack-other-class/main.cr)
 than their creator. Links between fresh locals can form cycles, change
 conditionally, [join different classes](spec/native/fixtures/instance-stack-linked-classes/main.cr)
-and [start in a constructor](spec/native/fixtures/instance-stack-built-graphs/main.cr). A temporary may also borrow a caller object and
+and [start in a constructor](spec/native/fixtures/instance-stack-built-graphs/main.cr). A temporary may also borrow a caller object,
+[through a constructor or a setter](spec/native/fixtures/instance-stack-borrowed-links/main.cr), and
 read a scalar through that link. It cannot publish a temporary address
 back to its caller. Main can still call methods that return `self` or
 their argument. A [factory](docs/MEMORY_SDD.md#caller-owned-factory-results)

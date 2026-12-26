@@ -391,6 +391,25 @@ module AdamasV2
       field.value_type.same_type?(ProjectNativeInstanceValueType.reference(object))
     end
 
+    # A setter in a method stores a private object. If the method returns an
+    # Int32, the setter can also store the method's reference parameter: the
+    # caller keeps that object alive for the whole call.
+    protected def self.setter_argument(
+      method : ProjectNativeInstanceMethod,
+      name : String?,
+      locals : Hash(String, Int32),
+      owners : Hash(Int32, ProjectNativeInstanceTypeKey),
+    ) : Tuple(Int32, ProjectNativeInstanceTypeKey)?
+      return unless name
+      if id = locals[name]?
+        return {id, owners[id]}
+      end
+      return unless method.result_type.kind.int32?
+      index = method.parameters.index { |parameter| parameter.name == name }
+      return unless index && (nominal = method.parameters[index].value_type.nominal_key)
+      {index + 1, nominal}
+    end
+
     # The field that a setter writes has the type of its parameter, so this
     # check alone keeps an object of another class out of the field.
     protected def self.setter_accepts?(method : ProjectNativeInstanceMethod, argument : ProjectNativeInstanceTypeKey) : Bool
@@ -1036,7 +1055,7 @@ module AdamasV2
       if expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 3
         receiver, argument, literal = expression.children.map { |ref| origin.tree.resolve(ref) }
         store_receiver_id = receiver.name.try { |n| locals[n]? }
-        reference_id = argument.name.try { |n| locals[n]? }
+        reference_id, reference_class = self.class.setter_argument(@method, argument.name, locals, owners) || {nil, nil}
         value = ProjectNativeInstanceReferenceTailSource.literal(literal)
         operation = @operations[operation_index]? || raise ArgumentError.new("missing local reference store call")
         call = operation.scalar_call
@@ -1044,15 +1063,15 @@ module AdamasV2
         target = owner.try { |key| @inventory.resolve_method(key, name, 2) }
         store = call.try(&.target.local_reference_setter)
         unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
-               store_receiver_id && reference_id && owner && !value.nil? && target && store && call &&
-               self.class.setter_accepts?(target, owners[reference_id]) &&
+               store_receiver_id && reference_id && reference_class && owner && !value.nil? && target && store && call &&
+               self.class.setter_accepts?(target, reference_class) &&
                call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
                call.target.method.same?(target) && !target.same?(@method) && call.projection.nil? &&
                call.reference_id == reference_id && call.argument == value && call.choice.nil? &&
                operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == store_receiver_id &&
                operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? && operation.core_binding.nil? &&
                operation.initializer.nil? && @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
-          raise ArgumentError.new("local reference store must use exact fresh operands and source setter")
+          raise ArgumentError.new("local reference store must use its exact operands and source setter")
         end
         states.store(store_receiver_id, store.field, reference_id)
         return
@@ -1966,8 +1985,11 @@ module AdamasV2
           # The scratch frontier prevents a leaf from changing the actual
           # frontier before the enclosing choice has been validated.
           operation = lower_local_call(origin, node, handle, locals, owners, ProjectNativeInstanceLinkStates.new, result_id)
-          unless operation.scalar_call.try(&.reference_id)
+          unless reference_id = operation.scalar_call.try(&.reference_id)
             raise refusal("UnsupportedLocalAllocationCall", "local choice requires direct reference setters", handle)
+          end
+          unless owners.has_key?(reference_id)
+            raise refusal("UnsupportedLocalAllocationCall", "local choice requires a fresh local object in every arm", handle)
           end
           results << {operation, nil}
         end
@@ -1988,16 +2010,18 @@ module AdamasV2
       if expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size == 3
         receiver, argument, _ = expression.children.map { |ref| origin.tree.resolve(ref) }
         receiver_id = receiver.name.try { |n| locals[n]? }
-        reference_id = argument.name.try { |n| locals[n]? }
-        unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? && receiver_id && reference_id
-          raise refusal("UnsupportedLocalAllocationCall", "reference store requires two fresh local objects", expression_handle)
+        reference_id, reference_class = ProjectNativeInstanceMethodIR.setter_argument(@method, argument.name, locals, owners) || {nil, nil}
+        unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
+               receiver_id && reference_id && reference_class
+          accepted = @method.result_type.kind.int32? ? "a fresh local object or a reference parameter" : "a fresh local object"
+          raise refusal("UnsupportedLocalAllocationCall", "reference store requires a fresh local receiver and #{accepted}", expression_handle)
         end
         value = local_call_argument!(origin, expression)
         target = @inventory.resolve_method(owners[receiver_id], name, 2)
         unless target && !target.same?(@method) && ProjectNativeInstanceMethodIR.reference_int32_signature?(target)
           raise refusal("UnsupportedLocalAllocationCall", "expected an exact local reference setter", expression_handle)
         end
-        unless ProjectNativeInstanceMethodIR.setter_accepts?(target, owners[reference_id])
+        unless ProjectNativeInstanceMethodIR.setter_accepts?(target, reference_class)
           raise refusal("UnsupportedLocalAllocationCall", "a local reference setter requires an object of its parameter's class", expression_handle)
         end
         if message = @macro_call_admission.try(&.refusal_for_revision_call(origin.revision, origin.tree, expression))

@@ -263,7 +263,7 @@ module AdamasV2
           field = operation.field
           initializer = operation.initializer
           # Constructors bind self, a formal or an earlier fresh local.
-          # Subsequent setters can only connect fresh locals in this body, so
+          # Subsequent setters write only into fresh locals of this body, so
           # no edge can publish a fresh object into caller-owned storage.
           scalar = field.try(&.value_type.kind.int32?) && (!value || !by_id.has_key?(value))
           reference = if field && field.value_type.kind.reference? && value && initializer
@@ -293,7 +293,7 @@ module AdamasV2
           end
           if call.target.reference_tail
             @dependencies << call.target.method.declaration
-            store = ProjectNativeInstanceProjectionEffect.visit_setter(operation, by_id) do |source, _|
+            store = ProjectNativeInstanceProjectionEffect.visit_setter(ir, operation, by_id) do |source, _|
               unless cover_source(source)
                 reason = ProjectNativeInstanceEscapeUnknown::BudgetExhausted
                 break

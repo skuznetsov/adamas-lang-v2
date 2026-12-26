@@ -1137,12 +1137,12 @@ module AdamasV2
               # Its validated body cannot allocate or read scalar state.
               store = target.local_reference_setter
               emitted = leaf.local_reference_setter
-              return unless store && emitted && !call.projection && states.has_key?(child) &&
+              return unless store && emitted && !call.projection &&
                             store.field.same?(emitted.field) && store.source.source_ref == emitted.source.source_ref &&
                             links.first.has_key?({id, store.field})
               witness = ProjectNativeInstanceFieldWitness.new(@allocation.source, store.field.declaration, store.source)
               access = ProjectNativeInstanceFieldAccess.new(ProjectNativeInstanceIROperationKind::FieldWrite, witness)
-              visited = ProjectNativeInstanceProjectionEffect.visit_setter(op, states) do |_, write|
+              visited = ProjectNativeInstanceProjectionEffect.visit_setter(ir, op, states) do |_, write|
                 next unless write
                 return unless @accesses[@cursor]? == access
                 @cursor += 1

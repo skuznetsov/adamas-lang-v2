@@ -97,8 +97,6 @@ describe "ProductCompiler links between method-local objects of different classe
       linked_refusal(scratch, "else", source.sub("branch.put(second, 0)", "branch.put(branch, 0)")).should contain(wrong)
       linked_refusal(scratch, "receiver", source.sub("b.put(own, 0)", "own.put(own, 0)"))
         .should contain("expected an exact local reference setter")
-      linked_refusal(scratch, "formal", source.sub("b.put(own, 0)", "b.put(leaf, 0)"))
-        .should contain("reference store requires two fresh local objects")
     end
   end
 end

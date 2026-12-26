@@ -5,15 +5,20 @@ module AdamasV2
   module ProjectNativeInstanceProjectionEffect
     # Check each guard's targets only after charging its condition. A short
     # proof must stop before looking through the rest of the setter tree.
-    # Only a complete visit can authorize the link update.
-    def self.visit_setter(operation : ProjectNativeInstanceIROperation,
+    # Only a complete visit can authorize the link update. A direct setter
+    # in a scalar-returning caller may store one of the caller's formals.
+    def self.visit_setter(caller : ProjectNativeInstanceMethodIR, operation : ProjectNativeInstanceIROperation,
                           allocations, &) : ProjectNativeInstanceReferenceStore?
       call = operation.scalar_call
       return unless call && !call.projection
       store = call.target.local_reference_setter
       receiver = operation.receiver_id
       value = call.reference_id
-      return unless store && receiver && value && allocations.has_key?(receiver) && allocations.has_key?(value)
+      return unless store && receiver && value && allocations.has_key?(receiver)
+      unless allocations.has_key?(value)
+        return unless call.choice.nil? && caller.method.result_type.kind.int32? && value > 0 &&
+                      caller.formals[value]?.try(&.value_type.same_type?(store.field.value_type))
+      end
       return unless store.field.value_type.kind.reference? && store.field.owner.same_type?(call.target.method.owner)
       tail = call.target.reference_tail
       return unless tail

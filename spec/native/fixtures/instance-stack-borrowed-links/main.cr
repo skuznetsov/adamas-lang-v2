@@ -1,0 +1,139 @@
+# Methods store the caller's object into their own objects with a setter.
+class Leaf
+  def initialize(@n : ::Int32, @more : ::Int32)
+  end
+
+  def read(delta : ::Int32) : ::Int32
+    @n + delta
+  end
+
+  def add(delta : ::Int32) : ::Int32
+    @n = @n + delta
+    @n
+  end
+end
+
+class Branch
+  def initialize(@tag : ::Int32, @leaf : ::Leaf)
+  end
+
+  def leaf(unused : ::Int32) : ::Leaf
+    @leaf
+  end
+
+  def tagged(delta : ::Int32) : ::Int32
+    @tag + delta
+  end
+
+  def put(other : ::Leaf, unused : ::Int32) : ::Int32
+    @leaf = other
+    3
+  end
+end
+
+class Tree
+  def initialize(@tag : ::Int32, @branch : ::Branch)
+  end
+
+  def branch(unused : ::Int32) : ::Branch
+    @branch
+  end
+end
+
+class Node
+  def initialize(@value : ::Int32)
+    @next = self
+  end
+
+  def next_node(unused : ::Int32) : ::Node
+    @next
+  end
+
+  def read(delta : ::Int32) : ::Int32
+    @value + delta
+  end
+
+  def link(other : ::Node, unused : ::Int32) : ::Int32
+    @next = other
+    4
+  end
+
+  # An allocation follows the store.
+  def lend(leaf : ::Leaf, value : ::Int32) : ::Int32
+    own = ::Leaf.new(value, 1)
+    branch = ::Branch.new(7, own)
+    branch.leaf(0).read(0)
+    branch.put(leaf, 0)
+    own.add(1)
+    later = ::Leaf.new(5, 6)
+    later.add(1)
+    branch.leaf(0).read(100)
+  end
+
+  # The last link is private again.
+  def reclaim(leaf : ::Leaf, value : ::Int32) : ::Int32
+    own = ::Leaf.new(value, 1)
+    branch = ::Branch.new(7, own)
+    branch.put(leaf, 0)
+    branch.leaf(0).read(0)
+    branch.put(own, 0)
+    own.add(2)
+    branch.leaf(0).read(10)
+  end
+
+  # The path passes a private Branch and ends at the caller's Leaf.
+  def deep(leaf : ::Leaf, value : ::Int32) : ::Int32
+    own = ::Leaf.new(value, 1)
+    branch = ::Branch.new(7, own)
+    same = branch
+    tree = ::Tree.new(8, same)
+    branch.put(leaf, 0)
+    tree.branch(0).leaf(0).read(300)
+  end
+
+  # The store replaces both results of the choice.
+  def settle(leaf : ::Leaf, value : ::Int32) : ::Int32
+    first = ::Leaf.new(value, 1)
+    second = ::Leaf.new(20, 2)
+    branch = ::Branch.new(7, first)
+    if value > 3
+      branch.put(second, 0)
+    else
+      branch.put(first, 0)
+    end
+    branch.put(leaf, 0)
+    branch.leaf(0).read(1000)
+  end
+
+  # Nothing reads the link.
+  def ignore(leaf : ::Leaf, value : ::Int32) : ::Int32
+    own = ::Leaf.new(value, 1)
+    branch = ::Branch.new(7, own)
+    branch.put(leaf, 0)
+    branch.tagged(1)
+  end
+
+  # The holder and the caller's object have the class of the method.
+  def same_class(other : ::Node, value : ::Int32) : ::Int32
+    item = ::Node.new(value)
+    item.next_node(0).read(0)
+    item.link(other, 0)
+    item.next_node(0).read(1)
+  end
+end
+
+node = Node.new(1)
+leaf = Leaf.new(20, 21)
+other = Leaf.new(40, 41)
+puts(node.lend(leaf, 5))
+puts(leaf.add(3))
+puts(node.lend(leaf, 5))
+puts(node.lend(other, 5))
+puts(node.reclaim(leaf, 50))
+puts(node.deep(leaf, 6))
+puts(node.settle(leaf, 3))
+puts(node.settle(other, 4))
+puts(node.ignore(other, 1))
+puts(node.same_class(node, 9))
+puts(leaf.read(0))
+puts(other.read(0))
