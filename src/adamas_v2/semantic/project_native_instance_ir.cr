@@ -1319,6 +1319,7 @@ module AdamasV2
           end
           owner = nominal
         end
+        raise ArgumentError.new("projection needs every combination of the earlier choices") if states.exhausted?
         states.each do |links, _|
           current_id = receiver_id
           path.each_with_index do |projection, index|
@@ -2338,6 +2339,9 @@ module AdamasV2
       projection : ProjectNativeInstanceIRProjectionPath? = nil
       target_owner = owners[receiver_id]
       if getters
+        if states.exhausted?
+          raise refusal("UnsupportedLocalAllocationCall", "too many combinations of choices precede this linked read", expression_handle)
+        end
         steps = [] of ProjectNativeInstanceIRProjection
         # Check each hop before resolving the next getter. In particular,
         # an external reference is legal only as a chain's last receiver.

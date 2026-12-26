@@ -380,6 +380,7 @@ module AdamasV2
                                   @program.method_index?(getter.method) != nil
               owner = nominal
             end
+            return false if states.exhausted?
             states.each do |links, _|
               current_id = op.receiver_id.not_nil!
               projection.each_with_index do |step, step_index|

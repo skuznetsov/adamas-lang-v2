@@ -1016,6 +1016,8 @@ emission for the whole method.
 
 For methods with several Int32 formals, associate each feasible guard
 path with its complete map from allocation and field to child identity.
+This includes methods that also take references. One threshold axis is
+sound only if a single Int32 formal decides every choice.
 Share identical maps even across disconnected paths. Keep conditions
 separate from map equality. Equal scalar values or one equal projected
 receiver cannot establish equivalence. Overwriting a link can remove a
@@ -1051,6 +1053,11 @@ transfer privately. On any limit, discard it and keep the entire method
 direct. This can reject a tree that would simplify with more work.
 The limits bound visits and live alternatives. Comparing or copying a
 map still depends on the number of initialized links.
+
+If a linked read needs the combinations and they pass a limit, refuse
+the program in lowering, in the IR validator and in the emission plan.
+[Factories with two Int32 formals and a reference](../spec/native/native_instance_factory_inputs_product_spec.cr)
+check the values, the traps and both refusals.
 
 The [product tests](../spec/native/native_instance_product_integration_spec.cr)
 check the twelve regions for x, y and z, then add overwritten inputs

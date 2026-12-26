@@ -51,18 +51,22 @@ module AdamasV2
     # object of its declared class. A setter's argument and both arms of its
     # choice have that class too, so the field can hold only fresh objects of
     # it. A representative suffices for type and initialization checks, never
-    # for forwarding.
+    # for forwarding. A field can also hold a reference parameter if there is
+    # one, so the checks then need every state.
     def self.for_validation(method : ProjectNativeInstanceMethod) : self
-      new(shape_only: independent_inputs?(method))
+      several = several_inputs?(method)
+      references = method.parameters.any?(&.value_type.kind.reference?)
+      new(multi_input: several && references, shape_only: several && !references)
     end
 
     def self.for_analysis(method : ProjectNativeInstanceMethod) : self
-      new(multi_input: independent_inputs?(method))
+      new(multi_input: several_inputs?(method))
     end
 
-    private def self.independent_inputs?(method : ProjectNativeInstanceMethod) : Bool
-      parameters = method.parameters
-      parameters.size > 1 && parameters.all?(&.value_type.kind.int32?)
+    # Only the thresholds of one Int32 parameter have a common order. Reference
+    # parameters cannot guard a choice.
+    private def self.several_inputs?(method : ProjectNativeInstanceMethod) : Bool
+      method.parameters.count(&.value_type.kind.int32?) > 1
     end
 
     def first : ProjectNativeInstanceLocalLinks
