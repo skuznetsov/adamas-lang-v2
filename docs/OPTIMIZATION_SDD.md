@@ -1005,8 +1005,9 @@ Scalar state remains per allocation because each scalar write names a
 definite object. At a read, collect the latest scalar definitions,
 including alias writes and earlier field merges. For one input, emit a
 select only where the receiver changes between adjacent intervals,
-from high to low. Evaluate the checked leaf once. A projected external
-argument after a choice or an incomplete
+from high to low. Evaluate the checked leaf once. If every map leads to
+the same external argument, read it directly. The holders may differ.
+A path with both external and local receivers or an incomplete
 [proof](MEMORY_SDD.md#local-field-forwarding-proof) keeps direct
 emission for the whole method.
 

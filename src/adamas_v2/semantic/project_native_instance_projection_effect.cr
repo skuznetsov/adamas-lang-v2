@@ -49,6 +49,13 @@ module AdamasV2
       nil
     end
 
+    # After a choice, one path has a target in every link state. A formal is
+    # proved only when all states end at it. Fresh targets can differ, since
+    # each has its own field state.
+    def self.compatible_targets?(first : Int32?, target : Int32, allocations : Hash(Int32, ProjectNativeInstanceIROperation)) : Bool
+      first.nil? || first == target || (allocations.has_key?(first) && allocations.has_key?(target))
+    end
+
     # Resolve one edge against the current caller state. A formal may be the
     # final receiver, but cannot be used as the holder of another getter.
     def self.step_origin(

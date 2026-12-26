@@ -320,11 +320,12 @@ module AdamasV2
             next
           end
           if projection = call.projection
+            first_target : Int32? = nil
             bindings.each do |links, _|
               holder = receiver
               projection.each_with_index do |step, index|
                 resolved = ProjectNativeInstanceProjectionEffect.step_origin(ir, holder, by_id, links, step)
-                unless resolved && (by_id.has_key?(resolved[0]) || (!bindings.conditional? && index == projection.size - 1))
+                unless resolved && (by_id.has_key?(resolved[0]) || index == projection.size - 1)
                   reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
                   break
                 end
@@ -339,6 +340,11 @@ module AdamasV2
                 holder = resolved[0]
               end
               break if reason
+              unless ProjectNativeInstanceProjectionEffect.compatible_targets?(first_target, holder, by_id)
+                reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
+                break
+              end
+              first_target ||= holder
               unless call.target.projected_scalar_read
                 reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
                 break

@@ -141,6 +141,7 @@ module AdamasV2
             next
           end
           if projection = call.projection
+            first_target : Int32? = nil
             bindings.each do |links, _|
               target_origin = allocation.source
               holder = id.not_nil!
@@ -148,7 +149,7 @@ module AdamasV2
                 current = allocations[holder]?
                 return ProjectNativeInstanceTaintGap::UncoveredOperation unless current
                 resolved = ProjectNativeInstanceProjectionEffect.step_origin(ir, holder, allocations, links, step)
-                unless resolved && (allocations.has_key?(resolved[0]) || (!bindings.conditional? && index == projection.size - 1))
+                unless resolved && (allocations.has_key?(resolved[0]) || index == projection.size - 1)
                   return ProjectNativeInstanceTaintGap::UncoveredOperation
                 end
                 @dependencies << step.target.method.declaration
@@ -157,6 +158,10 @@ module AdamasV2
                 end
                 holder, target_origin = resolved
               end
+              unless ProjectNativeInstanceProjectionEffect.compatible_targets?(first_target, holder, allocations)
+                return ProjectNativeInstanceTaintGap::UncoveredOperation
+              end
+              first_target ||= holder
               return ProjectNativeInstanceTaintGap::UncoveredOperation unless call.target.projected_scalar_read
               @dependencies << call.target.method.declaration
               if gap = cover_method(call.target, target_origin)

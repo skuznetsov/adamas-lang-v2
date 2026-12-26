@@ -1160,7 +1160,11 @@ module AdamasV2
               first = resolve_projection(op, links.first, states, scalar_counts, ir, leaf)
               return unless first
               if @external_receivers.has_key?(op)
-                return if links.conditional?
+                # After a choice, every link state must reach this formal.
+                links.each do |path, index|
+                  next if index.zero?
+                  return unless resolve_projection(op, path, states, scalar_counts, ir, leaf) == first
+                end
                 last_call = op
                 next
               end

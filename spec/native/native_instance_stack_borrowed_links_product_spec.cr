@@ -5,16 +5,19 @@ private alias BorrowedBridge = AdamasV2::SpecSupport::NativeInstanceBridge
 private alias BorrowedMode = AdamasV2::NativeInstanceOptimizationMode
 private BORROWED_PROFILE = "bdwgc-8.2.12-hybrid-stack-v1"
 private BORROWED_PROJECT = File.join(__DIR__, "fixtures", "instance-stack-borrowed-links")
-private BORROWED_OUTPUT  = "120\n23\n123\n140\n62\n323\n1023\n1040\n8\n2\n23\n40\n"
+private BORROWED_OUTPUT  = "120\n23\n123\n140\n62\n323\n1023\n1040\n2023\n2023\n3023\n3004\n4003\n4023\n8\n2\n23\n40\n"
 
 # Leaf takes 12 bytes, Branch, Tree and Node 16.
 private BORROWED_SITES = [
-  12, 16, 12, # lend
-  12, 16,     # reclaim
-  12, 16, 16, # deep
-  12, 12, 16, # settle
-  12, 16,     # ignore
-  16,         # same_class
+  12, 16, 12,     # lend
+  12, 16,         # reclaim
+  12, 16, 16,     # deep
+  12, 12, 16,     # settle
+  12, 16, 16, 16, # agree
+  12, 16, 16, 16, # differ
+  12, 16, 16, 16, # differ_low
+  12, 16,         # ignore
+  16,             # same_class
 ]
 
 private def check_borrowed_ir(ir : String) : Nil
@@ -65,16 +68,17 @@ describe "ProductCompiler links from method-local objects to a caller object" do
     BorrowedBridge.with_scratch("collector-borrowed") do |scratch|
       # A link to a caller object keeps the graph physical in every profile.
       # The number counts the getter calls left in methods. After a choice,
-      # field tracking does not follow a path to a caller object.
+      # field tracking follows a path to a caller object only if every link
+      # state ends there, so differ and differ_low keep their getters.
       cases = [
-        {"scanned-instance-v1", BorrowedMode::Direct, BORROWED_SITES, 9},
-        {"scanned-instance-v1", BorrowedMode::EmptySchedule, BORROWED_SITES, 9},
-        {"scanned-instance-v1", BorrowedMode::ForwardLocalFields, BORROWED_SITES, 9},
-        {"scanned-instance-v1", BorrowedMode::ElideLocalStores, BORROWED_SITES, 9},
-        {"scanned-instance-v1", BorrowedMode::ScalarReplaceLocalFields, BORROWED_SITES, 1},
-        {"virtual-scalar-locals-v1", BorrowedMode::ScalarReplaceLocalFields, BORROWED_SITES, 1},
-        {"virtual-graph-locals-v1", BorrowedMode::ScalarReplaceLocalFields, BORROWED_SITES, 1},
-        {"partial-graph-locals-v1", BorrowedMode::ScalarReplaceLocalFields, BORROWED_SITES, 1},
+        {"scanned-instance-v1", BorrowedMode::Direct, BORROWED_SITES, 15},
+        {"scanned-instance-v1", BorrowedMode::EmptySchedule, BORROWED_SITES, 15},
+        {"scanned-instance-v1", BorrowedMode::ForwardLocalFields, BORROWED_SITES, 15},
+        {"scanned-instance-v1", BorrowedMode::ElideLocalStores, BORROWED_SITES, 15},
+        {"scanned-instance-v1", BorrowedMode::ScalarReplaceLocalFields, BORROWED_SITES, 4},
+        {"virtual-scalar-locals-v1", BorrowedMode::ScalarReplaceLocalFields, BORROWED_SITES, 4},
+        {"virtual-graph-locals-v1", BorrowedMode::ScalarReplaceLocalFields, BORROWED_SITES, 4},
+        {"partial-graph-locals-v1", BorrowedMode::ScalarReplaceLocalFields, BORROWED_SITES, 4},
       ]
       cases.each do |profile, optimization, sites, getters|
         manifest = BorrowedProduct.arc_manifest(scratch, "bdwgc-8.2.12-#{profile}")

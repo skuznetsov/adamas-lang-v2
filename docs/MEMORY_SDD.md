@@ -1815,7 +1815,9 @@ All six roots must survive collection. Five scalar selects precede the
 allocation and the next read computes three fresh selects.
 This grants no permission to discard a physical link, setter, allocation,
 root or writeback. Ordinary calls and unconditional stores still count once.
-A post-choice external receiver lacks a local proof. Exhausting the escape
+After a choice, a read through a link to a caller object needs
+[every link state to end at that object](../spec/native/fixtures/instance-stack-borrowed-links/main.cr).
+A mix of caller and local receivers lacks a proof. Exhausting the escape
 or field-effect budget withholds all substitutions and writebacks for the
 method. Exhausting the separate range comparison budget only withholds
 the attempted reuse.

@@ -38,6 +38,11 @@ class Tree
   def branch(unused : ::Int32) : ::Branch
     @branch
   end
+
+  def hold(other : ::Branch, unused : ::Int32) : ::Int32
+    @branch = other
+    5
+  end
 end
 
 class Node
@@ -105,6 +110,49 @@ class Node
     branch.leaf(0).read(1000)
   end
 
+  # Both holders lead to the caller's object.
+  def agree(leaf : ::Leaf, value : ::Int32) : ::Int32
+    own = ::Leaf.new(value, 1)
+    first = ::Branch.new(7, leaf)
+    second = ::Branch.new(8, own)
+    tree = ::Tree.new(9, first)
+    second.put(leaf, 0)
+    if value > 3
+      tree.hold(second, 0)
+    else
+      tree.hold(first, 0)
+    end
+    tree.branch(0).leaf(0).read(2000)
+  end
+
+  # Only one holder leads to the caller's object.
+  def differ(leaf : ::Leaf, value : ::Int32) : ::Int32
+    own = ::Leaf.new(value, 1)
+    first = ::Branch.new(7, leaf)
+    second = ::Branch.new(8, own)
+    tree = ::Tree.new(9, first)
+    if value > 3
+      tree.hold(second, 0)
+    else
+      tree.hold(first, 0)
+    end
+    tree.branch(0).leaf(0).read(3000)
+  end
+
+  # The caller's object is in the lower state, not in the first one.
+  def differ_low(leaf : ::Leaf, value : ::Int32) : ::Int32
+    own = ::Leaf.new(value, 1)
+    first = ::Branch.new(7, leaf)
+    second = ::Branch.new(8, own)
+    tree = ::Tree.new(9, first)
+    if value > 3
+      tree.hold(first, 0)
+    else
+      tree.hold(second, 0)
+    end
+    tree.branch(0).leaf(0).read(4000)
+  end
+
   # Nothing reads the link.
   def ignore(leaf : ::Leaf, value : ::Int32) : ::Int32
     own = ::Leaf.new(value, 1)
@@ -133,6 +181,12 @@ puts(node.reclaim(leaf, 50))
 puts(node.deep(leaf, 6))
 puts(node.settle(leaf, 3))
 puts(node.settle(other, 4))
+puts(node.agree(leaf, 3))
+puts(node.agree(leaf, 4))
+puts(node.differ(leaf, 3))
+puts(node.differ(leaf, 4))
+puts(node.differ_low(leaf, 3))
+puts(node.differ_low(leaf, 4))
 puts(node.ignore(other, 1))
 puts(node.same_class(node, 9))
 puts(leaf.read(0))
