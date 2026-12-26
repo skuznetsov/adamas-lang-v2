@@ -1534,6 +1534,14 @@ Run the frontend and native refusal specs with `scripts/test.py`, then
 the unfiltered suite and the pinned whole-AST comparison. Re-run the
 source and block ownership checks when expression or call grammar changes.
 
+Pair `call()?.member` with `(try call()).member` in the prefix specs.
+Compare the bindings of chains, indexing, assignment and ternary conditions.
+Reject detached markers, whitespace and grouped non-call operands. The
+product matrix runs a borrowed C client in both modes. It checks two
+propagation sites, both possible errors, equal words and unequal words.
+Revert the postfix grammar, source validation and span checks together
+to restore the prefix-only grammar.
+
 #### Failure declaration and exit syntax
 
 Parse `fails ErrorType` on a concrete root `def` with a `:` or `->` result

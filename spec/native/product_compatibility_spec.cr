@@ -209,10 +209,7 @@ private def matrix_status_export(arms : String) : String
 end
 
 private def check_mapped_client(paths, directory : String, extension : String, left_code : Int32) : Nil
-  manifest = JSON.parse(File.read(MATRIX_MANIFEST))
-  sdk = manifest["sdk"]
-  host = File.join(directory, "host.#{extension}")
-  File.write(host, <<-HOST)
+  check_matrix_client(paths, directory, extension, <<-HOST)
     #include "scalar_export.h"
     int main(void) {
       int32_t value = 123;
@@ -225,6 +222,13 @@ private def check_mapped_client(paths, directory : String, extension : String, l
       return 0;
     }
     HOST
+end
+
+private def check_matrix_client(paths, directory : String, extension : String, source : String) : Nil
+  manifest = JSON.parse(File.read(MATRIX_MANIFEST))
+  sdk = manifest["sdk"]
+  host = File.join(directory, "host.#{extension}")
+  File.write(host, source)
   executable = File.join(directory, "host-#{extension}")
   flags = extension == "cpp" ? ["-std=c++17"] : ["-std=c11"]
   arguments = manifest["link_arguments"].as_a.map(&.as_s.sub(/\A-fuse-ld=/, "--ld-path=")) +
@@ -352,5 +356,68 @@ describe "ProductCompiler declared failure boundary" do
         diagnostic.message.should contain(reason)
       end
     end
+  end
+end
+
+describe "ProductCompiler propagation before member access" do
+  {"debug", "release"}.each do |mode|
+    it "propagates from a helper and a primitive before converting the successful result in #{mode}" do
+      source = <<-ADM
+        enum ReadError
+          First
+          Second
+        end
+        def first(bytes : BorrowedBytes) : UInt32 fails ReadError
+          try bytes.read_u16_be(bytes.start, ReadError::First)
+        end
+        def compare(bytes : BorrowedBytes) : UInt32 fails ReadError
+          left = first(bytes)?.to_u64
+          right = bytes.read_u16_be(bytes.start + ByteCount.new(2_u64), ReadError::Second)?.to_u64
+          if left == right
+            31_u32
+          else
+            32_u32
+          end
+        end
+        fun compare_words(bytes : BorrowedBytes) : UInt32
+          handle(compare(bytes), on(ReadError::First, 21_u32), on(ReadError::Second, 22_u32))
+        end
+        ADM
+      with_matrix_product(source, mode: mode) do |product, _, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+        check_matrix_client(product.native_result.not_nil!.export_paths.not_nil!, directory, "c", <<-HOST)
+          #include "scalar_export.h"
+          int main(void) {
+            uint8_t data[] = {0, 0, 0, 0};
+            if (compare_words(data, 1) != 21) return 1;
+            if (compare_words(data, 3) != 22) return 2;
+            if (compare_words(data, 4) != 31) return 3;
+            data[3] = 1;
+            return compare_words(data, 4) != 32;
+          }
+          HOST
+      end
+    end
+  end
+
+  it "reports the missing channel before attempting a member lookup" do
+    check_matrix_refusal("def plain() : Int32; 1; end\nplain()?.value",
+      AdamasV2::NativeDiagnosticCode::InvalidType, "'?.' requires a typed error channel on 'plain'", "plain()?")
+  end
+
+  it "requires an enclosing channel for the shorthand" do
+    check_matrix_refusal("def read() : Int32 fails Bool; 1; end\nread()?.value",
+      AdamasV2::NativeDiagnosticCode::InvalidType, "'?.' requires an enclosing function", "read()?")
+  end
+
+  it "reports an error-set mismatch at the shorthand" do
+    source = MATRIX_ERROR_SOURCE + "def bad() : Int32 fails LeftError; both(0)?.value; end"
+    check_matrix_refusal(source, AdamasV2::NativeDiagnosticCode::InvalidType,
+      "'?.' cannot propagate RightError | LeftError", "both(0)?")
+  end
+
+  it "suggests propagation only for a missing predicate with a fallible zero-argument counterpart" do
+    check_matrix_refusal("def read() : Int32 fails Bool; 1; end\nread?.value",
+      AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall, "read()?.value", "read?")
   end
 end

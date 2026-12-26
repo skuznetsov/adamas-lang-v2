@@ -567,12 +567,32 @@ module AdamasV2
         )
       end
 
+      if syntax_tree.language_profile.experimental_adamas? &&
+         syntax_node.call_form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized))
+        receiver = syntax_tree.resolve(syntax_node.children.first)
+        if receiver.kind.call? && receiver.call_form.try(&.implicit?) && (predicate = receiver.name) &&
+           predicate.ends_with?("?") && (resolver = @call_resolver) && !resolver.declared_function?(predicate)
+          base = predicate.rchop
+          if resolver.fallible_zero_argument_function?(base)
+            fail_lowering(NativeDiagnosticCode::UnresolvedImplicitCall,
+              "unresolved implicit call #{predicate}. Write '#{base}()?.#{syntax_node.name}' to propagate before member access", receiver.span)
+          end
+        end
+      end
+
       # The export scope reserves these exact source calls.
       if kind = ScalarExportSyntax.call_kind(syntax_tree, syntax_node, @export_kind)
         if kind.try_read_u16_be?
           fail_lowering(NativeDiagnosticCode::InvalidType, "read_u16_be requires 'try' and a declared error variant", syntax_node.span)
         end
         return lower_export_call(syntax_tree, syntax_node, kind)
+      end
+
+      # Check the receiver's channel even if the member itself is not
+      # available in this scalar profile. Supported members returned above.
+      if receiver && receiver.kind.try_propagation?
+        lower_node(syntax_tree, receiver.ref)
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "member access is outside the scalar slice", syntax_node.span)
       end
 
       if admission = @macro_call_admission
@@ -921,18 +941,19 @@ module AdamasV2
     ) : Nil
       callee_failure = resolution.failure_type
       if propagation_span
+        operator = propagation_span.start_byte == call_span.start_byte ? "?." : "try"
         unless callee_failure
-          fail_lowering(NativeDiagnosticCode::InvalidType, "'try' requires a typed error channel on '#{name}'", propagation_span)
+          fail_lowering(NativeDiagnosticCode::InvalidType, "'#{operator}' requires a typed error channel on '#{name}'", propagation_span)
         end
         enclosing_failure = @failure_type
         unless @allow_typed_failure && enclosing_failure
-          fail_lowering(NativeDiagnosticCode::InvalidType, "'try' requires an enclosing function with a typed error channel", propagation_span)
+          fail_lowering(NativeDiagnosticCode::InvalidType, "'#{operator}' requires an enclosing function with a typed error channel", propagation_span)
         end
         inner = resolution.failure_domain
         outer = @failure_domain
         compatible = inner ? outer.try(&.includes?(inner)) : outer.nil?
         unless enclosing_failure == callee_failure && compatible
-          fail_lowering(NativeDiagnosticCode::InvalidType, "'try' cannot propagate #{inner.try(&.describe) || callee_failure} into the enclosing #{outer.try(&.describe) || enclosing_failure} error channel", propagation_span)
+          fail_lowering(NativeDiagnosticCode::InvalidType, "'#{operator}' cannot propagate #{inner.try(&.describe) || callee_failure} into the enclosing #{outer.try(&.describe) || enclosing_failure} error channel", propagation_span)
         end
       elsif callee_failure
         fail_lowering(NativeDiagnosticCode::InvalidType, "fallible call '#{name}' requires 'try' or 'handle'", call_span)

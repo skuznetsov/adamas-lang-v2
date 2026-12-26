@@ -127,6 +127,11 @@ module AdamasV2
       !@resolver.inventory.candidates_named(name).empty? || @deferred_generic_definitions.has_key?(name)
     end
 
+    def fallible_zero_argument_function?(name : String) : Bool
+      match = @resolver.inventory.lookup_top_level_free_function(name).as?(ProjectFunctionUnique)
+      !!(match && match.candidate.supported? && match.candidate.fallible? && match.candidate.parameter_count.zero?)
+    end
+
     def zero_argument_function?(name : String) : Bool
       @resolver.zero_argument_function?(name)
     end

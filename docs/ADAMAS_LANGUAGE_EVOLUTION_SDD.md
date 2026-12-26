@@ -730,7 +730,8 @@ channel. The concrete scalar path checks the resolved operand's channel
 first, regardless of unrelated `fails` declarations in the file. The
 qualified scalar graph reports the missing enclosing channel before
 resolving the operand. Report an unhandled failure or a missing or
-incompatible channel at its source expression. Primitive types must match exactly. Named error sets can widen. These
+incompatible channel at its source expression. Primitive types must match
+exactly. Named error sets can widen. These
 checks also apply in a short-circuited operand.
 
 In `fail => try read(1)`, an error from `read` exits the enclosing
@@ -765,10 +766,21 @@ result according to their position. A group immediately after `try` must
 enclose the complete operand. The parser rejects `try(read()).value` and
 `try(read())[0]` so the propagation site is visible in the source. Write
 `try read().value` or `try(read().value)` to propagate after member access.
-Write `(try read()).value` to access a member of the success value.
+Write `(try read()).value` or `read()?.value` to access a member of the success value.
 Use the same grouping for indexing. Whitespace before the group and a
 line break before a selector follow the same rule. An unparenthesized
 call still uses its ordinary argument grammar inside the operand.
+
+In the short form the question mark directly follows the closing
+parenthesis of a direct or receiver call. The dot follows immediately.
+Each mark in `read()?.header()?.size` propagates once, using the same
+error-set rules as the prefix. The parser preserves the predicate call
+in `read?.value`, the nilable index in `items[i]?.value` and the ternary
+in `ready() ? 1 : 0`. Grouped operands such as `(read())?.value` and
+markers separated by whitespace are refused. Crystal keeps its grammar.
+Native execution is limited to supported calls and members, including
+`read_u16_be(bytes, at)?.to_u64` in a borrowed export. General nominal
+member dispatch remains outside the concrete failure profile.
 
 The operand's first token must be on the same line as `try`. An opening
 parenthesis on that line permits normal multiline grouping. Apply
@@ -801,8 +813,8 @@ returns the declared status, and writes success outputs only on success.
 Declaration order leaves status values intact. The mapped scalar export requires `export_result` as its entire body.
 The frame export maps each error explicitly to a distinct, non-reserved
 `FrameStatus` using `handle`. Legacy throwing calls are outside this slice.
-The future exception contract requires that an exception reaching
-the C export boundary aborts before any unwind can cross into C. Admit
+The future exception contract requires an abort before an exception
+can unwind across the C export boundary. Admit
 an export only when the target proves the required non-unwinding path.
 Qualify this boundary with an authored `.adm` export and C and C++
 clients linked against the unmodified compiler-published object and

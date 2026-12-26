@@ -147,6 +147,10 @@ module AdamasV2
     end
 
     # Diagnostic queries must not register a call or consume lowering budget.
+    def fallible_zero_argument_function?(_name : String) : Bool
+      false
+    end
+
     def zero_argument_function?(_name : String) : Bool
       false
     end

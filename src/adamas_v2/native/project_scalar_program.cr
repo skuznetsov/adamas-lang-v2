@@ -639,7 +639,8 @@ module AdamasV2
     private def self.valid_try_call_operand?(origin : ProjectSourceOrigin, node : SyntaxNode) : Bool
       return false unless node.children.size == 1
       current = origin.tree.resolve(node.children.first)
-      return false unless current.span.end_byte == node.span.end_byte
+      suffix = current.span.start_byte == node.span.start_byte && current.span.end_byte + 1 == node.span.end_byte
+      return false unless suffix || current.span.end_byte == node.span.end_byte
       while current.kind.expressions_paren?
         return false unless current.children.size == 1
         current = origin.tree.resolve(current.children.first)

@@ -786,8 +786,11 @@ module AdamasV2
                                          scalar_source_layout.receiver_free_identifier_token_at?(node.span.start_byte, node.span.start_byte + keyword.bytesize, keyword)
                                      elsif node.kind.try_call?
                                        @failure_type && target_ref.is_a?(FunctionRef) &&
-                                         name_span.start_byte >= node.span.start_byte + 3 &&
-                                         scalar_source_layout.receiver_free_identifier_token_at?(node.span.start_byte, node.span.start_byte + 3, "try")
+                                         ((name_span.start_byte >= node.span.start_byte + 3 &&
+                                           scalar_source_layout.receiver_free_identifier_token_at?(node.span.start_byte, node.span.start_byte + 3, "try")) ||
+                                           (@language_profile.experimental_adamas? && name_span.start_byte == node.span.start_byte &&
+                                             node.span.end_byte < @revision.byte_size &&
+                                             bytes_equal?(source, node.span.end_byte - 2, node.span.end_byte + 1, ")?.")))
                                      else
                                        case target_ref
                                        when FunctionRef

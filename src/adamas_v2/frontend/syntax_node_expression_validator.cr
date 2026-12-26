@@ -736,16 +736,18 @@ module AdamasV2
       operand = children.first?
       keyword_end = node.span.start_byte + "try".bytesize.to_i64
       consumed_end = operand.try { |candidate| @layout.expression_consumed_end(candidate, @nodes) }
-      unless @layout.experimental_adamas? && children.size == 1 && operand && valid_try_operand?(operand) &&
-             facts.no_payload && facts.no_call_metadata &&
-             node.header_span.nil? && node.multi_assignment_layout.nil? && node.external_parameter_name.nil? &&
-             node.block_parameters.empty? && node.regex_options.nil? &&
-             node.span.start_byte < operand.span.start_byte && node.span.end_byte == operand.span.end_byte &&
-             consumed_end == node.span.end_byte &&
-             @layout.receiver_free_identifier_token_at?(node.span.start_byte, keyword_end, "try") &&
-             @layout.skip_horizontal_only(keyword_end, operand.span.start_byte) == operand.span.start_byte
-        raise ArgumentError.new("TryPropagation requires one same-line source-owned operand, exact receiver-free try token, and no metadata")
+      if @layout.experimental_adamas? && children.size == 1 && operand && facts.no_payload && facts.no_call_metadata &&
+         node.header_span.nil? && node.multi_assignment_layout.nil? && node.external_parameter_name.nil? &&
+         node.block_parameters.empty? && node.regex_options.nil? && consumed_end == operand.span.end_byte
+        if node.span.start_byte == operand.span.start_byte
+          return if node.span.end_byte == operand.span.end_byte + 1 && AdamasFailureSyntax.propagating_receiver?(@revision, operand)
+        elsif valid_try_operand?(operand) && node.span.start_byte < operand.span.start_byte && node.span.end_byte == operand.span.end_byte &&
+              @layout.receiver_free_identifier_token_at?(node.span.start_byte, keyword_end, "try") &&
+              @layout.skip_horizontal_only(keyword_end, operand.span.start_byte) == operand.span.start_byte
+          return
+        end
       end
+      raise ArgumentError.new("TryPropagation requires an exact prefix or an adjacent call()?.member marker and no metadata")
     end
 
     private def valid_try_operand?(operand : SyntaxNode) : Bool
@@ -1377,6 +1379,8 @@ module AdamasV2
     end
 
     private def postfix_receiver_operand?(node : SyntaxNode) : Bool
+      return true if node.kind.try_propagation? && @layout.experimental_adamas? &&
+                     @revision.byte_at(node.span.end_byte - 1) == '?'.ord.to_u8
       and_expression_operand?(node) && !node.kind.array_literal?
     end
 
