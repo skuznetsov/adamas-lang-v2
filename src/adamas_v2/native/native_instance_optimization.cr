@@ -1171,12 +1171,13 @@ module AdamasV2
             states[id] = {@allocation, @current}
             if projection && links.conditional?
               read = leaf.projected_scalar_read
-              return unless read && target.projected_scalar_read && (field = read.field)
+              source_read = target.projected_scalar_read
+              return unless read && source_read && (field = read.field)
               definitions = [NativeInstanceFieldDefinition.new(id, forward.source_for(read))]
               links.each do |path, index|
                 next if index.zero?
                 second = resolve_projection(op, path, states, scalar_counts, ir, leaf)
-                return unless second && !@external_receivers.has_key?(op) && matches?(field, read)
+                return unless second && !@external_receivers.has_key?(op) && matches?(field, source_read)
                 @cursor += 1
                 other = @current[field]?
                 return unless other
@@ -1293,9 +1294,14 @@ module AdamasV2
             origin = formal.try(&.parameter).try(&.syntax)
             return unless step_index == projection.size - 1 && formal && origin &&
                           formal.value_type.same_type?(field.value_type) &&
-                          leaf.method.same?(call.target.method) && (external_read = leaf.projected_scalar_read)
+                          leaf.method.same?(call.target.method) && (external_read = leaf.projected_scalar_read) &&
+                          (source_read = call.target.projected_scalar_read)
+            # Each caller lowers its own copy of the leaf. The access trace
+            # names the source handles of that copy, not of the emitted one.
             scalar = external_read.field
-            return unless scalar && matches?(scalar, external_read, origin)
+            return unless scalar && source_read.field.try(&.same?(scalar)) &&
+                          source_read.source.source_ref == external_read.source.source_ref &&
+                          matches?(scalar, source_read, origin)
             @cursor += 1
             @external_receivers[op] = source
           end

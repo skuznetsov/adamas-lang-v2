@@ -58,9 +58,8 @@ describe "ProductCompiler method-local objects of another class" do
   it "matches Crystal with the collector in every optimization mode" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("collector-other-class") do |scratch|
       # A virtual object needs no allocation. The scalar profile covers small,
-      # wide and mixed. The graph profile adds cells. The choice in choose
-      # stays physical as it does within one class, and so does a Holder
-      # because it refers to an object of the caller.
+      # wide and mixed. The graph profile adds cells and choose. A Holder
+      # stays physical because it refers to an object of the caller.
       cases = [
         {"scanned-instance-v1", AdamasV2::NativeInstanceOptimizationMode::Direct, OTHER_CLASS_SITES},
         {"scanned-instance-v1", AdamasV2::NativeInstanceOptimizationMode::EmptySchedule, OTHER_CLASS_SITES},
@@ -68,7 +67,7 @@ describe "ProductCompiler method-local objects of another class" do
         {"scanned-instance-v1", AdamasV2::NativeInstanceOptimizationMode::ElideLocalStores, OTHER_CLASS_SITES},
         {"scanned-instance-v1", AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, OTHER_CLASS_SITES},
         {"virtual-scalar-locals-v1", AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, OTHER_CLASS_SITES[5..]},
-        {"partial-graph-locals-v1", AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, [16, 16, 16, 24]},
+        {"partial-graph-locals-v1", AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields, [24]},
       ]
       # Main creates Node first. The other ids follow the order of methods.
       ids = {12 => 0, 8 => 1, 28 => 2, 16 => 3, 24 => 4}

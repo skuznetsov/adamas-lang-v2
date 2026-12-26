@@ -1432,7 +1432,9 @@ edge by the current holder ID and the getter's field declaration.
 Advance once per source getter, even if a cycle revisits the same
 allocation. Match each read witness before advancing. Only the final
 receiver supplies the scalar definition, including writes made through
-aliases. Preserve checked arithmetic even when the result is unused.
+aliases. Each caller lowers its own copy of a leaf, so compare a read
+with the copy that this call names. Comparing it with the emitted copy
+[forwards the reads of the first caller only](../spec/native/project_native_instance_program_spec.cr). Preserve checked arithmetic even when the result is unused.
 Keep every object's root and materialize dirty scalars before the next
 allocation and at exit.
 

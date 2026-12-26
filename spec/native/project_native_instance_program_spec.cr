@@ -3091,6 +3091,80 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     end
   end
 
+  it "forwards the same reads in every caller of one leaf, not only in the first" do
+    body = <<-CRYSTAL
+        a = ::Node.new(value, other)
+        b = ::Node.new(5, other)
+        c = ::Node.new(6, other)
+        a.item(0).read(1)
+        if value > 3
+          a.link(b, 0)
+        else
+          a.link(c, 0)
+        end
+        a.peer(0).read(2)
+      end
+      CRYSTAL
+    source = <<-CRYSTAL
+      class Cell
+        def initialize(@n : ::Int32)
+        end
+
+        def read(delta : ::Int32) : ::Int32
+          @n + delta
+        end
+      end
+
+      class Node
+        def initialize(@n : ::Int32, @item : ::Cell)
+          @peer = self
+        end
+
+        def read(delta : ::Int32) : ::Int32
+          @n + delta
+        end
+
+        def item(unused : ::Int32) : ::Cell
+          @item
+        end
+
+        def peer(unused : ::Int32) : ::Node
+          @peer
+        end
+
+        def link(other : ::Node, unused : ::Int32) : ::Int32
+          @peer = other
+          3
+        end
+
+        def first(other : ::Cell, value : ::Int32) : ::Int32
+      #{body}
+
+        def second(other : ::Cell, value : ::Int32) : ::Int32
+      #{body}
+      end
+
+      cell = Cell.new(1)
+      node = Node.new(2, cell)
+      puts(node.first(cell, 4))
+      puts(node.second(cell, 3))
+      CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-leaf-callers") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      _, program = build_instance_program(File.realpath(scratch), "native-leaf-callers")
+      facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
+      proof = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields)
+      %w(first second).each do |name|
+        ir = plan.method_irs.find! { |entry| entry.method.name == name }
+        external, chosen = ir.operations.select { |op| op.scalar_call.try(&.projection) }
+        proof.scalarized?(ir).should be_true, name
+        proof.external_receiver(external).should eq(1), name
+        proof.forwards.has_key?(chosen).should be_true, name
+      end
+    end
+  end
+
   it "tracks each local graph hop at its use, including repeated visits and relinked edges" do
     project = File.realpath(File.join(__DIR__, "fixtures/instance-bridge-local-paths"))
     _, program = build_instance_program(project, "native-local-path-proof")
