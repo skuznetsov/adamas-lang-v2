@@ -343,7 +343,7 @@ module AdamasV2
                               (target_index = @program.method_index?(call.target.method)) != nil
           if call.target.allocation
             # The caller reserves roots for the body that the catalog emits.
-            return false unless !returns_reference && call.projection.nil? && call.reference_id.nil? &&
+            return false unless call.projection.nil? && call.reference_id.nil? &&
                                 target_index && @program.method_ir_at(target_index).root_slot_count == call.target.root_slot_count
           end
           if reference_id = call.reference_id

@@ -40,7 +40,7 @@ module AdamasV2
           if first = plan.invocation_root_slot(op.result_id)
             # A returned origin survives SROA. At least one surviving
             # member must therefore last through a direct use of the result.
-            count = ir.allocation_count
+            count = ir.root_slot_count
             width = projection ? (first...(first + count)).count { |slot| projection[slot] } : count
             if origins && width > 1
               # Scalar dominance does not imply dominance at each offset.
@@ -49,7 +49,7 @@ module AdamasV2
               bounds = Array(Int32).new(width)
               count.times do |offset|
                 next if projection && !projection[first + offset]
-                bounds << (returned[offset] ? deadline : index)
+                bounds << (returned[offset]? ? deadline : index)
               end
               (@offsets.not_nil![width] ||= [] of OffsetRequest) << OffsetRequest.new(first, bounds)
             end

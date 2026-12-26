@@ -33,6 +33,7 @@ CASES = (
      "101\n105\n105\n8\n9\n30\n10\n30\n10\n3\n11\n3\n4\n202\n60\n67\n50\n67\n68\n203\n"),
     ("stack-factory-graphs", "stack", ("elided",),
      "21\n31\n7\n32\n3\n21\n32\n40\n50\n3\n50\n11\n12\n73\n73\n36\n36\n80\n14\n50\n"),
+    ("stack-factory-calls", "stack", ("elided",), "21\n30\n9\n41\n3\n11\n104\n105\n13\n64\n21\n50\n3\n71\n"),
     ("stack-pure-holders", "stack", ("elided",), "120\n23\n123\n233\n341\n451\n504\n550\n604\n623\n61\n23\n"),
     ("stack-update", "stack", ("elided",), "-2147483648\n-2147483646\n-2147483642\n107\n"),
     ("method-stack", "stack", ("elided",), "11\n21\n-2147483648\n"),

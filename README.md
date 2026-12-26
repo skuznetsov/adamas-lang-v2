@@ -55,8 +55,10 @@ conditions. Its fields may use
 computed Int32 arguments, references to objects already live in main
 and a self link. [Setters](spec/native/fixtures/instance-stack-factory-links/main.cr)
 can store the same references. The graph can [join several classes](spec/native/fixtures/instance-stack-factory-graphs/main.cr),
-but the result has the class of the receiver. Saved getter results keep the original object even if
-a later argument replaces the field.
+but the result has the class of the receiver. The factory can also
+[call methods with temporaries](spec/native/fixtures/instance-stack-factory-calls/main.cr).
+Saved getter results keep the original object even if a later argument
+replaces the field.
 Each invocation reserves separate storage for every fresh node, including
 unselected nodes, for as long as main runs. A joined thread may read a
 returned object.

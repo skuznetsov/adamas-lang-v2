@@ -579,7 +579,8 @@ second borrower of the same slot. A forced wrong address must be observable.
 The opt-in `registered-static-root-table-factory-reuse-v8` policy extends
 v7 to later factory calls in main. Keep the existing callee ABI. Every arm
 of one earlier invocation must offer a contiguous run for **all** surviving
-allocations in callee publication order. Match each slot against its own
+allocations in callee publication order, followed by the range of its
+[nested calls](#allocating-calls-in-factories). Match each slot against its own
 propagated deadline and exclude overlapping loans. Do not lend a borrowed
 range again through a second dynamic choice. A borrowed factory can still
 retire its own unselected roots.
@@ -740,7 +741,8 @@ closure walks. Recheck the bound if the sealed choice or charge rules change.
 
 Scan instructions backward for the minimum width of a strictly later
 request. Count a construction as one and a reference factory by its
-surviving slots after projection. Ignore fully virtual ranges. For each
+surviving slots after projection, including those of its nested calls.
+Ignore fully virtual ranges. For each
 completed lender with enough drops on every possible arm, price one
 first-hit search at `1 + arms * (1 + width)`. These metadata scans take
 linear work in steps, instructions and logical slots.
@@ -1173,8 +1175,9 @@ methods create, which exposes their finalizers to the observer check.
 A method can also [call another allocating method](../spec/native/native_instance_stack_nested_calls_product_spec.cr)
 on one of its private objects. The callee takes a decimal Int32 literal,
 returns an Int32 and never touches the receiver's fields, so no private
-address reaches it. A factory cannot make such a call. Lowering rejects
-recursion through allocating methods and more than 64 nested calls.
+address reaches it. A factory can make such a call [too](#allocating-calls-in-factories).
+Lowering rejects recursion through allocating methods and more than 64
+nested calls.
 
 A setter can [link private objects of different classes](../spec/native/native_instance_stack_linked_classes_product_spec.cr).
 If the constructor stored a caller object in that field, the holder has an
@@ -1314,8 +1317,33 @@ can free a node that main still reads. The product test runs three such
 policies, and one that never releases a root, with the exact collector.
 
 A later object or the object under construction cannot be an argument.
-An object of another class cannot be the result. Recheck these rules
-when a factory can call an allocating method.
+An object of another class cannot be the result.
+
+#### Allocating calls in factories
+
+A factory can call an
+[allocating Int32 method](../spec/native/native_instance_stack_factory_calls_product_spec.cr)
+on one of its private objects. The callee returns only a number, so its
+objects die at that call while the factory's own objects stay with main.
+The two groups need different storage:
+
+- Without a collector, main holds the factory's objects and the callee
+  holds its own. Charge main for the deepest path that starts at any
+  allocating Int32 method, even if only a factory calls it. The factory
+  adds a level to the depth limit but no bytes to that path.
+- With a collector, main reserves one root range for the call. The
+  factory's own roots come first, then one range that its nested calls
+  share. The result can never refer to a nested slot, so a policy that
+  releases roots early can clear those slots when the call returns.
+
+A later factory that borrows released roots needs a run for the whole
+range. If the run covers only the factory's own objects, a nested call
+overwrites the root of a neighbour that main can still read. Nested slots
+need to stay free only until the factory returns. Price the search with
+the same width.
+
+A factory cannot call another factory, and a projected read cannot call
+an allocating method. Recheck the split when methods can call factories.
 
 #### Graph factories
 

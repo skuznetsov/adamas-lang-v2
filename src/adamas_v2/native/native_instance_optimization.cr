@@ -351,7 +351,7 @@ module AdamasV2
         when ProjectNativeInstanceInvocation
           id = instruction.result_id
           first = plan.invocation_root_slot(id) || next
-          members = (first...(first + instruction.method_ir.allocation_count)).select { |slot| original[slot] }
+          members = (first...(first + instruction.method_ir.root_slot_count)).select { |slot| original[slot] }
           borrowed = members.any? { |slot| loans.has_key?(slot) }
           if borrowed
             return false unless valid_borrowed_run?(members, loans, lenders)

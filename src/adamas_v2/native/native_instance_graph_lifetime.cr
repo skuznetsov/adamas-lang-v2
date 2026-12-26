@@ -162,7 +162,7 @@ module AdamasV2
           first = @plan.invocation_root_slot(instruction.result_id) || next
           widths[first] = minimum
           next if minimum == 1
-          count = instruction.method_ir.allocation_count
+          count = instruction.method_ir.root_slot_count
           width = @projection ? (first...(first + count)).count { |slot| rank(slot) } : count
           minimum = width if 0 < width < minimum
         end
@@ -251,7 +251,7 @@ module AdamasV2
             # Partitioning joins the entire fresh range, even if SROA
             # removes its first slot. Only committed branches can lend.
             next if unproved.try(&.[first])
-            members = (first...(first + instruction.method_ir.allocation_count)).select { |slot| rank(slot) }
+            members = (first...(first + instruction.method_ir.root_slot_count)).select { |slot| rank(slot) }
             unless members.empty?
               return @plan.runtime_facts.preserves_root_loan_prefix? unless lend_within_budget?(members, index, lenders, reopen, loans)
               next if !chains && loans.has_key?(members.first)

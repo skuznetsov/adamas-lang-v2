@@ -95,7 +95,10 @@ under the same rule, also in a factory. A setter can
 of an Int32 method in a private object, also in an arm of a choice.
 A factory can [create other classes](spec/native/native_instance_stack_factory_graphs_product_spec.cr),
 but every return arm must have the receiver's class. Round each output slot
-by its own class. Recheck when a factory can call an allocating method.
+by its own class. It can also
+[call an allocating Int32 method](spec/native/native_instance_stack_factory_calls_product_spec.cr).
+Loans of released roots must then cover the nested slots as well. Recheck
+when a method can call a factory.
 A method with private objects can [call another one](spec/native/native_instance_stack_nested_calls_product_spec.cr).
 Give the callee root slots after the caller's own and check that a slot
 range covers the widest callee. If the ranges overlap, a collection in the

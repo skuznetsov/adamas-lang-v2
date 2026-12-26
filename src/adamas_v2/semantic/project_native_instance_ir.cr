@@ -1159,9 +1159,8 @@ module AdamasV2
              call.target.reference_tail.nil? && @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
         raise ArgumentError.new("local allocation call must use the exact constructed receiver, scalar target, and source argument")
       end
-      # A factory's root range holds only objects that its result may reach.
-      unless call.target.allocation.nil? || (@method.result_type.kind.int32? && call.projection.nil?)
-        raise ArgumentError.new("only a scalar method can call another allocating method")
+      unless call.target.allocation.nil? || call.projection.nil?
+        raise ArgumentError.new("a projected read cannot call an allocating method")
       end
     end
 
@@ -2114,9 +2113,6 @@ module AdamasV2
       end
       # A target lowered earlier on a shorter path brings its own depth.
       raise too_deep(expression_handle) if @active.size + leaf.allocating_call_depth > MAX_ALLOCATING_CALL_DEPTH
-      if leaf.allocation && !@method.result_type.kind.int32?
-        raise refusal("UnsupportedLocalAllocationCall", "a method that returns a local object cannot call another allocating method", expression_handle)
-      end
       if projection && !leaf.projected_scalar_read
         raise refusal("UnsupportedLocalAllocationCall", "projected scalar method must be a pure checked arithmetic leaf", expression_handle)
       end

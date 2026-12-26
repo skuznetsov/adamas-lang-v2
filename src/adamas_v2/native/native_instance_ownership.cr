@@ -655,11 +655,10 @@ module AdamasV2
           return unless receiver && (owner = fresh[receiver]?) && call &&
                         call.target.inventory.same?(ir.inventory) &&
                         (target = catalog_target(call.target, methods))
-          # deepest_method_bytes charges the callee's own objects. A factory
-          # has no such charge.
-          if target.allocation_count > 0
-            return if caller_owned || call.reference_id || call.projection
-          end
+          # Main charges the deepest path from any allocating scalar method.
+          # A factory keeps its objects in main's frame, so it adds nothing
+          # to the path of a method that it calls.
+          return if target.allocation_count > 0 && (call.reference_id || call.projection)
           if reference = call.reference_id
             # The argument and every arm must have the class of the field
             # that the setter stores. Each can also be a formal, since its

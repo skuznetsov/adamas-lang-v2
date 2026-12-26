@@ -9222,6 +9222,23 @@ describe "proved component root slot loans" do
   end
 end
 
+# A factory with one object of its own and two in the method it calls.
+private NESTED_ROOT_FACTORY = <<-CRYSTAL
+  def churn(value : ::Int32) : ::Int32
+    made = ::Node.new(value)
+    other = ::Node.new(2)
+    other.step(1)
+    made.read(1)
+  end
+
+  def nested(value : ::Int32) : ::Node
+    made = ::Node.new(value)
+    made.churn(1)
+    made
+  end
+
+  CRYSTAL
+
 private def budget_root_schedule(program, policy : String, budget : Int32)
   result = nil
   with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, policy) do |path|
@@ -9307,6 +9324,20 @@ describe "budgeted proved root slot loans" do
     old.branch_releases.size.should eq(2)
     old.loans.should be_empty
     current.should eq(old)
+  end
+
+  it "prices the nested slots of a later factory" do
+    # Three slots cannot fit an arm that drops one. A width of one would
+    # hold back the visits that complete the second pick.
+    program = root_loan_factories(extra_method: NESTED_ROOT_FACTORY) do |io|
+      3.times { |i| io << "p#{i} = owner.pick(#{i})\n" }
+      io << "f = owner.nested(1)\nputs(f.read(1))\n"
+      3.times { |i| io << "puts(p#{i}.read(1))\n" }
+    end
+    old = budget_root_schedule(program, PROVED_REUSE_ROOT_POLICY, 22)
+    old.branch_releases.size.should eq(2)
+    old.loans.should be_empty
+    budget_root_schedule(program, BUDGET_REUSE_ROOT_POLICY, 22).should eq(old)
   end
 
   it "uses residual credit for loans at the shared global cap" do
@@ -9520,6 +9551,37 @@ describe "deadline-aware root search reservations" do
 end
 
 describe AdamasV2::NativeInstanceRootLoanRequests do
+  it "requires every slot of a nested call, but only until the factory returns" do
+    program = root_loan_factories(extra_method: NESTED_ROOT_FACTORY) do |io|
+      io << "a = owner.wide(1)\nb = owner.nested(1)\nputs(b.read(1))\nputs(a.read(1))\n"
+    end
+    with_last_use_root_policy(PARTIAL_GRAPH_PROFILE, OFFSET_REUSE_ROOT_POLICY) do |path|
+      plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
+      full = AdamasV2::NativeInstanceGraphLifetime.analyze(plan).not_nil!
+      wide, nested = program.invocations.first(2)
+      nested.method_ir.allocation_count.should eq(1)
+      nested.method_ir.root_slot_count.should eq(3)
+      first = plan.invocation_root_slot(wide.result_id).not_nil!
+      result = plan.invocation_root_slot(nested.result_id).not_nil!
+      creation = program.instructions.index(nested).not_nil!
+      deadline = graph_release_index(full.releases, result)
+      deadline.should be > creation
+      arms = full.branch_releases[wide.result_id]
+      arms.each_value { |drops| drops.size.should eq(4) }
+      requests = AdamasV2::NativeInstanceRootLoanRequests.new(plan, nil)
+
+      # Synthetic lifetimes start the only window at offset 1 on each arm.
+      last = Array.new(plan.root_slot_count, -1)
+      arms.each_value do |drops|
+        drops.sort.each_with_index { |slot, offset| last[slot] = {-1, deadline, creation, creation}[offset] }
+      end
+      requests.minimum_width_after(first, arms, last).should eq(3)
+      tail = arms.values.first.sort[3]
+      last[tail] = creation - 1
+      requests.minimum_width_after(first, arms, last).should be_nil
+    end
+  end
+
   it "aligns a fixed return with its allocation ordinal after a scalar call" do
     method = <<-CRYSTAL
       def fixed(value : ::Int32) : ::Node
