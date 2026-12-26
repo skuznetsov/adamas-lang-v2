@@ -1045,6 +1045,52 @@ module AdamasV2
       end
     end
 
+    # Keep `match` a normal identifier unless a same-line subject is followed
+    # by a When header. Inspect only this line and the immediately following
+    # blank/comment lines, so ordinary command calls retain their spelling.
+    def contextual_match_ahead?(token : ParseToken) : Bool
+      return false unless @language_profile.experimental_adamas? &&
+                          token.kind.identifier? && token.value == "match"
+      cursor = token.span.end_byte
+      return false if cursor >= @revision.byte_size || !@revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+
+      while cursor < @revision.byte_size && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      return false if cursor >= @revision.byte_size
+      # An ordinary expression can itself end an enclosing when arm. Do
+      # not borrow the next arm from it, even if it starts on the next line.
+      first = @revision.byte_at(cursor)
+      return false if "\n\r#=.,;*/<>%&|^)]}".to_slice.includes?(first)
+      if first.in?('+'.ord.to_u8, '-'.ord.to_u8, '!'.ord.to_u8)
+        return false if binding_state(token.value).try(&.bound?)
+        return false if cursor + 1 >= @revision.byte_size || " \t=".to_slice.includes?(@revision.byte_at(cursor + 1))
+      end
+      layout = SyntaxSourceLayout.new(@revision, language_profile: @language_profile)
+      return false if {"in", "and", "or", "as", "is_a?"}.any? { |word| layout.keyword_matches_at?(cursor, word) }
+
+      # The subject must start on this line. The parser owns its grammar.
+      while cursor < @revision.byte_size && @revision.byte_at(cursor) != 0x0a_u8
+        cursor += 1
+      end
+      return false if cursor >= @revision.byte_size
+      cursor += 1
+      loop do
+        while cursor < @revision.byte_size && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8, 0x0d_u8)
+          cursor += 1
+        end
+        return false if cursor >= @revision.byte_size
+        if @revision.byte_at(cursor) == 0x23_u8
+          while cursor < @revision.byte_size && @revision.byte_at(cursor) != 0x0a_u8
+            cursor += 1
+          end
+        elsif @revision.byte_at(cursor) != 0x0a_u8
+          return layout.keyword_matches_at?(cursor, "when")
+        end
+        cursor += 1
+      end
+    end
+
     def scalar_membership_enabled? : Bool
       @language_profile.experimental_adamas? && !@in_case_subject
     end

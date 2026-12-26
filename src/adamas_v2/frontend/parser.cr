@@ -59,7 +59,8 @@ module AdamasV2
       @prefix_conditionals = PrefixConditionalParser.new(@session)
       @prefix_loops = PrefixLoopParser.new(@session)
       scalar_control_expression = ->(token : ParseToken, context : StatementContext, slot : StatementSlot?, expression_parse_context : ExpressionParseContext) do
-        if token.kind.keyword? && token.value == "case"
+        if (token.kind.keyword? && token.value == "case") ||
+           (token.kind.identifier? && token.value == "match" && @session.language_profile.experimental_adamas?)
           parse_case_statement(token, context, @session.loop_transfer_case_expression_authorized?, expression_parse_context)
         elsif token.kind.keyword? && token.value.in?("if", "unless")
           parse_prefix_conditional_expression(token, context, slot, proc_body_statements, expression_parse_context)

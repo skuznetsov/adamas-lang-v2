@@ -835,7 +835,7 @@ module AdamasV2
         failure_enum_refs = Set(NodeRef).new
         root = @origins.root_origin
         if ProjectFunctionInventory.typed_failure_project?(@origins) &&
-           root.tree.nodes.any?(&.kind.enum_def?) && root.tree.nodes.any?(&.kind.failure_restriction?)
+           root.tree.nodes.any?(&.kind.enum_def?) && root.tree.nodes.any? { |node| node.kind.failure_restriction? || (node.kind.case? && node.value == "match") }
           inventory = ProjectFunctionInventory.build(@origins)
           root.tree.nodes.each do |node|
             failure_enum_refs << node.ref if node.kind.enum_def? && inventory.failure_declaration?(root, node)

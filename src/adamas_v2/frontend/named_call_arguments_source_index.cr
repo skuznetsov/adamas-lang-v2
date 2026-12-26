@@ -398,6 +398,7 @@ module AdamasV2
     @keyword_facts_by_spelling : Hash(String, Array(NamedCallArgumentsScopedKeywordFact))
     @aggregate_field_name_spans : Set(Tuple(Int64, Int64, String))
     @aggregate_union_header_spans : Set(Tuple(Int64, Int64))
+    @match_openers : Set(Int64)
     @declaration_parameter_names : ContextualDeclarationParameterNameSourceIndex
     @macro_marker_source_index : MacroMarkerSourceIndex?
     @candidate_nodes : Array(SyntaxNode)?
@@ -435,12 +436,18 @@ module AdamasV2
       @candidate_nodes = candidate_nodes.try(&.dup)
       @aggregate_field_name_spans = Set(Tuple(Int64, Int64, String)).new
       @aggregate_union_header_spans = Set(Tuple(Int64, Int64)).new
+      @match_openers = Set(Int64).new
       if nodes = candidate_nodes
         index_aggregate_field_name_spans(nodes)
         index_aggregate_union_header_spans(nodes)
       end
       @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision, candidate_nodes)
       @layout = layout || SyntaxSourceLayout.new(@revision, candidate_nodes)
+      if @layout.experimental_adamas? && (nodes = candidate_nodes)
+        nodes.each do |node|
+          @match_openers << node.span.start_byte if node.kind.case? && node.value == "match"
+        end
+      end
       @adamas_type_syntax_starts = @layout.adamas_type_syntax_marker_starts
       @macro_marker_source_index = nil
       @keyword_inventory_complete = @revision.valid_utf8?
@@ -1004,6 +1011,10 @@ module AdamasV2
             token.start_byte,
             token.end_byte
           )
+        elsif token.text == "match" && @match_openers.includes?(token.start_byte)
+          # Only a source-validated experimental Case may introduce this
+          # contextual scope. An ordinary identifier or method stays a name.
+          scopes << {token.text, token_index}
         elsif token.text == "do"
           scopes << {token.text, token_index}
         elsif token.text == "fun"
@@ -1026,6 +1037,7 @@ module AdamasV2
     private def scope_keyword_at?(index : Int32) : Bool
       token = @tokens[index]?
       return false unless token && token.identifier
+      return true if token.text == "match" && @match_openers.includes?(token.start_byte)
       return true if aggregate_union_header_token?(token)
       return false unless KEYWORDS.includes?(token.text)
       return false unless keyword_token?(@tokens, index, token.text)

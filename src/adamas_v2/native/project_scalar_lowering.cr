@@ -243,6 +243,7 @@ module AdamasV2
       )
       root_result = ScalarLowerer.new(
         @root_origin.revision,
+        match_context: ScalarMatchContext.for(@inventory),
         macro_call_admission: @macro_call_admission,
         allow_typed_failure: @inventory.typed_failure_mode?,
       ).lower_roots(
@@ -691,6 +692,7 @@ module AdamasV2
       )
       body_result = ScalarLowerer.new(
         origin.revision,
+        match_context: ScalarMatchContext.for(@inventory, candidate),
         macro_call_admission: @macro_call_admission,
         export_kind: export.try(&.kind) || ScalarExportKind::Scalar,
         allows_local_union: !candidate.fallible? && export.try(&.allows_local_union?) == true,
