@@ -1,15 +1,23 @@
 require "../semantic/project_native_instance_ir"
 
 module AdamasV2
-  # Finds the checked Int32 additions in a loop or array method that cannot
-  # overflow. LLVM drops most of these checks itself, but it does not carry
-  # what an array access says about its index through an inner loop.
+  # The checks that a loop or array method does not need. An access in
+  # `positions` always runs after the access it maps to, with an equal index
+  # into an array of the same length.
+  record NativeInstanceIntegerFacts,
+    additions : Set(ProjectNativeInstanceIROperation),
+    positions : Hash(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation)
+
+  # Finds the checked Int32 additions that cannot overflow and the array
+  # indices that were checked before. LLVM drops most of these checks itself.
+  # It does not carry what an access says about its index through an inner
+  # loop, and it can compute the address of a repeated access twice.
   #
   # An access that did not trap leaves its index in -length...length, and a
   # comparison bounds both of its sides in each arm. The body is visited once,
   # in source order. A loop starts with no facts about the locals it assigns,
   # so its first visit holds for every iteration. Calls do not occur in these
-  # bodies, and values read from memory have no facts.
+  # bodies. An element read again before a write to its array has its old value.
   class NativeInstanceIntegerRanges
     # Each branch copies the facts of its method. Beyond this total no check
     # is removed, which bounds the work for a long method.
@@ -23,23 +31,35 @@ module AdamasV2
     private class State
       getter slots : Hash(Int32, Int32)
       getter narrowed : Hash(Int32, Interval)
+      # The last value read, by array field and index.
+      getter elements : Hash(Tuple(Int32, Int32), Int32)
+      # The first access, by array length and index.
+      getter accesses : Hash(Tuple(Int32, Int32), ProjectNativeInstanceIROperation)
 
-      def initialize(@slots = {} of Int32 => Int32, @narrowed = {} of Int32 => Interval)
+      def initialize(
+        @slots = {} of Int32 => Int32,
+        @narrowed = {} of Int32 => Interval,
+        @elements = {} of Tuple(Int32, Int32) => Int32,
+        @accesses = {} of Tuple(Int32, Int32) => ProjectNativeInstanceIROperation,
+      )
       end
 
       def copy : State
-        State.new(@slots.dup, @narrowed.dup)
+        State.new(@slots.dup, @narrowed.dup, @elements.dup, @accesses.dup)
       end
 
       def size : Int32
-        @slots.size + @narrowed.size
+        @slots.size + @narrowed.size + @elements.size + @accesses.size
+      end
+
+      def forget_elements(field : Int32) : Nil
+        @elements.reject! { |(array, _), _| array == field }
       end
     end
 
-    def self.additions_without_overflow(ir : ProjectNativeInstanceMethodIR, max_copied_facts : Int32 = MAX_COPIED_FACTS) : Set(ProjectNativeInstanceIROperation)
-      none = Set(ProjectNativeInstanceIROperation).new
-      return none unless ir.loop_body? && ir.operations.any?(&.kind.checked_add_int32?)
-      new(ir.operations, max_copied_facts).run || none
+    # Nil when a limit or an operation of another profile ends the analysis.
+    def self.find(ir : ProjectNativeInstanceMethodIR, max_copied_facts : Int32 = MAX_COPIED_FACTS) : NativeInstanceIntegerFacts?
+      new(ir.operations, max_copied_facts).run if ir.loop_body?
     end
 
     private def initialize(@operations : Array(ProjectNativeInstanceIROperation), @max_copied_facts : Int32)
@@ -51,10 +71,10 @@ module AdamasV2
       @branches = [] of State
     end
 
-    # Nil when a limit or an operation of another profile ends the analysis.
-    protected def run : Set(ProjectNativeInstanceIROperation)?
+    protected def run : NativeInstanceIntegerFacts?
       safe = Set(ProjectNativeInstanceIROperation).new
-      loop_writes = slots_written_by_loops
+      positions = {} of ProjectNativeInstanceIROperation => ProjectNativeInstanceIROperation
+      loop_writes = written_by_loops
       loop_index = 0
       @operations.each do |operation|
         case operation.kind
@@ -67,8 +87,18 @@ module AdamasV2
         when .local_write?
           @state.slots[operation.local_slot.not_nil!] = name(operation.left_id.not_nil!)
         when .array_read?, .array_write?
-          length = operation.field.not_nil!.value_type.array_length.to_i64
-          narrow(@state, name(operation.left_id.not_nil!), {-length, length - 1})
+          field = operation.field.not_nil!
+          length = field.value_type.array_length
+          index = name(operation.left_id.not_nil!)
+          first = @state.accesses[{length, index}] ||= operation
+          positions[operation] = first unless first.same?(operation)
+          narrow(@state, index, {-length.to_i64, length.to_i64 - 1})
+          if operation.kind.array_write?
+            @state.forget_elements(field.index)
+          else
+            result = operation.result_id.not_nil!
+            @names[result] = (@state.elements[{field.index, index}] ||= result)
+          end
         when .checked_add_int32?
           low, high = sum(operation)
           safe << operation if fits?(low, high)
@@ -80,7 +110,9 @@ module AdamasV2
           left, right = operands(operation)
           define_exact(operation, {left[0] - right[1], left[1] - right[0]})
         when .loop_start?
-          loop_writes[loop_index].each { |slot| @state.slots.delete(slot) }
+          slots, arrays = loop_writes[loop_index]
+          slots.each { |slot| @state.slots.delete(slot) }
+          arrays.each { |field| @state.forget_elements(field) }
           loop_index += 1
         when .field_if?, .loop_condition?
           return unless other = copy_state
@@ -98,21 +130,24 @@ module AdamasV2
           return
         end
       end
-      safe
+      NativeInstanceIntegerFacts.new(safe, positions)
     end
 
-    private def slots_written_by_loops : Array(Set(Int32))
-      written = [] of Set(Int32)
+    # The local slots and the array fields that each loop writes.
+    private def written_by_loops : Array(Tuple(Set(Int32), Set(Int32)))
+      written = [] of Tuple(Set(Int32), Set(Int32))
       open = [] of Int32
       @operations.each do |operation|
         case operation.kind
         when .loop_start?
           open << written.size
-          written << Set(Int32).new
+          written << {Set(Int32).new, Set(Int32).new}
         when .loop_end?
           open.pop
         when .local_write?
-          open.each { |index| written[index] << operation.local_slot.not_nil! }
+          open.each { |index| written[index][0] << operation.local_slot.not_nil! }
+        when .array_write?
+          open.each { |index| written[index][1] << operation.field.not_nil!.index }
         end
       end
       written
@@ -184,6 +219,8 @@ module AdamasV2
         result.slots[slot] = @joined
         @defined[@joined] = hull(interval(one, first), interval(two, second))
       end
+      one.elements.each { |key, value| result.elements[key] = value if two.elements[key]? == value }
+      one.accesses.each { |key, access| result.accesses[key] = access if two.accesses[key]?.same?(access) }
       result
     end
 

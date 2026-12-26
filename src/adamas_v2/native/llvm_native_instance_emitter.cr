@@ -269,7 +269,8 @@ module AdamasV2
           @lines << "  #{local_slot(slot)} = alloca i32, align 4"
         end
         loops = [] of String
-        without_overflow = NativeInstanceIntegerRanges.additions_without_overflow(ir) if @use_ranges
+        facts = NativeInstanceIntegerRanges.find(ir) if @use_ranges
+        checked_positions = {} of ProjectNativeInstanceIROperation => String
         # A pointer first computed in one arm cannot be reused in its sibling.
         if ir.loop_body? || operations.any?(&.kind.field_if?)
           operations.each do |operation|
@@ -319,7 +320,8 @@ module AdamasV2
             @lines << "  #{result} = load #{llvm_type(field.value_type)}, ptr #{field_pointer}, align #{field_layout}"
             values[operation.result_id.not_nil!] = result
           when .array_read?, .array_write?
-            element = emit_array_element(ir, operation, planned, values, method_index, field_pointers)
+            earlier = facts.try(&.positions[operation]?)
+            element = emit_array_element(ir, operation, planned, values, method_index, field_pointers, checked_positions, earlier)
             if operation.kind.array_write?
               @lines << "  store i32 #{value(values, operation.right_id)}, ptr #{element}, align 4"
             else
@@ -329,7 +331,7 @@ module AdamasV2
             end
           when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "integer arithmetic has no SSA result")
-            fits = without_overflow.try(&.includes?(operation)) || false
+            fits = facts.try(&.additions.includes?(operation)) || false
             emit_arithmetic(ir, operation.kind, operation.core_binding, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index, fits)
             values[result_id] = value_name(result_id)
           when .allocate?
@@ -1647,8 +1649,8 @@ module AdamasV2
       @lines << "  call void @llvm.memset.p0.i64(ptr align #{alignment} #{field_pointer}, i8 0, i64 #{size}, i1 false)"
     end
 
-    # A negative index counts from the end, as in Indexable#[]. Every build
-    # keeps the check.
+    # A negative index counts from the end, as in Indexable#[]. Only an access
+    # that follows an equal one has no check of its own.
     private def emit_array_element(
       ir : ProjectNativeInstanceMethodIR,
       operation : ProjectNativeInstanceIROperation,
@@ -1656,6 +1658,8 @@ module AdamasV2
       values : Hash(Int32, String),
       method_index : Int32,
       field_pointers : Hash(ProjectNativeInstanceField, String),
+      checked_positions : Hash(ProjectNativeInstanceIROperation, String),
+      earlier : ProjectNativeInstanceIROperation?,
     ) : String
       expected = operation.kind.array_read? ? ProjectNativeCoreBindingOperation::Int32ArrayRead : ProjectNativeCoreBindingOperation::Int32ArrayWrite
       unless operation.core_binding.try(&.authorized_for?(ir.inventory, expected))
@@ -1668,6 +1672,11 @@ module AdamasV2
       index = value(values, operation.left_id)
       scope = "method_#{method_index}_index_#{@next_check}"
       @next_check += 1
+      if earlier
+        offset = checked_positions[earlier]? || raise NativeInstanceEmissionError.new("InvalidArrayAccess", "array access follows no checked access")
+        @lines << "  %#{scope}_element = getelementptr inbounds [#{length} x i32], ptr #{pointer}, i64 0, i64 #{offset}"
+        return "%#{scope}_element"
+      end
       # Only an index outside the array takes the second test. A select would
       # delay every element address by the adjustment of negative indices.
       @lines << "  %#{scope}_inside = icmp ult i32 #{index}, #{length}"
@@ -1683,6 +1692,7 @@ module AdamasV2
       @lines << "  %#{scope}_position = phi i32 [ #{index}, %#{@current_block} ], [ %#{scope}_from_end, %#{scope}_outside ]"
       @current_block = "#{scope}_ok"
       @lines << "  %#{scope}_offset = zext i32 %#{scope}_position to i64"
+      checked_positions[operation] = "%#{scope}_offset"
       @lines << "  %#{scope}_element = getelementptr inbounds [#{length} x i32], ptr #{pointer}, i64 0, i64 %#{scope}_offset"
       "%#{scope}_element"
     end

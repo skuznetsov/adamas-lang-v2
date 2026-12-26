@@ -486,6 +486,16 @@ loop of a sieve. The direct builds keep every check, so the build matrix would
 expose a wrong proof. The remaining addition carries no `nsw`, because LLVM
 then interleaves that inner loop and divides twice before each short run.
 
+The same analysis finds a repeated access: an array access whose index equals
+the index of an earlier access that every path to it has passed, in an array
+of the same length. The earlier access did not trap, so the optimized builds
+reuse its checked position and emit only the address computation. Two reads of
+one element count as equal only when no write to that array field can happen
+between them. In `@marks[@items[index]] = @marks[@items[index]] &+ 1` the
+write then uses the position that the read has checked. The
+[range tests](../spec/native/native_instance_integer_ranges_spec.cr) list the
+repeated accesses of each method and run the trapping cases.
+
 The operations need the sealed sources of `StaticArray`, `Indexable` and
 `Indexable::Mutable`. The parser accepts no `::` before a generic type in this
 position, so the inventory proves instead that the program names `StaticArray`
