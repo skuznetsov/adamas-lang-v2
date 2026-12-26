@@ -17,7 +17,8 @@ module AdamasV2
       subject_parser : CaseSubjectContinuation,
       loop_transfers_authorized : Bool,
     ) : NodeRef
-      @session.with_nesting(keyword.span, "case") do
+      spelling = keyword.kind.identifier? ? "match" : "case"
+      @session.with_nesting(keyword.span, spelling) do
         @session.consume_item
         @session.skip_horizontal_and_comments
         reject_subjectless_case!(context)
@@ -59,6 +60,7 @@ module AdamasV2
         @session.append(
           SyntaxNodeKind::Case,
           @session.source_span(keyword.span.start_byte, ending.span.end_byte),
+          value: spelling == "match" ? spelling : nil,
           children: children,
           end_span: ending.span
         )

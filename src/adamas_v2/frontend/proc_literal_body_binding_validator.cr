@@ -34,11 +34,10 @@ module AdamasV2
       @exception_handler_owner : ExceptionHandlerOwnershipValidator? = nil,
       @method_body_brace_parameter_names : Hash(Int32, Set(String)) = {} of Int32 => Set(String),
       @method_body_brace_routes : Array(Bool) = [] of Bool,
-      prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
+      *,
+      @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator,
     )
       @layout = SyntaxSourceLayout.new(@revision)
-      @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
-                                            PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, IfChainSourceIndex.new(@revision, @nodes))
       @bindings = {} of String => ProcLiteralBindingState
       @nominal_depth = 0
       @method_depth = 0

@@ -1269,6 +1269,13 @@ module AdamasV2
         head = @generic_applications.after_path(path, context, expression_parse_context)
         parse_custom_collection_literal_after(head, context, expression_parse_context)
       when .identifier?, .underscore?
+        if @session.contextual_match_ahead?(token)
+          if control_expression = @scalar_control_expression
+            if expression = control_expression.call(token, context, nil, expression_parse_context)
+              return expression
+            end
+          end
+        end
         parse_name_atom(token, context, expression_parse_context)
       when .left_paren?
         parse_parenthesized(token, context, expression_parse_context)

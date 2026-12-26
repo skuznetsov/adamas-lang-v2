@@ -795,3 +795,269 @@ describe "ProductCompiler byte views with a remainder" do
     end
   end
 end
+
+describe "ProductCompiler experimental match" do
+  it "selects the arm of a declared enum local" do
+    check_matrix_value(<<-ADM, 41)
+      enum Kind
+        Data
+        Control
+      end
+      kind = Kind::Data
+      match kind
+      when Kind::Data then 41
+      when Kind::Control then 42
+      end
+      ADM
+  end
+end
+
+describe "ProductCompiler native match control flow" do
+  {"debug", "release"}.each do |mode|
+    it "runs a negated match subject in #{mode}" do
+      check_matrix_value(<<-ADM, 42, mode: mode)
+        def score(flag : Bool) : Int32
+          match !flag
+          when true then 40
+          when false then 2
+          end
+        end
+        score(false) + score(true)
+        ADM
+    end
+
+    it "advances an enum state machine with a match inside a loop in #{mode}" do
+      check_matrix_value(<<-ADM, 42, mode: mode)
+        enum State
+          Start
+          Running
+          Done
+        end
+        def run(limit : Int32) : Int32
+          steps = 0
+          state = State::Start
+          while steps < limit
+            state = match state
+            when State::Start then State::Running
+            when State::Running then State::Done
+            when State::Done then State::Start
+            end
+            steps += 1
+          end
+          match state
+          when State::Start then 0
+          when State::Running then 1
+          when State::Done then 42
+          end
+        end
+        run(5)
+        ADM
+    end
+
+    it "matches words taken from a remainder in a loop in #{mode}" do
+      source = byte_take_source(<<-ADM)
+        kept, rest = try bytes.take_u16_be(ReadError::First)
+        word = 0_u32
+        while rest.size > ByteCount.new(0_u64)
+          word, rest = try rest.take_u16_be(ReadError::Second)
+          kept = match word
+          when 0_u32, 65535_u32 then kept
+          else word
+          end
+        end
+        kept
+        ADM
+      with_matrix_product(source, mode: mode) do |product, _, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message) ||
+                                          product.snapshot.diagnostics.first?.try(&.message)
+        check_matrix_client(product.native_result.not_nil!.export_paths.not_nil!, directory, "c", <<-HOST)
+          #include "scalar_export.h"
+          int main(void) {
+            const uint8_t words[] = {0, 7, 0, 0, 0, 42, 255, 255};
+            if (read_words(words, 1) != 0x10001) return 1;
+            if (read_words(words, 4) != 7) return 2;
+            if (read_words(words, 7) != 0x10002) return 3;
+            return read_words(words, 8) != 42;
+          }
+          HOST
+      end
+    end
+
+    it "evaluates the subject once and only runs the selected arm in #{mode}" do
+      check_matrix_value(<<-ADM, 42, mode: mode)
+        x = 0
+        y = match (x = x + 1)
+        when -1, 0 then 2147483647 + 1
+        when 1, 2
+          x += 1
+          40
+        else
+          0
+        end
+        x + y
+        ADM
+    end
+
+    it "distinguishes same-name errors with equal ordinals and unwinds nested ok scopes in #{mode}" do
+      check_matrix_value(MATRIX_ERROR_SOURCE + <<-ADM, 4273, mode: mode)
+        value = 3
+        a = match both(0)
+        when ok(value) then 2147483647 + value
+        when RightError::Bad then 0
+        when LeftError::Bad then 4
+        end
+        b = match both(-1)
+        when ok(value) then 0
+        when LeftError::Bad then 0
+        else
+          value - 1
+        end
+        c = match both(2)
+        when ok(value)
+          value + (match both(5)
+          when ok(value) then value
+          else 0
+          end)
+        else 0
+        end
+        a * 1000 + b * 100 + c * 10 + value
+        ADM
+    end
+
+    it "returns a declared enum across helper calls and a nested match in #{mode}" do
+      check_matrix_value(<<-ADM, 42, mode: mode)
+        enum Kind
+          Data
+          Control
+        end
+        def flip(x : Kind) : Kind
+          match x
+          when Kind::Data then Kind::Control
+          when Kind::Control then Kind::Data
+          end
+        end
+        match flip(Kind::Data)
+        when Kind::Data then 0
+        when Kind::Control then 42
+        end
+        ADM
+    end
+
+    it "propagates failure from one arm and from an all-exiting match in #{mode}" do
+      check_matrix_value(MATRIX_ERROR_SOURCE + <<-ADM, 42, mode: mode)
+        def always(x : Bool) : Int32 fails LeftError | RightError
+          match x
+          when true then fail => LeftError::Bad
+          when false then fail => RightError::Bad
+          end
+        end
+        def forward(x : Int32) : Int32 fails LeftError | RightError
+          match both(x)
+          when ok(value) then value
+          when LeftError::Bad then fail => LeftError::Bad
+          when RightError::Bad then try always(false)
+          end
+        end
+        a = match forward(40)
+        when ok(result) then result
+        else 0
+        end
+        b = match forward(0)
+        when ok then 0
+        when LeftError::Bad then 1
+        else 0
+        end
+        c = match forward(-1)
+        when ok then 0
+        when RightError::Bad then 1
+        else 0
+        end
+        a + b + c
+        ADM
+    end
+  end
+end
+
+describe "ProductCompiler native match boundaries" do
+  {"debug", "release"}.each do |mode|
+    it "does not catch checked overflow as a declared failure in #{mode}" do
+      source = MATRIX_LEFT_ERROR + <<-ADM
+        def next_value(x : Int32) : Int32 fails LeftError
+          x + 1
+        end
+        match next_value(2147483647)
+        when ok(value) then value
+        else 42
+        end
+        ADM
+      with_matrix_product(source, mode: mode) do |product, native, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+        harness = native.compile(product.snapshot, File.join(directory, "harness"), MATRIX_TARGET, mode, true)
+        harness.success?.should be_true, harness.diagnostic.try(&.message)
+        run_matrix_product(harness.executable_path.not_nil!, "OVERFLOW\n")
+      end
+    end
+  end
+
+  it "retains enum identity in an ok binding and matches Int32 minimum" do
+    check_matrix_value(MATRIX_LEFT_ERROR + <<-ADM, 42)
+      enum Kind
+        Data
+        Control
+      end
+      def read_kind() : Kind fails LeftError
+        Kind::Data
+      end
+      match read_kind()
+      when ok(kind)
+        match kind
+        when Kind::Data
+          match -2147483648
+          when -2147483648 then 42
+          else 0
+          end
+        when Kind::Control then 1
+        end
+      else 2
+      end
+      ADM
+  end
+
+  {
+    {"a sibling read", "match both(1)\nwhen ok(n) then n\nelse n\nend", "unresolved implicit call n", "n"},
+    {"a read after end", "match both(1)\nwhen ok(n) then n\nelse 0\nend\nn", "unresolved implicit call n", "n"},
+    {"a binding write", "match both(1)\nwhen ok(n) then n = 3\nelse 0\nend", "binding 'n' is read-only", "n"},
+    {"a compound binding write", "n = 1\nmatch both(1)\nwhen ok(n) then n += 3\nelse 0\nend", "binding 'n' is read-only", "n"},
+    {"an uncovered error", "match both(1)\nwhen ok(n) then n\nwhen LeftError::Bad then 0\nend", "missing RightError::Bad", nil},
+    {"a fallback without success", "match both(1)\nwhen LeftError::Bad then 0\nelse 1\nend", "requires exactly one ok arm", nil},
+    {"a foreign error", "match left(1)\nwhen ok then 0\nwhen RightError::Bad then 1\nend", "must be a variant of LeftError", "RightError::Bad"},
+    {"an ill-typed untaken arm", "match true\nwhen true then 1\nelse 2 + false\nend", "checked arithmetic requires", "2 + false"},
+    {"inconsistent arm types", "match true\nwhen true then 1\nelse false\nend", "arms must have the same type", nil},
+    {"inconsistent enum types", "match true\nwhen true then LeftError::Bad\nelse RightError::Bad\nend", "same enum type", nil},
+    {"an enum argument of another type", "def f(x : LeftError) : Int32\n match x\n when LeftError::Bad then 1\n end\nend\nf(RightError::Bad)", "enum type must be LeftError", "f(RightError::Bad)"},
+    {"an enum result of another type", "def f() : LeftError\n RightError::Bad\nend\nmatch f()\nwhen LeftError::Bad then 1\nend", "enum type must be LeftError", "RightError::Bad"},
+    {"a primitive error channel", "def f() : Int32 fails Int32\n 2\nend\nmatch f()\nwhen ok then 0\nelse 1\nend", "requires a declared error domain", "match f()\nwhen ok then 0\nelse 1\nend"},
+  }.each do |label, expression, message, fragment|
+    it "rejects #{label} at its authored span" do
+      code = message.starts_with?("unresolved") ? AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall : AdamasV2::NativeDiagnosticCode::InvalidType
+      check_matrix_refusal(MATRIX_ERROR_SOURCE + expression, code, message, fragment || expression)
+    end
+  end
+end
+
+describe "ProductCompiler native match enum declarations" do
+  it "admits a closed enum used exclusively by a helper signature" do
+    check_matrix_value(<<-ADM, 42)
+      enum Kind
+        Data
+      end
+      def ignore(x : Kind) : Int32
+        1
+      end
+      match true
+      when true then 42
+      when false then 0
+      end
+      ADM
+  end
+end

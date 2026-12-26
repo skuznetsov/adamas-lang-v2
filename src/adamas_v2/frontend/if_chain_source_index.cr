@@ -211,6 +211,7 @@ module AdamasV2
     @declaration_parameter_names : ContextualDeclarationParameterNameSourceIndex
     @prefix_loop_facts_complete : Bool
     @prefix_loop_fact_conflict : Bool
+    @match_openers : Set(Int64)
 
     def initialize(
       @revision : SourceRevision,
@@ -228,6 +229,7 @@ module AdamasV2
       @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision, @macro_nodes)
       @prefix_loop_facts_complete = false
       @prefix_loop_fact_conflict = false
+      @match_openers = SyntaxSourceLayout.match_opener_starts(@macro_nodes, @experimental_adamas)
       scan if @revision.valid_utf8?
     end
 
@@ -412,6 +414,8 @@ module AdamasV2
             cursor = skip_identifier(bytes, cursor, scope.end_byte)
             return false if cursor > scope.end_byte
             word = String.new(bytes[word_start.to_i32...cursor.to_i32])
+            match_opener = word == "match" && @match_openers.includes?(word_start)
+            word = "case" if match_opener
             label_suffix = cursor < scope.end_byte && bytes[cursor.to_i32] == 0x3a_u8 &&
                            !(cursor + 1 < scope.end_byte && bytes[(cursor + 1).to_i32] == 0x3a_u8)
             bare_keyword = !previous_member_dot && !previous_symbol_colon && !label_suffix
@@ -427,7 +431,7 @@ module AdamasV2
                             end
             special_control_word = !definition_name_token && !parameter_name_token && word.in?("do", "elsif", "else", "end")
             expression_control = !definition_name_token && !parameter_name_token && bare_keyword && expects_expression && expression_control_keyword?(word)
-            if bare_keyword && !definition_name_token && !parameter_name_token && (statement_start || special_control_word || prefix_target || expression_control)
+            if bare_keyword && !definition_name_token && !parameter_name_token && (match_opener || statement_start || special_control_word || prefix_target || expression_control)
               process_statement_keyword(word, word_start, cursor, stack, statement_open_kind, scope.start_byte, scope.end_byte)
               if {"if", "unless", "while", "until", "case", "def", "class", "module", "struct", "enum", "begin"}.includes?(word)
                 statement_open_kind = word

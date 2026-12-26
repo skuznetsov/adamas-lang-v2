@@ -41,6 +41,14 @@ module AdamasV2
       @tags.dup
     end
 
+    def variants : Hash(String, Int32)
+      @variants.dup
+    end
+
+    def bound_to?(tree : SyntaxTree) : Bool
+      @tree.same?(tree)
+    end
+
     def describe : String
       @names.join(" | ")
     end
@@ -68,6 +76,7 @@ module AdamasV2
     }
 
     getter tree : SyntaxTree
+    getter? match_enabled : Bool
 
     @by_name : Hash(String, Hash(String, Int32))
     @declarations : Hash(String, SyntaxNode)
@@ -77,6 +86,8 @@ module AdamasV2
       @by_name = {} of String => Hash(String, Int32)
       @declarations = {} of String => SyntaxNode
       @occupied = Set(String).new
+      @match_enabled = @tree.language_profile.experimental_adamas? &&
+                       @tree.nodes.any? { |node| node.kind.case? && node.value == "match" }
       return unless @tree.language_profile.experimental_adamas?
 
       roots = root_nodes

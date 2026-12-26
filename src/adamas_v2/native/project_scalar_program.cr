@@ -164,7 +164,9 @@ module AdamasV2
       getter domain : DeclaredFailureDomain?
       getter nodes = {} of Tuple(Int64, Int64) => Tuple(ScalarNodeKind, SyntaxNode)
 
-      def initialize(@kind : ScalarExportKind, @domain : DeclaredFailureDomain? = nil)
+      getter match_context : ScalarMatchContext?
+
+      def initialize(@kind : ScalarExportKind, @domain : DeclaredFailureDomain? = nil, @match_context : ScalarMatchContext? = nil)
       end
 
       def add!(kind : ScalarNodeKind, node : SyntaxNode) : Nil
@@ -274,7 +276,7 @@ module AdamasV2
       end
 
       validate_source_graph!(source_origins, budget)
-      validate_unit_admission!(source_origins, inventory, root_origin, budget, nominal_method_inventory)
+      validate_unit_admission!(source_origins, inventory, root_origin, main, budget, nominal_method_inventory)
       expected_export = ProjectScalarExport.capture(source_origins, inventory, budget)
       same_export = if export
                       export.class == ProjectScalarExport && expected_export.try(&.same_declaration?(export))
@@ -388,6 +390,7 @@ module AdamasV2
       origins : ProjectSourceOrigins,
       inventory : ProjectFunctionInventory,
       root_origin : ProjectSourceOrigin,
+      main : ScalarTree,
       budget : ScalarCompileBudget,
       nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
     ) : Nil
@@ -397,13 +400,15 @@ module AdamasV2
         charge_count!(budget, origin.tree.resolve(origin.tree.root).span, origin.tree.node_count)
         top_refs = top_level_refs(origin)
         if origin.same?(root_origin)
+          sources = ExportIntrinsicSources.new(ScalarExportKind::Scalar, match_context: main.match_context) if inventory.match_domains
           top_refs.each do |ref|
             node = origin.tree.resolve(ref)
             if ProjectFunctionInventory.candidate_definition?(origins, origin, node) || inventory.failure_declaration?(origin, node) || node.kind.require?
               next
             end
-            validate_scalar_source_node!(origin, ref, budget, nominal_method_inventory)
+            validate_scalar_source_node!(origin, ref, budget, nominal_method_inventory, sources)
           end
+          validate_export_intrinsics!(origin, main, sources, budget) if sources
         else
           top_refs.each do |ref|
             node = origin.tree.resolve(ref)
@@ -435,7 +440,31 @@ module AdamasV2
         validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
       when .number_literal?, .bool_literal?, .var?, .discard_target?
         raise ArgumentError.new("scalar source literal/local cannot have children") unless children.empty?
+      when .case?
+        unless export_sources && export_sources.match_context && node.value == "match" && children.size >= 2 && origin.tree.language_profile.experimental_adamas?
+          raise ArgumentError.new("source case is outside the native match profile")
+        end
+        export_sources.add!(ScalarNodeKind::Match, node)
+        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
+        children.skip(1).each do |arm_ref|
+          arm = origin.tree.resolve(arm_ref)
+          budget.consume!(arm.span)
+          body = arm
+          if arm.kind.when_arm? && arm.child_count == 2
+            header = origin.tree.resolve(arm.children.first)
+            budget.consume!(header.span)
+            header.children.each { |pattern| budget.consume!(origin.tree.resolve(pattern).span) }
+            body = origin.tree.resolve(arm.children.last)
+          elsif !arm.kind.else_arm?
+            raise ArgumentError.new("native match requires ordered when and else arms")
+          end
+          body.children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, export_sources, failure_context) }
+        end
       when .path?
+        if export_sources && export_sources.match_context.try(&.literal(node))
+          export_sources.add!(ScalarNodeKind::EnumLiteral, node)
+          return
+        end
         unless export_sources && export_sources.kind.hosted_frame? && ScalarExportSyntax.frame_status(origin.tree, node)
           raise ArgumentError.new("source path is outside the admitted project scalar statement profile")
         end
@@ -491,9 +520,13 @@ module AdamasV2
         if children.any? { |child| origin.tree.resolve(child).kind.block_argument? }
           raise ArgumentError.new("scalar calls do not admit explicit block arguments")
         end
-        if origin.tree.language_profile.experimental_adamas? && form.parenthesized_direct? && name.in?("on", "status") &&
-           children.size == 2 && origin.tree.resolve(children.first).kind.path? &&
-           (parent = origin.tree.parent_of(node.ref)) && parent.kind.call? && parent.name == (name == "on" ? "handle" : "export_result")
+        if form.implicit? && children.empty? && export_sources && export_sources.match_context
+          # The parser sees an unseeded ok(name) read as an implicit call.
+          # Require a validated private-slot read at exactly this source span.
+          export_sources.add!(ScalarNodeKind::LocalRead, node)
+        elsif origin.tree.language_profile.experimental_adamas? && form.parenthesized_direct? && name.in?("on", "status") &&
+              children.size == 2 && origin.tree.resolve(children.first).kind.path? &&
+              (parent = origin.tree.parent_of(node.ref)) && parent.kind.call? && parent.name == (name == "on" ? "handle" : "export_result")
           # The key is authenticated against the callee in enqueue_calls.
           budget.consume!(origin.tree.resolve(children.first).span)
           validate_scalar_source_node!(origin, children.last, budget, nominal_method_inventory, export_sources, failure_context)
@@ -633,6 +666,13 @@ module AdamasV2
       case node.kind
       when .failure_return?
         true
+      when .case?
+        node.value == "match" && node.child_count >= 2 && node.children.skip(1).all? do |ref|
+          arm = tree.resolve(ref)
+          next false unless (arm.kind.when_arm? && arm.child_count == 2) || arm.kind.else_arm?
+          body = arm.kind.when_arm? ? tree.resolve(arm.children.last) : arm
+          body.children.any? { |child| source_terminates?(tree, child, budget) }
+        end
       when .expressions?
         node.children.any? { |child| source_terminates?(tree, child, budget) }
       when .expressions_paren?
@@ -746,6 +786,7 @@ module AdamasV2
                parameter.value_type == fact.scalar_type && fact.scalar_type == candidate_parameter_types[index] &&
                fact.supported_shape && fact.child_count == 1 &&
                fact.type_ref.try(&.node_ref) == syntax_parameter.children.first &&
+               ProjectFunctionInventory.scalar_type(origin.tree, syntax_parameter.children.first, inventory.match_domains) == fact.scalar_type &&
                fact.type_ref.try { |type_ref| origins.resolve(type_ref).origin.same?(origin) } == true &&
                same_span?(origins.resolve(fact.type_ref.not_nil!).node.span, fact.type_span.not_nil!, origin.revision)
           raise ArgumentError.new("scalar parameter differs from its exact source signature")
@@ -759,7 +800,7 @@ module AdamasV2
       result_index = parameter_facts.size
       unless result_result.origin.same?(origin) && result_result.node.ref == signature_children[result_index] &&
              signature_fact.result_scalar_type == candidate.result_type && same_span?(result_result.node.span, result_span, origin.revision) &&
-             ProjectFunctionInventory.scalar_type(origin.tree, result_result.node.ref) == candidate.result_type
+             ProjectFunctionInventory.scalar_type(origin.tree, result_result.node.ref, inventory.match_domains) == candidate.result_type
         raise ArgumentError.new("function result type fact differs from its exact source syntax")
       end
 
@@ -798,7 +839,7 @@ module AdamasV2
       end
 
       body_roots = function_body_roots(origin, body_source)
-      export_sources = ExportIntrinsicSources.new(export_kind, candidate.failure_domain) if export_kind.borrows_bytes? || body.tree.uses_local_union? || candidate.failure_domain
+      export_sources = ExportIntrinsicSources.new(export_kind, candidate.failure_domain, body.tree.match_context) if export_kind.borrows_bytes? || body.tree.uses_local_union? || candidate.failure_domain || inventory.match_domains
       body_roots.each { |ref| validate_scalar_source_node!(origin, ref, budget, export_sources: export_sources, failure_context: candidate.fallible?) }
       validate_export_intrinsics!(origin, body.tree, export_sources, budget) if export_sources
       validate_sequence_tree!(origins, body.tree, origin, body_roots, budget)
@@ -825,7 +866,31 @@ module AdamasV2
       origin : ProjectSourceOrigin, tree : ScalarTree, sources : ExportIntrinsicSources, budget : ScalarCompileBudget,
     ) : Nil
       charge_count!(budget, tree.resolve(tree.root).span, tree.root.index + 1_i64)
+      names = tree.local_names if sources.match_context
       tree.nodes.each do |node|
+        if sources.match_context
+          key = {node.span.start_byte, node.span.end_byte}
+          if plan = node.match_plan
+            match = sources.nodes.delete(key)
+            unless match && match[0].match? && plan.node.same?(match[1]) && plan.tree.same?(origin.tree)
+              raise ArgumentError.new("match has no exact source form")
+            end
+            next
+          elsif node.kind.enum_literal?
+            literal = sources.nodes.delete(key)
+            unless literal && literal[0].enum_literal? && sources.match_context.not_nil!.literal(literal[1]) == {node.name, node.value}
+              raise ArgumentError.new("enum value differs from its exact source variant")
+            end
+            next
+          elsif node.kind.local_read? && (entry = sources.nodes[key]?) && entry[0].local_read?
+            slot = node.local_slot.not_nil!
+            unless names.not_nil![slot] == ScalarMatchPlan.local_name(slot) && entry[1].name == node.name
+              raise ArgumentError.new("implicit read does not belong to a match success arm")
+            end
+            sources.nodes.delete(key)
+            next
+          end
+        end
         if node.kind.failure_return? && tree.resolve(node.children.first).kind.failure_variant? != !sources.domain.nil?
           raise ArgumentError.new("failure operand differs from its declared error domain")
         end
@@ -877,6 +942,14 @@ module AdamasV2
       export : ProjectScalarExport? = nil,
       caller_ref : FunctionRef? = nil,
     ) : Nil
+      if context = tree.match_context
+        unless context.inventory.same?(inventory) && context.candidate.try(&.reference) == caller_ref &&
+               context.domains.tree.same?(caller.tree)
+          raise ArgumentError.new("match context differs from its program and caller")
+        end
+      elsif inventory.match_domains
+        raise ArgumentError.new("scalar body has no match context")
+      end
       calls = [] of Tuple(Int64, Int64, FunctionRef)
       charge_count!(budget, tree.resolve(tree.root).span, tree.root.index + 1_i64)
       tree.nodes.each do |node|
@@ -892,7 +965,7 @@ module AdamasV2
         call_form_matches = syntax_call.call_form.try do |form|
           method_reference ? form.receiver_parenthesized? : form.parenthesized_direct?
         end == true
-        wrapper = caller.tree.parent_of(syntax_call.ref) if node.kind.handled_call?
+        wrapper = caller.tree.parent_of(syntax_call.ref) if node.kind.handled_call? || node.kind.match_call?
         source_call_matches = if wrapper
                                 wrapper.children.first? == syntax_ref && same_span?(wrapper.span, node.span, caller.revision)
                               elsif node.kind.try_call?
@@ -956,7 +1029,7 @@ module AdamasV2
                           inner = candidate.failure_domain
                           subset = inner ? caller_domain.try(&.includes?(inner)) : caller_domain.nil?
                           candidate.fallible? && tree.failure_type == candidate.failure_type && subset
-                        elsif node.kind.handled_call?
+                        elsif node.kind.handled_call? || node.kind.match_call?
                           candidate.fallible? && !wrapper.nil?
                         else
                           !candidate.fallible?
@@ -968,7 +1041,13 @@ module AdamasV2
         end
         arguments = node.children
         syntax_arguments = syntax_call.children
-        if handler = node.handler
+        if plan = node.match_plan
+          unless wrapper && plan.node.same?(wrapper) && candidate.failure_domain && plan.domain == candidate.failure_domain &&
+                 arguments.size == parameter_types.size + plan.arm_count
+            raise ArgumentError.new("fallible match differs from its resolved function")
+          end
+          arguments = arguments.first(parameter_types.size)
+        elsif handler = node.handler
           map = export.abi.status_map if export && export.reference == caller_ref && tree.resolve(tree.root).children == [node.ref]
           expected = ScalarFailureHandler.capture(caller.tree, wrapper.not_nil!, candidate.failure_domain, candidate.result_type.not_nil!, map)
           unless handler.class == ScalarFailureHandler && handler.tags == expected.tags && handler.arms == expected.arms && handler.keyword == expected.keyword

@@ -355,7 +355,7 @@ module AdamasV2
       last_value = emit_value(@tree.root)
       unless @tree.terminates?(@tree.root)
         case result_type
-        when .int32?, .u_int32?, .u_int64?, .byte_offset?, .byte_count?, .bool?, .frame_status?
+        when .int32?, .u_int32?, .u_int64?, .byte_offset?, .byte_count?, .bool?, .frame_status?, .enum_value?
           value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function result has no LLVM value")
           if @direct_export
             @lines << "  ret #{return_type} #{value}"
@@ -394,10 +394,16 @@ module AdamasV2
             type = @tree.value_type(node.children[middle_index + 1])
             @lines << "  %chainmid#{node.ref.index}_#{middle_index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
           end
-        elsif node.kind.call? && !@direct_export
+        elsif node.kind.match? || node.kind.match_call?
+          type = @tree.value_type(node.ref)
+          unless type.no_value?
+            @lines << "  %matchout#{node.ref.index} = alloca #{llvm_type(type)}#{local_alignment(type)}"
+          end
+        end
+        if node.kind.call? && !@direct_export
           type = node.call_result_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type")
           @lines << "  %callout#{node.ref.index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
-          if node.kind.try_call? || node.kind.handled_call?
+          if node.kind.try_call? || node.kind.handled_call? || node.kind.match_call?
             target = resolve_call_entry(node)
             error_type = target.body.failure_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "TryCall target has no typed failure")
             @lines << "  %callerr#{node.ref.index} = alloca #{llvm_type(error_type)}, align #{llvm_alignment(error_type)}"
@@ -431,7 +437,7 @@ module AdamasV2
         @lines << "  store i32 #{value}, ptr %out_int, align 4"
         @lines << "  store i1 false, ptr %is_bool, align 1"
         @lines << "  store i1 true, ptr %has_value, align 1"
-      when .u_int32?, .byte_offset?, .byte_count?, .borrowed_bytes?, .byte_remainder?
+      when .u_int32?, .byte_offset?, .byte_count?, .borrowed_bytes?, .byte_remainder?, .enum_value?
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "standalone scalar evaluation cannot return #{@tree.result_type}")
       when .bool?
         value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Bool result has no LLVM value")
@@ -459,7 +465,7 @@ module AdamasV2
         last
       when .group?
         emit_value(node.children.first)
-      when .int32_literal?, .u_int32_literal?, .u_int64_literal?, .failure_variant?
+      when .int32_literal?, .u_int32_literal?, .u_int64_literal?, .failure_variant?, .enum_literal?
         node.value.not_nil!.to_s
       when .bool?
         node.bool_value.not_nil! ? "true" : "false"
@@ -533,6 +539,10 @@ module AdamasV2
         emit_if(node, invert_condition: true)
       when .while?
         emit_while(node)
+      when .match?
+        emit_match(node)
+      when .match_call?
+        emit_match_call(node)
       when .call?
         emit_call(node)
       when ScalarNodeKind::FailureReturn
@@ -680,10 +690,132 @@ module AdamasV2
       end
     end
 
+    private def emit_match(node : ScalarNode) : String?
+      plan = node.match_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match has no dispatch plan")
+      subject_ref = node.children.first
+      subject = emit_value(subject_ref) || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match subject has no LLVM value")
+      label_id = @next_label
+      @next_label += 1
+      invalid_label = "match.invalid.#{label_id}"
+      emit_match_switch(plan, subject, @tree.value_type(subject_ref), label_id, invalid_label)
+      emit_label(invalid_label)
+      @lines << "  unreachable"
+      emit_match_arms(node, plan, node.children.skip(1), label_id)
+    end
+
+    private def emit_match_call(node : ScalarNode) : String?
+      plan = node.match_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall has no dispatch plan")
+      success_index = plan.success_index || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall has no success arm")
+      target = resolve_call_entry(node)
+      failure_type = target.body.failure_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall target has no typed failure")
+      unless !@direct_export && llvm_type(failure_type) == "i32" && node.call_result_type == target.result_type
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall requires a typed result and i32 error tags")
+      end
+
+      children = node.children
+      argument_count = target.parameter_types.size
+      arms = children.skip(argument_count)
+      unless arms.size == plan.keys.size && success_index >= 0 && success_index < arms.size
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall arms differ from its dispatch plan")
+      end
+      values = [] of String
+      children.first(argument_count).each_with_index do |argument, index|
+        type = target.parameter_types[index]
+        unless @tree.value_type(argument) == type
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall argument type differs from validated target")
+        end
+        value = emit_value(argument) || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall argument has no LLVM value")
+        values << "#{llvm_type(type)} #{value}"
+      end
+      values << "ptr %callout#{node.ref.index}"
+      values << "ptr %callerr#{node.ref.index}"
+      status = temp
+      @lines << "  #{status} = call i2 @#{transport_symbol(target)}(#{values.join(", ")})"
+
+      label_id = @next_label
+      @next_label += 1
+      failure_label = "match.failure.#{label_id}"
+      overflow_label = "match.overflow.#{label_id}"
+      invalid_label = "match.invalid.#{label_id}"
+      @lines << "  switch i2 #{status}, label %#{invalid_label} ["
+      @lines << "    i2 0, label %match.arm.#{label_id}.#{success_index}"
+      @lines << "    i2 1, label %#{failure_label}"
+      @lines << "    i2 2, label %#{overflow_label}"
+      @lines << "  ]"
+      emit_label(failure_label)
+      error = temp
+      @lines << "  #{error} = load i32, ptr %callerr#{node.ref.index}, align 4"
+      emit_match_switch(plan, error, failure_type, label_id, invalid_label)
+      emit_label(overflow_label)
+      emit_overflow_exit
+      emit_label(invalid_label)
+      @lines << "  unreachable"
+      emit_match_arms(node, plan, arms, label_id)
+    end
+
+    private def emit_match_switch(plan : ScalarMatchPlan, subject : String, type : ScalarValueType,
+                                  label_id : Int32, invalid_label : String) : Nil
+      unless type.bool? || type.int32? || type.u_int32? || type.u_int64? || type.enum_value?
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match subject has no supported switch type")
+      end
+      default_label = if index = plan.fallback_index
+                        "match.arm.#{label_id}.#{index}"
+                      else
+                        invalid_label
+                      end
+      keys = plan.keys
+      if keys.all?(&.empty?)
+        @lines << "  br label %#{default_label}"
+      else
+        @lines << "  switch #{llvm_type(type)} #{subject}, label %#{default_label} ["
+        keys.each_with_index do |arm_keys, index|
+          arm_keys.each { |key| @lines << "    #{llvm_type(type)} #{key}, label %match.arm.#{label_id}.#{index}" }
+        end
+        @lines << "  ]"
+      end
+    end
+
+    private def emit_match_arms(node : ScalarNode, plan : ScalarMatchPlan, arms : Array(NodeRef), label_id : Int32) : String?
+      unless arms.size == plan.keys.size
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match arms differ from its dispatch plan")
+      end
+      type = @tree.value_type(node.ref)
+      merge_label = "match.merge.#{label_id}"
+      arms.each_with_index do |arm, index|
+        emit_label("match.arm.#{label_id}.#{index}")
+        if plan.success_index == index
+          if slot = plan.binding_slot
+            result_type = node.call_result_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall binding has no result type")
+            unless @local_types[slot] == result_type
+              raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MatchCall binding type differs from the result")
+            end
+            value = temp
+            @lines << "  #{value} = load #{llvm_type(result_type)}, ptr %callout#{node.ref.index}#{local_alignment(result_type)}"
+            emit_store(result_type, value, "%local#{slot}")
+          end
+        end
+        value = emit_value(arm)
+        next if @tree.terminates?(arm)
+        unless type.no_value?
+          value ||= raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Match arm has no LLVM value")
+          emit_store(type, value, "%matchout#{node.ref.index}")
+        end
+        @lines << "  br label %#{merge_label}"
+      end
+      return nil if @tree.terminates?(node.ref)
+      emit_label(merge_label)
+      return nil if type.no_value?
+
+      result = temp
+      @lines << "  #{result} = load #{llvm_type(type)}, ptr %matchout#{node.ref.index}#{local_alignment(type)}"
+      result
+    end
+
     private def llvm_type(type : ScalarValueType) : String
       case type
       when .int32?                     then "i32"
       when .frame_status?              then "i32"
+      when .enum_value?                then "i32"
       when .u_int32?                   then "i32"
       when .u_int64?                   then "i64"
       when .byte_offset?, .byte_count? then "i64"
@@ -698,11 +830,11 @@ module AdamasV2
 
     private def llvm_alignment(type : ScalarValueType) : Int32
       case type
-      when .int32?, .frame_status?, .u_int32?       then 4
-      when .u_int64?                                then 8
-      when .byte_offset?, .byte_count?, .byte_view? then 8
-      when .frame_output?                           then 8
-      else                                               1
+      when .int32?, .frame_status?, .u_int32?, .enum_value? then 4
+      when .u_int64?                                        then 8
+      when .byte_offset?, .byte_count?, .byte_view?         then 8
+      when .frame_output?                                   then 8
+      else                                                       1
       end
     end
 

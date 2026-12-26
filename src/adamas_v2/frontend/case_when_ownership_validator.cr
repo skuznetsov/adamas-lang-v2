@@ -165,16 +165,27 @@ module AdamasV2
 
     private def validate_case!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
       ending = node.end_span
-      unless node.name.nil? && node.value.nil? && node.call_form.nil? && node.name_span.nil? &&
+      spelling = node.value == "match" ? "match" : "case"
+      opener_end = node.span.start_byte + spelling.bytesize.to_i64
+      opener_owned = if spelling == "match"
+                       @layout.experimental_adamas? &&
+                         @layout.receiver_free_identifier_token_at?(node.span.start_byte, opener_end, spelling) &&
+                         children.first?.try { |subject| subject.span.start_byte > opener_end &&
+                           @layout.skip_horizontal_only(opener_end, subject.span.start_byte) == subject.span.start_byte } == true
+                     else
+                       node.value.nil? && @layout.keyword_token_at?(node.span.start_byte, opener_end, spelling)
+                     end
+      unless opener_owned && node.name.nil? && node.call_form.nil? && node.name_span.nil? &&
              !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
-             node.integer_literal.nil? && ending && children.size >= 2 &&
+             node.integer_literal.nil? && node.float_literal.nil? && node.header_span.nil? &&
+             node.multi_assignment_layout.nil? && node.external_parameter_name.nil? &&
+             node.block_parameters.empty? && node.regex_options.nil? && ending && children.size >= 2 &&
              case_subject_node?(children.first.kind) &&
-             @layout.keyword_matches_at?(node.span.start_byte, "case") &&
-             ending.start_byte < ending.end_byte && @layout.keyword_span_matches?(ending, "end") &&
+             ending.start_byte < ending.end_byte && @layout.keyword_token_at?(ending.start_byte, ending.end_byte, "end") &&
              node.span.start_byte < children.first.span.start_byte &&
              node.span.end_byte == ending.end_byte &&
-             @layout.skip_complete_syntax_trivia(node.span.start_byte + 4, children.first.span.start_byte) == children.first.span.start_byte &&
-             line_terminator_free?(node.span.start_byte + 4, children.first.span.start_byte)
+             @layout.skip_complete_syntax_trivia(opener_end, children.first.span.start_byte) == children.first.span.start_byte &&
+             line_terminator_free?(opener_end, children.first.span.start_byte)
         raise ArgumentError.new("Case requires a source-owned subject, ordered arms, and exact end token")
       end
 

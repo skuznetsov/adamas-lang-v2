@@ -1,5 +1,6 @@
 require "./scalar_source_call_resolver"
 require "./scalar_export_syntax"
+require "./scalar_match_lowering"
 
 module AdamasV2
   # Forward declaration for the one build-only resolver accepted below. The
@@ -59,6 +60,7 @@ module AdamasV2
       @failure_domain : DeclaredFailureDomain? = nil,
       @status_map : ScalarStatusMap? = nil,
       @allows_local_union : Bool = false,
+      @match_context : ScalarMatchContext? = nil,
     )
       @nodes = [] of ScalarNode
       @node_types = [] of ScalarValueType
@@ -111,6 +113,9 @@ module AdamasV2
         return failure(NativeDiagnosticCode::InvalidScalarTree, "syntax tree belongs to another source revision")
       end
 
+      @match_bindings.clear
+      @match_depth = 0
+      @match_flow = @match_context.try { |context| ScalarMatchFlow.new(context) }
       @nodes.clear
       @node_types.clear
       @terminating_nodes.clear
@@ -180,6 +185,7 @@ module AdamasV2
         end
       end
       root = append(ScalarNodeKind::Sequence, sequence_span, nil, nil, nil, lowered_statements)
+      @match_flow.try(&.validate_result!(@nodes.last))
       tree = ScalarTree.new(
         @revision,
         @arena_id,
@@ -192,6 +198,7 @@ module AdamasV2
         export_kind: @export_kind,
         failure_type: @failure_type,
         allows_local_union: @allows_local_union,
+        match_context: @match_context,
       )
       ScalarLoweringResult.new(tree, nil)
     rescue abort : ScalarLoweringAbort
@@ -200,6 +207,8 @@ module AdamasV2
       ScalarLoweringResult.new(nil, abort.diagnostic)
     rescue abort : ScalarBudgetExceeded
       ScalarLoweringResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, abort.message.not_nil!, abort.range))
+    rescue error : ScalarMatchError
+      ScalarLoweringResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::InvalidType, error.message.not_nil!, error.span))
     rescue error : ArgumentError
       failure(NativeDiagnosticCode::InvalidScalarTree, "scalar IR validation failed: #{error.message}")
     end
@@ -209,6 +218,10 @@ module AdamasV2
       budget = @budget
       budget.enter_lower_node!(syntax_node.span) if budget
       begin
+        if @match_depth > 0 && (name = syntax_node.name) && (slot = @match_bindings[name]?) &&
+           (syntax_node.kind.var? || (syntax_node.kind.call? && syntax_node.call_form.try(&.implicit?)))
+          return append(ScalarNodeKind::LocalRead, syntax_node.span, nil, slot, name, [] of NodeRef)
+        end
         case syntax_node.kind
         when .nop?
           owner = syntax_tree.parent_of(ref)
@@ -279,6 +292,10 @@ module AdamasV2
           end
           append(ScalarNodeKind::LocalRead, syntax_node.span, nil, slot, name, [] of NodeRef)
         when .path?
+          if literal = @match_context.try(&.literal(syntax_node))
+            path, tag = literal
+            return append(ScalarNodeKind::EnumLiteral, syntax_node.span, tag, nil, path, [] of NodeRef)
+          end
           unless @export_kind.hosted_frame? && (status = ScalarExportSyntax.frame_status(syntax_tree, syntax_node))
             fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", syntax_node.span)
           end
@@ -287,10 +304,12 @@ module AdamasV2
           lower_assignment(syntax_tree, syntax_node)
         when .multi_assign?
           take_call = ScalarExportSyntax.byte_take_call(syntax_tree, syntax_node, @export_kind)
-          if take_call && @loop_statements.includes?(syntax_node.ref)
+          if take_call && @match_depth == 0 && @loop_statements.includes?(syntax_node.ref)
             return lower_byte_take(syntax_tree, syntax_node, take_call, result: false)
           end
-          message = if take_call
+          message = if take_call && @match_depth > 0
+                      "take_u16_be is not allowed inside a match arm"
+                    elsif take_call
                       "take_u16_be must be a statement of the function body or of a loop body"
                     elsif @export_kind.borrows_bytes?
                       "a multiple assignment here must be written 'value, rest = try view.take_u16_be(Error::Variant)'"
@@ -328,6 +347,9 @@ module AdamasV2
           keyword = syntax_node.kind.break? ? "Break" : "Next"
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{keyword} control transfer is outside the scalar lowering slice", syntax_node.span)
         else
+          if syntax_node.kind.case? && syntax_node.value == "match" && (flow = @match_flow)
+            return lower_match(syntax_tree, syntax_node, flow)
+          end
           if @failure_type && syntax_node.kind.case?
             start_byte = syntax_node.span.start_byte
             keyword_span = SourceSpan.new(syntax_tree.revision, start_byte, start_byte + "case".bytesize)
@@ -446,6 +468,7 @@ module AdamasV2
         fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "assignment target is not a local", syntax_node.span)
       end
       name = target.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "assignment target has no name", target.span)
+      reject_match_write!(name, target.span)
 
       # Lower the RHS before introducing a fresh binding. Reassignments keep
       # their old slot available while the RHS is evaluated.
@@ -525,6 +548,7 @@ module AdamasV2
     private def lower_byte_receiver(tree : SyntaxTree, ref : NodeRef) : NodeRef
       node = tree.resolve(ref)
       name = node.name if node.kind.var?
+      return lower_node(tree, ref) if name && @match_bindings.has_key?(name)
       slot = name && @local_slots[name]?
       return lower_node(tree, ref) unless slot && @local_types[slot].byte_remainder?
 
@@ -559,6 +583,7 @@ module AdamasV2
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", syntax_node.span)
       end
       name = target.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "OpAssign local target has no name", target.span)
+      reject_match_write!(name, target.span)
       stem = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "OpAssign has no operator stem", syntax_node.span)
       operator = ScalarLocalOpAssignmentPlan.from_stem(stem) ||
                  fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "compound operator is outside the scalar slice", syntax_node.span)
@@ -871,7 +896,11 @@ module AdamasV2
         end
         resolver = @call_resolver || fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "direct function calls are outside the scalar slice", syntax_node.span)
         resolution = resolver.resolve(name, syntax_node.children.size.to_i32, syntax_node.span)
-        if wrapper
+        if wrapper && wrapper.kind.case?
+          unless resolution.failure_type && resolution.failure_domain
+            raise ScalarMatchError.new(wrapper.span, "native fallible match requires a declared error domain")
+          end
+        elsif wrapper
           unless resolution.failure_type
             fail_lowering(NativeDiagnosticCode::InvalidType, "#{wrapper.name} requires a fallible call", syntax_node.span)
           end
@@ -894,7 +923,11 @@ module AdamasV2
             fail_lowering(NativeDiagnosticCode::InvalidType, "function call argument type differs from its signature", syntax_node.span)
           end
         end
-        if handler
+        if wrapper && wrapper.kind.case?
+          plan = ScalarMatchPlan.capture(syntax_tree, wrapper, resolution.result_type, resolution.failure_domain,
+            fallible: true, binding_slot: @local_names.size)
+          arguments.concat(lower_match_arms(syntax_tree, plan, resolution.reference))
+        elsif handler
           @control_depth += 1
           begin
             handler.arms.each do |arm|
@@ -910,7 +943,7 @@ module AdamasV2
         end
         call_kind = propagation_span ? ScalarNodeKind::TryCall : ScalarNodeKind::FunctionCall
         return append(
-          handler ? ScalarNodeKind::HandledCall : call_kind,
+          plan ? ScalarNodeKind::MatchCall : (handler ? ScalarNodeKind::HandledCall : call_kind),
           wrapper.try(&.span) || propagation_span || syntax_node.span,
           nil,
           nil,
@@ -921,6 +954,7 @@ module AdamasV2
           function_name_span: syntax_name_span,
           function_syntax_ref: syntax_node.ref,
           handler: handler,
+          match_plan: plan,
         )
       end
 
@@ -1382,6 +1416,7 @@ module AdamasV2
       local_op_assignment_operator : ScalarLocalOpAssignmentOperator? = nil,
       operator_span : SourceSpan? = nil,
       handler : ScalarFailureHandler? = nil,
+      match_plan : ScalarMatchPlan? = nil,
     ) : NodeRef
       if budget = @budget
         budget.consume!(span)
@@ -1390,11 +1425,12 @@ module AdamasV2
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
       @nodes << ScalarNode.new(ref, kind, span, value, local_slot, name, children, bool_value,
         comparison_operators, comparison_middle_policies, function_ref, call_result_type,
-        function_name_span, function_syntax_ref, call_target, local_op_assignment_operator, operator_span, handler)
+        function_name_span, function_syntax_ref, call_target, local_op_assignment_operator, operator_span, handler, match_plan)
       if @failure_type
-        @terminating_nodes << ScalarFailureFlow.terminates?(kind, children) { |child| terminates?(child) }
+        @terminating_nodes << ScalarFailureFlow.terminates?(kind, children, match_plan) { |child| terminates?(child) }
         if terminates?(ref)
           @node_types << ScalarValueType::NoValue
+          @match_flow.try(&.record(@nodes.last, ScalarValueType::NoValue))
           return ref
         end
       end
@@ -1418,6 +1454,10 @@ module AdamasV2
         ScalarValueType::Int32OrBool
       when .bool?, .boolean_not?, .compare?, .compare_chain?, .membership?, .and?, .or?, .union_test?
         ScalarValueType::Bool
+      when .enum_literal?
+        ScalarValueType::EnumValue
+      when .match?, .match_call?
+        match_plan.not_nil!.result_type(children) { |child| terminates?(child) ? nil : type_of(child) }
       when .call?
         call_result_type || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type", span)
       when .local_read?
@@ -1439,6 +1479,7 @@ module AdamasV2
         fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "unknown scalar node kind", span)
       end
       @node_types << node_type
+      @match_flow.try(&.record(@nodes.last, node_type))
       ref
     end
 

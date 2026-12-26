@@ -1,4 +1,6 @@
 require "./scalar_failure_handler"
+require "./scalar_match_plan"
+require "./scalar_match_context"
 require "./scalar_call_target"
 require "./scalar_local_op_assignment_plan"
 require "./hosted_frame_abi"
@@ -28,6 +30,7 @@ module AdamasV2
     Int32OrBool
     # The unread part of a view. It has no source spelling.
     ByteRemainder
+    EnumValue
 
     def integer? : ::Bool
       int32? || u_int64?
@@ -118,6 +121,9 @@ module AdamasV2
     UnionWrap
     UnionIsInt32
     UnionIsBool
+    EnumLiteral
+    Match
+    MatchCall
 
     def union_test? : ::Bool
       !union_test_type.nil?
@@ -131,7 +137,7 @@ module AdamasV2
     end
 
     def call? : ::Bool
-      function_call? || try_call? || handled_call?
+      function_call? || try_call? || handled_call? || match_call?
     end
 
     def integer_literal? : ::Bool
@@ -193,13 +199,14 @@ module AdamasV2
   # A branch that exits with a typed failure does not contribute a value
   # to its continuation. A loop and a short-circuit RHS can both be skipped.
   private module ScalarFailureFlow
-    def self.terminates?(kind : ScalarNodeKind, children : Array(NodeRef), &terminates : NodeRef -> Bool) : Bool
+    def self.terminates?(kind : ScalarNodeKind, children : Array(NodeRef), plan : ScalarMatchPlan? = nil, &terminates : NodeRef -> Bool) : Bool
       case kind
-      when .failure_return? then true
-      when .sequence?       then children.any? { |child| yield child }
-      when .group?          then yield children.first
-      when .if?, .unless?   then children.size == 3 && yield(children[1]) && yield(children[2])
-      else                       false
+      when .match?, .match_call? then children.last(plan.not_nil!.arm_count).all? { |ref| yield ref }
+      when .failure_return?      then true
+      when .sequence?            then children.any? { |child| yield child }
+      when .group?               then yield children.first
+      when .if?, .unless?        then children.size == 3 && yield(children[1]) && yield(children[2])
+      else                            false
       end
     end
 
@@ -265,6 +272,7 @@ module AdamasV2
     getter local_op_assignment_operator : ScalarLocalOpAssignmentOperator?
     getter operator_span : SourceSpan?
     getter handler : ScalarFailureHandler?
+    getter match_plan : ScalarMatchPlan?
 
     @comparison_operators : Array(String)
     @comparison_middle_policies : Array(CompareMiddlePolicy)
@@ -290,6 +298,7 @@ module AdamasV2
       @local_op_assignment_operator : ScalarLocalOpAssignmentOperator? = nil,
       @operator_span : SourceSpan? = nil,
       @handler : ScalarFailureHandler? = nil,
+      @match_plan : ScalarMatchPlan? = nil,
     )
       if function_ref && call_target
         raise ArgumentError.new("scalar call cannot carry two target lanes")
@@ -341,6 +350,7 @@ module AdamasV2
     getter export_kind : ScalarExportKind
     getter? allows_local_union : Bool
     getter failure_type : ScalarValueType?
+    getter match_context : ScalarMatchContext?
 
     @nodes : Array(ScalarNode)
     @local_types : Array(ScalarValueType)
@@ -365,6 +375,7 @@ module AdamasV2
       @export_kind : ScalarExportKind = ScalarExportKind::Scalar,
       @failure_type : ScalarValueType? = nil,
       @allows_local_union : Bool = false,
+      @match_context : ScalarMatchContext? = nil,
     )
       @nodes = nodes.dup
       @local_types = local_types ? local_types.dup : Array(ScalarValueType).new(@local_count, ScalarValueType::Int32)
@@ -451,6 +462,12 @@ module AdamasV2
       @root.validate_for!(@arena_id, @nodes.size.to_i64)
       raise ArgumentError.new("scalar tree root must be its final arena node") unless @root.index == @nodes.size.to_i64 - 1
 
+      flow = @match_context.try { |context| ScalarMatchFlow.new(context) }
+      if flow
+        flow.validate_bindings!(@nodes, @local_names, @local_types, @revision)
+      elsif @local_types.any?(&.enum_value?) || @local_names.any?(&.starts_with?("$match:"))
+        raise ArgumentError.new("private match locals require a source context")
+      end
       source = @revision.bytes
       @nodes.each_with_index do |node, index|
         node.ref.validate_for!(@arena_id, @nodes.size.to_i64)
@@ -458,6 +475,10 @@ module AdamasV2
         raise ArgumentError.new("scalar node ref index must match its arena slot") unless node.ref.index == index.to_i64
         unless node.kind.compare_chain? || node.comparison_metadata_empty?
           raise ArgumentError.new("comparison metadata is only valid on CompareChain nodes")
+        end
+        unless (node.kind.match? || node.kind.match_call?) == !node.match_plan.nil? &&
+               (flow || !(node.match_plan || node.kind.enum_literal? || node.call_result_type.try(&.enum_value?)))
+          raise ArgumentError.new("match metadata requires a source-bound match node")
         end
         unless node.kind.handled_call? == !node.handler.nil?
           raise ArgumentError.new("only handled calls carry a failure handler")
@@ -490,11 +511,16 @@ module AdamasV2
           children << child_node
         end
         validate_shape!(source, node, children)
+        if plan = node.match_plan
+          flow.not_nil!.validate_plan!(node, plan, children, @node_types)
+        end
         if @failure_type
-          @terminating_nodes << ScalarFailureFlow.terminates?(node.kind, node.children) { |child| terminates?(child) }
+          @terminating_nodes << ScalarFailureFlow.terminates?(node.kind, node.children, node.match_plan) { |child| terminates?(child) }
         end
         @node_types << inferred_type(node)
+        flow.try(&.record(node, @node_types.last))
       end
+      flow.try(&.validate_result!(resolve(@root)))
 
       parent_count = Array(Int32).new(@nodes.size, 0)
       @nodes.each do |node|
@@ -522,6 +548,7 @@ module AdamasV2
       end
       raise ArgumentError.new("scalar tree contains unreachable nodes") unless reachable.all?
       raise ArgumentError.new("scalar tree root must be a Sequence") unless resolve(@root).kind.sequence?
+      flow.try(&.validate_scopes!(@nodes, @root))
       validate_byte_takes!
     end
 
@@ -710,6 +737,13 @@ module AdamasV2
         unless bytes_equal?(source, node.span.start_byte, node.span.end_byte, value.to_s)
           raise ArgumentError.new("Bool literal spelling does not match its source span")
         end
+      when .enum_literal?
+        unless node.value.is_a?(Int32) && node.name && node.local_slot.nil? && node.bool_value.nil? && children.empty? &&
+               bytes_equal?(source, node.span.start_byte, node.span.end_byte, node.name.not_nil!)
+          raise ArgumentError.new("enum literal must retain its exact variant name")
+        end
+      when .match?
+        raise ArgumentError.new("match cannot carry a value payload") unless no_payload?(node)
       when .local_read?
         slot = node.local_slot
         name = node.name
@@ -719,7 +753,7 @@ module AdamasV2
         unless bytes_equal?(source, node.span.start_byte, node.span.end_byte, name)
           raise ArgumentError.new("local name does not match its source span")
         end
-        if !@local_names.empty? && @local_names[slot] != name
+        if !@local_names.empty? && @local_names[slot] != name && @local_names[slot] != ScalarMatchPlan.local_name(slot)
           raise ArgumentError.new("local name does not match its slot")
         end
       when .assign?
@@ -904,13 +938,16 @@ module AdamasV2
         syntax_ref = node.function_syntax_ref
         unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && target && result_type && name && !name.empty? &&
                name_span && syntax_ref && call_value_type?(result_type) && !result_type.call_scoped_handle? &&
-               children.all? { |child| call_value_type?(type_for(child)) } &&
+               children.first(children.size - (node.match_plan.try(&.arm_count) || 0)).all? { |child| call_value_type?(type_for(child)) } &&
                node.span.start_byte < node.span.end_byte
           raise ArgumentError.new("FunctionCall requires a name, owner reference, supported result hint, and value arguments")
         end
         name_span.validate_for!(@revision)
         target_ref = target.reference
-        source_name_position_valid = if handler = node.handler
+        source_name_position_valid = if node.kind.match_call?
+                                       @language_profile.experimental_adamas? && target_ref.is_a?(FunctionRef) &&
+                                         scalar_source_layout.receiver_free_identifier_token_at?(node.span.start_byte, node.span.start_byte + 5, "match")
+                                     elsif handler = node.handler
                                        keyword = handler.keyword
                                        @language_profile.experimental_adamas? && target_ref.is_a?(FunctionRef) &&
                                          name_span.start_byte > node.span.start_byte + keyword.bytesize &&
@@ -1102,6 +1139,10 @@ module AdamasV2
         ScalarFailureFlow.arm_type(type_for_ref(then_arm), type_for_ref(else_arm), terminates?(then_arm), terminates?(else_arm)).not_nil!
       when .while?, .failure_return?
         ScalarValueType::NoValue
+      when .enum_literal?
+        ScalarValueType::EnumValue
+      when .match?, .match_call?
+        node.match_plan.not_nil!.result_type(node.children) { |ref| terminates?(ref) ? nil : type_for_ref(ref) }
       when .call?
         node.call_result_type || raise ArgumentError.new("FunctionCall has no result type hint")
       else
@@ -1223,7 +1264,9 @@ module AdamasV2
     end
 
     private def scalar_source_layout : SyntaxSourceLayout
-      @scalar_source_layout ||= SyntaxSourceLayout.new(@revision, language_profile: @language_profile)
+      # The prefix in "match !flag" is valid only after a contextual
+      # opener in this revision. Use the same syntax facts as the parser.
+      @scalar_source_layout ||= SyntaxSourceLayout.new(@revision, @match_context.try(&.domains.tree.nodes), language_profile: @language_profile)
     end
 
     private def exact_scalar_operator_gap?(left_end : Int64, right_start : Int64, operator : String) : Bool

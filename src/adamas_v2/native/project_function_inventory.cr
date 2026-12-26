@@ -244,6 +244,7 @@ module AdamasV2
     getter source_origins : ProjectSourceOrigins
     @candidates : Array(ProjectFunctionCandidate)
     @candidates_by_name : Hash(String, Array(ProjectFunctionCandidate))
+    getter match_domains : DeclaredFailureDomains?
     @typed_failure_mode : Bool
     @failure_domains : DeclaredFailureDomains
     @failure_declaration_refs : Set(NodeRef)
@@ -258,15 +259,28 @@ module AdamasV2
       @candidates = candidates.dup
       @typed_failure_mode = self.class.typed_failure_project?(@source_origins) && @candidates.any?(&.fallible?)
       @failure_declaration_refs = Set(NodeRef).new
-      @candidates.each do |candidate|
-        if domain = candidate.failure_domain
-          domain.type_names.each do |name|
-            if declaration = @failure_domains.declaration_for(name)
-              if @failure_declaration_refs.add?(declaration.ref)
-                @failure_domains.tree.resolve(declaration.children.last).children.each { |ref| @failure_member_refs << ref }
-              end
-            end
+      names = @candidates.compact_map(&.failure_domain).flat_map(&.type_names).to_set
+      if self.class.typed_failure_project?(@source_origins) && @failure_domains.match_enabled?
+        @match_domains = @failure_domains
+        @candidates.each do |candidate|
+          next unless signature = candidate.signature_fact
+          refs = signature.parameters.compact_map { |param| param.type_ref if param.scalar_type.try(&.enum_value?) }
+          if signature.result_scalar_type.try(&.enum_value?) && (result = signature.result_type_ref)
+            refs << result
           end
+          refs.each { |ref| @failure_domains.resolve(ref.node_ref).try { |domain| names << domain.type_names.first } }
+        end
+        @failure_domains.tree.nodes.each do |node|
+          next unless node.kind.path? && !node.path_is_absolute && node.children.size == 2
+          if name = @failure_domains.tree.resolve(node.children.first).name
+            names << name
+          end
+        end
+      end
+      names.each do |name|
+        if declaration = @failure_domains.declaration_for(name)
+          @failure_declaration_refs << declaration.ref
+          @failure_domains.tree.resolve(declaration.children.last).children.each { |ref| @failure_member_refs << ref }
         end
       end
       @candidates_by_name = Hash(String, Array(ProjectFunctionCandidate)).new do |hash, name|
@@ -304,8 +318,8 @@ module AdamasV2
         origins.root_origin.captured.canonical_absolute_path.ends_with?(".adm")
     end
 
-    # Only declarations used by an admitted failure signature may be removed
-    # from the executable root. Other enum uses remain unsupported.
+    # Remove only closed declarations referenced by failures or an isolated
+    # match program. Other nominal declarations remain executable barriers.
     def failure_declaration?(origin : ProjectSourceOrigin, node : SyntaxNode) : Bool
       return false unless origin.same?(@source_origins.root_origin) && self.class.typed_failure_project?(@source_origins)
       return false unless node.kind.enum_def? && @failure_declaration_refs.includes?(node.ref)
@@ -480,7 +494,7 @@ module AdamasV2
       child_spans = child_nodes.map(&.span)
       result_qualified_ref = result_ref.try { |ref| origin.ref(ref) }
       result_span = result_node.try(&.span)
-      result_type = result_ref.try { |ref| scalar_type(origin.tree, ref) }
+      result_type = result_ref.try { |ref| scalar_type(origin.tree, ref, failure_domains) }
       failure_restriction_ref = failure_ref.try { |ref| origin.ref(ref) }
       failure_restriction_span = failure_node.try(&.span)
       failure_qualified_type_ref = failure_type_ref.try { |ref| origin.ref(ref) }
@@ -507,7 +521,7 @@ module AdamasV2
           supported_shape = parameter_kind_supported && parameter_child_refs.size == 1 &&
                             type_syntax?(parameter_child_nodes.first?.try(&.kind) || SyntaxNodeKind::Nop)
           parameter_type = if supported_shape
-                             scalar_type(origin.tree, parameter_child_refs.first)
+                             scalar_type(origin.tree, parameter_child_refs.first, failure_domains)
                            else
                              nil
                            end
@@ -579,7 +593,7 @@ module AdamasV2
       kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType)
     end
 
-    def self.scalar_type(tree : SyntaxTree, ref : NodeRef) : ScalarValueType?
+    def self.scalar_type(tree : SyntaxTree, ref : NodeRef, domains : DeclaredFailureDomains? = nil) : ScalarValueType?
       type_node = tree.resolve(ref)
       spelling = case type_node.kind
                  when .type_name?
@@ -600,7 +614,9 @@ module AdamasV2
       when "UInt32", "ByteOffset", "ByteCount", "BorrowedBytes", "FrameStatus", "FrameOutput"
         ScalarValueType.parse(spelling.not_nil!) if tree.language_profile.experimental_adamas?
       else
-        nil
+        if spelling && domains && domains.match_enabled? && domains.tree.same?(tree) && domains.declaration_for(spelling)
+          ScalarValueType::EnumValue
+        end
       end
     end
 
