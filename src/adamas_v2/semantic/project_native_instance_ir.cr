@@ -404,7 +404,6 @@ module AdamasV2
       if id = locals[name]?
         return {id, owners[id]}
       end
-      return unless method.result_type.kind.int32?
       index = method.parameters.index { |parameter| parameter.name == name }
       return unless index && (nominal = method.parameters[index].value_type.nominal_key)
       {index + 1, nominal}
@@ -2010,8 +2009,7 @@ module AdamasV2
         reference_id, reference_class = ProjectNativeInstanceMethodIR.setter_argument(@method, argument.name, locals, owners) || {nil, nil}
         unless receiver.kind.var? && receiver.children.empty? && argument.kind.var? && argument.children.empty? &&
                receiver_id && reference_id && reference_class
-          accepted = @method.result_type.kind.int32? ? "a fresh local object or a reference parameter" : "a fresh local object"
-          raise refusal("UnsupportedLocalAllocationCall", "reference store requires a fresh local receiver and #{accepted}", expression_handle)
+          raise refusal("UnsupportedLocalAllocationCall", "reference store requires a fresh local receiver and a fresh local object or a reference parameter", expression_handle)
         end
         value = local_call_argument!(origin, expression)
         target = @inventory.resolve_method(owners[receiver_id], name, 2)

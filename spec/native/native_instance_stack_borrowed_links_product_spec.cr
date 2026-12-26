@@ -122,29 +122,6 @@ describe "ProductCompiler links from method-local objects to a caller object" do
         changed.should_not eq(source)
         borrowed_refusal(scratch, label, changed).should contain(message)
       end
-
-      # The caller keeps the result of a factory, so this link would leave
-      # the method.
-      factory = source.sub("  # An allocation follows", <<-METHOD) + "puts(node.make(node, 3).read(0))\n"
-        def make(other : ::Node, value : ::Int32) : ::Node
-          item = ::Node.new(value)
-          peer = ::Node.new(8)
-          item.link(peer, 0)
-          item
-        end
-
-        # An allocation follows
-      METHOD
-      borrowed_compile(scratch, "own-factory", factory).should contain("define ")
-      borrowed_refusal(scratch, "factory", factory.sub("item.link(peer, 0)", "item.link(other, 0)"))
-        .should contain("reference store requires a fresh local receiver and a fresh local object;")
-      own_arms = arms.call("item.link(peer, 0)", "item.link(item, 0)")
-      borrowed_compile(scratch, "own-arm-factory", factory.sub("item.link(peer, 0)", own_arms)).should contain("define ")
-      {"item.link(peer, 0)", "item.link(item, 0)"}.each_with_index do |from, index|
-        changed = factory.sub("item.link(peer, 0)", own_arms.sub(from, "item.link(other, 0)"))
-        borrowed_refusal(scratch, "arm-factory-#{index}", changed)
-          .should contain("reference store requires a fresh local receiver and a fresh local object;")
-      end
     end
   end
 end

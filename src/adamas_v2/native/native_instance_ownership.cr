@@ -115,13 +115,8 @@ module AdamasV2
           entry = classes[ir.method.owner]?
           return unless entry && !ir.reference_tail && !ir.method.parameters.empty? &&
                         ir.method.parameters.all? { |p| !p.instance_variable && (p.value_type.kind.int32? || p.value_type.kind.reference?) }
-          if single_site_factory?(ir, entry)
-            factory_methods << ir.method
-            next
-          end
           if ir.method.result_type.kind.reference?
-            return unless (ir.allocation_count > 1 || ir.return_choice) &&
-                          ir.method.result_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
+            return unless ir.method.result_type.same_type?(ProjectNativeInstanceValueType.reference(ir.method.owner)) &&
                           allocating_method_bytes(ir, classes, methods, caller_owned: true)
             factory_methods << ir.method
             next
@@ -357,43 +352,6 @@ module AdamasV2
       end
       return if objects.empty? || (!factory_methods.empty? && factory_results.empty?)
       NativeInstanceMainFrame.new(objects, total, method_frame_bytes, factory_results)
-    end
-
-    # The sealed IR assigns explicit formals 1..N and the single fresh
-    # allocation N+1. An initialized edge can name only one of these.
-    private def self.single_site_factory?(ir : ProjectNativeInstanceMethodIR, entry : ProjectNativeInstancePlannedClass) : Bool
-      method = ir.method
-      fields = entry.klass.fields
-      return false unless ir.allocation_count == 1 && !ir.reference_tail &&
-                          method.result_type.same_type?(ProjectNativeInstanceValueType.reference(method.owner))
-      formals = ir.formals
-      allocation = ir.allocation
-      returned = ir.returned_allocation
-      operations = ir.operations
-      return false unless allocation && returned.try(&.same?(allocation)) && ir.returned_allocation_index == 0 &&
-                          operations.size == fields.size + 2 && operations.first.same?(allocation)
-      allocation_id = allocation.result_id
-      return false unless allocation_id == formals.size
-      terminal = operations.last
-      return false unless terminal.kind.return_value? && terminal.left_id == allocation_id && terminal.return_choice.nil?
-      seen = Set(Int32).new
-      operations[1...-1].each do |operation|
-        field = operation.field
-        return false unless field && operation.kind.initialize_field? && operation.receiver_id == allocation_id &&
-                            field.owner.same_type?(method.owner) && fields[field.index]?.try(&.same?(field)) && seen.add?(field.index)
-        source = operation.left_id
-        if operation.initializer_literal
-          return false unless field.value_type.kind.int32? && source.nil?
-          next
-        end
-        return false unless source && source > 0
-        if source == allocation_id
-          return false unless field.value_type.same_type?(method.result_type)
-        else
-          return false unless (formal = formals[source]?) && formal.value_id == source && formal.value_type.same_type?(field.value_type)
-        end
-      end
-      seen.size == fields.size
     end
 
     # The object a getter or factory returns is known only by its class. Root
@@ -637,17 +595,17 @@ module AdamasV2
       deepest.each_value.max? || 0_u64
     end
 
-    # All private objects end together, so each can hold another one. A
-    # formal is an object of main, which only a private holder may keep.
+    # All fresh objects of a call end together, so each can hold another
+    # one. A formal is an object of main, which outlives all of them or, if
+    # the caller keeps the result, ends with it.
     private def self.stored_object_outlives?(
       id : Int32,
       stored : ProjectNativeInstanceTypeKey,
       fresh : Hash(Int32, ProjectNativeInstanceTypeKey),
       formals : Array(ProjectNativeInstanceIRFormal),
-      caller_owned : Bool,
     ) : Bool
       return true if fresh[id]?.try(&.same_type?(stored))
-      return false if caller_owned || id <= 0
+      return false if id <= 0
       formal = formals[id]?
       return false unless formal && formal.value_id == id
       formal.value_type.nominal_key.try(&.same_type?(stored)) == true
@@ -711,15 +669,15 @@ module AdamasV2
           end
           if reference = call.reference_id
             # The argument and every arm must have the class of the field
-            # that the setter stores. Unless the caller keeps the result, each
-            # can also be a formal, whose object in main outlives this call.
+            # that the setter stores. Each can also be a formal, since its
+            # object stays in main's frame as long as any factory result.
             return unless !call.projection && target.method.owner.same_type?(owner) &&
                           (stored = target.local_reference_setter.try(&.field.value_type.nominal_key)) &&
-                          stored_object_outlives?(reference, stored, fresh, formals, caller_owned)
+                          stored_object_outlives?(reference, stored, fresh, formals)
             if choice = call.choice
               choice.each_guard do |guard|
-                return unless stored_object_outlives?(guard.then_id, stored, fresh, formals, caller_owned) &&
-                              stored_object_outlives?(guard.else_id, stored, fresh, formals, caller_owned)
+                return unless stored_object_outlives?(guard.then_id, stored, fresh, formals) &&
+                              stored_object_outlives?(guard.else_id, stored, fresh, formals)
               end
             end
           else

@@ -115,8 +115,8 @@ module AdamasV2
       first = @plan.invocation_root_slot(call.result_id)
       returns_reference = ir.method.result_type.kind.reference?
       if first
-        # No caller-side release inside a method. Its local stores are sealed
-        # to fresh objects. A returned graph may include any allocation and
+        # No caller-side release inside a method. Its setters write
+        # only into fresh objects. A returned graph may include any allocation and
         # any reference argument, including alternatives of a runtime choice.
         touch(first, index)
         (1...ir.root_slot_count).each { |offset| connect(first, first + offset) }

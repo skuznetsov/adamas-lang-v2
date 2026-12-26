@@ -478,18 +478,18 @@ module AdamasV2
       true
     end
 
-    # The sealed arms name fresh allocations in this invocation. Internal
+    # The sealed arms name fresh allocations of this invocation, or for a
+    # store its arguments, each with all its possible targets. Internal
     # branch IDs are representatives only. Follow every leaf, even when
     # several tests use the same parameter or name the same allocation.
     private def alternatives(choice : ProjectNativeInstanceIRReferenceChoice, values : Hash(Int32, Targets)) : Targets?
       slots = Set(Int32).new
       choice.each_guard do |guard|
         return unless charge
-        unless guard.then_choice
-          slots << (values[guard.then_id]?.as?(Int32) || return)
-        end
-        unless guard.else_choice
-          slots << (values[guard.else_id]?.as?(Int32) || return)
+        { {guard.then_id, guard.then_choice}, {guard.else_id, guard.else_choice} }.each do |id, nested|
+          next if nested
+          targets = values[id]? || return
+          return unless visit(targets) { |slot| slots << slot }
         end
       end
       compact(slots) unless slots.empty?

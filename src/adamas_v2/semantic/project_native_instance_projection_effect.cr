@@ -35,12 +35,10 @@ module AdamasV2
       store
     end
 
-    # A setter in a scalar-returning caller may also store one of the
-    # caller's formals.
+    # A setter may also store one of the caller's formals.
     private def self.storable?(caller : ProjectNativeInstanceMethodIR, value : Int32, store : ProjectNativeInstanceReferenceStore, allocations) : Bool
       return true if allocations.has_key?(value)
-      caller.method.result_type.kind.int32? && value > 0 &&
-        caller.formals[value]?.try(&.value_type.same_type?(store.field.value_type)) == true
+      value > 0 && caller.formals[value]?.try(&.value_type.same_type?(store.field.value_type)) == true
     end
 
     def self.record_initialization(bindings : ProjectNativeInstanceLocalLinks, operation : ProjectNativeInstanceIROperation) : Nil

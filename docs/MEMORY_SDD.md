@@ -1192,7 +1192,23 @@ in a private one. This is the borrow that a constructor already makes:
 the caller keeps the object alive until the method returns, and the
 private holder ends before that. The formal cannot receive a setter, so
 no private address reaches the caller. An arm of a choice follows the
-same rule. A factory still accepts only fresh objects, in every arm.
+same rule.
+
+The setter of a factory can [store the caller's object](../spec/native/native_instance_stack_factory_links_product_spec.cr)
+in the same way, although the caller keeps the holder. This is the link
+that a factory already makes when it passes a formal to a constructor.
+Only main calls a factory, and main owns both the argument and the result
+until it returns. With the collector, the link itself retains the object:
+root analysis joins every reference argument to the result, and field
+tracking unites all possible targets of each arm. The factory still
+returns only its own objects. A factory with one object can call setters
+as well. It needs no result pointer, since the caller knows the address.
+
+That test also replaces the collector with an
+[exact one](../spec/native/fixtures/instance-exact-roots.c). It marks from
+the root table alone before each allocation and overwrites everything
+else, so a lost root changes the output. Conservative scanning could hide
+the same error behind a stale stack word.
 
 Objects of all active methods exist at the same time. Sum each site's
 eight-byte rounded layout within a method and add the largest sum among
@@ -1288,9 +1304,9 @@ arguments. Count unused nodes and every candidate of a nested choice.
 Preserve the order of construction, checked calls and link updates.
 The sealed plan checks each allocation and initializer, the nominal
 type of each projection and the return alternatives. The placement proof
-requires a fresh receiver for each setter, a fresh target on every arm
-and a fresh result on every return path. Nonallocating scalar calls
-cannot publish a reference. Cycles and sharing need no recursive escape
+requires a fresh receiver for each setter, a fresh object or a formal on
+every arm and a fresh result on every return path. Nonallocating scalar
+calls cannot publish a reference. Cycles and sharing need no recursive escape
 traversal since all nodes live through main.
 
 A multi-site or choosing factory returns the selected address as
@@ -1311,7 +1327,7 @@ an allocating callee or a change to the output ABI.
 The [optional ASan runner](../scripts/check_native_instance_ownership.py)
 uses the [graph driver](../tools/benchmarks/graph_lifetime/compile.cr) to
 copy the file passed to `llvm-as` and run the ordinary release executable.
-It requires a collector-free bundle. The forty-three cases cover factory results and method locals,
+It requires a collector-free bundle. The forty-four cases cover factory results and method locals,
 including cycles and selected links,
 straight-line and conditional Int32 updates,
 recursive setters, stack cycles with and without a joined reader, factory results read by

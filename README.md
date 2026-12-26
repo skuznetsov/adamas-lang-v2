@@ -53,7 +53,8 @@ their argument. A [factory](docs/MEMORY_SDD.md#caller-owned-factory-results)
 can build a graph directly in main and return a node selected by nested
 conditions. Its fields may use
 computed Int32 arguments, references to objects already live in main
-and a self link. Saved getter results keep the original object even if
+and a self link. [Setters](spec/native/fixtures/instance-stack-factory-links/main.cr)
+can store the same references. Saved getter results keep the original object even if
 a later argument replaces the field.
 Each invocation reserves separate storage for every fresh node, including
 unselected nodes, for as long as main runs. A joined thread may read a
