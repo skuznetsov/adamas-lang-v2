@@ -1128,8 +1128,10 @@ result of folding the entire computation, including the common sink.
 
 Under the same explicit stack contract, [the ownership proof](../src/adamas_v2/native/native_instance_ownership.cr)
 also admits temporary graphs inside methods returning an Int32. The
-sealed signatures take one or more Int32 inputs, or a typed reference
-followed by an Int32. Resolve each actual against a literal, an earlier
+sealed signatures take
+[references and Int32 inputs in any number and order](../spec/native/native_instance_method_inputs_product_spec.cr).
+Two references can name one object, because these methods never write to an
+object of their caller. Resolve each actual against a literal, an earlier
 scalar result or a live object of the formal's exact type in main.
 Exclude observers, foreign publication and publication of a local object to
 a worker. Main may also call forwarding

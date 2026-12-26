@@ -422,7 +422,7 @@ module AdamasV2
           raise ArgumentError.new("instance method receiver must be physical parameter zero") unless physical.first?.try { |type| type.kind.reference? && type.nominal_key.try(&.same_type?(key)) } == true
           raise ArgumentError.new("instance method physical ABI lost explicit parameters") unless physical.size == parameters.size + 1
           factory = method.allocated_reference_signature?
-          parameters.each_with_index do |parameter, index|
+          parameters.each do |parameter|
             target = parameter.value_type.nominal_key || next
             authenticate_type!(target)
             if method.name == "initialize"
@@ -432,9 +432,8 @@ module AdamasV2
               end
             elsif !target.same_type?(key) || (factory && parameters.size > 1)
               matches_field = factory && reference_fields.includes?(target)
-              tail = index == 0 && parameters.size == 2 && parameters[1].value_type.kind.int32? && method.result_type.kind.int32?
-              unless matches_field || tail
-                raise ArgumentError.new("reference parameter must match its owner, a factory field or a reference tail signature")
+              unless matches_field || method.result_type.kind.int32?
+                raise ArgumentError.new("a reference parameter of a method that returns a reference must match its owner or a factory field")
               end
             end
           end

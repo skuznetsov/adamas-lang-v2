@@ -460,6 +460,16 @@ module AdamasV2
         parameters.none?(&.instance_variable)
     end
 
+    # An Int32 method with objects of its own can take references and Int32
+    # values in any number and order. It only reads the references or links
+    # its objects to them, so two of them can name the same object.
+    protected def self.borrowing_signature?(method : ProjectNativeInstanceMethod) : Bool
+      parameters = method.parameters
+      method.name != "initialize" && method.result_type.kind.int32? &&
+        parameters.any?(&.value_type.kind.reference?) && parameters.none?(&.instance_variable) &&
+        parameters.all? { |parameter| parameter.value_type.kind.reference? || parameter.value_type.kind.int32? }
+    end
+
     # A strong field takes only an object of its declared class.
     protected def self.object_fits?(object : ProjectNativeInstanceTypeKey, field : ProjectNativeInstanceField) : Bool
       field.value_type.same_type?(ProjectNativeInstanceValueType.reference(object))
@@ -553,8 +563,8 @@ module AdamasV2
       reference_field_result = self.class.reference_field_result_signature?(@method)
       reference_int32 = self.class.reference_int32_signature?(@method)
       unless reference_forwarding || allocated_reference || reference_field_result || reference_int32 ||
-             (self.class.scalar_signature?(@method) &&
-             (@method.parameters.size == 1 || !allocation.nil?))
+             (self.class.scalar_signature?(@method) && @method.parameters.size == 1) ||
+             (!allocation.nil? && (self.class.scalar_signature?(@method) || self.class.borrowing_signature?(@method)))
         raise ArgumentError.new("instance IR requires a supported scalar, reference, or reference-tail signature")
       end
       parameters = @method.parameters
@@ -1612,7 +1622,8 @@ module AdamasV2
       reference_field_result = ProjectNativeInstanceMethodIR.reference_field_result_signature?(@method)
       reference_int32 = ProjectNativeInstanceMethodIR.reference_int32_signature?(@method)
       scalar = ProjectNativeInstanceMethodIR.scalar_signature?(@method)
-      unless @method.name != "initialize" && (reference_forwarding || allocated_reference || reference_field_result || scalar || reference_int32)
+      borrowing = ProjectNativeInstanceMethodIR.borrowing_signature?(@method)
+      unless @method.name != "initialize" && (reference_forwarding || allocated_reference || reference_field_result || scalar || borrowing)
         raise refusal("UnsupportedInstanceMethodSignature", "instance methods require a supported scalar, reference, or reference-tail signature", @method.declaration)
       end
       snapshot = @inventory.bridge.hir_snapshot
@@ -1639,6 +1650,9 @@ module AdamasV2
         tail = lower_reference_tail!(origin, expression, expression_handle)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, [] of ProjectNativeInstanceIROperation, tail)
       end
+      if borrowing && !(allow_allocation && local_allocation)
+        raise refusal("UnsupportedInstanceMethodSignature", "an Int32 method with these parameters must start with an object of its own", @method.declaration)
+      end
       if reference_field_result && (!allocated_reference || expression.kind.instance_variable?)
         field_name = expression.name
         unless expression.kind.instance_variable? && expression.children.empty? && field_name && field_name.starts_with?('@')
@@ -1655,7 +1669,7 @@ module AdamasV2
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
       if allow_allocation && ((allocated_reference && (!reference_forwarding || expression.kind.expressions?)) ||
-         ((scalar || reference_int32) && local_allocation))
+         ((scalar || borrowing) && local_allocation))
         if @active.size >= MAX_ALLOCATING_CALL_DEPTH
           raise too_deep(expression_handle)
         end
