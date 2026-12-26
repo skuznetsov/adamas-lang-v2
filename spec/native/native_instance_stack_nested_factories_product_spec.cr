@@ -482,10 +482,19 @@ describe "ProductCompiler factories that call factories" do
           end
 
       CRYSTAL
+    # Main or another wrapper lowers the callee first, so the call in wrap names
+    # a second IR of the method that the compiler emits once.
+    wrapped = "wrapped = root.wrap(10)\n"
+    template.scan(wrapped).size.should eq(1)
+    direct = template.sub(wrapped, "early = seed.trim(5)\n" + wrapped)
+    wrapper = template.match(/^  def wrap\(.*?^  end\n/m).not_nil![0]
+    twice = template.sub(wrapper, wrapper + "\n" + wrapper.sub("def wrap(", "def rewrap("))
+      .sub(wrapped, "early = root.rewrap(5)\n" + wrapped)
     observer_source = File.join(__DIR__, "fixtures/instance-exact-roots.c")
     NestedFactoryBridge.with_scratch("nested-factory-held") do |scratch|
       observer = NestedFactoryBridge.compile_probe_host(scratch, observer_source, NestedFactoryProduct::ARC_PRODUCT_MANIFEST)
-      {"one" => {template, 1}, "two" => {chosen, 2}}.each do |label, (source, physical)|
+      variants = {"one" => {template, 1}, "two" => {chosen, 2}, "direct" => {direct, 1}, "twice" => {twice, 1}}
+      variants.each do |label, (source, physical)|
         project = nested_factory_project(scratch, label, source)
         oracle = NestedFactoryBridge.run_pinned(project)
         oracle[:success].should be_true, oracle[:stderr]
@@ -502,7 +511,7 @@ describe "ProductCompiler factories that call factories" do
           NestedFactoryProduct.arc_compile(project, output, manifest, "debug", NestedFactoryMode::ScalarReplaceLocalFields,
             transform: expose, observer: observer, collector: true)
           result = NestedFactoryProduct.arc_run(output)
-          {result[:code], result[:stdout]}.should eq({0, oracle[:stdout]}), "#{label}-#{policy}: #{result[:stderr]}"
+          {result[:code], result[:stdout]}.should eq({0, oracle[:stdout]}), "#{label}-#{policy}: #{result}"
         end
       end
     end

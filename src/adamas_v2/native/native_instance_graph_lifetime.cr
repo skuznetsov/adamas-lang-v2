@@ -571,7 +571,10 @@ module AdamasV2
           fields[store.field.index] = target
         when .call_factory?
           factory = op.factory_call.not_nil!
-          target = factory.target
+          # Main and each caller can lower one method separately. Replay the
+          # body that the emitter calls, which is also the key of @partial.
+          index = @plan.program.method_index?(factory.target.method) || return
+          target = @plan.program.method_ir_at(index)
           # Unlike the body that main calls, nested bodies can repeat for each
           # level, so their operations are not free.
           return unless charge(target.operations.size)

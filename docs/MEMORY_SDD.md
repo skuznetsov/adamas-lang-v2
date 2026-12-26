@@ -1402,6 +1402,8 @@ to the caller:
 - A called factory that removes its private objects writes the others to the
   first slots of its part. The replay must use the same slots. Otherwise it
   clears the only root of an object that the caller still holds.
+- Main and each caller can lower one factory separately, but the compiler
+  emits a single body. The replay takes that body, not the caller's copy.
 
 A factory returns only an object that it constructs itself. The caller finds
 it among the first slots of the range. The result of another factory cannot

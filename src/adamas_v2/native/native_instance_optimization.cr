@@ -690,7 +690,8 @@ module AdamasV2
         # One emitted method has one calling convention. Every invocation
         # must use this exact IR before we can drop its caller-owned roots.
         calls = calls_by_method.try(&.[ir.method]?)
-        # Nested calls always name the catalog body, which is this IR.
+        # The emitter resolves nested calls to the catalog body, which is this
+        # IR, even if a caller holds a separate lowering of the method.
         all_calls = !calls_by_method.nil? && (calls.nil? || calls.all? { |call| call.method_ir.same?(ir) })
         graph = plan.runtime_facts.permits_virtual_graph_locals? && !only_scalars && known_carriers &&
                 closed_local_links?(ir, ids)
