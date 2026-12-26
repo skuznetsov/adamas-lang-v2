@@ -4,15 +4,27 @@ require "../../../spec/support/native_instance_bridge"
 require "../../../spec/support/native_instance_emission_observation"
 
 FIELD_MODE = ENV["ADAMAS_FIELD_MODE"]? || "bump"
-raise "unsupported field mode" unless {"bump", "update", "step", "factory", "loops"}.includes?(FIELD_MODE)
+raise "unsupported field mode" unless {"bump", "update", "step", "factory", "loops", "arrays"}.includes?(FIELD_MODE)
 
 # Each loop, with the instructions that the emitted method must contain.
-LOOP_BODIES = {
-  "fibonacci" => {"add i32", "store i32"},
-  "gcd"       => {"sub i32", "icmp sgt i32"},
-  "rows"      => {"@llvm.sadd.with.overflow.i32(", "sub i32"},
-  "walk"      => {"@llvm.sadd.with.overflow.i32(", "store i32"},
-}
+LOOP_BODIES = if FIELD_MODE == "arrays"
+                {
+                  "sum"    => {"icmp ult i32", "load i32"},
+                  "follow" => {"icmp ult i32", "load i32"},
+                  "tally"  => {"icmp ult i32", "store i32"},
+                  "primes" => {"icmp ult i32", "store i32"},
+                  "sort"   => {"icmp ult i32", "store i32"},
+                }
+              else
+                {
+                  "fibonacci" => {"add i32", "store i32"},
+                  "gcd"       => {"sub i32", "icmp sgt i32"},
+                  "rows"      => {"@llvm.sadd.with.overflow.i32(", "sub i32"},
+                  "walk"      => {"@llvm.sadd.with.overflow.i32(", "store i32"},
+                }
+              end
+# The class with the loops, its field offsets and its size.
+LOOP_OWNER = FIELD_MODE == "arrays" ? {"Samples", [4_u64, 1028_u64], 2052_u64} : {"Pair", [4_u64, 8_u64], 12_u64}
 
 # Record the sealed symbol before the backend emits it.
 class AdamasV2::SpecSupport::NativeInstanceEmissionObservation
@@ -34,13 +46,14 @@ class AdamasV2::SpecSupport::NativeInstanceEmissionObservation
       end
       return
     end
-    if FIELD_MODE == "loops"
+    if {"loops", "arrays"}.includes?(FIELD_MODE)
+      owner, offsets, size = LOOP_OWNER
       LOOP_BODIES.each_key do |name|
-        ir = plan.method_irs.find! { |m| m.method.owner.qualified_name == "Pair" && m.method.name == name }
+        ir = plan.method_irs.find! { |m| m.method.owner.qualified_name == owner && m.method.name == name }
         klass = plan.class_for(ir.method.owner)
         layout = klass.layout
-        unless klass.class_id == 0 && layout.header_offset_bytes == 0 && layout.field_offsets_bytes == [4_u64, 8_u64] && layout.size_bytes == 12
-          raise "unexpected Pair object layout"
+        unless klass.class_id == 0 && layout.header_offset_bytes == 0 && layout.field_offsets_bytes == offsets && layout.size_bytes == size
+          raise "unexpected #{owner} object layout"
         end
         self.class.method_symbols[name] = plan.method_symbol(ir)
       end
@@ -140,7 +153,7 @@ end
 
 private def export_loops(ir : String) : String
   raise "unexpected heap or ownership operations" if ir.matches?(/@(GC_|malloc\(|free\(|adamas_arc_|adamas_atomic_)|atomicrmw/)
-  raise "expected stack allocation" unless ir.includes?("alloca i8, i64 12, align 8")
+  raise "expected stack allocation" unless ir.includes?("alloca i8, i64 #{LOOP_OWNER[2]}, align 8")
   LOOP_BODIES.each do |name, instructions|
     symbol = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.method_symbols[name]
     declaration = "define internal i32 @#{symbol}(ptr %receiver, i32 %argument) {"
@@ -156,9 +169,9 @@ end
 
 transform = ->(ir : String) do
   case FIELD_MODE
-  when "factory" then export_factory(ir)
-  when "loops"   then export_loops(ir)
-  else                export_leaf(ir)
+  when "factory"         then export_factory(ir)
+  when "loops", "arrays" then export_loops(ir)
+  else                        export_leaf(ir)
   end
 end
 observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(false, false, transform)
@@ -167,7 +180,7 @@ result = observation.capture do
     target: AdamasV2::PinnedCrystalProfileLock::TARGET, mode: "release")
 end
 raise "product compilation failed: #{result.native_result.try(&.diagnostic).try(&.message)}" unless result.compiled?
-if {"factory", "loops"}.includes?(FIELD_MODE)
+if {"factory", "loops", "arrays"}.includes?(FIELD_MODE)
   puts AdamasV2::SpecSupport::NativeInstanceEmissionObservation.method_symbols
 else
   puts AdamasV2::SpecSupport::NativeInstanceEmissionObservation.leaf_symbol

@@ -485,8 +485,10 @@ The length limit is 32768. Pinned Crystal needs about two minutes to compile
 an array of that length and crashes at 65536. The longest array that the
 specs compare with it has 1024 elements.
 
-The next step is one benchmark that parses bytes on both sides, so that the
-safe Rust figure covers views and arrays as well as loops.
+The [array benchmark](../tools/benchmarks/field_access/README.md#arrays)
+compares five loops over such fields with safe Rust. The next step is one
+benchmark that parses bytes on both sides, so that the comparison covers
+views as well.
 
 Keep a separate field table per allocation SSA ID for the lifetime of
 the method. Each call selects its receiver's table, including calls that

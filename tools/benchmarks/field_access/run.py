@@ -11,7 +11,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 FACTORY_SYMBOLS = ("wrap", "item", "read")
-LOOPS = ("fibonacci", "gcd", "rows", "walk")
+LOOPS = {"loops": ("fibonacci", "gcd", "rows", "walk"),
+         "arrays": ("sum", "follow", "tally", "primes", "sort")}
 CALLS = 8388608
 
 
@@ -88,12 +89,14 @@ def main():
                        help="measure a two-object factory, its selected link and a checked read")
     modes.add_argument("--loops", action="store_true",
                        help="measure methods with loops over fields and locals")
+    modes.add_argument("--arrays", action="store_true",
+                       help="measure methods with loops over Int32 array fields")
     parser.add_argument("--rust-first", action="store_true",
                         help="link Rust before Adamas to check for code placement effects")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
-    mode = next((name for name in ("factory", "loops", "step", "update") if getattr(args, name)), "bump")
+    mode = next((name for name in ("arrays", "factory", "loops", "step", "update") if getattr(args, name)), "bump")
     with tempfile.TemporaryDirectory(prefix="field-access-") as tmp:
         out = Path(tmp)
         env = os.environ.copy()
@@ -113,7 +116,8 @@ def main():
         fixture = {"bump": "instance-bridge-thread-publication", "update": "instance-stack-update",
                    "step": "instance-bridge-field-calls",
                    "factory": "instance-bridge-independent-factories",
-                   "loops": "instance-method-loops"}[mode]
+                   "loops": "instance-method-loops",
+                   "arrays": "instance-array-methods"}[mode]
         run([driver, ROOT / "spec/native/fixtures" / fixture, out / "product", profile], env=env)
         obj = out / "adamas.o"
         llc = Path(document["tools"]["llc"]["path"])
@@ -122,14 +126,14 @@ def main():
         print(run([llc, "--version"], capture_output=True).stdout.splitlines()[0], flush=True)
         run([objcopy, "--redefine-sym", "_main=_adamas_fixture_main", emitted, obj])
         # Checked arithmetic needs std for its abort path.
-        rust = out / ("librust.a" if mode in ("step", "factory", "loops") else "rust.o")
+        rust = out / ("librust.a" if mode in ("step", "factory", *LOOPS) else "rust.o")
         rust_mode = {"step": ["--cfg", "conditional_update", "--crate-type=staticlib"],
-                     "loops": ["--crate-type=staticlib"],
+                     **dict.fromkeys(LOOPS, ["--crate-type=staticlib"]),
                      "factory": ["--crate-type=staticlib", f"--emit=link,obj={out / 'factory.o'}"],
                      }.get(mode, ["--crate-type=lib", "--emit=obj"])
         run(["rustc", "--edition=2021", *rust_mode, "-Copt-level=2", "-Coverflow-checks=off",
              "-Cpanic=abort", "-Clto=off",
-             HERE / {"factory": "factory.rs", "loops": "loops.rs"}.get(mode, "leaf.rs"), "-o", rust])
+             HERE / {"factory": "factory.rs", "loops": "loops.rs", "arrays": "arrays.rs"}.get(mode, "leaf.rs"), "-o", rust])
         rust_inputs = [rust]
         if mode == "factory":
             # The renamed object comes first. The archive then supplies only std.
@@ -139,7 +143,7 @@ def main():
         exe = out / "measure"
         flags = ["-DFIELD_UPDATE"] if mode == "update" else []
         harness = HERE / {"step": "step_harness.c", "factory": "factory_harness.c",
-                          "loops": "loop_harness.c"}.get(mode, "harness.c")
+                          "loops": "loop_harness.c", "arrays": "array_harness.c"}.get(mode, "harness.c")
         run([document["tools"]["clang"]["path"], "-O2", "-fno-lto", "-Wall", "-Wextra",
              "-Werror", *flags, harness,
              *([*rust_inputs, obj] if args.rust_first else [obj, *rust_inputs]), "-o", exe])
@@ -148,15 +152,15 @@ def main():
         if mode == "factory":
             symbols = ([f"_adamas_{name}" for name in FACTORY_SYMBOLS]
                        + [f"_rust_{name}_body" for name in FACTORY_SYMBOLS])
-        if mode == "loops":
-            symbols = [f"_{language}_{name}" for name in LOOPS for language in ("adamas", "rust")]
+        if mode in LOOPS:
+            symbols = [f"_{language}_{name}" for name in LOOPS[mode] for language in ("adamas", "rust")]
         for symbol in symbols:
             listing = run([objdump, "--disassemble", "--disassemble-symbols=" + symbol, exe],
                           capture_output=True).stdout
             if f"<{symbol}>:" not in listing:
                 raise RuntimeError(f"missing disassembly of {symbol}")
             print(listing, end="")
-        workloads, unit = (LOOPS, "iteration") if mode == "loops" else (("hot", "shuffled"), "call")
+        workloads, unit = (LOOPS[mode], "iteration") if mode in LOOPS else (("hot", "shuffled"), "call")
         report(measure(exe, args.runs, workloads, unit), workloads, unit)
 
 

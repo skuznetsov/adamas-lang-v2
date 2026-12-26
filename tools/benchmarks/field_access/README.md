@@ -9,6 +9,7 @@ python3 tools/benchmarks/field_access/run.py --update
 python3 tools/benchmarks/field_access/run.py --step
 python3 tools/benchmarks/field_access/run.py --factory
 python3 tools/benchmarks/field_access/run.py --loops
+python3 tools/benchmarks/field_access/run.py --arrays
 ```
 
 The runner uses the native toolchain manifest (or
@@ -159,6 +160,55 @@ come from the generated code. `walk` is 3 to 4% faster in both orders. There the
 machine code differs: Adamas loads `@a` again in each iteration, while Rust
 keeps it in a register and has other branches. The cause of the difference
 has not been isolated, and one loop is no evidence of a general lead.
+
+## Arrays
+
+`--arrays` compiles the [array fixture](../../../spec/native/fixtures/instance-array-methods/main.cr)
+in the same way and exports five methods of `Samples`, an object with two
+arrays of 256 `Int32` elements. An index check stays unless LLVM proves it
+away. The [Rust loops](arrays.rs) use a safe `&mut` and `usize` indices.
+
+| Method | Work per iteration |
+|---|---|
+| `sum` | A read in order, which both compilers vectorize |
+| `follow` | A read whose result is the next index |
+| `tally` | A counter in one array, selected by an element of the other |
+| `primes` | A store in the sieve of Eratosthenes |
+| `sort` | A comparison and a move of an insertion sort |
+
+The [harness](array_harness.c) compares each method with a separate
+reference on six kinds of content and on counts from the smallest `Int32` to
+past the length, except where the reference would leave the array. It checks
+the result and the complete object. A sum that stops early and a sort without
+its stores must fail.
+
+The two sides do not check the same things. In Adamas `+` traps on overflow,
+and a negative index of a `.cr` array counts from the end, as in Crystal. Rust
+wraps here and panics at any index outside the array.
+
+On Apple M2 Max with Adamas `34146aa` (LLVM 22.1.8) and Rust 1.100.1
+(LLVM 23.1.8), forty processes ran for each link order. The columns are those
+of the loop table.
+
+| Loop | Adamas, ns | Rust, ns | Adamas linked first | Rust linked first |
+|---|---:|---:|---:|---:|
+| `sum` | 0.038 | 0.039 | 0.976, 40/0 | 0.962, 40/0 |
+| `follow` | 0.992 | 0.995 | 0.997, 29/9 | 0.997, 29/11 |
+| `tally` | 0.506 | 0.489 | 1.030, 0/40 | 1.032, 0/40 |
+| `primes` | 0.428 | 0.393 | 1.091, 0/40 | 1.099, 0/40 |
+| `sort` | 0.517 | 0.514 | 1.011, 3/37 | 1.010, 1/39 |
+
+Rust leads in three loops. In `primes` the cause is the overflow check of the
+step: with `&+` in its place Adamas took 0.381 ns, 5% less than Rust, in ten
+processes. In `tally` Adamas computes the element address once more per
+iteration. The cause of the difference in `sort` has not been isolated.
+
+Before `34146aa` the adjustment of negative indices preceded every access.
+Then `follow` took 1.819 ns and `tally` 0.555 ns.
+
+The Rust forms matter as much. An element cast directly to `usize` extends the
+sign, and `follow` then takes 1.47 ns. A sieve with a `while` loop takes
+0.63 ns. The table uses the faster form of each.
 
 ## Repeated runs
 
