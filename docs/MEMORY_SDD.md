@@ -1176,10 +1176,15 @@ address reaches it. A factory cannot make such a call. Lowering rejects
 recursion through allocating methods and more than 64 nested calls.
 
 A setter can [link private objects of different classes](../spec/native/native_instance_stack_linked_classes_product_spec.cr).
-A constructor in a method takes only formals and literals, so a field of
-another class first refers to a caller object. The setter then replaces
-that link. Such a holder has an external edge and keeps its allocation
-in the virtual profiles.
+If the constructor stored a caller object in that field, the holder has an
+external edge and keeps its allocation in the virtual profiles.
+
+A constructor in a method can [take an earlier private object](../spec/native/native_instance_stack_built_graphs_product_spec.cr)
+of the field's class. All private objects of a call have the same lifetime,
+so the order of construction adds no lifetime rule. The graph profiles can
+then remove a graph of several classes completely. A factory still passes
+only formals and literals, because a returned holder would publish the
+object.
 
 Objects of all active methods exist at the same time. Sum each site's
 eight-byte rounded layout within a method and add the largest sum among
@@ -1531,7 +1536,8 @@ The final statement must be a scalar call and supplies the result
 of the allocating method.
 In a multi-field constructor, an Int32 operand can be a decimal literal
 or the method's scalar parameter. A strong reference operand must be
-an exact nominal reference parameter. A final initializer assignment
+an exact nominal reference parameter. A scalar-returning method may also
+pass an earlier local or its alias of the field's class. A final initializer assignment
 such as `@link = self` binds the fresh allocation's ID. The enclosing
 method receiver cannot stand in for either source. Check each write
 against its own declaration and source even when values coincide.

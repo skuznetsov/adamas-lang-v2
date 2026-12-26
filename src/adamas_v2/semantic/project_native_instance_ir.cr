@@ -386,6 +386,11 @@ module AdamasV2
         parameters.none?(&.instance_variable)
     end
 
+    # A strong field takes only an object of its declared class.
+    protected def self.object_fits?(object : ProjectNativeInstanceTypeKey, field : ProjectNativeInstanceField) : Bool
+      field.value_type.same_type?(ProjectNativeInstanceValueType.reference(object))
+    end
+
     # The field that a setter writes has the type of its parameter, so this
     # check alone keeps an object of another class out of the field.
     protected def self.setter_accepts?(method : ProjectNativeInstanceMethod, argument : ProjectNativeInstanceTypeKey) : Bool
@@ -779,7 +784,8 @@ module AdamasV2
             end
             initialized = ProjectNativeInstanceLocalLinks.new
             klass = constructed_class!(origin, value, returns_reference)
-            count = validate_constructor!(origin, value, klass, cursor, next_id, initialized)
+            objects = returns_reference ? nil : locals
+            count = validate_constructor!(origin, value, klass, cursor, next_id, initialized, objects, owners)
             initialized.each { |(receiver, field), child| states.store(receiver, field, child) }
             cursor += count
             locals[name] = next_id
@@ -859,6 +865,8 @@ module AdamasV2
       cursor : Int32,
       result_id : Int32,
       links : ProjectNativeInstanceLocalLinks,
+      objects : Hash(String, Int32)?,
+      owners : Hash(Int32, ProjectNativeInstanceTypeKey),
     ) : Int32
       unless call.kind.call? && call.name == "new" && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
         raise ArgumentError.new("method allocation does not match its source binding and constructor")
@@ -905,6 +913,10 @@ module AdamasV2
           if argument.kind.var? && argument.children.empty? && operand && operand > 0 &&
              (formal = @formals[operand]?) && formal.parameter.try(&.name) == argument.name &&
              formal.value_type.same_type?(write.field.value_type)
+            value_id = operand
+          elsif argument.kind.var? && argument.children.empty? && operand &&
+                objects.try { |ids| argument.name.try { |name| ids[name]? } } == operand &&
+                self.class.object_fits?(owners[operand], write.field)
             value_id = operand
           elsif writes.size > 1 && write.field.value_type.kind.int32? && argument.kind.number_literal? &&
                 (payload = argument.integer_literal) && (payload.kind.decimal? || payload.kind.decimal_int32?)
@@ -1705,7 +1717,7 @@ module AdamasV2
               raise refusal("UnsupportedLocalAllocationAlias", "bind a fresh local to an already constructed local or alias", source)
             end
             initialized = ProjectNativeInstanceLocalLinks.new
-            construction = lower_constructor(origin, value, parameters, next_id, returns_reference, initialized)
+            construction = lower_constructor(origin, value, parameters, next_id, returns_reference, initialized, locals, owners)
             initialized.each { |(receiver, field), child| states.store(receiver, field, child) }
             operations.concat(construction)
             locals[name] = next_id
@@ -1804,6 +1816,8 @@ module AdamasV2
       result_id : Int32,
       returns_reference : Bool,
       links : ProjectNativeInstanceLocalLinks,
+      locals : Hash(String, Int32),
+      owners : Hash(Int32, ProjectNativeInstanceTypeKey),
     ) : Array(ProjectNativeInstanceIROperation)
       call_handle = @inventory.bridge.to_hir(origin.ref(call.ref))
       klass = @inventory.class_for_path(@method.owner.qualified_path) ||
@@ -1872,13 +1886,20 @@ module AdamasV2
             if argument.kind.var? && argument.children.empty? && (name = argument.name) &&
                (formal = parameters[name]?) && formal.value_type.same_type?(write.field.value_type)
               value_id = formal.value_id
-            elsif writes.size == 1
+            elsif !returns_reference && argument.kind.var? && argument.children.empty? &&
+                  (object = argument.name.try { |local| locals[local]? }) &&
+                  ProjectNativeInstanceMethodIR.object_fits?(owners[object], write.field)
+              # An earlier private object. A factory passes only its own
+              # arguments, which its callers can account for.
+              value_id = object
+            elsif writes.size == 1 && (returns_reference || write.field.value_type.kind.int32?)
               raise refusal("UnsupportedMethodConstruction", constructor_message, call_handle)
             elsif write.field.value_type.kind.int32? && argument.kind.number_literal? &&
                   (payload = argument.integer_literal) && (payload.kind.decimal? || payload.kind.decimal_int32?)
               literal = payload.int32_value || raise refusal("NonInt32Literal", "constructor literal must fit Int32", @inventory.bridge.to_hir(origin.ref(argument.ref)))
             else
-              raise refusal("UnsupportedMethodConstruction", "constructor argument requires the exact typed parameter or a decimal Int32 literal", @inventory.bridge.to_hir(origin.ref(argument.ref)))
+              accepted = returns_reference ? "the exact typed parameter" : "the exact typed parameter, an earlier local object of its class"
+              raise refusal("UnsupportedMethodConstruction", "constructor argument requires #{accepted} or a decimal Int32 literal", @inventory.bridge.to_hir(origin.ref(argument.ref)))
             end
           end
           links[{result_id, write.field}] = value_id if write.field.value_type.kind.reference? && value_id

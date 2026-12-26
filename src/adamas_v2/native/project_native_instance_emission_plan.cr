@@ -324,8 +324,14 @@ module AdamasV2
             elsif init.initializer_literal
               return false unless type.kind.int32? && source_id.nil?
             else
-              return false unless source_id && source_id > 0 && source_id < formals.size &&
-                                  formals[source_id].value_type.same_type?(type)
+              return false unless source_id && source_id > 0 && source_id != id
+              if formal = formals[source_id]?
+                return false unless formal.value_type.same_type?(type)
+              else
+                # Only a method that keeps its objects private links them here.
+                object = returns_reference ? nil : receivers[source_id]?
+                return false unless object && type.same_type?(ProjectNativeInstanceValueType.reference(object))
+              end
             end
             if type.kind.reference? && source_id
               states.store(id, write.field, source_id)

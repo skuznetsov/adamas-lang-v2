@@ -1,5 +1,5 @@
 # Methods link their own Leaf into their own Branch. The field starts with
-# the caller's Leaf because a constructor takes only formals and literals.
+# the caller's Leaf and the setter replaces that link.
 class Leaf
   def initialize(@n : ::Int32, @more : ::Int32)
   end

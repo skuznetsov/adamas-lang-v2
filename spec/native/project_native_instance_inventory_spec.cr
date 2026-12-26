@@ -220,4 +220,40 @@ describe "project native instance inventory" do
       rejected.code.should eq("GenericMethodUnsupported")
     end
   end
+
+  it "refuses a factory that passes its own object to a constructor" do
+    # No program can create the first Cell, so lower the methods directly.
+    source = <<-CRYSTAL
+      class Cell
+        def initialize(@n : ::Int32, @prev : ::Cell)
+        end
+
+        def grow(prev : ::Cell, n : ::Int32) : ::Cell
+          first = ::Cell.new(n, prev)
+          second = ::Cell.new(2, first)
+          second
+        end
+
+        def pair(prev : ::Cell, n : ::Int32) : ::Cell
+          first = ::Cell.new(n, prev)
+          second = ::Cell.new(2, prev)
+          second
+        end
+      end
+      CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-constructor-argument") do |scratch|
+      File.write(File.join(scratch, "main.cr"), source)
+      origins = capture_instance_project(File.realpath(scratch), "main.cr")
+      inventory = AdamasV2::ProjectNativeInstanceInventory.build(origins, native_instance_budget)
+        .as(AdamasV2::ProjectNativeInstanceInventoryBuilt).inventory
+      key = inventory.class_for_path(["Cell"]).not_nil!.type_key
+      grow, pair = %w(grow pair).map do |name|
+        AdamasV2::ProjectNativeInstanceMethodLowerer.lower(inventory, inventory.resolve_method(key, name, 2).not_nil!)
+      end
+      pair.should be_a(AdamasV2::ProjectNativeInstanceIRBuilt)
+      grow.should be_a(AdamasV2::ProjectNativeInstanceIRRejected)
+      grow.as(AdamasV2::ProjectNativeInstanceIRRejected).message
+        .should eq("constructor argument requires the exact typed parameter or a decimal Int32 literal")
+    end
+  end
 end

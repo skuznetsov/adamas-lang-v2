@@ -236,8 +236,9 @@ module AdamasV2
       by_id = {} of Int32 => ProjectNativeInstanceIROperation
       bindings = ProjectNativeInstanceLinkStates.for_analysis(ir.method)
       returned_ids = [] of Int32
-      # Constructors can only refer to self or a formal. Accumulate local
-      # setter edges during the budgeted walk, even if later overwritten.
+      classes = {} of Int32 => ProjectNativeInstanceTypeKey
+      # A constructor in a factory can only refer to self or a formal.
+      # Accumulate local setter edges during the budgeted walk, even if later overwritten.
       if ir.method.result_type.kind.reference?
         edges = Hash(Int32, Set(Int32)).new { |h, id| h[id] = Set(Int32).new }
       end
@@ -261,14 +262,17 @@ module AdamasV2
           value = operation.left_id
           field = operation.field
           initializer = operation.initializer
-          # Constructors bind self or a formal. Subsequent setters can only
-          # connect fresh locals in this body, so no edge
-          # can publish a fresh object into caller-owned storage.
+          # Constructors bind self, a formal or an earlier fresh local.
+          # Subsequent setters can only connect fresh locals in this body, so
+          # no edge can publish a fresh object into caller-owned storage.
           scalar = field.try(&.value_type.kind.int32?) && (!value || !by_id.has_key?(value))
           reference = if field && field.value_type.kind.reference? && value && initializer
                         if value == receiver
                           field.value_type.nominal_key.try(&.same_type?(initializer.klass.type_key))
-                        elsif value > 0 && !by_id.has_key?(value)
+                        elsif klass = classes[value]?
+                          # A returned holder would also publish this object.
+                          edges.nil? && field.value_type.nominal_key.try(&.same_type?(klass))
+                        elsif value > 0
                           ir.formals[value]?.try { |formal| formal.value_type.same_type?(field.value_type) }
                         end
                       end
@@ -276,6 +280,7 @@ module AdamasV2
             reason = ProjectNativeInstanceEscapeUnknown::UncoveredUse
             break
           end
+          classes[receiver] = initializer.klass.type_key
           if field.try(&.value_type.kind.reference?)
             bindings.each { |links, _| ProjectNativeInstanceProjectionEffect.record_initialization(links, operation) }
           end

@@ -88,8 +88,10 @@ than its creator. Size it by its own class. The frame-limit example admits
 one object too many if it uses the creator's size. A setter can
 [link two classes](spec/native/native_instance_stack_linked_classes_product_spec.cr).
 Check the argument and both arms of a choice against the class of the
-field, not of the receiver. Recheck when a constructor in a method can
-take a private object.
+field, not of the receiver. A constructor can
+[take an earlier private object](spec/native/native_instance_stack_built_graphs_product_spec.cr)
+under the same rule, but not in a factory. Recheck when a factory can
+return more than one of its objects.
 A method with private objects can [call another one](spec/native/native_instance_stack_nested_calls_product_spec.cr).
 Give the callee root slots after the caller's own and check that a slot
 range covers the widest callee. If the ranges overlap, a collection in the

@@ -674,6 +674,10 @@ module AdamasV2
             return unless field.value_type.kind.int32? && source.nil?
           elsif source == receiver
             return unless field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner))
+          elsif source && (object = fresh[source]?)
+            # Both objects live until the method returns. A caller-owned
+            # result may refer only to itself and to arguments.
+            return if caller_owned || !field.value_type.same_type?(ProjectNativeInstanceValueType.reference(object))
           else
             return unless source && source > 0 && (formal = formals[source]?) &&
                           formal.value_id == source && formal.value_type.same_type?(field.value_type)
