@@ -34,7 +34,7 @@ module AdamasV2
       body.kind.expressions? ? children(origin, body) : [body]
     end
 
-    ARITHMETIC  = {"+", "-", "*", "&+", "&-", "&*", "//", "%", "&", "|", "^"}
+    ARITHMETIC  = {"+", "-", "*", "&+", "&-", "&*", "//", "%", "&", "|", "^", "<<", ">>"}
     COMPARISONS = {">", ">=", "<", "<=", "==", "!="}
 
     # One pair of parentheses holds one expression.
@@ -593,7 +593,7 @@ module AdamasV2
     end
 
     private def unsupported(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
-      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'unless', '? :', 'while', 'until', 'return', 'break', 'next', decimal literals, '+', '-', '*', '&+', '&-', '&*', '//', '%', '&', '|', '^' and '~', and an index into an Int32 array field", node)
+      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'unless', '? :', 'while', 'until', 'return', 'break', 'next', decimal literals, '+', '-', '*', '&+', '&-', '&*', '//', '%', '&', '|', '^', '~', '<<' and '>>', and an index into an Int32 array field", node)
     end
 
     private def refusal(code : String, message : String, node : SyntaxNode) : ProjectNativeInstanceIRRefusal
@@ -948,6 +948,8 @@ module AdamasV2
       when "&"  then ProjectNativeInstanceIROperationKind::BitwiseAndInt32
       when "|"  then ProjectNativeInstanceIROperationKind::BitwiseOrInt32
       when "^"  then ProjectNativeInstanceIROperationKind::BitwiseXorInt32
+      when "<<" then ProjectNativeInstanceIROperationKind::ShiftLeftInt32
+      when ">>" then ProjectNativeInstanceIROperationKind::ShiftRightInt32
       else           ProjectNativeInstanceIROperationKind::WrappingSubtractInt32
       end
     end

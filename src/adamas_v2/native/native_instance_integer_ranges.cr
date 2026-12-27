@@ -2,13 +2,15 @@ require "../semantic/project_native_instance_ir"
 
 module AdamasV2
   # The checks that an Int32 method does not need. The result of a `fitting`
-  # operation is always an Int32. Neither operand of a `nonnegative` division
-  # is below zero, and its divisor is above zero. An access in
+  # operation is always an Int32. A `fitting` shift does not have the smallest
+  # Int32 as its count. One machine instruction gives the result of a `single`
+  # operation: neither operand of such a division is below zero and its divisor
+  # is above zero, and the count of such a shift is from 0 to 31. An access in
   # `positions` always runs after the access it maps to, with an equal index
   # into an array of the same length.
   record NativeInstanceIntegerFacts,
     fitting : Set(ProjectNativeInstanceIROperation),
-    nonnegative : Set(ProjectNativeInstanceIROperation),
+    single : Set(ProjectNativeInstanceIROperation),
     positions : Hash(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation)
 
   # Finds the checked Int32 operations that cannot overflow and the array
@@ -83,7 +85,7 @@ module AdamasV2
 
     protected def run : NativeInstanceIntegerFacts?
       safe = Set(ProjectNativeInstanceIROperation).new
-      nonnegative = Set(ProjectNativeInstanceIROperation).new
+      single = Set(ProjectNativeInstanceIROperation).new
       positions = {} of ProjectNativeInstanceIROperation => ProjectNativeInstanceIROperation
       loop_writes = written_by_loops
       loop_index = 0
@@ -123,7 +125,7 @@ module AdamasV2
           left, right = operands(operation)
           if one_sign?(right) && (left[0] > INT32[0] || right[1] < -1 || right[0] > 0)
             safe << operation
-            nonnegative << operation if left[0] >= 0 && right[0] > 0
+            single << operation if left[0] >= 0 && right[0] > 0
           end
           low, high = operation.kind.floor_divide_int32? ? quotient(left, right) : modulus(left, right)
           @defined[operation.result_id.not_nil!] = {Math.max(low, INT32[0]), Math.min(high, INT32[1])}
@@ -131,6 +133,13 @@ module AdamasV2
           narrow(@state, name(operation.right_id.not_nil!), {right[0] == 0 ? 1_i64 : INT32[0], right[1] == 0 ? -1_i64 : INT32[1]})
         when .bitwise_and_int32?, .bitwise_or_int32?, .bitwise_xor_int32?
           @defined[operation.result_id.not_nil!] = bitwise(operation.kind, *operands(operation))
+        when .shift_left_int32?, .shift_right_int32?
+          value, count = operands(operation)
+          safe << operation if count[0] > INT32[0]
+          single << operation if count[0] >= 0 && count[1] <= 31
+          if shifted = shift(operation.kind, value, count)
+            @defined[operation.result_id.not_nil!] = shifted
+          end
         when .loop_start?
           slots, arrays = loop_writes[loop_index]
           slots.each { |slot| @state.slots.delete(slot) }
@@ -163,7 +172,7 @@ module AdamasV2
           return
         end
       end
-      NativeInstanceIntegerFacts.new(safe, nonnegative, positions)
+      NativeInstanceIntegerFacts.new(safe, single, positions)
     end
 
     # The local slots and the array fields that each loop writes.
@@ -235,6 +244,21 @@ module AdamasV2
       low = Math.max(low, left[0]) if left[1] <= 0
       high = Math.min(high, left[1]) if left[0] >= 0
       {low, high}
+    end
+
+    # The bounds of a shift whose count is not negative. A count above 31 gives
+    # 0. A left shift that can lose bits has no bounds.
+    private def shift(kind : ProjectNativeInstanceIROperationKind, value : Interval, count : Interval) : Interval?
+      return if count[0] < 0
+      counts = {Math.min(count[0], 31_i64), Math.min(count[1], 31_i64)}
+      ends = if kind.shift_right_int32?
+               {value[0] >> counts[0], value[0] >> counts[1], value[1] >> counts[0], value[1] >> counts[1]}
+             else
+               {value[0] << counts[0], value[0] << counts[1], value[1] << counts[0], value[1] << counts[1]}
+             end
+      low, high = ends.minmax
+      low, high = Math.min(low, 0_i64), Math.max(high, 0_i64) if count[1] > 31
+      {low, high} if fits?(low, high)
     end
 
     # A value from -2**n to 2**n - 1 has only copies of its sign above the n low

@@ -24,6 +24,8 @@ module AdamasV2
     Int32BitwiseAnd
     Int32BitwiseOr
     Int32BitwiseXor
+    Int32ShiftLeft
+    Int32ShiftRight
     Int32Negate
     Int32Complement
 
@@ -41,6 +43,8 @@ module AdamasV2
       when "&"  then Int32BitwiseAnd
       when "|"  then Int32BitwiseOr
       when "^"  then Int32BitwiseXor
+      when "<<" then Int32ShiftLeft
+      when ">>" then Int32ShiftRight
       when ">"  then Int32GreaterThan
       when ">=" then Int32GreaterOrEqual
       when "<"  then Int32LessThan
@@ -60,6 +64,10 @@ module AdamasV2
 
     def int32_prefix? : Bool
       int32_negate? || int32_complement?
+    end
+
+    def int32_shift? : Bool
+      int32_shift_left? || int32_shift_right?
     end
 
     def int32_comparison? : Bool
@@ -314,10 +322,10 @@ module AdamasV2
     end
 
     # Every arithmetic and comparison operator between two Int32 values is a
-    # primitive of the two captured sources, except `//` and `%`. The source of
-    # Int defines these two and both prefix operators with primitives. The
-    # operators above keep their first binding; the others are issued when a
-    # method uses them.
+    # primitive of the two captured sources, except `//`, `%`, `<<` and `>>`.
+    # The source of Int defines these four and both prefix operators with
+    # primitives. The operators above keep their first binding; the others are
+    # issued when a method uses them.
     def int32_operator_for(inventory : ProjectNativeInstanceInventory, spelling : String?) : ProjectNativeCoreBinding?
       return nil unless @inventory.same?(inventory) && (operation = ProjectNativeCoreBindingOperation.for_int32_operator?(spelling))
       binding = case operation
@@ -344,12 +352,12 @@ module AdamasV2
     private def issue_int32_operator(operation : ProjectNativeCoreBindingOperation, spelling : String) : ProjectNativeCoreBinding
       sources = @checked_int32_add.captured_sources
       effect = ProjectNativeCoreEffect::Pure
-      if operation.int32_checked_subtract? || operation.int32_checked_multiply? || operation.int32_negate?
+      if operation.int32_checked_subtract? || operation.int32_checked_multiply? || operation.int32_negate? || operation.int32_shift?
         effect = ProjectNativeCoreEffect::RaisesOverflow
       elsif operation.int32_floor_divide? || operation.int32_floor_modulo?
         effect = ProjectNativeCoreEffect::RaisesDivisionError
       end
-      if effect.raises_division_error? || operation.int32_prefix?
+      if effect.raises_division_error? || operation.int32_prefix? || operation.int32_shift?
         int_source = @int_source ||= self.class.capture_int_source!(@environment)
         sources = [int_source] + sources
       end

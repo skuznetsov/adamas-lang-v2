@@ -177,7 +177,6 @@ describe "ProductCompiler assignments and conditional values in Int32 methods" d
     unassigned = "an Int32 method reads a local that some path does not assign"
     {
       {"x &&= 1\n    x", supported, true},
-      {"x <<= 1\n    x", supported, true},
       {"x **= 2\n    x", "", true},
       {"x ||= 2\n    x", supported, true},
       {"x, y = y, x\n    x", supported, true},

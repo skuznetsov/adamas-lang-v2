@@ -448,15 +448,16 @@ methods that create objects follow the same rule. Loops and `if` statements
 nest and can have empty bodies. The `else` is optional and `elsif` works.
 [The operators](../spec/native/native_instance_int32_operators_product_spec.cr)
 are the checked `+`, `-` and `*`, the wrapping `&+`, `&-` and `&*`, `//` and
-`%`, and the bitwise `&`, `|` and `^`. A comparison of two Int32 values uses
-`>`, `>=`, `<`, `<=`, `==` or `!=`. Except for `//` and `%`, all of them are
+`%`, the bitwise `&`, `|` and `^`, and the shifts `<<` and `>>`. A comparison
+of two Int32 values uses `>`, `>=`, `<`, `<=`, `==` or `!=`. `//`, `%`, `<<`
+and `>>` are methods of the pinned `int.cr`, described below. The others are
 primitives of the sealed sources that define `Int32#+`. The prefix operators
-`-` and `~` are methods of the pinned `int.cr`. As there, `-x` is `0 - x`, so
-it traps for the smallest Int32, and `~x` is `x ^ -1`. Prefix `+` and the
-shifts are refused. A read of a local needs an assignment on every
-path to it, because Crystal gives any other local the type `Int32 | Nil`. The
-body of a loop can run zero times, so an assignment in it does not count after
-the loop. Calls and other operators are refused.
+`-` and `~` are methods of `int.cr` too. As there, `-x` is `0 - x`, so it
+traps for the smallest Int32, and `~x` is `x ^ -1`. Prefix `+` is refused. A
+read of a local needs an assignment on every path to it, because Crystal gives
+any other local the type `Int32 | Nil`. The body of a loop can run zero times,
+so an assignment in it does not count after the loop. Calls and other
+operators are refused.
 
 [A condition](../spec/native/native_instance_int32_conditions_product_spec.cr)
 is one comparison, or several that `&&`, `||` and `!` join. The IR has no
@@ -504,6 +505,14 @@ digest of that file. They round toward the floor: `-5 // 3` is -2 and
 `-2147483648 // -1`, but `-2147483648 % -1` is 0. The machine division rounds
 toward zero, so the emitter corrects its result where the operands have
 different signs.
+
+[`<<` and `>>`](../spec/native/native_instance_int32_shifts_product_spec.cr)
+come from the same file. A negative count shifts by its absolute value in the
+other direction, so a count of -2147483648 traps. A count above 31 gives 0,
+also for a negative value: `-1 >> 32` is 0 and `-1 >> 31` is -1. A machine
+shift does none of this, so the emitter selects the result without a branch.
+Where the bounds of the count are from 0 to 31, as for a literal or for
+`y & 31`, the optimized builds emit only the machine shift.
 
 Each local is a numbered slot. So is each parameter that the body assigns,
 which gets its first value at the entry, and the result of each conditional
@@ -557,7 +566,8 @@ divisor and the one overflow. It omits the correction too if the dividend is
 not negative and the divisor is positive. After a division the divisor is
 known not to be zero. `&` with a value that is not negative gives a result
 from 0 to that value, so a mask is enough to drop later checks. `|` and `^`
-keep the number of bits of their larger operand. A loop starts with no facts
+keep the number of bits of their larger operand. A shift has bounds if its
+count is not negative and a left shift loses no bits. A loop starts with no facts
 about the locals it assigns, so one visit of its body holds for every
 iteration. A value read from memory has no bounds. LLVM drops most of these
 checks without help, but not the one in the inner loop of a sieve. The direct

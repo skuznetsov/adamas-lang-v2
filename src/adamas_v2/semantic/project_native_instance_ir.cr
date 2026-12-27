@@ -39,13 +39,16 @@ module AdamasV2
     BitwiseAndInt32
     BitwiseOrInt32
     BitwiseXorInt32
+    ShiftLeftInt32
+    ShiftRightInt32
 
     # One operation on two Int32 values that has an Int32 result.
     def int32_arithmetic? : Bool
       checked_add_int32? || wrapping_add_int32? || wrapping_subtract_int32? ||
         checked_subtract_int32? || checked_multiply_int32? || wrapping_multiply_int32? ||
         floor_divide_int32? || floor_modulo_int32? ||
-        bitwise_and_int32? || bitwise_or_int32? || bitwise_xor_int32?
+        bitwise_and_int32? || bitwise_or_int32? || bitwise_xor_int32? ||
+        shift_left_int32? || shift_right_int32?
     end
   end
 
@@ -358,6 +361,10 @@ module AdamasV2
         ProjectNativeInstanceIROperationKind::BitwiseOrInt32
       when .int32_bitwise_xor?, .int32_complement?
         ProjectNativeInstanceIROperationKind::BitwiseXorInt32
+      when .int32_shift_left?
+        ProjectNativeInstanceIROperationKind::ShiftLeftInt32
+      when .int32_shift_right?
+        ProjectNativeInstanceIROperationKind::ShiftRightInt32
       else
         raise ArgumentError.new("integer operation has no supported native instance binding")
       end

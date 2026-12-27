@@ -141,11 +141,11 @@ describe "ProductCompiler Int32 division in methods" do
         end
       end
       divisions = [AdamasV2::ProjectNativeInstanceIROperationKind::FloorDivideInt32, AdamasV2::ProjectNativeInstanceIROperationKind::FloorModuloInt32]
-      expected.each do |name, (safe, nonnegative)|
+      expected.each do |name, (safe, single)|
         ir = plan.method_irs.find! { |entry| entry.method.name == name }
         found = AdamasV2::NativeInstanceIntegerRanges.find(ir).not_nil!
         text.call(ir, found.fitting, divisions).should eq(safe.to_a), name
-        text.call(ir, found.nonnegative, divisions).should eq(nonnegative.to_a), name
+        text.call(ir, found.single, divisions).should eq(single.to_a), name
       end
       ir = plan.method_irs.find! { |entry| entry.method.name == "results" }
       found = AdamasV2::NativeInstanceIntegerRanges.find(ir).not_nil!

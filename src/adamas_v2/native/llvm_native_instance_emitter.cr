@@ -340,7 +340,7 @@ module AdamasV2
           when .int32_arithmetic?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "integer arithmetic has no SSA result")
             fits = facts.try(&.fitting.includes?(operation)) || false
-            emit_arithmetic(ir, operation.kind, operation.core_binding, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index, fits, facts.try(&.nonnegative.includes?(operation)) || false)
+            emit_arithmetic(ir, operation.kind, operation.core_binding, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index, fits, facts.try(&.single.includes?(operation)) || false)
             values[result_id] = value_name(result_id)
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
@@ -859,7 +859,7 @@ module AdamasV2
       result : String,
       method_index : Int32,
       fits : Bool = false,
-      nonnegative : Bool = false,
+      single : Bool = false,
     ) : Nil
       raise NativeInstanceEmissionError.new("MissingCoreBinding", "integer arithmetic has no authenticated primitive binding") unless binding
       case kind
@@ -904,7 +904,7 @@ module AdamasV2
         unless binding.authorized_for?(ir.inventory, expected)
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "floored division lacks source-authenticated Int32#// or Int32#% authority")
         end
-        if nonnegative
+        if single
           @lines << "  #{result} = #{kind.floor_divide_int32? ? "udiv" : "urem"} i32 #{left}, #{right}"
         else
           emit_floored_division(kind.floor_modulo_int32?, left, right, result, "method_#{method_index}", fits)
@@ -925,6 +925,16 @@ module AdamasV2
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "bitwise xor lacks source-authenticated Int32#^ or Int32#~ authority")
         end
         @lines << "  #{result} = xor i32 #{left}, #{right}"
+      when .shift_left_int32?, .shift_right_int32?
+        expected = kind.shift_left_int32? ? ProjectNativeCoreBindingOperation::Int32ShiftLeft : ProjectNativeCoreBindingOperation::Int32ShiftRight
+        unless binding.authorized_for?(ir.inventory, expected)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "shift lacks source-authenticated Int32#<< or Int32#>> authority")
+        end
+        if single
+          @lines << "  #{result} = #{kind.shift_left_int32? ? "shl" : "ashr"} i32 #{left}, #{right}"
+        else
+          emit_shift(kind.shift_left_int32?, left, right, result, "method_#{method_index}", fits)
+        end
       else
         raise NativeInstanceEmissionError.new("UnsupportedMethodOperation", "expected an instance arithmetic operation")
       end
@@ -1861,6 +1871,35 @@ module AdamasV2
         @lines << "  %#{prefix}_one = zext i1 %#{prefix}_moved to i32"
         @lines << "  #{result} = sub i32 %#{prefix}_quotient, %#{prefix}_one"
       end
+    end
+
+    # Follows Int#<< and Int#>>: a negative count shifts by its absolute value
+    # in the other direction, and a count above 31 gives 0. The smallest Int32
+    # has no absolute value, so it traps.
+    private def emit_shift(to_left : Bool, left : String, right : String, result : String, scope : String, fits : Bool) : Nil
+      prefix = "#{scope}_shift_#{@next_check}"
+      @next_check += 1
+      unless fits
+        @lines << "  %#{prefix}_lowest = icmp eq i32 #{right}, #{Int32::MIN}"
+        @lines << "  br i1 %#{prefix}_lowest, label %#{prefix}_fail, label %#{prefix}_ok"
+        @lines << "#{prefix}_fail:"
+        @lines << "  call void @llvm.trap()"
+        @lines << "  unreachable"
+        @lines << "#{prefix}_ok:"
+        @current_block = "#{prefix}_ok"
+      end
+      @lines << "  %#{prefix}_reverse = icmp slt i32 #{right}, 0"
+      @lines << "  %#{prefix}_opposite = sub i32 0, #{right}"
+      @lines << "  %#{prefix}_count = select i1 %#{prefix}_reverse, i32 %#{prefix}_opposite, i32 #{right}"
+      @lines << "  %#{prefix}_short = icmp ult i32 %#{prefix}_count, 32"
+      # LLVM gives no value to a shift by 32 or more.
+      @lines << "  %#{prefix}_masked = and i32 %#{prefix}_count, 31"
+      @lines << "  %#{prefix}_left = shl i32 #{left}, %#{prefix}_masked"
+      @lines << "  %#{prefix}_right = ashr i32 #{left}, %#{prefix}_masked"
+      arms = {"%#{prefix}_left", "%#{prefix}_right"}
+      forward, backward = to_left ? arms : arms.reverse
+      @lines << "  %#{prefix}_moved = select i1 %#{prefix}_reverse, i32 #{backward}, i32 #{forward}"
+      @lines << "  #{result} = select i1 %#{prefix}_short, i32 %#{prefix}_moved, i32 0"
     end
 
     private def type_name(planned : ProjectNativeInstancePlannedClass) : String

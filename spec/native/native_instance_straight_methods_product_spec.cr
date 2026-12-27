@@ -146,7 +146,7 @@ describe "ProductCompiler Int32 methods without a loop" do
     {
       {"x = +y\n    x", supported},
       {"+x", supported},
-      {"best = x << y\n    best", supported},
+      {"best = 0x10\n    best", supported},
       {"best = x\n    best ||= y\n    best", supported},
       {"best = x > y ? x : nil\n    x", supported},
       {"best = if x > y\n      x\n    end\n    x", "each arm of a conditional value in an Int32 method needs an Int32 value"},
