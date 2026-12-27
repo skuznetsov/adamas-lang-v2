@@ -430,24 +430,30 @@ operand IDs, arm delimiters and source identities. An implicit else and
 `elsif` send the method to the lane below. A conditional as the method
 result and calls inside the scalar leaf are refused.
 
-A body with [a `while` loop](../spec/native/native_instance_method_loops_product_spec.cr)
-takes [its own lane](../src/adamas_v2/semantic/project_native_instance_int32_body.cr).
-So does [a body without a loop](../spec/native/native_instance_straight_methods_product_spec.cr)
-that has locals, several parameters, or an expression that the sequence
-above does not cover, such as `@a + (x &+ 1)`. A one-parameter method that
-the sequence covers stays there, because its fields can leave memory.
-The method takes one or more Int32 parameters and creates no objects. It
-assigns Int32 locals and Int32 fields of its receiver, and the last expression
-is the result. The main program passes a decimal literal for each parameter.
-Another method can call it on an object that it created, and each argument
-is a literal, an Int32 parameter, or one `+`, `&+` or `&-` of them. Calls of
+A body with
+[a `while` loop](../spec/native/native_instance_method_loops_product_spec.cr)
+takes
+[its own lane](../src/adamas_v2/semantic/project_native_instance_int32_body.cr).
+So does
+[a body without a loop](../spec/native/native_instance_straight_methods_product_spec.cr)
+that has locals, several parameters, or an expression that the sequence above
+does not cover, such as `@a + (x &+ 1)` or `x * x`. A one-parameter method
+that the sequence covers stays there, because its fields can leave memory. The
+method takes one or more Int32 parameters and creates no objects. It assigns
+Int32 locals and Int32 fields of its receiver, and the last expression is the
+result. The main program passes a decimal literal for each parameter. Another
+method can call it on an object that it created, and each argument is a
+literal, an Int32 parameter, or one `+`, `&+` or `&-` of them. Calls of
 methods that create objects follow the same rule. Loops and `if` statements
-nest and can have empty bodies. The `else` is optional and `elsif` works. A
-condition compares any two Int32 values with `>`. A read of a local needs an
-assignment on every path to it, because Crystal gives any other local the
-type `Int32 | Nil`. The body of a loop can run zero times, so an assignment
-in it does not count after the loop. Assigning a parameter, `break`, `next`,
-`return`, calls and other operators are refused.
+nest and can have empty bodies. The `else` is optional and `elsif` works.
+[The operators](../spec/native/native_instance_int32_operators_product_spec.cr)
+are the checked `+`, `-` and `*` and the wrapping `&+` and `&-`. A condition
+is one comparison of two Int32 values with `>`, `>=`, `<`, `<=`, `==` or `!=`.
+All of them are primitives of the sealed sources that define `Int32#+`. A read
+of a local needs an assignment on every path to it, because Crystal gives any
+other local the type `Int32 | Nil`. The body of a loop can run zero times, so
+an assignment in it does not count after the loop. Assigning a parameter,
+`break`, `next`, `return`, calls and other operators are refused.
 
 Each local is a numbered slot, so an SSA value never crosses a statement
 and the IR needs no merges. The method seal replays the source and
@@ -488,14 +494,16 @@ analysis below knows that a checked index is not negative.
 
 The optimized builds also drop overflow checks that a
 [range analysis](../src/adamas_v2/native/native_instance_integer_ranges.cr)
-proves unnecessary in methods with a loop or an array access. An access that
-did not trap bounds its index, and a comparison bounds both of its sides in
-each arm. A loop starts with no facts about the locals it assigns, so one visit
-of its body holds for every iteration. A value read from memory has no bounds.
-LLVM drops most of these checks without help, but not the one in the inner
-loop of a sieve. The direct builds keep every check, so the build matrix would
-expose a wrong proof. The remaining addition carries no `nsw`, because LLVM
-then interleaves that inner loop and divides twice before each short run.
+proves unnecessary in these methods. An access that did not trap bounds its
+index. An order comparison bounds both of its sides in each arm, and `==` and
+`!=` do so in the arm where the sides are equal. The bounds of a difference or
+a product come from the bounds of its operands. A loop starts with no facts
+about the locals it assigns, so one visit of its body holds for every
+iteration. A value read from memory has no bounds. LLVM drops most of these
+checks without help, but not the one in the inner loop of a sieve. The direct
+builds keep every check, so the build matrix would expose a wrong proof. The
+remaining addition carries no `nsw`, because LLVM then interleaves that inner
+loop and divides twice before each short run.
 
 The same analysis finds a repeated access: an array access whose index equals
 the index of an earlier access that every path to it has passed, in an array

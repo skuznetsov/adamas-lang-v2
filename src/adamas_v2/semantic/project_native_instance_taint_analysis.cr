@@ -194,8 +194,7 @@ module AdamasV2
               return ProjectNativeInstanceTaintGap::BudgetExhausted
             end
           end
-        when .field_if?, .field_else?, .field_end?,
-             .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?,
+        when .field_if?, .field_else?, .field_end?, .int32_arithmetic?,
              .loop_start?, .loop_condition?, .loop_end?, .local_read?, .local_write?, .constant_int32?
           # Structural coverage includes both arms in source order, and the
           # body of a loop once.

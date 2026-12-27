@@ -161,7 +161,7 @@ module AdamasV2
         @lines << "declare ptr @#{@plan.runtime_facts.scanned_allocation_symbol}(i64)"
         @lines << "declare void @#{@plan.runtime_facts.root_registration_symbol}(ptr, ptr)"
       end
-      @lines << "declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)"
+      {"sadd", "ssub", "smul"}.each { |name| @lines << "declare { i32, i1 } @llvm.#{name}.with.overflow.i32(i32, i32)" }
       @lines << "declare void @llvm.trap()"
       if @plan.planned_classes.any?(&.klass.fields.any?(&.value_type.kind.int32_array?))
         @lines << "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)"
@@ -329,9 +329,9 @@ module AdamasV2
               values[result_id] = value_name(result_id)
               @lines << "  #{values[result_id]} = load i32, ptr #{element}, align 4"
             end
-          when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
+          when .int32_arithmetic?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "integer arithmetic has no SSA result")
-            fits = facts.try(&.additions.includes?(operation)) || false
+            fits = facts.try(&.fitting.includes?(operation)) || false
             emit_arithmetic(ir, operation.kind, operation.core_binding, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index, fits)
             values[result_id] = value_name(result_id)
           when .allocate?
@@ -747,15 +747,27 @@ module AdamasV2
     # Continue in the block that a true comparison selects.
     private def emit_field_comparison(ir, operation, values, prefix : String, yes : String, no : String) : Nil
       binding = operation.core_binding
-      unless binding && binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
+      predicate = binding.try { |bound| comparison_predicate(bound.operation) }
+      unless binding && predicate && binding.authorized_for?(ir.inventory, binding.operation)
         raise NativeInstanceEmissionError.new("MissingCoreBinding", "field branch lacks authenticated Int32 comparison authority")
       end
       left = value(values, operation.left_id)
       right = operation.right_id ? value(values, operation.right_id) : "0"
-      @lines << "  %#{prefix}_condition = icmp sgt i32 #{left}, #{right}"
+      @lines << "  %#{prefix}_condition = icmp #{predicate} i32 #{left}, #{right}"
       @lines << "  br i1 %#{prefix}_condition, label %#{prefix}_#{yes}, label %#{prefix}_#{no}"
       @lines << "#{prefix}_#{yes}:"
       @current_block = "#{prefix}_#{yes}"
+    end
+
+    private def comparison_predicate(operation : ProjectNativeCoreBindingOperation) : String?
+      case operation
+      when .int32_greater_than?     then "sgt"
+      when .int32_greater_or_equal? then "sge"
+      when .int32_less_than?        then "slt"
+      when .int32_less_or_equal?    then "sle"
+      when .int32_equal?            then "eq"
+      when .int32_not_equal?        then "ne"
+      end
     end
 
     private def local_slot(slot : Int32) : String
@@ -818,7 +830,7 @@ module AdamasV2
         unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "checked add lacks source-authenticated Int32#+ authority")
         end
-        return emit_checked_add(left, right, result, "method_#{method_index}") unless fits
+        return emit_checked_arithmetic("sadd", left, right, result, "method_#{method_index}") unless fits
         # Without `nsw`: with it LLVM interleaves the inner loop of a sieve
         # and divides twice before each of its short runs.
         @lines << "  #{result} = add i32 #{left}, #{right}"
@@ -832,6 +844,18 @@ module AdamasV2
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping subtraction lacks source-authenticated Int32#&- authority")
         end
         @lines << "  #{result} = sub i32 #{left}, #{right}"
+      when .checked_subtract_int32?
+        unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32CheckedSubtract)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "checked subtraction lacks source-authenticated Int32#- authority")
+        end
+        return emit_checked_arithmetic("ssub", left, right, result, "method_#{method_index}") unless fits
+        @lines << "  #{result} = sub i32 #{left}, #{right}"
+      when .checked_multiply_int32?
+        unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32CheckedMultiply)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "checked multiplication lacks source-authenticated Int32#* authority")
+        end
+        return emit_checked_arithmetic("smul", left, right, result, "method_#{method_index}") unless fits
+        @lines << "  #{result} = mul i32 #{left}, #{right}"
       else
         raise NativeInstanceEmissionError.new("UnsupportedMethodOperation", "expected an instance arithmetic operation")
       end
@@ -932,7 +956,7 @@ module AdamasV2
           unless instruction.binding.authorized_for?(@program.inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
             raise NativeInstanceEmissionError.new("MissingCoreBinding", "program addition lacks source-authenticated Int32#+ authority")
           end
-          emit_checked_add(left, right, value_name(instruction.result_id), "main")
+          emit_checked_arithmetic("sadd", left, right, value_name(instruction.result_id), "main")
           @main_values[instruction.result_id] = value_name(instruction.result_id)
         when ProjectNativeInstancePutsInstruction
           unless instruction.binding.authorized_for?(@program.inventory, @program.core_bindings, instruction.source, instruction.argument_source)
@@ -1709,13 +1733,13 @@ module AdamasV2
       @lines << "  store #{llvm_type(field.value_type)} #{stored}, ptr #{pointer}, align #{alignment}"
     end
 
-    private def emit_checked_add(left : String, right : String, result : String, scope : String) : Nil
+    private def emit_checked_arithmetic(intrinsic : String, left : String, right : String, result : String, scope : String) : Nil
       pair = "%#{scope}_checked_pair_#{@next_check}"
       overflow = "%#{scope}_overflow_#{@next_check}"
       failure = "#{scope}_overflow_fail_#{@next_check}"
       continuation = "#{scope}_overflow_ok_#{@next_check}"
       @next_check += 1
-      @lines << "  #{pair} = call { i32, i1 } @llvm.sadd.with.overflow.i32(i32 #{left}, i32 #{right})"
+      @lines << "  #{pair} = call { i32, i1 } @llvm.#{intrinsic}.with.overflow.i32(i32 #{left}, i32 #{right})"
       @lines << "  #{result} = extractvalue { i32, i1 } #{pair}, 0"
       @lines << "  #{overflow} = extractvalue { i32, i1 } #{pair}, 1"
       @lines << "  br i1 #{overflow}, label %#{failure}, label %#{continuation}"

@@ -1235,7 +1235,7 @@ describe "ProductCompiler native instance integration" do
         "ternary"           => {template.sub("@other = delta", "@other = delta > 0 ? delta : 1"), shape},
         "compound"          => {template.sub("@value = @value + delta", "@value += delta"), shape},
         "result"            => {template.sub("    @value\n  end", "  end"), shape},
-        "unknown-condition" => {template.sub("@value > 0", "@value >= 1"), "a condition in an Int32 method compares two Int32 values with '>'"},
+        "unknown-condition" => {template.sub("@value > 0", "@value & 1"), "a condition in an Int32 method is one comparison of two Int32 values"},
         "branch-call"       => {template.sub("@other = delta", "@other = bump(delta)"), "unsupported field sequence operator"},
       }.each do |label, pair|
         project = File.join(scratch, label)

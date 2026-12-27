@@ -1,14 +1,15 @@
 require "../semantic/project_native_instance_ir"
 
 module AdamasV2
-  # The checks that a loop or array method does not need. An access in
+  # The checks that an Int32 method does not need. The result of a `fitting`
+  # operation is always an Int32. An access in
   # `positions` always runs after the access it maps to, with an equal index
   # into an array of the same length.
   record NativeInstanceIntegerFacts,
-    additions : Set(ProjectNativeInstanceIROperation),
+    fitting : Set(ProjectNativeInstanceIROperation),
     positions : Hash(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation)
 
-  # Finds the checked Int32 additions that cannot overflow and the array
+  # Finds the checked Int32 operations that cannot overflow and the array
   # indices that were checked before. LLVM drops most of these checks itself.
   # It does not carry what an access says about its index through an inner
   # loop, and it can compute the address of a repeated access twice.
@@ -100,16 +101,15 @@ module AdamasV2
             result = operation.result_id.not_nil!
             @names[result] = (@state.elements[{field.index, index}] ||= result)
           end
-        when .checked_add_int32?
-          low, high = sum(operation)
+        when .checked_add_int32?, .checked_subtract_int32?, .checked_multiply_int32?
+          low, high = exact(operation)
           safe << operation if fits?(low, high)
-          # Later operations run only if the sum fits.
+          # Later operations run only if the result fits.
           @defined[operation.result_id.not_nil!] = {Math.max(low, INT32[0]), Math.min(high, INT32[1])}
-        when .wrapping_add_int32?
-          define_exact(operation, sum(operation))
-        when .wrapping_subtract_int32?
-          left, right = operands(operation)
-          define_exact(operation, {left[0] - right[1], left[1] - right[0]})
+        when .wrapping_add_int32?, .wrapping_subtract_int32?
+          # A wrapped result can be any Int32.
+          low, high = exact(operation)
+          @defined[operation.result_id.not_nil!] = {low, high} if fits?(low, high)
         when .loop_start?
           slots, arrays = loop_writes[loop_index]
           slots.each { |slot| @state.slots.delete(slot) }
@@ -158,26 +158,34 @@ module AdamasV2
       @names[value_id]? || value_id
     end
 
+    # The conditions of a branch that never runs can move a bound out of the
+    # Int32 range, and arithmetic would move it further. Any bounds are right
+    # there, so keep them in the range.
     private def interval(state : State, name : Int32) : Interval
-      state.narrowed[name]? || @defined[name]? || INT32
+      low, high = state.narrowed[name]? || @defined[name]? || INT32
+      {Math.min(low, INT32[1]), Math.max(high, INT32[0])}
     end
 
     private def operands(operation : ProjectNativeInstanceIROperation) : Tuple(Interval, Interval)
       {interval(@state, name(operation.left_id.not_nil!)), interval(@state, name(operation.right_id.not_nil!))}
     end
 
-    private def sum(operation : ProjectNativeInstanceIROperation) : Interval
+    # The bounds of the result before any wrap. The operands have Int32
+    # bounds, so none of these Int64 operations can overflow.
+    private def exact(operation : ProjectNativeInstanceIROperation) : Interval
       left, right = operands(operation)
-      {left[0] + right[0], left[1] + right[1]}
+      case operation.kind
+      when .checked_add_int32?, .wrapping_add_int32?
+        {left[0] + right[0], left[1] + right[1]}
+      when .checked_subtract_int32?, .wrapping_subtract_int32?
+        {left[0] - right[1], left[1] - right[0]}
+      else
+        {left[0] * right[0], left[0] * right[1], left[1] * right[0], left[1] * right[1]}.minmax
+      end
     end
 
     private def fits?(low : Int64, high : Int64) : Bool
       low >= INT32[0] && high <= INT32[1]
-    end
-
-    # A wrapped result can be any Int32.
-    private def define_exact(operation : ProjectNativeInstanceIROperation, exact : Interval) : Nil
-      @defined[operation.result_id.not_nil!] = exact if fits?(exact[0], exact[1])
     end
 
     private def narrow(state : State, name : Int32, limit : Interval) : Nil
@@ -186,16 +194,33 @@ module AdamasV2
       state.narrowed[name] = narrowed unless narrowed == current
     end
 
-    private def compare(operation : ProjectNativeInstanceIROperation, greater : State, other : State) : Nil
+    private def compare(operation : ProjectNativeInstanceIROperation, met : State, other : State) : Nil
       left = name(operation.left_id.not_nil!)
-      right = operation.right_id.try { |id| name(id) }
+      right = name(operation.right_id.not_nil!)
+      case operation.core_binding.not_nil!.operation
+      when .int32_greater_than?     then order(left, right, met, other)
+      when .int32_less_than?        then order(right, left, met, other)
+      when .int32_less_or_equal?    then order(left, right, other, met)
+      when .int32_greater_or_equal? then order(right, left, other, met)
+      when .int32_equal?            then equate(left, right, met)
+      when .int32_not_equal?        then equate(left, right, other)
+      end
+    end
+
+    # In `greater` the value `left` is above `right`. In `other` it is not.
+    private def order(left : Int32, right : Int32, greater : State, other : State) : Nil
       left_low, left_high = interval(@state, left)
-      right_low, right_high = right ? interval(@state, right) : {0_i64, 0_i64}
+      right_low, right_high = interval(@state, right)
       narrow(greater, left, {right_low + 1, INT32[1]})
-      narrow(other, left, {INT32[0], right_high})
-      return unless right
       narrow(greater, right, {INT32[0], left_high - 1})
+      narrow(other, left, {INT32[0], right_high})
       narrow(other, right, {left_low, INT32[1]})
+    end
+
+    private def equate(left : Int32, right : Int32, equal : State) : Nil
+      limit = interval(@state, left)
+      narrow(equal, left, interval(@state, right))
+      narrow(equal, right, limit)
     end
 
     private def copy_state : State?

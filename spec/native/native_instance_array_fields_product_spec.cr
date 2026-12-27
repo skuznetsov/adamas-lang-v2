@@ -148,7 +148,7 @@ describe "ProductCompiler Int32 array fields" do
 
   it "refuses other uses of several parameters" do
     source = one_array(8, "@cells[index] = value", "puts(row.at(1, 2))").sub("at(index : ::Int32)", "at(index : ::Int32, value : ::Int32)")
-    straight = "  def straight(left : ::Int32, right : ::Int32) : ::Int32\n    left - right\n  end\n\n  def at("
+    straight = "  def straight(left : ::Int32, right : ::Int32) : ::Int32\n    left // right\n  end\n\n  def at("
     check_refusals({
       {replaced(source, "    @cells[index] = value\n", "    value = 3\n    @cells[index] = value\n"), "an Int32 method cannot assign its parameter"},
       {replaced(source, "puts(row.at(1, 2))", "puts(row.at(1, row.at(2, 3)))"), "Int32"},

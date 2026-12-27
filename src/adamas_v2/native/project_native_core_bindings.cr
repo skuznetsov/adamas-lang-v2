@@ -11,6 +11,34 @@ module AdamasV2
     Int32GreaterThan
     Int32ArrayRead
     Int32ArrayWrite
+    Int32LessThan
+    Int32LessOrEqual
+    Int32GreaterOrEqual
+    Int32Equal
+    Int32NotEqual
+    Int32CheckedSubtract
+    Int32CheckedMultiply
+
+    # The primitive that an operator between two Int32 values selects.
+    def self.for_int32_operator?(spelling : String?) : ProjectNativeCoreBindingOperation?
+      case spelling
+      when "+"  then Int32CheckedAdd
+      when "-"  then Int32CheckedSubtract
+      when "*"  then Int32CheckedMultiply
+      when "&+" then Int32WrappingAdd
+      when "&-" then Int32WrappingSubtract
+      when ">"  then Int32GreaterThan
+      when ">=" then Int32GreaterOrEqual
+      when "<"  then Int32LessThan
+      when "<=" then Int32LessOrEqual
+      when "==" then Int32Equal
+      when "!=" then Int32NotEqual
+      end
+    end
+
+    def int32_comparison? : Bool
+      int32_greater_than? || int32_greater_or_equal? || int32_less_than? || int32_less_or_equal? || int32_equal? || int32_not_equal?
+    end
   end
 
   enum ProjectNativeCoreEffect
@@ -60,6 +88,10 @@ module AdamasV2
 
     def source_sha256s : Array(String)
       @captured_sources.map { |captured| String.new(captured.content_sha256.to_slice) }
+    end
+
+    protected def captured_sources : Array(CapturedUnit)
+      @captured_sources
     end
 
     def profile_commit : String
@@ -129,6 +161,7 @@ module AdamasV2
     @int32_greater_than : ProjectNativeCoreBinding
     @root_puts_definition : ProjectNativeCoreBinding
     @int32_array : Tuple(ProjectNativeCoreBinding, ProjectNativeCoreBinding)?
+    @int32_operators = {} of ProjectNativeCoreBindingOperation => ProjectNativeCoreBinding
 
     private def initialize(
       @environment : PinnedCrystalSourceEnvironment,
@@ -250,6 +283,35 @@ module AdamasV2
 
     def int32_greater_than_for(inventory : ProjectNativeInstanceInventory) : ProjectNativeCoreBinding?
       @int32_greater_than if @int32_greater_than.authorized_for?(inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan)
+    end
+
+    # Every arithmetic and comparison operator between two Int32 values is a
+    # primitive of the two captured sources. The operators above keep their
+    # first binding; the others are issued when a method uses them.
+    def int32_operator_for(inventory : ProjectNativeInstanceInventory, spelling : String?) : ProjectNativeCoreBinding?
+      return nil unless @inventory.same?(inventory) && (operation = ProjectNativeCoreBindingOperation.for_int32_operator?(spelling))
+      binding = case operation
+                when .int32_checked_add?       then @checked_int32_add
+                when .int32_wrapping_add?      then @wrapping_int32_add
+                when .int32_wrapping_subtract? then @wrapping_int32_subtract
+                when .int32_greater_than?      then @int32_greater_than
+                else
+                  @int32_operators[operation] ||= issue_int32_operator(operation, spelling.not_nil!)
+                end
+      binding if binding.authorized_for?(inventory, operation)
+    end
+
+    private def issue_int32_operator(operation : ProjectNativeCoreBindingOperation, spelling : String) : ProjectNativeCoreBinding
+      checked = operation.int32_checked_subtract? || operation.int32_checked_multiply?
+      ProjectNativeCoreBinding.issue(
+        operation,
+        checked ? ProjectNativeCoreEffect::RaisesOverflow : ProjectNativeCoreEffect::Pure,
+        checked ? ProjectNativeCoreOverflowLowering::TrapUntilExceptionRuntime : ProjectNativeCoreOverflowLowering::NotApplicable,
+        "::Int32##{spelling}(other : ::Int32) : #{operation.int32_comparison? ? "::Bool" : "::Int32"}",
+        @environment,
+        @inventory,
+        @checked_int32_add.captured_sources,
+      )
     end
 
     # This authenticates the pinned free definition only. A future call-site

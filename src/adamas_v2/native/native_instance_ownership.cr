@@ -758,8 +758,9 @@ module AdamasV2
           # loops, and their SSA operands. No address or allocation is involved.
           left = op.left_id
           right = op.right_id
+          binding = op.core_binding
           return false unless left && values.includes?(left) && (right.nil? || values.includes?(right)) &&
-                              op.core_binding.try(&.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32GreaterThan))
+                              binding && binding.operation.int32_comparison? && binding.authorized_for?(ir.inventory, binding.operation)
         when .field_else?, .field_end?, .loop_start?, .loop_end?
           # The sealed validator checks the matching control markers.
           next
@@ -797,7 +798,7 @@ module AdamasV2
             return false unless op.right_id.nil? && id && values.add?(id) &&
                                 op.core_binding.try(&.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32ArrayRead))
           end
-        when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
+        when .int32_arithmetic?
           id = op.result_id
           left = op.left_id
           right = op.right_id

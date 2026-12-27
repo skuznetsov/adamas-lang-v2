@@ -97,10 +97,10 @@ describe "ProductCompiler Int32 methods with loops" do
     step = "      left = left &- 1\n"
     unsupported = "an Int32 method supports only Int32 assignments"
     unassigned = "an Int32 method reads a local that some path does not assign"
-    condition = "a condition in an Int32 method compares two Int32 values with '>'"
+    condition = "a condition in an Int32 method is one comparison of two Int32 values"
     {
       {step, "      left &-= 1\n", unsupported},
-      {step, "      left = left - 1\n", unsupported},
+      {step, "      left = left // 1 &- 1\n", unsupported},
       {step, step + "      break if left > 5\n", unsupported},
       {step, step + "      next if left > 5\n", unsupported},
       {step, step + "      return @a if left > 50\n", unsupported},
@@ -112,8 +112,8 @@ describe "ProductCompiler Int32 methods with loops" do
       {step, step + "      ::Pair.new(1, 2).read(0)\n", unsupported},
       {step, "      left = #{"(" * 63}left#{")" * 63} &- 1\n", "nests more than 64 levels deep"},
       {"    left = count\n    while left > 0", "    left = count\n    count = 1\n    while left > 0", "an Int32 method cannot assign its parameter"},
-      {"while left > 0", "while left >= 1", condition},
-      {"while left > 0", "while 1 <= left", condition},
+      {"while left > 0", "while left > 0 && count > 0", condition},
+      {"while left > 0", "while (left > 0) == true", unsupported},
       {step + "    end\n", step + "    end\n    sum\n", unassigned},
       {step + "    end\n", step + "    end\n    if count > 5\n      last = 1\n    end\n    last\n", unassigned},
       {"      @n = @n &- 3\n", "      @n = @n &- 3\n      @pair\n", "an Int32 method uses only its locals and Int32 fields of its receiver"},

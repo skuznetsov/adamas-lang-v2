@@ -34,6 +34,9 @@ module AdamasV2
       body.kind.expressions? ? children(origin, body) : [body]
     end
 
+    ARITHMETIC  = {"+", "-", "*", "&+", "&-"}
+    COMPARISONS = {">", ">=", "<", "<=", "==", "!="}
+
     # One pair of parentheses holds one expression.
     def self.unwrap(origin : ProjectSourceOrigin, node : SyntaxNode) : SyntaxNode
       return node unless node.kind.expressions_paren? && node.children.size == 1
@@ -161,8 +164,8 @@ module AdamasV2
 
     private def condition(node : SyntaxNode, depth : Int32) : Tuple(Int32, Int32, ProjectNativeCoreBinding)
       call = ProjectNativeInt32BodySource.unwrap(@origin, node)
-      operands = ProjectNativeInt32BodySource.operands(@origin, call, {">"}) ||
-                 raise refusal("UnsupportedMethodCondition", "a condition in an Int32 method compares two Int32 values with '>'", node)
+      operands = ProjectNativeInt32BodySource.operands(@origin, call, ProjectNativeInt32BodySource::COMPARISONS) ||
+                 raise refusal("UnsupportedMethodCondition", "a condition in an Int32 method is one comparison of two Int32 values", node)
       left = value(operands[0], depth + 1)
       right = value(operands[1], depth + 1)
       {left, right, binding(call)}
@@ -173,7 +176,7 @@ module AdamasV2
       if node.kind.expressions_paren? && node.children.size == 1
         return value(ProjectNativeInt32BodySource.unwrap(@origin, node), depth + 1)
       end
-      if operands = ProjectNativeInt32BodySource.operands(@origin, node, {"+", "&+", "&-"})
+      if operands = ProjectNativeInt32BodySource.operands(@origin, node, ProjectNativeInt32BodySource::ARITHMETIC)
         left = value(operands[0], depth + 1)
         right = value(operands[1], depth + 1)
         return issue { |id| ProjectNativeInstanceIROperation.binary_int32(id, left, right, binding(node), handle(node)) }
@@ -239,12 +242,9 @@ module AdamasV2
       end
       selected = @core_bindings.try do |bindings|
         case node.name
-        when "+"   then bindings.checked_int32_add_for(@inventory)
-        when "&+"  then bindings.wrapping_int32_add_for(@inventory)
-        when "&-"  then bindings.wrapping_int32_subtract_for(@inventory)
-        when ">"   then bindings.int32_greater_than_for(@inventory)
         when "[]"  then bindings.int32_array_read_for(@inventory)
         when "[]=" then bindings.int32_array_write_for(@inventory)
+        else            bindings.int32_operator_for(@inventory, node.name)
         end
       end
       selected || raise refusal("UnresolvedOperatorBinding", "operator spelling and scalar annotations do not prove the selected pinned Int32 operation", node)
@@ -265,7 +265,7 @@ module AdamasV2
     end
 
     private def unsupported(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
-      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'while', and decimal literals with '+', '&+' or '&-', and an index into an Int32 array field", node)
+      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'while', decimal literals, '+', '-', '*', '&+' and '&-', and an index into an Int32 array field", node)
     end
 
     private def refusal(code : String, message : String, node : SyntaxNode) : ProjectNativeInstanceIRRefusal
@@ -344,29 +344,29 @@ module AdamasV2
     end
 
     private def condition(kind : ProjectNativeInstanceIROperationKind, node : SyntaxNode, depth : Int32) : Nil
-      operands = ProjectNativeInt32BodySource.operands(@origin, ProjectNativeInt32BodySource.unwrap(@origin, node), {">"}) ||
+      call = ProjectNativeInt32BodySource.unwrap(@origin, node)
+      operands = ProjectNativeInt32BodySource.operands(@origin, call, ProjectNativeInt32BodySource::COMPARISONS) ||
                  raise ArgumentError.new("invalid condition in an Int32 body")
       left = value(operands[0], depth + 1)
       right = value(operands[1], depth + 1)
-      source!(take(kind, left: left, right: right, operator: ProjectNativeCoreBindingOperation::Int32GreaterThan), node)
+      source!(take(kind, left: left, right: right, operator: operator(call)), node)
     end
 
     private def value(node : SyntaxNode, depth : Int32) : Int32
       check_depth(depth)
       inner = ProjectNativeInt32BodySource.unwrap(@origin, node)
       return value(inner, depth + 1) unless inner.same?(node)
-      if operands = ProjectNativeInt32BodySource.operands(@origin, node, {"+", "&+", "&-"})
+      if operands = ProjectNativeInt32BodySource.operands(@origin, node, ProjectNativeInt32BodySource::ARITHMETIC)
         left = value(operands[0], depth + 1)
         right = value(operands[1], depth + 1)
-        kind, operator = case node.name
-                         when "+"
-                           {ProjectNativeInstanceIROperationKind::CheckedAddInt32, ProjectNativeCoreBindingOperation::Int32CheckedAdd}
-                         when "&+"
-                           {ProjectNativeInstanceIROperationKind::WrappingAddInt32, ProjectNativeCoreBindingOperation::Int32WrappingAdd}
-                         else
-                           {ProjectNativeInstanceIROperationKind::WrappingSubtractInt32, ProjectNativeCoreBindingOperation::Int32WrappingSubtract}
-                         end
-        op = take(kind, result: @next_id, left: left, right: right, operator: operator)
+        kind = case node.name
+               when "+"  then ProjectNativeInstanceIROperationKind::CheckedAddInt32
+               when "-"  then ProjectNativeInstanceIROperationKind::CheckedSubtractInt32
+               when "*"  then ProjectNativeInstanceIROperationKind::CheckedMultiplyInt32
+               when "&+" then ProjectNativeInstanceIROperationKind::WrappingAddInt32
+               else           ProjectNativeInstanceIROperationKind::WrappingSubtractInt32
+               end
+        op = take(kind, result: @next_id, left: left, right: right, operator: operator(node))
       elsif name = ProjectNativeInt32BodySource.variable(node)
         if id = ProjectNativeInt32BodySource.parameter_id(@method, name)
           return id
@@ -393,6 +393,10 @@ module AdamasV2
       source!(op, node)
       @next_id += 1
       @next_id - 1
+    end
+
+    private def operator(node : SyntaxNode) : ProjectNativeCoreBindingOperation
+      ProjectNativeCoreBindingOperation.for_int32_operator?(node.name) || raise ArgumentError.new("invalid operator in an Int32 body")
     end
 
     private def array_index(node : SyntaxNode, length : Int32, depth : Int32) : Int32
