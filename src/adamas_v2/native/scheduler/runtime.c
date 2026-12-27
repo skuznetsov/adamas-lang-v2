@@ -57,7 +57,10 @@ static void ad_wake(ad_run *r, ad_task *t)
 #if AD_HAS_TIMER
 static uint64_t ad_now(ad_run *r)
 {
-#if defined(__linux__) && AD_NO_ALLOC
+#if AD_REPLAY
+    /* Zero denotes no deadline. At most MAX_STEPS waits of INT32_MAX ms. */
+    uint64_t now = 1 + r->plan->elapsed_ms * UINT64_C(1000000);
+#elif defined(__linux__) && AD_NO_ALLOC
     struct timespec ts;
     int rc = ad_sys_clock(&ts);
     uint64_t now = 0;
@@ -128,6 +131,9 @@ static void ad_drop_fd(ad_run *r, ad_task *t)
         fd = r->fds[i];
         r->owners[i] = -1;
         r->fds[i] = -1;
+#if AD_REPLAY
+        if (fd >= 0) r->plan->closed |= UINT64_C(1) << i;
+#else
         int rc = fd >= 0 ? ad_sys_close(fd) : 0;
         if (rc < 0) {
             int e = AD_ERROR(rc);
@@ -135,6 +141,7 @@ static void ad_drop_fd(ad_run *r, ad_task *t)
                 r->cleanup = e;
             ad_fail(r, AD_CLOSE, e);
         }
+#endif
     }
 }
 #else
@@ -564,7 +571,11 @@ static void ad_read_progress(ad_run *r, ad_task *t)
     int i, id = t->io_id;
     if (!ad_io_owned(r, t, id))
         return;
+#if AD_REPLAY
+    n = ad_replay_transfer(r, id, bytes, NULL);
+#else
     n = ad_sys_read(r->fds[id], bytes, (size_t)(t->width - t->have));
+#endif
     if (n < 0) {
         int e = AD_ERROR(n);
         if (e == EINTR || e == EAGAIN || e == EWOULDBLOCK)
@@ -629,7 +640,11 @@ static void ad_write_progress(ad_run *r, ad_task *t)
         return;
     for (i = 0; i < remaining; ++i)
         bytes[i] = (unsigned char)(t->prefix >> (8 * (remaining - i - 1)));
+#if AD_REPLAY
+    n = ad_replay_transfer(r, id, NULL, bytes);
+#else
     n = ad_sys_write(r->fds[id], bytes, (size_t)remaining);
+#endif
     if (n < 0) {
         int e = AD_ERROR(n);
         if (e == EINTR || e == EAGAIN || e == EWOULDBLOCK)
@@ -770,7 +785,13 @@ static void ad_poll(ad_run *r, uint64_t next)
 #endif
     if (!n && ms == 0)
         return;
+#if AD_REPLAY
 #if AD_HAS_READ || AD_HAS_WRITE
+    rc = ad_replay_poll(r, watches, n, ms);
+#else
+    rc = ad_replay_poll(r, NULL, 0, ms);
+#endif
+#elif AD_HAS_READ || AD_HAS_WRITE
     rc = ad_poll_wait(n ? watches : NULL, (nfds_t)n, ms);
 #else
     rc = ad_poll_wait(NULL, 0, ms);
@@ -810,7 +831,7 @@ static void ad_poll(ad_run *r, uint64_t next)
 static void ad_poll(ad_run *r, uint64_t next) { (void)r; (void)next; }
 #endif
 
-#if AD_HAS_IO
+#if AD_HAS_IO || AD_REPLAY
 static int ad_overlap(uintptr_t a, size_t a_size, uintptr_t b, size_t b_size)
 {
     return a <= b ? b - a < a_size : a - b < b_size;
@@ -821,7 +842,10 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
 {
     int i;
     ad_task *root = &r->tasks[0];
-#if AD_HAS_IO
+#if AD_REPLAY
+    (void)slots;
+    if (!ad_replay_admit(r, nslots)) return;
+#elif AD_HAS_IO
     int32_t *checked_slots[AD_MAX_FDS];
     int checked_fds[AD_MAX_FDS];
     int j;
@@ -981,6 +1005,9 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
         if (r->tasks[id].state != AD_READY)
             continue;
         r->tasks[id].state = AD_RUNNING;
+#if AD_REPLAY
+        if (!ad_replay_dispatch(r, id)) break;
+#endif
         ad_step(r, &r->tasks[id]);
         if (r->tasks[id].state == AD_RUNNING)
             ad_wake(r, &r->tasks[id]);

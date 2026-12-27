@@ -40,6 +40,7 @@ module AdamasV2
     getter span : SourceSpan
     getter cases = [] of String
     getter? no_alloc : Bool = false
+    getter? replay : Bool = false
     # Descriptor identities are frame offsets, including multiword arguments.
     # Anonymous blocks inherit the enclosing function's offsets unchanged.
     private alias Descriptor = Tuple(String, Int32)
@@ -56,11 +57,11 @@ module AdamasV2
     @workers = {} of String => Worker
     @frame = Frame.new
 
-    def self.lower?(origins : ProjectSourceOrigins) : self?
+    def self.lower?(origins : ProjectSourceOrigins, *, replay : Bool = false) : self?
       tree = origins.root_origin.tree
       return unless tree.language_profile.experimental_adamas?
       return unless scheduled?(tree)
-      program = new(tree)
+      program = new(tree, replay)
       if origins.origin_count != 1 || origins.require_edge_count != 0
         raise NativeBackendAbort.new(NativeDiagnosticCode::UnsupportedSyntax,
           "scheduled tasks require a single Adamas source unit", program.span)
@@ -107,7 +108,7 @@ module AdamasV2
       node.kind.path? && !node.path_is_absolute && node.child_count == 1 && tree.resolve(node.children.first).name == name
     end
 
-    private def initialize(@tree : SyntaxTree)
+    private def initialize(@tree : SyntaxTree, @replay : Bool)
       @span = @tree.resolve(@tree.root).span
     end
 
@@ -153,6 +154,10 @@ module AdamasV2
         statements(function_body(worker.node), true, worker.node)
       end
       propagate_access
+      if replay?
+        reject(root, "scheduler replay requires a named no alloc export") unless export && no_alloc?
+        @name = "#{@name}_replay"
+      end
     end
 
     # Propagate both access bits back to each caller before any host slot
@@ -179,7 +184,11 @@ module AdamasV2
                  !node.visibility && !node.is_abstract
       reject(node, "scheduled functions require a plain signature or a fallible root worker") unless plain || fallible
       items = children(parts.first)
-      items.pop if items.last?.try(&.kind.no_alloc_restriction?)
+      if items.last?.try(&.kind.no_alloc_restriction?)
+        items.pop
+      elsif exported && replay?
+        reject(node, "scheduler replay requires a named no alloc export")
+      end
       task = Kind::Task
       if fallible
         marker = items.pop?

@@ -19,13 +19,13 @@ private module LinuxSchedulerSpec
   end
 
   def self.compile(directory : String, source : String, arch : String, mode = "debug",
-                   *, harness = false, profile = manifest(arch)) : AdamasV2::NativeCompileResult
+                   *, harness = false, profile = manifest(arch), replay = false) : AdamasV2::NativeCompileResult
     target = "#{arch}-unknown-linux-gnu"
     root = File.join(directory, "main.adm")
     File.write(root, source)
     snapshot = AdamasV2::SpecSupport::HostedCleanup.session(directory).run(root_path: root, target: target)
     snapshot.readiness.ready_for_semantic_phase?.should be_true, snapshot.diagnostics.first?.try(&.message)
-    AdamasV2::NativeSliceCompiler.new(profile).compile(snapshot, File.join(directory, "out"), target, mode, harness: harness)
+    AdamasV2::NativeSliceCompiler.new(profile, scheduler_replay: replay).compile(snapshot, File.join(directory, "out"), target, mode, harness: harness)
   end
 
   def self.check_elf(path : String, arch : String, kind : Int32) : Nil
@@ -51,8 +51,8 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
-  %w(ad_first_success ad_race_decide ad_issue_ticket).each do |helper|
-    it "refuses an allocation in #{helper} before publishing the race" do
+  %w(ad_first_success ad_race_decide ad_issue_ticket ad_replay_poll ad_replay_transfer ad_replay_dispatch).each do |helper|
+    it "refuses an allocation in #{helper} before publishing the scheduler" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-race-effect") do |dir|
         path, document = LinuxSchedulerSpec.local_profile(dir, "aarch64")
         clang = document["tools"]["clang"].as_h
@@ -76,8 +76,10 @@ describe "Linux scheduler no alloc publication" do
         clang["path"] = JSON::Any.new(wrapper)
         clang["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(wrapper)))
         File.write(path, document.to_json)
-        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/first_success.adm"))
-        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path)
+        replay = helper.starts_with?("ad_replay_")
+        fixture = replay ? "first_pipe" : "first_success"
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler", "#{fixture}.adm"))
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path, replay: replay)
         diagnostic = result.diagnostic.not_nil!
         diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
         diagnostic.message.should contain("unverified call malloc in #{helper}")

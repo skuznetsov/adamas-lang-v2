@@ -467,6 +467,56 @@ macros in `<unistd.h>`. Use a different export name in such cases.
 | OVERFLOW | Checked integer arithmetic overflow |
 | LOST | A descriptor was reported invalid |
 
+## Repeatable schedules
+
+Compile a named scheduled `fun` marked `no alloc` with
+`--experimental-adamas --scheduler-replay` to test its ordinary task
+bodies, FIFO dispatcher, ownership, timer expiry and channel selection.
+The generated entry point has the suffix `_replay`. Its argument list
+retains scalar parameters in order, replaces all descriptor parameters
+with one script after the scalars, and ends with the result pointer.
+The ordinary build keeps its original ABI. The two objects can be linked
+into one client using the two generated headers under distinct filenames.
+
+For [timeline.adm](../spec/native/fixtures/hosted_scheduler/timeline.adm)
+the following script makes the right pipe ready immediately. The left
+byte remains available to a future read until cancellation closes its slot.
+
+```c
+#include "scalar_export.h"
+struct timeline_replay_plan plan = {0};
+struct timeline_replay_result result;
+plan.count = 2;
+plan.events[0] = (struct timeline_replay_event){0, 0, TIMELINE_REPLAY_READ, 'L'};
+plan.events[1] = (struct timeline_replay_event){0, 1, TIMELINE_REPLAY_READ, 'R'};
+int status = timeline_replay(0, &plan, &result);
+```
+
+- The caller owns disjoint aligned plan and result storage for the call.
+  Supply 0–64 events in nondecreasing nonnegative milliseconds. Descriptor
+  slots start at zero in declaration order. Each READ supplies one byte.
+  WRITE checks one byte against the expected output. EOF takes zero and
+  persists for later reads. No further input may follow EOF on that slot.
+  A malformed script fails before dispatch. A wrong output byte fails
+  at that transfer. Both report INVALID and the event index in detail.
+- The clock starts at zero. An empty runnable queue advances it to the
+  earliest timer or matching pending I/O. Unwatched events cannot block
+  another slot or direction. At equal times the normal poll path can
+  consume input, then expired waits are published before a woken sender
+  can dispatch. An indefinite wait with no possible event yields DEADLOCK.
+- Inspect `elapsed_ms`, the `consumed` event bitmap, the `closed` slot
+  bitmap and `trace[0..steps)` for dispatch time, task slot and program
+  counter. Every invocation resets these outputs. A permanently runnable
+  task can prevent time advancing. A 1025th dispatch returns LIMIT with
+  the 1024 recorded steps intact. Program counters are specific to the
+  compiled program. This is deterministic replay of a supplied script,
+  with no claim to enumerate every interleaving.
+- The [boundary test](../spec/native/adamas_scheduler_replay_spec.cr)
+  enumerates the eleven integral arrival times from 0 through 10 ms for
+  one 5 ms deadline. The [timeline client](../spec/native/fixtures/hosted_scheduler/timeline.c)
+  compares native pipes and virtual events, then changes readiness and
+  repeats each trace. Reproduce on Linux with `--case timeline`.
+
 ## Reproduction
 
 With the pinned compiler and a verified hosted toolchain manifest, run

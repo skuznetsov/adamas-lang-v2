@@ -25,7 +25,7 @@ module AdamasV2
         raise NativeBackendAbort.new(NativeDiagnosticCode::UnsupportedSyntax,
           "scheduled export '#{name}' conflicts with the Linux host ABI", program.span)
       end
-      header = ScalarCExportHeader.new(name, scheduled_slots: program.scheduled_slots)
+      header = ScalarCExportHeader.new(name, scheduled_slots: program.scheduled_slots, replay: program.replay?)
       File.write(File.join(stage, "scalar_export.h"), header.declaration)
       probe = File.join(work, "client.c")
       File.write(probe, header.syntax_probe)

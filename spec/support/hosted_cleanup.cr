@@ -50,7 +50,7 @@ module AdamasV2::SpecSupport::HostedCleanup
       .sub("high * 256 + low", sum)
   end
 
-  def self.check(mode : String, extension : String, source : String, client : String, *, trap : Bool = false, descriptor : Bool = false, pending : Bool = false, scheduler_selectors : Array(Int32)? = nil, interposer : String? = nil) : Nil
+  def self.check(mode : String, extension : String, source : String, client : String, *, trap : Bool = false, descriptor : Bool = false, pending : Bool = false, scheduler_selectors : Array(Int32)? = nil, interposer : String? = nil, replay : Bool = false, compare_native : Bool = false) : Nil
     manifest_path = AdamasV2::SpecSupport.toolchain_manifest_path
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scope-cleanup") do |directory|
       root = File.join(directory, "main.adm")
@@ -59,7 +59,7 @@ module AdamasV2::SpecSupport::HostedCleanup
       witness = File.join(directory, "witness.c")
       File.write(witness, client)
       product = AdamasV2::ProductCompiler.new(
-        session: session(directory), native_compiler: AdamasV2::NativeSliceCompiler.new(manifest_path),
+        session: session(directory), native_compiler: AdamasV2::NativeSliceCompiler.new(manifest_path, scheduler_replay: replay),
       ).compile(root_path: root, output_directory: output, target: AdamasV2::PinnedCrystalProfileLock::TARGET, mode: mode)
       product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message) ||
                                         product.snapshot.diagnostics.first?.try(&.message)
@@ -109,6 +109,16 @@ module AdamasV2::SpecSupport::HostedCleanup
                   language + ["-Wall", "-Wextra", "-Werror", "-I", File.dirname(paths[:header_path]),
                               witness, "-x", "none",
                               paths[:object_path], "-o", executable]
+      if compare_native
+        raise "native comparison requires replay" unless replay
+        native = AdamasV2::NativeSliceCompiler.new(manifest_path).compile(
+          product.snapshot, File.join(directory, "native"), AdamasV2::PinnedCrystalProfileLock::TARGET, mode)
+        native.success?.should be_true, native.diagnostic.try(&.message)
+        built = native.export_paths.not_nil!
+        File.rename(paths[:header_path], File.join(output, "replay_export.h"))
+        File.copy(built[:header_path], paths[:header_path])
+        arguments << built[:object_path]
+      end
       log = IO::Memory.new
       clang = manifest["tools"]["clang"]["path"].as_s
       env = {"DEVELOPER_DIR" => sdk["developer_dir"].as_s, "SDKROOT" => sdk["path"].as_s}

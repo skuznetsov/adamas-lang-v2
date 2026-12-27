@@ -35,6 +35,7 @@ module AdamasV2
         options.toolchain_manifest,
         pinned_configuration.as?(PinnedCrystalSourceEnvironment),
         instance_optimization: options.mode == "release" ? NativeInstanceOptimizationMode::ElideLocalOwnership : NativeInstanceOptimizationMode::Direct,
+        scheduler_replay: options.scheduler_replay,
       )
     ).compile(
       root_path: File.expand_path(options.source, source_provider.context.canonical_project_root),

@@ -20,10 +20,11 @@ module AdamasV2
     @statuses : Array(Tuple(String, Int32))
     getter? scheduled : Bool = false
     @scheduled_write = false
+    @replay = false
 
     SCHEDULER_STATUSES = %w(OK DEADLOCK CLOSED CANCELLED LIMIT INVALID IO SHORT OVERFLOW CLOCK CLOSE LOST)
 
-    def initialize(@name : String, *, scheduled_slots : Array(Int32))
+    def initialize(@name : String, *, scheduled_slots : Array(Int32), @replay : Bool = false)
       @scheduled = true
       @kind = ScalarExportKind::Scalar
       @descriptor = false
@@ -31,6 +32,14 @@ module AdamasV2
       @result_type = "int32_t"
       prefix = @name.underscore.upcase
       @statuses = SCHEDULER_STATUSES.map_with_index { |status, index| {"#{prefix}_#{status}", index} }
+      if @replay
+        {"READ" => 1, "EOF" => 2, "WRITE" => 3, "MAX_EVENTS" => 64, "MAX_STEPS" => 1024}.each do |label, value|
+          @statuses << {"#{prefix}_#{label}", value}
+        end
+        @parameters = (scheduled_slots.select(&.zero?).map { "int32_t" } +
+                       ["struct #{@name}_plan *plan", "struct #{@name}_result *out"]).join(", ")
+        return
+      end
       @scheduled_write = scheduled_slots.any? { |access| access & 2 != 0 }
       parameters = scheduled_slots.map do |access|
         case access
@@ -148,7 +157,28 @@ module AdamasV2
           io << @statuses.map { |name, value| "  #{name} = #{value}" }.join(",\n")
           io << "\n};\n\n"
         end
-        if @scheduled
+        if @replay
+          prefix = @name.underscore.upcase
+          io << <<-C
+          /* Exclusive plan and out must be disjoint. Supply count and events in
+           * nondecreasing virtual milliseconds. Slots number descriptor arguments
+           * from zero. READ supplies a byte, WRITE expects a byte, EOF takes zero.
+           * Each run resets elapsed_ms, both bitmaps and the valid trace length.
+           * consumed indexes events, closed indexes slots. LIMIT stops at MAX_STEPS.
+           * Inspect value only on OK. INVALID reports a bad event index in detail. */
+          struct #{@name}_event { int32_t at_ms, slot, op, byte; };
+          struct #{@name}_step { uint64_t at_ms; int32_t task, pc; };
+          struct #{@name}_plan {
+            int32_t count;
+            struct #{@name}_event events[#{prefix}_MAX_EVENTS];
+            uint64_t elapsed_ms, consumed, closed;
+            int32_t steps;
+            struct #{@name}_step trace[#{prefix}_MAX_STEPS];
+          };
+          struct #{@name}_result { int32_t value, detail, cleanup; };
+
+          C
+        elsif @scheduled
           io << "/* A run joins all tasks. Inspect value only on OK. detail reports the first\n"
           io << " * failure and cleanup the first close errno. Exclusive nonblocking descriptor\n"
           io << " * slots must be disjoint from out and each other. Transfer writes -1. */\n"
@@ -216,6 +246,10 @@ module AdamasV2
       @statuses.each { |status| names << status[0] }
       names << "out" unless @statuses.empty?
       names.concat(["#{@name}_result", "value", "detail", "cleanup"]) if @scheduled
+      if @replay
+        names.concat(["#{@name}_event", "#{@name}_step", "#{@name}_plan"])
+        names.concat(%w(plan at_ms slot op byte task pc count events elapsed_ms consumed closed steps trace))
+      end
       if @pending
         names.concat(["#{@name}_state", "#{@name}_task", "opaque", "state", "action", "slot",
                       "status", "result", "tasks", "count", "timeout_ms"])

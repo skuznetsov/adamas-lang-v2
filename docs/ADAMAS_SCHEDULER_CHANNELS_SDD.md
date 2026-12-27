@@ -135,6 +135,25 @@ runtime, the manifested toolchain and the selected kernel ABI.
    compiler-generated canary checks and removes the external reporting
    routine. Corruption traps instead of invoking libc diagnostics.
 
+### Scripted execution
+
+The [replay profile](ADAMAS_SCHEDULER_SDD.md#repeatable-schedules)
+replaces the kernel adapter at compile time. It keeps the sealed source
+checks, ready queue, transfer and cancellation paths, protected IR and
+final object verification. The admitted kernel helper set is empty even
+for a source program containing timers or descriptor operations. The
+[adapter](../src/adamas_v2/native/scheduler/replay.h) uses a caller-owned
+fixed script and trace plus a pointer and EOF bitmap inside the bounded
+run. There are no host callbacks. An event or trace overflow cannot
+switch to a heap allocation or to native I/O.
+
+The [publication probes](../spec/native/adamas_scheduler_linux_spec.cr)
+inject an otherwise unused allocation directly into the polling, byte
+transfer and dispatch helpers before optimization. The Darwin client
+also checks the replay object for zero kernel transitions and measures
+heap calls around actual invocations. Refresh these checks after changing
+the adapter, runtime, target or toolchain.
+
 ### Darwin kernel calls and trust boundary
 
 The [private runtime](../src/adamas_v2/native/scheduler/kernel.h) targets

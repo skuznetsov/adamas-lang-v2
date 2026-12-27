@@ -1,0 +1,49 @@
+fun timeline(left : BorrowedInt32, right : BorrowedInt32, mode : Int32) : Int32 no alloc
+  scope do
+    left_ready = Channel(Int32).new
+    right_ready = Channel(Int32).new
+    timer_ready = Channel(Int32).new
+
+    left_task = spawn do
+      if mode == 1
+        sleep_ms(3000)
+      else
+        sleep_ms(1000)
+      end
+      value = left.await_bytes(1)
+      left_ready.send(value)
+      value
+    end
+
+    right_task = spawn do
+      if mode == 1
+        sleep_ms(3000)
+      end
+      value = right.await_bytes(1)
+      right_ready.send(value)
+      value
+    end
+
+    timer_task = spawn do
+      if mode == 1
+        sleep_ms(5000)
+      else
+        sleep_ms(3000)
+      end
+      timer_ready.send(77)
+      77
+    end
+
+    limit = 5000
+    if mode == 1
+      limit = 1000
+    end
+    selected = Channel.select_for(limit, -90, left_ready, right_ready, timer_ready)
+    arm = Channel.selected
+
+    left_task.cancel
+    right_task.cancel
+    timer_task.cancel
+    selected + arm * 100
+  end
+end

@@ -12,6 +12,7 @@ module AdamasV2
     getter mode : String
     getter pinned_profile : PinnedCrystalProfilePaths?
     getter experimental_adamas : Bool
+    getter scheduler_replay : Bool
 
     def initialize(
       @project_root : String,
@@ -22,6 +23,7 @@ module AdamasV2
       @mode : String,
       @pinned_profile : PinnedCrystalProfilePaths? = nil,
       @experimental_adamas : Bool = false,
+      @scheduler_replay : Bool = false,
     )
     end
   end
@@ -56,7 +58,7 @@ module AdamasV2
     }
 
     HELP = <<-TEXT
-    Usage: adamas-v2 --project-root DIR --source FILE --output-dir DIR --toolchain-manifest FILE --target TRIPLE [--mode debug|release] [--experimental-adamas] [--pinned-crystal-authority FILE --pinned-crystal-src-root DIR --pinned-crystal-lib-root DIR]
+    Usage: adamas-v2 --project-root DIR --source FILE --output-dir DIR --toolchain-manifest FILE --target TRIPLE [--mode debug|release] [--experimental-adamas [--scheduler-replay]] [--pinned-crystal-authority FILE --pinned-crystal-src-root DIR --pinned-crystal-lib-root DIR]
     TEXT
 
     @compile : Proc(CompileCommandOptions, ProductCompileResult)
@@ -101,6 +103,7 @@ module AdamasV2
       values = {} of Symbol => String
       seen = Set(Symbol).new
       experimental_adamas = false
+      scheduler_replay = false
       index = 0
 
       while index < arguments.size
@@ -108,6 +111,12 @@ module AdamasV2
         if option == "--experimental-adamas"
           return nil if experimental_adamas
           experimental_adamas = true
+          index += 1
+          next
+        end
+        if option == "--scheduler-replay"
+          return nil if scheduler_replay
+          scheduler_replay = true
           index += 1
           next
         end
@@ -128,6 +137,7 @@ module AdamasV2
 
       required = [:project_root, :source, :output_directory, :toolchain_manifest, :target]
       return nil unless required.all? { |key| seen.includes?(key) }
+      return nil if scheduler_replay && !experimental_adamas
       mode = values[:mode]? || "debug"
       return nil unless mode.in?("debug", "release")
 
@@ -151,6 +161,7 @@ module AdamasV2
         mode,
         pinned_profile,
         experimental_adamas,
+        scheduler_replay,
       )
     end
 

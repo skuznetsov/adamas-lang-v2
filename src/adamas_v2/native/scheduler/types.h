@@ -79,6 +79,10 @@ typedef struct {
     int queue[AD_MAX_TASKS], head, ready, count, nchan, nfds, pool_used;
     int error, detail, cleanup;
     uint64_t ticket;
+#if AD_REPLAY
+    struct AD_PLAN *plan;
+    uint64_t eof;
+#endif
 #if AD_NO_ALLOC && AD_HAS_TIMER && !defined(__linux__)
     uint32_t timebase[2];
 #endif
@@ -98,7 +102,7 @@ static void ad_copy(int32_t *dst, const int32_t *src, int width)
 }
 
 /* The compiler specializes host capabilities for each generated program. */
-#if AD_HAS_IO
+#if AD_HAS_IO || AD_REPLAY
 /* Access bits for the statically observed use of a descriptor slot. */
 static int ad_slot_access(int index);
 #endif

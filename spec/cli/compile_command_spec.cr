@@ -115,6 +115,7 @@ describe AdamasV2::CompileCommand do
     options.mode.should eq("release")
     options.pinned_profile.should be_nil
     options.experimental_adamas.should be_false
+    options.scheduler_replay.should be_false
     probe.calls.should eq(1)
   end
 
@@ -165,6 +166,7 @@ describe AdamasV2::CompileCommand do
     JSON.parse(stdout.to_s)["status"].as_s.should eq("compiled")
     options = probe.last_options.not_nil!
     options.experimental_adamas.should be_true
+    options.scheduler_replay.should be_false
     profile = options.pinned_profile.not_nil!
     profile.authority_path.should eq("/private/tmp/source-authority-v1.json")
     profile.pin_src_root.should eq("/private/tmp/crystal/src")
@@ -241,6 +243,8 @@ describe AdamasV2::CompileCommand do
       ["--unknown"],
       ["positional.cr"],
       valid + ["--experimental-adamas", "--experimental-adamas"],
+      valid + ["--scheduler-replay"],
+      valid + ["--experimental-adamas", "--scheduler-replay", "--scheduler-replay"],
       valid + ["--experimental-adamas", "true"],
       duplicate,
       invalid_mode,
@@ -268,6 +272,30 @@ describe AdamasV2::CompileCommand do
     probe.calls.should eq(0)
   end
 
+  it "accepts scheduler replay only with the experimental Adamas profile" do
+    snapshot = product_cli_test_snapshot("scheduler-replay")
+    probe = ProductCliCallbackProbe.new(AdamasV2::ProductCompileResult.new(
+      snapshot,
+      AdamasV2::NativeCompileResult.new("/private/tmp/product-output/program", nil)
+    ))
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+
+    exit_code = product_cli_command(probe).run(
+      product_cli_valid_arguments + ["--experimental-adamas", "--scheduler-replay"],
+      stdout,
+      stderr
+    )
+
+    exit_code.should eq(0)
+    stderr.to_s.should eq("")
+    JSON.parse(stdout.to_s)["status"].as_s.should eq("compiled")
+    options = probe.last_options.not_nil!
+    options.experimental_adamas.should be_true
+    options.scheduler_replay.should be_true
+    probe.calls.should eq(1)
+  end
+
   it "prints standalone help without invoking compilation or emitting JSON" do
     snapshot = product_cli_test_snapshot("help")
     probe = ProductCliCallbackProbe.new(AdamasV2::ProductCompileResult.new(
@@ -281,6 +309,7 @@ describe AdamasV2::CompileCommand do
 
     exit_code.should eq(0)
     stdout.to_s.should contain("--project-root")
+    stdout.to_s.should contain("--scheduler-replay")
     stdout.to_s.starts_with?("{").should be_false
     stderr.to_s.should eq("")
     probe.calls.should eq(0)

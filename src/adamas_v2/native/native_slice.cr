@@ -43,6 +43,7 @@ module AdamasV2
       *,
       @scalar_optimization : ScalarOptimizationMode = ScalarOptimizationMode::Direct,
       @instance_optimization : NativeInstanceOptimizationMode = NativeInstanceOptimizationMode::Direct,
+      @scheduler_replay : Bool = false,
     )
     end
 
@@ -88,7 +89,11 @@ module AdamasV2
       restrictions = ScalarRestrictionNativePreflight.new(origins)
       # Only a fully lowered, sealed scheduler program may vouch for its
       # passive declaration nodes. Other project routes get no exemptions.
-      scheduled = SchedulerProgram.lower?(origins) if restrictions.scheduler_eligible?
+      scheduled = SchedulerProgram.lower?(origins, replay: @scheduler_replay) if restrictions.scheduler_eligible?
+      if @scheduler_replay && (!scheduled || scheduled.name.nil? || !scheduled.no_alloc?)
+        return failure(NativeDiagnosticCode::UnsupportedSyntax,
+          "scheduler replay requires a scheduled no alloc Adamas export")
+      end
       linux = SchedulerKernel.linux?(target)
       if linux && (!scheduled || !scheduled.no_alloc? || @pinned_environment)
         return failure(NativeDiagnosticCode::TargetMismatch,
@@ -270,6 +275,10 @@ module AdamasV2
       harness : Bool = false,
     ) : NativeCompileResult
       staging = nil.as(String?)
+      if @scheduler_replay
+        return failure(NativeDiagnosticCode::UnsupportedSyntax,
+          "scheduler replay requires a sealed Adamas scheduler export")
+      end
       return failure(NativeDiagnosticCode::BackendFailure, "mode must be debug or release") unless mode.in?("debug", "release")
 
       toolchain = NativeToolchain.new(@toolchain_manifest)

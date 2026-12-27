@@ -17,11 +17,13 @@ module AdamasV2
       {{ read_file("#{__DIR__}/linux_kernel.h") }}
     end
     RUNTIME = {{ read_file("#{__DIR__}/types.h") }} + "\n" +
-              KERNEL + "\n" +
+              "\n#if AD_REPLAY\n" + {{ read_file("#{__DIR__}/replay.h") }} +
+              "\n#else\n" + KERNEL + "\n#endif\n" +
               {{ read_file("#{__DIR__}/runtime.c") }} + "\n" +
               {{ read_file("#{__DIR__}/channels.c") }}
 
     def host_effects : SchedulerHostEffects
+      return SchedulerHostEffects.new(false, false, false, false) if replay?
       SchedulerHostEffects.new(@has_io, @has_timer, @has_read, @has_write)
     end
 
@@ -42,8 +44,17 @@ module AdamasV2
         io << "#define AD_HAS_TIMER " << (@has_timer ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ " << (@has_read ? 1 : 0) << "\n"
         io << "#define AD_HAS_WRITE " << (@has_write ? 1 : 0) << "\n"
+        io << "#define AD_REPLAY " << (replay? ? 1 : 0) << "\n"
+        if replay?
+          name = @name.not_nil!
+          io << "#include \"scalar_export.h\"\n"
+          io << "#define AD_PLAN #{name}_plan\n#define AD_EVENT #{name}_event\n"
+          %w(READ WRITE EOF MAX_EVENTS MAX_STEPS).each do |label|
+            io << "#define AD_REPLAY_#{label} #{name.underscore.upcase}_#{label}\n"
+          end
+        end
         io << RUNTIME << "\n"
-        if @has_io
+        if @has_io || replay?
           io << "static int ad_slot_access(int index) {\n"
           index = 0
           scheduled_slots.each do |access|
@@ -75,22 +86,32 @@ module AdamasV2
       ScalarCExportHeader::SCHEDULER_STATUSES.each do |status|
         io << "_Static_assert(AD_#{status} == #{name.underscore.upcase}_#{status}, \"scheduler status ABI\");\n"
       end
-      signature = @params.map_with_index { |(_, kind), i| "int32_t #{kind.descriptor? ? "*" : ""}a#{i}" }
+      signature = [] of String
+      @params.each_with_index do |(_, kind), i|
+        next if replay? && kind.descriptor?
+        signature << "int32_t #{kind.descriptor? ? "*" : ""}a#{i}"
+      end
+      signature << "struct #{name}_plan *plan" if replay?
       signature << "struct #{name}_result *out"
       io << "int32_t #{name}(#{signature.join(", ")}) {\n"
       io << "  if (!out || (uintptr_t)out % _Alignof(struct #{name}_result)) return AD_INVALID;\n"
+      if replay?
+        io << "  if (!plan || (uintptr_t)plan % _Alignof(struct #{name}_plan) ||\n"
+        io << "      ad_overlap((uintptr_t)plan, sizeof(*plan), (uintptr_t)out, sizeof(*out))) return AD_INVALID;\n"
+      end
       io << "  ad_run r; ad_zero(&r, sizeof(r));\n"
+      io << "  r.plan = plan;\n" if replay?
       slots = [] of String
       @params.each_with_index do |(_, kind), i|
         if kind.descriptor?
-          io << "  if (!a#{i} || ad_overlap((uintptr_t)a#{i}, sizeof(*a#{i}), (uintptr_t)out, sizeof(*out))) return AD_INVALID;\n"
+          io << "  if (!a#{i} || ad_overlap((uintptr_t)a#{i}, sizeof(*a#{i}), (uintptr_t)out, sizeof(*out))) return AD_INVALID;\n" unless replay?
           io << "  r.tasks[0].v[#{i}] = #{slots.size};\n"
           slots << "a#{i}"
         else
           io << "  r.tasks[0].v[#{i}] = a#{i};\n"
         end
       end
-      pointers = slots.empty? ? "NULL" : "(int32_t *[]){#{slots.join(", ")}}"
+      pointers = replay? || slots.empty? ? "NULL" : "(int32_t *[]){#{slots.join(", ")}}"
       io << "  ad_execute(&r, #{pointers}, #{slots.size});\n"
       io << "  out->value = r.error ? 0 : r.tasks[0].result;\n"
       io << "  out->detail = r.detail; out->cleanup = r.cleanup; return r.error;\n}\n"
@@ -103,7 +124,7 @@ module AdamasV2
         return compile_linux_scheduler(program, stage, destination, mode, harness)
       end
       if name = program.name
-        header = ScalarCExportHeader.new(name, scheduled_slots: program.scheduled_slots)
+        header = ScalarCExportHeader.new(name, scheduled_slots: program.scheduled_slots, replay: program.replay?)
         File.write(File.join(stage, "scalar_export.h"), header.declaration)
         ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, stage, program.span)
       end
