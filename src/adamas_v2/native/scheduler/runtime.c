@@ -388,7 +388,8 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
     }
     for (i = 0; i < nslots; ++i) {
         int32_t *slot = slots[i];
-        int fd, flags;
+        int fd, flags, mode, rc;
+        struct pollfd watch;
         if (!slot || (uintptr_t)slot % _Alignof(int32_t) != 0 ||
             ad_overlap((uintptr_t)slot, sizeof(*slot), (uintptr_t)r, sizeof(*r)) ||
             ad_overlap((uintptr_t)slot, sizeof(*slot), (uintptr_t)slots,
@@ -414,6 +415,34 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
         } while (flags < 0 && errno == EINTR);
         if (flags < 0 || !(flags & O_NONBLOCK)) {
             ad_fail(r, AD_INVALID, flags < 0 ? errno : 0);
+            return;
+        }
+        mode = flags & O_ACCMODE;
+        /* O_EVTONLY and O_EXEC can appear as O_RDONLY in F_GETFL even
+         * though read cannot consume data from them. */
+        if ((mode != O_RDONLY && mode != O_RDWR) || (flags & O_EVTONLY)
+#ifdef O_EXEC
+            || (flags & O_EXEC)
+#endif
+        ) {
+            ad_fail(r, AD_INVALID, 0);
+            return;
+        }
+        /* A descriptor that cannot be watched must be rejected while the
+         * caller still owns the entire batch. Darwin can report POLLNVAL
+         * for open devices such as /dev/null; those are not schedulable. */
+        do {
+            watch.fd = fd;
+            watch.events = POLLIN;
+            watch.revents = 0;
+            rc = poll(&watch, 1, 0);
+        } while (rc < 0 && errno == EINTR);
+        if (rc < 0) {
+            ad_fail(r, AD_IO, errno);
+            return;
+        }
+        if (watch.revents & POLLNVAL) {
+            ad_fail(r, AD_INVALID, EBADF);
             return;
         }
         checked_slots[i] = slot;

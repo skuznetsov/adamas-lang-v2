@@ -100,8 +100,10 @@ A `BorrowedInt32` parameter borrows the **slot** during admission. Its
 content is a descriptor offered for transfer. The host supplies distinct,
 valid, aligned, writable slots, disjoint from the result and with exclusive
 access to each descriptor. Each descriptor must already have `O_NONBLOCK`
-set. The scheduler checks the whole batch before replacing every slot with
-`-1`. A failed preflight leaves the input slots with the caller. The host
+set and must admit reads and a zero-time poll. The scheduler checks
+access flags and probes every watch before replacing any slot with
+`-1`. In particular Darwin may report POLLNVAL for an open device.
+A failed preflight leaves the input slots with the caller. The host
 must never close, replace or change the flags of a transferred descriptor.
 
 A task can call `slot.await_bytes(width)` repeatedly. Width is 1–3 bytes,

@@ -1,0 +1,5 @@
+fun admission(first : BorrowedInt32, second : BorrowedInt32) : Int32
+  a = first.await_bytes(1)
+  b = second.await_bytes(1)
+  a + b
+end
