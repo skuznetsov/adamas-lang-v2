@@ -346,7 +346,7 @@ describe "subject-bound When implicit receiver syntax" do
   it "admits the single-token generic-Call operator family in bare and positional receiver forms" do
     operators = [
       "===", "==", "!=", "<", "<=", ">", ">=", "<<", ">>", "+", "-", "*", "&", "|", "^", "~",
-      "//", "&+", "&-",
+      "//", "&+", "&-", "&*",
     ]
     bare_selectors = operators.map { |operator| "." + operator }.join(", ")
     bare_source = "class C\n  def f(value : Int32)\n    case value\n    when #{bare_selectors}\n      1\n    end\n  end\nend\n"

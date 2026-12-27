@@ -23,6 +23,7 @@ module AdamasV2
       {"//", LexTokenKind::FloorDivision},
       {"&+", LexTokenKind::WrappingPlus},
       {"&-", LexTokenKind::WrappingMinus},
+      {"&*", LexTokenKind::WrappingStar},
     ] of Tuple(String, LexTokenKind)
 
     COMPOSITE_SPELLINGS = {"[]", "[]=", "[]?"}

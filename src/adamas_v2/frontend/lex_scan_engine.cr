@@ -1155,6 +1155,12 @@ module AdamasV2
         return
       end
 
+      if matches_ascii?(start, "&*") && !matches_ascii?(start, "&**")
+        @position += 2
+        add_token(LexTokenKind::WrappingStar, "&*", start, @position)
+        return
+      end
+
       if unsupported_operator_at?(start)
         scan_unsupported(LexUnsupportedKind::Syntax)
         return
@@ -1206,7 +1212,7 @@ module AdamasV2
     private def unsupported_operator_at?(position : Int32) : Bool
       matches_ascii?(position, "!==") || matches_ascii?(position, "<=>") ||
         matches_ascii?(position, "<<<") || matches_ascii?(position, "<<-") ||
-        matches_ascii?(position, ">>>") || matches_ascii?(position, "&*") ||
+        matches_ascii?(position, ">>>") || matches_ascii?(position, "&**") ||
         matches_ascii?(position, "=>") ||
         matches_ascii?(position, "=~") || matches_ascii?(position, "!~") ||
         (matches_ascii?(position, "**") && !type_pointer_suffix_tokens_enabled?) ||

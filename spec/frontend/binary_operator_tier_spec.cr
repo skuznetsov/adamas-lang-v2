@@ -767,6 +767,81 @@ describe "shared binary operator tiers" do
     end
   end
 
+  it "places wrapping multiplication on the multiplicative tier and preserves source spans" do
+    cases = {
+      {"1 &* 2 * 3", "*", "&*", "3"},
+      {"1 * 2 &* 3", "&*", "*", "3"},
+      {"1 &* 2 &* 3", "&*", "&*", "3"},
+      {"1 // 2 &* 3", "&*", "//", "3"},
+      {"1 &* 2 + 3", "+", "&*", "3"},
+      {"1 &* 2 &- 3", "&-", "&*", "3"},
+    }
+    cases.each do |source, outer_name, left_name, right_value|
+      result = binary_operator_tier_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source.inspect}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      outer = tree.resolve(result.root.not_nil!)
+      outer.name.should eq(outer_name)
+      outer.call_form.should eq(AdamasV2::CallForm::Operator)
+      binary_operator_tier_text(result, outer.name_span.not_nil!).should eq(outer_name)
+      tree.resolve(outer.children.first).name.should eq(left_name)
+      tree.resolve(outer.children.last).value.should eq(right_value)
+    end
+
+    {"1 + 2 &* 3", "1 &+ 2 &* 3", "1 &- 2 &* 3"}.each do |source|
+      result = binary_operator_tier_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source.inspect}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      tree.resolve(tree.resolve(result.root.not_nil!).children.last).name.should eq("&*")
+    end
+
+    {"1 &*2", "1&*2", "1 &*\n  2", "1 &* # continuation\n  2"}.each do |source|
+      result = binary_operator_tier_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source.inspect}: #{result.issue.try(&.message)}"
+      root = result.tree.not_nil!.resolve(result.root.not_nil!)
+      root.name.should eq("&*")
+      binary_operator_tier_text(result, root.name_span.not_nil!).should eq("&*")
+    end
+  end
+
+  # Crystal reads the plain star of `foo *a` as a splat, but never the star of `&*`.
+  it "reads wrapping multiplication after a bare name as a binary operator" do
+    {"foo &*a", "foo &* a"}.each do |source|
+      result = binary_operator_tier_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source.inspect}: #{result.issue.try(&.message)}"
+      root = result.tree.not_nil!.resolve(result.root.not_nil!)
+      root.name.should eq("&*")
+      root.call_form.should eq(AdamasV2::CallForm::Operator)
+      root.children.size.should eq(2)
+    end
+  end
+
+  it "refuses wrapping multiplication without two operands and its neighboring spellings" do
+    ["&* 2", "1 &*", "1 &* ; 2", "1 &* * 2", "1 &** 2", "1 &&* 2", "1 & * 2", "1\n&* 2"].each do |source|
+      result = binary_operator_tier_parse(source)
+      result.status.complete?.should be_false, source
+      result.tree.should be_nil
+    end
+  end
+
+  it "requires wrapping-star operators to be exact executable code tokens" do
+    {
+      {"\"1 &* 2\"", 1_i64, 3_i64, 5_i64, 6_i64},
+      {"# 1 &* 2\n", 2_i64, 4_i64, 6_i64, 7_i64},
+      {"1 &*= 2", 0_i64, 2_i64, 4_i64, 6_i64},
+      {"1 &** 2", 0_i64, 2_i64, 4_i64, 6_i64},
+      {"1 &&* 2", 0_i64, 3_i64, 5_i64, 6_i64},
+    }.each do |source, left_start, operator_start, operator_end, right_start|
+      expect_raises(ArgumentError) do
+        binary_operator_tier_rebased_operator_tree(
+          "1 &* 2",
+          "&*",
+          source, left_start, operator_start, operator_end, right_start
+        )
+      end
+    end
+  end
+
   it "authenticates a rebased multiplication continuation after its operator" do
     tree = binary_operator_tier_rebased_operator_tree(
       "1 * 2",

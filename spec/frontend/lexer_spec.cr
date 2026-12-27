@@ -651,13 +651,13 @@ describe AdamasV2::Lexer do
   end
 
   it "recognizes the admitted compound tokens and keeps longer spellings opaque" do
-    ["<=>", "<<=", ">>=", "|=", "^=", "&=", "<<<", ">>>", "<<-", "&+", "&-", "&*", "+=", "-=", "*=", "/=", "**", "=>", "++", "--"].each do |operator|
+    ["<=>", "<<=", ">>=", "|=", "^=", "&=", "<<<", ">>>", "<<-", "&+", "&-", "&*", "&**", "+=", "-=", "*=", "/=", "**", "=>", "++", "--"].each do |operator|
       source = "1#{operator}2"
       unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://unsupported-operator", "root")
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
       result = AdamasV2::Lexer.new(revision).lex
 
-      if {"+=", "-=", "*=", "/=", "<<=", ">>=", "|=", "^=", "&=", "&+", "&-"}.includes?(operator)
+      if {"+=", "-=", "*=", "/=", "<<=", ">>=", "|=", "^=", "&=", "&+", "&-", "&*"}.includes?(operator)
         result.status.should eq(AdamasV2::LexStatus::Complete)
         token_kind = case operator
                      when "+=" then "PlusAssign"
@@ -665,6 +665,7 @@ describe AdamasV2::Lexer do
                      when "*=" then "StarAssign"
                      when "&+" then "WrappingPlus"
                      when "&-" then "WrappingMinus"
+                     when "&*" then "WrappingStar"
                      else           "CompoundAssign"
                      end
         operator_end = 1_i64 + operator.bytesize.to_i64
@@ -704,7 +705,7 @@ describe AdamasV2::Lexer do
     result.reconstruct(revision).should eq(source.to_slice)
   end
 
-  it "keeps wrapping subtraction distinct from neighboring ampersand spellings" do
+  it "keeps wrapping operators distinct from neighboring ampersand spellings" do
     cases = [
       {"left &- right", [
         {"Identifier", "left", 0_i64, 4_i64},
@@ -740,6 +741,16 @@ describe AdamasV2::Lexer do
         {"Identifier", "left", 0_i64, 4_i64},
         {"WrappingPlus", "&+", 5_i64, 7_i64},
         {"Identifier", "right", 8_i64, 13_i64},
+      ]},
+      {"left &* right", [
+        {"Identifier", "left", 0_i64, 4_i64},
+        {"WrappingStar", "&*", 5_i64, 7_i64},
+        {"Identifier", "right", 8_i64, 13_i64},
+      ]},
+      {"left &*= right", [
+        {"Identifier", "left", 0_i64, 4_i64},
+        {"CompoundAssign", "&*=", 5_i64, 8_i64},
+        {"Identifier", "right", 9_i64, 14_i64},
       ]},
     ]
 

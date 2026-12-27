@@ -39,6 +39,7 @@ describe "ProductCompiler Int32 operators in methods" do
     {
       {"    x - y\n", "    x // (y &+ 1)\n", supported},
       {"    x - y\n", "    x % (y &+ 1)\n", supported},
+      {"    x - y\n", "    x &* y\n", supported},
       {"    x - y\n", "    x ^ y\n", supported},
       {"    x - y\n", "    x | y\n", supported},
       {"    if x >= y\n", "    if x & y\n", condition},

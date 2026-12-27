@@ -3065,6 +3065,19 @@ Crystal compatibility and bootstrap remain open. Rollback removes the `&-`
 admission, exact-token guards, additive-continuation changes, and associated
 regressions as one feature, restoring the prior shared additive boundary.
 
+## Wrapping multiplication (`&*`)
+
+Binary `&*` has the precedence of `*` and folds left to right with `*`, `/`,
+`//` and `%`. `def &*` is an operator name in the same positions as `def &-`.
+After the operator a newline or a comment can come before the right operand.
+`&*=` stays one compound-assignment token.
+
+`foo &*a` is a multiplication for any `foo`, as in Crystal: only a plain `*`
+can start a splat argument. `&**`, the wrapping power, is still refused by the
+lexer.
+
+No native lane compiles `&*` yet, and both lanes refuse it.
+
 ## Annotation syntax (bounded parser frontier)
 
 Status: **VERIFIED within the measured parser, source-ownership, and refusal

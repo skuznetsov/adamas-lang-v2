@@ -829,9 +829,9 @@ module AdamasV2
         end
       end
 
-      wrapping_operator = name.in?("&+", "&-")
+      wrapping_operator = name.in?("&+", "&-", "&*")
       operator = name.in?("+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">=", "==", "!=", "===", "<<", ">>") ||
-                 name.in?("~", "&+", "&-")
+                 name.in?("~", "&+", "&-", "&*")
       operator_form = operator && form.operator?
       tilde_receiver_shorthand_form = name == "~" &&
                                       (form.receiver_parenthesized_shorthand? || form.receiver_parenthesized_shorthand_with_arguments?)
@@ -844,13 +844,14 @@ module AdamasV2
       receiver_operator_form ||= when_operator_receiver_form
       ordinary_call_form = !operator || receiver_operator_form
       unary = name.in?("+", "-", "~", "&-") && children.size == 1
-      valid_binary = operator_form && !name.in?("<<", ">>", "&", "|", "^", "~", "&+", "&-") && children.size == 2 &&
+      valid_binary = operator_form && !name.in?("<<", ">>", "&", "|", "^", "~", "&+", "&-", "&*") && children.size == 2 &&
                      (valid_operator_span?(name, name_span, children.first, children.last) &&
                       node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                       valid_binary_call_layout?(name, children.first, children.last) ||
                       @layout.valid_signed_transfer_binary_call?(node, children, @nodes))
       valid_wrapping_add = operator_form && valid_wrapping_add_call?(node, children)
       valid_wrapping_minus = operator_form && valid_wrapping_minus_call?(node, children)
+      valid_wrapping_star = operator_form && valid_wrapping_binary_call?(node, children, "&*")
       valid_bitwise = valid_bitwise_call?(node, children)
       valid_shift = valid_shift_call?(node, children)
       valid_floor_division = valid_floor_division_call?(node, children)
@@ -971,7 +972,7 @@ module AdamasV2
                              else
                                false
                              end
-      unless valid_binary || valid_wrapping_add || valid_wrapping_minus || valid_bitwise || valid_shift || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_direct_shorthand || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_receiver_parenthesized_shorthand_with_arguments || valid_receiver_command_arguments || valid_index_read || valid_index_write || valid_property_write
+      unless valid_binary || valid_wrapping_add || valid_wrapping_minus || valid_wrapping_star || valid_bitwise || valid_shift || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_direct_shorthand || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_receiver_parenthesized_shorthand_with_arguments || valid_receiver_command_arguments || valid_index_read || valid_index_write || valid_property_write
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
     end
@@ -1070,6 +1071,9 @@ module AdamasV2
       when "&-"
         (before.nil? || before.not_nil! != '&'.ord.to_u8) &&
           (after.nil? || !after.not_nil!.in?('='.ord.to_u8, '>'.ord.to_u8))
+      when "&*"
+        (before.nil? || before.not_nil! != '&'.ord.to_u8) &&
+          (after.nil? || !after.not_nil!.in?('='.ord.to_u8, '*'.ord.to_u8))
       when "<<"
         (before.nil? || before.not_nil! != '<'.ord.to_u8) && (after.nil? || !after.not_nil!.in?('<'.ord.to_u8, '='.ord.to_u8, '-'.ord.to_u8))
       when ">>"

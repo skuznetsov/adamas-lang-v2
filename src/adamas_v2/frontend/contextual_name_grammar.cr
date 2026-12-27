@@ -8,7 +8,7 @@ module AdamasV2
     # of inheriting future MethodDef-name additions automatically.
     WHEN_RECEIVER_OPERATOR_NAMES = {
       "===", "==", "!=", "<", "<=", ">", ">=", "<<", ">>", "+", "-", "*", "&", "|", "^", "~",
-      "//", "&+", "&-",
+      "//", "&+", "&-", "&*",
     }
 
     def self.method_operator_name?(name : String) : Bool

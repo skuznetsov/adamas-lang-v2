@@ -686,6 +686,7 @@ describe AdamasV2::NativeSliceCompiler do
     assert_native_diagnostic("+true", "unary-positive-bool", AdamasV2::NativeDiagnosticCode::InvalidType)
     assert_native_diagnostic("-false", "unary-negative-bool", AdamasV2::NativeDiagnosticCode::InvalidType)
     assert_native_diagnostic("&-1", "unary-wrapping-negative-int32", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    assert_native_diagnostic("2 &* 3", "wrapping-multiplication-int32", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
     assert_native_diagnostic("true - false", "bool-subtraction", AdamasV2::NativeDiagnosticCode::InvalidType)
     assert_native_diagnostic(
       "1 < 2 == true",

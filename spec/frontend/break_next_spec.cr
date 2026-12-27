@@ -368,7 +368,7 @@ describe "method statement Break and Next syntax" do
 
       # A space after the sign, or a wrapping operator, leaves the transfer
       # without a value, and a transfer cannot be an operand.
-      ["- value", "+ value", "-\n    value", "&-value", "&- value", "&+value"].each_with_index do |operand, index|
+      ["- value", "+ value", "-\n    value", "&-value", "&- value", "&+value", "&*value"].each_with_index do |operand, index|
         source = "def run(value, ready)\n  while ready\n    #{keyword} #{operand}\n  end\nend\n"
         break_next_spaced_operator_assert_rejected_at(source, keyword, "#{keyword}-void-operand-#{index}")
       end
