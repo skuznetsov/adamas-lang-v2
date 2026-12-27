@@ -7,6 +7,7 @@ require "./scalar_stack_object_profile"
 require "./scalar_contracts"
 require "./scalar_scope"
 require "./scalar_owned"
+require "./scalar_descriptor"
 require "./hosted_frame_abi"
 
 module AdamasV2
@@ -136,6 +137,9 @@ module AdamasV2
     StackMethodCall
     BorrowedInt32Load
     BorrowedInt32Store
+    TakeFd
+    ReadBytes
+    CloseFd
     DeferCall
     OwnCursor
     CursorBreak
@@ -171,6 +175,10 @@ module AdamasV2
       nil
     end
 
+    def descriptor? : ::Bool
+      take_fd? || read_bytes? || close_fd?
+    end
+
     def export_call_result : ScalarValueType?
       case self
       when .byte_count_from_u_int64?, .borrowed_bytes_size? then ScalarValueType::ByteCount
@@ -178,21 +186,23 @@ module AdamasV2
       when .borrowed_bytes_null?                            then ScalarValueType::Bool
       when .try_read_u16_be?, .take_u16_be?                 then ScalarValueType::UInt32
       when .u_int32_to_u_int64?                             then ScalarValueType::UInt64
-      when .borrowed_int32_load?                            then ScalarValueType::Int32
+      when .borrowed_int32_load?, .take_fd?, .close_fd?     then ScalarValueType::Int32
+      when .read_bytes?                                     then ScalarValueType::EnumValue
       when .frame_stage_output?, .borrowed_int32_store?     then ScalarValueType::NoValue
       end
     end
 
     def export_call_operands : Tuple(ScalarValueType) | Tuple(ScalarValueType, ScalarValueType) | Tuple(ScalarValueType, ScalarValueType, ScalarValueType)
       case self
-      when .borrowed_int32_load?     then {ScalarValueType::BorrowedInt32}
-      when .borrowed_int32_store?    then {ScalarValueType::BorrowedInt32, ScalarValueType::Int32}
-      when .byte_count_from_u_int64? then {ScalarValueType::UInt64}
-      when .try_read_u16_be?         then {ScalarValueType::BorrowedBytes, ScalarValueType::ByteOffset, ScalarValueType::Int32}
-      when .take_u16_be?             then {ScalarValueType::BorrowedBytes, ScalarValueType::Int32}
-      when .u_int32_to_u_int64?      then {ScalarValueType::UInt32}
-      when .frame_stage_output?      then {ScalarValueType::FrameOutput, ScalarValueType::UInt32, ScalarValueType::UInt32}
-      else                                {ScalarValueType::BorrowedBytes}
+      when .borrowed_int32_load?, .take_fd? then {ScalarValueType::BorrowedInt32}
+      when .read_bytes?, .close_fd?         then {ScalarValueType::Int32}
+      when .borrowed_int32_store?           then {ScalarValueType::BorrowedInt32, ScalarValueType::Int32}
+      when .byte_count_from_u_int64?        then {ScalarValueType::UInt64}
+      when .try_read_u16_be?                then {ScalarValueType::BorrowedBytes, ScalarValueType::ByteOffset, ScalarValueType::Int32}
+      when .take_u16_be?                    then {ScalarValueType::BorrowedBytes, ScalarValueType::Int32}
+      when .u_int32_to_u_int64?             then {ScalarValueType::UInt32}
+      when .frame_stage_output?             then {ScalarValueType::FrameOutput, ScalarValueType::UInt32, ScalarValueType::UInt32}
+      else                                       {ScalarValueType::BorrowedBytes}
       end
     end
 
@@ -381,6 +391,7 @@ module AdamasV2
     getter contracts : ScalarContracts?
     getter? has_cleanup = false
     getter owned_cursor : ScalarOwnedPlan?
+    getter descriptor : ScalarDescriptorPlan?
 
     # Validated private field storage for one invocation before LLVM
     # promotion. Ordinary locals and nested call frames are excluded.
@@ -520,7 +531,9 @@ module AdamasV2
       stack_bytes = 0
       source = @revision.bytes
       registration = nil
+      adapter = nil
       @nodes.each_with_index do |node, index|
+        adapter = node if node.kind.descriptor?
         if node.kind.defer_call? || node.kind.own_cursor?
           raise ArgumentError.new("only one function-scope cleanup is supported") if registration
           registration = node.ref
@@ -651,6 +664,7 @@ module AdamasV2
       if registration && !resolve(@root).children.includes?(registration)
         raise ArgumentError.new("only one direct function-scope cleanup is supported")
       end
+      @descriptor = adapter.try { |operation| ScalarDescriptorPlan.new(self, operation) }
       @has_cleanup = !registration.nil?
       @owned_cursor = if registration && (marker = resolve(registration)).kind.own_cursor?
                         ScalarOwnedPlan.new(self, marker)
@@ -830,7 +844,7 @@ module AdamasV2
           raise ArgumentError.new("take_u16_be requires a matching remainder local")
         end
       when .byte_count_from_u_int64?, .borrowed_bytes_start?, .borrowed_bytes_size?, .borrowed_bytes_null?,
-           .try_read_u16_be?, .u_int32_to_u_int64?, .frame_stage_output?, .borrowed_int32_load?, .borrowed_int32_store?
+           .try_read_u16_be?, .u_int32_to_u_int64?, .frame_stage_output?, .borrowed_int32_load?, .borrowed_int32_store?, .descriptor?
         expected = node.kind.export_call_operands
         if node.kind.try_read_u16_be? && (!@failure_type || !children.last?.try(&.kind.failure_variant?))
           raise ArgumentError.new("a fallible read requires a declared failure operand")

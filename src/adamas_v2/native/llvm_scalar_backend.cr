@@ -7,6 +7,7 @@ require "./mixed_stack_plan"
 require "./llvm_scalar_contracts"
 require "./llvm_scalar_scope"
 require "./llvm_scalar_owned"
+require "./llvm_scalar_descriptor"
 require "./project_native_call_graph_emission_plan"
 require "./scalar_c_export_abi"
 require "./scalar_optimization"
@@ -313,6 +314,11 @@ module AdamasV2
       @export_optimization = optimization unless optimization.direct?
       @lines << "source_filename = \"adamas-v2-scalar-export\""
       emit_checked_arithmetic_declarations
+      if plan.callable_entries.any?(&.body.descriptor)
+        @lines << "declare i64 @read(i32, ptr, i64)"
+        @lines << "declare i32 @close(i32)"
+        @lines << "declare ptr @__error()"
+      end
       if export_kind.hosted_frame?
         @lines << "%adamas.frame.stage = type { i32, i32, i1 }"
       end
@@ -358,6 +364,11 @@ module AdamasV2
       linkage = public_name ? "" : "internal "
       @lines << "define #{linkage}#{return_type} @#{public_name || transport_symbol(entry)}(#{arguments.join(", ")}) {"
       @lines << "entry:"
+      if adapter = @tree.descriptor
+        emit_descriptor_adapter(adapter)
+        @lines << "}" << ""
+        return
+      end
       if @status_map
         @lines << "  %missing.output = icmp eq ptr %result, null"
         @lines << "  br i1 %missing.output, label %export.invalid, label %export.invoke"
@@ -1684,7 +1695,7 @@ module AdamasV2
 
       export = program.export || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project has no validated scalar export")
       header_path = File.join(staging, "scalar_export.h")
-      header = ScalarCExportHeader.new(export.name, export.abi)
+      header = ScalarCExportHeader.new(export.name, export.abi, descriptor: plan.callable_entries.any?(&.body.descriptor))
       File.write(header_path, header.declaration)
       ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, staging, export.span)
 

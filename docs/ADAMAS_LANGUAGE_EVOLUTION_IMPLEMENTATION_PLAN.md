@@ -1700,10 +1700,18 @@ outcomes. Cover acquisition failure, exhaustion, early return, `break`,
 short input and processing failure before and after explicit close.
 Keep the four work and close combinations and reject duplicate effects.
 
-The cursor uses synthetic operations and a borrowed trace slot. The
-next step is to run this matrix against an actual byte source, including
-a partial read across a frame boundary. Specify who owns the descriptor,
-the allocator and the runtime dependencies before binding system I/O.
+The [descriptor stream](ADAMAS_SCOPE_CLEANUP_SDD.md#owned-descriptor-streams)
+uses the same cleanup rule for a transferred file descriptor on hosted
+ARM64 macOS. Run the [descriptor spec](../spec/native/adamas_descriptor_stream_spec.cr)
+for real pipe, socket and regular-file input. It also checks interruption,
+descriptor reuse, invalid ownership and effect claims. The
+[decoder](../spec/native/fixtures/hosted_owned_fd/frames.adm) reads an
+arbitrary sequence of frames with two big-endian header words and a
+variable payload. The cursor owns the descriptor and copies byte values
+out of a bounded stack buffer. There is no persistent borrowed view.
+A nonblocking source that would block ends this synchronous cursor with
+a typed failure. A resumable nonblocking stream would require a distinct
+pending state that retains the prefix without starting cleanup.
 The existing hosted decoder and its fixed C layout remain separate controls.
 
 The experimental scalar profile checks `no alloc` and

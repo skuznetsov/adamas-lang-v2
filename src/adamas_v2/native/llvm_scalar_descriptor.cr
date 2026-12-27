@@ -1,0 +1,105 @@
+module AdamasV2
+  private class ScalarLLVMEmitter
+    # The plan binds each tag to the checked result or failure layout. These
+    # adapters use Darwin's read, close, and thread-local errno directly.
+    private def emit_descriptor_adapter(plan : ScalarDescriptorPlan) : Nil
+      case plan.kind
+      when .take_fd?
+        emit_descriptor_take(plan)
+      when .read_bytes?
+        emit_descriptor_read(plan)
+      when .close_fd?
+        emit_descriptor_close(plan)
+      else
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "invalid descriptor adapter")
+      end
+    end
+
+    private def emit_descriptor_take(plan : ScalarDescriptorPlan) : Nil
+      @lines << "  %descriptor.fd = load volatile i32, ptr %arg0, align 4"
+      @lines << "  %descriptor.invalid = icmp slt i32 %descriptor.fd, 0"
+      @lines << "  br i1 %descriptor.invalid, label %descriptor.take.failed, label %descriptor.take.ok"
+      emit_label("descriptor.take.failed")
+      emit_store(ScalarValueType::EnumValue, enum_tag_constant(plan.error_tag.to_s), "%error")
+      @lines << "  ret i2 1"
+      emit_label("descriptor.take.ok")
+      @lines << "  store volatile i32 -1, ptr %arg0, align 4"
+      emit_store(ScalarValueType::Int32, "%descriptor.fd", "%result")
+      @lines << "  ret i2 0"
+    end
+
+    private def emit_descriptor_read(plan : ScalarDescriptorPlan) : Nil
+      width = plan.width
+      @lines << "  %descriptor.buffer = alloca [#{width} x i8], align 1"
+      @lines << "  br label %descriptor.read.loop"
+      emit_label("descriptor.read.loop")
+      # An interrupted read retains the position reached by earlier reads.
+      @lines << "  %descriptor.position = phi i64 [ 0, %entry ], [ %descriptor.next, %descriptor.read.received ], [ %descriptor.position, %descriptor.read.errno ]"
+      @lines << "  %descriptor.remaining = sub i64 #{width}, %descriptor.position"
+      @lines << "  %descriptor.destination = getelementptr [#{width} x i8], ptr %descriptor.buffer, i64 0, i64 %descriptor.position"
+      @lines << "  %descriptor.count = call i64 @read(i32 %arg0, ptr %descriptor.destination, i64 %descriptor.remaining)"
+      @lines << "  %descriptor.has.bytes = icmp sgt i64 %descriptor.count, 0"
+      @lines << "  br i1 %descriptor.has.bytes, label %descriptor.read.received, label %descriptor.read.no.bytes"
+      emit_label("descriptor.read.received")
+      @lines << "  %descriptor.next = add i64 %descriptor.position, %descriptor.count"
+      @lines << "  %descriptor.full = icmp eq i64 %descriptor.next, #{width}"
+      @lines << "  br i1 %descriptor.full, label %descriptor.read.item, label %descriptor.read.loop"
+      emit_label("descriptor.read.no.bytes")
+      @lines << "  %descriptor.eof = icmp eq i64 %descriptor.count, 0"
+      @lines << "  br i1 %descriptor.eof, label %descriptor.read.eof, label %descriptor.read.errno"
+      emit_label("descriptor.read.eof")
+      @lines << "  %descriptor.empty = icmp eq i64 %descriptor.position, 0"
+      @lines << "  br i1 %descriptor.empty, label %descriptor.read.end, label %descriptor.read.short"
+      emit_label("descriptor.read.end")
+      emit_store(ScalarValueType::EnumValue, enum_tag_constant(plan.end_tag.to_s), "%result")
+      @lines << "  ret i2 0"
+      emit_label("descriptor.read.short")
+      short = enum_tag_constant(plan.short_tag.to_s)
+      short = emit_enum_insert(short, "%descriptor.position", 1)
+      emit_store(ScalarValueType::EnumValue, short, "%error")
+      @lines << "  ret i2 1"
+      emit_label("descriptor.read.errno")
+      @lines << "  %descriptor.errno.ptr = call ptr @__error()"
+      @lines << "  %descriptor.errno = load i32, ptr %descriptor.errno.ptr, align 4"
+      # Darwin EINTR is 4. A retry uses the same position and remaining size.
+      @lines << "  %descriptor.interrupted = icmp eq i32 %descriptor.errno, 4"
+      @lines << "  br i1 %descriptor.interrupted, label %descriptor.read.loop, label %descriptor.read.failed"
+      emit_label("descriptor.read.failed")
+      error = enum_tag_constant(plan.error_tag.to_s)
+      error = emit_enum_insert(error, emit_to_word(ScalarValueType::Int32, "%descriptor.errno"), 1)
+      error = emit_enum_insert(error, "%descriptor.position", 2)
+      emit_store(ScalarValueType::EnumValue, error, "%error")
+      @lines << "  ret i2 1"
+      emit_label("descriptor.read.item")
+      item = enum_tag_constant(plan.item_tag.to_s)
+      width.times do |index|
+        pointer = temp
+        byte = temp
+        word = temp
+        @lines << "  #{pointer} = getelementptr [#{width} x i8], ptr %descriptor.buffer, i64 0, i64 #{index}"
+        @lines << "  #{byte} = load i8, ptr #{pointer}, align 1"
+        @lines << "  #{word} = zext i8 #{byte} to i64"
+        item = emit_enum_insert(item, word, index + 1)
+      end
+      emit_store(ScalarValueType::EnumValue, item, "%result")
+      @lines << "  ret i2 0"
+    end
+
+    private def emit_descriptor_close(plan : ScalarDescriptorPlan) : Nil
+      # A close failure may already have released the descriptor. Never retry.
+      @lines << "  %descriptor.close.status = call i32 @close(i32 %arg0)"
+      @lines << "  %descriptor.close.ok = icmp eq i32 %descriptor.close.status, 0"
+      @lines << "  br i1 %descriptor.close.ok, label %descriptor.close.success, label %descriptor.close.failed"
+      emit_label("descriptor.close.success")
+      emit_store(ScalarValueType::Int32, "0", "%result")
+      @lines << "  ret i2 0"
+      emit_label("descriptor.close.failed")
+      @lines << "  %descriptor.errno.ptr = call ptr @__error()"
+      @lines << "  %descriptor.errno = load i32, ptr %descriptor.errno.ptr, align 4"
+      error = enum_tag_constant(plan.error_tag.to_s)
+      error = emit_enum_insert(error, emit_to_word(ScalarValueType::Int32, "%descriptor.errno"), 1)
+      emit_store(ScalarValueType::EnumValue, error, "%error")
+      @lines << "  ret i2 1"
+    end
+  end
+end

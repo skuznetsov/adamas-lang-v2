@@ -722,6 +722,14 @@ module AdamasV2
         fail_lowering(NativeDiagnosticCode::InvalidType, "take_u16_be returns a value and a remainder. Write 'value, rest = try ...'", node.span)
       end
       operand = syntax_tree.resolve(node.children.first)
+      if @export_kind.borrowed_int32? && (kind = ScalarDescriptorPlan.kind?(syntax_tree, node))
+        @budget.try(&.consume!(operand.span, operand.child_count))
+        receiver = lower_node(syntax_tree, operand.children.first)
+        unless @match_context && @failure_domain && kind.export_operand?(0, type_of(receiver))
+          fail_lowering(NativeDiagnosticCode::InvalidType, "a descriptor adapter requires a typed failure and the exact slot or Int32 receiver", operand.span)
+        end
+        return append(kind, node.span, nil, nil, nil, [receiver])
+      end
       while operand.kind.expressions_paren?
         @budget.try(&.consume!(operand.span))
         unless operand.child_count == 1

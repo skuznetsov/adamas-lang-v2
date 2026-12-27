@@ -1,0 +1,115 @@
+# Each pull reads one big-endian word from the owned descriptor.
+enum ReadError
+  Invalid
+  Short(available : Int32)
+  Io(code : Int32, available : Int32)
+  Process(code : Int32)
+end
+
+enum CloseError
+  Io(code : Int32)
+end
+
+enum Combined
+  Both(primary : ReadError, cleanup : CloseError)
+end
+
+enum Step
+  Item(high : Int32, low : Int32)
+  End
+end
+
+def take(slot : BorrowedInt32) : Int32 fails ReadError
+  try slot.take_fd(ReadError::Invalid)
+end
+
+def pull(fd : Int32) : Step fails ReadError | CloseError | Combined
+  try fd.read_bytes(ReadError::Short, ReadError::Io)
+end
+
+def release(fd : Int32) : Int32 fails CloseError
+  try fd.close_fd(CloseError::Io)
+end
+
+def work(slot : BorrowedInt32, mode : Int32) : Int32 fails ReadError | CloseError | Combined
+  total = 0
+  word = 0
+  closed = 0
+  again = 0
+  terminal = 0
+  h = try take(slot)
+  own(h, try pull(h), try release(h), Combined::Both)
+
+  # Close before pulling, then check that both operations replay the close.
+  if mode == 2
+    closed = match release(h)
+    when ok(n) then n
+    when CloseError::Io(n) then n
+    end
+    again = match release(h)
+    when ok(n) then n
+    when CloseError::Io(n) then n
+    end
+    terminal = match pull(h)
+    when ok(Step::End) then 0
+    when ok(Step::Item(_, _)) then -900
+    when CloseError::Io(n) then n
+    else -900
+    end
+    if closed != again || closed != terminal
+      return -900
+    end
+    _ = try release(h)
+    return 42
+  end
+
+  while true
+    match try pull(h)
+    when Step::Item(high, low)
+      word = high * 256 + low
+      if mode == 1
+        return word
+      end
+      if mode == 3
+        fail => ReadError::Process(404)
+      end
+      if mode == 4
+        break
+      end
+      total += word
+    when Step::End
+      if mode == 5
+        # EOF already closed the descriptor. Both operations must replay.
+        closed = try release(h)
+        again = try release(h)
+        terminal = match try pull(h)
+        when Step::End then 0
+        when Step::Item(_, _) then -900
+        end
+        if closed != 0 || again != 0 || terminal != 0
+          return -900
+        end
+        0
+      else
+        0
+      end
+      return total
+    end
+  end
+  word
+end
+
+fun consume_stream(slot : BorrowedInt32, mode : Int32) : Int32
+  match work(slot, mode)
+  when ok(n) then n
+  when ReadError::Invalid then -101
+  when ReadError::Short(n) then 0 - 200 - n
+  when ReadError::Io(code, available) then 0 - 1000 - code * 10 - available
+  when ReadError::Process(n) then 0 - n
+  when CloseError::Io(code) then 0 - 2000 - code
+  when Combined::Both(ReadError::Io(code, available), CloseError::Io(close)) then 0 - 3000 - code * 100 - close - available * 10000
+  when Combined::Both(ReadError::Short(n), CloseError::Io(close)) then 0 - 5000 - n * 100 - close
+  when Combined::Both(ReadError::Process(n), CloseError::Io(close)) then 0 - 4000 - n * 100 - close
+  else -900
+  end
+end

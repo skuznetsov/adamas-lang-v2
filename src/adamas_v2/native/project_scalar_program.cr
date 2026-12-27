@@ -363,6 +363,7 @@ module AdamasV2
       end
 
       ScalarOwnedPlan.validate_program!(reachable_bodies, main, budget)
+      ScalarDescriptorPlan.validate_program!(reachable_bodies, expected_export, budget)
 
       # Recheck the exact, source-authenticated bodies at publication and
       # emission. No cached verdict or caller-supplied call list is trusted.
@@ -715,6 +716,11 @@ module AdamasV2
       when .try_propagation?
         if failure_context && export_sources && export_sources.domain
           operand = origin.tree.resolve(children.first)
+          if export_sources.kind.borrowed_int32? && (kind = ScalarDescriptorPlan.kind?(origin.tree, node))
+            budget.consume!(operand.span, operand.child_count)
+            export_sources.add!(kind, node)
+            return
+          end
           while operand.kind.expressions_paren?
             operand = origin.tree.resolve(operand.children.first)
           end
@@ -1054,6 +1060,11 @@ module AdamasV2
           children = node.children
           unless children.size == operands.size && children.each_with_index.all? { |ref, index| same_span?(tree.resolve(ref).span, origin.tree.resolve(operands[index]).span, origin.revision) }
             raise ArgumentError.new("stack object operands differ from their exact source")
+          end
+          next
+        elsif kind.descriptor?
+          unless tree.descriptor.try(&.source) == source.ref
+            raise ArgumentError.new("descriptor adapter differs from its source")
           end
           next
         elsif kind.failure_variant?

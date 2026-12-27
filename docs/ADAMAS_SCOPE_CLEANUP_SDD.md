@@ -162,5 +162,74 @@ Run with the project's pinned Crystal and native manifest.
 
 ```sh
 crystal spec spec/native/scope_cleanup_spec.cr spec/native/borrowed_int32_spec.cr \
-  spec/native/scope_cleanup_hosted_spec.cr spec/native/adamas_frame_cleanup_spec.cr
+  spec/native/scope_cleanup_hosted_spec.cr spec/native/adamas_frame_cleanup_spec.cr \
+  spec/native/adamas_descriptor_stream_spec.cr
 ```
+
+## Owned descriptor streams
+
+On hosted ARM64 macOS an experimental Adamas export accepts a writable C
+`int32_t *` slot. One `own` cursor takes exclusive ownership of the
+descriptor. A negative input stays unchanged and fails acquisition.
+Every nonnegative input, including zero, moves into
+the cursor and the slot becomes -1 before the first read. The caller
+must own the descriptor and exclude concurrent access to it and the
+slot. A stale positive number can still produce an OS error. Null retains
+the existing pre-entry trap. A trap or process termination does not unwind.
+
+The [stream example](../spec/native/fixtures/hosted_owned_fd/stream.adm)
+uses three typed adapters. Each contains a single expression and has
+no contract guards. The compiler checks the definitions, error variants,
+receiver and every registered call. It rejects a simulated implementation
+paired with a system adapter, an unregistered operation, a copied handle
+or a direct load or store of the transfer slot.
+
+```adm
+def take(slot : BorrowedInt32) : Int32 fails ReadError
+  try slot.take_fd(ReadError::Invalid)
+end
+
+def pull(fd : Int32) : Step fails ReadError | CloseError | Combined
+  try fd.read_bytes(ReadError::Short, ReadError::Io)
+end
+
+def release(fd : Int32) : Int32 fails CloseError
+  try fd.close_fd(CloseError::Io)
+end
+
+# Inside the owning function
+h = try take(slot)
+own(h, try pull(h), try release(h), Combined::Both)
+```
+
+The width comes from the declared `Item` fields. Each of 1 to 64 fields
+holds an Int32 in 0 through 255, in wire order. A pull reads at most one
+record so an early return leaves the rest of the stream untouched.
+Positive short reads advance the offset. EINTR retries only the
+missing suffix. Zero bytes at a record boundary produce `End`,
+zero after progress gives `Short(available)`, and other errors including
+EAGAIN give `Io(errno, available)`. No view of the local buffer escapes.
+Close runs once, even when it reports EINTR. The existing cursor caches
+the terminal result and can retain both the primary and cleanup errors.
+No external allocation or exception contract is assumed for libSystem.
+
+The [byte-at-a-time decoder](../spec/native/fixtures/hosted_owned_fd/frames.adm)
+uses `Item(byte : Int32)` to process a sequence of u16be kind and length
+pairs followed by exactly that many payload bytes. It distinguishes a
+truncated header from a truncated payload. Only the checksum and parsing
+state survive between pulls. This example makes one syscall per byte.
+The two-byte example returns a checked Int32 sum and can overflow on
+a long stream. Neither example defines a stable C error encoding.
+
+The [native spec](../spec/native/adamas_descriptor_stream_spec.cr) links
+the generated object to [C11 and C++17 clients](../spec/native/fixtures/hosted_owned_fd/witness.c).
+A child waits for the first byte to drain before writing the rest.
+The client checks the slot and adjacent guards, the unread suffix via
+a duplicate, and the original descriptor with `fcntl`. A
+[separate executable](../spec/native/fixtures/hosted_owned_fd/interruptions.c)
+supplies scripted read and close functions. It checks the requested
+offset after interruption, both errors after a valid record, and a
+descriptor number replaced with `dup2` before close reports EINTR.
+The fixture objects import only `_read`, `_close` and `___error`.
+Recheck these assumptions when changing the target, SDK, layout or
+emitter. The external calls do not carry `no alloc` or `no raise` proofs.

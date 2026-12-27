@@ -19,7 +19,7 @@ module AdamasV2
     @parameters : String
     @statuses : Array(Tuple(String, Int32))
 
-    def initialize(@name : String, abi : ScalarCExportABI)
+    def initialize(@name : String, abi : ScalarCExportABI, *, @descriptor : Bool = false)
       @kind = abi.kind
       @result_type = c_type(abi.result_type)
       @statuses = [] of Tuple(String, Int32)
@@ -99,6 +99,10 @@ module AdamasV2
           io << "enum {\n"
           io << @statuses.map { |name, value| "  #{name} = #{value}" }.join(",\n")
           io << "\n};\n\n"
+        end
+        if @descriptor
+          io << "/* Pass an exclusive descriptor slot. On transfer, a nonnegative fd becomes -1.\n"
+          io << " * Do not use or close the transferred fd. Negative input remains unchanged. */\n"
         end
         io << @result_type << " " << @name << "(" << @parameters << ");\n"
       end

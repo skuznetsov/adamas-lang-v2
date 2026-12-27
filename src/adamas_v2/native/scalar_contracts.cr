@@ -24,7 +24,7 @@ module AdamasV2
       pending = refs.dup
       while ref = pending.pop?
         node = tree.resolve(ref)
-        return true if directive?(tree, node) || (include_cleanup && ScalarScopeSyntax.obligation?(tree, node))
+        return true if directive?(tree, node) || (include_cleanup && (ScalarScopeSyntax.obligation?(tree, node) || ScalarDescriptorPlan.kind?(tree, node)))
         pending.concat(node.children)
       end
       false

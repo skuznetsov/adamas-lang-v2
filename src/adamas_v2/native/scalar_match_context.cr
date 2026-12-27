@@ -119,6 +119,10 @@ module AdamasV2
       return unless type.enum_value?
 
       name = case node.kind
+             when .read_bytes?
+               if (candidate = @context.candidate) && candidate.result_type.try(&.enum_value?)
+                 @context.result_name(candidate)
+               end
              when .enum_literal?
                path = node.name.not_nil!
                owner = path.partition("::")[0]
@@ -198,7 +202,7 @@ module AdamasV2
         raise ScalarMatchError.new(node.span, "native match guard cannot pass an output handle")
       end
       case node.kind
-      when .assign?, .discard_assign?, .local_op_assign_checked?, .take_u16_be?, .try_read_u16_be?,
+      when .assign?, .discard_assign?, .local_op_assign_checked?, .descriptor?, .take_u16_be?, .try_read_u16_be?,
            .frame_stage_output?, .borrowed_int32_store?, .try_call?, .failure_return?, .success_return?, .defer_call?, .own_cursor?, .cursor_break?, .match_call?, .handled_call?
         raise ScalarMatchError.new(node.span, "native match guard cannot assign, write output or transfer failure")
       end

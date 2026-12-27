@@ -1,0 +1,97 @@
+# Streaming u16be kind, u16be length, then exactly length payload bytes.
+# Sum kinds and payload bytes modulo 65536 without keeping a payload buffer.
+enum InputError
+  Invalid
+  Short(available : Int32)
+  Io(code : Int32, available : Int32)
+  Header
+  Payload
+end
+
+enum ShutdownError
+  Io(code : Int32)
+end
+
+enum Completion
+  Both(primary : InputError, cleanup : ShutdownError)
+end
+
+enum ByteStep
+  End
+  Item(byte : Int32)
+end
+
+def acquire(slot : BorrowedInt32) : Int32 fails InputError
+  try slot.take_fd(InputError::Invalid)
+end
+
+def next_byte(fd : Int32) : ByteStep fails InputError | ShutdownError | Completion
+  try fd.read_bytes(InputError::Short, InputError::Io)
+end
+
+def finish(fd : Int32) : Int32 fails ShutdownError
+  try fd.close_fd(ShutdownError::Io)
+end
+
+def decode(slot : BorrowedInt32) : Int32 fails InputError | ShutdownError | Completion
+  total = 0
+  header = 0
+  high = 0
+  remaining = 0
+  h = try acquire(slot)
+  own(h, try next_byte(h), try finish(h), Completion::Both)
+  while true
+    match try next_byte(h)
+    when ByteStep::End
+      if header != 0
+        fail => InputError::Header
+      end
+      if remaining != 0
+        fail => InputError::Payload
+      end
+      return total
+    when ByteStep::Item(byte)
+      if remaining > 0
+        remaining -= 1
+        total += byte
+      else
+        if header == 0 || header == 2
+          high = byte * 256
+        else
+          0
+        end
+        if header == 1
+          total += high + byte
+        else
+          0
+        end
+        if header == 3
+          remaining = high + byte
+          header = 0
+        else
+          header += 1
+        end
+      end
+      if total >= 65536
+        total -= 65536
+      else
+        0
+      end
+      0
+    end
+  end
+  total
+end
+
+fun consume_frames(slot : BorrowedInt32) : Int32
+  match decode(slot)
+  when ok(n) then n
+  when InputError::Header then -1
+  when InputError::Payload then -2
+  when InputError::Invalid then -3
+  when InputError::Io(n, _) then 0 - 1000 - n
+  when ShutdownError::Io(n) then 0 - 2000 - n
+  when Completion::Both(InputError::Io(n, _), ShutdownError::Io(c)) then 0 - 3000 - n * 100 - c
+  else -4
+  end
+end
