@@ -1,0 +1,27 @@
+fun events(left : BorrowedInt32, right : BorrowedInt32, mode : Int32) : Int32
+  ch = Channel(Int32).new
+  first = spawn do
+    ch.send(left.await_bytes(1))
+  end
+  second = spawn do
+    ch.send(right.await_bytes(1))
+  end
+  if mode == 5
+    joiner = spawn do
+      first.join
+    end
+    broken = spawn do
+      mode * 2147483647
+    end
+    return 9
+  end
+  value = ch.receive_for(9, 42)
+  if value == 42
+    if ch.receive != 120
+      return -2
+    end
+  end
+  first.cancel
+  second.cancel
+  value
+end

@@ -1,0 +1,56 @@
+fun timing(mode : Int32) : Int32
+  ch = Channel(Int32).new
+  other = Channel(Int32).new
+  if mode == 0
+    sender = spawn do
+      if ch.send_for(12, 9)
+        return 30
+      end
+      0
+    end
+    result = Channel.select_for(9, 0, other, ch)
+    sleep_ms(10)
+    return result + sender.join
+  end
+  if mode == 1
+    receiver = spawn do
+      Channel.select_for(9, 0, other, ch)
+    end
+    if ch.send_for(42, 9)
+      sleep_ms(10)
+      return receiver.join
+    end
+    return 0
+  end
+  if mode == 2
+    sender = spawn do
+      if ch.send_for(1, 9)
+        return -1
+      end
+      12
+    end
+    receiver = spawn do
+      other.receive_for(9, 30)
+    end
+    return sender.join + receiver.join
+  end
+  if mode == 3 || mode == 4
+    return ch.receive_for(2147483647, 42)
+  end
+  if mode == 5
+    ch.send_for(1, 9)
+  end
+  if mode == 6
+    return Channel.select_for(9, 0, ch, other)
+  end
+  if mode == 7
+    worker = spawn do
+      ch.receive
+    end
+    return worker.join_for(9, 0)
+  end
+  if ch.send_for(1, 0)
+    return 0
+  end
+  return ch.receive_for(0, 42)
+end

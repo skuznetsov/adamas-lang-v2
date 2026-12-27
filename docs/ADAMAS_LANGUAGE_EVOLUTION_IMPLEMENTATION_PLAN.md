@@ -1724,8 +1724,13 @@ can drive up to 64 instances of the same export without manual resumption.
 Run the [event loop spec](../spec/native/adamas_event_loop_spec.cr) for
 admission, one read per ready task per round, deadlines, descriptor reuse
 and independent cancellation. The host can still drive one state directly.
-Channel scheduling and multiple suspension sites remain open. The existing
-hosted decoder and its fixed C layout remain separate controls.
+The [cooperative scheduler](ADAMAS_SCHEDULER_SDD.md) supports multiple
+suspension sites in spawned tasks, FIFO Int32 channels, receive selection,
+timed waits, cancellation and owned descriptors. Its [channel tests](../spec/native/adamas_scheduler_spec.cr)
+and [I/O tests](../spec/native/adamas_scheduler_io_spec.cr) exercise one
+hosted run in both compiler modes. Parallel scheduling and general channel
+payloads remain open. The hosted decoder and its fixed C layout remain
+separate controls.
 
 The experimental scalar profile checks `no alloc` and
 [`no raise`](ADAMAS_NO_RAISE_SDD.md) independently. Keep the

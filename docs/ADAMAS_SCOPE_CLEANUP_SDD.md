@@ -389,11 +389,11 @@ for (int i = 0; i < 2; ++i) {
 
 #### Boundary and checks
 
-The loop is a hosted I/O driver. Adamas source keeps the same one
-statically checked suspension site. No user-facing loop, task creation,
-channel selection or general async function syntax is introduced. A
-future scheduler could use readiness and channel notifications to wake
-tasks. This driver cannot wait on channels or mix different exports.
+The loop is a hosted I/O driver. Its Adamas source keeps one statically
+checked suspension site. This driver cannot wait on channels or mix
+different exports. The separate [cooperative scheduler](ADAMAS_SCHEDULER_SDD.md)
+shares a ready queue between spawned tasks, channel waits, timers and
+owned nonblocking readers. It keeps the pump ABI intact.
 
 The [event loop spec](../spec/native/adamas_event_loop_spec.cr) covers
 64 live pipes, descriptor zero, a blocking producer, socket frame

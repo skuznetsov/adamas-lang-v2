@@ -18,6 +18,22 @@ module AdamasV2
     @result_type : String
     @parameters : String
     @statuses : Array(Tuple(String, Int32))
+    @scheduled = false
+
+    SCHEDULER_STATUSES = %w(OK DEADLOCK CLOSED CANCELLED LIMIT INVALID IO SHORT OVERFLOW CLOCK CLOSE LOST)
+
+    def initialize(@name : String, *, scheduled_slots : Array(Bool))
+      @scheduled = true
+      @kind = ScalarExportKind::Scalar
+      @descriptor = false
+      @pending = nil
+      @result_type = "int32_t"
+      prefix = @name.underscore.upcase
+      @statuses = SCHEDULER_STATUSES.map_with_index { |status, index| {"#{prefix}_#{status}", index} }
+      parameters = scheduled_slots.map { |slot| slot ? "int32_t *" : "int32_t" }
+      parameters << "struct #{@name}_result *out"
+      @parameters = parameters.join(", ")
+    end
 
     def initialize(@name : String, abi : ScalarCExportABI, *, @descriptor : Bool = false, @pending : ScalarPendingPlan? = nil)
       @kind = abi.kind
@@ -116,7 +132,12 @@ module AdamasV2
           io << @statuses.map { |name, value| "  #{name} = #{value}" }.join(",\n")
           io << "\n};\n\n"
         end
-        if pending = @pending
+        if @scheduled
+          io << "/* A run joins all tasks. Inspect value only on OK. detail reports the first\n"
+          io << " * failure and cleanup the first close errno. Exclusive nonblocking descriptor\n"
+          io << " * slots must be disjoint from out and each other. Transfer writes -1. */\n"
+          io << "struct #{@name}_result { int32_t value, detail, cleanup; };\n"
+        elsif pending = @pending
           io << "/* Zero once. Keep this opaque state exclusive at a stable address until terminal.\n"
           io << " * START takes an exclusive descriptor slot with O_NONBLOCK set, replacing fd with -1.\n"
           io << " * Negative input is unchanged and follows the typed acquisition failure path.\n"
@@ -174,6 +195,7 @@ module AdamasV2
       names = symbols
       @statuses.each { |status| names << status[0] }
       names << "out" unless @statuses.empty?
+      names.concat(["#{@name}_result", "value", "detail", "cleanup"]) if @scheduled
       if @pending
         names.concat(["#{@name}_state", "#{@name}_task", "opaque", "state", "action", "slot",
                       "status", "result", "tasks", "count", "timeout_ms"])

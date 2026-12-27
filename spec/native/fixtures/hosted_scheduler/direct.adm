@@ -1,0 +1,7 @@
+fun flow(slot : BorrowedInt32, seed : Int32) : Int32
+  ch = Channel(Int32).new(1)
+  ch.send(seed)
+  value = ch.receive
+  word = slot.await_bytes(3)
+  word
+end

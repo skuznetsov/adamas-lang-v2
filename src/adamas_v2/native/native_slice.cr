@@ -10,6 +10,7 @@ require "./project_scalar_emission_plan"
 require "./project_native_call_graph_builder"
 require "./project_native_call_graph_emission_plan"
 require "./llvm_scalar_backend"
+require "./scheduler/backend"
 
 module AdamasV2
   class NativeCompileResult
@@ -142,6 +143,22 @@ module AdamasV2
       end
       if restrictions.method_contract && (restrictions.required? || !origins.root_origin.tree.root_c_exports.empty?)
         return restrictions.unproved_method
+      end
+      unless restrictions.required? || restrictions.method_contract
+        if scheduled = SchedulerProgram.lower?(origins)
+          unless toolchain.target == PinnedCrystalProfileLock::TARGET
+            return failure(NativeDiagnosticCode::TargetMismatch, "scheduled tasks require the hosted ARM64 macOS target")
+          end
+          toolchain.verify!
+          parent = File.dirname(destination)
+          FileUtils.mkdir_p(parent)
+          task_stage = create_staging_directory(parent, File.basename(destination))
+          staging = task_stage
+          result = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile_scheduler(scheduled, task_stage, destination, mode, harness)
+          File.rename(task_stage, destination)
+          staging = nil
+          return result
+        end
       end
       unless origins.root_origin.tree.root_c_exports.empty?
         return compile_scalar_project(origins, destination, toolchain, mode, harness, macro_call_admission)

@@ -1,0 +1,31 @@
+def read_word(slot : BorrowedInt32, dest : Channel(Int32)) : Int32
+  word = slot.await_bytes(2)
+  dest.send(word)
+  word
+end
+
+fun race(left : BorrowedInt32, right : BorrowedInt32) : Int32
+  a = Channel(Int32).new
+  b = Channel(Int32).new
+  first = spawn read_word(left, a)
+  second = spawn do
+    child = spawn read_word(right, b)
+    child.join
+  end
+  busy = spawn do
+    while true
+      yield_now()
+    end
+  end
+  result = Channel.select_for(3000, -1, a, b)
+  arm = Channel.selected
+  busy.cancel
+  first.cancel
+  if arm != 1
+    return -2
+  end
+  if second.join != result
+    return -3
+  end
+  result
+end

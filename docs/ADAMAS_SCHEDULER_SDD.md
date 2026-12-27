@@ -1,0 +1,203 @@
+# Cooperative Adamas tasks and channels
+
+The experimental hosted Darwin arm64 compiler can run a single `.adm`
+unit as a program or export one blocking C entry point. Tasks within an
+invocation share one scheduler thread. A channel operation, a timer, a
+join and a nonblocking read all suspend through the same ready queue.
+Programs never need to drive the event loop themselves.
+
+## A producer and a consumer
+
+```crystal
+def produce(ch : Channel(Int32), count : Int32) : Int32
+  i = 0
+  while i < count
+    ch.send(i)
+    i += 1
+  end
+  ch.close
+  i
+end
+
+fun total(count : Int32) : Int32
+  ch = Channel(Int32).new(1)
+  worker = spawn produce(ch, count)
+  sum = 0
+  while true
+    value = ch.receive_or(-1)
+    if value == -1
+      break
+    end
+    sum += value
+  end
+  worker.join
+  sum
+end
+```
+
+Here the producer only sends nonnegative values, so the consumer can
+reserve `-1` for the end of the stream. In general, every Int32 can be
+sent. Inspect `Channel.selected` immediately after a receive to distinguish
+a fallback from a message with the same value.
+
+A standalone program can use a block instead of a named worker.
+
+```crystal
+ch = Channel(Int32).new
+worker = spawn do
+  ch.send(21)
+  ch.send(21)
+end
+ch.receive + ch.receive
+```
+
+The root produces 42. A standalone executable exits with the run status.
+The test harness prints the value on success. To return a value to a C
+or C++ caller, use a `fun` entry point as in the first example.
+
+## Task lifetime and wait semantics
+
+- `spawn do ... end` snapshots scalar locals. Assignments in a child stay
+  local. Copies of channel and task handles refer to the same run-local
+  objects. `spawn produce(ch, n)` starts a declared `def` with typed
+  arguments. Workers admit Int32, Bool, Channel(Int32) and BorrowedInt32.
+  Named workers and exports must produce Int32 through a final expression
+  or explicit return. In an anonymous block a final effect such as `send`
+  completes with zero. A local first bound inside a branch or loop stays
+  in that scope. Initialize it before the branch to retain updates.
+- `task.join` can be repeated. `task.join_for(ms, fallback)` gives up the
+  wait without cancelling the task. `task.cancel` is idempotent and affects
+  only its target. Joining a cancelled task fails the run. All descendants
+  still belong to the run. A successful root return waits for every live
+  task, including workers without a handle. The first unhandled failure
+  stops the run and releases its descriptors.
+- `yield_now()` hands control to the scheduler. `sleep_ms(ms)` waits for a
+  monotonic deadline. All durations are nonnegative Int32 milliseconds.
+  Zero permits an immediate transfer or a completed join, with no waiting.
+  Fallback expressions are evaluated before the operation.
+- `Channel(Int32).new` and `.new(0)` rendezvous directly. A capacity of
+  1–64 adds a FIFO buffer. `ch.send(value)` waits for admission.
+  `ch.send_for(value, ms)` returns a Bool. When it returns false the
+  value is no longer available to any receiver. Waiting senders and
+  receivers are served in registration order.
+- `ch.close` is idempotent. Buffered values drain before a closed receive.
+  An outstanding or subsequent send fails with CLOSED. `ch.receive` and
+  `ch.receive_for(ms, fallback)` fail on drained closure.
+  `ch.receive_or(fallback)` waits for a value or drained closure.
+- `Channel.select(a, b)` and `Channel.select_for(ms, fallback, a, b)`
+  receive from 1–8 distinct channels. Duplicate handles are rejected before
+  consuming anything. A choice rotates its starting arm when multiple arms
+  are ready, including closed arms. A selected drained arm fails with
+  CLOSED. `Channel.selected` is per task, initially -1, then the zero-based
+  arm of the last receive, or -1 on a timeout or closed fallback. An
+  ordinary receive has arm zero. Only one arm can commit per operation.
+  An intervening single receive leaves the rotation cursor intact.
+  A separate send/receive `select` statement is outside this profile.
+
+## Descriptor ownership
+
+A `BorrowedInt32` parameter borrows the **slot** during admission. Its
+content is a descriptor offered for transfer. The host supplies distinct,
+valid, aligned, writable slots, disjoint from the result and with exclusive
+access to each descriptor. Each descriptor must already have `O_NONBLOCK`
+set. The scheduler checks the whole batch before replacing every slot with
+`-1`. A failed preflight leaves the input slots with the caller. The host
+must never close, replace or change the flags of a transferred descriptor.
+
+A task can call `slot.await_bytes(width)` repeatedly. Width is 1–3 bytes,
+decoded as an unsigned big-endian Int32. Clean EOF returns -1. Truncation
+reports SHORT with the number of bytes already consumed. EAGAIN parks the
+reader with its partial prefix. Each dispatch reads at most the remaining
+width. The [two-reader example](../spec/native/fixtures/hosted_scheduler/race.adm)
+transfers one descriptor to a child and another through a second generation,
+selects the first available message and cancels the waiting reader.
+
+Reading a captured slot in a block moves ownership at spawn. Supplying a
+descriptor to a named worker also moves it. The compiler tracks descriptor
+slots separately from values. It rejects duplicate moves, use after move,
+copying into a local and transfers in conditional or repeated paths. A
+child may transfer a descriptor it owns again. The runtime checks the
+entire transfer mask before publishing the child. The last owner releases
+each descriptor on completion, cancellation or failure. Ownership is
+cleared before close, including on EINTR. A reported EBADF or POLLNVAL
+invalidates the number without another close. An external close followed
+by immediate reuse can evade detection and violates the host contract.
+
+The existing [resumable reader and pump driver](ADAMAS_SCOPE_CLEANUP_SDD.md#native-event-loop-for-resumable-readers)
+retain their independent ABI and typed error model. The scheduler uses
+its own run-wide statuses. It does not drive host-owned pump states.
+
+## Execution and ABI
+
+The [compiler](../src/adamas_v2/native/scheduler/program.cr) selects the
+experimental profile after source sealing, macro admission and existing
+contract checks. It lowers supported statements into numbered steps,
+reserving scratch locations through the consuming instruction even when an
+operand suspends. An operation installs its successor before parking.
+The [runtime](../src/adamas_v2/native/scheduler/runtime.c) runs one step
+per ready turn. A single task state and registration ticket cover every
+arm of a [channel choice](../src/adamas_v2/native/scheduler/channels.c).
+Changing state removes all losing waits, including on cancellation.
+Only an empty runnable queue permits blocking poll. Interrupted waits
+recompute the remaining absolute deadline. Due timers expire before the next
+task can commit a send, including when poll returns readiness at the deadline.
+
+Each invocation starts with fresh queues, channels, timers and ownership
+tables. A completed or failed invocation leaves no scheduler state for the
+next call. Each run has fixed stack storage for 64 task identities including the root,
+64 channel identities, 64 input descriptors and 64 scalar slots per task
+including temporaries. Task and channel identities last until the run
+ends. A full frame is a compiler diagnostic. Exceeding dynamic capacities
+reports LIMIT. This is single-threaded cooperative concurrency with bounded
+storage. There is no guarantee of termination for an infinite runnable
+task or an idle external reader without a deadline or cancellation path.
+
+The [backend](../src/adamas_v2/native/scheduler/backend.cr) embeds the C11
+runtime in the compiler and emits helpers and checked operations from
+the sealed syntax tree. The manifested clang emits LLVM IR. The existing
+LLVM verifier, optimization, code generation and staged publication paths
+produce the executable or `scalar_export.h` and `scalar_export.o`.
+There is no separately installed scheduler library. The existing header
+and system symbol probes also check scheduled exports. The runtime reserves
+`ad_` and the status prefix `AD`. The current profile supports scalar
+locals, checked Int32 addition, subtraction and multiplication, comparisons,
+short-circuit Bool expressions, conditionals and loops. General methods,
+shared mutable captures, arbitrary channel payloads, cross-unit workers
+and proofs of allocation or exception effects across libc remain outside
+this profile. Existing effect and contract checks retain precedence.
+
+For `total`, the C caller passes an Int32 and a writable, aligned
+`struct total_result *`. The function returns an Int32 status. Inspect
+`out->value` only on TOTAL_OK. A null, misaligned or overlapping argument
+can fail before writing the result. After admission, `detail` records the
+first failure's context and `cleanup` the first close errno, even when a
+different failure came first.
+
+| Status suffix | Meaning |
+| --- | --- |
+| OK | All remaining tasks completed successfully |
+| DEADLOCK | Only internal waiters remain, with no timer or reader |
+| CLOSED | Send on a closed channel or unhandled drained receive |
+| CANCELLED | A join observed cancellation |
+| LIMIT | Channel capacity or run identity limit exceeded |
+| INVALID | Invalid arguments, ownership, choice, width or duration |
+| IO / CLOCK / CLOSE | System failure with errno in detail |
+| SHORT | Partial word at EOF |
+| OVERFLOW | Checked integer arithmetic overflow |
+| LOST | A descriptor was reported invalid |
+
+## Reproduction
+
+With the pinned compiler and a verified hosted toolchain manifest, run
+`crystal spec spec/native/adamas_scheduler_spec.cr spec/native/adamas_scheduler_io_spec.cr`.
+The suites compile real Adamas programs in debug and release and check
+C11 and C++17 clients, standalone execution, FIFO backpressure, selection,
+timeouts, descriptor ownership, refusal without publication, interrupted
+poll, simultaneous invalid watches and close-once behavior after reuse.
+The [deadline tests](../spec/native/fixtures/hosted_scheduler/deadlines.c)
+control the monotonic clock to exercise equal deadlines, overflow and
+timer removal after a commit. The [event tests](../spec/native/fixtures/hosted_scheduler/events.c)
+exercise readiness exactly at a deadline and retry after a task fails.
+Re-run them alongside the existing event loop and stream specs when
+changing the compiler, runtime, toolchain or host ABI. The baseline at
+63e5e23 rejects a parsed channel constructor in a spawn program.
