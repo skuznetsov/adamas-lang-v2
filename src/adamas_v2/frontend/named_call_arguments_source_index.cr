@@ -374,7 +374,7 @@ module AdamasV2
     ALWAYS_OPENERS = {"annotation", "begin", "case", "class", "def", "enum", "lib", "macro", "module", "select", "struct"}
     CLOSING        = {")" => "(", "]" => "[", "}" => "{",
     }
-    PAIRS         = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
+    PAIRS         = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "&-=", "&+=", "&*=", "&-", "&+", "&*", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
     CONTROL_WORDS = {"begin", "break", "case", "def", "do", "else", "elsif", "end", "ensure", "for", "if", "macro", "next", "rescue", "return", "select", "then", "unless", "until", "when", "while", "yield"}
     @revision : SourceRevision
     @source_bytes : Bytes
@@ -1422,7 +1422,7 @@ module AdamasV2
         return false if token.text.in?(";", "do", "end", "else", "elsif", "rescue", "ensure", "when")
         if token.line_before
           previous = @tokens[cursor - 1]?
-          return false unless previous && (previous.logical_operator? || previous.text.in?(",", "+", "-", "*", "/", "//", "=", "=>", "?", ":"))
+          return false unless previous && (previous.logical_operator? || previous.text.in?(",", "+", "-", "*", "/", "//", "&+", "&-", "&*", "=", "=>", "?", ":"))
         end
         cursor += 1
       end
@@ -1441,9 +1441,11 @@ module AdamasV2
           break if token.text.in?(";", "do", "end", "else", "elsif", "rescue", "ensure", "when")
           if token.line_before
             previous = @tokens[cursor - 1]?
-            break unless previous && (previous.logical_operator? || previous.text.in?(",", "+", "-", "*", "/", "//", "=", "=>", "?", ":"))
+            break unless previous && (previous.logical_operator? || previous.text.in?(",", "+", "-", "*", "/", "//", "&+", "&-", "&*", "=", "=>", "?", ":"))
           end
-          if token.text == "{" && cursor > head.argument_start_index && command_token_can_end_expression?(@tokens[cursor - 1]?)
+          break if command_postfix_condition?(head, cursor.to_i32)
+          if token.text == "{" && cursor > head.argument_start_index && command_token_can_end_expression?(@tokens[cursor - 1]?) &&
+             !command_argument_brace_block?(head, cursor.to_i32)
             break
           end
         end
@@ -1459,6 +1461,27 @@ module AdamasV2
         end
       end
       last + 1
+    end
+
+    # `foo a: 1 if ready` guards the whole call, so its arguments end before `if`.
+    private def command_postfix_condition?(head : CommandNamedCallHead, index : Int32) : Bool
+      token = @tokens[index]
+      token.text.in?("if", "unless") && !token.line_before && index > head.argument_start_index &&
+        command_token_can_end_expression?(@tokens[index - 1]?)
+    end
+
+    # Crystal attaches a brace block to the call right before it, so the block in
+    # `foo a: b + c { 1 }` is part of the argument and not a block of `foo`.
+    private def command_argument_brace_block?(head : CommandNamedCallHead, brace_index : Int32) : Bool
+      name_index = brace_index - 1
+      if @tokens[name_index]?.try(&.text) == ")"
+        opening_index = @matching_delimiter[name_index]?
+        return false unless opening_index
+        name_index = opening_index - 1
+        name = @tokens[name_index]?
+        return false unless name && name.end_byte == @tokens[opening_index].start_byte
+      end
+      name_index >= head.argument_start_index && command_expression_call_name_at(name_index)
     end
 
     private def command_token_can_end_expression?(token : NamedCallArgumentsToken?) : Bool
@@ -1511,10 +1534,6 @@ module AdamasV2
             return closing.not_nil! + 1 if closing
           end
         end
-      elsif root < @tokens.size && command_expression_call_name_at(root) &&
-            root + 1 == segment_end && @tokens[segment_end]?.try(&.text) == "{"
-        closing = @matching_delimiter[segment_end]?
-        return closing.not_nil! + 1 if closing
       end
       segment_end
     end
@@ -1846,7 +1865,7 @@ module AdamasV2
           return remember_expression_start(path, opening_index)
         end
 
-        return remember_expression_start(path, nil) if token.logical_operator? || token.text.in?(",", ";", "=", "=>", "+", "-", "*", "/", "//")
+        return remember_expression_start(path, nil) if token.logical_operator? || token.text.in?(",", ";", "=", "=>", "+", "-", "*", "/", "//", "&+", "&-", "&*")
         if cursor >= 1 && @tokens[cursor - 1].text == "&." &&
            !can_be_receiver_expression_end?(@tokens[cursor - 2]?)
           return remember_expression_start(path, cursor - 1)
@@ -2048,6 +2067,9 @@ module AdamasV2
     end
 
     private def pair_token(bytes : Bytes, start : Int64, limit : Int64) : String?
+      # Crystal reads `&->` as a block argument followed by an arrow.
+      return "&" if pair_at?(bytes, start, "&->", limit)
+
       PAIRS.each do |candidate|
         return candidate if pair_at?(bytes, start, candidate, limit)
       end

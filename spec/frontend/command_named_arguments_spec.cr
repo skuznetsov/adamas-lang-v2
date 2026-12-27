@@ -39,6 +39,19 @@ private def command_named_assert_owner(
   tree.nodes.count { |node| node.kind.call? && node.children.includes?(named.ref) }.should eq(1)
 end
 
+private def command_named_shape(source : String, label : String) : String
+  result = command_named_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source.inspect}: #{result.issue.try(&.message)}"
+  command_named_shape(result.tree.not_nil!, result.root.not_nil!)
+end
+
+private def command_named_shape(tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef) : String
+  node = tree.resolve(ref)
+  label = node.name || node.value || node.kind.to_s
+  return label if node.children.empty?
+  "#{label}(#{node.children.map { |child| command_named_shape(tree, child) }.join(" ")})"
+end
+
 describe "command-call named arguments" do
   it "preserves direct and receiver command argument order and named source spans" do
     source = <<-CRYSTAL
@@ -339,6 +352,54 @@ describe "command-call named arguments" do
     receiver_brace_value = tree.resolve(receiver_brace_named.children.first)
     receiver_brace_value.kind.to_s.should eq("CallWithBlock")
     tree.resolve(receiver_brace_value.children.first).name.should eq("inner")
+  end
+
+  it "attaches a brace block to the call right before it in an argument" do
+    {
+      {"foo a: b { 1 }", "foo(a(CallWithBlock(b Block(1))))"},
+      {"foo a: b + c { 1 }", "foo(a(+(b CallWithBlock(c Block(1)))))"},
+      {"foo a: 1 + c { 1 }, d: 2", "foo(a(+(1 CallWithBlock(c Block(1)))) d(2))"},
+      {"foo a: b { 1 } + 2", "foo(a(+(CallWithBlock(b Block(1)) 2)))"},
+      {"foo a: b.c { 1 }", "foo(a(CallWithBlock(c(b) Block(1))))"},
+      {"foo a: b(1) { 2 }", "foo(a(CallWithBlock(b(1) Block(2))))"},
+      {"foo c { 1 }, d: 2", "foo(CallWithBlock(c Block(1)) d(2))"},
+      {"foo a: 1 { 2 }", "CallWithBlock(foo(a(1)) Block(2))"},
+      {"foo a: b + c { 1 } do\n  2\nend", "CallWithBlock(foo(a(+(b CallWithBlock(c Block(1))))) Block(2))"},
+    }.each_with_index do |(source, expected), index|
+      command_named_shape(source, "brace-owner-#{index}").should eq(expected), source
+    end
+  end
+
+  # The braces after a local variable make it a call in Crystal, and this parser
+  # keeps it a variable. Such a source must not give the block to the outer call.
+  it "never moves the block of a local variable name to the outer call" do
+    {"b = 1\nfoo a: b { 1 }", "c = 1\nfoo a: b + c { 1 }"}.each do |source|
+      expect_raises(ArgumentError) { command_named_parse(source, "brace-after-local") }
+    end
+  end
+
+  it "ends the arguments before a postfix condition" do
+    {
+      {"foo a: 1 if x", "If(x foo(a(1)) Nop)"},
+      {"foo b, a: c + 1 unless x", "Unless(x foo(b a(+(c 1))) Nop)"},
+      {"foo a: b { 1 } if x", "If(x foo(a(CallWithBlock(b Block(1)))) Nop)"},
+      {"foo a: 1 if bar b: 2", "If(bar(b(2)) foo(a(1)) Nop)"},
+      {"foo a: b.if", "foo(a(if(b)))"},
+    }.each_with_index do |(source, expected), index|
+      command_named_shape(source, "postfix-#{index}").should eq(expected), source
+    end
+  end
+
+  it "keeps a wrapping operator inside its argument" do
+    {
+      {"foo a: b &+ c", "foo(a(&+(b c)))"},
+      {"foo a: b &- c do\n  1\nend", "CallWithBlock(foo(a(&-(b c))) Block(1))"},
+      {"foo a &+ b, c: 1", "foo(&+(a b) c(1))"},
+      {"foo a: b &+\n  c", "foo(a(&+(b c)))"},
+      {"foo a: 1, b: c &- 2 &+ d", "foo(a(1) b(&+(&-(c 2) d)))"},
+    }.each_with_index do |(source, expected), index|
+      command_named_shape(source, "wrapping-#{index}").should eq(expected), source
+    end
   end
 
   it "keeps malformed named suffixes tree-free syntax errors" do

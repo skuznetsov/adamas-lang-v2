@@ -3200,6 +3200,28 @@ and interpolation guards are covered by the [regex specs](../spec/frontend/regex
 option, escape, delimiter, and interpolation measurements are in the
 [AST/options receipt](</opt/mldata_ssd/adamas-v2/regex-literal-20261027-ast-02/stdout.raw>) and [paired-delimiter/interpolation receipt](</opt/mldata_ssd/adamas-v2/regex-literal-20261027-ast-08/stdout.raw>). Full-suite and capture results are kept in the [current Bootstrap capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27).
 
+## Blocks and conditions after command named arguments
+
+A command call with named arguments follows Crystal in three places:
+
+- **Brace block:** it belongs to the call right before it. In
+  `foo a: b + c { 1 }` the block goes to `c`, and `foo a: 1 { 2 }` gives it to
+  `foo`, because a literal cannot take one. A `do` block always belongs to
+  `foo`.
+- **Postfix condition:** `foo a: 1 if ready` guards the whole call, also with
+  `unless` and after a brace block.
+- **Wrapping operators:** `&+` and `&-` stay inside their argument, including
+  before a line break and before a `do` block.
+
+These forms still fail:
+
+- A name that is a local variable cannot take a brace block. `b = 1` followed
+  by `foo a: b { 1 }` raises `ArgumentError`, while Crystal calls `b`.
+- An `if` expression as a named value (`foo a: if x`) raises `ArgumentError`.
+- A line break after `&`, `|`, `<<` or `==` in an argument raises
+  `ArgumentError`.
+- Two postfix conditions, and a postfix `while` or `rescue`, are refused.
+
 ## Command-form symbol arguments
 
 **Status: VERIFIED within command-symbol parsing and source-ownership scope.**
