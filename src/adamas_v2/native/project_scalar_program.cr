@@ -362,6 +362,8 @@ module AdamasV2
           candidate.failure_domain, expected_export, reference)
       end
 
+      ScalarOwnedPlan.validate_program!(reachable_bodies, main, budget)
+
       # Recheck the exact, source-authenticated bodies at publication and
       # emission. No cached verdict or caller-supplied call list is trusted.
       if inventory.no_alloc_count > 0
@@ -597,7 +599,14 @@ module AdamasV2
         # The closed predicate language is checked independently against
         # the exact roots and arguments in validate_sequence_tree!.
         return if ScalarContractSyntax.directive?(origin.tree, node)
-        if export_sources && export_sources.stack_getter?(node)
+        if ScalarScopeSyntax.ownership?(origin.tree, node)
+          unless failure_context && children.size == 4
+            raise ArgumentError.new("own is outside a typed cursor owner")
+          end
+          # The handle and combined variant are bound by ScalarOwnedPlan.
+          [children.first, children.last].each { |ref| budget.consume!(origin.tree.resolve(ref).span) }
+          children[1, 2].each { |ref| validate_scalar_source_node!(origin, ref, budget, nominal_method_inventory, export_sources, failure_context) }
+        elsif export_sources && export_sources.stack_getter?(node)
           export_sources.add!(ScalarNodeKind::StackObjectRead, node)
           validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
         elsif form.implicit? && children.empty? && export_sources && export_sources.match_context
@@ -685,6 +694,10 @@ module AdamasV2
         else
           children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, export_sources, failure_context) }
         end
+      when .break?
+        unless failure_context && origin.tree.language_profile.experimental_adamas? && ScalarScopeSyntax.loop_break?(origin.tree, node)
+          raise ArgumentError.new("break is outside an owned cursor loop")
+        end
       when .return?
         unless origin.tree.language_profile.experimental_adamas? && ScalarScopeSyntax.return_value?(origin.tree, node)
           raise ArgumentError.new("return is outside a concrete function statement")
@@ -748,7 +761,7 @@ module AdamasV2
       node = tree.resolve(ref)
       budget.consume!(node.span)
       case node.kind
-      when .failure_return?, .return?
+      when .failure_return?, .return?, .break?
         true
       when .case?
         node.value == "match" && node.child_count >= 2 && node.children.skip(1).all? do |ref|

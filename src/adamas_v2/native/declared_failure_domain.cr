@@ -115,7 +115,7 @@ module AdamasV2
       @widths = {} of String => Int32
       @payload_words = 0_i32
       @match_enabled = @tree.language_profile.experimental_adamas? &&
-                       @tree.nodes.any? { |node| node.kind.case? && node.value == "match" }
+                       @tree.nodes.any? { |node| (node.kind.case? && node.value == "match") || ScalarScopeSyntax.ownership?(@tree, node) }
       return unless @tree.language_profile.experimental_adamas?
 
       roots = root_nodes

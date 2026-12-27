@@ -21,7 +21,7 @@ module AdamasV2
         next unless tree.language_profile.experimental_adamas?
         tree.nodes.each do |node|
           @user_contract ||= node.span if ScalarContractSyntax.directive?(tree, node)
-          @cleanup ||= node.span if ScalarScopeSyntax.registration?(tree, node)
+          @cleanup ||= node.span if ScalarScopeSyntax.obligation?(tree, node)
           @has_classes = true if node.kind.class_def?
           if (node.kind.function_def? || node.kind.method_def?) && node.name.in?("requires", "ensures", "invariant", "old", "result")
             @collision ||= node.name_span || node.span

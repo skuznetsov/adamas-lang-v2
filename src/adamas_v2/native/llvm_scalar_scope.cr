@@ -6,6 +6,9 @@ module AdamasV2
 
     private def reset_scope : Nil
       @cleanup = nil
+      @owned = nil
+      @owned_args = nil
+      @owned_loop_exit = nil
       @scope_success = false
       @scope_failure = false
     end
@@ -25,7 +28,7 @@ module AdamasV2
     end
 
     private def emit_success_exit(type : ScalarValueType, value : String) : Nil
-      if @cleanup
+      if @cleanup || @owned
         @scope_success = true
         emit_store(type, value, "%scope.value")
         @lines << "  br label %scope.ok"
@@ -45,7 +48,7 @@ module AdamasV2
     end
 
     private def emit_typed_failure_exit : Nil
-      if @cleanup
+      if @cleanup || @owned
         @scope_failure = true
         @lines << "  br label %scope.failed"
       else
@@ -56,8 +59,7 @@ module AdamasV2
     # Overflow and traps deliberately do not branch here. Preserve the
     # original error slot, or the staged success until after release.
     private def emit_scope_completion(type : ScalarValueType) : Nil
-      cleanup = @cleanup
-      return unless cleanup && (@scope_success || @scope_failure)
+      return unless @scope_success || @scope_failure
       if @scope_success && @scope_failure
         emit_label("scope.ok")
         @lines << "  br label %scope.release"
@@ -68,7 +70,11 @@ module AdamasV2
       else
         emit_label(@scope_success ? "scope.ok" : "scope.failed")
       end
-      emit_invocation(*cleanup)
+      if cleanup = @cleanup
+        emit_invocation(*cleanup)
+      else
+        emit_owned_release
+      end
       if @scope_success && @scope_failure
         @lines << "  br i1 %scope.error, label %scope.propagate, label %scope.publish"
         emit_label("scope.propagate")

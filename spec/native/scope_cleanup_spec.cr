@@ -172,3 +172,194 @@ describe "Adamas scalar scope cleanup" do
     end
   end
 end
+
+private def cursor_example : String
+  <<-ADAMAS
+  enum ReadError
+    Bad(code : Int32)
+  end
+
+  enum CloseError
+    Closed(code : Int32)
+  end
+
+  enum Combined
+    Both(primary : ReadError, cleanup : CloseError)
+  end
+
+  enum Step
+    Item(value : Int32)
+    End
+  end
+
+  def acquire(n : Int32) : Int32 fails ReadError
+    n
+  end
+
+  def read_frame(h : Int32) : Step fails ReadError | CloseError | Combined
+    if h == 2
+      fail => ReadError::Bad(20)
+    end
+    Step::End
+  end
+
+  def close_frame(h : Int32) : Int32 fails CloseError
+    if h > 0
+      fail => CloseError::Closed(22)
+    end
+    3
+  end
+
+  def work(n : Int32) : Int32 fails ReadError | CloseError | Combined
+    h = try acquire(n)
+    own(h, try read_frame(h), try close_frame(h), Combined::Both)
+    _ = try read_frame(h)
+    42
+  end
+
+  match work(2)
+  when ok(value)
+    value
+  when ReadError::Bad(x)
+    x
+  when CloseError::Closed(y)
+    y
+  when Combined::Both(ReadError::Bad(x), CloseError::Closed(y))
+    x + y
+  end
+  ADAMAS
+end
+
+describe "Adamas owned cursor checking" do
+  registration = "own(h, try read_frame(h), try close_frame(h), Combined::Both)"
+  operation = "_ = try read_frame(h)"
+
+  it "keeps the work and close payloads on direct propagation without a C adapter" do
+    check_scope_program(cursor_example)
+  end
+
+  it "uses declared nested widths, unsigned high bits and a non-leading End tag" do
+    source = cursor_example
+      .sub("Bad(code : Int32)", "Bad(code : Int32, offset : UInt64, retryable : Bool)")
+      .sub("Bad(20)", "Bad(20, 18446744073709551615_u64, true)")
+      .sub("when ReadError::Bad(x)", "when ReadError::Bad(x, _, _)")
+      .sub("Both(ReadError::Bad(x), CloseError::Closed(y))\n  x + y",
+        "Both(ReadError::Bad(x, pos, retryable), CloseError::Closed(y))\n  if pos == 18446744073709551615_u64 && retryable\n    x + y\n  else\n    0\n  end")
+    check_scope_program(source)
+  end
+
+  it "closes on fallthrough even without a pull and skips ensures on close failure" do
+    source = cursor_example.sub(operation, "x = 42").sub("  h = try", "  ensures(result == 0)\n  h = try")
+    check_scope_program(source, "VALUE 22\n")
+  end
+
+  it "preserves a declared function named own" do
+    check_scope_program("def own(n : Int32) : Int32\n  n + 1\nend\nown(41)")
+  end
+
+  {"defer", "own"}.each do |name|
+    it "leaves implicit #{name} calls in a class to ordinary receiver resolution" do
+      source = <<-ADAMAS
+        class Counter
+          def initialize(@n : ::Int32)
+          end
+          def #{name}(x : ::Int32) : ::Int32
+            @n + x
+          end
+          def run(x : ::Int32) : ::Int32 no raise
+            #{name}(x)
+          end
+        end
+        box = Counter.new(1)
+        puts(box.run(41))
+        ADAMAS
+      check_scope_program(source, refusal: {"NoRaiseUnproven", "implicit receiver call '#{name}'"})
+    end
+  end
+
+  it "combines the only exit from an owner even before its first pull" do
+    source = cursor_example.sub("_ = try read_frame(h)\n  42", "fail => ReadError::Bad(20)")
+    check_scope_program(source)
+  end
+
+  it "allows successful early return before acquisition" do
+    source = cursor_example.sub("  h = try", "  if n == 2\n    return 42\n  end\n  h = try")
+    check_scope_program(source)
+  end
+
+  it "propagates close overflow without reporting an ordinary typed failure" do
+    check_scope_program(cursor_example.sub("if h > 0", "if h + 2147483647 > 0"), "OVERFLOW\n")
+  end
+
+  {
+    "copy"               => "copy = h",
+    "return"             => "return h",
+    "mutation"           => "h += 1",
+    "reassignment"       => "h = 9",
+    "pass to a helper"   => "_ = try acquire(h)",
+    "hide in a payload"  => "fail => ReadError::Bad(h)",
+    "pass in a dead arm" => "if false\n    return h\n  end",
+  }.each do |description, use|
+    it "rejects an owned handle escape or write via #{description}" do
+      check_scope_program(cursor_example.sub(operation, use), refusal: {"InvalidType", "owned handle cannot"})
+    end
+  end
+
+  {
+    "duplicate acquisition"  => {operation, "another = try acquire(n)", "requires its own immediate registration"},
+    "forged handle"          => {"h = try acquire(n)", "h = n", "fresh Int32 local"},
+    "registration gap"       => {registration, "x = 0\n  #{registration}", "immediately preceding"},
+    "swapped token"          => {operation, "_ = try close_frame(n)", "exact registered arguments"},
+    "ordinary cleanup"       => {registration, registration.sub("try close", "close"), "two try calls"},
+    "unrelated pair"         => {"Combined::Both)", "ReadError::Bad)", "two distinct enum fields"},
+    "unknown pair"           => {"Combined::Both)", "Combined::Absent)", "declared combined failure"},
+    "ambiguous close domain" => {"Int32 fails CloseError\n", "Int32 fails CloseError | ReadError\n", "only the close failure"},
+    "forged close failure"   => {operation, "fail => CloseError::Closed(99)", "only the owned operations"},
+    "raw reader close error" => {"fail => ReadError::Bad(20)", "fail => CloseError::Closed(19)", "only the owned operations"},
+    "unrelated loop"         => {operation, "while true\n    break\n  end", "pull in the same cursor loop"},
+    "guarded close"          => {operation, "match n\n  when 2 if (try close_frame(h)) > 0 then 1\n  else 0\n  end", "match guard cannot"},
+    "reentrant reader"       => {"  Step::End", "  match work(h)\n  when ok(n) then 0\n  else 1\n  end\n  Step::End", "nested or reentrant"},
+  }.each do |description, change|
+    it "rejects #{description} without publishing artifacts" do
+      check_scope_program(cursor_example.sub(change[0], change[1]), refusal: {"InvalidType", change[2]})
+    end
+  end
+
+  it "refuses an extra close argument even when its first argument is the right handle" do
+    source = cursor_example.sub("close_frame(h : Int32)", "close_frame(h : Int32, extra : Int32)")
+      .sub("close_frame(h),", "close_frame(h, 1),")
+    check_scope_program(source, refusal: {"InvalidType", "owned calls require the handle"})
+  end
+
+  it "requires no unrelated match to validate an unused cursor definition" do
+    source = cursor_example.partition("match work(2)")[0] + "42"
+    check_scope_program(source)
+    check_scope_program(source.sub(operation, "return h"), refusal: {"InvalidType", "owned handle cannot"})
+  end
+
+  it "propagates an explicit close fault once" do
+    check_scope_program(cursor_example.sub(operation, "_ = try close_frame(h)"), "VALUE 22\n")
+  end
+
+  it "checks uncalled owners and rejects raw adapter calls from outside them" do
+    source = cursor_example.partition("match work(2)")[0] + "match close_frame(2)\nwhen ok(n) then n\nwhen CloseError::Closed(n) then n\nend"
+    check_scope_program(source, refusal: {"InvalidType", "outside their registration"})
+  end
+
+  it "rejects nested or repeated registration" do
+    check_scope_program(cursor_example.sub(registration, "if n > 0\n    #{registration}\n  end"),
+      refusal: {"UnsupportedSyntax", "belongs directly"})
+    check_scope_program(cursor_example.sub(registration, "#{registration}\n  #{registration}"),
+      refusal: {"UnsupportedSyntax", "only one defer or owned cursor"})
+  end
+
+  {"no alloc" => "NoAllocUnproven", "no raise" => "NoRaiseUnproven"}.each do |effect, code|
+    {"acquire" => "  n\nend", "read_frame" => "  Step::End", "close_frame" => "  3\nend"}.each do |callee, site|
+      it "checks #{effect} through #{callee} even without an explicit operation" do
+        source = cursor_example.sub(operation, "x = 1").sub("Combined\n  h =", "Combined #{effect}\n  h =")
+          .sub(site, "  _ = hidden(1)\n#{site}")
+        check_scope_program(source, refusal: {code, "cannot prove #{effect} for work -> #{callee}:"})
+      end
+    end
+  end
+end

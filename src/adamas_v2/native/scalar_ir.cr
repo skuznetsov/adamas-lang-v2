@@ -6,6 +6,7 @@ require "./scalar_local_op_assignment_plan"
 require "./scalar_stack_object_profile"
 require "./scalar_contracts"
 require "./scalar_scope"
+require "./scalar_owned"
 require "./hosted_frame_abi"
 
 module AdamasV2
@@ -136,6 +137,8 @@ module AdamasV2
     BorrowedInt32Load
     BorrowedInt32Store
     DeferCall
+    OwnCursor
+    CursorBreak
     SuccessReturn
 
     def cleanup_capture?(type : ScalarValueType) : ::Bool
@@ -221,12 +224,12 @@ module AdamasV2
   private module ScalarFailureFlow
     def self.terminates?(kind : ScalarNodeKind, children : Array(NodeRef), plan : ScalarMatchPlan? = nil, &terminates : NodeRef -> Bool) : Bool
       case kind
-      when .match?, .match_call?              then plan.not_nil!.arm_refs(children).all? { |ref| yield ref }
-      when .failure_return?, .success_return? then true
-      when .sequence?                         then children.any? { |child| yield child }
-      when .group?                            then yield children.first
-      when .if?, .unless?                     then children.size == 3 && yield(children[1]) && yield(children[2])
-      else                                         false
+      when .match?, .match_call?                              then plan.not_nil!.arm_refs(children).all? { |ref| yield ref }
+      when .failure_return?, .success_return?, .cursor_break? then true
+      when .sequence?                                         then children.any? { |child| yield child }
+      when .group?                                            then yield children.first
+      when .if?, .unless?                                     then children.size == 3 && yield(children[1]) && yield(children[2])
+      else                                                         false
       end
     end
 
@@ -377,6 +380,7 @@ module AdamasV2
     getter stack_object_profile : ScalarStackObjectProfile?
     getter contracts : ScalarContracts?
     getter? has_cleanup = false
+    getter owned_cursor : ScalarOwnedPlan?
 
     # Validated private field storage for one invocation before LLVM
     # promotion. Ordinary locals and nested call frames are excluded.
@@ -517,8 +521,8 @@ module AdamasV2
       source = @revision.bytes
       registration = nil
       @nodes.each_with_index do |node, index|
-        if node.kind.defer_call?
-          raise ArgumentError.new("only one function-scope defer is supported") if registration
+        if node.kind.defer_call? || node.kind.own_cursor?
+          raise ArgumentError.new("only one function-scope cleanup is supported") if registration
           registration = node.ref
         end
         node.ref.validate_for!(@arena_id, @nodes.size.to_i64)
@@ -645,9 +649,15 @@ module AdamasV2
       raise ArgumentError.new("scalar tree contains unreachable nodes") unless reachable.all?
       raise ArgumentError.new("scalar tree root must be a Sequence") unless resolve(@root).kind.sequence?
       if registration && !resolve(@root).children.includes?(registration)
-        raise ArgumentError.new("only one direct function-scope defer is supported")
+        raise ArgumentError.new("only one direct function-scope cleanup is supported")
       end
       @has_cleanup = !registration.nil?
+      @owned_cursor = if registration && (marker = resolve(registration)).kind.own_cursor?
+                        ScalarOwnedPlan.new(self, marker)
+                      end
+      if !@owned_cursor && @nodes.any?(&.kind.cursor_break?)
+        raise ArgumentError.new("cursor break requires a registered cursor")
+      end
       flow.try(&.validate_scopes!(@nodes, @root))
       validate_byte_takes!
       @stack_object_bytes = stack_bytes
@@ -1088,6 +1098,17 @@ module AdamasV2
         if children.empty? && node.span.end_byte <= name_span.end_byte + 1
           raise ArgumentError.new("zero-argument FunctionCall span must include parentheses")
         end
+      when .cursor_break?
+        unless @language_profile.experimental_adamas? && @failure_type.try(&.enum_value?) && no_payload?(node) && children.empty? &&
+               node.span.end_byte == node.span.start_byte + 5 &&
+               scalar_source_layout.keyword_token_at?(node.span.start_byte, node.span.end_byte, "break")
+          raise ArgumentError.new("an owned cursor loop accepts a bare break statement")
+        end
+      when .own_cursor?
+        unless @language_profile.experimental_adamas? && no_payload?(node) && @failure_type.try(&.enum_value?) &&
+               @match_context && children.size == 2 && children.all? { |call| call.kind.try_call? && call.function_ref }
+          raise ArgumentError.new("own requires two fallible calls in a typed cursor owner")
+        end
       when .defer_call?
         call = children.first?
         unless @language_profile.experimental_adamas? && no_payload?(node) && children.size == 1 && call &&
@@ -1268,7 +1289,7 @@ module AdamasV2
         return ScalarValueType::NoValue unless else_arm = children[2]?
         then_arm = children[1]
         ScalarFailureFlow.arm_type(type_for_ref(then_arm), type_for_ref(else_arm), terminates?(then_arm), terminates?(else_arm)).not_nil!
-      when .while?, .failure_return?, .success_return?, .defer_call?
+      when .while?, .failure_return?, .success_return?, .defer_call?, .own_cursor?, .cursor_break?
         ScalarValueType::NoValue
       when .enum_literal?
         ScalarValueType::EnumValue

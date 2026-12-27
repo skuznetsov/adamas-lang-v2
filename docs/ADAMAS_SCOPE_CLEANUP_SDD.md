@@ -62,21 +62,80 @@ failure. Both exits after registration pass 7 to `release`.
 The opt-in scalar project path admits concrete top-level `def` and `fun`
 bodies. Write `return` and its operand on one line with separating space.
 The experimental source profile requires a single file. A top-level
-declaration named `defer` keeps ordinary call semantics. The Crystal
+declaration named `defer` or `own` keeps ordinary call semantics.
+Calls in a class follow the existing receiver rules. The Crystal
 profile is unchanged.
-Registrations in branches or loops, repeated registrations, implicit
-destructors, indirect calls and fallible cleanup are outside this profile.
-The compiler checks the deferred target and its callees for both
-[`no alloc` and `no raise`](ADAMAS_NO_RAISE_SDD.md) when requested.
-It discards the ordinary result of the deferred call.
 
-The guarantee covers the registered invocation. An ordinary integer does
-not confer exclusive ownership of an OS handle. A program can still call
-the same function separately. An
-[owned cursor](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#failure-on-closing-an-owned-frame-cursor)
-will need a distinct close obligation and storage for both the work and
-close errors. A target with a `fails` clause is rejected here so neither
-error can disappear silently.
+Register at most one `defer` or one owned cursor per function. Registration
+inside branches and loops, implicit destructors and indirect cleanup calls
+are outside this profile. The compiler checks the target and its callees
+for both [`no alloc` and `no raise`](ADAMAS_NO_RAISE_SDD.md) when requested.
+
+`defer` discards the ordinary result and rejects a target with a `fails`
+clause. Its guarantee covers just the registered invocation. The caller
+can still call the function separately.
+
+## Owned cursor and fallible close
+
+In a typed scalar `def`, bind an acquisition to a fresh local, then
+register the read and close operations immediately. For example, in the
+[hosted cursor](../spec/native/fixtures/hosted_owned_cursor/cursor.adm)
+the following lines register the obligation and request the first item.
+
+```adm
+h = try acquire(slot, mode)
+own(h, try read_frame(slot, h), try close_frame(slot, h), Combined::Both)
+first = try read_frame(slot, h)
+```
+
+Only acquisition runs on the first line. The two calls inside `own`
+describe the operations and capture their arguments. Neither runs
+during registration. A failed acquisition leaves no obligation. Use
+`try` to propagate the outcome of an operation or `match` to inspect it.
+
+- Acquisition returns `Int32 fails E`. Both operations accept that handle,
+  optionally preceded by the same `BorrowedInt32` parameter.
+- The pull result is a distinct enum with an `Item` carrying fields and a
+  unit `End`. Close returns `Int32 fails C`. The owner and pull declare
+  `fails E | C | Combined`. The raw reader can produce only work failures
+  from `E`. The wider pull signature accommodates completion and replay.
+- The last argument names the sole variant of a separate enum containing
+  two enum fields in order, for example
+  `Both(primary : ReadError, cleanup : CloseError)`. The compiler takes
+  tags and field widths from those declarations.
+- The [checker](../src/adamas_v2/native/scalar_owned.cr) rejects copying,
+  reassigning or returning the handle, changing the registered arguments,
+  calling the raw adapters outside a registration, and reentering an
+  owner from an active operation. Both adapters contribute call edges
+  even when the body never explicitly pulls or closes.
+
+Exhaustion, a failed pull, an explicit close, a bare `break` in a
+`while` body containing the registered pull, and leaving the function
+all attempt close if still open. A failed close prevents a successful
+return or loop continuation. The same rule applies on fallthrough and
+before checking postconditions.
+
+| Work outcome | Close succeeds | Close fails with c |
+|---|---|---|
+| Success | Original result or requested exit | c |
+| Failure e | e | `Combined::Both(e, c)` |
+
+The [emitter](../src/adamas_v2/native/llvm_scalar_owned.cr) keeps separate
+per-invocation storage for the terminal pull and close outcomes. A later
+pull returns the recorded error or `End`. Another close returns its own
+saved value or error. Neither repeats the underlying operation. A prior
+item is a value and remains usable. On scope exit a recorded close fault
+can accompany a new processing failure, but is never appended twice.
+A failed close leaves physical release unconfirmed. Traps do not unwind.
+
+This profile checks one synchronous local obligation. It cannot establish
+the uniqueness of an external integer descriptor or prevent an adapter
+from misrepresenting an external effect. The [C and C++ client](../spec/native/fixtures/hosted_owned_cursor/witness.c)
+selects synthetic read and close failures independently. In the dual
+failure case the trace is 1234 (open, item, failed read, close). Adamas
+checks both payloads, 202 and 303, before returning the primary status
+`-202` to C. The short-read case models one available unit out of two.
+The example does not perform operating-system I/O or extend the C ABI.
 
 ## Observable C boundary
 
@@ -102,5 +161,6 @@ Duplicate or missing events change the expected trace.
 Run with the project's pinned Crystal and native manifest.
 
 ```sh
-crystal spec spec/native/scope_cleanup_spec.cr spec/native/borrowed_int32_spec.cr spec/native/scope_cleanup_hosted_spec.cr
+crystal spec spec/native/scope_cleanup_spec.cr spec/native/borrowed_int32_spec.cr \
+  spec/native/scope_cleanup_hosted_spec.cr spec/native/adamas_frame_cleanup_spec.cr
 ```

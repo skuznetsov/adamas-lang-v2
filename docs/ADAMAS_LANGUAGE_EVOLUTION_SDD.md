@@ -404,14 +404,16 @@ with its original contents.
 
 In the pinned Crystal control (`73ea5c2b1bc3`), independent read and
 `ensure` failures both ran in debug and release. When both failed, the
-caller received the close fault and its `cause` was empty. The proposed
+caller received the close fault and its `cause` was empty. The experimental
 Adamas typed outcome uses the same failure priority as Java's single-resource
 `try`-with-resources. Error type and field names remain illustrative.
 [Java Language Specification, §14.20.3.1](https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.20.3.1)
 
-Apply this rule first to the [hosted frame witness](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#systems-witnesses).
-Its fixed C status reports the primary failure. The Adamas caller can
-inspect both failures. Passing the secondary error through C needs a
+The [scalar cursor profile](ADAMAS_SCOPE_CLEANUP_SDD.md#owned-cursor-and-fallible-close)
+implements this rule for one registered local handle. Its
+[hosted test](../spec/native/adamas_frame_cleanup_spec.cr) uses synthetic
+operations. The Adamas caller inspects both failures and the C client
+receives a primary status. Passing the secondary error through C needs a
 versioned representation and a separate ABI witness.
 
 ## Lessons from other languages
@@ -1162,6 +1164,10 @@ it. A checked native trap does not unwind. On success, cleanup precedes
 postconditions and result publication. Short-circuit evaluation still
 checks the type of an untaken operand. At runtime that operand has no
 evaluation, propagation, or cleanup effects.
+
+For a fallible close, register an [owned cursor](ADAMAS_SCOPE_CLEANUP_SDD.md#owned-cursor-and-fallible-close)
+instead. Its typed result can carry the work failure and the close
+failure together.
 
 The opted-in `.adm` parser admits receiver-free `try` in ordinary value
 expressions. It publishes one source-owned `TryPropagation` node with a

@@ -6,6 +6,7 @@ require "./project_scalar_emission_plan"
 require "./mixed_stack_plan"
 require "./llvm_scalar_contracts"
 require "./llvm_scalar_scope"
+require "./llvm_scalar_owned"
 require "./project_native_call_graph_emission_plan"
 require "./scalar_c_export_abi"
 require "./scalar_optimization"
@@ -366,6 +367,7 @@ module AdamasV2
       end
       emit_local_allocations
       if @tree.has_cleanup?
+        emit_owned_allocations if @tree.owned_cursor
         @lines << "  %scope.value = alloca #{llvm_type(result_type)}#{local_alignment(result_type)}"
       end
       parameter_types.each_with_index do |type, index|
@@ -419,6 +421,11 @@ module AdamasV2
           end
         end
         if node.kind.call? && !@direct_export
+          # Registration operands describe adapters. Their outcomes have
+          # dedicated storage and no call-site consumer.
+          if (plan = @tree.owned_cursor) && node.ref.in?(plan.read, plan.close)
+            next
+          end
           type = node.call_result_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type")
           @lines << "  %callout#{node.ref.index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
           if node.kind.try_call? || node.kind.handled_call? || node.kind.match_call?
@@ -593,6 +600,12 @@ module AdamasV2
         value = emit_value(operand).not_nil!
         emit_success_exit(@tree.value_type(operand), value)
         nil
+      when .cursor_break?
+        emit_owned_break
+        nil
+      when .own_cursor?
+        register_owned(node)
+        nil
       when .defer_call?
         register_cleanup(@tree.resolve(node.children.first))
         nil
@@ -684,6 +697,16 @@ module AdamasV2
       emit_invocation(node, target, values)
     end
 
+    private def emit_fallible_status(node : ScalarNode, target : ScalarEmissionEntry, values : Array(String)) : String
+      if cached = emit_owned_status(node)
+        return cached
+      end
+      values << "ptr %callerr#{node.ref.index}"
+      status = temp
+      @lines << "  #{status} = call i2 @#{transport_symbol(target)}(#{values.join(", ")})"
+      status
+    end
+
     private def emit_invocation(node : ScalarNode, target : ScalarEmissionEntry, values : Array(String)) : String
       failure_type = target.body.failure_type
       if @direct_export
@@ -693,12 +716,10 @@ module AdamasV2
       end
 
       values << "ptr %callout#{node.ref.index}"
-      status = temp
       label_id = @next_label
       @next_label += 1
       if failure_type
-        values << "ptr %callerr#{node.ref.index}"
-        @lines << "  #{status} = call i2 @#{transport_symbol(target)}(#{values.join(", ")})"
+        status = emit_fallible_status(node, target, values)
         success_label = "call.success.#{label_id}"
         failure_label = "call.failure.#{label_id}"
         overflow_label = "call.overflow.#{label_id}"
@@ -723,6 +744,7 @@ module AdamasV2
         @lines << "  unreachable"
         emit_label(success_label)
       else
+        status = temp
         @lines << "  #{status} = call i1 @#{transport_symbol(target)}(#{values.join(", ")})"
         overflow_label = "call.overflow.#{label_id}"
         continue_label = "call.continue.#{label_id}"
@@ -810,9 +832,7 @@ module AdamasV2
         values << "#{llvm_type(type)} #{value}"
       end
       values << "ptr %callout#{node.ref.index}"
-      values << "ptr %callerr#{node.ref.index}"
-      status = temp
-      @lines << "  #{status} = call i2 @#{transport_symbol(target)}(#{values.join(", ")})"
+      status = emit_fallible_status(node, target, values)
 
       label_id = @next_label
       @next_label += 1
@@ -1409,7 +1429,10 @@ module AdamasV2
       truth = condition_value(condition_ref, condition)
       @lines << "  br i1 #{truth}, label %#{body_label}, label %#{exit_label}"
       emit_label(body_label)
+      enclosing_exit = @owned_loop_exit
+      @owned_loop_exit = exit_label if @owned
       emit_value(body_ref)
+      @owned_loop_exit = enclosing_exit
       @lines << "  br label %#{condition_label}" unless @tree.terminates?(body_ref)
       emit_label(exit_label)
       nil

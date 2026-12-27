@@ -1687,22 +1687,24 @@ must restore the previous decoder and both witness fixtures together.
 
 ### Owned cursor cleanup
 
-After that gate, extend to short reads and an exclusively owned
-synchronous cursor with explicit allocator and runtime requirements.
-Use the [owned cursor completion rule](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#failure-on-closing-an-owned-frame-cursor)
-and an independent fault injector for read and close in
-`spec/native/adamas_frame_cleanup_spec.cr`. Run success, read failure alone,
-close failure alone, and both failures in debug and release. Cover both
-natural exhaustion and successful early return followed by a sole close
-failure. In the dual-failure case, observe open, one yielded frame, failed
-read, and failed close in that order. Repeat pull and explicit close where
-the owner still holds the handle, then leave scope. Require no extra reads
-or close attempts, no duplicated cleanup error and the original contents
-of the saved frame. The Adamas result retains the read and close errors in
-their respective fields. The C harness observes the documented primary
-status. Compare explicit successful and failed closes before automatic scope
-exit. Both traces include one close attempt, and only the failed close
-changes a successful scope exit into failure.
+The [scalar cursor profile](ADAMAS_SCOPE_CLEANUP_SDD.md#owned-cursor-and-fallible-close)
+implements the [completion rule](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#failure-on-closing-an-owned-frame-cursor)
+for one synchronous local handle. Run
+[`spec/native/adamas_frame_cleanup_spec.cr`](../spec/native/adamas_frame_cleanup_spec.cr)
+to check the generated object from C11 and C++17 in debug and release.
+The [client](../spec/native/fixtures/hosted_owned_cursor/witness.c)
+selects read and close faults independently and observes the event trace
+separately from the primary status. The [Adamas code](../spec/native/fixtures/hosted_owned_cursor/cursor.adm)
+checks both payloads, the saved item and the terminal pull and close
+outcomes. Cover acquisition failure, exhaustion, early return, `break`,
+short input and processing failure before and after explicit close.
+Keep the four work and close combinations and reject duplicate effects.
+
+The cursor uses synthetic operations and a borrowed trace slot. The
+next step is to run this matrix against an actual byte source, including
+a partial read across a frame boundary. Specify who owns the descriptor,
+the allocator and the runtime dependencies before binding system I/O.
+The existing hosted decoder and its fixed C layout remain separate controls.
 
 The experimental scalar profile checks `no alloc` and
 [`no raise`](ADAMAS_NO_RAISE_SDD.md) independently. Keep the

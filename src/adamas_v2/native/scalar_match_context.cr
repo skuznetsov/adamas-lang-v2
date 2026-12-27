@@ -199,7 +199,7 @@ module AdamasV2
       end
       case node.kind
       when .assign?, .discard_assign?, .local_op_assign_checked?, .take_u16_be?, .try_read_u16_be?,
-           .frame_stage_output?, .borrowed_int32_store?, .try_call?, .failure_return?, .success_return?, .defer_call?, .match_call?, .handled_call?
+           .frame_stage_output?, .borrowed_int32_store?, .try_call?, .failure_return?, .success_return?, .defer_call?, .own_cursor?, .cursor_break?, .match_call?, .handled_call?
         raise ScalarMatchError.new(node.span, "native match guard cannot assign, write output or transfer failure")
       end
     end

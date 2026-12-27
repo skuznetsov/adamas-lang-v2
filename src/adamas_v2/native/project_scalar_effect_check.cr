@@ -80,7 +80,7 @@ module AdamasV2
            .in_half_open_range?, .in_int32_list?, .not_in_half_open_range?, .not_in_int32_list?,
            .u_int64_literal?, .u_int32_literal?, .byte_count_from_u_int64?, .borrowed_bytes_start?,
            .borrowed_bytes_size?, .borrowed_bytes_null?, .u_int32_to_u_int64?, .frame_status_literal?,
-           .defer_call?, .success_return?, .borrowed_int32_load?, .borrowed_int32_store?,
+           .defer_call?, .own_cursor?, .cursor_break?, .success_return?, .borrowed_int32_load?, .borrowed_int32_store?,
            .frame_stage_output?, .failure_variant?, .try_read_u16_be?, .take_u16_be?, .failure_return?,
            .union_wrap?, .union_is_int32?, .union_is_bool?, .enum_literal?, .match?
         true

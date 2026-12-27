@@ -963,6 +963,9 @@ module AdamasV2
         source_origins.root_origin,
         NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, abort.message.not_nil!, abort.range)
       )
+    rescue error : ScalarMatchError
+      unavailable_for_error(source_origins, source_origins.root_origin,
+        NativeDiagnostic.new(NativeDiagnosticCode::InvalidType, error.message.not_nil!, error.span))
     rescue error : ArgumentError | IndexError | OverflowError
       # Never consult virtual getters on an input subclass during refusal.
       raise error unless source_origins.class == ProjectSourceOrigins

@@ -106,7 +106,7 @@ module AdamasV2
       if clause = restrictions.cleanup
         if restrictions.has_classes? && !restrictions.scalar_export_objects?(origins)
           return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax,
-            "defer requires a concrete scalar function outside the instance runtime", clause))
+            "scope cleanup requires a concrete scalar function outside the instance runtime", clause))
         end
         return compile_scalar_project(origins, destination, toolchain, mode, harness, macro_call_admission)
       end
