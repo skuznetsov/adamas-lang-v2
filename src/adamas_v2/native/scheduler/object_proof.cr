@@ -1,0 +1,323 @@
+require "set"
+
+module AdamasV2
+  # Checks the output of the trusted scheduler C/LLVM pipeline. This is not a
+  # verifier for arbitrary machine code. The source restriction establishes
+  # the semantics, and this check catches code generation and linkage effects.
+  class SchedulerObjectProof
+    def self.verify!(path : String, entry : String, span : SourceSpan) : Nil
+      reason = begin
+        failure(File.read(path).to_slice, entry)
+      rescue error : IO::Error
+        "cannot read object"
+      end
+      if reason
+        raise NativeBackendAbort.new(NativeDiagnosticCode::NoAllocUnproven,
+          "cannot prove scheduler no alloc: #{reason}", span)
+      end
+    end
+
+    def self.failure(bytes : Bytes, entry : String) : String?
+      Parser.new(bytes).check(entry)
+      nil
+    rescue error : Invalid
+      error.message || "invalid object"
+    end
+
+    private class Invalid < Exception
+    end
+
+    private class Parser
+      private record Section, name : String, segment : String, address : Int64,
+        size : Int64, offset : Int64, reloc : Int64, count : Int64
+
+      @sections = [] of Section
+      @ranges = [] of Tuple(Int64, Int64)
+      @symbols = [] of Tuple(Int32, Int32, Int64)
+      @branch_relocs = Set(Int64).new
+
+      def initialize(@bytes : Bytes)
+      end
+
+      private def fail!(reason : String) : NoReturn
+        raise Invalid.new(reason)
+      end
+
+      private def bounds(off : Int64, size : Int64) : Nil
+        fail!("object range outside file") if off < 0 || size < 0 || off > @bytes.size || size > @bytes.size - off
+      end
+
+      private def range!(off : Int64, size : Int64) : Nil
+        bounds(off, size)
+        return if size == 0
+        last = off + size
+        if @ranges.any? { |a, b| off < b && a < last }
+          fail!("overlapping object ranges")
+        end
+        @ranges << {off, last}
+      end
+
+      private def u8(off : Int64) : Int32
+        bounds(off, 1)
+        @bytes[off].to_i
+      end
+
+      private def u16(off : Int64) : Int32
+        u8(off) | (u8(off + 1) << 8)
+      end
+
+      private def u32(off : Int64) : Int64
+        u16(off).to_i64 | (u16(off + 2).to_i64 << 16)
+      end
+
+      private def u64(off : Int64) : Int64
+        lo = u32(off)
+        hi = u32(off + 4)
+        fail!("oversized object value") if hi > 0x7fffffff
+        lo | (hi << 32)
+      end
+
+      private def name(off : Int64) : String
+        bounds(off, 16)
+        length = 0_i64
+        while length < 16 && u8(off + length) != 0
+          length += 1
+        end
+        if length < 16
+          (length...16_i64).each { |i| fail!("invalid fixed name") if u8(off + i) != 0 }
+        end
+        String.new(@bytes[off, length])
+      end
+
+      private def symbol_name(off : Int64, end_offset : Int64) : String
+        fail!("invalid symbol string index") if off >= end_offset
+        finish = off
+        while finish < end_offset && u8(finish) != 0
+          c = u8(finish)
+          unless (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || [36, 46, 95].includes?(c)
+            fail!("invalid symbol name")
+          end
+          finish += 1
+        end
+        fail!("unterminated symbol name") if finish == end_offset || finish == off
+        String.new(@bytes[off, finish - off])
+      end
+
+      def check(entry : String) : Nil
+        fail!("invalid entry name") unless entry.matches?(/\A[A-Za-z_][A-Za-z0-9_]*\z/)
+        bounds(0, 32)
+        unless u32(0) == 0xfeedfacf && u32(4) == 0x0100000c && u32(8) == 0 && u32(12) == 1
+          fail!("expected a thin arm64 Mach-O object")
+        end
+        fail!("unsupported Mach-O flags") unless {0_i64, 0x2000_i64}.includes?(u32(24)) && u32(28) == 0
+        ncmds = u32(16)
+        cmdbytes = u32(20)
+        range!(0, 32_i64 + cmdbytes)
+        fail!("invalid load command count") if ncmds == 0 || ncmds > cmdbytes // 8
+        cursor = 32_i64
+        limit = 32_i64 + cmdbytes
+        segment = false
+        build = false
+        symtab = nil.as(Tuple(Int64, Int64, Int64, Int64)?)
+        dysym = nil.as(Int64?)
+        hint = false
+        ncmds.times do
+          fail!("truncated load command") if cursor > limit - 8
+          cmd = u32(cursor)
+          size = u32(cursor + 4)
+          fail!("invalid load command size") if size < 8 || size % 8 != 0 || size > limit - cursor
+          case cmd
+          when 0x19
+            fail!("duplicate segment") if segment
+            segment = true
+            fail!("invalid segment") if size < 72 || name(cursor + 8) != ""
+            vmaddr, vmsize = u64(cursor + 24), u64(cursor + 32)
+            fileoff, filesize = u64(cursor + 40), u64(cursor + 48)
+            nsects = u32(cursor + 64)
+            fail!("invalid segment size") unless nsects > 0 && nsects <= 255 && size == 72 + nsects * 80
+            bounds(fileoff, filesize)
+            fail!("invalid segment address") if vmaddr > Int64::MAX - vmsize
+            nsects.times do |i|
+              p = cursor + 72 + i * 80
+              sect, seg = name(p), name(p + 16)
+              addr, length = u64(p + 32), u64(p + 40)
+              off, align = u32(p + 48), u32(p + 52)
+              rel, count, flags = u32(p + 56), u32(p + 60), u32(p + 64)
+              text = seg == "__TEXT" && sect == "__text"
+              allowed_data = (seg == "__TEXT" && {"__const", "__cstring", "__literal4", "__literal8", "__literal16"}.includes?(sect)) ||
+                             (seg == "__LD" && sect == "__compact_unwind")
+              fail!("unsupported section #{seg},#{sect}") unless text || allowed_data
+              fail!("duplicate section") if @sections.any? { |s| s.name == sect && s.segment == seg }
+              if text
+                fail!("invalid text section flags") unless flags == 0x80000400 || flags == 0x80000000 || flags == 0x00000400
+                fail!("invalid text length") if length == 0 || length % 4 != 0
+              else
+                fail!("executable or unsupported data section") unless {0_i64, 2_i64, 3_i64, 4_i64, 14_i64}.includes?(flags)
+              end
+              # MH_OBJECT aligns a section's virtual address. The data can
+              # start at an unaligned file offset after the load commands.
+              fail!("invalid section alignment") if align > 30 || addr % (1_i64 << align) != 0 ||
+                                                    (text && (align < 2 || off % 4 != 0))
+              fail!("section outside segment") if addr < vmaddr || length > vmsize || addr - vmaddr > vmsize - length ||
+                                                  off < fileoff || length > filesize || off - fileoff > filesize - length
+              if length > 0 && @sections.any? { |other| other.size > 0 && other.address < addr + length && addr < other.address + other.size }
+                fail!("overlapping section addresses")
+              end
+              range!(off, length)
+              if count > 0
+                fail!("unaligned relocations") if rel % 4 != 0
+                range!(rel, count * 8)
+              elsif rel != 0
+                fail!("invalid empty relocation table")
+              end
+              @sections << Section.new(sect, seg, addr, length, off, rel, count)
+            end
+          when 0x32
+            fail!("invalid build version") if build || size < 24 || u32(cursor + 8) != 1 ||
+                                              size != 24_i64 + u32(cursor + 20) * 8
+            build = true
+          when 0x2
+            fail!("invalid symbol table command") if symtab || size != 24
+            symtab = {u32(cursor + 8), u32(cursor + 12), u32(cursor + 16), u32(cursor + 20)}
+          when 0xb
+            fail!("invalid dynamic symbol command") if dysym || size != 80
+            dysym = cursor
+          when 0x2e
+            fail!("invalid linker hint") if hint || size != 16
+            hint = true
+            range!(u32(cursor + 8), u32(cursor + 12))
+          else
+            fail!("unsupported load command")
+          end
+          cursor += size
+        end
+        fail!("incomplete object commands") unless cursor == limit && segment && build && symtab && dysym
+        symoff, nsyms, stroff, strsize = symtab
+        fail!("empty symbol table") if nsyms == 0 || strsize == 0
+        range!(symoff, nsyms * 16)
+        range!(stroff, strsize)
+        d = dysym
+        locals, extstart, extcount, undstart, undcount = u32(d + 12), u32(d + 16), u32(d + 20), u32(d + 24), u32(d + 28)
+        fail!("imports or invalid dynamic symbol partitions") unless u32(d + 8) == 0 && extstart == locals &&
+                                                                     extcount == 1 && undstart == locals + extcount && undcount == 0 && undstart == nsyms
+        (32...80).step(4) { |i| fail!("unsupported dynamic symbol data") unless u32(d + i) == 0 }
+        fail!("invalid string table") unless u8(stroff) == 0
+        entry_seen = false
+        nsyms.times do |i|
+          p = symoff + 16 * i
+          index, type, sect, value = u32(p), u8(p + 4), u8(p + 5), u64(p + 8)
+          fail!("invalid symbol index") if index == 0 || index >= strsize
+          sym = symbol_name(stroff + index, stroff + strsize)
+          # An exported entry may have any valid source name. Known allocator
+          # entry points must not be defined as hidden local helpers.
+          if i < locals && {"_malloc", "_calloc", "_realloc", "_free", "_aligned_alloc",
+                            "_posix_memalign", "_valloc", "_mmap", "_munmap", "_GC_malloc",
+                            "_vm_allocate", "__Znwm", "__ZdlPv"}.includes?(sym)
+            fail!("allocator symbol in object")
+          end
+          fail!("undefined, indirect, private or unsupported symbol") unless type == 0x0e || type == 0x0f
+          fail!("invalid symbol section") unless sect > 0 && sect <= @sections.size
+          s = @sections[sect - 1]
+          fail!("symbol outside section") if value < s.address || value - s.address > s.size
+          if i < locals
+            fail!("unexpected external symbol") unless type == 0x0e
+          else
+            fail!("unexpected external definition") unless type == 0x0f && sym == "_#{entry}" &&
+                                                           s.name == "__text" && s.segment == "__TEXT" && value < s.address + s.size && value % 4 == 0 && !entry_seen
+            entry_seen = true
+          end
+          @symbols << {type, sect, value}
+        end
+        fail!("missing entry") unless entry_seen
+        @sections.each { |s| check_relocations(s) }
+        text = @sections.find { |s| s.name == "__text" && s.segment == "__TEXT" }
+        fail!("missing text") unless text
+        check_instructions(text)
+      end
+
+      private def check_relocations(s : Section) : Nil
+        relocated = Set(Int64).new
+        s.count.times do |i|
+          p = s.reloc + i * 8
+          addr, bits = u32(p), u32(p + 4)
+          symbol = bits & 0xffffff
+          pc = (bits >> 24) & 1
+          length = (bits >> 25) & 3
+          external = (bits >> 27) & 1
+          type = bits >> 28
+          fail!("unsupported relocation") unless {0_i64, 2_i64, 3_i64, 4_i64}.includes?(type)
+          width = 1_i64 << length
+          fail!("relocation outside section") if addr > s.size || width > s.size - addr || addr % width != 0
+          fail!("duplicate relocation") unless relocated.add?(addr)
+          target_section = if external == 1
+                             fail!("invalid relocation symbol") if symbol >= @symbols.size
+                             @symbols[symbol][1]
+                           else
+                             fail!("invalid relocation section") unless symbol > 0 && symbol <= @sections.size
+                             symbol.to_i
+                           end
+          if type == 2
+            target = @sections[target_section - 1]
+            fail!("invalid branch relocation") unless pc == 1 && length == 2 &&
+                                                      s.name == "__text" && s.segment == "__TEXT" && target.name == "__text" && target.segment == "__TEXT"
+            insn = u32(s.offset + addr)
+            fail!("branch relocation on non-branch") unless (insn & 0x7c000000) == 0x14000000
+            if external == 1
+              imm = insn & 0x03ffffff
+              imm -= 0x04000000 if imm >= 0x02000000
+              dest = (@symbols[symbol][2] - target.address) + imm * 4
+              fail!("branch relocation outside text") if dest < 0 || dest >= target.size || dest % 4 != 0
+            else
+              fail!("unsupported local branch relocation")
+            end
+            fail!("duplicate branch relocation") unless @branch_relocs.add?(s.address + addr)
+          elsif type == 3 || type == 4
+            fail!("invalid page relocation") unless length == 2 && s.name == "__text" &&
+                                                    ((type == 3 && pc == 1) || (type == 4 && pc == 0))
+            # A link-time page fixup must not rewrite a control instruction.
+            insn = u32(s.offset + addr)
+            if type == 3
+              fail!("expected ADRP for page relocation") unless (insn & 0x9f000000) == 0x90000000
+            else
+              add = (insn & 0xffc00000) == 0x91000000
+              memory = (insn & 0x3b000000) == 0x39000000
+              fail!("expected ADD or memory operand for page offset") unless add || memory
+            end
+          else
+            fail!("invalid absolute relocation") unless pc == 0 && s.name != "__text"
+          end
+        end
+      end
+
+      private def check_instructions(s : Section) : Nil
+        (s.size // 4).times do |i|
+          offset = i * 4
+          insn = u32(s.offset + offset)
+          # Only the normal return may use a branch register. In particular,
+          # BR and BLR can call code with no symbol or relocation.
+          if (insn & 0xfe000000) == 0xd6000000 && insn != 0xd65f03c0
+            fail!("indirect branch in text")
+          end
+          fail!("exception instruction in text") if (insn & 0xff000000) == 0xd4000000
+          if (insn & 0xff000000) == 0x54000000 || (insn & 0x7e000000) == 0x34000000
+            imm = (insn >> 5) & 0x7ffff
+            imm -= 0x80000 if imm >= 0x40000
+            dest = offset + imm * 4
+            fail!("conditional branch outside text") if dest < 0 || dest >= s.size
+          elsif (insn & 0x7e000000) == 0x36000000
+            imm = (insn >> 5) & 0x3fff
+            imm -= 0x4000 if imm >= 0x2000
+            dest = offset + imm * 4
+            fail!("test branch outside text") if dest < 0 || dest >= s.size
+          end
+          if (insn & 0x7c000000) == 0x14000000 && !@branch_relocs.includes?(s.address + offset)
+            imm = insn & 0x03ffffff
+            imm -= 0x04000000 if imm >= 0x02000000
+            dest = offset + imm * 4
+            fail!("direct branch outside text") if dest < 0 || dest >= s.size
+          end
+        end
+      end
+    end
+  end
+end

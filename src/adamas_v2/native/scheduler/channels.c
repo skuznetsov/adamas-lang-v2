@@ -1,6 +1,7 @@
 /* Bounded channels use task states as their wait lists. A task has one
- * ticket, even when it waits on several channels. Changing its state removes
- * all of its registrations at once. */
+ * ticket even when it waits on several channels. Changing its state removes
+ * all of its registrations at once. Buffered values occupy a shared word pool.
+ */
 static int ad_channel_valid(ad_run *r, int id) {
     if (id < 0 || id >= r->nchan) {
         ad_fail(r, AD_INVALID, id);
@@ -9,9 +10,20 @@ static int ad_channel_valid(ad_run *r, int id) {
     return 1;
 }
 
-static int ad_local_valid(ad_run *r, int dst) {
-    if (dst < 0 || dst >= AD_LOCALS) {
+static int ad_local_valid(ad_run *r, int dst, int width) {
+    if (dst < 0 || width < 1 || width > AD_LOCALS || dst > AD_LOCALS - width) {
         ad_fail(r, AD_INVALID, dst);
+        return 0;
+    }
+    return 1;
+}
+
+static int ad_channel_type(ad_run *r, int id, int tag, int width) {
+    ad_channel *c;
+    if (!ad_channel_valid(r, id)) return 0;
+    c = &r->channels[id];
+    if (c->tag != tag || c->width != width) {
+        ad_fail(r, AD_INVALID, id);
         return 0;
     }
     return 1;
@@ -55,8 +67,8 @@ static ad_task *ad_receiver(ad_run *r, int id, int *arm) {
     return best;
 }
 
-static void ad_received(ad_task *t, int arm, int32_t value) {
-    t->v[t->dst] = value;
+static void ad_received(ad_task *t, int arm, const int32_t *value, int width) {
+    ad_copy(&t->v[t->dst], value, width);
     t->selected = arm;
     if (t->arms > 1) t->rotation = (arm + 1) % t->arms;
 }
@@ -67,64 +79,83 @@ static void ad_receive_closed(ad_run *r, ad_task *t, int arm, int id) {
         ad_fail(r, AD_CLOSED, id);
         return;
     }
-    t->v[t->dst] = t->fallback;
+    ad_copy(&t->v[t->dst], t->message, t->message_width);
     t->selected = -1;
 }
 
-static void ad_channel_push(ad_channel *c, int32_t value) {
-    c->buf[(c->head + c->size) % c->capacity] = value;
+static int32_t *ad_channel_at(ad_run *r, ad_channel *c, int index) {
+    return &r->pool[c->offset + index * c->width];
+}
+
+static void ad_channel_push(ad_run *r, ad_channel *c, const int32_t *value) {
+    int tail = (c->head + c->size) % c->capacity;
+    ad_copy(ad_channel_at(r, c, tail), value, c->width);
     ++c->size;
 }
 
-/* Consume one value. After a buffered receive, admit the oldest blocked
- * sender into the freed slot before another sender can use it. */
+/* Copy the head to the receiver before admitting a blocked sender: the
+ * sender may reuse the same buffer slot immediately. */
 static void ad_receive_value(ad_run *r, int id, ad_task *t, int arm) {
     ad_channel *c = &r->channels[id];
     ad_task *sender;
-    int32_t value;
     if (c->size) {
-        value = c->buf[c->head];
+        ad_received(t, arm, ad_channel_at(r, c, c->head), c->width);
         c->head = (c->head + 1) % c->capacity;
         --c->size;
         if (!c->closed && (sender = ad_sender(r, id)) != 0) {
-            ad_channel_push(c, sender->value);
+            ad_channel_push(r, c, sender->message);
             ad_wake(r, sender);
         }
     } else {
         sender = ad_sender(r, id);
-        value = sender->value;
+        if (!sender) {
+            ad_fail(r, AD_INVALID, id);
+            return;
+        }
+        ad_received(t, arm, sender->message, c->width);
         ad_wake(r, sender);
     }
-    ad_received(t, arm, value);
 }
 
-static void ad_channel_new(ad_run *r, ad_task *t, int capacity, int dst) {
+static void ad_channel_new(ad_run *r, ad_task *t, int capacity, int tag, int width, int dst) {
     ad_channel *c;
-    int id;
-    if (!ad_local_valid(r, dst)) return;
+    int id, words;
+    if (!ad_local_valid(r, dst, 1)) return;
+    if (width < 1 || width > AD_LOCALS) {
+        ad_fail(r, AD_INVALID, width);
+        return;
+    }
     if (capacity < 0 || capacity > AD_CAPACITY || r->nchan >= AD_MAX_CHANNELS) {
         ad_fail(r, AD_LIMIT, capacity);
         return;
     }
+    words = capacity * width;
+    if (r->pool_used < 0 || r->pool_used > AD_POOL_WORDS ||
+        words > AD_POOL_WORDS - r->pool_used) {
+        ad_fail(r, AD_LIMIT, words);
+        return;
+    }
     id = r->nchan++;
     c = &r->channels[id];
-    memset(c, 0, sizeof(*c));
     c->capacity = capacity;
+    c->head = c->size = c->closed = 0;
+    c->tag = tag;
+    c->width = width;
+    c->offset = r->pool_used;
+    r->pool_used += words;
     t->v[dst] = id;
 }
 
-static void ad_send(ad_run *r, ad_task *t, int id, int32_t value, int32_t ms, int dst) {
+static void ad_send(ad_run *r, ad_task *t, int id, int tag, int width,
+                    const int32_t *value, int32_t ms, int dst) {
     ad_channel *c;
     ad_task *receiver;
     int arm = 0;
-    if (!ad_channel_valid(r, id)) return;
-    if (ms < -1 || (ms >= 0 && !ad_local(dst))) {
-        ad_fail(r, AD_INVALID, dst);
+    if (!ad_channel_type(r, id, tag, width)) return;
+    if (!value || ms < -1 || (ms >= 0 && !ad_local_valid(r, dst, 1))) {
+        if (!value || ms < -1) ad_fail(r, AD_INVALID, dst);
         return;
     }
-    /* A timed send returns true on commit. Its result is unobservable
-     * while parked. Only expiry can resume that continuation with false. */
-    if (ms >= 0) t->v[dst] = 1;
     c = &r->channels[id];
     if (c->closed) {
         ad_fail(r, AD_CLOSED, id);
@@ -132,12 +163,14 @@ static void ad_send(ad_run *r, ad_task *t, int id, int32_t value, int32_t ms, in
     }
     receiver = ad_receiver(r, id, &arm);
     if (receiver) {
-        ad_received(receiver, arm, value);
+        ad_received(receiver, arm, value, width);
+        if (ms >= 0) t->v[dst] = 1;
         ad_wake(r, receiver);
         return;
     }
     if (c->size < c->capacity) {
-        ad_channel_push(c, value);
+        ad_channel_push(r, c, value);
+        if (ms >= 0) t->v[dst] = 1;
         return;
     }
     if (ms == 0) {
@@ -146,22 +179,27 @@ static void ad_send(ad_run *r, ad_task *t, int id, int32_t value, int32_t ms, in
     }
     if (!ad_deadline(r, t, ms) || !ad_channel_ticket(r, t)) return;
     t->ids[0] = id;
-    t->value = value;
+    ad_copy(t->message, value, width);
+    t->message_width = width;
+    /* Store the result after copying: it may alias the input value. An
+     * expired sender is resumed with false by ad_expire. */
+    if (ms >= 0) t->v[dst] = 1;
     t->dst = dst;
     t->state = AD_SEND;
 }
 
-static void ad_recv(ad_run *r, ad_task *t, const int *ids, int arms,
-                    int dst, int32_t ms, int32_t fallback, int or_closed) {
+static void ad_recv(ad_run *r, ad_task *t, const int *ids, int arms, int tag,
+                    int width, int dst, int32_t ms, const int32_t *fallback, int or_closed) {
     int i, j, arm, id;
-    if (!ad_local_valid(r, dst)) return;
-    if (!ids || arms < 1 || arms > AD_ARMS || ms < -1) {
+    if (!ad_local_valid(r, dst, width)) return;
+    if (!ids || arms < 1 || arms > AD_ARMS || ms < -1 ||
+        (!fallback && (ms >= 0 || or_closed))) {
         ad_fail(r, AD_INVALID, arms);
         return;
     }
     /* Validate the entire choice before consuming any channel. */
     for (i = 0; i < arms; ++i) {
-        if (!ad_channel_valid(r, ids[i])) return;
+        if (!ad_channel_type(r, ids[i], tag, width)) return;
         for (j = 0; j < i; ++j) {
             if (ids[i] == ids[j]) {
                 ad_fail(r, AD_INVALID, ids[i]);
@@ -171,7 +209,8 @@ static void ad_recv(ad_run *r, ad_task *t, const int *ids, int arms,
     }
     t->dst = dst;
     t->arms = arms;
-    t->fallback = fallback;
+    t->message_width = width;
+    if (fallback) ad_copy(t->message, fallback, width);
     t->or_closed = or_closed;
     t->selected = -1;
     for (i = 0; i < arms; ++i) t->ids[i] = ids[i];
@@ -188,7 +227,7 @@ static void ad_recv(ad_run *r, ad_task *t, const int *ids, int arms,
         }
     }
     if (ms == 0) {
-        t->v[dst] = fallback;
+        ad_copy(&t->v[dst], t->message, width);
         return;
     }
     if (ms > 0 && !ad_deadline(r, t, ms)) return;

@@ -54,7 +54,7 @@ describe "cooperative Adamas tasks and channels" do
   end
 
   {
-    {"Channel(Bool).new", "expected Channel(Int32)"},
+    {"Channel(BorrowedInt32).new", "not a copyable scheduled value"},
     {"ch = Channel(Int32).new\nch.send(true)", "expected Int"},
     {"ch = Channel(Int32).new\nch.send(ch)", "expected Int"},
     {"ch = Channel(Int32).new\nch = 3", "stable, copyable"},
@@ -89,7 +89,7 @@ describe "cooperative Adamas tasks and channels" do
   end
 
   it "preserves effect admission and system symbol checks" do
-    source = "fun example() : Int32 no alloc\n ch = Channel(Int32).new(1)\n ch.send(1)\n ch.receive\nend\n"
+    source = "fun example() : Int32 no alloc\n ch = Channel(Int32).new(1)\n ch.send(1)\n sleep_ms(1)\n ch.receive\nend\n"
     AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(source, "cannot prove no alloc", "NoAllocUnproven")
     source = "fun close() : Int32\n ch = Channel(Int32).new\n 1\nend\n"
     AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(source, "already exported by macOS", "UnsupportedSyntax")

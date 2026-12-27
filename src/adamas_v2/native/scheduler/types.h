@@ -10,32 +10,45 @@
 #include <unistd.h>
 
 enum { AD_MAX_TASKS = 64, AD_MAX_CHANNELS = 64, AD_MAX_FDS = 64, AD_CAPACITY = 64,
-       AD_LOCALS = 64, AD_ARMS = 8 };
+       AD_LOCALS = 64, AD_ARMS = 8, AD_POOL_WORDS = 4096 };
 enum { AD_OK, AD_DEADLOCK, AD_CLOSED, AD_CANCELLED, AD_LIMIT, AD_INVALID,
        AD_IO, AD_SHORT, AD_OVERFLOW, AD_CLOCK, AD_CLOSE, AD_LOST };
 enum { AD_READY, AD_RUNNING, AD_SEND, AD_RECV, AD_SLEEP, AD_READ,
        AD_JOIN, AD_DONE, AD_STOPPED };
 typedef struct {
-    int32_t v[AD_LOCALS], result;
+    int32_t v[AD_LOCALS], message[AD_LOCALS], result;
     int pc, state, dst, join_id;
     int read_id, width, have;
     uint32_t prefix;
     uint64_t deadline, ticket;
-    int ids[AD_ARMS], arms, selected, rotation, or_closed;
-    int32_t value, fallback;
+    int ids[AD_ARMS], arms, selected, rotation, or_closed, message_width;
+    int32_t fallback;
 } ad_task;
 typedef struct {
-    int32_t buf[AD_CAPACITY];
-    int capacity, head, size, closed;
+    int capacity, head, size, closed, tag, width, offset;
 } ad_channel;
 typedef struct {
     ad_task tasks[AD_MAX_TASKS];
     ad_channel channels[AD_MAX_CHANNELS];
+    int32_t pool[AD_POOL_WORDS];
     int fds[AD_MAX_FDS], owners[AD_MAX_FDS];
-    int queue[AD_MAX_TASKS], head, ready, count, nchan, nfds;
+    int queue[AD_MAX_TASKS], head, ready, count, nchan, nfds, pool_used;
     int error, detail, cleanup;
     uint64_t ticket;
 } ad_run;
+
+/* Volatile stores keep bounded transfers free of implicit memcpy calls.
+ * Copy backwards when the destination may overlap the source. */
+static void ad_copy(int32_t *dst, const int32_t *src, int width)
+{
+    volatile int32_t *out = dst;
+    int i;
+    if ((uintptr_t)dst > (uintptr_t)src) {
+        for (i = width; i > 0; --i) out[i - 1] = src[i - 1];
+    } else {
+        for (i = 0; i < width; ++i) out[i] = src[i];
+    }
+}
 
 static void ad_step(ad_run *r, ad_task *t);
 /* runtime.c. Set deadline to zero for no timeout. A running task is
@@ -52,8 +65,9 @@ static void ad_read(ad_run *r, ad_task *t, int id, int width, int dst);
 static void ad_execute(ad_run *r, int32_t *const *slots, int nslots);
 /* channels.c. dst is always a valid local. A receive stores the zero-based
  * arm in selected or -1 for a timeout or closed fallback. */
-static void ad_channel_new(ad_run *r, ad_task *t, int capacity, int dst);
-static void ad_send(ad_run *r, ad_task *t, int id, int32_t value, int32_t ms, int dst);
-static void ad_recv(ad_run *r, ad_task *t, const int *ids, int arms,
-                    int dst, int32_t ms, int32_t fallback, int or_closed);
+static void ad_channel_new(ad_run *r, ad_task *t, int capacity, int tag, int width, int dst);
+static void ad_send(ad_run *r, ad_task *t, int id, int tag, int width,
+                    const int32_t *value, int32_t ms, int dst);
+static void ad_recv(ad_run *r, ad_task *t, const int *ids, int arms, int tag,
+                    int width, int dst, int32_t ms, const int32_t *fallback, int or_closed);
 static void ad_close(ad_run *r, int id);

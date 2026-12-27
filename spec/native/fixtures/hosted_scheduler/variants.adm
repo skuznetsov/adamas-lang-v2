@@ -1,0 +1,36 @@
+enum Signal
+  Quiet
+  Number(value : Int32)
+end
+
+enum Event
+  Stop
+  Data(signal : Signal, valid : Bool)
+end
+
+fun variants(mode : Int32) : Int32 no alloc
+  ch = Channel(Event).new(1)
+  worker = spawn do
+    event = Event::Data(Signal::Number(mode), mode > 0)
+    if mode == -2
+      event = Event::Stop
+    end
+    if mode == -1
+      event = Event::Data(Signal::Quiet, false)
+    end
+    ch.send(event)
+    0
+  end
+  event = ch.receive
+  done = worker.join
+  match event
+  when Event::Data(Signal::Number(n), true) if n > 0
+    n + 100
+  when Event::Data(Signal::Number(n), _)
+    n + 20
+  when Event::Data(Signal::Quiet, _)
+    7
+  when Event::Stop
+    9
+  end
+end

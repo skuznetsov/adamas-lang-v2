@@ -2,6 +2,19 @@
  * A run owns its queues, task slots and descriptors. Task slots never recycle.
  */
 
+/* The closed execution path must stay independent of compiler-emitted
+ * libc helpers, including at -O0. Task slots are never recycled. */
+_Static_assert(sizeof(ad_run) <= 65536, "scheduler run exceeds the stack storage budget");
+static void ad_zero(void *data, size_t bytes)
+{
+#if AD_NO_ALLOC
+    volatile unsigned char *p = data;
+    while (bytes--) *p++ = 0;
+#else
+    memset(data, 0, bytes);
+#endif
+}
+
 static void ad_fail(ad_run *r, int error, int detail)
 {
     if (r->error == AD_OK) {
@@ -29,6 +42,24 @@ static void ad_wake(ad_run *r, ad_task *t)
     ++r->ready;
 }
 
+#if AD_NO_ALLOC
+/* A zero-duration operation is resolved before it can park. */
+static int ad_deadline(ad_run *r, ad_task *t, int32_t ms)
+{
+    if (ms != -1) {
+        ad_fail(r, AD_INVALID, 0);
+        return 0;
+    }
+    t->deadline = 0;
+    return 1;
+}
+
+static void ad_drop_fd(ad_run *r, ad_task *t)
+{
+    (void)r;
+    (void)t;
+}
+#else
 static uint64_t ad_now(ad_run *r)
 {
     uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC);
@@ -79,6 +110,8 @@ static void ad_drop_fd(ad_run *r, ad_task *t)
     }
 }
 
+#endif
+
 static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)
 {
     ad_task *child;
@@ -101,8 +134,7 @@ static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)
     }
     id = r->count++;
     child = &r->tasks[id];
-    memset(child, 0, sizeof(*child));
-    memcpy(child->v, t->v, sizeof(child->v));
+    ad_copy(child->v, t->v, AD_LOCALS);
     child->pc = pc;
     child->read_id = -1;
     child->selected = -1;
@@ -179,6 +211,10 @@ static void ad_cancel(ad_run *r, ad_task *t, int id)
     }
 }
 
+#if AD_NO_ALLOC
+static uint64_t ad_expire(ad_run *r) { (void)r; return 0; }
+static void ad_poll(ad_run *r, uint64_t next) { (void)r; (void)next; }
+#else
 static void ad_sleep(ad_run *r, ad_task *t, int32_t ms)
 {
     if (ms < 0) {
@@ -282,7 +318,7 @@ static uint64_t ad_expire(ad_run *r)
         }
         if (t->deadline <= now) {
             if (t->state == AD_RECV) {
-                t->v[t->dst] = t->fallback;
+                ad_copy(&t->v[t->dst], t->message, t->message_width);
                 t->selected = -1;
             } else if (t->state == AD_JOIN) {
                 t->v[t->dst] = t->fallback;
@@ -365,12 +401,21 @@ static int ad_overlap(uintptr_t a, size_t a_size, uintptr_t b, size_t b_size)
     return a <= b ? b - a < a_size : a - b < b_size;
 }
 
+#endif
+
 static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
 {
+    int i;
+    ad_task *root = &r->tasks[0];
+#if AD_NO_ALLOC
+    if (slots || nslots) {
+        ad_fail(r, AD_INVALID, nslots);
+        return;
+    }
+#else
     int32_t *checked_slots[AD_MAX_FDS];
     int checked_fds[AD_MAX_FDS];
-    int i, j;
-    ad_task *root = &r->tasks[0];
+    int j;
     /* No caller storage is retained. Validate the entire batch before
      * transferring any descriptor or writing any caller slot.
      */
@@ -454,6 +499,7 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
         r->owners[i] = 0;
         *checked_slots[i] = -1;
     }
+#endif
     r->count = 1;
     root->read_id = -1;
     root->selected = -1;

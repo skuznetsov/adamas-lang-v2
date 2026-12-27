@@ -55,12 +55,51 @@ The root produces 42. A standalone executable exits with the run status.
 The test harness prints the value on success. To return a value to a C
 or C++ caller, use a `fun` entry point as in the first example.
 
+## Typed messages
+
+A channel carries one exact value type. The compiler derives its layout
+recursively, including fields of user-defined structs, enum payloads,
+tuples, static arrays, unions, optional values and run-local handles.
+For instance, this worker sends a tagged value and can suspend without
+retaining a pointer into its caller's frame.
+
+```crystal
+enum Event
+  Finished
+  Data(value : Int32, valid : Bool)
+end
+
+fun example(x : Int32) : Int32 no alloc
+  ch = Channel(Event).new
+  producer = spawn do
+    ch.send(Event::Data(x, x > 0))
+  end
+  event = ch.receive
+  producer.join
+  match event
+  when Event::Data(n, true) if n > 0
+    n
+  when Event::Data(_, _)
+    0
+  when Event::Finished
+    -1
+  end
+end
+```
+
+Here `no alloc` covers the root, child, suspended message, join and
+scheduler runtime through the emitted object. A descriptor or a wait
+requiring the host clock makes this proof fail. See the
+[message layouts and proof boundary](ADAMAS_SCHEDULER_CHANNELS_SDD.md)
+for the exact admitted types, limits and checks.
+
 ## Task lifetime and wait semantics
 
-- `spawn do ... end` snapshots scalar locals. Assignments in a child stay
+- `spawn do ... end` snapshots local values. Assignments in a child stay
   local. Copies of channel and task handles refer to the same run-local
   objects. `spawn produce(ch, n)` starts a declared `def` with typed
-  arguments. Workers admit Int32, Bool, Channel(Int32) and BorrowedInt32.
+  arguments. Workers accept copyable message types and, outside the
+  closed allocation proof, moved BorrowedInt32 descriptors.
   Named workers and exports must produce Int32 through a final expression
   or explicit return. In an anonymous block a final effect such as `send`
   completes with zero. A local first bound inside a branch or loop stays
@@ -75,7 +114,7 @@ or C++ caller, use a `fun` entry point as in the first example.
   monotonic deadline. All durations are nonnegative Int32 milliseconds.
   Zero permits an immediate transfer or a completed join, with no waiting.
   Fallback expressions are evaluated before the operation.
-- `Channel(Int32).new` and `.new(0)` rendezvous directly. A capacity of
+- `Channel(T).new` and `.new(0)` rendezvous directly. A capacity of
   1–64 adds a FIFO buffer. `ch.send(value)` waits for admission.
   `ch.send_for(value, ms)` returns a Bool. When it returns false the
   value is no longer available to any receiver. Waiting senders and
@@ -85,7 +124,7 @@ or C++ caller, use a `fun` entry point as in the first example.
   `ch.receive_for(ms, fallback)` fail on drained closure.
   `ch.receive_or(fallback)` waits for a value or drained closure.
 - `Channel.select(a, b)` and `Channel.select_for(ms, fallback, a, b)`
-  receive from 1–8 distinct channels. Duplicate handles are rejected before
+  receive from 1–8 distinct channels of the same type. Duplicate handles are rejected before
   consuming anything. A choice rotates its starting arm when multiple arms
   are ready, including closed arms. A selected drained arm fails with
   CLOSED. `Channel.selected` is per task, initially -1, then the zero-based
@@ -132,8 +171,10 @@ its own run-wide statuses. It does not drive host-owned pump states.
 ## Execution and ABI
 
 The [compiler](../src/adamas_v2/native/scheduler/program.cr) selects the
-experimental profile after source sealing, macro admission and existing
-contract checks. It lowers supported statements into numbered steps,
+experimental profile after source sealing and effect classification.
+Checked declaration nodes are identified during lowering. The existing
+project macro admission must pass before code generation. The compiler
+lowers supported statements into numbered steps,
 reserving scratch locations through the consuming instruction even when an
 operand suspends. An operation installs its successor before parking.
 The [runtime](../src/adamas_v2/native/scheduler/runtime.c) runs one step
@@ -147,8 +188,9 @@ task can commit a send, including when poll returns readiness at the deadline.
 Each invocation starts with fresh queues, channels, timers and ownership
 tables. A completed or failed invocation leaves no scheduler state for the
 next call. Each run has fixed stack storage for 64 task identities including the root,
-64 channel identities, 64 input descriptors and 64 scalar slots per task
-including temporaries. Task and channel identities last until the run
+64 channel identities, 64 input descriptors, a 4096-word FIFO pool and
+64 32-bit local words per task including temporaries. Each task also has
+64 words for a suspended message. Task and channel identities last until the run
 ends. A full frame is a compiler diagnostic. Exceeding dynamic capacities
 reports LIMIT. This is single-threaded cooperative concurrency with bounded
 storage. There is no guarantee of termination for an infinite runnable
@@ -161,12 +203,12 @@ LLVM verifier, optimization, code generation and staged publication paths
 produce the executable or `scalar_export.h` and `scalar_export.o`.
 There is no separately installed scheduler library. The existing header
 and system symbol probes also check scheduled exports. The runtime reserves
-`ad_` and the status prefix `AD`. The current profile supports scalar
+`ad_` and the status prefix `AD`. The current profile supports typed
 locals, checked Int32 addition, subtraction and multiplication, comparisons,
-short-circuit Bool expressions, conditionals and loops. General methods,
-shared mutable captures, arbitrary channel payloads, cross-unit workers
-and proofs of allocation or exception effects across libc remain outside
-this profile. Existing effect and contract checks retain precedence.
+short-circuit Bool expressions, conditionals, loops and guarded enum matches.
+General methods, shared mutable captures, cross-unit workers and proofs of
+allocation or exception effects across libc remain outside this profile.
+Existing effect and contract checks retain precedence.
 
 For `total`, the C caller passes an Int32 and a writable, aligned
 `struct total_result *`. The function returns an Int32 status. Inspect
@@ -181,7 +223,7 @@ different failure came first.
 | DEADLOCK | Only internal waiters remain, with no timer or reader |
 | CLOSED | Send on a closed channel or unhandled drained receive |
 | CANCELLED | A join observed cancellation |
-| LIMIT | Channel capacity or run identity limit exceeded |
+| LIMIT | Channel capacity, FIFO storage or run identity limit exceeded |
 | INVALID | Invalid arguments, ownership, choice, width or duration |
 | IO / CLOCK / CLOSE | System failure with errno in detail |
 | SHORT | Partial word at EOF |
@@ -191,7 +233,7 @@ different failure came first.
 ## Reproduction
 
 With the pinned compiler and a verified hosted toolchain manifest, run
-`crystal spec spec/native/adamas_scheduler_spec.cr spec/native/adamas_scheduler_io_spec.cr`.
+`crystal spec spec/native/adamas_scheduler*_spec.cr`.
 The suites compile real Adamas programs in debug and release and check
 C11 and C++17 clients, standalone execution, FIFO backpressure, selection,
 timeouts, descriptor ownership, refusal without publication, interrupted

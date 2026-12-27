@@ -2,17 +2,16 @@ module AdamasV2
   # The program is minted only from the already sealed Adamas syntax tree.
   # Neither task entry points nor C expressions are supplied by callers.
   private class SchedulerProgram
-    enum Kind
-      Int
-      Bool
-      Channel
-      Task
-      Descriptor
-      Unit
-    end
-
     record Local, slot : Int32, kind : Kind
-    record Value, code : String, kind : Kind, descriptor_slot : Int32? = nil
+    record Value, words : Array(String), kind : Kind, descriptor_slot : Int32? = nil do
+      def initialize(code : String, @kind : Kind, @descriptor_slot : Int32? = nil)
+        @words = [code]
+      end
+
+      def code : String
+        @words.first
+      end
+    end
     record Worker, node : SyntaxNode, params : Array(Tuple(String, Kind)), entry : Int32
 
     # A spawn copies the parent's scalar slots. Channels and tasks are
@@ -35,6 +34,7 @@ module AdamasV2
     getter params = [] of Tuple(String, Kind)
     getter span : SourceSpan
     getter cases = [] of String
+    getter? no_alloc : Bool = false
     @workers = {} of String => Worker
     @frame = Frame.new
 
@@ -87,7 +87,9 @@ module AdamasV2
 
     protected def lower : Nil
       root = @tree.resolve(@tree.root)
+      @no_alloc = @tree.nodes.any?(&.kind.no_alloc_restriction?)
       statements = sequence(root)
+      statements = register_declarations(statements)
       exports = @tree.root_c_exports
       reject(exports[1], "a scheduled program supports one root fun") if exports.size > 1
       export = exports.first?
@@ -127,6 +129,7 @@ module AdamasV2
       parts = children(node)
       reject(node, "scheduled functions require a plain signature without effects or contracts") unless parts.size == 2 && parts.first.kind.function_signature? && parts.last.kind.function_body?
       items = children(parts.first)
+      items.pop if items.last?.try(&.kind.no_alloc_restriction?)
       reject(node, "scheduled functions must return Int32") unless !items.empty? && path?(items.last, "Int32")
       items.pop
       names = Set(String).new
@@ -135,16 +138,14 @@ module AdamasV2
           reject(param, "expected a unique, typed scheduled function parameter")
         end
         type = children(param).first
-        kind = if path?(type, "Int32")
-                 Kind::Int
-               elsif !exported && channel_type?(type)
-                 Kind::Channel
-               elsif !exported && path?(type, "Bool")
-                 Kind::Bool
-               elsif path?(type, "BorrowedInt32")
+        kind = if path?(type, "BorrowedInt32")
+                 unproven(type, "descriptor admission, reads and cleanup call the host") if @no_alloc
                  Kind::Descriptor
+               elsif exported
+                 reject(type, "scheduled exports accept Int32 or BorrowedInt32") unless path?(type, "Int32")
+                 Kind::Int
                else
-                 reject(type, "scheduled parameters require Int32, BorrowedInt32, or a worker channel or Bool")
+                 resolve_type(type)
                end
         {name, kind}
       end
@@ -157,7 +158,7 @@ module AdamasV2
         @frame.typed_result = true
       end
       params.each do |name, kind|
-        @frame.locals[name] = Local.new(allocate(@tree.resolve(@tree.root)), kind)
+        @frame.locals[name] = Local.new(allocate(declaration || @tree.resolve(@tree.root), kind), kind)
       end
       @frame
     end
@@ -178,20 +179,19 @@ module AdamasV2
       self.class.path?(@tree, node, name)
     end
 
-    private def channel_type?(node : SyntaxNode) : Bool
-      return false unless (node.kind.generic_type? || node.kind.generic_application?) && node.child_count == 2
-      args = children(node)
-      path?(args[0], "Channel") && path?(args[1], "Int32")
+    private def unproven(node : SyntaxNode, message : String) : NoReturn
+      raise NativeBackendAbort.new(NativeDiagnosticCode::NoAllocUnproven,
+        "cannot prove no alloc for the scheduled invocation: #{message}", node.span)
     end
 
     private def reject(node : SyntaxNode, message : String) : NoReturn
       raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidType, message, node.span)
     end
 
-    private def allocate(node : SyntaxNode) : Int32
+    private def allocate(node : SyntaxNode, kind : Kind = Kind::Int) : Int32
       slot = @frame.slots
-      reject(node, "a scheduled task exceeds 64 scalar frame slots") if slot >= 64
-      @frame.slots += 1
+      reject(node, "a scheduled task exceeds 64 scalar frame slots") if kind.width > 64 - slot
+      @frame.slots += kind.width
       slot
     end
 
@@ -234,15 +234,19 @@ module AdamasV2
       # Only bindings that remain in scope need slots in the next statement.
       base = @frame.slots
       case node.kind
+      when .case?
+        reject(node, "scheduled case requires match") unless node.value == "match"
+        match_statement(node, tail)
+        return
       when .if?, .unless?
         test = condition(parts[0])
         @frame.slots = base
         branch = reserve
         yes = @cases.size
-        scoped(parts[1], tail)
+        branch_scope(parts[0], parts[1], node.kind.if?, tail)
         skip = reserve
         no = @cases.size
-        scoped(parts[2], tail)
+        branch_scope(parts[0], parts[2], node.kind.unless?, tail)
         jump(skip, @cases.size)
         yes, no = no, yes if node.kind.unless?
         @cases[branch] = "t->pc = #{test} ? #{yes} : #{no};"
@@ -285,6 +289,7 @@ module AdamasV2
       when .assign?, .op_assign?
         target, rhs = parts
         reject(target, "a scheduled assignment requires a local") unless target.kind.var?
+        reject_pattern_write(target)
         name = target.name.not_nil!
         previous = @frame.locals[name]?
         if node.kind.op_assign?
@@ -292,15 +297,16 @@ module AdamasV2
           value = arithmetic(node, current, expression(rhs))
         else
           value = expression(rhs)
+          value = coerce(rhs, value, previous.kind) if previous && !previous.kind.alternatives.empty?
         end
         if value.kind.unit? || value.kind.descriptor? || (previous && value.kind != previous.kind)
           reject(node, "a scheduled assignment requires a stable, copyable local type")
         end
         @frame.slots = base
-        slot = previous.try(&.slot) || allocate(target)
+        slot = previous.try(&.slot) || allocate(target, value.kind)
         @frame.locals[name] = Local.new(slot, value.kind)
-        emit("t->v[#{slot}] = #{value.code};")
-        value = Value.new("t->v[#{slot}]", value.kind)
+        emit(assign_value(slot, value))
+        value = frame_value(slot, value.kind)
       when .nop?
         value = Value.new("0", Kind::Unit)
       else
