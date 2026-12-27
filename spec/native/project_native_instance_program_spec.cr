@@ -10418,6 +10418,71 @@ describe "arguments computed for constructors" do
     ].each { |call| expect_raises(ArgumentError) { issue.call(call) } }
   end
 
+  it "seals a call without arguments" do
+    program = build_foreign_graph_variant(<<-CRYSTAL)
+      class Pair
+        def initialize(@a : ::Int32)
+        end
+
+        def total : ::Int32
+          @a
+        end
+
+        def total(x : ::Int32) : ::Int32
+          @a + x
+        end
+
+        def other : ::Int32
+          @a
+        end
+
+        def fresh(x : ::Int32) : ::Int32
+          own = ::Pair.new(x)
+          own.other
+          own.total(1)
+          own.total
+        end
+      end
+
+      pair = Pair.new(1)
+      puts(pair.fresh(3))
+      CRYSTAL
+    ir = program.method_irs.find! { |entry| entry.method.name == "fresh" }
+    other, one, total = ir.operations.select(&.kind.call_int32?)
+    issue = ->(replaced : AdamasV2::ProjectNativeInstanceIROperation, call : AdamasV2::ProjectNativeInstanceIRCall) do
+      ops = ir.operations.map do |op|
+        next op unless op.same?(replaced)
+        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(op.kind, op.result_id, op.receiver_id, nil, nil, nil, nil, op.source, call: call)
+      end
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    sealed = total.scalar_call.not_nil!
+    {sealed.argument, sealed.argument_count}.should eq({nil, 0})
+    expect_raises(IndexError) { sealed.argument_at(0) }
+    issue.call(total, sealed)
+
+    with_one = one.scalar_call.not_nil!
+    values = [1] of AdamasV2::ProjectNativeInstanceIRScalarArgument
+    [
+      sealed.copy_with(argument: 1),
+      sealed.copy_with(several: nil),
+      sealed.copy_with(argument: 1, several: nil),
+      sealed.copy_with(argument: 1, several: AdamasV2::ProjectNativeInstanceIRScalarArguments.new(values)),
+      sealed.copy_with(reference_id: 0),
+      sealed.copy_with(target: other.scalar_call.not_nil!.target),
+      sealed.copy_with(target: with_one.target),
+      with_one,
+    ].each { |call| expect_raises(ArgumentError) { issue.call(total, call) } }
+    issue.call(one, with_one)
+    [
+      with_one.copy_with(argument: nil),
+      with_one.copy_with(several: sealed.several),
+      with_one.copy_with(argument: nil, several: sealed.several),
+      with_one.copy_with(target: sealed.target),
+      sealed,
+    ].each { |call| expect_raises(ArgumentError) { issue.call(one, call) } }
+  end
+
   it "seals the zero fill of an object that a method creates" do
     program = build_foreign_graph_variant(<<-CRYSTAL)
       class Row

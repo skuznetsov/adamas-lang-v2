@@ -145,8 +145,9 @@ module AdamasV2
     getter result_id : Int32
     getter receiver : ProjectNativeInstanceReference
     getter method_ir : ProjectNativeInstanceMethodIR
-    getter argument : ProjectNativeInstanceOperand
-    getter argument_source : ProjectHirNodeHandle
+    # Both are nil in a call without arguments.
+    getter argument : ProjectNativeInstanceOperand?
+    getter argument_source : ProjectHirNodeHandle?
     getter counter : ProjectNativeInstanceCounterArgument?
     @additional_arguments : Array(ProjectNativeInstanceArgument)?
 
@@ -154,8 +155,8 @@ module AdamasV2
       @result_id : Int32,
       @receiver : ProjectNativeInstanceReference,
       @method_ir : ProjectNativeInstanceMethodIR,
-      @argument : ProjectNativeInstanceOperand,
-      @argument_source : ProjectHirNodeHandle,
+      @argument : ProjectNativeInstanceOperand?,
+      @argument_source : ProjectHirNodeHandle?,
       source : ProjectHirNodeHandle,
       @counter : ProjectNativeInstanceCounterArgument? = nil,
       additional_arguments : Array(ProjectNativeInstanceArgument)? = nil,
@@ -168,8 +169,8 @@ module AdamasV2
       result_id : Int32,
       receiver : ProjectNativeInstanceReference,
       method_ir : ProjectNativeInstanceMethodIR,
-      argument : ProjectNativeInstanceOperand,
-      argument_source : ProjectHirNodeHandle,
+      argument : ProjectNativeInstanceOperand?,
+      argument_source : ProjectHirNodeHandle?,
       source : ProjectHirNodeHandle,
       counter : ProjectNativeInstanceCounterArgument? = nil,
       additional_arguments : Array(ProjectNativeInstanceArgument)? = nil,
@@ -190,15 +191,18 @@ module AdamasV2
     # Preserve the single-operand fast path. Tail counters have a separate
     # literal-only contract separate from ordinary factory arguments.
     def argument_count : Int32
+      return 0 if @argument.nil?
       1 + (@additional_arguments.try(&.size) || 0)
     end
 
     def argument_at(index : Int32) : ProjectNativeInstanceOperand
-      index == 0 ? @argument : additional_argument(index).value
+      return additional_argument(index).value unless index == 0
+      @argument || raise IndexError.new
     end
 
     def argument_source_at(index : Int32) : ProjectHirNodeHandle
-      index == 0 ? @argument_source : additional_argument(index).source
+      return additional_argument(index).source unless index == 0
+      @argument_source || raise IndexError.new
     end
 
     private def additional_argument(index : Int32) : ProjectNativeInstanceArgument
@@ -726,8 +730,7 @@ module AdamasV2
       call = @inventory.bridge.hir_snapshot.resolve(instruction.source)
       native = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.source))
       unless root_source?(instruction.source) &&
-             call.kind.call? && call.name == method.name && call.call_form.try(&.receiver_parenthesized?) == true &&
-             call.children.size == arity + 1
+             ProjectNativeInstanceMethodIR.receiver_call?(call) && call.name == method.name && call.children.size == arity + 1
         raise ArgumentError.new("receiver call differs from exact source call")
       end
       receiver_node = native.origin.tree.resolve(call.children.first)
@@ -1471,7 +1474,7 @@ module AdamasV2
         @instructions << ProjectNativeInstanceCheckedAddInstruction.issue(result_id, left, right, binding, handle(origin, node.ref))
         return result_id
       end
-      if node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true && node.children.size >= 2
+      if ProjectNativeInstanceMethodIR.receiver_call?(node)
         return lower_receiver_call!(origin, node, ProjectNativeInstanceTypeKind::Int32).result_id
       end
       raise refusal("UnsupportedInt32Expression", "Int32 expressions admit only literals, checked addition, and resolved instance calls", handle(origin, node.ref))
@@ -1539,11 +1542,13 @@ module AdamasV2
         raise refusal("InvalidInstanceCallResult", "instance call must produce #{expected} here", handle(origin, call.ref))
       end
       parameters = method.parameters
-      argument_node = origin.tree.resolve(call.children[1])
       # Workers supply their own IDs. Main assigns the call's ID only after
       # every computed argument has emitted its own instructions, left to right.
       computed = result_id.nil? && method_ir.accepts_computed_arguments?
-      argument_value = instance_argument!(origin, argument_node, parameters.first.value_type, computed)
+      if parameter = parameters.first?
+        argument_node = origin.tree.resolve(call.children[1])
+        argument_value = instance_argument!(origin, argument_node, parameter.value_type, computed)
+      end
       if parameters.size > 1 && (method_ir.allocation || method_ir.int32_body?)
         additional = Array(ProjectNativeInstanceArgument).new(parameters.size - 1) do |offset|
           node = origin.tree.resolve(call.children[offset + 2])
@@ -1563,7 +1568,7 @@ module AdamasV2
         receiver_ref,
         method_ir,
         argument_value,
-        handle(origin, argument_node.ref),
+        argument_node.try { |node| handle(origin, node.ref) },
         handle(origin, call.ref),
         counter,
         additional,

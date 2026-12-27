@@ -9,8 +9,10 @@ module AdamasV2
 
     # A body with a loop or an array access always takes this lane. One with a
     # call belongs to the lanes of allocating methods, and a body that the
-    # field sequence covers stays there. The scan does not recurse.
+    # field sequence covers stays there. Those lanes need a parameter, so a
+    # method without one always comes here. The scan does not recurse.
     def self.applies?(origin : ProjectSourceOrigin, method : ProjectNativeInstanceMethod, body : SyntaxNode) : Bool
+      return true if method.parameters.empty?
       calls = false
       pending = [body]
       while node = pending.pop?

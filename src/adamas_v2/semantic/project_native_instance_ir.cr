@@ -148,12 +148,11 @@ module AdamasV2
 
   alias ProjectNativeInstanceIRScalarArgument = Int32 | ProjectNativeInstanceIRFormal | ProjectNativeInstanceIRComputedArgument
 
-  # The scalar arguments of one call in source order. There is at least one.
+  # The scalar arguments of one call in source order.
   struct ProjectNativeInstanceIRScalarArguments
     include Indexable(ProjectNativeInstanceIRScalarArgument)
 
     def initialize(arguments : Array(ProjectNativeInstanceIRScalarArgument))
-      raise ArgumentError.new("a scalar call needs an argument") if arguments.empty?
       @arguments = arguments.dup
     end
 
@@ -166,11 +165,11 @@ module AdamasV2
     end
   end
 
-  # Only a call of a method with several Int32 parameters has `several`.
-  # `argument` is always the first one.
+  # `several` lists the arguments unless there is exactly one. `argument` is
+  # the first of them, or nil in a call without arguments.
   record ProjectNativeInstanceIRCall,
     target : ProjectNativeInstanceMethodIR,
-    argument : ProjectNativeInstanceIRScalarArgument,
+    argument : ProjectNativeInstanceIRScalarArgument?,
     projection : ProjectNativeInstanceIRProjectionPath? = nil,
     reference_id : Int32? = nil,
     choice : ProjectNativeInstanceIRReferenceChoice? = nil,
@@ -182,7 +181,7 @@ module AdamasV2
     def argument_at(index : Int32) : ProjectNativeInstanceIRScalarArgument
       return several.not_nil![index] if several
       raise IndexError.new unless index == 0
-      argument
+      argument || raise IndexError.new
     end
   end
 
@@ -583,7 +582,7 @@ module AdamasV2
 
     protected def self.scalar_signature?(method : ProjectNativeInstanceMethod) : Bool
       parameters = method.parameters
-      method.result_type.kind.int32? && !parameters.empty? &&
+      method.result_type.kind.int32? &&
         parameters.all? { |parameter| parameter.value_type.kind.int32? && !parameter.instance_variable }
     end
 
@@ -682,11 +681,17 @@ module AdamasV2
       owners : Hash(Int32, ProjectNativeInstanceTypeKey),
     ) : Tuple(Int32, ProjectNativeInstanceMethod)?
       name = expression.name
-      return unless expression.kind.call? && name && expression.call_form.try(&.receiver_parenthesized?) == true && expression.children.size > 2
+      return unless name && receiver_call?(expression) && expression.children.size != 2
       receiver = tree.resolve(expression.children.first)
       return unless receiver.kind.var? && receiver.children.empty? && (id = receiver.name.try { |local| locals[local]? })
       target = inventory.resolve_method(owners[id], name, expression.children.size - 1)
       {id, target} if target && scalar_signature?(target)
+    end
+
+    # `a.total` and `a.total()` are the same call.
+    protected def self.receiver_call?(node : SyntaxNode) : Bool
+      form = node.call_form
+      node.kind.call? && !form.nil? && (form.receiver_parenthesized? || (form.receiver? && node.children.size == 1))
     end
 
     protected def self.reads_parameter?(argument : ProjectNativeInstanceIRScalarArgument?) : Bool
@@ -750,7 +755,6 @@ module AdamasV2
       end
 
       receiver = @formals[0]
-      parameter = parameters.first
       raise ArgumentError.new("receiver formal id must be zero") unless receiver.value_id == 0
       raise ArgumentError.new("receiver formal cannot bind a source parameter") unless receiver.parameter.nil?
       raise ArgumentError.new("receiver formal type differs from exact owner") unless receiver.value_type.same_type?(ProjectNativeInstanceValueType.reference(@method.owner))
@@ -780,7 +784,7 @@ module AdamasV2
         return
       end
       if reference_forwarding && expression.kind.var?
-        validate_reference_return!(origin, expression, parameter)
+        validate_reference_return!(origin, expression, parameters.first)
         return
       end
       if reference_field_result && (!allocated_reference || expression.kind.instance_variable?)
@@ -797,6 +801,7 @@ module AdamasV2
         @int32_body = true
         return
       end
+      parameter = parameters.first
       raise ArgumentError.new("a straight body without objects takes one parameter") unless parameters.size == 1
       if expression.kind.expressions?
         validate_field_sequence!(origin, expression, parameter)
@@ -1537,18 +1542,18 @@ module AdamasV2
       result_id : Int32,
     ) : Nil
       receiver_id, target = expected
-      operation = @operations[operation_index]? || raise ArgumentError.new("missing call with several arguments")
+      operation = @operations[operation_index]? || raise ArgumentError.new("missing call without arguments or with several")
       call = operation.scalar_call
       unless operation.kind.call_int32? && operation.result_id == result_id && operation.receiver_id == receiver_id &&
              operation.left_id.nil? && operation.right_id.nil? && operation.field.nil? &&
              operation.core_binding.nil? && operation.initializer.nil? && call &&
              call.reference_id.nil? && call.choice.nil? && call.projection.nil? &&
-             call.argument_count == target.parameters.size && call.argument == call.argument_at(0) &&
+             call.argument_count == target.parameters.size && call.argument == call.several.try(&.first?) &&
              target.parameters.size.times.all? { |index| exact_scalar_argument?(origin, origin.tree.resolve(expression.children[index + 1]), call.argument_at(index)) } &&
              !target.same?(@method) && call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
              call.target.method.same?(target) && (call.target.allocation || call.target.int32_body?) &&
              @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
-        raise ArgumentError.new("a call with several arguments must use its exact receiver, method and source arguments")
+        raise ArgumentError.new("a call without arguments or with several must use its exact receiver, method and source arguments")
       end
     end
 
@@ -1890,7 +1895,6 @@ module AdamasV2
       if expression.kind.expressions? && expression.children.size == 1
         expression = snapshot.resolve(@inventory.bridge.to_hir(origin.ref(expression.children.first)))
       end
-      parameter = @method.parameters.first
       formals = [ProjectNativeInstanceIRFormal.issue(0, ProjectNativeInstanceValueType.reference(@method.owner), nil)]
       @method.parameters.each_with_index do |formal, index|
         formals << ProjectNativeInstanceIRFormal.issue(index + 1, formal.value_type, formal)
@@ -1924,6 +1928,7 @@ module AdamasV2
         operations = ProjectNativeInt32BodyLowering.new(@inventory, @method, origin, @core_bindings, @macro_call_admission).lower(expression)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
+      parameter = @method.parameters.first
       if allow_allocation && ((allocated_reference && (!reference_forwarding || expression.kind.expressions?)) ||
          ((scalar || borrowing) && local_allocation))
         if @active.size >= MAX_ALLOCATING_CALL_DEPTH
@@ -2642,7 +2647,7 @@ module AdamasV2
         raise refusal("MacroAdmissionRefused", message, expression_handle)
       end
       leaf = lower_allocating_target(target, expression_handle)
-      call = ProjectNativeInstanceIRCall.new(leaf, arguments.first, several: ProjectNativeInstanceIRScalarArguments.new(arguments))
+      call = ProjectNativeInstanceIRCall.new(leaf, arguments.first?, several: ProjectNativeInstanceIRScalarArguments.new(arguments))
       ProjectNativeInstanceIROperation.call_int32(result_id, receiver_id, call, expression_handle)
     end
 

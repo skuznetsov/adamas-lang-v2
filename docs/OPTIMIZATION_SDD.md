@@ -439,9 +439,11 @@ So does
 that has locals, several parameters, or an expression that the sequence above
 does not cover, such as `@a + (x &+ 1)` or `x * x`. A one-parameter method
 that the sequence covers stays there, because its fields can leave memory. The
-method takes one or more Int32 parameters and creates no objects. It assigns
-Int32 locals and Int32 fields of its receiver, and the last expression is the
-result. The main program passes a decimal literal for each parameter. Another
+method takes any number of Int32 parameters and creates no objects.
+[A method without parameters](../spec/native/native_instance_parameterless_methods_product_spec.cr)
+always takes this lane; `a.total` and `a.total()` are the same call. The body
+assigns Int32 locals and Int32 fields of the receiver, and the last expression
+is the result. The main program passes a decimal literal for each parameter. Another
 method can call it on an object that it created, and each argument is a
 literal, an Int32 parameter, or one `+`, `&+` or `&-` of them. Calls of
 methods that create objects follow the same rule. Loops and `if` statements

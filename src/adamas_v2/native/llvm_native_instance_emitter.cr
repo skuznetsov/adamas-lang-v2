@@ -402,7 +402,7 @@ module AdamasV2
                          else
                            value(values, reference_id)
                          end
-              @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, ptr #{argument}, i32 #{scalar_argument(ir, values, call.argument, "%argument_#{result_id}", method_index)})"
+              @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}, ptr #{argument}, i32 #{scalar_argument(ir, values, call.argument_at(0), "%argument_#{result_id}", method_index)})"
               values[result_id] = value_name(result_id)
             elsif forwarded = @field_schedule.try { |schedule| schedule.forwards[operation]? }
               forwarded_writes ||= {} of Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation) => String
@@ -410,7 +410,7 @@ module AdamasV2
               pointers = unless virtual_allocation?(ir, forwarded.receiver_id)
                 allocated_pointers[forwarded.receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
               end
-              argument = scalar_argument(ir, values, call.argument, "%argument_#{result_id}", method_index)
+              argument = scalar_argument(ir, values, call.argument_at(0), "%argument_#{result_id}", method_index)
               values[result_id] = emit_forwarded_leaf(forwarded, sites[forwarded.receiver_id], pointers, values, argument, method_index, operation, forwarded_writes, forwarded_merges)
             else
               if virtual_allocation?(ir, operation.receiver_id.not_nil!)
