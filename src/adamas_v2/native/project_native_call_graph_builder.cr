@@ -106,10 +106,11 @@ module AdamasV2
         end
         return ProjectNativeCallGraphNotSelected.new
       end
-      if profile.failure_count > 0 || profile.no_alloc_count > 0
+      if profile.failure_count > 0 || profile.no_alloc_count > 0 || profile.no_raise_count > 0
         inventory = ProjectFunctionInventory.build(origins)
         unless inventory.candidates.count(&.fallible?) == profile.failure_count &&
-               inventory.no_alloc_count == profile.no_alloc_count
+               inventory.no_alloc_count == profile.no_alloc_count &&
+               inventory.no_raise_count == profile.no_raise_count
           return ProjectNativeCallGraphRefused.new(NativeDiagnostic.new(
             NativeDiagnosticCode::InvalidScalarTree, "graph contract declarations differ from the sealed scalar inventory",
             root.tree.resolve(root.tree.root).span,

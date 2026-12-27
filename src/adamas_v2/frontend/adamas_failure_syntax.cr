@@ -56,32 +56,56 @@ module AdamasV2
     # A restriction leaf authenticates both complete identifier tokens and the
     # horizontal gap. No trivia, payload, or child can supply its authority.
     def self.validate_no_alloc_shape!(layout : SyntaxSourceLayout, node : SyntaxNode, children : Array(SyntaxNode), facts : SyntaxNodeShapeFacts) : Nil
+      validate_no_effect_shape!(layout, node, children, facts, "alloc")
+    end
+
+    def self.validate_no_raise_shape!(layout : SyntaxSourceLayout, node : SyntaxNode, children : Array(SyntaxNode), facts : SyntaxNodeShapeFacts) : Nil
+      validate_no_effect_shape!(layout, node, children, facts, "raise")
+    end
+
+    private def self.validate_no_effect_shape!(layout : SyntaxSourceLayout, node : SyntaxNode, children : Array(SyntaxNode), facts : SyntaxNodeShapeFacts, effect : String) : Nil
       start = node.span.start_byte
       finish = node.span.end_byte
       no_end = start + 2
-      alloc_start = finish - 5
+      word_start = finish - effect.bytesize
       unless layout.experimental_adamas? && children.empty? && facts.no_payload && facts.no_call_metadata &&
              node.multi_assignment_layout.nil? && node.block_parameters.empty? && node.header_span.nil? &&
-             alloc_start > no_end && layout.identifier_token_at?(start, no_end, "no") &&
-             layout.skip_horizontal_only(no_end, alloc_start) == alloc_start &&
-             layout.identifier_token_at?(alloc_start, finish, "alloc")
-        raise ArgumentError.new("NoAllocRestriction requires exact source-owned 'no alloc' tokens")
+             word_start > no_end && layout.identifier_token_at?(start, no_end, "no") &&
+             layout.skip_horizontal_only(no_end, word_start) == word_start &&
+             layout.identifier_token_at?(word_start, finish, effect)
+        raise ArgumentError.new("effect restriction requires exact source-owned 'no #{effect}' tokens")
       end
     end
 
     # A signature may not omit an immediately following source clause. This
     # also prevents reinterpreting its words as the first body expression.
     def self.no_alloc_follows?(layout : SyntaxSourceLayout, revision : SourceRevision, previous_end : Int64) : Bool
+      no_effect_follows?(layout, revision, previous_end, "alloc")
+    end
+
+    def self.no_raise_follows?(layout : SyntaxSourceLayout, revision : SourceRevision, previous_end : Int64) : Bool
+      no_effect_follows?(layout, revision, previous_end, "raise")
+    end
+
+    private def self.no_effect_follows?(layout : SyntaxSourceLayout, revision : SourceRevision, previous_end : Int64, effect : String) : Bool
       start = layout.skip_horizontal_only(previous_end, revision.byte_size)
       return false unless start && start > previous_end && start + 2 <= revision.byte_size &&
                           layout.identifier_token_at?(start, start + 2, "no")
       word = layout.skip_horizontal_only(start + 2, revision.byte_size)
-      !!(word && word > start + 2 && word + 5 <= revision.byte_size &&
-        layout.identifier_token_at?(word, word + 5, "alloc"))
+      !!(word && word > start + 2 && word + effect.bytesize <= revision.byte_size &&
+        layout.identifier_token_at?(word, word + effect.bytesize, effect))
+    end
+
+    def self.keyword_follows?(layout : SyntaxSourceLayout, revision : SourceRevision, previous_end : Int64, keyword : String) : Bool
+      start = layout.skip_horizontal_only(previous_end, revision.byte_size)
+      !!(start && start > previous_end && start + keyword.bytesize <= revision.byte_size &&
+        layout.identifier_token_at?(start, start + keyword.bytesize, keyword))
     end
 
     def self.failure_child(signature : SyntaxNode, nodes : Array(SyntaxNode)) : SyntaxNode?
       index = signature.children.size - 1
+      return nil if index < 0
+      index -= 1 if nodes[signature.children[index].index.to_i32].kind.no_raise_restriction?
       return nil if index < 0
       index -= 1 if nodes[signature.children[index].index.to_i32].kind.no_alloc_restriction?
       return nil if index < 0
@@ -107,10 +131,14 @@ module AdamasV2
                  root_method?(definition, root, nodes, parents)
             raise ArgumentError.new("FailureRestriction requires the signature of a root MethodDef")
           end
-        elsif node.kind.no_alloc_restriction?
+        elsif node.kind.no_alloc_restriction? || node.kind.no_raise_restriction?
           signature = parent(node, nodes, parents)
           definition = signature.try { |owner| parent(owner, nodes, parents) }
-          valid_owner = if signature && definition && signature.children.last? == node.ref
+          final_slot = signature && signature.children.last? == node.ref
+          before_raise = signature && node.kind.no_alloc_restriction? && signature.children.size >= 2 &&
+                         signature.children[-2] == node.ref &&
+                         nodes[signature.children.last.index.to_i32].kind.no_raise_restriction?
+          valid_owner = if signature && definition && (final_slot || before_raise)
                           if signature.kind.method_signature?
                             (root_method?(definition, root, nodes, parents) && !failure_child(signature, nodes).nil?) ||
                               instance_method?(definition, signature, nodes, parents)
@@ -122,7 +150,7 @@ module AdamasV2
                         else
                           false
                         end
-          raise ArgumentError.new("NoAllocRestriction requires the final signature slot of a supported concrete callable") unless valid_owner
+          raise ArgumentError.new("effect restriction requires an ordered signature slot of a supported concrete callable") unless valid_owner
         elsif node.kind.failure_return?
           if message = failure_return_refusal(node, root, nodes, parents)
             keyword = SourceSpan.new(revision, node.span.start_byte, node.span.start_byte + 4)
@@ -186,9 +214,13 @@ module AdamasV2
       return false if failure_child(signature, nodes)
       children = signature.children
       return false if children.size < 2
-      result = nodes[children[-2].index.to_i32]
+      result_index = children.size - 1
+      result_index -= 1 if nodes[children[result_index].index.to_i32].kind.no_raise_restriction?
+      result_index -= 1 if result_index >= 0 && nodes[children[result_index].index.to_i32].kind.no_alloc_restriction?
+      return false if result_index < 0
+      result = nodes[children[result_index].index.to_i32]
       return false unless result.kind.common_type_root?
-      children[0...-2].all? do |ref|
+      children[0...result_index].all? do |ref|
         parameter = nodes[ref.index.to_i32]
         parameter.kind.method_parameter? && parameter.children.size == 1 &&
           parameter.external_parameter_name.nil? && nodes[parameter.children.first.index.to_i32].kind.common_type_root?

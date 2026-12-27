@@ -785,6 +785,7 @@ module AdamasV2
         # and operand children in their enclosing header or body context.
         SyntaxNodeKind::FailureRestriction,
         SyntaxNodeKind::NoAllocRestriction,
+        SyntaxNodeKind::NoRaiseRestriction,
         SyntaxNodeKind::FailureReturn,
         SyntaxNodeKind::TryPropagation,
         SyntaxNodeKind::MethodSelfReceiver,

@@ -205,6 +205,8 @@ module AdamasV2
         end
       when SyntaxNodeKind::NoAllocRestriction
         AdamasFailureSyntax.validate_no_alloc_shape!(@layout, node, input.children, facts)
+      when SyntaxNodeKind::NoRaiseRestriction
+        AdamasFailureSyntax.validate_no_raise_shape!(@layout, node, input.children, facts)
       when SyntaxNodeKind::FailureRestriction, SyntaxNodeKind::FailureReturn
         AdamasFailureSyntax.validate_shape!(@layout, node, input.children, facts)
       when SyntaxNodeKind::WildcardPattern

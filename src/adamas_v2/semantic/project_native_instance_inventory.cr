@@ -405,6 +405,9 @@ module AdamasV2
         bridge_result.message,
       ) if bridge_result.is_a?(ProjectHirRejected)
       bridge = bridge_result.as(ProjectHirNativeSourceBridge)
+      if marker = no_raise_marker(bridge)
+        return ProjectNativeInstanceInventoryRejected.new("NoRaiseUnproven", "no raise requires a closed stack program", marker)
+      end
       issuer = ProjectNativeInstanceInventoryIssuer.issue
       builder = ProjectNativeInstanceInventoryBuilder.new(bridge, issuer, budget)
       ProjectNativeInstanceInventoryBuilt.new(builder.build)
@@ -414,9 +417,24 @@ module AdamasV2
       ProjectNativeInstanceInventoryRejected.new("InvalidInstanceSource", "instance inventory failed source validation")
     end
 
+    # The instance runtime has no unwind summaries. This also covers
+    # promised free functions outside the instance method inventory.
+    def self.no_raise_marker(bridge : ProjectHirNativeSourceBridge)
+      bridge.source_origins.origins.each do |origin|
+        next unless origin.tree.language_profile.experimental_adamas?
+        if marker = origin.tree.nodes.find(&.kind.no_raise_restriction?)
+          return bridge.hir_snapshot.handle(origin.unit_key, origin.tree, marker.ref)
+        end
+      end
+      nil
+    end
+
     private def validate_publication! : Nil
       raise ArgumentError.new("instance inventory requires a successful HIR bridge") unless @bridge.class == ProjectHirNativeSourceBridge
       raise ArgumentError.new("instance inventory issuer is invalid") unless @issuer.class == ProjectNativeInstanceInventoryIssuer
+      if ProjectNativeInstanceInventory.no_raise_marker(@bridge)
+        raise ArgumentError.new("instance inventory cannot prove no raise")
+      end
       seen = Set(Tuple(Array(String), NominalKind)).new
       @classes.each do |klass|
         key = klass.type_key

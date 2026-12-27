@@ -1701,10 +1701,12 @@ status. Compare explicit successful and failed closes before automatic scope
 exit. Both traces include one close attempt, and only the failed close
 changes a successful scope exit into failure.
 
-Check `no alloc` and `no raise` independently after propagation is
-qualified. Require a diagnostic at an external call with unknown evidence
-for the promised effect, and exercise a typed failure through a proven
-non-unwinding path. See the [effect contracts](MEMORY_SDD.md#independent-plan-axes-and-safety-contracts).
+The experimental scalar profile checks `no alloc` and
+[`no raise`](ADAMAS_NO_RAISE_SDD.md) independently. Keep the
+[typed propagation and external-call tests](../spec/native/no_raise_contract_spec.cr)
+as controls when extending the runtime. Cleanup and indirect targets
+require their own evidence for each effect before admission. See the
+[effect contracts](MEMORY_SDD.md#independent-plan-axes-and-safety-contracts).
 
 The freestanding ARM64 experiment stays parked at `776d21f9` on
 `codex/freestanding-boot`. Its separate `docs/FREESTANDING_KERNEL_SDD.md`

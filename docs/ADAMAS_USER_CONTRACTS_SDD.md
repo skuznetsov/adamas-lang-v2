@@ -34,8 +34,9 @@ Place all `requires` clauses first, then all `ensures` clauses, then the
 executable body. Each group is optional. A clause takes one parenthesized
 Bool expression. The rules apply to concrete scalar `def` bodies, including
 methods on the closed objects below, and to scalar C exports declared with
-`fun`. Existing signature markers such as `fails` and `no alloc` keep their
-positions.
+`fun`. Write optional signature clauses in the order `fails E`, `no alloc`,
+[`no raise`](ADAMAS_NO_RAISE_SDD.md). A violated contract traps without
+unwinding.
 
 1. Evaluate the arguments once. The callee checks each precondition in
    source order before executing the body.

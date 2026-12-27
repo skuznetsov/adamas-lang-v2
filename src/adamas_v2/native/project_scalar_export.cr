@@ -104,7 +104,7 @@ module AdamasV2
         raise ProjectScalarExportRefusal.new("scalar C export requires an ASCII C identifier starting with a letter and distinct from main", candidate.name_span)
       end
       signature = root.tree.resolve(definition.children.first)
-      budget.consume!(signature.span, candidate.parameter_count + 1 + (candidate.no_alloc? ? 1 : 0))
+      budget.consume!(signature.span, signature.child_count)
       result_type = candidate.result_type
       parameters = candidate.parameter_types
       abi = ScalarCExportABI.capture(parameters, result_type) if result_type

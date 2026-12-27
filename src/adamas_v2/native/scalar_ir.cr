@@ -246,6 +246,7 @@ module AdamasV2
     BackendFailure
     NoAllocUnproven
     InvalidContract
+    NoRaiseUnproven
   end
 
   class NativeDiagnostic

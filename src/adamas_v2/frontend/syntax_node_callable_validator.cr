@@ -36,23 +36,16 @@ module AdamasV2
           raise ArgumentError.new("FunctionDef requires its exact name, signature, body, and complete def/end span")
         end
       when .function_signature?
-        marker = children.last?.try { |child| child if child.kind.no_alloc_restriction? }
-        core = marker ? children[0...-1] : children
+        raise_marker = children.last?.try { |child| child if child.kind.no_raise_restriction? }
+        count = children.size - (raise_marker ? 1 : 0)
+        alloc_marker = count > 0 ? (children[count - 1] if children[count - 1].kind.no_alloc_restriction?) : nil
+        count -= 1 if alloc_marker
+        core = children[0...count]
         result = core.last?
-        valid_marker = if marker && result
-                         @layout.experimental_adamas? && result.span.end_byte < marker.span.start_byte &&
-                           @layout.skip_horizontal_only(result.span.end_byte, marker.span.start_byte) == marker.span.start_byte &&
-                           marker.span.end_byte == node.span.end_byte
-                       else
-                         !marker && result && result.span.end_byte == node.span.end_byte
-                       end
-        if result && !marker && @layout.experimental_adamas? &&
-           AdamasFailureSyntax.no_alloc_follows?(@layout, @revision, result.span.end_byte)
-          raise ArgumentError.new("FunctionSignature must retain its source-owned NoAllocRestriction")
-        end
+        valid_marker = result && valid_effect_suffix?(node.span, result.span.end_byte, alloc_marker, raise_marker)
         unless result && no_payload && no_call_metadata && type_node?(result.kind) &&
                core[0...-1].all?(&.kind.parameter?) && valid_marker && valid_function_signature_layout?(node.span, core)
-          raise ArgumentError.new("FunctionSignature requires ordered parameters, one result type, and an optional allocation restriction")
+          raise ArgumentError.new("FunctionSignature requires ordered parameters, one result type, and optional effect restrictions")
         end
         names = core[0...-1].map(&.name.not_nil!)
         raise ArgumentError.new("function parameter names must be unique") unless names.uniq.size == names.size
@@ -315,21 +308,24 @@ module AdamasV2
       children : Array(SyntaxNode),
       parameter_facts : Array(MethodParameterFact),
     ) : Bool
-      marker = children.last?.try { |child| child if child.kind.no_alloc_restriction? }
-      suffix_index = children.size - (marker ? 2 : 1)
+      raise_marker = children.last?.try { |child| child if child.kind.no_raise_restriction? }
+      alloc_index = children.size - (raise_marker ? 2 : 1)
+      alloc_marker = alloc_index >= 0 ? (children[alloc_index] if children[alloc_index].kind.no_alloc_restriction?) : nil
+      suffix_index = children.size - (raise_marker ? 1 : 0) - (alloc_marker ? 1 : 0) - 1
       suffix = suffix_index >= 0 ? children[suffix_index] : nil
       forall = suffix.try { |child| child if child.kind.forall_type_parameter_list? }
       failure = suffix.try { |child| child if child.kind.failure_restriction? }
-      return false if marker && (forall || !@layout.experimental_adamas?)
-      content_count = children.size - (marker ? 1 : 0) - (forall || failure ? 1 : 0)
+      return false if (alloc_marker || raise_marker) && (forall || !@layout.experimental_adamas?)
+      content_count = children.size - (raise_marker ? 1 : 0) - (alloc_marker ? 1 : 0) - (forall || failure ? 1 : 0)
       result_index = if content_count > 0 && method_result_type?(children[content_count - 1].kind)
                        content_count - 1
                      end
       result = result_index.try { |index| children[index] }
-      return false if (failure || marker) && result.nil?
+      return false if (failure || alloc_marker || raise_marker) && result.nil?
       previous_end = failure.try(&.span.end_byte) || result.try(&.span.end_byte)
-      if !marker && previous_end && @layout.experimental_adamas? &&
-         AdamasFailureSyntax.no_alloc_follows?(@layout, @revision, previous_end)
+      if previous_end && !alloc_marker && !raise_marker && @layout.experimental_adamas? &&
+         (AdamasFailureSyntax.no_alloc_follows?(@layout, @revision, previous_end) ||
+         AdamasFailureSyntax.no_raise_follows?(@layout, @revision, previous_end))
         return false
       end
       parameter_count = content_count - (result ? 1 : 0)
@@ -399,19 +395,19 @@ module AdamasV2
         closing = method_parameter_list_end(span, elements)
         return false unless closing
         if @layout.experimental_adamas? && elements.any? { |parameter| adamas_input_extension?(parameter) }
-          return forall.nil? && failure.nil? && marker.nil? && !result.nil? && result.span.end_byte == span.end_byte &&
+          return forall.nil? && failure.nil? && alloc_marker.nil? && raise_marker.nil? && !result.nil? && result.span.end_byte == span.end_byte &&
             AdamasGenericHeader.result_gap?(@layout, closing.end_byte, result.span.start_byte) &&
             valid_adamas_binder_scope?(elements, result)
         end
         if result
           if @layout.experimental_adamas? && failure &&
              AdamasGenericHeader.result_gap?(@layout, closing.end_byte, result.span.start_byte)
-            return valid_method_result_suffix?(span, result.span.end_byte, forall, failure, marker)
+            return valid_method_result_suffix?(span, result.span.end_byte, forall, failure, alloc_marker, raise_marker)
           end
           colon = skip_method_header_horizontal(closing.end_byte, result.span.start_byte)
           return false unless colon && colon < result.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
           return false unless horizontal_only?(colon + 1, result.span.start_byte)
-          return valid_method_result_suffix?(span, result.span.end_byte, forall, failure, marker)
+          return valid_method_result_suffix?(span, result.span.end_byte, forall, failure, alloc_marker, raise_marker)
         end
         return forall ? valid_method_forall_suffix?(span, closing.end_byte, forall) : closing.end_byte == span.end_byte
       end
@@ -420,11 +416,11 @@ module AdamasV2
       if result
         if @layout.experimental_adamas? && failure &&
            AdamasGenericHeader.result_gap?(@layout, span.start_byte, result.span.start_byte)
-          return valid_method_result_suffix?(span, result.span.end_byte, forall, failure, marker)
+          return valid_method_result_suffix?(span, result.span.end_byte, forall, failure, alloc_marker, raise_marker)
         end
         return false unless @revision.byte_at(span.start_byte) == ':'.ord.to_u8
         return false unless horizontal_only?(span.start_byte + 1, result.span.start_byte)
-        valid_method_result_suffix?(span, result.span.end_byte, forall, failure, marker)
+        valid_method_result_suffix?(span, result.span.end_byte, forall, failure, alloc_marker, raise_marker)
       elsif forall
         span.start_byte == forall.span.start_byte && forall.span.end_byte == span.end_byte
       else
@@ -457,21 +453,43 @@ module AdamasV2
       !result_name.nil? && AdamasGenericHeader.binding_error(uses, result_name).nil?
     end
 
-    private def valid_method_result_suffix?(span : SourceSpan, previous_end : Int64, forall : SyntaxNode?, failure : SyntaxNode?, marker : SyntaxNode?) : Bool
+    private def valid_method_result_suffix?(span : SourceSpan, previous_end : Int64, forall : SyntaxNode?, failure : SyntaxNode?, alloc_marker : SyntaxNode?, raise_marker : SyntaxNode?) : Bool
       if failure
         return false unless previous_end < failure.span.start_byte && horizontal_only?(previous_end, failure.span.start_byte)
         previous_end = failure.span.end_byte
       end
-      if marker
+      if alloc_marker || raise_marker
+        return valid_effect_suffix?(span, previous_end, alloc_marker, raise_marker)
+      end
+      return previous_end == span.end_byte if failure
+      valid_method_forall_suffix?(span, previous_end, forall)
+    end
+
+    private def valid_effect_suffix?(span : SourceSpan, previous_end : Int64, alloc_marker : SyntaxNode?, raise_marker : SyntaxNode?) : Bool
+      return false if (alloc_marker || raise_marker) && !@layout.experimental_adamas?
+      [alloc_marker, raise_marker].each do |marker|
+        next unless marker
         return false unless previous_end < marker.span.start_byte && horizontal_only?(previous_end, marker.span.start_byte)
         previous_end = marker.span.end_byte
       end
-      return previous_end == span.end_byte if failure || marker
-      valid_method_forall_suffix?(span, previous_end, forall)
+      if @layout.experimental_adamas? &&
+         (AdamasFailureSyntax.no_alloc_follows?(@layout, @revision, previous_end) ||
+         AdamasFailureSyntax.no_raise_follows?(@layout, @revision, previous_end) ||
+         ((alloc_marker || raise_marker) &&
+         (AdamasFailureSyntax.keyword_follows?(@layout, @revision, previous_end, "fails") ||
+         AdamasFailureSyntax.keyword_follows?(@layout, @revision, previous_end, "forall"))))
+        return false
+      end
+      previous_end == span.end_byte
     end
 
     private def valid_method_forall_suffix?(span : SourceSpan, previous_end : Int64, forall : SyntaxNode?) : Bool
       return previous_end == span.end_byte unless forall
+      if @layout.experimental_adamas? &&
+         (AdamasFailureSyntax.no_alloc_follows?(@layout, @revision, forall.span.end_byte) ||
+         AdamasFailureSyntax.no_raise_follows?(@layout, @revision, forall.span.end_byte))
+        return false
+      end
       @layout.line_terminator_free?(previous_end, forall.span.start_byte) &&
         horizontal_only?(previous_end, forall.span.start_byte) && forall.span.end_byte == span.end_byte
     end

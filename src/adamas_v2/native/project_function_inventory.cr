@@ -73,6 +73,8 @@ module AdamasV2
     getter failure_scalar_type : ScalarValueType?
     getter no_alloc_restriction_ref : ProjectSourceRef?
     getter no_alloc_restriction_span : SourceSpan?
+    getter no_raise_restriction_ref : ProjectSourceRef?
+    getter no_raise_restriction_span : SourceSpan?
     getter supported_shape : Bool
 
     @ordered_child_refs : Array(ProjectSourceRef)
@@ -96,6 +98,8 @@ module AdamasV2
       @no_alloc_restriction_ref : ProjectSourceRef?,
       @no_alloc_restriction_span : SourceSpan?,
       @supported_shape : Bool,
+      @no_raise_restriction_ref : ProjectSourceRef? = nil,
+      @no_raise_restriction_span : SourceSpan? = nil,
     )
       @ordered_child_refs = ordered_child_refs.dup
       @ordered_child_spans = ordered_child_spans.dup
@@ -197,6 +201,14 @@ module AdamasV2
       @signature_fact.try(&.no_alloc_restriction_span)
     end
 
+    def no_raise? : Bool
+      @signature_fact.try(&.no_raise_restriction_ref) != nil
+    end
+
+    def no_raise_span : SourceSpan?
+      @signature_fact.try(&.no_raise_restriction_span)
+    end
+
     def failure_type : ScalarValueType?
       @signature_fact.try(&.failure_scalar_type)
     end
@@ -260,6 +272,7 @@ module AdamasV2
     @constructors = {} of Int64 => SyntaxNode
     @typed_failure_mode : Bool
     getter no_alloc_count : Int32
+    getter no_raise_count : Int32
     @failure_domains : DeclaredFailureDomains
     @failure_declaration_refs : Set(NodeRef)
     @failure_member_refs = Set(NodeRef).new
@@ -272,6 +285,7 @@ module AdamasV2
     )
       @candidates = candidates.dup
       @no_alloc_count = @candidates.count(&.no_alloc?)
+      @no_raise_count = @candidates.count(&.no_raise?)
       @typed_failure_mode = self.class.typed_failure_project?(@source_origins) && @candidates.any?(&.fallible?)
       @failure_declaration_refs = Set(NodeRef).new
       names = @candidates.compact_map(&.failure_domain).flat_map(&.type_names).to_set
@@ -378,6 +392,7 @@ module AdamasV2
       signature = origin.tree.resolve(node.children.first)
       return false unless signature.kind.method_signature?
       children = signature.children
+      children.pop if children.last?.try { |ref| origin.tree.resolve(ref).kind.no_raise_restriction? }
       children.pop if children.last?.try { |ref| origin.tree.resolve(ref).kind.no_alloc_restriction? }
       children.last?.try { |ref| origin.tree.resolve(ref).kind.failure_restriction? } == true
     end
@@ -514,8 +529,12 @@ module AdamasV2
     ) : Tuple(ProjectFunctionSignatureFact, String?, DeclaredFailureDomain?)
       child_refs = signature.children
       child_nodes = child_refs.map { |ref| origin.tree.resolve(ref) }
-      no_alloc_index = child_nodes.last?.try(&.kind.no_alloc_restriction?) == true ? child_nodes.size - 1 : nil
-      failure_end = child_nodes.size - (no_alloc_index ? 1 : 0)
+      no_raise_index = child_nodes.last?.try(&.kind.no_raise_restriction?) == true ? child_nodes.size - 1 : nil
+      no_raise_node = no_raise_index.try { |index| child_nodes[index] }
+      no_raise_ref = no_raise_index.try { |index| child_refs[index] }
+      alloc_end = no_raise_index || child_nodes.size
+      no_alloc_index = alloc_end > 0 && child_nodes[alloc_end - 1].kind.no_alloc_restriction? ? alloc_end - 1 : nil
+      failure_end = no_alloc_index || alloc_end
       failure_index = failure_end > 0 && child_nodes[failure_end - 1].kind.failure_restriction? ? failure_end - 1 : nil
       signature_content_count = failure_end - (failure_index ? 1 : 0)
       no_alloc_node = no_alloc_index.try { |index| child_nodes[index] }
@@ -603,6 +622,9 @@ module AdamasV2
             end
           end
         end
+        if no_raise_node && !no_raise_node.children.empty?
+          unsupported_reason ||= "no raise restriction has an unsupported source shape"
+        end
         if no_alloc_node && !no_alloc_node.children.empty?
           unsupported_reason ||= "no alloc restriction has an unsupported source shape"
         end
@@ -613,7 +635,8 @@ module AdamasV2
                  result_node.try { |node| type_syntax?(node.kind) } == true && parameters.all?(&.supported_shape) &&
                  (failure_node.nil? || (failure_node.kind.failure_restriction? && failure_node.children.size == 1 &&
                                         failure_type_node.try { |node| type_syntax?(node.kind) } == true)) &&
-                 (no_alloc_node.nil? || (no_alloc_node.kind.no_alloc_restriction? && no_alloc_node.children.empty?))
+                 (no_alloc_node.nil? || (no_alloc_node.kind.no_alloc_restriction? && no_alloc_node.children.empty?)) &&
+                 (no_raise_node.nil? || (no_raise_node.kind.no_raise_restriction? && no_raise_node.children.empty?))
       fact = ProjectFunctionSignatureFact.new(
         origin.ref(signature_ref),
         signature.span,
@@ -630,7 +653,9 @@ module AdamasV2
         failure_type,
         no_alloc_ref.try { |ref| origin.ref(ref) },
         no_alloc_node.try(&.span),
-        shape_ok
+        shape_ok,
+        no_raise_ref.try { |ref| origin.ref(ref) },
+        no_raise_node.try(&.span)
       )
       {fact, unsupported_reason, failure_domain}
     end

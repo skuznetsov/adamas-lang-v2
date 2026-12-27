@@ -122,6 +122,10 @@ module AdamasV2
         staging = nil
         return NativeCompileResult.new(File.join(destination, File.basename(executable_path)), nil)
       end
+      if span = restrictions.no_raise_method
+        return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::NoRaiseUnproven,
+          "cannot prove no raise for an instance method outside a closed stack program", span))
+      end
       if clause = restrictions.user_contract
         if restrictions.has_classes? && !restrictions.scalar_export_objects?(origins)
           return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::InvalidContract,

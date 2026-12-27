@@ -69,6 +69,9 @@ module AdamasV2
         end
       end
 
+      if diagnostic = ScalarProgram.unchecked_effect(@syntax_tree)
+        return ScalarProgramLoweringResult.new(nil, diagnostic)
+      end
       if @syntax_tree.nodes.any?(&.kind.class_def?)
         unless parse_result = @parse_result
           return failure(NativeDiagnosticCode::UnsupportedSyntax, "class declarations require the actual parser result for owner validation")

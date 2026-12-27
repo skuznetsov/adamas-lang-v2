@@ -229,6 +229,22 @@ module AdamasV2
       function
     end
 
+    # The single-unit API skips unreachable definitions. Only a sealed
+    # project can certify an effect on an unused declaration or its helpers.
+    def self.unchecked_effect(tree : SyntaxTree) : NativeDiagnostic?
+      return unless tree.language_profile.experimental_adamas?
+      tree.nodes.each do |node|
+        if node.kind.no_raise_restriction?
+          return NativeDiagnostic.new(NativeDiagnosticCode::NoRaiseUnproven,
+            "no raise requires checked project lowering", node.span)
+        elsif node.kind.no_alloc_restriction?
+          return NativeDiagnostic.new(NativeDiagnosticCode::NoAllocUnproven,
+            "no alloc requires checked project lowering", node.span)
+        end
+      end
+      nil
+    end
+
     def validate! : Nil
       raise ArgumentError.new("scalar program source must have valid UTF-8") unless @revision.valid_utf8?
       unless @syntax_tree.revision.id == @revision.id && @main.revision.id == @revision.id
@@ -236,6 +252,9 @@ module AdamasV2
       end
       raise ArgumentError.new("function count exceeds supported indexing") if @functions.size > Int32::MAX
 
+      if diagnostic = ScalarProgram.unchecked_effect(@syntax_tree)
+        raise ArgumentError.new(diagnostic.message)
+      end
       validate_nominal_context!
 
       arenas = Set(ArenaId).new

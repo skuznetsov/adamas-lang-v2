@@ -58,6 +58,10 @@ module AdamasV2
       end
       if (inventory = @contract_inventory) && (name = site.name) && site.call_form == CallForm::ParenthesizedDirect
         candidate = inventory.lookup_top_level_free_function(name)
+        if candidate.is_a?(ProjectFunctionUnique) && candidate.candidate.no_raise? && !candidate.candidate.fallible?
+          refuse(NativeDiagnosticCode::UnsupportedSyntax,
+            "graph callers cannot call the concrete no raise function '#{name}'", site.call_span)
+        end
         if candidate.is_a?(ProjectFunctionUnique) && candidate.candidate.no_alloc? && !candidate.candidate.fallible?
           refuse(NativeDiagnosticCode::UnsupportedSyntax,
             "graph callers cannot call the concrete no alloc function '#{name}'", site.call_span)

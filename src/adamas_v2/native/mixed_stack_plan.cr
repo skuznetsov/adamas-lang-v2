@@ -1,4 +1,4 @@
-require "./project_no_alloc"
+require "./project_scalar_effect_check"
 require "./project_native_core_bindings"
 require "./scalar_emission_plan"
 
@@ -47,7 +47,7 @@ module AdamasV2
 
     private record Declaration, name : String, reference : FunctionRef, definition : SyntaxNode,
       receiver : ScalarStackObjectProfile::Shape?, parameters : Array(ScalarParameter),
-      result : ScalarValueType, marker : NodeRef?
+      result : ScalarValueType, marker : NodeRef?, raise_marker : NodeRef?
 
     getter entries = {} of FunctionRef => ScalarEmissionEntry
     getter outputs = Set(NodeRef).new
@@ -81,15 +81,17 @@ module AdamasV2
       @profile.methods.each { |ref, shape| declare(@tree.resolve(ref), shape) }
       # A nested or otherwise unsupported declaration must not disappear
       # when a different entry point selects this lowering.
-      owned = @functions.values.compact_map(&.marker).to_set
+      owned = @functions.values.flat_map { |decl| [decl.marker, decl.raise_marker].compact }.to_set
       @tree.nodes.each do |node|
         if node.kind.no_alloc_restriction? && !owned.includes?(node.ref)
           refuse(node.span, "unbound no alloc declaration")
+        elsif node.kind.no_raise_restriction? && !owned.includes?(node.ref)
+          refuse(node.span, "unbound no raise declaration")
         end
       end
       @profile.validate_invariants!(@budget)
       @functions.each_value do |decl|
-        if decl.marker || ScalarContractSyntax.contains?(@tree, [decl.definition.ref])
+        if decl.marker || decl.raise_marker || ScalarContractSyntax.contains?(@tree, [decl.definition.ref])
           prove(decl, decl.definition.span)
         end
       end
@@ -108,8 +110,8 @@ module AdamasV2
         refuse(node.span, "unsupported signature of #{name}")
       end
       refs = signature.children
-      marker = refs.last? if refs.last?.try { |ref| @tree.resolve(ref).kind.no_alloc_restriction? }
-      refs = refs.first(refs.size - 1) if marker
+      raise_marker = refs.pop if refs.last?.try { |ref| @tree.resolve(ref).kind.no_raise_restriction? }
+      marker = refs.pop if refs.last?.try { |ref| @tree.resolve(ref).kind.no_alloc_restriction? }
       result = refs.last?.try { |ref| @profile.field_type(@tree.resolve(ref)) }
       refuse(signature.span, "#{name} requires an explicit scalar result") unless result
       parameters = refs.first(refs.size - 1).map do |ref|
@@ -122,7 +124,7 @@ module AdamasV2
         ScalarParameter.new(key, type, span, ref)
       end
       reference = FunctionRef.new(@owner, @functions.size.to_i64)
-      decl = Declaration.new(name, reference, node, receiver, parameters, result, marker)
+      decl = Declaration.new(name, reference, node, receiver, parameters, result, marker, raise_marker)
       @declarations[name] = @functions[reference] = decl
     end
 
@@ -135,7 +137,7 @@ module AdamasV2
          (@declarations.has_key?("#{receiver.owner}##{name}") || INHERITED_NAMES.includes?(name))
         refuse(span, "implicit receiver call '#{name}' could shadow a root function")
       end
-      target = @declarations[name]? || refuse(span, "unknown allocation effect of call '#{name}'")
+      target = @declarations[name]? || refuse(span, "unknown #{operation_effect.description} effect of call '#{name}'")
       refuse(span, "wrong argument count for #{name}") unless target.parameters.size == argument_count
       ScalarResolvedCall.new(target.reference, target.parameters.map(&.value_type), target.result)
     end
@@ -187,10 +189,10 @@ module AdamasV2
     private def live_peak(tree : ScalarTree) : Int32
       peak = tree.stack_object_bytes
       tree.nodes.each do |node|
-        next if ProjectNoAlloc.local_operation?(node.kind)
+        next if ProjectScalarEffectCheck.closed_primitive?(node.kind)
         unless (node.kind.stack_method_call? || node.kind.function_call?) &&
                (ref = node.function_ref) && (decl = @functions[ref]?)
-          refuse(node.span, "unproved allocation effect of #{node.kind}")
+          refuse(node.span, "unproved #{operation_effect.description} effect of #{node.kind}")
         end
         shape = node.kind.stack_method_call? ? tree.stack_receiver(node.ref) : nil
         unless shape == decl.receiver && node.call_result_type == decl.result &&
@@ -255,19 +257,33 @@ module AdamasV2
         raise NativeBackendAbort.new(diagnostic.code, diagnostic.message, location)
       end
       reason = if diagnostic.code.unsupported_syntax? || diagnostic.code.unresolved_implicit_call?
-                 ProjectNoAlloc.source_reason(@tree, location, diagnostic, @budget)
+                 ProjectScalarEffectCheck.source_reason(@tree, location, diagnostic, @budget, operation_effect)
                else
                  diagnostic.message
                end
       refuse(location, reason)
     end
 
+    private def active_effect : ScalarEffect?
+      @active.each do |decl|
+        return ScalarEffect::NoAlloc if decl.marker
+        return ScalarEffect::NoRaise if decl.raise_marker
+      end
+      return ScalarEffect::NoAlloc if @tree.nodes.any?(&.kind.no_alloc_restriction?)
+      return ScalarEffect::NoRaise if @tree.nodes.any?(&.kind.no_raise_restriction?)
+      nil
+    end
+
+    private def operation_effect : ScalarEffect
+      active_effect || ScalarEffect::NoAlloc
+    end
+
     private def refuse(span : SourceSpan, reason : String) : NoReturn
       path = @active.empty? ? "mixed program" : @active.map(&.name).join(" -> ")
-      if @active.none?(&.marker) && !@tree.nodes.any?(&.kind.no_alloc_restriction?)
+      unless effect = active_effect
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidContract, "cannot check contracts for #{path}: #{reason}", span)
       end
-      raise NativeBackendAbort.new(NativeDiagnosticCode::NoAllocUnproven, "cannot prove no alloc for #{path}: #{reason}", span)
+      raise NativeBackendAbort.new(effect.diagnostic_code, "cannot prove #{effect.label} for #{path}: #{reason}", span)
     end
   end
 end

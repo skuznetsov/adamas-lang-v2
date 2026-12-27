@@ -236,7 +236,7 @@ module AdamasV2
           @inventory.failure_declaration?(@root_origin, node) || node.kind.require? ||
           @stack_object_profile.try(&.owns?(ref)) || defer_generic_definition?(tree, node, budget)
       end
-      bodies = lower_no_alloc_bodies(budget, export)
+      bodies = lower_effect_bodies(budget, export)
       root_span = sequence_span(@root_origin, root_statements)
       root_resolver = ProjectScalarCallResolverAdapter.new(
         @source_origins,
@@ -334,7 +334,7 @@ module AdamasV2
           defer_generic_definition?(@root_origin.tree, node, budget)
         end
       end
-      bodies = lower_no_alloc_bodies(budget, nil, check_signatures: true)
+      bodies = lower_effect_bodies(budget, nil, check_signatures: true)
       lower_bodies(budget, nil, nil, bodies)
       ProjectScalarProgramValidator.validate_body_closure!(@source_origins, @inventory, bodies, budget)
       nil
@@ -342,31 +342,37 @@ module AdamasV2
       abort.unavailable.diagnostic
     end
 
-    private def lower_no_alloc_bodies(
+    private def lower_effect_bodies(
       budget : ScalarCompileBudget,
       export : ProjectScalarExport?,
       *, check_signatures : Bool = false,
     ) : Hash(FunctionRef, ProjectScalarFunctionBody)
       bodies = {} of FunctionRef => ProjectScalarFunctionBody
-      return bodies if @inventory.no_alloc_count == 0
-
-      proof = ProjectNoAlloc.new(@inventory, budget)
-      refusal = proof.check do |candidate|
-        begin
-          admit_candidate!(candidate, budget, export) if check_signatures
-          body, _ = lower_function_body(candidate, budget, export, allow_stack_objects: true)
-          bodies[candidate.reference] = body
-          body.tree
-        rescue abort : ProjectScalarProgramLoweringAbort
-          previous = abort.unavailable
-          diagnostic = proof.explain(candidate, previous.caller_origin, previous.diagnostic)
-          raise ProjectScalarProgramLoweringAbort.new(ProjectScalarProgramUnavailable.new(
-            previous.reason, previous.caller_origin, diagnostic, previous.call_failure_kind))
+      # Check allocation first so shared bodies retain any proven stack
+      # placement. A second promise reuses the body, never the first proof.
+      {ScalarEffect::NoAlloc, ScalarEffect::NoRaise}.each do |effect|
+        next if (effect.no_alloc? ? @inventory.no_alloc_count : @inventory.no_raise_count) == 0
+        proof = ProjectScalarEffectCheck.new(@inventory, budget, effect)
+        refusal = proof.check do |candidate|
+          if body = bodies[candidate.reference]?
+            next body.tree
+          end
+          begin
+            admit_candidate!(candidate, budget, export) if check_signatures
+            body, _ = lower_function_body(candidate, budget, export, allow_stack_objects: effect.no_alloc?)
+            bodies[candidate.reference] = body
+            body.tree
+          rescue abort : ProjectScalarProgramLoweringAbort
+            previous = abort.unavailable
+            diagnostic = proof.explain(candidate, previous.caller_origin, previous.diagnostic)
+            raise ProjectScalarProgramLoweringAbort.new(ProjectScalarProgramUnavailable.new(
+              previous.reason, previous.caller_origin, diagnostic, previous.call_failure_kind))
+          end
         end
-      end
-      if refusal
-        span = refusal.range.as(SourceSpan)
-        raise_lowering_failure(refusal, origin_for_span(span) || @root_origin, nil)
+        if refusal
+          span = refusal.range.as(SourceSpan)
+          raise_lowering_failure(refusal, origin_for_span(span) || @root_origin, nil)
+        end
       end
       bodies
     end
@@ -572,6 +578,7 @@ module AdamasV2
       charge_count!(budget, root_span, @source_origins.require_edge_count.to_i64)
       all_edges = @source_origins.require_edges
       no_alloc_count = 0
+      no_raise_count = 0
       origins.each do |origin|
         charge_count!(budget, origin.tree.resolve(origin.tree.root).span, origin.tree.node_count)
         top_refs = top_level_refs(origin)
@@ -581,6 +588,7 @@ module AdamasV2
         origin_nodes = origin.tree.nodes
         origin_nodes.each do |node|
           no_alloc_count += 1 if node.kind.no_alloc_restriction?
+          no_raise_count += 1 if node.kind.no_raise_restriction?
           next unless node.kind.require?
           require_refs << node.ref
           unless top_set.includes?(node.ref)
@@ -597,6 +605,9 @@ module AdamasV2
             unsupported!(origin, node.span, "dependency units may contain only free functions, validated Require declarations, and the admitted method class")
           end
         end
+      end
+      unless no_raise_count == @inventory.no_raise_count
+        raise ArgumentError.new("no raise declarations differ from the sealed scalar inventory")
       end
       unless no_alloc_count == @inventory.no_alloc_count
         raise ArgumentError.new("no alloc declarations differ from the sealed scalar inventory")
