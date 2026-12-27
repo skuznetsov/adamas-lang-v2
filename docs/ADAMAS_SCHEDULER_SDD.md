@@ -102,8 +102,9 @@ for the exact admitted types, limits and checks.
   arguments. Workers accept copyable message types and moved
   BorrowedInt32 descriptors.
   Named workers and exports must produce Int32 through a final expression
-  or explicit return. In an anonymous block a final effect such as `send`
-  completes with zero. A local first bound inside a branch or loop stays
+  or explicit return on every path. An empty arm of a final `match` cannot
+  supply that result. An empty anonymous block or one ending with an effect
+  such as `send` completes with zero. A local first bound inside a branch or loop stays
   in that scope. Initialize it before the branch to retain updates.
 - `task.join` can be repeated. `task.join_for(ms, fallback)` gives up the
   wait without cancelling the task. `task.cancel` is idempotent and affects

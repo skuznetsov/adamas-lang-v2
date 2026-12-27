@@ -158,7 +158,7 @@ module AdamasV2
           reject(arm, "scheduled match else must be last") unless index == parts.size - 2
           reject(arm, "scheduled match else is unreachable") unless useful_pattern?(rows, [pattern_wildcard(value.kind)], arm, budget)
           fallback = true
-          statements(children(arm).flat_map { |part| sequence(part) }, tail)
+          statements(children(arm).flat_map { |part| sequence(part) }, tail, arm)
         else
           reject(arm, "expected scheduled when arm") unless arm.kind.when_arm? && arm.child_count == 2
           header, body = children(arm)
@@ -194,7 +194,7 @@ module AdamasV2
           end
           body_start = @cases.size
           @pattern_bindings << bindings.map(&.name).to_set
-          statements(children(body).flat_map { |part| sequence(part) }, tail)
+          statements(children(body).flat_map { |part| sequence(part) }, tail, arm)
           @pattern_bindings.pop
           skip = reserve
           skips << skip

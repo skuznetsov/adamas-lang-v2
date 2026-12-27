@@ -127,12 +127,12 @@ module AdamasV2
       end
       @frame = frame_for(@params, export)
       jump(0, @cases.size)
-      statements(body, true)
+      statements(body, true, export || root)
       @workers.each do |name, worker|
         @scope_name = name
         @frame = frame_for(worker.params, worker.node)
         jump(worker.entry, @cases.size)
-        statements(function_body(worker.node), true)
+        statements(function_body(worker.node), true, worker.node)
       end
       propagate_access
     end
@@ -182,10 +182,7 @@ module AdamasV2
 
     private def frame_for(params : Array(Tuple(String, Kind)), declaration : SyntaxNode?) : Frame
       @frame = Frame.new
-      if declaration
-        reject(declaration, "scheduled functions must produce Int32") if function_body(declaration).empty?
-        @frame.typed_result = true
-      end
+      @frame.typed_result = true if declaration
       params.each do |name, kind|
         @frame.locals[name] = Local.new(allocate(declaration || @tree.resolve(@tree.root), kind), kind)
       end
@@ -240,8 +237,11 @@ module AdamasV2
       @cases << "t->pc = #{@cases.size + 1}; #{action}"
     end
 
-    private def statements(nodes : Array(SyntaxNode), tail : Bool = false) : Nil
-      @cases << "ad_finish(r, t, 0);" if tail && nodes.empty?
+    private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Nil
+      if tail && nodes.empty?
+        reject(owner, "scheduled functions must produce Int32") if @frame.typed_result?
+        @cases << "ad_finish(r, t, 0);"
+      end
       nodes.each_with_index do |node, i|
         statement(node, tail && i == nodes.size - 1)
       end
@@ -251,7 +251,7 @@ module AdamasV2
       locals = @frame.locals.dup
       slots = @frame.slots
       @frame.depth += 1
-      statements(sequence(node), tail)
+      statements(sequence(node), tail, node)
       @frame.depth -= 1
       @frame.locals = locals
       @frame.slots = slots

@@ -261,7 +261,7 @@ module AdamasV2
       entry = reserve
       @frame = Frame.new(parent.locals.dup, parent.slots)
       @frame.moved = parent.moved.dup
-      statements(children(block).flat_map { |part| sequence(part) }, true)
+      statements(children(block).flat_map { |part| sequence(part) }, true, block)
       transfer = @frame.used
       @frame = parent
       mask = move_mask(block, transfer)
