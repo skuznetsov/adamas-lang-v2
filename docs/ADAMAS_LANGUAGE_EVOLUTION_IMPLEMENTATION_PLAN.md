@@ -1646,19 +1646,22 @@ export whose non-unwinding boundary contract is unproven.
 
 #### Scope cleanup
 
-For cleanup, use a single caller-owned slot that a C test fixture lends
-to Adamas. A preallocated event trace separate from the decoded output
-records acquisition attempts, operand calls, and release. Require exactly
-one release after a successful acquisition followed by either a success
-or a typed failure. A failed acquisition records only its attempt. For
-the checked-trap case, put the trace in shared memory and call the export
-in a child process as in
-[the frame overflow control](../spec/native/fixtures/hosted_native_frame/overflow_after_stage_test.c).
-Observe successful acquisition and the operand's entry, the trap before
-the export returns, and no release. Make the trace fail if a release is
-skipped, repeated, or issued after failed acquisition. Qualify the
-fixture's bounded host calls and the scope cleanup path before claiming
-that the runtime check observes resource lifetime.
+The [first scalar cleanup profile](ADAMAS_SCOPE_CLEANUP_SDD.md) uses
+one direct registration per invocation. Run the [hosted cleanup
+spec](../spec/native/scope_cleanup_hosted_spec.cr) with C and C++ in
+debug and release. The caller lends one writable Int32 slot. Check the
+event trace independently of the return value. A failed acquisition
+records only its attempt. A successful acquisition followed by normal
+completion, early return, or typed failure requires exactly one release.
+Nested functions release the inner resource first.
+
+Keep the trace in shared memory across a child process trap. Checked
+overflow inside the operand leaves the acquisition and operand events.
+A postcondition trap also leaves the release event. Validate the observer
+by skipping or duplicating release, releasing after failed acquisition,
+and repeating acquisition or operand evaluation. The fixture must reject
+each change. Exercise the byte read and take failure edges with identical
+short inputs before and after registering a trapping cleanup.
 
 #### Fallible byte reads and future frame ABI work
 

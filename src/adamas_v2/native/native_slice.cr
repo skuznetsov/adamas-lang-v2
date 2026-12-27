@@ -103,6 +103,13 @@ module AdamasV2
         return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::InvalidContract,
           "a declaration conflicts with contract syntax. Use an explicit receiver for a method call or rename the conflicting declaration", collision))
       end
+      if clause = restrictions.cleanup
+        if restrictions.has_classes? && !restrictions.scalar_export_objects?(origins)
+          return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax,
+            "defer requires a concrete scalar function outside the instance runtime", clause))
+        end
+        return compile_scalar_project(origins, destination, toolchain, mode, harness, macro_call_admission)
+      end
       if profile = restrictions.mixed_profile(origins)
         plan = begin
           MixedStackPlan.build(origins, profile, macro_call_admission, @pinned_environment)

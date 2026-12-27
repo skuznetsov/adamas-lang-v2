@@ -1154,12 +1154,14 @@ The same evaluation order applies inside a conditional failure operand.
 A prefix `if` or `unless` whose only arm always exits with a failure
 can guard the rest of the body without an `else`.
 
-A normal scope exit and a typed failure each run the established cleanup
-once for a successfully acquired resource. A failed acquisition leaves
-no resource to release. A checked native trap terminates before
-language-level cleanup. Short-circuit evaluation still checks the type
-of an untaken operand. At runtime that operand has no evaluation,
-propagation, or cleanup effects.
+In the [scalar cleanup profile](ADAMAS_SCOPE_CLEANUP_SDD.md),
+`defer(release(h))` captures the current value of `h`. Fallthrough,
+early `return`, direct `fail =>` and propagated `try` each run the
+registered call once. A failed acquisition before registration bypasses
+it. A checked native trap does not unwind. On success, cleanup precedes
+postconditions and result publication. Short-circuit evaluation still
+checks the type of an untaken operand. At runtime that operand has no
+evaluation, propagation, or cleanup effects.
 
 The opted-in `.adm` parser admits receiver-free `try` in ordinary value
 expressions. It publishes one source-owned `TryPropagation` node with a

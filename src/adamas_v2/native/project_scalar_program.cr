@@ -336,7 +336,7 @@ module AdamasV2
       pending = [] of FunctionRef
       pending << expected_export.reference if expected_export
       inventory.candidates.each do |candidate|
-        pending << candidate.reference if candidate.fallible? || candidate.no_alloc? || candidate.no_raise? || ScalarContractSyntax.contracted?(candidate)
+        pending << candidate.reference if candidate.fallible? || candidate.no_alloc? || candidate.no_raise? || ScalarContractSyntax.requires_validation?(candidate)
       end
       enqueue_calls(source_origins, inventory, root_origin, main, pending, budget, nominal_method_inventory) if main
 
@@ -667,7 +667,7 @@ module AdamasV2
         unless children.size == 3
           raise ArgumentError.new("scalar If source requires condition and two value arms")
         end
-        if source_omitted_else_guard?(origin, node, children, failure_context, budget)
+        if source_omitted_else_guard?(origin, node, children, budget)
           validate_scalar_source_node!(origin, children[0], budget, nominal_method_inventory, export_sources, failure_context)
           validate_scalar_source_node!(origin, children[1], budget, nominal_method_inventory, export_sources, failure_context)
           budget.consume!(origin.tree.resolve(children[2]).span)
@@ -678,13 +678,18 @@ module AdamasV2
         unless origin.tree.language_profile.experimental_adamas? && node.end_span && children.size == 3
           raise ArgumentError.new("source node is outside the admitted project scalar statement profile")
         end
-        if source_omitted_else_guard?(origin, node, children, failure_context, budget)
+        if source_omitted_else_guard?(origin, node, children, budget)
           validate_scalar_source_node!(origin, children[0], budget, nominal_method_inventory, export_sources, failure_context)
           validate_scalar_source_node!(origin, children[1], budget, nominal_method_inventory, export_sources, failure_context)
           budget.consume!(origin.tree.resolve(children[2]).span)
         else
           children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, export_sources, failure_context) }
         end
+      when .return?
+        unless origin.tree.language_profile.experimental_adamas? && ScalarScopeSyntax.return_value?(origin.tree, node)
+          raise ArgumentError.new("return is outside a concrete function statement")
+        end
+        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
       when .failure_return?
         unless failure_context && origin.tree.language_profile.experimental_adamas? && children.size == 1
           raise ArgumentError.new("FailureReturn is outside an admitted typed failure body")
@@ -724,10 +729,9 @@ module AdamasV2
       origin : ProjectSourceOrigin,
       node : SyntaxNode,
       children : Array(NodeRef),
-      failure_context : Bool,
       budget : ScalarCompileBudget,
     ) : Bool
-      return false unless failure_context && origin.tree.language_profile.experimental_adamas? && children.size == 3
+      return false unless origin.tree.language_profile.experimental_adamas? && children.size == 3
       ending = node.end_span
       return false unless ending
       then_arm = origin.tree.resolve(children[1])
@@ -744,7 +748,7 @@ module AdamasV2
       node = tree.resolve(ref)
       budget.consume!(node.span)
       case node.kind
-      when .failure_return?
+      when .failure_return?, .return?
         true
       when .case?
         node.value == "match" && node.child_count >= 2 && node.children.skip(1).all? do |ref|
@@ -956,7 +960,7 @@ module AdamasV2
           raise ArgumentError.new("stack object profile differs from the exact project source")
         end
       end
-      export_sources = ExportIntrinsicSources.new(export_kind, candidate.failure_domain, body.tree.match_context, stack_profile) if export_kind.borrows_bytes? || body.tree.uses_local_union? || candidate.failure_domain || inventory.match_domains || stack_profile
+      export_sources = ExportIntrinsicSources.new(export_kind, candidate.failure_domain, body.tree.match_context, stack_profile) if export_kind.borrows_bytes? || export_kind.borrowed_int32? || body.tree.uses_local_union? || candidate.failure_domain || inventory.match_domains || stack_profile
       body_roots.each { |ref| validate_scalar_source_node!(origin, ref, budget, export_sources: export_sources, failure_context: candidate.fallible?) }
       validate_export_intrinsics!(origin, body.tree, export_sources, budget) if export_sources
       validate_sequence_tree!(origins, body.tree, origin, body_roots, budget, candidate)
@@ -974,7 +978,7 @@ module AdamasV2
         end
       end
       unless body.tree.failure_type == candidate.failure_type &&
-             (body.tree.result_type == candidate.result_type || (candidate.fallible? && body.tree.terminates?(body.tree.root)))
+             (body.tree.result_type == candidate.result_type || body.tree.terminates?(body.tree.root))
         raise ArgumentError.new("function body result type differs from its declared result")
       end
     end
@@ -1246,6 +1250,7 @@ module AdamasV2
       budget : ScalarCompileBudget,
       candidate : ProjectFunctionCandidate? = nil,
     ) : Nil
+      ScalarScopeSyntax.validate!(origin.tree, source_refs, scalar_tree, candidate.try(&.result_type), budget)
       if contracts = scalar_tree.contracts
         unless contracts.bound_to?(origin.tree, source_refs, candidate.try(&.parameter_count) || 0, candidate.try(&.result_type))
           raise ArgumentError.new("contract guards differ from their exact callable and source")

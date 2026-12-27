@@ -33,6 +33,8 @@ module AdamasV2
         case access
         when ScalarCExportABI::BorrowAccess::ReadOnly
           parameters << "const uint8_t *" << "uint64_t"
+        when ScalarCExportABI::BorrowAccess::ExclusiveInt32
+          parameters << "int32_t *"
         when ScalarCExportABI::BorrowAccess::StagedOutput
           parameters << "struct #{HostedFrameABI::RESULT_TAG} *"
         else

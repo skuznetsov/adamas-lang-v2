@@ -4,6 +4,17 @@ module AdamasV2
   # Source forms for the primitives of each hosted export scope.
   private module ScalarExportSyntax
     def self.call_kind(tree : SyntaxTree, node : SyntaxNode, export_kind : ScalarExportKind) : ScalarNodeKind?
+      if export_kind.borrowed_int32?
+        form = node.call_form
+        return unless form && form.receiver_parenthesized?
+        return if node.children.any? do |child|
+                    kind = tree.resolve(child).kind
+                    kind.named_argument? || kind.call_argument_splat? || kind.block_argument?
+                  end
+        return ScalarNodeKind::BorrowedInt32Load if node.name == "load" && node.child_count == 1
+        return ScalarNodeKind::BorrowedInt32Store if node.name == "store" && node.child_count == 2
+        return
+      end
       return unless export_kind.borrows_bytes?
       form = node.call_form
       return unless form && form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)

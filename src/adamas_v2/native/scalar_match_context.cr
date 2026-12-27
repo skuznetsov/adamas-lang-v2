@@ -109,6 +109,13 @@ module AdamasV2
           return
         end
       end
+      if node.kind.success_return?
+        if candidate = @context.candidate
+          if candidate.result_type.try(&.enum_value?)
+            check!(node, @values[children.first]?, @context.result_name(candidate))
+          end
+        end
+      end
       return unless type.enum_value?
 
       name = case node.kind
@@ -187,12 +194,12 @@ module AdamasV2
     end
 
     def validate_guard_node!(node : ScalarNode) : Nil
-      if (target = node.function_ref) && @context.inventory.resolve(target).parameter_types.any?(&.frame_output?)
+      if (target = node.function_ref) && @context.inventory.resolve(target).parameter_types.any? { |type| type.frame_output? || type.borrowed_int32? }
         raise ScalarMatchError.new(node.span, "native match guard cannot pass an output handle")
       end
       case node.kind
       when .assign?, .discard_assign?, .local_op_assign_checked?, .take_u16_be?, .try_read_u16_be?,
-           .frame_stage_output?, .try_call?, .failure_return?, .match_call?, .handled_call?
+           .frame_stage_output?, .borrowed_int32_store?, .try_call?, .failure_return?, .success_return?, .defer_call?, .match_call?, .handled_call?
         raise ScalarMatchError.new(node.span, "native match guard cannot assign, write output or transfer failure")
       end
     end

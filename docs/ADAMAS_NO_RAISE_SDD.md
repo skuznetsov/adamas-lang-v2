@@ -110,6 +110,11 @@ C exports trap on checked overflow. A violated
 output untouched on failure. The C caller and harness lie outside the
 promised body.
 
+A [deferred call](ADAMAS_SCOPE_CLEANUP_SDD.md) contributes an ordinary
+callee edge to both effect checks. Capturing its arguments, staging a
+result, and branching through the cleanup use only local storage and
+control flow. A trap does not trigger an unwind through the registration.
+
 The current profile has no general exception runtime. The proof depends
 on the operation semantics above. Before introducing a raising overflow
 helper, cleanup, callback or other runtime edge, require evidence that

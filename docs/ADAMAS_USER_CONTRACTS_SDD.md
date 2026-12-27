@@ -42,8 +42,10 @@ unwinding.
    source order before executing the body.
 2. Evaluate the body's result once. On a normal return, check every
    postcondition in order before publishing the result. This includes
-   values selected by `if` and `match`, as well as a final call. This native
-   profile rejects explicit early `return` statements.
+   values selected by `if` and `match`, as well as a final call. In a
+   concrete scalar project function, an early `return value` follows the
+   same rule. [Deferred cleanup](ADAMAS_SCOPE_CLEANUP_SDD.md) runs after
+   the operand and before the first postcondition.
 3. A direct `fail =>`, a propagated failure or an arithmetic overflow in
    the body has no success result and skips the postconditions. A failure
    recovered into an ordinary value inside the body follows the normal

@@ -234,7 +234,10 @@ module AdamasV2
     def self.unchecked_effect(tree : SyntaxTree) : NativeDiagnostic?
       return unless tree.language_profile.experimental_adamas?
       tree.nodes.each do |node|
-        if node.kind.no_raise_restriction?
+        if ScalarScopeSyntax.registration?(tree, node)
+          return NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax,
+            "defer requires checked project lowering", node.span)
+        elsif node.kind.no_raise_restriction?
           return NativeDiagnostic.new(NativeDiagnosticCode::NoRaiseUnproven,
             "no raise requires checked project lowering", node.span)
         elsif node.kind.no_alloc_restriction?

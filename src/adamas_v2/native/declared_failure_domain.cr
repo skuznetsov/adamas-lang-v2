@@ -95,7 +95,7 @@ module AdamasV2
       "Bool", "Int", "UInt", "Int8", "Int16", "Int32", "Int64", "Int128",
       "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "Float32", "Float64",
       "Nil", "String", "Char", "Symbol", "Number", "ByteOffset", "ByteCount",
-      "BorrowedBytes", "FrameStatus", "FrameOutput",
+      "BorrowedBytes", "BorrowedInt32", "FrameStatus", "FrameOutput",
     }
 
     getter tree : SyntaxTree

@@ -80,7 +80,7 @@ module AdamasV2
 
       emit_label(failure_label)
       emit_store(@tree.failure_type.not_nil!, error, "%error")
-      @lines << "  ret i2 1"
+      emit_typed_failure_exit
 
       emit_label(read_label)
       first_pointer = temp
@@ -120,7 +120,7 @@ module AdamasV2
 
       emit_label(failure_label)
       emit_store(@tree.failure_type.not_nil!, error, "%error")
-      @lines << "  ret i2 1"
+      emit_typed_failure_exit
 
       emit_label(take_label)
       if slot = node.local_slot
