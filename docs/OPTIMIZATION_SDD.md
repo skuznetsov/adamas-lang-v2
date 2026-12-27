@@ -447,12 +447,13 @@ literal, an Int32 parameter, or one `+`, `&+` or `&-` of them. Calls of
 methods that create objects follow the same rule. Loops and `if` statements
 nest and can have empty bodies. The `else` is optional and `elsif` works.
 [The operators](../spec/native/native_instance_int32_operators_product_spec.cr)
-are the checked `+`, `-` and `*` and the wrapping `&+` and `&-`. A condition
-is one comparison of two Int32 values with `>`, `>=`, `<`, `<=`, `==` or `!=`.
-All of them are primitives of the sealed sources that define `Int32#+`. A read
-of a local needs an assignment on every path to it, because Crystal gives any
-other local the type `Int32 | Nil`. The body of a loop can run zero times, so
-an assignment in it does not count after the loop. Assigning a parameter,
+are the checked `+`, `-` and `*` and the wrapping `&+`, `&-` and `&*`. A
+condition is one comparison of two Int32 values with `>`, `>=`, `<`, `<=`,
+`==` or `!=`. All of them are primitives of the sealed sources that define
+`Int32#+`. A read of a local needs an assignment on every path to it, because
+Crystal gives any other local the type `Int32 | Nil`. The body of a loop can
+run zero times, so an assignment in it does not count after the loop.
+Assigning a parameter,
 `break`, `next`, `return`, calls and other operators are refused.
 
 Each local is a numbered slot, so an SSA value never crosses a statement

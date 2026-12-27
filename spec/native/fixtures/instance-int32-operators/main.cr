@@ -85,6 +85,21 @@ class Calc
     @n = @n - x * 3 - 1
     @n * x &- 2
   end
+
+  def wrapped_product(x : ::Int32, y : ::Int32) : ::Int32
+    x &* y
+  end
+
+  # A wrapped product binds tighter than a wrapped sum.
+  def scrambled(x : ::Int32, y : ::Int32) : ::Int32
+    seed = y &+ @n &* x
+    turn = 0
+    while turn < 4
+      seed = 12345 &+ seed &* 1103515245
+      turn = turn + 1
+    end
+    seed
+  end
 end
 
 calc = Calc.new(10)
@@ -105,3 +120,8 @@ puts(calc.product(-65536, 32768))
 puts(calc.product(-2147483647, -1))
 puts(calc.mixed(4))
 puts(calc.mixed(-2))
+puts(calc.wrapped_product(46341, 46341))
+puts(calc.wrapped_product(-2147483648, -1))
+puts(calc.wrapped_product(3, -5))
+puts(calc.scrambled(1, 0))
+puts(calc.scrambled(2147483647, -1))

@@ -2,7 +2,7 @@ require "../support/native_instance_build_matrix"
 
 private alias OperatorBridge = AdamasV2::SpecSupport::NativeInstanceBridge
 private alias OperatorMatrix = AdamasV2::SpecSupport::NativeInstanceBuildMatrix
-private OPERATOR_OUTPUT = "35\n44\n26\n44\n35\n1333\n1000\n479001600\n12\n-2147483648\n2147483647\n-2\n2147395600\n-2147483648\n2147483647\n-14\n-6\n"
+private OPERATOR_OUTPUT = "35\n44\n26\n44\n35\n1333\n1000\n479001600\n12\n-2147483648\n2147483647\n-2\n2147395600\n-2147483648\n2147483647\n-14\n-6\n-2147479015\n-2147483648\n-15\n-1301145010\n206675705\n"
 
 private def operator_text : String
   File.read(File.join(__DIR__, "fixtures", "instance-int32-operators", "main.cr"))
@@ -39,7 +39,6 @@ describe "ProductCompiler Int32 operators in methods" do
     {
       {"    x - y\n", "    x // (y &+ 1)\n", supported},
       {"    x - y\n", "    x % (y &+ 1)\n", supported},
-      {"    x - y\n", "    x &* y\n", supported},
       {"    x - y\n", "    x ^ y\n", supported},
       {"    x - y\n", "    x | y\n", supported},
       {"    if x >= y\n", "    if x & y\n", condition},

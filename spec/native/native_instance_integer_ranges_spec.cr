@@ -26,7 +26,7 @@ private INTEGER_RANGE_ADDITIONS = {
 
 private RANGE_OPERATOR_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-range-operators", "main.cr"))
 
-private RANGE_OPERATOR_OUTPUT = "-3\n-2147483645\n8\n-3\n1\n8\n1\n2147483645\n-2147483648\n2147483647\n1073741828\n-1610612706\n-1610612706\n46338\n0\n0\n-1\n-2147483648\n"
+private RANGE_OPERATOR_OUTPUT = "-3\n-2147483645\n8\n-3\n1\n8\n1\n2147483645\n-2147483648\n2147483647\n1073741828\n-1610612706\n-1610612706\n46338\n0\n0\n-1\n-2147483648\n-2\n1073741822\n"
 
 # The checked operations that cannot overflow and the ones that keep their check.
 private RANGE_OPERATORS = {
@@ -39,6 +39,7 @@ private RANGE_OPERATORS = {
                {"x * 268435457", "x - -2147483641", "(x + x) + 2147483634", "(x &+ 2147483647) - 1"} },
   "negative" => { {"x - y"}, {"x + y", "x * y"} },
   "down"     => { {"left - 1"}, {"left - 1"} },
+  "wrapped"  => { {"(x &* 268435456) + 268435455"}, {"(x &* 268435456) + 268435456", "(x &* 1073741824) - 1"} },
 }
 
 private REPEATED_INDEX_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-repeated-indices", "main.cr"))
@@ -196,6 +197,7 @@ describe AdamasV2::NativeInstanceIntegerRanges do
     "equal(1073741824)", "unequal(2147483646)", "unequal(5)",
     "scaled(-8)", "scaled(7)",
     "negative(-2147483648, -1)", "negative(-46341, -46341)", "down(-2147483648)",
+    "wrapped(7)", "wrapped(2)",
   }.each do |call|
     it "traps in #{call}" do
       source = RANGE_OPERATOR_SOURCE.partition("bounds = Bounds.new(0)\n")[0] + "bounds = Bounds.new(0)\nputs(bounds.#{call})\n"
@@ -207,12 +209,13 @@ describe AdamasV2::NativeInstanceIntegerRanges do
     bodies = {
       "sums"        => "if x > 2147483647\n      y = x\n#{"      y = y + y\n" * 40}    end",
       "products"    => "if x > 2147483647\n      y = x * x\n      y = y * y\n    end",
+      "wrapped"     => "if x > 2147483647\n      y = x &* x\n      y = y &* y &* y\n    end",
       "differences" => "if x < -2147483648\n      y = x * x\n      y = 0 - y * y\n    end",
     }
     methods = bodies.map { |name, body| "  def #{name}(x : ::Int32) : ::Int32\n    y = 1\n    #{body}\n    y\n  end\n" }
     calls = bodies.keys.flat_map { |name| {"puts(dead.#{name}(2147483647))\n", "puts(dead.#{name}(-2147483648))\n"}.to_a }
     source = "class Dead\n  def initialize(@n : ::Int32)\n  end\n\n#{methods.join('\n')}end\n\ndead = Dead.new(1)\n#{calls.join}"
-    RangeMatrix.check(source, "1\n" * 6, {"release"}, counted: true)
+    RangeMatrix.check(source, "1\n" * 8, {"release"}, counted: true)
   end
 
   it "finds exactly the accesses that follow one at the same place" do

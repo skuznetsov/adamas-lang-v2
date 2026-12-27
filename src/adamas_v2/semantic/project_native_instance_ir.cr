@@ -29,11 +29,12 @@ module AdamasV2
     ArrayWrite
     CheckedSubtractInt32
     CheckedMultiplyInt32
+    WrappingMultiplyInt32
 
     # One operation on two Int32 values that has an Int32 result.
     def int32_arithmetic? : Bool
       checked_add_int32? || wrapping_add_int32? || wrapping_subtract_int32? ||
-        checked_subtract_int32? || checked_multiply_int32?
+        checked_subtract_int32? || checked_multiply_int32? || wrapping_multiply_int32?
     end
   end
 
@@ -315,6 +316,8 @@ module AdamasV2
         ProjectNativeInstanceIROperationKind::CheckedSubtractInt32
       when .int32_checked_multiply?
         ProjectNativeInstanceIROperationKind::CheckedMultiplyInt32
+      when .int32_wrapping_multiply?
+        ProjectNativeInstanceIROperationKind::WrappingMultiplyInt32
       else
         raise ArgumentError.new("integer operation has no supported native instance binding")
       end

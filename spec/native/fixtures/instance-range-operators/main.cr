@@ -82,6 +82,18 @@ class Bounds
     end
     left - 1
   end
+
+  # A wrapped product has bounds only if it cannot wrap.
+  def wrapped(x : ::Int32) : ::Int32
+    if x > 0
+      if x < 8
+        @n = (x &* 268435456) + 268435455
+        @n = @n &+ ((x &* 268435456) + 268435456)
+        @n = @n &+ ((x &* 1073741824) - 1)
+      end
+    end
+    @n
+  end
 end
 
 bounds = Bounds.new(0)
@@ -103,3 +115,5 @@ puts(bounds.negative(-1073741823, -2))
 puts(bounds.negative(1, -2147483648))
 puts(bounds.down(7))
 puts(bounds.down(-2147483647))
+puts(bounds.wrapped(5))
+puts(bounds.wrapped(3))

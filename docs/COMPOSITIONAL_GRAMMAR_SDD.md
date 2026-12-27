@@ -3076,7 +3076,8 @@ After the operator a newline or a comment can come before the right operand.
 can start a splat argument. `&**`, the wrapping power, is still refused by the
 lexer.
 
-No native lane compiles `&*` yet, and both lanes refuse it.
+[`Int32` methods](OPTIMIZATION_SDD.md) compile `&*`. The scalar lane still
+refuses it.
 
 ## Annotation syntax (bounded parser frontier)
 

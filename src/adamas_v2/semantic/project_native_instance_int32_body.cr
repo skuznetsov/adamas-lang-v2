@@ -34,7 +34,7 @@ module AdamasV2
       body.kind.expressions? ? children(origin, body) : [body]
     end
 
-    ARITHMETIC  = {"+", "-", "*", "&+", "&-"}
+    ARITHMETIC  = {"+", "-", "*", "&+", "&-", "&*"}
     COMPARISONS = {">", ">=", "<", "<=", "==", "!="}
 
     # One pair of parentheses holds one expression.
@@ -265,7 +265,7 @@ module AdamasV2
     end
 
     private def unsupported(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
-      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'while', decimal literals, '+', '-', '*', '&+' and '&-', and an index into an Int32 array field", node)
+      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'while', decimal literals, '+', '-', '*', '&+', '&-' and '&*', and an index into an Int32 array field", node)
     end
 
     private def refusal(code : String, message : String, node : SyntaxNode) : ProjectNativeInstanceIRRefusal
@@ -364,6 +364,7 @@ module AdamasV2
                when "-"  then ProjectNativeInstanceIROperationKind::CheckedSubtractInt32
                when "*"  then ProjectNativeInstanceIROperationKind::CheckedMultiplyInt32
                when "&+" then ProjectNativeInstanceIROperationKind::WrappingAddInt32
+               when "&*" then ProjectNativeInstanceIROperationKind::WrappingMultiplyInt32
                else           ProjectNativeInstanceIROperationKind::WrappingSubtractInt32
                end
         op = take(kind, result: @next_id, left: left, right: right, operator: operator(node))

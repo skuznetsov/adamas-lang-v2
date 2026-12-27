@@ -856,6 +856,11 @@ module AdamasV2
         end
         return emit_checked_arithmetic("smul", left, right, result, "method_#{method_index}") unless fits
         @lines << "  #{result} = mul i32 #{left}, #{right}"
+      when .wrapping_multiply_int32?
+        unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32WrappingMultiply)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping multiplication lacks source-authenticated Int32#&* authority")
+        end
+        @lines << "  #{result} = mul i32 #{left}, #{right}"
       else
         raise NativeInstanceEmissionError.new("UnsupportedMethodOperation", "expected an instance arithmetic operation")
       end

@@ -106,7 +106,7 @@ module AdamasV2
           safe << operation if fits?(low, high)
           # Later operations run only if the result fits.
           @defined[operation.result_id.not_nil!] = {Math.max(low, INT32[0]), Math.min(high, INT32[1])}
-        when .wrapping_add_int32?, .wrapping_subtract_int32?
+        when .wrapping_add_int32?, .wrapping_subtract_int32?, .wrapping_multiply_int32?
           # A wrapped result can be any Int32.
           low, high = exact(operation)
           @defined[operation.result_id.not_nil!] = {low, high} if fits?(low, high)

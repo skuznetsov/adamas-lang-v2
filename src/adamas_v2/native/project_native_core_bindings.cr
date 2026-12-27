@@ -18,6 +18,7 @@ module AdamasV2
     Int32NotEqual
     Int32CheckedSubtract
     Int32CheckedMultiply
+    Int32WrappingMultiply
 
     # The primitive that an operator between two Int32 values selects.
     def self.for_int32_operator?(spelling : String?) : ProjectNativeCoreBindingOperation?
@@ -27,6 +28,7 @@ module AdamasV2
       when "*"  then Int32CheckedMultiply
       when "&+" then Int32WrappingAdd
       when "&-" then Int32WrappingSubtract
+      when "&*" then Int32WrappingMultiply
       when ">"  then Int32GreaterThan
       when ">=" then Int32GreaterOrEqual
       when "<"  then Int32LessThan
