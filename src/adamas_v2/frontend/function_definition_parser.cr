@@ -17,7 +17,7 @@ module AdamasV2
       @definitions = DefinitionGrammarParser.new(@session, @expressions)
     end
 
-    def parse(open : ParseToken, context : StatementContext, *, root_c_export : Bool = false) : NodeRef
+    def parse(open : ParseToken, context : StatementContext, *, root_c_export : Bool = false, async_prefix : ParseToken? = nil) : NodeRef
       unless context.top_level?
         @session.unsupported(open.span, "nested function definition is outside the parser slice")
       end
@@ -26,12 +26,12 @@ module AdamasV2
       end
       @session.with_definition_scope do
         @session.with_bindings(Set(String).new) do
-          parse_definition(open, root_c_export)
+          parse_definition(open, root_c_export, async_prefix)
         end
       end
     end
 
-    private def parse_definition(open : ParseToken, root_c_export : Bool) : NodeRef
+    private def parse_definition(open : ParseToken, root_c_export : Bool, async_prefix : ParseToken?) : NodeRef
       header = @definitions.parse_header(open, "function name", root: true)
       prefix = header.prefix
       if receiver = prefix.receiver
@@ -74,6 +74,14 @@ module AdamasV2
           @session.unsupported(name.span, "root C exports require parenthesized typed positional parameters and a result type")
         end
         return build_typed_function(open, name, header, "fun")
+      end
+
+      if async_prefix
+        unless typed_profile || header.failure_restriction
+          @session.unsupported(name.span, "async def requires a typed root worker signature")
+        end
+        # The header still belongs to def. The declaration owns both tokens.
+        open = async_prefix
       end
 
       if header.no_alloc_restriction && !typed_profile && !header.failure_restriction

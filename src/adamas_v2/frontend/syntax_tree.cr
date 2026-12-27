@@ -17,6 +17,7 @@ module AdamasV2
     @named_call_argument_members : Set(NodeRef)
     @root_c_exports : Array(SyntaxNode)
     @adamas_root_names : Set(String)?
+    @adamas_async_workers : Hash(String, SourceSpan)?
 
     def initialize(
       @revision : SourceRevision,
@@ -27,7 +28,7 @@ module AdamasV2
       @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
     )
       @nodes = nodes.dup
-      @if_chain_members, @receiver_brace_postfix_control_members, @proc_if_consumer_members, @named_call_argument_members, @root_c_exports = SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes, @language_profile).validate!
+      @if_chain_members, @receiver_brace_postfix_control_members, @proc_if_consumer_members, @named_call_argument_members, @root_c_exports, @adamas_async_workers = SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes, @language_profile).validate!
       # A direct call can have contextual meaning in Adamas. Index explicit
       # declarations once so deciding that meaning never rescans a whole file.
       if @language_profile.experimental_adamas?
@@ -47,6 +48,14 @@ module AdamasV2
 
     def adamas_root_callable?(name : String) : Bool
       @adamas_root_names.try(&.includes?(name)) == true
+    end
+
+    def adamas_async_worker?(name : String?) : Bool
+      !!(name && @adamas_async_workers.try(&.has_key?(name)))
+    end
+
+    def first_async_worker_span : SourceSpan?
+      @adamas_async_workers.try(&.first?).try(&.last)
     end
 
     def nodes : Array(SyntaxNode)

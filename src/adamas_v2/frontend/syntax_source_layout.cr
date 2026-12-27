@@ -214,6 +214,29 @@ module AdamasV2
       facts.code_token_at(start_byte, end_byte).try { |token| token.identifier && token.text == expected_text } == true
     end
 
+    # The contextual prefix and def must both be real tokens in root code.
+    # Keep the ordinary def layout checks relative to the second token.
+    def async_def_keyword_start(start : Int64, limit : Int64) : Int64?
+      return unless experimental_adamas? && span_matches_at?(start, "async")
+      after = start + "async".bytesize
+      keyword = skip_horizontal_only(after, limit)
+      return unless keyword && keyword > after && keyword + 3 <= limit
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      keyword if facts.root_code_token_at?(start, after, "async") &&
+                 facts.root_code_token_at?(keyword, keyword + 3, "def")
+    end
+
+    # A reconstructed tree cannot drop a real prefix by moving its start
+    # forward to def, even when there is no exported fun in the same file.
+    def detached_async_prefix?(opener : Int64) : Bool
+      return false unless experimental_adamas? && span_matches_at?(opener, "def")
+      previous = opener
+      while previous > 0 && @revision.byte_at(previous - 1).in?(0x20_u8, 0x09_u8)
+        previous -= 1
+      end
+      previous < opener && async_def_keyword_start(previous - "async".bytesize, opener + 3) == opener
+    end
+
     # A receiver-free prefix keyword cannot reuse a method selector token.
     # Check its predecessor in the same executable lexical scope.
     def receiver_free_identifier_token_at?(start_byte : Int64, end_byte : Int64, expected_text : String) : Bool

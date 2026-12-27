@@ -90,6 +90,12 @@ module AdamasV2
       # Only a fully lowered, sealed scheduler program may vouch for its
       # passive declaration nodes. Other project routes get no exemptions.
       scheduled = SchedulerProgram.lower?(origins, replay: @scheduler_replay) if restrictions.scheduler_eligible?
+      # An async declaration must never reach a synchronous lowering path,
+      # even in a required unit or alongside an incompatible contract.
+      if !scheduled && (worker = restrictions.async_worker)
+        return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax,
+          "async def requires a single scheduled Adamas source unit with compatible contracts", worker))
+      end
       if @scheduler_replay && (!scheduled || scheduled.name.nil? || !scheduled.no_alloc?)
         return failure(NativeDiagnosticCode::UnsupportedSyntax,
           "scheduler replay requires a scheduled no alloc Adamas export")

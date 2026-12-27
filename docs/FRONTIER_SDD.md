@@ -4,7 +4,10 @@ The [experimental Adamas task frontier](#experimental-adamas-task-frontier)
 tracks structured concurrency independently of the compiler bootstrap.
 It covers lexical task scopes, typed worker failures, first-success races,
 scripted replay, ordered settlement, nested continuations, results in
-completion order, `await` on existing tasks and [typed channel events](#typed-event-handling).
+completion order, [scoped async workers](ADAMAS_SCHEDULER_SDD.md#async-workers),
+`await` and [typed event handlers](#typed-event-handling). The current
+example collects overlapping regional requests while a handler awaits
+a child. The next open question is when a task can safely be elided.
 
 **Status:** PROPOSED architecture; the source-revision/span/node-owner foundation, historical bounded lexer baseline, bounded expression-parser slices, native scalar arithmetic slice, scalar control-flow increments 1–2, primitive comparison-chain increment 3, typed-function increment 4, bounded source-unit syntax, syntax-only nominal declaration profile, one-unit and project-scoped nominal indexes, parser ownership extraction, whole-unit SourceSpan syntax, behavior-neutral SyntaxTree validator extraction, bounded ClassVariable compound-assignment syntax, bounded decimal `_u64` syntax, receiver-qualified nominal method syntax, the receiver-free no-parentheses typed Path-result MethodSignature correction, bounded logical `&&` expression syntax, bounded call-attached `do ... end` block syntax, receiver-qualified instance-variable read syntax, same-line typed parameter defaults, same-line untyped nominal method parameters, parenthesized nominal method-header LF continuations, bounded optional-final-comma nominal method parameter lists, measured multiline typed nominal method parameters composed with same-line defaults and typed @ivar parameters, bounded explicit-receiver NilPredicate syntax, bounded NilableCast syntax, bounded generic type application in direct receiver-free nominal method signatures plus direct nominal stored fields and typed getters, direct nominal constant-assignment syntax, bounded Union/Grouped type syntax, visibility-method IVar assignment syntax, recursively nested Generic restrictions on direct nominal @ivar parameters, postfix index-read syntax, measured multiline parenthesized call-argument syntax, and nominal method-body block-`if` assignment-condition/explicit-`else` syntax are admitted only at their recorded evidence scopes below. The shared Path/nilable type parser is VERIFIED only within its bounded syntax, validated-producer projection, preservation, and fail-closed consumer scope ([packet](../.landmark/evidence/shared-type-parser.json)). Same-line defaults are VERIFIED only in the existing parenthesized nominal typed method/instance-variable parameter slots, with exact captured projection and exercised guards; they add no default evaluation or type checking ([SDD](TYPED_PARAMETER_DEFAULTS_SDD.md), [plan](TYPED_PARAMETER_DEFAULTS_IMPLEMENTATION_PLAN.md), [packet](../.landmark/evidence/typed-parameter-defaults.json)). The explicit-receiver NilPredicate slice is VERIFIED only for its measured postfix grammar, exact eligible fixture projection, malformed-input/schema guards, and fail-closed native consumers ([SDD](NIL_PREDICATE_SDD.md), [plan](NIL_PREDICATE_IMPLEMENTATION_PLAN.md), [packet](../.landmark/evidence/nil-predicate-syntax.json)); it adds neither type semantics nor predicate execution. Source-unit parser syntax covers plain one-line strings and source-ordered top-level `require`; that parser does no resolution or loading. The separate [Compile Session](COMPILE_SESSION_SDD.md) original local-require capture/parse profile remains VERIFIED only at its historical source/API/gate scope ([plan](COMPILE_SESSION_IMPLEMENTATION_PLAN.md), [evidence](../.landmark/evidence/compile-session-source-capture.json)); Slice A require-once cycle behavior is tracked separately at the current frontier below. Compile Session does not resolve general names or types or enable a CLI or S1. The nominal profile covers only enumerated module/class/struct/enum syntax and preserves ordered declaration contributions without semantic resolution. The legacy nominal index inventories one complete captured tree and supports exact direct-namespace queries. The separate project index replays an admitted captured local-require graph in source order and supports exact cross-unit nominal-path queries; misses are scoped to `AbsentWithinCapturedProjectInventory`, while `TypeContext` remains Unknown. Neither is general name/type/method resolution. The parser extraction preserves the admitted profiles and is not complete parser modularity ([parser-modularity evidence](../.landmark/evidence/parser-modularity.json)). The SourceSpan increment matches all 125 normalized pin nodes for one unchanged 1,299-byte unit ([evidence](../.landmark/evidence/source-span-syntax.json)); it does not admit semantic resolution or code generation. The SyntaxTree extraction preserves the public API, validation order, and exercised malformed-tree guards without changing grammar ([evidence](../.landmark/evidence/syntax-tree-validator.json)). The bounded decimal `_u64` syntax increment preserves its distinct UInt64 payload kind and exact pin projection only at its [packet scope](../.landmark/evidence/decimal-uint64-syntax.json). The historical receiver-method slice admits only direct `def self.<identifier> : <Path|self>` nominal methods without parameters or parentheses, at its own [packet scope](../.landmark/evidence/receiver-method-syntax.json); parenthesized receiver-qualified forms are covered by the current [method-header packet](../.landmark/evidence/method-header-syntax.json). Receiver-qualified instance-variable reads admit only the documented postfix grammar, exact AST projection, and fail-closed consumer scope ([SDD](RECEIVER_IVAR_READ_SDD.md), [plan](RECEIVER_IVAR_READ_IMPLEMENTATION_PLAN.md), [evidence](../.landmark/evidence/receiver-ivar-read-syntax.json)). Comparison chains cover primitive Int32/Bool edges on the manifested target; mixed Bool/Int32 chains remain unsupported. Typed functions cover top-level explicitly typed Int32/Bool definitions and parenthesized direct calls in the admitted scalar/control grammar. No general Crystal parser, compiler, or LSP capability is design-sealed here.
 **Current frontier:** B3 project emission is **VERIFIED only** for the internal `ParsedSourceSnapshot` API and measured scalar profile: the exact two-unit increment witness and a separate candidate-only sparse-nested runtime guard passed in the manifested macOS arm64 debug profile. Focused04 passed 26 examples; the final dynamic full06 passed 79 specs / 1,233 examples and format07 passed the exact seven-path check on their recorded stable input closures. Pin accepted the exact expression-only 40/53-byte pair with empty output; a separately owned 56-byte Pin value harness emitted `VALUE 42\n`, so this is not same-source stdout parity. The candidate artifact returned 42, and four same-policy process-launch controls received the expected denial. The [B3 evidence packet](../.landmark/evidence/project-native-emission.json) binds source and fixture bytes, gate receipts, raw observation results, and failure lineage. No multi-unit CLI, release-mode project runtime, general require initialization order, runtime cycle semantics, broad graph execution, full Crystal compatibility, or S1 is established. Next is parser qualification and full normalized AST comparison over the actual product require closure, followed by semantic and runtime closure. The full Crystal 1.21.1 and standard-library `S0 → S1 → S2 → S3` objective remains active; no S1 stage or receipt exists.
@@ -283,25 +286,37 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
    error completion helpers. The [heap client](../spec/native/fixtures/hosted_scheduler/awaiting.c)
    observed no allocation or release through the measured APIs. All 40
    Linux clients passed under QEMU on x86-64 and AArch64 in both modes.
-9. **Async workers (proposed).** An `async def` declares the success type
-   and optional error domain. A call starts a scoped child immediately
-   and returns its task handle. Awaiting the handle suspends the caller
-   only while the result is pending. Check serial and overlapping launches
-   against explicit `spawn` and keep ordinary definitions compatible.
-10. **Composition (proposed).** Exercise nested async calls, continuations,
-    channels, settlement in input and completion order, and first-success
-    races in a single task tree. Preserve descriptor ownership, typed
-    propagation and cancellation through each boundary.
+9. **Async workers.** At `f64679f7` the parser refused `async def`.
+   [Root declarations](ADAMAS_SCHEDULER_SDD.md#async-workers) now carry a
+   success type and optional error domain. A direct call inside a lexical
+   `scope do` starts one child immediately and returns its handle. The
+   [frontend tests](../spec/frontend/adamas_async_spec.cr) cover both
+   declaration shapes, a stripped prefix and ordinary uses of `async`.
+   Calls without a scope, double spawning and scalar fallback fail closed.
+   In the timing and regional examples, direct calls produced identical
+   objects and headers to explicit `spawn` at `f64679f7` in all 24 pairs
+   across Darwin arm64 and Linux x86-64 and AArch64, debug and release,
+   native and replay. Darwin used a local manifest differing only in
+   the installed linker's digest.
+10. **Composition.** One [replay test](../spec/native/adamas_scheduler_async_spec.cr)
+    races three async requests, forwards the winner through `.then`
+    and `try await`, and sends a channel update. A listener consumes
+    completions in order 2, 1 before `Task.all_settled` reads them in
+    input order. Replay ends at 5 ms with the 30 ms loser cancelled.
+    A separate test starts a descriptor read in an earlier argument.
+    Propagating a later argument's error cancels the reader and closes
+    its descriptor. A byte read before propagation stays consumed.
+    An unobserved sibling failure still makes the run `INVALID`.
 11. **Task elision (proposed).** Remove an intermediate task only after
     demonstrating equivalent observable scheduling, cleanup, error and
     capacity behavior. Keep the explicit task when that proof is missing.
 
-A task starts at `spawn`. Waiting immediately after each launch serializes
-the workflow. Launching all requests before collecting them overlaps their
-I/O. A continuation can start from a single completion. A cursor lets one
-consumer act on each result while its siblings keep running. The current
-scheduler uses one cooperative thread. A region simulation exercises
-dependencies without contacting AWS.
+A task starts at `spawn` or a direct async call. Waiting immediately
+after each launch serializes the workflow. Starting all requests before
+collecting their results lets their I/O overlap. A continuation can start
+from a single completion. A cursor lets one consumer act on each result
+while its siblings keep running. The scheduler uses one cooperative
+thread. The regional example simulates requests without contacting AWS.
 
 [Blood's scoped tasks](https://github.com/anomalyco/blood/blob/10acb26197433c0ee026513ee20d3ae390881d56/docs/guide/concurrency.md#scoped-tasks)
 and [nested races](https://github.com/anomalyco/blood/blob/10acb26197433c0ee026513ee20d3ae390881d56/examples/easyracer/src/scenario11.blood)
@@ -357,9 +372,21 @@ toolchain. Windows remains paused.
    inject `malloc` in five additional wait, dispatch and poll helpers.
    Recheck the [whole-run proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#reproduction)
    after changes to arbitration, frame layout, host effects or toolchains.
-3. **Composition (proposed).** Combine event handlers with async calls
-   and explicit scoped children. Check cancellation and storage bounds
-   while a handler is suspended and the producer is still active.
+3. **Composition.** The [regional collector](../spec/native/fixtures/hosted_scheduler/regions.adm)
+   combines a typed progress channel, three async requests and a
+   completion cursor. A handler awaits another child that talks to an
+   explicit producer. In [replay](ADAMAS_SCHEDULER_SDD.md#collecting-regions-as-they-finish)
+   East finishes at 1 ms, South fails during enrichment and North
+   finishes at 8 ms. The [client](../spec/native/fixtures/hosted_scheduler/regions.c)
+   observed no allocation or release through the measured APIs. All 43
+   clients passed under QEMU on Linux x86-64 and AArch64 in both modes.
+   The [handler tests](../spec/native/adamas_scheduler_async_composition_spec.cr)
+   cancel a suspended listener and its reader, then exercise 80 native
+   per-event scopes. Replay completes 40 events and stops at its separate
+   1,024-step trace bound on 80. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
+   refuse injected allocations in launch and four scope helpers.
+   Recheck the [whole-run proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#reproduction)
+   after changes to syntax ownership, scheduling, effects or toolchains.
 
 ## Next documentation references
 

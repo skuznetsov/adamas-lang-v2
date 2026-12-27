@@ -76,6 +76,7 @@ module AdamasV2
     end
 
     private def self.scheduled?(tree : SyntaxTree) : Bool
+      return true if tree.first_async_worker_span
       nodes = tree.nodes
       declared = Set(String).new
       nodes.each do |decl|

@@ -98,6 +98,7 @@ module AdamasV2
           end
         when CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect
           return spawn_worker(args.first) if node.name == "spawn" && args.size == 1
+          return spawn_worker(node, direct: true) if @tree.adamas_async_worker?(node.name)
           # Contextual only. A declared worker or export named await must
           # never silently turn an ordinary call into a scheduler operation.
           if node.name == "await" && @name != "await" && !@workers.has_key?("await")
@@ -328,9 +329,15 @@ module AdamasV2
       Value.new("t->v[#{dst}]", source.try(&.kind) || Kind::Task)
     end
 
-    private def spawn_worker(call : SyntaxNode) : Value
+    private def spawn_worker(call : SyntaxNode, *, direct = false) : Value
+      if direct
+        reject(call, "an async call requires an enclosing task scope") if @frame.scopes.empty?
+      elsif @tree.adamas_async_worker?(call.name)
+        reject(call, "an async call already starts a task, remove spawn")
+      end
       worker = @workers[call.name]?
       unless call.kind.call? && call.call_form == CallForm::ParenthesizedDirect && worker && call.child_count == worker.params.size
+        reject(call, "an async call requires parentheses and matching arguments") if direct
         reject(call, "spawn requires a declared worker with matching arguments")
       end
       transfer = [] of Int32

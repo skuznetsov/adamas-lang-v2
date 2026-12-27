@@ -124,6 +124,13 @@ runtime, the manifested toolchain and the selected kernel ABI.
    Other exception, contract and cleanup checks keep their own routes.
    Only the checked declarations receive project macro admission.
    A source call to a host function by name receives no exemption.
+   For [async workers](ADAMAS_SCHEDULER_SDD.md#async-workers) the
+   [syntax validator](../src/adamas_v2/frontend/syntax_tree_validator.cr)
+   authenticates both opener tokens and the direct root declaration.
+   The [scheduler](../src/adamas_v2/native/scheduler/expressions.cr)
+   uses the existing worker launch, argument copy and descriptor move.
+   Even an uncalled async worker is checked. The native compiler rejects
+   any async declaration that would fall through to a scalar route.
 2. The [runtime](../src/adamas_v2/native/scheduler/runtime.c) keeps queues,
    frames, pending values, descriptor ownership, poll arrays and byte
    buffers in bounded automatic storage. Only the operations present in
@@ -393,8 +400,9 @@ loads, failure edges, branch targets, relocations and trap instructions.
 The `timeline`, `settled`, `continuations`,
 [`completions`](../spec/native/fixtures/hosted_scheduler/completions.c),
 [`awaiting`](../spec/native/fixtures/hosted_scheduler/awaiting.c),
-[`listening`](../spec/native/fixtures/hosted_scheduler/listening.c) and
-[`multiplex`](../spec/native/fixtures/hosted_scheduler/multiplex.c)
+[`listening`](../spec/native/fixtures/hosted_scheduler/listening.c),
+[`multiplex`](../spec/native/fixtures/hosted_scheduler/multiplex.c) and
+[`regions`](../spec/native/fixtures/hosted_scheduler/regions.c)
 clients each link a native export and its replay counterpart. Each
 invocation checks the allocation and release counters. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
 also insert a call to `malloc` inside the unoptimized LLVM bodies of the
@@ -411,9 +419,12 @@ and reads back the untouched byte from a duplicate descriptor. The
 [Linux IR checks](../spec/native/adamas_scheduler_linux_ir_spec.cr)
 reject a descriptor poll without a declared watch or transfer, and
 reject swapping the descriptor and timer-only argument shapes.
-Each allocation mutation must report `NoAllocUnproven` for the affected helper and leave no published files.
-The tests also compare AArch64 release objects and headers from the
-`await` and `.join` spellings in native and replay builds.
+For the async collector, allocation mutations cover `ad_spawn`,
+`ad_scope_enter`, `ad_scope_leave`, `ad_scope_release` and `ad_scope_abort`.
+Each allocation mutation must report `NoAllocUnproven` for the affected
+helper and leave no published files. The tests also compare AArch64
+release objects and headers for `await` versus `.join` and for direct
+async calls versus explicit `spawn` in native and replay builds.
 
 The [heap witness](../spec/native/fixtures/hosted_scheduler/heap_probe.c)
 links a [test-only interposer](../spec/native/fixtures/hosted_scheduler/heap_observe.c).

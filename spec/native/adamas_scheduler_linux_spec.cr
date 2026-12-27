@@ -52,6 +52,22 @@ describe "Linux scheduler no alloc publication" do
   end
 
   {false, true}.each do |replay|
+    it "emits the same AArch64 object and header for async calls and explicit spawn (replay=#{replay})" do
+      reference = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/awaiting.adm"))
+      source = reference.gsub("\ndef ", "\nasync def ").gsub("= spawn ", "= ")
+      source.should contain("async def forward")
+      source.should_not contain("spawn ")
+      products = {source, reference}.map do |program|
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-async") do |dir|
+          result = LinuxSchedulerSpec.compile(dir, program, "aarch64", "release", replay: replay)
+          result.success?.should be_true, result.diagnostic.try(&.message)
+          paths = result.export_paths.not_nil!
+          {Digest::SHA256.hexdigest(File.read(paths[:object_path])), File.read(paths[:header_path])}
+        end
+      end
+      products.first.should eq(products.last)
+    end
+
     it "emits the same AArch64 object and header for await and join (replay=#{replay})" do
       source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/awaiting.adm"))
       source.should contain("= await ")
@@ -73,6 +89,7 @@ describe "Linux scheduler no alloc publication" do
 
   %w(ad_first_success ad_race_decide ad_issue_ticket ad_all_settled ad_then
     ad_as_completed ad_next_completed ad_notify_completed ad_settlement_child ad_settlement_row
+    ad_spawn ad_scope_enter ad_scope_leave ad_scope_release ad_scope_abort
     ad_join ad_observe_join ad_finish_error ad_step ad_recv ad_receive_closed ad_expire
     ad_mux_arm ad_mux_wait ad_mux_scan ad_mux_schedule ad_poll
     ad_replay_poll ad_replay_transfer ad_replay_dispatch).each do |helper|
@@ -104,6 +121,8 @@ describe "Linux scheduler no alloc publication" do
         fixture = case helper
                   when "ad_as_completed", "ad_next_completed", "ad_notify_completed", "ad_settlement_child", "ad_settlement_row"
                     "completions"
+                  when "ad_spawn", "ad_scope_enter", "ad_scope_leave", "ad_scope_release", "ad_scope_abort"
+                    "regions"
                   when "ad_join", "ad_observe_join", "ad_finish_error"
                     "awaiting"
                   when "ad_step", "ad_recv", "ad_receive_closed", "ad_expire"

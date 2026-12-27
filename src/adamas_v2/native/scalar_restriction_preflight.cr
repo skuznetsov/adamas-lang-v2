@@ -9,6 +9,7 @@ module AdamasV2
     @no_raise_root = false
     getter user_contract : SourceSpan?
     getter cleanup : SourceSpan?
+    getter async_worker : SourceSpan?
     getter? has_classes : Bool = false
     getter collision : SourceSpan?
     getter? required : Bool = false
@@ -19,6 +20,7 @@ module AdamasV2
       origins.origins.each do |origin|
         tree = origin.tree
         next unless tree.language_profile.experimental_adamas?
+        @async_worker ||= tree.first_async_worker_span
         tree.nodes.each do |node|
           @user_contract ||= node.span if ScalarContractSyntax.directive?(tree, node)
           @cleanup ||= node.span if ScalarScopeSyntax.obligation?(tree, node)

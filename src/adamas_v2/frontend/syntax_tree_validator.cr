@@ -23,7 +23,7 @@ module AdamasV2
       @layout = SyntaxSourceLayout.new(@revision, @nodes, language_profile: @language_profile)
     end
 
-    def validate! : Tuple(Set(NodeRef), Set(NodeRef), Set(NodeRef), Set(NodeRef), Array(SyntaxNode))
+    def validate! : Tuple(Set(NodeRef), Set(NodeRef), Set(NodeRef), Set(NodeRef), Array(SyntaxNode), Hash(String, SourceSpan)?)
       @arena_id.validate_for!(@revision)
       @root.validate_for!(@arena_id, @nodes.size.to_i64)
       raise ArgumentError.new("syntax tree root must be the final arena node") unless @root.index == @nodes.size.to_i64 - 1
@@ -266,6 +266,18 @@ module AdamasV2
       if @language_profile.experimental_adamas?
         root = @nodes[@root.index.to_i32]
         root_members = (root.kind.expressions? ? root.children : [@root]).map { |ref| @nodes[ref.index.to_i32] }
+        async_workers = {} of String => SourceSpan
+        @nodes.each_with_index do |node, index|
+          next unless node.kind.function_def? || node.kind.method_def?
+          if @layout.detached_async_prefix?(node.span.start_byte)
+            raise ArgumentError.new("async def must own its prefix")
+          end
+          next unless @layout.async_def_keyword_start(node.span.start_byte, node.span.end_byte)
+          unless @root_callable_owner_validator.not_nil!.valid_root_callable_owner?(index, parent_index)
+            raise ArgumentError.new("async def requires a direct, source-owned root worker")
+          end
+          async_workers[node.name.not_nil!] = node.span
+        end
         candidates = [] of SyntaxNode
         root_members.each do |node|
           next unless node.kind.function_def?
@@ -273,12 +285,11 @@ module AdamasV2
 
           candidates << node
         end
-        unless candidates.empty?
-          unless root_statement_sequence_source_owned?(root_members)
-            raise ArgumentError.new("root C exports require a source-authenticated root statement sequence")
-          end
-          root_c_exports = candidates
+        if (!candidates.empty? || !async_workers.empty?) && !root_statement_sequence_source_owned?(root_members)
+          owner = candidates.empty? ? "async workers" : "root C exports"
+          raise ArgumentError.new("#{owner} require a source-authenticated root statement sequence")
         end
+        root_c_exports = candidates
       end
       if_chain_members = IfChainOwnershipValidator.new(
         @revision,
@@ -336,7 +347,7 @@ module AdamasV2
         prefix_loop_source_shape_validator: @prefix_loop_source_shape_validator.not_nil!,
       ).validate!
 
-      {if_chain_members, receiver_brace_members, proc_if_consumer_members, named_call_argument_members, root_c_exports}
+      {if_chain_members, receiver_brace_members, proc_if_consumer_members, named_call_argument_members, root_c_exports, async_workers}
     end
 
     private def validate_block_argument_ownership!(parent_index : Array(Int32)) : Nil

@@ -24,8 +24,8 @@ module AdamasV2
       callable = @nodes[callable_index]?
       return false unless callable && callable.kind.function_def?
 
-      valid_root_callable_owner?(callable_index, parents) &&
-        @layout.span_matches_at?(callable.span.start_byte, "fun")
+      @layout.span_matches_at?(callable.span.start_byte, "fun") &&
+        valid_root_callable_owner?(callable_index, parents)
     rescue ArgumentError
       false
     end
@@ -70,16 +70,20 @@ module AdamasV2
       return false unless rooted
 
       ending_start = callable.span.end_byte - "end".bytesize.to_i64
-      legacy_def_opener = callable.kind.function_def? && @layout.keyword_matches_at?(callable.span.start_byte, "def")
+      async_def = @layout.async_def_keyword_start(callable.span.start_byte, ending_start)
+      return false if async_def && (member_index != callable_index ||
+                      (callable.kind.method_def? && !AdamasFailureSyntax.failure_child(signature, @nodes)))
+      opener = async_def || callable.span.start_byte
+      legacy_def_opener = callable.kind.function_def? && @layout.keyword_matches_at?(opener, "def")
       fun_opener = callable.kind.function_def? && !legacy_def_opener && @language_profile.experimental_adamas? &&
                    @layout.root_keyword_token_at?(callable.span.start_byte, callable.span.start_byte + "fun".bytesize, "fun")
       definition_keyword = fun_opener ? "fun" : "def"
       opener_valid = if callable.kind.function_def?
                        legacy_def_opener || fun_opener
                      else
-                       @layout.keyword_matches_at?(callable.span.start_byte, "def")
+                       @layout.keyword_matches_at?(opener, "def")
                      end
-      ending_valid = if fun_opener
+      ending_valid = if fun_opener || async_def
                        @layout.root_keyword_token_at?(ending_start, callable.span.end_byte, "end")
                      else
                        @layout.keyword_matches_at?(ending_start, "end")
@@ -99,7 +103,7 @@ module AdamasV2
 
       name = callable.name
       name_span = callable.name_span
-      definition_keyword_end = callable.span.start_byte + definition_keyword.bytesize.to_i64
+      definition_keyword_end = opener + definition_keyword.bytesize.to_i64
       return false unless name && name_span && current_revision_span?(name_span) &&
                           @layout.span_matches?(name_span, name) &&
                           @layout.skip_complete_syntax_trivia(definition_keyword_end, name_span.start_byte) == name_span.start_byte &&

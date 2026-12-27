@@ -1,0 +1,83 @@
+enum FetchError
+  Denied(code : Int32)
+end
+
+enum Progress
+  Pages(count : Int32)
+end
+
+async def regional_fetch(pages : Int32, delay_ms : Int32, denied : Bool,
+                         updates : Channel(Progress)) : Int32 fails FetchError no alloc
+  sleep_ms(delay_ms)
+  updates.send(Progress::Pages(pages))
+  if denied
+    fail => FetchError::Denied(17)
+  end
+  pages
+end
+
+async def enrich(pages : Int32, requests : Channel(Int32), replies : Channel(Int32)) : Int32 no alloc
+  requests.send(pages)
+  replies.receive
+end
+
+fun regions() : Int32 no alloc
+  scope do
+    updates = Channel(Progress).new(3)
+    requests = Channel(Int32).new
+    replies = Channel(Int32).new
+    producer = spawn do
+      count = requests.receive
+      sleep_ms(5)
+      replies.send(count * 10)
+      count
+    end
+
+    north = regional_fetch(6, 8, false, updates)
+    east = regional_fetch(4, 1, false, updates)
+    south = regional_fetch(3, 3, true, updates)
+    pending = Task.as_completed({north, east, south})
+
+    reports = 0
+    reported = 0
+    accepted = 0
+    denied = 0
+    enriched = 0
+    order = 0
+    listen do
+      on receive(updates) do |update|
+        match update
+        when Progress::Pages(count) then reported += count
+        end
+        reports += 1
+        if reports == 3
+          updates.close
+        end
+      end
+      on completed(pending) do |index, result|
+        order = order * 10 + index + 1
+        match result
+        when ok(pages)
+          accepted += pages
+          if index == 1
+            scope do
+              enriched = await enrich(pages, requests, replies)
+            end
+          end
+        when FetchError::Denied(code)
+          if index != 2
+            return -1
+          end
+          denied = code
+        when cancelled then return -2
+        end
+      end
+    end
+
+    served = await producer
+    if reported != 13 || accepted != 10 || denied != 17 || enriched != 40 || served != 4
+      return -3
+    end
+    order
+  end
+end

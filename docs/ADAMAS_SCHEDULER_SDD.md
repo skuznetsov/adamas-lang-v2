@@ -159,8 +159,9 @@ end
   innermost loop and unwind only the scopes crossed. `return` exits
   the enclosing task. A handler may suspend at `await` or a channel
   operation. Producers still obey channel capacity while it runs.
-  Use explicit `spawn` for concurrent work. A listener creates no
-  implicit task or subscription and leaves an open channel open.
+  To start concurrent work, use `spawn` or a [scoped async call](#async-workers).
+  A listener creates no implicit task or subscription and leaves an open
+  channel open.
 
 The [lowering](../src/adamas_v2/native/scheduler/listener.cr) reserves
 one channel word, one word for an optional interval and one typed receive
@@ -399,6 +400,79 @@ type. With scopes and timers enabled on Darwin arm64, this raises
 65,536-byte limit on that structure. The 64-word frame limit includes
 live locals, the outcome and temporaries.
 The exported result layout and status numbers are unchanged.
+
+## Async workers
+
+An `async def` declares an `Int32` success value and optionally a
+`fails` domain. A direct call evaluates its arguments and immediately
+schedules one child in the current `scope`. The caller receives a `Task`
+or `Task(E)`. Use [await](#awaiting-a-task) where the value is needed.
+Direct calls use the same launch, storage and [no alloc checks](ADAMAS_SCHEDULER_CHANNELS_SDD.md#scope-of-no-alloc)
+as an explicit `spawn` of an ordinary worker.
+
+```crystal
+async def fetch(pages : Int32, delay_ms : Int32) : Int32 no alloc
+  sleep_ms(delay_ms)
+  pages
+end
+
+fun collect() : Int32 no alloc
+  scope do
+    north = fetch(17, 7)
+    east = fetch(23, 3)
+    first = await north
+    second = await east
+    first + second
+  end
+end
+```
+
+This takes 7 virtual milliseconds. Writing `first = await fetch(17, 7)`
+followed by `second = await fetch(23, 3)` takes 10. Both return 40.
+A call can also appear in `match await fetch(...)` or `try await fetch(...)`
+when the worker declares an error domain.
+
+- The experimental profile recognizes `async def` only at the root,
+  with spaces or tabs between the two tokens. An ordinary local or
+  function can still be named `async`. An async worker cannot be a C
+  export. Its declaration selects the single-unit scheduler even if
+  the body never suspends. Incompatible contracts are rejected.
+- Use parentheses at the call site. A direct launch requires a lexical
+  `scope do ... end` in that task. An event handler can use its enclosing
+  scope. A named worker, spawned block or continuation needs its own
+  scope to launch further async children. Use `spawn name(...)` for an
+  ordinary worker. Applying `spawn` to an async call is an error.
+- Arguments run left to right. If an earlier argument launches a task,
+  it can run while a later argument waits. An early failure unwinds
+  those children. The enclosing call starts only after all arguments
+  succeed. The normal [descriptor transfer rules](#descriptor-ownership)
+  apply. A descriptor cannot move conditionally from a handler.
+- Scope exit reclaims completed children. For a long stream, put a
+  scope **inside** the handler to reuse slots on each event. Holding
+  one outer scope retains all its completed children, even after a
+  successful wait. The limit is 64 tasks including the root.
+
+### Collecting regions as they finish
+
+The [regional collector](../spec/native/fixtures/hosted_scheduler/regions.adm)
+uses three simulated requests. Each sends a typed progress event, then
+succeeds or fails. The listener receives progress and consumes a
+`Task.as_completed` cursor. Its East handler awaits an async worker that
+exchanges messages with a producer launched by `spawn do`.
+
+| Virtual time | What happens |
+| --- | --- |
+| 0 ms | North, East and South start before the first wait. |
+| 1 ms | East finishes. Its handler requests enrichment and suspends. |
+| 3 ms | South sends progress and fails with `FetchError::Denied(17)`. |
+| 6 ms | The producer replies. The handler resumes and the listener can deliver the queued events. |
+| 8 ms | North finishes. All three outcomes and all progress reports have been collected. |
+
+Only one handler runs at a time in this listener. The producer and other
+requests keep running. An unbuffered send to the suspended listener would
+wait until it listens again. The progress channel here holds three events.
+The [client](../spec/native/fixtures/hosted_scheduler/regions.c) requires
+the exact replay order and accepts host clock ties in native execution.
 
 ## Awaiting a task
 
@@ -937,6 +1011,14 @@ clients, pass a task through a rendezvous channel, and propagate failures
 from a nested continuation. Run `--case awaiting` on Linux to check serial
 and overlapping launches, a repeated wait, typed recovery and the native
 and replay heap counters.
+Run `--case regions` for the paired async collector. The
+[async tests](../spec/native/adamas_scheduler_async_spec.cr) combine
+a first-success race with a continuation, channel, completion cursor
+and input-order settlement. The [handler tests](../spec/native/adamas_scheduler_async_composition_spec.cr)
+check cancellation of a parked reader, per-event slot reuse and the
+separate 1,024-step replay limit. Run
+`crystal spec spec/frontend/adamas_async_spec.cr` to exercise source
+ownership and profile isolation.
 The [listener tests](../spec/native/adamas_scheduler_listen_spec.cr)
 cover buffered drain, a parked close, cancellation, nested scope exits,
 retained payloads across a wait and both sides of a deadline. Run

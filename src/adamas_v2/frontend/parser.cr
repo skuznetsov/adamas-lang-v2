@@ -285,6 +285,17 @@ module AdamasV2
         unsupported(token.span, "macro declarations are admitted only at the root or in nominal bodies")
       end
 
+      if context.top_level? && @session.language_profile.experimental_adamas? &&
+         token.kind.identifier? && token.value == "async"
+        candidate = @session.peek_after_ignored(1).as?(ParseToken)
+        if candidate && candidate.kind.keyword? && candidate.value == "def" &&
+           SyntaxSourceLayout.new(@session.revision).skip_horizontal_only(token.span.end_byte, candidate.span.start_byte) == candidate.span.start_byte
+          @session.consume_item
+          @session.skip_horizontal_space
+          return @function_definition_parser.parse(candidate, context, async_prefix: token)
+        end
+      end
+
       if token.kind.keyword? && token.value == "def"
         return @function_definition_parser.parse(token, context)
       end

@@ -17,7 +17,7 @@ module AdamasV2
       when .function_def?
         name = node.name
         name_span = node.name_span
-        opener = node.span.start_byte
+        opener = @layout.async_def_keyword_start(node.span.start_byte, node.span.end_byte) || node.span.start_byte
         opener_end = opener + "def".bytesize.to_i64
         legacy_def_opener = @layout.span_matches_at?(opener, "def")
         fun_opener = !legacy_def_opener && @layout.experimental_adamas? &&
@@ -30,7 +30,7 @@ module AdamasV2
                @layout.span_matches?(name_span, name) && valid_opener &&
                valid_ending &&
                children[0].kind.function_signature? && children[1].kind.function_body? &&
-               name_span.start_byte >= node.span.start_byte + 3 && name_span.end_byte <= children[0].span.start_byte &&
+               name_span.start_byte >= opener_end && name_span.end_byte <= children[0].span.start_byte &&
                children[0].span.end_byte <= children[1].span.start_byte &&
                children[1].span.end_byte <= node.span.end_byte - 3
           raise ArgumentError.new("FunctionDef requires its exact name, signature, body, and complete def/end span")
@@ -242,7 +242,8 @@ module AdamasV2
       end_span : SourceSpan,
       has_receiver : Bool,
     ) : Bool
-      return false unless @layout.span_matches_at?(node.span.start_byte, "def") && @layout.span_matches?(end_span, "end") &&
+      opener = @layout.async_def_keyword_start(node.span.start_byte, name_span.start_byte) || node.span.start_byte
+      return false unless @layout.span_matches_at?(opener, "def") && @layout.span_matches?(end_span, "end") &&
                           node.span.end_byte == end_span.end_byte && @layout.span_matches_at?(node.span.end_byte - 3, "end")
 
       signature_index = has_receiver ? 1 : 0
@@ -255,7 +256,7 @@ module AdamasV2
         return false unless dot && dot < name_span.start_byte && @revision.byte_at(dot) == '.'.ord.to_u8
         return false unless @layout.skip_syntax_trivia(dot + 1, name_span.start_byte) == name_span.start_byte
       else
-        method_name_start = @layout.skip_syntax_trivia(node.span.start_byte + 3, name_span.start_byte)
+        method_name_start = @layout.skip_syntax_trivia(opener + 3, name_span.start_byte)
         return false unless method_name_start == name_span.start_byte
         signature = children[signature_index].span
         return false unless @layout.skip_syntax_trivia(name_span.end_byte, signature.start_byte) == signature.start_byte
