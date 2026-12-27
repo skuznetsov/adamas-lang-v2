@@ -346,6 +346,35 @@ describe "method statement Break and Next syntax" do
     end
   end
 
+  it "reads a sign that touches its operand as the start of the transfer value" do
+    {"return", "break", "next"}.each do |keyword|
+      {
+        {"-value", "-", 1, "-value"},
+        {"+value", "+", 1, "+value"},
+        {"-(value)", "-", 1, "-(value)"},
+        {"-value.abs", "-", 1, "-value.abs"},
+        {"-value + 10", "+", 2, "-value + 10"},
+        {"-value if ready", "-", 1, "-value"},
+      }.each_with_index do |(operand, name, arity, text), index|
+        source = "def run(value, ready)\n  while ready\n    #{keyword} #{operand}\n  end\nend\n"
+        result = break_next_parse(source, "#{keyword}-signed-operand-#{index}")
+        result.status.should eq(AdamasV2::ParseStatus::Complete), "#{keyword} #{operand}: #{result.issue.try(&.message)}"
+        tree = result.tree.not_nil!
+        transfer = tree.nodes.find { |node| node.kind.control_transfer? }.not_nil!
+        break_next_text(result, transfer.span).should eq("#{keyword} #{text}")
+        value = tree.resolve(transfer.children.first)
+        {value.name, value.children.size, break_next_text(result, value.span)}.should eq({name, arity, text})
+      end
+
+      # A space after the sign, or a wrapping operator, leaves the transfer
+      # without a value, and a transfer cannot be an operand.
+      ["- value", "+ value", "-\n    value", "&-value", "&- value", "&+value"].each_with_index do |operand, index|
+        source = "def run(value, ready)\n  while ready\n    #{keyword} #{operand}\n  end\nend\n"
+        break_next_spaced_operator_assert_rejected_at(source, keyword, "#{keyword}-void-operand-#{index}")
+      end
+    end
+  end
+
   it "preserves adjacent-call and spaced-group transfer payload shapes and spans" do
     {
       {"break(1)", AdamasV2::SyntaxNodeKind::Break, "break(1", AdamasV2::SyntaxNodeKind::NumberLiteral, "1"},

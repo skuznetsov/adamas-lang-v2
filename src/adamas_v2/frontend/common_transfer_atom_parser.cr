@@ -119,6 +119,7 @@ module AdamasV2
       return nil unless token
       return nil if stop_before_ternary_separator && token.value == ":"
       return nil if token.kind.compound_assignment?
+      return signed_operand_follows?(token) ? item : nil if token.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus)
       return nil if token.kind.in?(
                       LexTokenKind::Semicolon,
                       LexTokenKind::MacroControlClose,
@@ -128,9 +129,8 @@ module AdamasV2
                       LexTokenKind::RightBrace,
                       LexTokenKind::Comma,
                       LexTokenKind::FatArrow,
-                      LexTokenKind::Plus,
-                      LexTokenKind::Minus,
                       LexTokenKind::WrappingPlus,
+                      LexTokenKind::WrappingMinus,
                       LexTokenKind::Dot,
                       LexTokenKind::InclusiveRangeDelimiter,
                       LexTokenKind::ExclusiveRangeDelimiter,
@@ -139,6 +139,13 @@ module AdamasV2
       return nil if token.kind.keyword? && token.value.in?("if", "unless", "while", "until", "else", "elsif", "end", "when", "rescue", "ensure")
 
       item
+    end
+
+    # `return -x` negates the operand. With a space after the sign, `return - x`
+    # subtracts from the transfer itself, which Crystal refuses.
+    private def signed_operand_follows?(sign : ParseToken) : Bool
+      return false if sign.span.end_byte >= @session.revision.byte_size
+      !@session.revision.byte_at(sign.span.end_byte).unsafe_chr.ascii_whitespace?
     end
 
     private def signed_numeric_token?(token : ParseToken) : Bool
