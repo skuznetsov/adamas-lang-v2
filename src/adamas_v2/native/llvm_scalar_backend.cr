@@ -1150,23 +1150,28 @@ module AdamasV2
     private def emit_membership(node : ScalarNode) : String
       constants = node.children
       value = emit_value(constants.shift).not_nil!
+      values = constants.map { |ref| emit_value(ref).not_nil! }
+      emit_membership_values(value, values, node.kind.half_open_membership?, node.kind.negated_membership?)
+    end
+
+    private def emit_membership_values(value : String, constants : Array(String), half_open : Bool, negated : Bool) : String
       type = ScalarValueType::Int32
-      if node.kind.half_open_membership?
+      if half_open
         lower, upper = constants
-        at_least_lower = emit_comparison_values(">=", type, value, emit_value(lower).not_nil!)
-        below_upper = emit_comparison_values("<", type, value, emit_value(upper).not_nil!)
+        at_least_lower = emit_comparison_values(">=", type, value, lower)
+        below_upper = emit_comparison_values("<", type, value, upper)
         result = temp
         @lines << "  #{result} = and i1 #{at_least_lower}, #{below_upper}"
       else
-        result = emit_comparison_values("==", type, value, emit_value(constants.shift).not_nil!)
+        result = emit_comparison_values("==", type, value, constants.shift)
         constants.each do |constant|
-          matched = emit_comparison_values("==", type, value, emit_value(constant).not_nil!)
+          matched = emit_comparison_values("==", type, value, constant)
           combined = temp
           @lines << "  #{combined} = or i1 #{result}, #{matched}"
           result = combined
         end
       end
-      if node.kind.negated_membership?
+      if negated
         complement = temp
         @lines << "  #{complement} = xor i1 #{result}, true"
         complement

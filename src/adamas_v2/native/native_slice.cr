@@ -101,7 +101,7 @@ module AdamasV2
       restrictions = ScalarRestrictionNativePreflight.new(origins)
       if restrictions.user_contract && (collision = restrictions.collision)
         return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::InvalidContract,
-          "contract names cannot also name functions or methods in a contracted program", collision))
+          "a declaration conflicts with contract syntax. Use an explicit receiver for a method call or rename the conflicting declaration", collision))
       end
       if profile = restrictions.mixed_profile(origins)
         plan = begin
