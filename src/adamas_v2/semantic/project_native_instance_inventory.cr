@@ -128,6 +128,10 @@ module AdamasV2
       new(ProjectNativeInstanceTypeKind::Int32Array, nil, length)
     end
 
+    def scalar? : Bool
+      @kind.int32? || @kind.bool?
+    end
+
     def same_type?(other : ProjectNativeInstanceValueType) : Bool
       return false unless other.class == ProjectNativeInstanceValueType && @kind == other.@kind &&
                           @array_length == other.@array_length

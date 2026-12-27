@@ -434,7 +434,7 @@ module AdamasV2
                    (operation.kind.array_read? || (operation.right_id != nil && operation.right_id != 0)) &&
                    operation.field.try(&.value_type.kind.int32_array?) == true
                when .return_value?
-                 operation.left_id != 0 && ir.method.result_type.kind.int32?
+                 operation.left_id != 0 && ir.method.result_type.scalar?
                when .inner_call?
                  # The callee gets only Int32 values. Its receiver is the same
                  # one, or an object that this one can already reach.

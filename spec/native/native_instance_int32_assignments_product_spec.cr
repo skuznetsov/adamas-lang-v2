@@ -172,7 +172,7 @@ describe "ProductCompiler assignments and conditional values in Int32 methods" d
 
   it "refuses other assignments and conditional values" do
     supported = "an Int32 method supports only Int32 assignments"
-    no_value = "each arm of a conditional value in an Int32 method needs an Int32 value"
+    no_value = "each arm of a conditional value in an Int32 method needs a value"
     useless = "an assignment of a variable to itself has no effect"
     unassigned = "an Int32 method reads a local that some path does not assign"
     {

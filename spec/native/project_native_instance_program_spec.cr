@@ -10604,6 +10604,45 @@ describe "arguments computed for constructors" do
     ].each { |entry| expect_raises(ArgumentError) { issue.call(*entry) } }
   end
 
+  # A sealed call cannot switch to a method with another result type, and a
+  # method cannot return what a call of another type gave.
+  it "seals the result type of a call" do
+    program = build_foreign_graph_variant(<<-CRYSTAL)
+      class Cell
+        def initialize(@a : ::Int32)
+        end
+
+        def over?(x : ::Int32) : ::Bool
+          @a > x
+        end
+
+        def add(x : ::Int32) : ::Int32
+          @a &+ x
+        end
+
+        def pick(x : ::Int32) : ::Int32
+          over?(x) ? add(x) : x
+        end
+      end
+
+      cell = Cell.new(1)
+      puts(cell.pick(4))
+      CRYSTAL
+    ir = program.method_irs.find! { |entry| entry.method.name == "pick" }
+    test, add = ir.operations.select(&.kind.call_self?)
+    issue = ->(replaced : AdamasV2::ProjectNativeInstanceIROperation, call : AdamasV2::ProjectNativeInstanceIRInnerCall) do
+      ops = ir.operations.map do |op|
+        next op unless op.same?(replaced)
+        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(SpecInstanceOpKind::CallSelf, op.result_id, 0, nil, nil, nil, nil, op.source, inner_call: call)
+      end
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    issue.call(test, test.inner_call.not_nil!)
+    issue.call(add, add.inner_call.not_nil!)
+    expect_raises(ArgumentError) { issue.call(test, add.inner_call.not_nil!) }
+    expect_raises(ArgumentError) { issue.call(add, test.inner_call.not_nil!) }
+  end
+
   it "seals the zero fill of an object that a method creates" do
     program = build_foreign_graph_variant(<<-CRYSTAL)
       class Row

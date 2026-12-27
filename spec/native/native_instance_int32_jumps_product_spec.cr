@@ -145,7 +145,7 @@ describe "ProductCompiler 'return', 'break', 'next' and 'until' in Int32 methods
     unreachable = "this statement never runs"
     body = "a 'break' or 'next' in an Int32 method belongs in the body of a loop"
     single = "a 'break' or 'next' in an Int32 method takes no value"
-    result = "a 'return' in an Int32 method needs one Int32 value"
+    result = "a 'return' in an Int32 method needs one value"
     {
       {"return x\n    y", unreachable, true},
       {"if x > 5\n      return x\n    else\n      return y\n    end\n    3", unreachable, true},
@@ -163,7 +163,7 @@ describe "ProductCompiler 'return', 'break', 'next' and 'until' in Int32 methods
       {"x + (return 4)", supported, true},
       {"until false\n      break\n    end\n    x", "a condition in an Int32 method joins comparisons", true},
       {"while true\n      return y if x > 9\n      x += 1\n    end\n    x", unreachable, true},
-      {"while true\n      x += 1000000000\n    end", "an Int32 method needs a path that ends with an Int32 value", false},
+      {"while true\n      x += 1000000000\n    end", "an Int32 method needs a path that ends with a value", false},
       {"while true\n      break\n    end", supported, false},
       {"while true\n      break if x > 5\n      z = x\n      x += 1\n    end\n    z", unassigned, false},
       {"if x > 50\n      while true\n        z = x\n      end\n    else\n      z = 3\n    end\n    z", unassigned, false},

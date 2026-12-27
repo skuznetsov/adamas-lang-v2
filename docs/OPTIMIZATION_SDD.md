@@ -489,12 +489,22 @@ the next object of a chain is refused. In such a caller, only a
 field can hold the receiver: a call on the result of a call is refused.
 
 [A condition](../spec/native/native_instance_int32_conditions_product_spec.cr)
-is one comparison, or several that `&&`, `||` and `!` join. The IR has no
-Boolean values. The last comparison is the operation of the `if` or the loop.
-Each earlier one is a test that either continues or jumps to a later label, so
-a comparison runs only if the ones before it did not decide the result. `!`
-swaps the two targets and adds no operation. A chain such as `a < b < c`, a
-Bool value and an Int32 value without a comparison are refused as conditions.
+is one comparison or one call that returns a Bool, or several that `&&`, `||`
+and `!` join. The last one is the operation of the `if` or the loop. Each
+earlier one is a test that either continues or jumps to a later label, so a
+part runs only if the ones before it did not decide the result. `!` swaps the
+two targets and adds no operation. A chain such as `a < b < c`, a Bool literal
+and an Int32 value without a comparison are refused as conditions.
+
+[A method can return a Bool](../spec/native/native_instance_predicates_product_spec.cr)
+instead of an Int32. Its result, each `return` and each arm of a conditional
+result is a condition, `true` or `false`. The IR has no Boolean values. The
+result is the Int32 1 or 0, and a condition that calls the method compares it
+with 0. The type of a method still decides where its calls can stand. A call
+that returns a Bool is a condition, the result of another such method, or a
+statement whose value is not used. So a Bool never meets Int32 arithmetic, and
+an Int32 is never a condition. No local, parameter, field or argument holds a
+Bool, `==` does not compare two of them, and the main program cannot print one.
 
 An assignment in the right side of `&&` counts where the whole `&&` holds, but
 only if no code before that side assigns the same local. One in the right side

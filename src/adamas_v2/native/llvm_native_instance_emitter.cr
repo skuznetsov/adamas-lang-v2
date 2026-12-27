@@ -213,6 +213,9 @@ module AdamasV2
                         "ptr"
                       elsif allocation && ir.method.result_type.kind.reference? && !ir.return_choice
                         "void"
+                      elsif ir.method.result_type.kind.bool?
+                        # The body gives 1 or 0.
+                        "i32"
                       else
                         llvm_type(ir.method.result_type)
                       end

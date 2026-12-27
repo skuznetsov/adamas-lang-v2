@@ -160,7 +160,7 @@ module AdamasV2
         fields = fields_by_class[ir.method.owner]?
         return unless entry && fields
         parameters = ir.method.parameters
-        if ir.method.result_type.kind.int32? && (parameters.size == 1 || ir.int32_body?)
+        if ir.method.result_type.scalar? && (parameters.size == 1 || ir.int32_body?)
           return unless parameters.all? { |parameter| parameter.value_type.kind.int32? && !parameter.instance_variable } &&
                         scalar_leaf?(ir, entry.klass, fields, methods)
         else
@@ -819,7 +819,7 @@ module AdamasV2
           call = op.inner_call
           callee = call.try { |entry| methods[entry.target.method]? }
           return false unless op.receiver_id == 0 && call && callee && callee.allocation_count == 0 && callee.reference_tail.nil? &&
-                              callee.method.owner.same_type?(owner) && callee.method.result_type.kind.int32? &&
+                              callee.method.owner.same_type?(owner) && callee.method.result_type.scalar? &&
                               callee.method.parameters.size == call.size &&
                               call.all? { |argument| values.includes?(argument) } && id && values.add?(id)
         when .return_value?

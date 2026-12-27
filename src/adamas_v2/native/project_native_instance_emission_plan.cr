@@ -309,7 +309,7 @@ module AdamasV2
       end
       op.receiver_id == 0 && target.inventory.same?(@program.inventory) && target.method.owner.same_type?(owner) &&
         target.allocation_count == 0 && target.reference_tail.nil? && !@program.method_index?(target.method).nil? &&
-        target.method.result_type.kind.int32? && parameters.size == call.size && parameters.all?(&.value_type.kind.int32?)
+        target.method.result_type.scalar? && parameters.size == call.size && parameters.all?(&.value_type.kind.int32?)
     end
 
     private def validate_allocation_operations?(
