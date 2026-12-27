@@ -1,0 +1,58 @@
+enum TaskError
+  Failed(code : Int32)
+end
+
+def work(value : Int32, delay_ms : Int32, should_fail : Bool) : Int32 fails TaskError no alloc
+  sleep_ms(delay_ms)
+  if should_fail
+    fail => TaskError::Failed(value)
+  end
+  value
+end
+
+def plain(value : Int32, delay_ms : Int32) : Int32 no alloc
+  sleep_ms(delay_ms)
+  value
+end
+
+def forward(value : Int32, delay_ms : Int32, should_fail : Bool) : Int32 fails TaskError no alloc
+  scope do
+    task = spawn work(value, delay_ms, should_fail)
+    result = try await task
+    result
+  end
+end
+
+fun awaiting(mode : Int32) : Int32 no alloc
+  scope do
+    if mode == 0 || mode == 2
+      left = spawn plain(17, 7)
+      if mode == 2
+        await left
+      end
+      right = spawn plain(23, 3)
+      left_value = await left
+      right_value = await right
+      left_again = await left
+      typed = spawn forward(37, 0, false)
+      match await typed
+      when ok(value) then
+        if left_value != 17 || right_value != 23 || left_again != left_value
+          return -1
+        end
+        return left_value + right_value + left_again + value
+      when TaskError::Failed(code) then return 0 - code
+      end
+    end
+
+    if mode == 1
+      typed = spawn forward(51, 3, true)
+      match await typed
+      when ok(value) then return 0 - value
+      when TaskError::Failed(code) then return code
+      end
+    end
+
+    return -2
+  end
+end

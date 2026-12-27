@@ -232,6 +232,67 @@ type. With scopes and timers enabled on Darwin arm64, this raises
 live locals, the outcome and temporaries.
 The exported result layout and status numbers are unchanged.
 
+## Awaiting a task
+
+In a scheduled `.adm` program, `await task` has the same behavior as
+`task.join`. The launch site determines which operations can overlap.
+This example uses the `plain` worker from the [timing test](../spec/native/fixtures/hosted_scheduler/awaiting.adm).
+
+```crystal
+scope do
+  left = spawn plain(17, 7)
+  right = spawn plain(23, 3)
+  x = await left
+  y = await right
+  x + y
+end
+```
+
+Both timers can run while the caller waits for `left`. Replay advances
+7 ms. Moving `x = await left` above the second launch takes 10 ms. The
+result is 40 in both cases. Waiting again reads the stored result until
+the owning scope ends. Waiting for one task leaves its siblings running.
+
+For a fallible task, use the [typed worker rules](#typed-worker-failures).
+The two functions below use the same `decode` and `DecodeError` as above.
+
+```crystal
+def increment(x : Int32) : Int32 fails DecodeError no alloc
+  job = spawn decode(x)
+  n = try await job
+  n + 1
+end
+
+fun recovered(x : Int32) : Int32 no alloc
+  job = spawn increment(x)
+  match await job
+  when ok(n) then n
+  when DecodeError::Invalid then 17
+  when DecodeError::Bad(code) then code
+  end
+end
+```
+
+- `await` accepts one task handle. Its operand is evaluated once, even
+  when both receiving a handle and waiting for it suspend the caller.
+  For example, `match await handles.receive` consumes one message.
+  The operand can also launch a child or register a continuation.
+- A plain task produces an Int32. On `Task(E)`, `match await` must cover
+  success and all errors. A fallible worker or continuation can use
+  `try await` when its declared domain admits every error. A cancelled
+  task, overflow and cleanup failures keep their run-wide statuses.
+  Use `task.join_for(ms, fallback)` for a timed wait on a plain task.
+- This is an ordinary direct call in the parser. Write `await(a) + b`
+  or `(await a) + b` to add to the result. The spelling `await a + b`
+  passes the entire sum as the operand. A worker or export named
+  `await` disables the intrinsic in that program. Locals keep their
+  ordinary meaning. Match guards must remain pure.
+- The [lowering](../src/adamas_v2/native/scheduler/expressions.cr)
+  uses the same wait and error observation steps as untimed join.
+  Awaiting adds no task, callback, queue, or ABI field. The
+  [whole-invocation proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#scope-of-no-alloc)
+  checks the operand, the worker and every recovery arm.
+
 ## First successful result
 
 Use `Task.first_success` to wait for the first successful completion of
@@ -699,6 +760,11 @@ compare direct calls and joins, including guard coverage, incompatible
 error sets, slot reuse and dead effects. Add `--case typed_join` and
 `--case typed_pipe` to the Linux runs. The latter requires the parent to
 read a byte and EOF from a pipe whose writer succeeded or failed.
+The [await tests](../spec/native/adamas_scheduler_await_spec.cr) reuse both
+clients, pass a task through a rendezvous channel, and propagate failures
+from a nested continuation. Run `--case awaiting` on Linux to check serial
+and overlapping launches, a repeated wait, typed recovery and the native
+and replay heap counters.
 The [first-success tests](../spec/native/adamas_scheduler_first_success_spec.cr)
 cover nested races, completed contenders, eight-way cancellation, a
 failed close and refusal of unproved effects. Run the Linux driver with

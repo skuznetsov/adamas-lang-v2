@@ -380,14 +380,19 @@ oracle, interrupted poll, untouched errno and buffers next to a protected
 page, including intentional EFAULT cases. The object tests mutate guard
 loads, failure edges, branch targets, relocations and trap instructions.
 
-The `timeline`, `settled`, `continuations` and
-[`completions`](../spec/native/fixtures/hosted_scheduler/completions.c)
+The `timeline`, `settled`, `continuations`,
+[`completions`](../spec/native/fixtures/hosted_scheduler/completions.c) and
+[`awaiting`](../spec/native/fixtures/hosted_scheduler/awaiting.c)
 clients each link a native export and its replay counterpart. Each
 invocation checks the allocation and release counters. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
 also insert a call to `malloc` inside the unoptimized LLVM bodies of the
 replay helpers, batch collector, continuation step, cursor registration,
-next delivery, wake check, child validation and row copy. Each mutation must
+next delivery, wake check, child validation and row copy. For
+[`await`](ADAMAS_SCHEDULER_SDD.md#awaiting-a-task) the tests inject into
+`ad_join`, `ad_observe_join` and `ad_finish_error`. Each mutation must
 report `NoAllocUnproven` for the affected helper and leave no published files.
+The tests also compare AArch64 release objects and headers from the
+`await` and `.join` spellings in native and replay builds.
 
 The [heap witness](../spec/native/fixtures/hosted_scheduler/heap_probe.c)
 links a [test-only interposer](../spec/native/fixtures/hosted_scheduler/heap_observe.c).

@@ -51,8 +51,29 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  {false, true}.each do |replay|
+    it "emits the same AArch64 object and header for await and join (replay=#{replay})" do
+      source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/awaiting.adm"))
+      source.should contain("= await ")
+      source.should contain("match await ")
+      source.should contain("try await ")
+      reference = source.gsub(/\bawait (\w+)\b/) { |_, m| "#{m[1]}.join" }
+      reference.should_not match(/\bawait\b/)
+      products = {source, reference}.map do |program|
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-await") do |dir|
+          result = LinuxSchedulerSpec.compile(dir, program, "aarch64", "release", replay: replay)
+          result.success?.should be_true, result.diagnostic.try(&.message)
+          paths = result.export_paths.not_nil!
+          {Digest::SHA256.hexdigest(File.read(paths[:object_path])), File.read(paths[:header_path])}
+        end
+      end
+      products.first.should eq(products.last)
+    end
+  end
+
   %w(ad_first_success ad_race_decide ad_issue_ticket ad_all_settled ad_then
     ad_as_completed ad_next_completed ad_notify_completed ad_settlement_child ad_settlement_row
+    ad_join ad_observe_join ad_finish_error
     ad_replay_poll ad_replay_transfer ad_replay_dispatch).each do |helper|
     it "refuses an allocation in #{helper} before publishing the scheduler" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-race-effect") do |dir|
@@ -82,6 +103,8 @@ describe "Linux scheduler no alloc publication" do
         fixture = case helper
                   when "ad_as_completed", "ad_next_completed", "ad_notify_completed", "ad_settlement_child", "ad_settlement_row"
                     "completions"
+                  when "ad_join", "ad_observe_join", "ad_finish_error"
+                    "awaiting"
                   when "ad_all_settled" then "settled"
                   when "ad_then"        then "continuations"
                   else                       replay ? "first_pipe" : "first_success"

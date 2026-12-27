@@ -98,6 +98,12 @@ module AdamasV2
           end
         when CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect
           return spawn_worker(args.first) if node.name == "spawn" && args.size == 1
+          # Contextual only. A declared worker or export named await must
+          # never silently turn an ordinary call into a scheduler operation.
+          if node.name == "await" && @name != "await" && !@workers.has_key?("await")
+            reject(node, "await requires exactly one task") unless args.size == 1
+            return await_task(node, expression(args.first), allow_outcome)
+          end
           if node.name == "sleep_ms" && args.size == 1
             ms = timeout(args.first)
             return effect("ad_sleep(r, t, #{ms});")
@@ -149,6 +155,17 @@ module AdamasV2
       else
         reject(node, "unsupported scheduled operator '#{op}'")
       end
+    end
+
+    # Prefix await and untimed .join share every suspension and observation
+    # step. The evaluated operand may itself have suspended (e.g. receive).
+    private def await_task(node : SyntaxNode, task : Value, allow_outcome : Bool) : Value
+      reject(node, "await requires a task handle") unless task.kind.task?
+      if failure = task.kind.failure
+        reject(node, "a fallible #{node.name} requires match or try") unless allow_outcome
+        return join_outcome(node, task.code, failure)
+      end
+      output(node) { |dst| "ad_join(r, t, #{task.code}, #{dst}, -1, 0);" }
     end
 
     private def receiver_call(node : SyntaxNode, receiver : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool) : Value
@@ -223,13 +240,9 @@ module AdamasV2
           return effect("ad_close(r, #{id});") if args.empty?
         end
       when .task?
-        if (failure = object.kind.failure) && node.name.in?("join", "join_for")
-          reject(node, "fallible tasks require an untimed join") unless node.name == "join" && args.empty?
-          reject(node, "a fallible join requires match or try") unless allow_outcome
-          return join_outcome(node, id, failure)
-        end
-        if node.name == "join" && args.empty?
-          return output(node) { |dst| "ad_join(r, t, #{id}, #{dst}, -1, 0);" }
+        return await_task(node, object, allow_outcome) if node.name == "join" && args.empty?
+        if object.kind.failure && node.name.in?("join", "join_for")
+          reject(node, "fallible tasks require an untimed join")
         end
         if node.name == "join_for" && args.size == 2
           ms = timeout(args.first)
