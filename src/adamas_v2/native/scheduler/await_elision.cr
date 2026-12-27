@@ -8,12 +8,20 @@ module AdamasV2
       getter expanding = Set(String).new
       getter bodies = {} of String => SyntaxNode
       property bindings : Hash(String, Value)?
+      getter sites = Set(NodeRef).new
+      getter scoped = Set(String).new
+      getter omitted = Set(String).new
+      property case_limit = Int32::MAX
+
+      def parallel? : Bool
+        !sites.empty?
+      end
     end
 
-    private class ElisionFrameFull < Exception
+    private class ElisionFallback < Exception
     end
 
-    @elision : AwaitElision?
+    @private_await = false
 
     # Prove the reachable invocation serial before removing any dispatch.
     # Replay observes every PC, task identity and step, even for a constant.
@@ -39,7 +47,7 @@ module AdamasV2
         @frame = frame_for(@params, export)
         statements(body, true, export || @tree.resolve(@tree.root))
         @cases = original if @cases.size > original.size
-      rescue ElisionFrameFull
+      rescue ElisionFallback
         @cases = original
       ensure
         @elision = nil
@@ -101,6 +109,7 @@ module AdamasV2
       result = body.first
       scoped = result.kind.call_with_block?
       if scoped
+        plan.scoped << name
         header, block = children(result)
         return false unless self.class.scope_call?(header)
         plan.scopes += 1
@@ -115,19 +124,95 @@ module AdamasV2
       true
     end
 
+    # A private child takes its parent's place in the FIFO. Its entry
+    # jump always runs before the adjacent parent can do an untimed join.
+    # The join parks without waking anyone. With no host or listener scan
+    # between turns we may drop that dispatch, but no other turn.
+    private def elide_worker_awaits : Nil
+      return if @name == "await" || @workers.has_key?("await")
+      nodes = @tree.nodes
+      awaited = Set(NodeRef).new
+      calls = {} of NodeRef => String
+      independent = false
+      nodes.each do |node|
+        next unless node.kind.call?
+        if node.name == "await" && node.child_count == 1 &&
+           node.call_form.in?(CallForm::ImplicitArguments, CallForm::ParenthesizedDirect)
+          awaited << node.children.first
+        elsif @tree.adamas_async_worker?(node.name) && node.call_form == CallForm::ParenthesizedDirect
+          calls[node.ref] = node.name.not_nil!
+        elsif node.name == "spawn"
+          independent = true
+        end
+      end
+      return unless independent || calls.any? { |ref, _| !awaited.includes?(ref) }
+
+      # The arena is child first. Propagate worker ownership and the
+      # remaining depth from each real call site, including spawn blocks.
+      plan = AwaitElision.new
+      inside = Set(NodeRef).new
+      @workers.each_value { |worker| inside << worker.node.ref }
+      depth = Array.new(nodes.size, ParseBudget.new.max_ast_depth)
+      nodes.reverse_each do |node|
+        remaining = depth[node.ref.index.to_i] - 1
+        worker = inside.includes?(node.ref)
+        if node.kind.call_with_block?
+          header, block = children(node)
+          inside << block.ref if header.name.in?("spawn", "then")
+        end
+        node.children.each do |ref|
+          depth[ref.index.to_i] = remaining
+          inside << ref if worker
+        end
+        next unless worker && remaining > 0 && calls.has_key?(node.ref) && awaited.includes?(node.ref)
+        trial = AwaitElision.new
+        next unless serial_await?(node, trial, remaining, scalar: true)
+        plan.sites << node.ref
+        plan.bodies.merge!(trial.bodies)
+        plan.scoped.concat(trial.scoped)
+      end
+      return if plan.sites.empty?
+      # A stored handle or an unoptimized call still needs its own entry.
+      plan.omitted.concat(plan.bodies.keys)
+      calls.each { |ref, name| plan.omitted.delete(name) unless plan.sites.includes?(ref) }
+
+      # Rebuild in isolation. Original diagnostics, capability flags and
+      # all dispatcher cases survive a failed attempt, including a full
+      # caller frame or excessive duplication at shared call sites.
+      plan.case_limit = @cases.size + 64
+      candidate = SchedulerProgram.new(@tree, false, plan)
+      candidate.lower
+      return if candidate.cases.size > plan.case_limit
+      @cases = candidate.cases
+      @private_await = true
+    rescue ElisionFallback
+      return
+    end
+
     # Operands are evaluated once, left to right, in the caller. A worker
     # can only read its parameters and produce a checked scalar expression.
     # No assignment or suspension can invalidate those words.
     private def inline_await(call : SyntaxNode, plan : AwaitElision) : Value
+      # Stop duplicating shared bodies as soon as the candidate is too large.
+      raise ElisionFallback.new if @cases.size >= plan.case_limit
       name = call.name.not_nil!
       worker = @workers[name]
       values = children(call).map { |arg| expression(arg) }
+      if plan.parallel?
+        emit("ad_hold_await(r, t);")
+        emit("") # The child's first dispatch is always its entry jump.
+        emit("ad_scope_enter(r, t);") if plan.scoped.includes?(name)
+      end
       saved = plan.bindings
       bindings = {} of String => Value
       worker.params.each_with_index { |(param, _), i| bindings[param] = values[i] }
       plan.bindings = bindings
       value = expression(plan.bodies[name])
       plan.bindings = saved
+      if plan.parallel?
+        emit("ad_scope_leave(r, t);") if plan.scoped.includes?(name)
+        emit("ad_finish_await(r, t);")
+      end
       value
     end
   end

@@ -73,6 +73,14 @@ typedef struct {
     /* Group zero lasts for the run. An open lexical scope has one owner. */
     struct { int owner, previous, live; } scopes[AD_MAX_TASKS + 1];
     int order[AD_MAX_TASKS], norder;
+#if AD_PRIVATE_AWAIT
+    /* A private invocation owns an ID until lexical release. It has
+     * no task frame, run-queue entry, waiters or public handle. */
+    uint8_t held[AD_MAX_TASKS];
+#if AD_HAS_COMPLETIONS
+    uint8_t pending[AD_MAX_TASKS];
+#endif
+#endif
 #endif
     ad_channel channels[AD_MAX_CHANNELS];
     int32_t pool[AD_POOL_WORDS];

@@ -42,6 +42,7 @@ module AdamasV2
     def source(harness : Bool) : String
       String.build do |io|
         io << "#define AD_NO_ALLOC " << (no_alloc? ? 1 : 0) << "\n"
+        io << "#define AD_PRIVATE_AWAIT 1\n" if @private_await
         io << "#define AD_HAS_SCOPE " << (@has_scope ? 1 : 0) << "\n"
         io << "#define AD_HAS_FAILURE " << (@has_failure ? 1 : 0) << "\n"
         io << "#define AD_HAS_RACE " << (@has_race ? 1 : 0) << "\n"

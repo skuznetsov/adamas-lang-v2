@@ -107,7 +107,7 @@ module AdamasV2
           if node.name == "await" && @name != "await" && !@workers.has_key?("await")
             reject(node, "await requires exactly one task") unless args.size == 1
             if plan = @elision
-              return inline_await(args.first, plan)
+              return inline_await(args.first, plan) if !plan.parallel? || plan.bindings || plan.sites.includes?(args.first.ref)
             end
             return await_task(node, expression(args.first), allow_outcome)
           end
@@ -346,6 +346,8 @@ module AdamasV2
         reject(call, "an async call requires parentheses and matching arguments") if direct
         reject(call, "spawn requires a declared worker with matching arguments")
       end
+      # An omitted entry must have no materialized call sites.
+      raise ElisionFallback.new if worker.entry < 0
       transfer = [] of Int32
       formal = 0
       args = children(call).map_with_index do |arg, index|

@@ -117,7 +117,7 @@ module AdamasV2
       node.kind.path? && !node.path_is_absolute && node.child_count == 1 && tree.resolve(node.children.first).name == name
     end
 
-    private def initialize(@tree : SyntaxTree, @replay : Bool)
+    protected def initialize(@tree : SyntaxTree, @replay : Bool, @elision : AwaitElision? = nil)
       @span = @tree.resolve(@tree.root).span
     end
 
@@ -149,13 +149,15 @@ module AdamasV2
           body = function_body(node)
         else
           params, task = signature(node, false)
-          @workers[name] = Worker.new(node, params, reserve, task)
+          entry = @elision.try(&.omitted.includes?(name)) ? -1 : reserve
+          @workers[name] = Worker.new(node, params, entry, task)
         end
       end
       @frame = frame_for(@params, export)
       jump(0, @cases.size)
       statements(body, true, export || root)
       @workers.each do |name, worker|
+        next if worker.entry < 0
         @scope_name = name
         @frame = frame_for(worker.params, worker.node)
         @frame.failure = worker.task.failure
@@ -163,7 +165,13 @@ module AdamasV2
         statements(function_body(worker.node), true, worker.node)
       end
       propagate_access
-      elide_serial_awaits(body, export) if !replay? && no_alloc? && @tree.first_async_worker_span
+      if !@elision && !replay? && no_alloc? && @tree.first_async_worker_span
+        original = @cases
+        elide_serial_awaits(body, export)
+        if @cases.same?(original) && @has_scope && !@has_io && !@has_timer && !@has_mux
+          elide_worker_awaits
+        end
+      end
       if replay?
         reject(root, "scheduler replay requires a named no alloc export") unless export && no_alloc?
         @name = "#{@name}_replay"
@@ -265,7 +273,7 @@ module AdamasV2
     private def allocate(node : SyntaxNode, kind : Kind = Kind::Int) : Int32
       slot = @frame.slots
       if kind.width > 64 - slot
-        raise ElisionFrameFull.new if @elision
+        raise ElisionFallback.new if @elision
         reject(node, "a scheduled task exceeds 64 scalar frame slots")
       end
       @frame.slots += kind.width

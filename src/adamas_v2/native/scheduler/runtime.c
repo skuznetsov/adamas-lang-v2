@@ -149,6 +149,49 @@ static void ad_drop_fd(ad_run *r, ad_task *t)
 static void ad_drop_fd(ad_run *r, ad_task *t) { (void)r; (void)t; }
 #endif
 
+#if AD_PRIVATE_AWAIT
+#if !AD_NO_ALLOC || !AD_HAS_SCOPE || AD_REPLAY || AD_HAS_IO || AD_HAS_TIMER || AD_HAS_MUX
+#error "Private awaits require an untimed scoped native scheduler"
+#endif
+/* Both paths must choose the same lowest ID. A held ID stays AD_FREE
+ * so no scan can mistake a recycled frame for a live or failed child. */
+static int ad_available_id(ad_run *r)
+{
+    int id;
+    for (id = 1; id < r->count; ++id)
+        if (!r->held[id] && r->tasks[id].state == AD_FREE) break;
+    return id;
+}
+
+static void ad_hold_await(ad_run *r, ad_task *t)
+{
+    int id = ad_available_id(r);
+    if (id >= AD_MAX_TASKS) {
+        ad_fail(r, AD_LIMIT, 0);
+        return;
+    }
+    if (id == r->count) r->tasks[r->count++].state = AD_FREE;
+    r->held[id] = (uint8_t)t->active;
+#if AD_HAS_COMPLETIONS
+    ++r->pending[t - r->tasks];
+#endif
+}
+
+static void ad_finish_await(ad_run *r, ad_task *t)
+{
+#if AD_HAS_COMPLETIONS
+    --r->pending[t - r->tasks];
+#endif
+#if AD_HAS_RACE || AD_HAS_COMPLETIONS
+    /* No handle can observe this ticket, but exhaustion is observable. */
+    if (r->ticket == UINT64_MAX) ad_fail(r, AD_LIMIT, 0);
+    else ++r->ticket;
+#endif
+    (void)r;
+    (void)t;
+}
+#endif
+
 static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)
 {
     ad_task *child;
@@ -166,7 +209,9 @@ static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)
         }
     }
     id = r->count;
-#if AD_HAS_SCOPE
+#if AD_PRIVATE_AWAIT
+    id = ad_available_id(r);
+#elif AD_HAS_SCOPE
     for (id = 1; id < r->count && r->tasks[id].state != AD_FREE; ++id) {}
 #endif
     if (id >= AD_MAX_TASKS) {
@@ -248,6 +293,10 @@ static void ad_scope_release(ad_run *r, int group)
         } else r->order[keep++] = id;
     }
     r->norder = keep;
+#if AD_PRIVATE_AWAIT
+    for (i = 1; i < r->count; ++i)
+        if (r->held[i] == group) r->held[i] = 0;
+#endif
     keep = 0;
     for (i = 0; i < r->ready; ++i) {
         int id = r->queue[(r->head + i) % AD_MAX_TASKS];
@@ -309,6 +358,11 @@ static void ad_cancel_tree(ad_run *r, uint64_t victims)
 #if AD_HAS_COMPLETIONS
         /* Ticket exhaustion must not interrupt cancellation cleanup. */
         (void)ad_issue_ticket(r, task);
+#if AD_PRIVATE_AWAIT
+        /* Cancellation is atomic. Public tickets retain creation order,
+         * and every unfinished private descendant consumes one too. */
+        while (r->pending[id]) ad_finish_await(r, task);
+#endif
 #endif
         task->state = AD_STOPPED;
         task->deadline = 0;

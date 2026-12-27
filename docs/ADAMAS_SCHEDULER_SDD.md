@@ -408,8 +408,9 @@ An `async def` declares an `Int32` success value and optionally a
 schedules one child in the current `scope`. The caller receives a `Task`
 or `Task(E)`. Use [await](#awaiting-a-task) where the value is needed.
 A direct call has the same observable behavior and [no alloc checks](ADAMAS_SCHEDULER_CHANNELS_SDD.md#scope-of-no-alloc)
-as an explicit `spawn` of an ordinary worker. In a serial computation
-the compiler can sometimes [remove the intermediate task](#eliding-immediate-awaits).
+as an explicit `spawn` of an ordinary worker. The compiler can
+[remove intermediate tasks](#eliding-immediate-awaits) in a serial
+computation or [inside a parallel worker](#private-awaits-in-parallel-workers).
 
 ```crystal
 async def fetch(pages : Int32, delay_ms : Int32) : Int32 no alloc
@@ -500,7 +501,7 @@ task needs a queue entry, frame copy or join.
 
 The [compiler](../src/adamas_v2/native/scheduler/await_elision.cr) first
 lowers the complete program normally. Only a checked native `no alloc`
-invocation qualifies. The decision covers the whole unit.
+invocation qualifies. The serial proof covers the whole unit.
 
 - Every task launch must be a directly awaited async call. All workers
   must be accounted for, including any that could enable completion
@@ -529,6 +530,68 @@ Replay always keeps the original scheduler. Task IDs, program counters
 and the step limit are observable. The [paired client](../spec/native/fixtures/hosted_scheduler/elision.c)
 checks every step for 0, 3 and 4 iterations. At 96 iterations the native
 call succeeds and replay stops at its usual 1,024-step limit.
+
+### Private awaits in parallel workers
+
+The [channel example](../spec/native/fixtures/hosted_scheduler/parallel_await.adm)
+runs a worker and a controller concurrently. Both keep their own task
+IDs and frames. The worker awaits two private calls on the way from its
+first channel message to its second.
+
+```crystal
+async def chain_worker(events : Channel(Int32), value : Int32) : Int32 no alloc
+  events.send(1)
+  scope do
+    result = await middle(value)
+    events.send(3)
+    result
+  end
+end
+```
+
+Here `middle` immediately awaits `leaf`. The controller receives `1`,
+can cancel the worker, then sends `2`. On the normal path the remaining
+messages are `2`, `3` and the worker returns 17 for input 5. Cancellation
+leaves only `2` and the batch reports a cancelled row. Simply doing all
+the arithmetic at the call site could move a send, an overflow or a
+completion ahead of a competing cancellation.
+
+The [compiler](../src/adamas_v2/native/scheduler/await_elision.cr)
+selects direct `await f(...)` sites in named workers, spawn blocks and
+continuations after ordinary lowering has checked the whole unit. A
+private call has no escaping handle or typed failure. Its arguments
+and single `Int32` expression pass the scalar check above, including
+nested direct awaits, checked arithmetic and an optional lexical scope.
+A stored call of the same function retains the normal entry. The
+parallel transformation leaves calls in the root alone. It keeps the
+original dispatcher if a combined frame would exceed 64 words or the
+candidate would add more than 64 cases. An expansion must fit the same
+depth and launch bounds as a serial chain.
+
+**FIFO order.** A named launch appends the child and then its parent to
+the ready queue. Older entries run first. The child's mandatory entry
+jump requeues it, then the adjacent parent parks on an untimed join.
+That join changes no other task's readiness. The reduced dispatcher
+requeues the worker in the child's position and retains the entry jump.
+Every argument, scope transition, checked operation and completion keeps
+its turn relative to competitors. On completion the worker resumes at
+the tail, where the join would have woken it. The same argument applies
+at each nested launch. The optimization requires a native `no alloc`
+unit without timers, descriptor I/O or multiplexed listeners. Those
+features can observe an extra scheduler pass. Replay still records the
+full dispatch sequence.
+
+**Limits and cancellation.** The [runtime](../src/adamas_v2/native/scheduler/runtime.c)
+reserves the lowest available ID until the enclosing scope releases it,
+including after successful completion. A byte per ID identifies the
+owning group. No frame is initialized or copied for that ID, and it
+never enters the ready queue or waiter lists. The physical task array
+remains fixed. Cancelling the worker stops the whole computation and
+releases its nested groups. Races and cursors still charge each private
+completion to the monotonic ticket counter. With cursors a second byte
+per worker records unfinished private calls for atomic cancellation.
+The order among observable completions is unchanged. A full task table,
+exhausted ticket counter or full scope table still produces `LIMIT`.
 
 ## Awaiting a task
 
@@ -1069,6 +1132,12 @@ and overlapping launches, a repeated wait, typed recovery and the native
 and replay heap counters.
 Run `--case elision` for the serial chain. The [elision tests](../spec/native/adamas_scheduler_await_elision_spec.cr)
 cover ignored arguments, overflow, frame pressure and retained children.
+Run `--case parallel_await` for the paired channel and cancellation
+client. The same specs compare first-success races, completion cursors
+and checked failures against replay. The [limit tests](../spec/native/adamas_scheduler_parallel_limits_spec.cr)
+check saturation, repeated scope reuse and the next visible task ID.
+The [runtime test](../spec/native/fixtures/hosted_scheduler/scope_state.c)
+checks recycled frames and ticket exhaustion during cancellation.
 The [Linux tests](../spec/native/adamas_scheduler_linux_spec.cr) inspect
 the actual dispatcher before LLVM optimization and compare replay with
 explicit tasks. Run `--case regions` for the paired async collector. The

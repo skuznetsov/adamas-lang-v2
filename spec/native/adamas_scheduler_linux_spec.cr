@@ -154,6 +154,104 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  it "fuses both private awaits while keeping the two parallel launches and public joins" do
+    source = <<-ADM
+      async def leaf(x : Int32) : Int32 no alloc
+        x + 1
+      end
+      async def middle(x : Int32) : Int32 no alloc
+        scope do
+          (await leaf(x)) * 2
+        end
+      end
+      async def run(x : Int32) : Int32 no alloc
+        scope do
+          await middle(x)
+        end
+      end
+      fun pair(x : Int32) : Int32 no alloc
+        scope do
+          first = run(x)
+          second = run(3)
+          (await first) + await second
+        end
+      end
+      ADM
+    reference = source.gsub("async def ", "def ").gsub("= run(", "= spawn run(")
+      .gsub("await leaf(", "await spawn leaf(").gsub("await middle(", "await spawn middle(")
+    {false, true}.each do |replay|
+      step, product, header = LinuxSchedulerSpec.dispatch(source, replay: replay)
+      ordinary, baseline, original_header = LinuxSchedulerSpec.dispatch(reference, replay: replay)
+      header.should eq(original_header)
+      ordinary.scan("@ad_spawn(").size.should eq(4)
+      ordinary.scan("@ad_join(").size.should eq(4)
+      if replay
+        step.should eq(ordinary)
+        product.should eq(baseline)
+      else
+        step.scan("@ad_spawn(").size.should eq(2)
+        step.scan("@ad_join(").size.should eq(2)
+        step.scan("@ad_hold_await(").size.should eq(2)
+        step.should contain("@llvm.smul.with.overflow.i32(")
+        step.should contain("@llvm.sadd.with.overflow.i32(")
+        product.should_not eq(baseline)
+      end
+    end
+  end
+
+  it "keeps a materialized entry for shared helpers and rejects unsafe worker expansions" do
+    leaf = "async def leaf(n : Int32) : Int32 no alloc\n n + 1\nend\n"
+    parallel = <<-ADM
+      fun pair() : Int32 no alloc
+        scope do
+          job = spawn do
+            scope do
+              await leaf(3)
+            end
+          end
+          saved = leaf(5)
+          (await job) + await saved
+        end
+      end
+      ADM
+    mixed = leaf + parallel
+    step = LinuxSchedulerSpec.dispatch(mixed).first
+    step.scan("@ad_hold_await(").size.should eq(1)
+    step.scan("@ad_spawn(").size.should eq(2)
+    step.scan("@ad_join(").size.should eq(2)
+
+    locals = (0...62).map { |i| "v#{i} = 1" }.join("\n")
+    full = mixed.sub("n + 1", "n + 1 + 1 + 1").sub("await leaf(3)", "#{locals}\n await leaf(v0)")
+    growing = mixed.sub("n + 1", "n + 1 + 1 + 1 + 1").sub("await leaf(3)", "await leaf(3)\n" * 20)
+    {mixed.sub("saved = ", "sleep_ms(1)\n saved = "),
+     mixed.sub("pair()", "pair(fd : BorrowedInt32)").sub("saved = ", "fd.await_bytes(1)\n saved = "),
+     mixed.sub("n + 1", "yield_now()\n n + 1"),
+     mixed.sub("n + 1", "scope do\n await leaf(n)\n end"),
+     full, growing}.each do |source|
+      ordinary = LinuxSchedulerSpec.dispatch(source).first
+      ordinary.should_not contain("@ad_hold_await(")
+      ordinary.should contain("@ad_spawn(")
+      ordinary.should contain("@ad_join(")
+    end
+  end
+
+  %w(ad_hold_await ad_available_id ad_finish_await ad_step).each do |helper|
+    it "rejects malloc inside #{helper} on the parallel await path before publication" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-private-effect") do |dir|
+        path, ir = LinuxSchedulerSpec.observe_ir(dir, helper)
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/parallel_await.adm"))
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path)
+        step = LinuxSchedulerSpec.step(ir)
+        step.should contain("@ad_hold_await(")
+        step.should contain("@ad_spawn(")
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("unverified call malloc in #{helper}")
+        Dir.children(dir).sort.should eq(%w(main.adm tools))
+      end
+    end
+  end
+
   it "keeps the scheduler when suspension, handles, recursion or retained slots are possible" do
     worker = "async def one() : Int32 no alloc\n 1\nend\n"
     caller = "fun entry() : Int32 no alloc\n scope do\n await one()\n end\nend\n"

@@ -136,6 +136,9 @@ runtime, the manifested toolchain and the selected kernel ABI.
    and frame. It can replace the dispatcher cases without changing
    source admission, the host effect set or the public ABI. The final
    dispatcher goes through the same IR and object checks below.
+   [Private awaits in parallel workers](ADAMAS_SCHEDULER_SDD.md#private-awaits-in-parallel-workers)
+   reserve IDs and track outstanding completions in fixed arrays within
+   the same 65,536-byte run budget. No new host effect is admitted.
 2. The [runtime](../src/adamas_v2/native/scheduler/runtime.c) keeps queues,
    frames, pending values, descriptor ownership, poll arrays and byte
    buffers in bounded automatic storage. Only the operations present in
@@ -407,15 +410,18 @@ The `timeline`, `settled`, `continuations`,
 [`awaiting`](../spec/native/fixtures/hosted_scheduler/awaiting.c),
 [`listening`](../spec/native/fixtures/hosted_scheduler/listening.c),
 [`multiplex`](../spec/native/fixtures/hosted_scheduler/multiplex.c),
-[`regions`](../spec/native/fixtures/hosted_scheduler/regions.c) and
-[`elision`](../spec/native/fixtures/hosted_scheduler/elision.c)
+[`regions`](../spec/native/fixtures/hosted_scheduler/regions.c),
+[`elision`](../spec/native/fixtures/hosted_scheduler/elision.c) and
+[`parallel_await`](../spec/native/fixtures/hosted_scheduler/parallel_await.c)
 clients each link a native export and its replay counterpart. Each
 invocation checks the allocation and release counters. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
 also insert a call to `malloc` inside the unoptimized LLVM bodies of the
 replay helpers, batch collector, continuation step, cursor registration,
 next delivery, wake check, child validation and row copy. For
 [`await`](ADAMAS_SCHEDULER_SDD.md#awaiting-a-task) the tests inject into
-`ad_join`, `ad_observe_join` and `ad_finish_error`. For
+`ad_join`, `ad_observe_join` and `ad_finish_error`. The parallel chain
+adds `ad_hold_await`, `ad_available_id`, `ad_finish_await` and `ad_step`.
+Each injected call must prevent publication with `NoAllocUnproven`. For
 [`listen`](ADAMAS_SCHEDULER_SDD.md#listening-to-channel-events) they cover
 `ad_step`, `ad_recv`, `ad_receive_closed` and `ad_expire`. The mixed case
 adds `ad_mux_arm`, `ad_mux_wait`, `ad_mux_scan`, `ad_mux_schedule` and
@@ -436,6 +442,10 @@ Checked multiplication and addition remain. Only the native direct-await
 version omits both `ad_spawn` and `ad_join`. A separate mutation inserts
 `malloc` in that reduced body and requires rejection before publication.
 The explicit-task and direct-await replay objects must be byte-identical.
+For the parallel chain the pre-O2 dispatcher must keep two public launches
+and joins. Two private calls reserve IDs in place of their spawn and join
+pairs. The paired client checks cancellation between the private calls
+and the full replay dispatch counts.
 
 The [heap witness](../spec/native/fixtures/hosted_scheduler/heap_probe.c)
 links a [test-only interposer](../spec/native/fixtures/hosted_scheduler/heap_observe.c).

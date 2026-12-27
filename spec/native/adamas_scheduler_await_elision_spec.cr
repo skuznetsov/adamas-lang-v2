@@ -8,6 +8,87 @@ describe "native scheduler immediate await elision" do
         File.read(File.join(path, "elision.c")), scheduler_selectors: [] of Int32,
         replay: true, compare_native: true, interposer: File.join(path, "heap_observe.c"))
     end
+
+    it "preserves event order and cancellation inside concurrent workers in #{mode}" do
+      path = File.join(__DIR__, "fixtures/hosted_scheduler")
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read(File.join(path, "parallel_await.adm")),
+        File.read(File.join(path, "parallel_await.c")), scheduler_selectors: [] of Int32,
+        replay: true, compare_native: true, interposer: File.join(path, "heap_observe.c"))
+    end
+  end
+
+  it "agrees with explicit scheduling on both sides of completion and cancellation races" do
+    source = <<-ADM
+      async def leaf(n : Int32) : Int32 no alloc
+        n + 1
+      end
+
+      async def compute(n : Int32) : Int32 no alloc
+        scope do
+          (await leaf(n)) * 2
+        end
+      end
+
+      async def worker(n : Int32) : Int32 no alloc
+        scope do
+          await compute(n)
+        end
+      end
+
+      fun compete(n : Int32, delay : Int32, mode : Int32) : Int32 no alloc
+        scope do
+          a = worker(n)
+          b = spawn do
+            i = 0
+            while i < delay
+              yield_now()
+              i += 1
+            end
+            91
+          end
+          if mode == 0
+            return Task.first_success(a, b)
+          end
+          cursor = Task.as_completed({a, b})
+          first = cursor.next
+          a.cancel
+          second = cursor.next
+          match second.result
+          when ok(value) then return first.index * 100 + value
+          when cancelled then return -77
+          end
+        end
+      end
+      ADM
+    client = <<-C
+      #include "scalar_export.h"
+      #include "replay_export.h"
+      int main(void) {
+          int early = 0, late = 0, cancelled = 0, overflow = 0;
+          for (int mode = 0; mode < 2; ++mode) {
+              for (int delay = 0; delay <= 5; ++delay) {
+                  for (int big = 0; big < 2; ++big) {
+                      int32_t n = big ? INT32_MAX : 5;
+                      struct compete_result actual;
+                      struct compete_replay_plan plan = {0};
+                      struct compete_replay_result expected;
+                      int status = compete(n, delay, mode, &actual);
+                      int reference = compete_replay(n, delay, mode, &plan, &expected);
+                      if (status != reference || actual.value != expected.value ||
+                          actual.detail != expected.detail || actual.cleanup != expected.cleanup) return 1;
+                      if (status == COMPETE_OVERFLOW) ++overflow;
+                      else if (status) return 2;
+                      else if (mode && actual.value == -77) ++cancelled;
+                      else if (!mode && actual.value == 12) ++early;
+                      else if (!mode && actual.value == 91) ++late;
+                  }
+              }
+          }
+          return !early || !late || !cancelled || !overflow;
+      }
+      C
+    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client,
+      scheduler_selectors: [] of Int32, replay: true, compare_native: true)
   end
 
   it "evaluates even unused arguments and restores parameters across repeated calls" do

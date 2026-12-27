@@ -1,0 +1,67 @@
+async def leaf(value : Int32) : Int32 no alloc
+  value * 3 + 2
+end
+
+async def middle(value : Int32) : Int32 no alloc
+  scope do
+    await leaf(value)
+  end
+end
+
+async def chain_worker(events : Channel(Int32), value : Int32) : Int32 no alloc
+  events.send(1)
+  scope do
+    result = await middle(value)
+    events.send(3)
+    result
+  end
+end
+
+fun parallel_await(mode : Int32) : Int32 no alloc
+  total = 0
+  iteration = 0
+  while iteration < 4
+    scope do
+      events = Channel(Int32).new(4)
+      worker = chain_worker(events, 5)
+      controller = spawn do
+        before = events.receive
+        if mode == 1
+          worker.cancel
+        end
+        events.send(2)
+        before
+      end
+      results = Task.all_settled({worker, controller})
+      worker_status = 0
+      worker_value = 0
+      match results[0]
+      when ok(value)
+        worker_status = 2
+        worker_value = value
+      when cancelled
+        worker_status = 1
+      end
+      match results[1]
+      when ok(value)
+        if value != 1
+          return -1
+        end
+      when cancelled
+        return -2
+      end
+      if worker_status == 1
+        if events.receive != 2
+          return -3
+        end
+        total = total + 10000 + worker_status
+      else
+        first = events.receive
+        second = events.receive
+        total = total + 20000 + worker_value * 100 + first * 10 + second
+      end
+    end
+    iteration = iteration + 1
+  end
+  total
+end
