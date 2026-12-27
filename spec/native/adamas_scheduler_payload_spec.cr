@@ -6,7 +6,7 @@ describe "typed scheduler messages and whole-run no alloc" do
       it "runs #{fixture} through the hosted compiler in #{mode}" do
         path = File.join(__DIR__, "fixtures/hosted_scheduler", fixture)
         AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read("#{path}.adm"), File.read("#{path}.c"),
-          scheduler_imports: fixture == "expiry" ? nil : [] of String)
+          scheduler_selectors: (fixture == "expiry" ? nil : [] of Int32))
       end
     end
 

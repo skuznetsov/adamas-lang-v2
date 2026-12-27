@@ -88,9 +88,9 @@ end
 ```
 
 Here `no alloc` covers the root, child, suspended message, join and
-scheduler runtime through the emitted object. The protected Darwin profile
-also supports descriptor reads, writes and real monotonic timeouts under
-an explicit host contract. See the
+scheduler runtime through its direct kernel calls on the pinned Darwin
+arm64 target. Descriptor I/O and real deadlines require no calls to libc.
+The platform still supplies the initialized stack canary as data. See the
 [message layouts and proof boundary](ADAMAS_SCHEDULER_CHANNELS_SDD.md)
 for the exact admitted types, limits and checks.
 
@@ -189,7 +189,8 @@ end
 The worker owns the input. The root keeps the output and starts writing
 only after receiving a complete word. A successful run returns 2 for a
 forwarded word, -1 for clean EOF or -2 for a timed-out join. The explicit
-cancel releases a pending reader. An incomplete word at EOF reports SHORT
+cancel releases a pending reader. A timeout cannot put a consumed prefix
+back into the stream. An incomplete word at EOF reports SHORT
 through the C status. The deadline applies to the join. A blocked output
 can still wait indefinitely. A timeout makes the task runnable and does
 not promise a wall-clock upper bound on when it will next run.
@@ -227,6 +228,9 @@ Changing state removes all losing waits, including on cancellation.
 Only an empty runnable queue permits blocking poll. Interrupted waits
 recompute the remaining absolute deadline. Due timers expire before the next
 task can commit a send, including when poll returns readiness at the deadline.
+Waits due in one expiry pass enter the ready queue in task creation order.
+A relative poll can finish late after system sleep even though the protected
+clock counts time asleep.
 
 Each invocation starts with fresh queues, channels, timers and ownership
 tables. A completed or failed invocation leaves no scheduler state for the
@@ -249,8 +253,10 @@ and system symbol probes also check scheduled exports. The runtime reserves
 `ad_` and the status prefix `AD`. The current profile supports typed
 locals, checked Int32 addition, subtraction and multiplication, comparisons,
 short-circuit Bool expressions, conditionals, loops and guarded enum matches.
-General methods, shared mutable captures, cross-unit workers and proofs of
-allocation or exception effects across libc remain outside this profile.
+General methods, shared mutable captures and cross-unit workers remain
+outside this profile. The protected runtime uses a private XNU ABI. Its
+[object checks and deployment assumptions](ADAMAS_SCHEDULER_CHANNELS_SDD.md#darwin-kernel-calls-and-trust-boundary)
+apply to the scheduled `no alloc` invocation only.
 Existing effect and contract checks retain precedence.
 
 For `total`, the C caller passes an Int32 and a writable, aligned
@@ -258,7 +264,8 @@ For `total`, the C caller passes an Int32 and a writable, aligned
 `out->value` only on TOTAL_OK. A null, misaligned or overlapping argument
 can fail before writing the result. After admission, `detail` records the
 first failure's context and `cleanup` the first close errno, even when a
-different failure came first.
+different failure came first. Use those fields to inspect failures.
+The protected kernel path leaves the calling thread's errno untouched.
 
 The compiler checks generated status names against the scheduler's POSIX
 headers before publication. For example, the exports `f`, `r`, `w` and `x`
@@ -286,7 +293,7 @@ The suites compile real Adamas programs in debug and release and check
 C11 and C++17 clients, standalone execution, FIFO backpressure, selection,
 timeouts, descriptor ownership, refusal without publication, interrupted
 poll, simultaneous invalid watches and close-once behavior after reuse.
-The [deadline tests](../spec/native/fixtures/hosted_scheduler/deadlines.c)
+In ordinary builds the [deadline tests](../spec/native/fixtures/hosted_scheduler/deadlines.c)
 control the monotonic clock to exercise equal deadlines, overflow and
 timer removal after a commit. The [event tests](../spec/native/fixtures/hosted_scheduler/events.c)
 exercise readiness exactly at a deadline and retry after a task fails.

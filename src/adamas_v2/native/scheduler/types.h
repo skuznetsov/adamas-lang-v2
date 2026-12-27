@@ -35,6 +35,9 @@ typedef struct {
     int queue[AD_MAX_TASKS], head, ready, count, nchan, nfds, pool_used;
     int error, detail, cleanup;
     uint64_t ticket;
+#if AD_NO_ALLOC && AD_HAS_TIMER
+    uint32_t timebase[2];
+#endif
 } ad_run;
 
 /* Volatile stores keep bounded transfers free of implicit memcpy calls.

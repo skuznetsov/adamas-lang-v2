@@ -23,6 +23,20 @@ extern uint64_t heap_observed_releases(void);
 
 #define CHECK(e) do { if (!(e)) { fprintf(stderr, "heap_probe:%d: %s\n", __LINE__, #e); _exit(1); } } while (0)
 
+/* A clock replacement that allocates and fails. Exercise it outside the
+ * measurement to establish that this executable really owns the symbol. */
+static volatile unsigned clock_calls;
+uint64_t clock_gettime_nsec_np(clockid_t id)
+{
+    (void)id;
+    ++clock_calls;
+    char *(*volatile duplicate)(const char *) = strdup;
+    char *copy = duplicate("unexpected libc clock call");
+    CHECK(copy != NULL);
+    free(copy);
+    return 0;
+}
+
 static void check_observer(void)
 {
     /*
@@ -53,6 +67,13 @@ static void check_observer(void)
     p = malloc_zone_malloc(zone, 19);
     CHECK(p != NULL);
     malloc_zone_free(zone, p);
+    CHECK(heap_observed_allocations() > a && heap_observed_releases() > f);
+
+    a = heap_observed_allocations();
+    f = heap_observed_releases();
+    unsigned before = clock_calls;
+    uint64_t (*volatile clock_ns)(clockid_t) = clock_gettime_nsec_np;
+    CHECK(clock_ns(CLOCK_MONOTONIC_RAW) == 0 && clock_calls == before + 1);
     CHECK(heap_observed_allocations() > a && heap_observed_releases() > f);
 }
 
@@ -103,9 +124,11 @@ static void run_case(enum input_kind kind, int mode)
     }
 
     struct heap_probe_result out = {-99, -99, -99};
+    unsigned calls = clock_calls;
     uint64_t a = heap_observed_allocations(), f = heap_observed_releases();
     int status = heap_probe(&slot, &output, mode, &out);
     uint64_t after_a = heap_observed_allocations(), after_f = heap_observed_releases();
+    CHECK(clock_calls == calls);
 
     if (writer > 0) {
         int result;

@@ -14,6 +14,7 @@
 
 #define CHECK(e) do { if (!(e)) { fprintf(stderr, "writing:%d: %s\n", __LINE__, #e); return 1; } } while (0)
 
+#if !AD_TEST_NO_ALLOC
 static int target = -1, inject, calls;
 
 ssize_t write(int fd, const void *buf, size_t count)
@@ -28,6 +29,8 @@ ssize_t write(int fd, const void *buf, size_t count)
     }
     return real_write(fd, buf, count);
 }
+
+#endif
 
 static int nonblock(int fd)
 {
@@ -61,15 +64,23 @@ static int successful(int32_t value, int width, int scripted)
     CHECK(write(s[1], "\x12\x34", 2) == 2);
     for (int i = 0; i < width; ++i)
         expected[i] = (unsigned char)((uint32_t)value >> (8 * (width - i - 1)));
+#if !AD_TEST_NO_ALLOC
     target = p[1]; inject = scripted; calls = 0;
+#else
+    (void)scripted;
+#endif
     int32_t output = p[1], duplex = s[0];
     struct writing_result out = {0};
     CHECK(writing(&output, &duplex, value, width, &out) == WRITING_OK);
+#if !AD_TEST_NO_ALLOC
     inject = 0; target = -1;
+#endif
     CHECK(output == -1 && duplex == -1 && out.value == 2 * width + 0x1234);
     CHECK(out.detail == 0 && out.cleanup == 0);
     CHECK(closed(p[1]) && closed(s[0]));
+#if !AD_TEST_NO_ALLOC
     CHECK(!scripted || calls >= width + 2);
+#endif
     CHECK(read(p[0], got, (size_t)width) == width);
     for (int i = 0; i < width; ++i) CHECK(got[i] == expected[i]);
     CHECK(read(s[1], got, (size_t)width) == width);

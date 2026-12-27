@@ -50,7 +50,7 @@ module AdamasV2::SpecSupport::HostedCleanup
       .sub("high * 256 + low", sum)
   end
 
-  def self.check(mode : String, extension : String, source : String, client : String, *, trap : Bool = false, descriptor : Bool = false, pending : Bool = false, scheduler_imports : Array(String)? = nil, interposer : String? = nil) : Nil
+  def self.check(mode : String, extension : String, source : String, client : String, *, trap : Bool = false, descriptor : Bool = false, pending : Bool = false, scheduler_selectors : Array(Int32)? = nil, interposer : String? = nil) : Nil
     manifest_path = AdamasV2::SpecSupport.toolchain_manifest_path
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scope-cleanup") do |directory|
       root = File.join(directory, "main.adm")
@@ -65,14 +65,14 @@ module AdamasV2::SpecSupport::HostedCleanup
                                         product.snapshot.diagnostics.first?.try(&.message)
       paths = product.native_result.not_nil!.export_paths.not_nil!
       manifest = JSON.parse(File.read(manifest_path))
-      if descriptor || pending || scheduler_imports
+      if descriptor || pending || scheduler_selectors
         header = File.read(paths[:header_path])
-        if scheduler_imports
-          if scheduler_imports.includes?("_write")
+        if scheduler_selectors
+          if scheduler_selectors.includes?(397)
             header.should contain("SIGPIPE")
             header.should match(/int32_t \* \/\* (read\/)?write \*\//)
           end
-          if scheduler_imports.includes?("_read")
+          if scheduler_selectors.includes?(396)
             header.should match(/int32_t \* \/\* read(\/write)? \*\//)
           end
         else
@@ -82,8 +82,25 @@ module AdamasV2::SpecSupport::HostedCleanup
         symbols = IO::Memory.new
         Process.run(nm, ["-u", "-j", paths[:object_path]], output: symbols).success?.should be_true
         imports = pending ? %w(___error _clock_gettime_nsec_np _close _fcntl _poll _read) : %w(___error _close _read)
-        imports = (scheduler_imports + %w(___stack_chk_fail ___stack_chk_guard)).sort if scheduler_imports
+        imports = %w(___stack_chk_guard) if scheduler_selectors
         symbols.to_s.lines.map(&.strip).sort.should eq(imports)
+        if expected = scheduler_selectors
+          objdump = File.join(File.dirname(nm), "llvm-objdump")
+          disassembly = IO::Memory.new
+          Process.run(objdump, ["-d", "--no-show-raw-insn", "--no-print-imm-hex", paths[:object_path]], output: disassembly).success?.should be_true
+          instructions = disassembly.to_s.lines.select { |line| line.matches?(/^\s*[0-9a-f]+:\s+/) }
+          selectors = [] of Int32
+          instructions.each_with_index do |line, index|
+            next unless line.matches?(/\bsvc\b/)
+            line.should match(/\bsvc\s+#(?:128|0x80)\s*$/)
+            index.should be > 0
+            previous = instructions[index - 1]
+            match = previous.match(/\bmov\s+x16,\s*#(-?\d+)(?:\s|$)/)
+            match.should_not be_nil, "unexpected syscall selector: #{previous}#{line}"
+            selectors << match.not_nil![1].to_i
+          end
+          selectors.sort.should eq(expected.sort)
+        end
       end
       sdk = manifest["sdk"]
       executable = File.join(directory, "witness-#{extension}")

@@ -12,6 +12,7 @@ module AdamasV2
     # Embed the version-matched runtime in the compiler. No runtime source
     # path or local checkout is needed when invoking the compiled CLI.
     RUNTIME = {{ read_file("#{__DIR__}/types.h") }} + "\n" +
+              {{ read_file("#{__DIR__}/kernel.h") }} + "\n" +
               {{ read_file("#{__DIR__}/runtime.c") }} + "\n" +
               {{ read_file("#{__DIR__}/channels.c") }}
 
@@ -111,13 +112,16 @@ module AdamasV2
       end
       stem = File.join(stage, program.name ? "scalar_export" : "module")
       module_ir = File.read(ir)
-      imports = program.host_effects.verify!(module_ir, program.span) if program.no_alloc?
+      if program.no_alloc?
+        traps = program.host_effects.verify!(module_ir, program.span, @toolchain.target)
+        module_ir += SchedulerKernel::STACK_FAILURE
+      end
       object = compile_object(stem, module_ir, mode, keep_intermediates: false)
       File.delete(path)
       File.delete(ir)
       validate_relocatable_mach_o!(object)
-      if imports
-        SchedulerObjectProof.verify!(object, program.name || (harness ? "ad_schedule" : "main"), program.span, imports)
+      if traps
+        SchedulerObjectProof.verify!(object, program.name || (harness ? "ad_schedule" : "main"), program.span, traps)
       end
       if program.name
         NativeCompileResult.new(nil, nil, export_paths: {

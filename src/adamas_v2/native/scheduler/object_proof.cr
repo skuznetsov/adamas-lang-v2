@@ -1,13 +1,16 @@
 require "set"
+require "./kernel"
 
 module AdamasV2
   # Checks the output of the trusted scheduler C/LLVM pipeline. This is not a
   # verifier for arbitrary machine code. The source restriction establishes
   # the semantics, and this check catches code generation and linkage effects.
   class SchedulerObjectProof
-    GUARD        = "___stack_chk_guard"
-    FAIL_HANDLER = "___stack_chk_fail"
-    HOST         = %w(___error _clock_gettime_nsec_np _close _fcntl _poll _read _write)
+    GUARD         = "___stack_chk_guard"
+    FAIL_HANDLER  = "___stack_chk_fail"
+    EXCEPTION_SVC = 0xd4001001_u32
+    FAILURE_TRAP  = 0xd4200020_u32
+    BSD_CNEG      = 0xda803400_u32
 
     def self.verify!(path : String, entry : String, span : SourceSpan, imports : Set(String)) : Nil
       reason = begin
@@ -21,8 +24,8 @@ module AdamasV2
       end
     end
 
-    # A nil profile is for import-free structural probes only. Production
-    # always passes the observed IR calls, even for an empty host profile.
+    # A nil profile is for structural probes only. Production passes the
+    # observed kernel helper names, even when the set is empty.
     def self.failure(bytes : Bytes, entry : String, imports : Set(String)? = nil) : String?
       Parser.new(bytes, imports).check(entry)
       nil
@@ -45,9 +48,18 @@ module AdamasV2
       @imports = {} of Int64 => String
       @used = Set(String).new
       @starts = Set(Int64).new
+      @function_starts = [] of Int64
       @guard_pages = Set(Int64).new
       @guard_loads = Set(Int64).new
       @failures = Set(Int64).new
+      @branch_targets = [] of Tuple(Int64, Int64)
+      @handler : Int64? = nil
+      @handler_index : Int64? = nil
+      @helpers = {} of Int64 => String
+      @helper_names = Set(String).new
+      @named_starts = {} of Int64 => String
+      @svc_sites = Set(Int64).new
+      @template_interiors = Set(Int64).new
 
       def initialize(@bytes : Bytes, @allowed : Set(String)?)
       end
@@ -118,6 +130,9 @@ module AdamasV2
 
       def check(entry : String) : Nil
         fail!("invalid entry name") unless entry.matches?(/\A[A-Za-z_][A-Za-z0-9_]*\z/)
+        if allowed = @allowed
+          fail!("unknown kernel helper profile") unless allowed.all? { |h| SchedulerKernel::SELECTORS.has_key?(h) }
+        end
         bounds(0, 32)
         unless u32(0) == 0xfeedfacf && u32(4) == 0x0100000c && u32(8) == 0 && u32(12) == 1
           fail!("expected a thin arm64 Mach-O object")
@@ -226,10 +241,9 @@ module AdamasV2
           fail!("invalid symbol index") if index == 0 || index >= strsize
           sym = symbol_name(stroff + index, stroff + strsize)
           if i >= undstart
-            allowed = @allowed
-            unless allowed && (sym == GUARD || sym == FAIL_HANDLER || (HOST.includes?(sym) && allowed.includes?(sym)))
-              fail!("unproved import #{sym}")
-            end
+            # The guard is the only imported data. The failure handler is
+            # defined locally, and kernel helpers must use their fixed SVCs.
+            fail!("unproved import #{sym}") unless sym == GUARD
             unless type == 0x01 && sect == 0 && value == 0 && u16(p + 6) == 0 && !@imports.has_value?(sym)
               fail!("invalid imported symbol")
             end
@@ -237,7 +251,7 @@ module AdamasV2
             @symbols << {type, sect, value}
             next
           end
-          if sym == GUARD || sym == FAIL_HANDLER || HOST.includes?(sym)
+          if sym == GUARD
             fail!("shadowed host symbol")
           end
           # An exported entry may have any valid source name. Known allocator
@@ -251,7 +265,27 @@ module AdamasV2
           fail!("invalid symbol section") unless sect > 0 && sect <= @sections.size
           s = @sections[sect - 1]
           fail!("symbol outside section") if value < s.address || value - s.address > s.size
-          @starts << value if s.name == "__text" && value < s.address + s.size
+          in_text = s.name == "__text" && s.segment == "__TEXT" && value < s.address + s.size
+          fail!("unaligned text symbol") if in_text && value % 4 != 0
+          @starts << value if in_text
+          if in_text && !sym.matches?(/\Altmp[0-9]+\z/)
+            fail!("aliased text symbols") if @named_starts.has_key?(value)
+            @named_starts[value] = sym
+          end
+          if sym == FAIL_HANDLER
+            fail!("invalid local stack handler") unless i < locals && type == 0x0e && in_text && value % 4 == 0 && !@handler
+            @handler = value
+            @handler_index = i
+          elsif sym.starts_with?("_ad_sys_")
+            helper = sym[1..]
+            allowed = @allowed
+            unless i < locals && type == 0x0e && in_text && value % 4 == 0 &&
+                   allowed && allowed.includes?(helper) && SchedulerKernel::SELECTORS.has_key?(helper) &&
+                   @helper_names.add?(helper) && !@helpers.has_key?(value)
+              fail!("unproved kernel helper #{helper}")
+            end
+            @helpers[value] = helper
+          end
           if i < locals
             fail!("unexpected external symbol") unless type == 0x0e
           else
@@ -262,11 +296,14 @@ module AdamasV2
           @symbols << {type, sect, value}
         end
         fail!("missing entry") unless entry_seen
+        fail!("missing local stack handler") if @allowed && !@handler
         @sections.each { |s| check_relocations(s) }
         fail!("unused import") unless @used.size == @imports.size
         fail!("unpaired stack guard relocation") unless @guard_pages == @guard_loads
         text = @sections.find { |s| s.name == "__text" && s.segment == "__TEXT" }
         fail!("missing text") unless text
+        @function_starts = @starts.to_a.sort
+        check_templates(text)
         check_instructions(text)
       end
 
@@ -292,11 +329,7 @@ module AdamasV2
             fail!("invalid stack guard relocation")
           end
         else
-          unless type == 2 && pc == 1 && (insn == 0x94000000 || insn == 0x14000000)
-            fail!("invalid host branch relocation")
-          end
-          @branch_relocs << s.address + addr
-          @failures << s.address + addr if sym == FAIL_HANDLER
+          fail!("unproved import #{sym}")
         end
         @used << sym
       end
@@ -338,10 +371,15 @@ module AdamasV2
             insn = u32(s.offset + addr)
             fail!("branch relocation on non-branch") unless (insn & 0x7c000000) == 0x14000000
             if external == 1
+              if symbol == @handler_index
+                fail!("invalid stack handler branch") unless insn == 0x94000000
+                @failures << s.address + addr
+              end
               imm = insn & 0x03ffffff
               imm -= 0x04000000 if imm >= 0x02000000
-              dest = (@symbols[symbol][2] - target.address) + imm * 4
-              fail!("branch relocation outside text") if dest < 0 || dest >= target.size || dest % 4 != 0
+              dest = @symbols[symbol][2] + imm * 4
+              fail!("branch relocation outside text") if dest < target.address || dest >= target.address + target.size || dest % 4 != 0
+              @branch_targets << {s.address + addr, dest}
             else
               fail!("unsupported local branch relocation")
             end
@@ -364,51 +402,142 @@ module AdamasV2
         end
       end
 
-      private def check_instructions(s : Section) : Nil
-        # The pinned backend retains a text symbol for each function. Under
-        # -fstack-protector-all each needs both an initial and a checking
-        # load plus a failure edge. One protected helper cannot vouch for
-        # an unprotected entry (or vice versa).
-        guards = 0
-        failure = false
-        (s.size // 4).times do |i|
-          offset = i * 4
-          if @allowed
-            address = s.address + offset
-            if offset > 0 && @starts.includes?(address)
-              fail!("missing stack protector") unless guards >= 2 && failure
-              guards = 0
-              failure = false
-            end
-            guards += 1 if @guard_pages.includes?(address)
-            failure = true if @failures.includes?(address)
+      private def instruction(s : Section, address : Int64) : Int64
+        fail!("instruction outside text") if address < s.address || address > s.address + s.size - 4 || address % 4 != 0
+        u32(s.offset + address - s.address)
+      end
+
+      private def function_end(s : Section, start : Int64) : Int64
+        @function_starts.bsearch { |p| p > start } || s.address + s.size
+      end
+
+      private def selector_instruction(selector : Int32) : Int64
+        # The private ABI uses a single 64-bit MOVZ or MOVN to X16.
+        if selector >= 0
+          fail!("invalid kernel selector") if selector > 0xffff
+          0xd2800010_i64 | (selector.to_i64 << 5)
+        else
+          fail!("invalid kernel selector") if selector < -0x10000
+          0x92800010_i64 | ((-selector.to_i64 - 1) << 5)
+        end
+      end
+
+      private def check_templates(s : Section) : Nil
+        if handler = @handler
+          fail!("invalid local stack handler") unless instruction(s, handler) == FAILURE_TRAP
+          # LLVM may align the next function with NOPs. The handler itself
+          # consists of one BRK instruction and has no stack frame.
+          pos = handler + 4
+          finish = function_end(s, handler)
+          while pos < finish
+            fail!("invalid local stack handler") unless instruction(s, pos) == 0xd503201f
+            pos += 4
           end
-          insn = u32(s.offset + offset)
-          # Only the normal return may use a branch register. In particular,
-          # BR and BLR can call code with no symbol or relocation.
+        end
+        @helpers.each do |start, helper|
+          finish = function_end(s, start)
+          sites = [] of Int64
+          pos = start
+          while pos < finish
+            sites << pos if instruction(s, pos) == EXCEPTION_SVC
+            pos += 4
+          end
+          fail!("expected one kernel svc in #{helper}") unless sites.size == 1
+          site = sites.first
+          selector = SchedulerKernel::SELECTORS[helper]
+          first = site - (helper == "ad_sys_flags" ? 12 : 4)
+          last = site + (selector >= 0 ? 4 : 0)
+          fail!("invalid kernel template in #{helper}") if first < start || last >= finish
+          fail!("invalid kernel selector in #{helper}") unless instruction(s, site - 4) == selector_instruction(selector)
+          if helper == "ad_sys_flags"
+            unless instruction(s, first) == 0xd2800061 && instruction(s, first + 4) == 0xd2800002
+              fail!("invalid kernel flags template")
+            end
+          elsif site - 12 >= start && instruction(s, site - 12) == 0xd2800061 &&
+                instruction(s, site - 8) == 0xd2800002
+            fail!("unexpected kernel flags template in #{helper}")
+          end
+          if selector >= 0
+            fail!("invalid kernel return template in #{helper}") unless instruction(s, last) == BSD_CNEG
+          elsif site + 4 < finish && instruction(s, site + 4) == BSD_CNEG
+            fail!("invalid kernel return template in #{helper}")
+          end
+          @svc_sites << site
+          # No branch may enter the sequence directly. Even its first
+          # instruction bypasses the function's stack-protection prologue.
+          pos = first
+          while pos <= last
+            @template_interiors << pos
+            pos += 4
+          end
+        end
+      end
+
+      private def check_target(s : Section, source : Int64, dest : Int64) : Nil
+        fail!("branch outside text") if dest < s.address || dest >= s.address + s.size || dest % 4 != 0
+        fail!("branch into kernel template") if @template_interiors.includes?(dest)
+        if handler = @handler
+          if dest >= handler && dest < function_end(s, handler)
+            fail!("invalid branch to stack handler") unless dest == handler && @failures.includes?(source)
+          end
+        end
+        index = @function_starts.bsearch_index { |p| p > dest } || @function_starts.size
+        if index > 0
+          start = @function_starts[index - 1]
+          if dest != start && (source < start || source >= function_end(s, start))
+            fail!("branch into function interior")
+          end
+        end
+      end
+
+      private def check_instructions(s : Section) : Nil
+        # The pinned backend retains a text symbol for each function. Every
+        # function except the exact local terminal handler must contain
+        # both guard loads and a zero-addend BL to that handler.
+        if @allowed
+          starts = @function_starts
+          fail!("missing text function") if starts.empty? || starts.first != s.address
+          starts.each_with_index do |start, index|
+            finish = starts[index + 1]? || (s.address + s.size)
+            next if start == @handler
+            guards = @guard_pages.count { |p| p >= start && p + 8 < finish }
+            failure = @failures.any? { |p| p >= start && p < finish }
+            fail!("missing stack protector") unless guards >= 2 && failure
+          end
+        end
+        @branch_targets.each { |source, dest| check_target(s, source, dest) }
+        (s.size // 4).times do |i|
+          address = s.address + i * 4
+          insn = instruction(s, address)
+          # Only a normal return may use a branch register.
           if (insn & 0xfe000000) == 0xd6000000 && insn != 0xd65f03c0
             fail!("indirect branch in text")
           end
-          fail!("exception instruction in text") if (insn & 0xff000000) == 0xd4000000
+          if (insn & 0xff000000) == 0xd4000000
+            unless (address == @handler && insn == FAILURE_TRAP) || (@svc_sites.includes?(address) && insn == EXCEPTION_SVC)
+              fail!("exception instruction in text")
+            end
+          end
           if (insn & 0xff000000) == 0x54000000 || (insn & 0x7e000000) == 0x34000000
             imm = (insn >> 5) & 0x7ffff
             imm -= 0x80000 if imm >= 0x40000
-            dest = offset + imm * 4
-            fail!("conditional branch outside text") if dest < 0 || dest >= s.size
+            dest = address + imm * 4
+            fail!("conditional branch outside text") if dest < s.address || dest >= s.address + s.size
+            check_target(s, address, dest)
           elsif (insn & 0x7e000000) == 0x36000000
             imm = (insn >> 5) & 0x3fff
             imm -= 0x4000 if imm >= 0x2000
-            dest = offset + imm * 4
-            fail!("test branch outside text") if dest < 0 || dest >= s.size
-          end
-          if (insn & 0x7c000000) == 0x14000000 && !@branch_relocs.includes?(s.address + offset)
+            dest = address + imm * 4
+            fail!("test branch outside text") if dest < s.address || dest >= s.address + s.size
+            check_target(s, address, dest)
+          elsif (insn & 0x7c000000) == 0x14000000 && !@branch_relocs.includes?(address)
             imm = insn & 0x03ffffff
             imm -= 0x04000000 if imm >= 0x02000000
-            dest = offset + imm * 4
-            fail!("direct branch outside text") if dest < 0 || dest >= s.size
+            dest = address + imm * 4
+            fail!("direct branch outside text") if dest < s.address || dest >= s.address + s.size
+            check_target(s, address, dest)
           end
         end
-        fail!("missing stack protector") if @allowed && (guards < 2 || !failure)
       end
     end
   end

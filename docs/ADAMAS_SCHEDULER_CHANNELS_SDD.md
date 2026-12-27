@@ -92,50 +92,81 @@ runtime, the manifested toolchain and the arm64 Darwin ABI.
    argument slots until stable. Anonymous tasks inherit frame offsets.
    The runtime validates the whole batch before transfer.
 3. The [backend](../src/adamas_v2/native/scheduler/backend.cr) requests
-   `-fstack-protector-all` and disables builtin substitution and jump
-   tables for this profile. The [IR check](../src/adamas_v2/native/scheduler/host_effects.cr)
-   requires LLVM `sspreq` on every definition. It checks direct calls,
-   their generated callers, argument shapes, the Darwin command and clock
-   constants before optimization. The downstream import set comes from
-   calls actually observed in this IR. An optimizer can remove calls.
+   `-fstack-protector-all`, disables builtin substitution and jump tables,
+   and checks the generated LLVM IR before optimization. The
+   [IR check](../src/adamas_v2/native/scheduler/host_effects.cr) requires
+   `sspreq` on each function, permits only internal calls and checked
+   arithmetic intrinsics, and binds every kernel operation to a private
+   helper, specific callers and argument shapes. Only the matching inline
+   assembly template can appear there, with fixed registers, side effects,
+   condition codes and a memory clobber. The observed helper set bounds
+   the final object even when optimization eliminates a dead path.
 4. The [object check](../src/adamas_v2/native/scheduler/object_proof.cr)
    requires one expected export and bounds the code, constants and compact
-   unwind records of a thin arm64 Darwin relocatable. Each function in
-   the emitted symbol table needs initial and checking canary loads and
-   a direct failure edge. Only matching GOT page and load relocations
-   with the expected register chain can reference the guard. A host
-   function requires a direct zero-addend branch in executable text.
-   Weak, common, unused or unaccounted imports, indirect transfers other
-   than ordinary returns, traps and unsupported object forms fail the check.
+   unwind records of a thin arm64 Darwin relocatable. Each kernel helper
+   that survives optimization must contain one `svc #0x80` and its exact
+   adjacent selector and argument or error instructions. A branch or
+   relocation into this sequence, an unexpected exception instruction,
+   indirect transfer other than return, or any external function fails
+   the check.
+5. The sole undefined symbol is `___stack_chk_guard`, read as data through
+   paired GOT relocations. Each protected function needs initial and
+   checking loads and a direct zero-addend failure edge. The seven
+   small kernel entries use `noinline` and `optnone` so a specialized
+   timer-only poll cannot reuse a cached canary across the trap.
+   The backend adds one [internal failure target](../src/adamas_v2/native/scheduler/kernel.cr)
+   before running LLVM. The object check requires that local
+   `___stack_chk_fail` to be a terminal `brk #1` with no frame. This keeps
+   compiler-generated canary checks and removes the external reporting
+   routine. Corruption traps instead of invoking libc diagnostics.
 
-### Darwin calls and trust boundary
+### Darwin kernel calls and trust boundary
 
-| Lowered operation | Permitted external dependencies |
+The [private runtime](../src/adamas_v2/native/scheduler/kernel.h) targets
+`aarch64-apple-darwin25.6.0` only. A different target fails the proof.
+These are XNU implementation interfaces. A deployment must match this
+kernel ABI. There is no runtime OS-version check or libc fallback.
+Ordinary scheduled programs keep their existing libc calls.
+
+| Lowered operation | Allowed selectors in x16 |
 | --- | --- |
-| Every protected object | `__stack_chk_guard` as data and `__stack_chk_fail` on corruption |
-| Channels, joins, yields, literal zero timeouts | No additional dependencies |
-| Nonzero or dynamic durations | `clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)`, `poll`, `__error` |
-| Descriptor admission and cleanup | `fcntl(fd, F_GETFL, 0)`, `poll`, `close`, `__error` |
-| Byte transfer | `read` and/or `write` according to the operations used |
+| Channels, joins, yields, literal zero timeouts | None on their own |
+| Nonzero or dynamic durations | Continuous time −4, timebase −89, poll 417 |
+| Descriptor admission and cleanup | F_GETFL 406, poll 417, close 399 |
+| Byte transfer | Read 396 and/or write 397 as used |
 
-The table uses C names. Darwin adds a leading underscore in the object.
-The explicit zero supplies the integer consumed by the
-[Darwin fcntl wrapper](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/cancelable/fcntl-base.c#L31-L83).
-For protected deadlines the [Darwin raw clock path](https://github.com/apple-oss-distributions/Libc/blob/main/gen/clock_gettime.c#L71-L126)
-uses continuous Mach time and the timebase conversion, avoiding the
-wall-clock and boot-time fallback. Ordinary deadlines retain
-`CLOCK_MONOTONIC`. Neither profile mixes clock domains within a run.
+The [BSD entries](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/syscalls.master#L590-L626)
+are the non-cancelling variants. The flags query fixes x1 to F_GETFL (3)
+and x2 to zero. On a [BSD error](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/dev/arm/systemcalls.c#L496-L529)
+the kernel sets carry and returns a positive error number in x0. An
+immediate conditional negation distinguishes failure from a positive byte
+count. The scheduler handles the result locally and reports errors through
+the result record. It neither consults nor sets thread-local `errno`.
+These operations supply no pthread cancellation point. Scheduler task
+cancellation still closes owned descriptors.
 
-The static guarantee covers the generated object. Extending it through
-system calls assumes the platform implementations of these specific
-operations use no user heap during normal execution, including ordinary
-error returns. The caller must provide an initialized host with ordinary
-bindings, stable descriptors and sufficient stack. Loader binding, process
-startup, arbitrary replacements or callbacks, signal handlers, pthread
-cancellation, kernel memory, and the [fatal stack corruption handler](https://github.com/apple-oss-distributions/Libc/blob/main/sys/OpenBSD/stack_protector.c)
-are outside the guarantee. Scheduler task cancellation is covered.
-The optional printing driver is a separate translation unit. These
-checks do not prove arbitrary machine code or libSystem implementations.
+The [continuous clock](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/arm64/sleh.c#L2743-L2803)
+and [timebase](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/kern/syscall_sw.c#L198-L204)
+are Mach traps with direct results. The first timed wait fetches the
+scale into the zeroed run. To convert ticks, divide by the denominator
+first, scale the quotient and the remainder separately, and check the
+sum before multiplying. The remainder and numerator are both at most
+32 bits. An invalid ratio, zero sample or unrepresentable result reports
+CLOCK with EIO. Absolute deadlines include system sleep, as with the
+previous raw clock. A relative poll can still delay dispatch after wake.
+Ordinary deadlines retain `CLOCK_MONOTONIC`.
+
+The allocation guarantee spans compiler-generated execution from the
+scheduler entry through these kernel transitions, including ordinary
+error paths and task cancellation. No libc function implementation is
+assumed allocation-free. The trusted base includes the sealed compiler,
+generated runtime, manifested toolchain, normal link semantics, a valid
+initialized canary and the specified XNU ABI. Process startup, loader
+work, the host and its signal handlers, asynchronous thread cancellation,
+kernel memory and the optional separate printing driver are outside that
+boundary. The caller supplies sufficient stack and exclusive descriptors.
+These checks apply to the generated object. They do not establish safety
+of arbitrary machine code, a modified linked image or a future OS release.
 
 ## Reproduction
 
@@ -150,21 +181,25 @@ pool exhaustion and failure recovery (`pool`), real timeouts (`expiry`),
 and selecting a multiword result after two partial descriptor reads
 (`typed_race` with the same C client as `race`).
 The [host tests](../spec/native/adamas_scheduler_host_effects_spec.cr)
-also check actual elapsed time, full-pipe cancellation (`pressure`),
-partial writes and duplex sockets (`writing`), interrupted polling, invalid
-watches, close-once reuse and rejected admission. The object tests mutate
-guard loads, branch targets, import attributes and relocation kinds.
-One test client supplies its own guard and failure handler. It changes
-the test canary during a clock call and succeeds only if control reaches
-the failure handler before the scheduler returns.
+inspect the exact selector list in disassembly as well as the sole
+undefined data symbol. They exercise elapsed time, full-pipe cancellation
+(`pressure`), duplex sockets, broken pipes and failed admission. A client
+changes a test-owned canary during a real wait and must observe SIGTRAP.
+Ordinary builds retain the scripted libc tests for short writes, readiness
+races and injected failures. The [kernel probe](../spec/native/fixtures/hosted_scheduler/kernel_probe.c)
+checks the actual helpers against the host clocks, a wide arithmetic
+oracle, interrupted poll, untouched errno and buffers next to a protected
+page, including intentional EFAULT cases. The object tests mutate guard
+loads, failure edges, branch targets, relocations and trap instructions.
 
 The [heap witness](../spec/native/fixtures/hosted_scheduler/heap_probe.c)
 links a [test-only interposer](../spec/native/fixtures/hosted_scheduler/heap_observe.c).
 It counts calls through public allocator, typed and zone APIs during the
-first and subsequent invocations. Direct allocation, libc duplication
-and zone allocation must each trigger the counters outside the measured
-interval. The measured program writes a marker, waits for partial pipe
-input and runs real channel deadlines. The suite also covers EOF,
+first and subsequent invocations. Direct allocation, libc duplication,
+zone allocation and a replacement clock that allocates must each trigger
+the counters outside the measured interval. The replacement clock must
+never run inside an invocation. The measured program writes a marker,
+waits for partial pipe input and runs real channel deadlines. The suite also covers EOF,
 truncation and rejected ownership transfer. A positive count fails the
 test. Zero observed calls are empirical evidence for those paths. Private
 allocator calls and direct VM operations can evade these hooks.

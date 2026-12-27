@@ -32,13 +32,13 @@ describe "scheduled enum matches" do
           return probe(2, &out) != PROBE_OK || out.value != 42;
       }
       C
-    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client, scheduler_imports: [] of String)
+    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client, scheduler_selectors: [] of Int32)
   end
 
   {"debug", "release"}.each do |mode|
     it "transports nested variants and evaluates guarded arms in #{mode}" do
       path = File.join(__DIR__, "fixtures/hosted_scheduler/variants")
-      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read("#{path}.adm"), File.read("#{path}.c"), scheduler_imports: [] of String)
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read("#{path}.adm"), File.read("#{path}.c"), scheduler_selectors: [] of Int32)
     end
   end
 

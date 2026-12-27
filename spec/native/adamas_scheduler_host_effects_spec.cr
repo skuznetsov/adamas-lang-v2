@@ -13,25 +13,26 @@ describe "protected no alloc scheduler calls on Darwin" do
   end
 
   {"debug", "release"}.each do |mode|
-    timer = %w(___error _clock_gettime_nsec_np _poll)
-    read = %w(___error _close _fcntl _poll _read)
-    timed_read = read + %w(_clock_gettime_nsec_np)
+    timer = [-4, -89, 417] # continuous clock, timebase and poll
+    read = [396, 399, 406, 417]
+    timed_read = read + [-4, -89]
     {
       "expiry" => timer, "timeouts" => timer, "deadlines" => timer,
       "direct" => read, "admission" => read, "typed_race" => timed_read,
       "events" => timed_read, "cancel" => timed_read,
-      "writing" => read + %w(_write), "heap_probe" => timed_read + %w(_write),
-      "pressure" => timer + %w(_close _fcntl _write),
-    }.each do |name, imports|
-      it "limits imports and runs #{name} in #{mode}" do
+      "writing" => read + [397], "heap_probe" => timed_read + [397],
+      "pressure" => timer + [399, 406, 397],
+    }.each do |name, selectors|
+      it "limits syscall selectors and runs #{name} in #{mode}" do
         source = File.read(File.join(HOST_FIXTURES, "#{name}.adm"))
         source = source.sub(/fun [^\n]+ : Int32\n/) { |line| line.chomp + " no alloc\n" }
         source.should contain("no alloc")
         client_name = name == "typed_race" ? "race" : name
+        client_name += "_noalloc" if name.in?("deadlines", "direct", "admission", "events", "cancel")
         client = File.read(File.join(HOST_FIXTURES, "#{client_name}.c"))
-        client = client.sub("CLOCK_MONOTONIC", "CLOCK_MONOTONIC_RAW") if name.in?("events", "deadlines")
+        client = "#define AD_TEST_NO_ALLOC 1\n" + client if name == "writing"
         observer = File.join(HOST_FIXTURES, "heap_observe.c") if name == "heap_probe"
-        AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_imports: imports, interposer: observer)
+        AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: selectors, interposer: observer)
       end
     end
 
@@ -40,31 +41,41 @@ describe "protected no alloc scheduler calls on Darwin" do
       AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read("#{path}.adm").sub(" no alloc", ""), File.read("#{path}.c"))
     end
 
-    it "actually takes the failure edge when a test-owned guard changes in #{mode}" do
-      source = "fun sentinel() : Int32 no alloc\n sleep_ms(1)\n 42\nend\n"
+    it "takes the local stack guard failure edge in #{mode}" do
+      source = "fun sentinel() : Int32 no alloc\n sleep_ms(1000)\n 42\nend\n"
       client = <<-C
         #define _DARWIN_C_SOURCE
         #include "scalar_export.h"
-        #include <time.h>
+        #include <signal.h>
+        #include <stdint.h>
+        #include <sys/time.h>
         #include <unistd.h>
-        /* Only this executable supplies a test canary and a recording
-         * failure handler. No stack memory is modified by the witness. */
+        /* Change the test-owned canary while protected scheduler frames are live. */
         uintptr_t __stack_chk_guard = 17;
-        static int changed;
-        _Noreturn void __stack_chk_fail(void) { _exit(changed == 1 ? 0 : 41); }
-        uint64_t clock_gettime_nsec_np(clockid_t id) {
-            if (id != CLOCK_MONOTONIC_RAW) _exit(42);
-            ++changed;
+        static volatile sig_atomic_t changed;
+        static void change_guard(int sig) {
+            (void)sig;
+            if (changed) _exit(45);
             ++__stack_chk_guard;
-            return 0;
+            changed = 1;
+            alarm(3);
+        }
+        static void observe_trap(int sig) {
+            (void)sig;
+            _exit(changed == 1 ? 0 : 41);
         }
         int main(void) {
+            alarm(5);
+            if (signal(SIGALRM, change_guard) == SIG_ERR ||
+                signal(SIGTRAP, observe_trap) == SIG_ERR) return 42;
+            struct itimerval t = {{0, 0}, {0, 5000}};
+            if (setitimer(ITIMER_REAL, &t, NULL)) return 43;
             struct sentinel_result out;
             sentinel(&out);
-            _exit(43);
+            return 44;
         }
         C
-      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_imports: timer)
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: timer)
     end
 
     it "keeps a literal zero wait independent of the clock in #{mode}" do
@@ -82,7 +93,7 @@ describe "protected no alloc scheduler calls on Darwin" do
             return immediate(&out) != IMMEDIATE_OK || out.value != 42;
         }
         C
-      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_imports: [] of String)
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: [] of Int32)
     end
 
     it "observes two real dynamic deadlines and rejects negative durations in #{mode}" do
@@ -113,7 +124,7 @@ describe "protected no alloc scheduler calls on Darwin" do
             return delay(-1, &out) != DELAY_INVALID || out.value != 0;
         }
         C
-      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_imports: timer)
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: timer)
     end
 
     it "moves a write-only descriptor across recursive workers without read or timer imports in #{mode}" do
@@ -145,7 +156,7 @@ describe "protected no alloc scheduler calls on Darwin" do
             return read(p[0], &b, 1) != 1 || b != 42 || read(p[0], &b, 1) || close(p[0]);
         }
         C
-      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_imports: %w(___error _close _fcntl _poll _write))
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: [397, 399, 406, 417])
     end
   end
 
@@ -165,30 +176,48 @@ describe "protected no alloc scheduler calls on Darwin" do
 end
 
 describe AdamasV2::SchedulerHostEffects do
-  it "binds stack protection, raw clock and descriptor flags to their runtime callers" do
+  it "binds kernel templates, arguments and calls to the protected runtime on the pinned target" do
     profile = AdamasV2::SchedulerHostEffects.new(true, true, false, false)
     ir = <<-'IR'
       define internal i64 @ad_now() #0 {
-        %1 = call i64 @clock_gettime_nsec_np(i32 noundef 4) #1
+        %1 = call i64 @ad_sys_ticks() #1
       }
       define internal void @ad_execute() #0 {
-        %2 = call i32 (i32, i32, ...) @"\01_fcntl"(i32 noundef %1, i32 noundef 3, i32 noundef 0) #1
+        %2 = call i32 @ad_sys_flags(i32 noundef %1) #1
+      }
+      define internal i64 @ad_sys_ticks() #0 {
+        %2 = call i64 asm sideeffect "mov x16, #-4\0A\09svc #0x80", "={x0},~{x1},~{x16},~{x17},~{cc},~{memory}"() #2, !srcloc !12
+      }
+      define internal i32 @ad_sys_flags(i32 noundef %0) #0 {
+        %7 = call i64 asm sideeffect "mov x1, #3\0A\09mov x2, #0\0A\09mov x16, #406\0A\09svc #0x80\0A\09cneg x0, x0, cs", "={x0},{x0},~{x1},~{x2},~{x16},~{x17},~{cc},~{memory}"(i64 %6) #2, !srcloc !9
       }
       attributes #0 = { noinline nounwind sspreq }
       IR
-    imports = Set(String).new
-    profile.failure(ir, imports).should be_nil
-    imports.should eq(%w(_clock_gettime_nsec_np _fcntl).to_set)
+    traps = Set(String).new
+    profile.failure(ir, traps).should be_nil
+    traps.should eq(%w(ad_sys_ticks ad_sys_flags).to_set)
+    profile.failure(ir, target: "aarch64-apple-darwin26.0.0").should_not be_nil
     AdamasV2::SchedulerHostEffects.new(true, false, true, true).failure(ir).should_not be_nil
     AdamasV2::SchedulerHostEffects.new(false, true, false, false).failure(ir).should_not be_nil
     {
-      {"sspreq", "nounwind"}, {"i32 noundef 4", "i32 noundef 6"},
-      {"i32 noundef 3", "i32 noundef 4"}, {"ad_execute", "ad_step"},
-      {"@clock_gettime_nsec_np", "%fp"}, {"@clock_gettime_nsec_np", "@malloc"},
-      {"@clock_gettime_nsec_np", "@__stack_chk_fail"},
+      {"sspreq", "nounwind"}, {"x16, #-4", "x16, #-3"}, {"x16, #406", "x16, #397"},
+      {"mov x1, #3", "mov x1, #4"}, {"mov x2, #0", "mov x2, #1"}, {"svc #0x80", "svc #1"},
+      {"cneg x0, x0, cs", "cneg x0, x0, cc"}, {"~{memory}", "~{x3}"}, {"~{cc}", "~{x2}"},
+      {"asm sideeffect", "asm"}, {"i64 %6", "i64 0"}, {"ad_execute", "ad_step"},
+      {"@ad_sys_ticks", "%fp"}, {"@ad_sys_ticks", "@clock_gettime_nsec_np"},
+      {"@ad_sys_ticks", "@__stack_chk_fail"}, {"@ad_sys_ticks", "@malloc"},
+      {"i32 noundef %1", "i32 noundef 3"}, {"define internal i64 @ad_sys_ticks", "define i64 @ad_sys_ticks"},
     }.each do |from, to|
       profile.failure(ir.sub(from, to)).should_not be_nil, to
     end
-    profile.failure(ir + "\n@escaped = global ptr @clock_gettime_nsec_np\n").should_not be_nil
+    transition = ir.lines.find(&.includes?("asm sideeffect")).not_nil!
+    profile.failure(ir.sub(transition, "")).should_not be_nil
+    profile.failure(ir.sub(transition, "#{transition}\n#{transition}")).should_not be_nil
+    profile.failure(ir + "\n#{transition}\n").should_not be_nil
+    profile.failure(ir + "\nmodule asm \"svc #0x80\"\n").should_not be_nil
+    profile.failure(ir + "\n@escaped = global ptr @ad_sys_ticks\n").should_not be_nil
+    %w(read write poll close fcntl clock_gettime_nsec_np __error __stack_chk_fail memcpy memset malloc).each do |name|
+      profile.failure(ir + "\ndeclare i64 @#{name}()\n").should_not be_nil, name
+    end
   end
 end

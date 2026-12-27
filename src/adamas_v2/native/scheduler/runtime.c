@@ -46,12 +46,18 @@ static void ad_wake(ad_run *r, ad_task *t)
 static uint64_t ad_now(ad_run *r)
 {
 #if AD_NO_ALLOC
-    uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+    if (!r->timebase[0] && ad_sys_timebase(r->timebase) != 0) {
+        ad_fail(r, AD_CLOCK, EIO);
+        return 0;
+    }
+    uint64_t now = ad_nanoseconds(ad_sys_ticks(), r->timebase[0], r->timebase[1]);
+    if (!now)
+        ad_fail(r, AD_CLOCK, EIO);
 #else
     uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC);
-#endif
     if (now == 0)
         ad_fail(r, AD_CLOCK, errno);
+#endif
     return now;
 }
 #endif
@@ -97,8 +103,9 @@ static void ad_drop_fd(ad_run *r, ad_task *t)
         fd = r->fds[i];
         r->owners[i] = -1;
         r->fds[i] = -1;
-        if (fd >= 0 && close(fd) < 0) {
-            int e = errno;
+        int rc = fd >= 0 ? ad_sys_close(fd) : 0;
+        if (rc < 0) {
+            int e = AD_ERROR(rc);
             if (!r->cleanup)
                 r->cleanup = e;
             ad_fail(r, AD_CLOSE, e);
@@ -251,9 +258,9 @@ static void ad_read_progress(ad_run *r, ad_task *t)
     int i, id = t->io_id;
     if (!ad_io_owned(r, t, id))
         return;
-    n = read(r->fds[id], bytes, (size_t)(t->width - t->have));
+    n = ad_sys_read(r->fds[id], bytes, (size_t)(t->width - t->have));
     if (n < 0) {
-        int e = errno;
+        int e = AD_ERROR(n);
         if (e == EINTR || e == EAGAIN || e == EWOULDBLOCK)
             return;
         if (e == EBADF)
@@ -316,9 +323,9 @@ static void ad_write_progress(ad_run *r, ad_task *t)
         return;
     for (i = 0; i < remaining; ++i)
         bytes[i] = (unsigned char)(t->prefix >> (8 * (remaining - i - 1)));
-    n = write(r->fds[id], bytes, (size_t)remaining);
+    n = ad_sys_write(r->fds[id], bytes, (size_t)remaining);
     if (n < 0) {
-        int e = errno;
+        int e = AD_ERROR(n);
         if (e == EINTR || e == EAGAIN || e == EWOULDBLOCK)
             return;
         if (e == EBADF)
@@ -453,13 +460,13 @@ static void ad_poll(ad_run *r, uint64_t next)
     if (!n && ms == 0)
         return;
 #if AD_HAS_READ || AD_HAS_WRITE
-    rc = poll(n ? watches : NULL, (nfds_t)n, ms);
+    rc = ad_sys_poll(n ? watches : NULL, (nfds_t)n, ms);
 #else
-    rc = poll(NULL, 0, ms);
+    rc = ad_sys_poll(NULL, 0, ms);
 #endif
     if (rc < 0) {
-        if (errno != EINTR)
-            ad_fail(r, AD_IO, errno);
+        if (AD_ERROR(rc) != EINTR)
+            ad_fail(r, AD_IO, AD_ERROR(rc));
         return;
     }
     if (!rc)
@@ -547,10 +554,10 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
             }
         }
         do {
-            flags = fcntl(fd, F_GETFL, 0);
-        } while (flags < 0 && errno == EINTR);
+            flags = ad_sys_flags(fd);
+        } while (flags < 0 && AD_ERROR(flags) == EINTR);
         if (flags < 0 || !(flags & O_NONBLOCK)) {
-            ad_fail(r, AD_INVALID, flags < 0 ? errno : 0);
+            ad_fail(r, AD_INVALID, flags < 0 ? AD_ERROR(flags) : 0);
             return;
         }
         mode = flags & O_ACCMODE;
@@ -575,10 +582,10 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
             watch.events = ((access & 1) ? POLLIN : 0) |
                            ((access & 2) ? POLLOUT : 0);
             watch.revents = 0;
-            rc = poll(&watch, 1, 0);
-        } while (rc < 0 && errno == EINTR);
+            rc = ad_sys_poll(&watch, 1, 0);
+        } while (rc < 0 && AD_ERROR(rc) == EINTR);
         if (rc < 0) {
-            ad_fail(r, AD_IO, errno);
+            ad_fail(r, AD_IO, AD_ERROR(rc));
             return;
         }
         if (watch.revents & POLLNVAL) {
