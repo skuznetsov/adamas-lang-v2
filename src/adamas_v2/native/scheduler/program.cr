@@ -35,6 +35,16 @@ module AdamasV2
     getter span : SourceSpan
     getter cases = [] of String
     getter? no_alloc : Bool = false
+    # Descriptor identities are frame offsets, including multiword arguments.
+    # Anonymous blocks inherit the enclosing function's offsets unchanged.
+    private alias Descriptor = Tuple(String, Int32)
+    @scope_name = ""
+    @access = {} of Descriptor => Int32
+    @sources = Hash(Descriptor, Array(Descriptor)).new { |h, k| h[k] = [] of Descriptor }
+    @has_io = false
+    @has_timer = false
+    @has_read = false
+    @has_write = false
     @workers = {} of String => Worker
     @frame = Frame.new
 
@@ -64,9 +74,9 @@ module AdamasV2
         when "spawn", "yield_now", "sleep_ms"
           node.call_form.in?(CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect) &&
             !declared.includes?(node.name)
-        when "await_bytes"
-          node.child_count == 2 && node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&
-            !tree.root_c_exports.empty? && !declared.includes?("await_bytes")
+        when "await_bytes", "await_write"
+          node.child_count == (node.name == "await_bytes" ? 2 : 3) && node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&
+            !tree.root_c_exports.empty? && !declared.includes?(node.name)
         when "new"
           next false if node.child_count == 0
           type = tree.resolve(node.children.first)
@@ -118,10 +128,29 @@ module AdamasV2
       @frame = frame_for(@params, export)
       jump(0, @cases.size)
       statements(body, true)
-      @workers.each_value do |worker|
+      @workers.each do |name, worker|
+        @scope_name = name
         @frame = frame_for(worker.params, worker.node)
         jump(worker.entry, @cases.size)
         statements(function_body(worker.node), true)
+      end
+      propagate_access
+    end
+
+    # Propagate both access bits back to each caller before any host slot
+    # can be consumed. At most two additions per descriptor, even on cycles.
+    private def propagate_access : Nil
+      work = @access.keys
+      while target = work.pop?
+        next unless sources = @sources[target]?
+        sources.each do |source|
+          previous = @access[source]? || 0
+          combined = previous | @access[target]
+          if combined != previous
+            @access[source] = combined
+            work << source
+          end
+        end
       end
     end
 
@@ -139,7 +168,7 @@ module AdamasV2
         end
         type = children(param).first
         kind = if path?(type, "BorrowedInt32")
-                 unproven(type, "descriptor admission, reads and cleanup call the host") if @no_alloc
+                 @has_io = true
                  Kind::Descriptor
                elsif exported
                  reject(type, "scheduled exports accept Int32 or BorrowedInt32") unless path?(type, "Int32")

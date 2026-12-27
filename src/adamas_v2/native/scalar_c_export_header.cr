@@ -19,10 +19,11 @@ module AdamasV2
     @parameters : String
     @statuses : Array(Tuple(String, Int32))
     @scheduled = false
+    @scheduled_write = false
 
     SCHEDULER_STATUSES = %w(OK DEADLOCK CLOSED CANCELLED LIMIT INVALID IO SHORT OVERFLOW CLOCK CLOSE LOST)
 
-    def initialize(@name : String, *, scheduled_slots : Array(Bool))
+    def initialize(@name : String, *, scheduled_slots : Array(Int32))
       @scheduled = true
       @kind = ScalarExportKind::Scalar
       @descriptor = false
@@ -30,7 +31,16 @@ module AdamasV2
       @result_type = "int32_t"
       prefix = @name.underscore.upcase
       @statuses = SCHEDULER_STATUSES.map_with_index { |status, index| {"#{prefix}_#{status}", index} }
-      parameters = scheduled_slots.map { |slot| slot ? "int32_t *" : "int32_t" }
+      @scheduled_write = scheduled_slots.any? { |access| access & 2 != 0 }
+      parameters = scheduled_slots.map do |access|
+        case access
+        when 0 then "int32_t"
+        when 1 then "int32_t * /* read */"
+        when 2 then "int32_t * /* write */"
+        when 3 then "int32_t * /* read/write */"
+        else        raise ArgumentError.new("invalid scheduler slot access")
+        end
+      end
       parameters << "struct #{@name}_result *out"
       @parameters = parameters.join(", ")
     end
@@ -136,6 +146,9 @@ module AdamasV2
           io << "/* A run joins all tasks. Inspect value only on OK. detail reports the first\n"
           io << " * failure and cleanup the first close errno. Exclusive nonblocking descriptor\n"
           io << " * slots must be disjoint from out and each other. Transfer writes -1. */\n"
+          if @scheduled_write
+            io << "/* The host owns SIGPIPE policy. A cancelled or failed write can have sent a prefix. */\n"
+          end
           io << "struct #{@name}_result { int32_t value, detail, cleanup; };\n"
         elsif pending = @pending
           io << "/* Zero once. Keep this opaque state exclusive at a stable address until terminal.\n"

@@ -1,0 +1,20 @@
+fun heap_probe(slot : BorrowedInt32, output : BorrowedInt32, mode : Int32) : Int32 no alloc
+  ch = Channel(Int32).new(1)
+  if mode == 1
+    ch.receive_for(2, 40)
+  end
+  worker = spawn do
+    sleep_ms(2)
+    sent = output.await_write(258, 2)
+    word = slot.await_bytes(2)
+    result = word + sent - 2
+    ch.send(result)
+    result
+  end
+  value = ch.receive_for(2000, -3)
+  result = worker.join
+  if result != value
+    return -4
+  end
+  value
+end

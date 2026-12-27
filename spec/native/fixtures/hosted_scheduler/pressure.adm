@@ -1,0 +1,8 @@
+fun pressure(sink : BorrowedInt32, ms : Int32) : Int32 no alloc
+  writer = spawn do
+    sink.await_write(42, 1)
+  end
+  result = writer.join_for(ms, -1)
+  writer.cancel
+  result
+end

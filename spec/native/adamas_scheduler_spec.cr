@@ -89,7 +89,7 @@ describe "cooperative Adamas tasks and channels" do
   end
 
   it "preserves effect admission and system symbol checks" do
-    source = "fun example() : Int32 no alloc\n ch = Channel(Int32).new(1)\n ch.send(1)\n sleep_ms(1)\n ch.receive\nend\n"
+    source = "fun example() : Int32 no alloc\n ch = Channel(Int32).new(1)\n ch.send(1)\n sleep_ms(opaque())\n ch.receive\nend\n"
     AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(source, "cannot prove no alloc", "NoAllocUnproven")
     source = "fun close() : Int32\n ch = Channel(Int32).new\n 1\nend\n"
     AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(source, "already exported by macOS", "UnsupportedSyntax")

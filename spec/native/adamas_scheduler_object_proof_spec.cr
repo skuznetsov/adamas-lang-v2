@@ -5,14 +5,14 @@ require "../../src/adamas_v2"
 require "../../src/adamas_v2/native/scheduler/object_proof"
 require "../support/toolchain_manifest"
 
-private def scheduler_object(directory : String, source : String, common : Bool = false) : Bytes
+private def scheduler_object(directory : String, source : String, common : Bool = false, *, protect_all : Bool = false) : Bytes
   manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
   clang = manifest["tools"]["clang"]["path"].as_s
   path = File.join(directory, "probe.c")
   object = File.join(directory, "probe.o")
   File.write(path, source)
-  args = ["-target", manifest["target"].as_s, "-O1", "-ffreestanding", "-fno-builtin",
-          "-fno-stack-protector", "-fno-jump-tables", common ? "-fcommon" : "-fno-common", "-c", path, "-o", object]
+  args = ["-target", manifest["target"].as_s, "-O1", "-fno-builtin",
+          protect_all ? "-fstack-protector-all" : "-fstack-protector-strong", "-fno-jump-tables", common ? "-fcommon" : "-fno-common", "-c", path, "-o", object]
   log = IO::Memory.new
   Process.run(clang, args, output: log, error: log).success?.should be_true, log.to_s
   File.read(object).to_slice
@@ -25,6 +25,66 @@ private def scheduler_text_header(bytes : Bytes) : Int32
 end
 
 describe AdamasV2::SchedulerObjectProof do
+  it "requires protection and rejects weak, writable and misdirected guard or host references" do
+    directory = File.tempname("scheduler-guard")
+    Dir.mkdir(directory, 0o700)
+    begin
+      proof = AdamasV2::SchedulerObjectProof
+      closed = Set(String).new
+      allowed = %w(_close).to_set
+      leaf = scheduler_object(directory, "int schedule(int x) { return x; }")
+      proof.failure(leaf, "schedule", closed).should eq("missing stack protector")
+      guarded = scheduler_object(directory, "int schedule(int x) { return x; }", protect_all: true)
+      proof.failure(guarded, "schedule", closed).should be_nil
+      source = "extern int close(int); int schedule(int x) { return close(x) + 1; }"
+      bytes = scheduler_object(directory, source, protect_all: true)
+      proof.failure(bytes, "schedule", allowed).should be_nil
+      proof.failure(bytes, "schedule", closed).should eq("unproved import _close")
+      heap = scheduler_object(directory, "extern void *malloc(unsigned long); void *schedule(void) { return malloc(4); }", protect_all: true)
+      proof.failure(heap, "schedule", %w(_malloc).to_set).should eq("unproved import _malloc")
+      partial = scheduler_object(directory, "static __attribute__((noinline)) int helper(int x) { volatile char a[8]; a[0]=x; return a[0]; } int schedule(int x) { return helper(x) + 1; }")
+      proof.failure(partial, "schedule", closed).should eq("missing stack protector")
+
+      little = IO::ByteFormat::LittleEndian
+      word = ->(pos : Int32) { little.decode(UInt32, bytes[pos, 4]) }
+      text = scheduler_text_header(bytes)
+      offset = word.call(text + 48).to_i
+      reloc = word.call(text + 56).to_i
+      count = word.call(text + 60).to_i
+      records = Array.new(count) { |i| reloc + i * 8 }
+      load = records.find { |r| word.call(r + 4) >> 28 == 6 }.not_nil!
+      branch = records.find { |r| word.call(r + 4) >> 28 == 2 }.not_nil!
+      guard = word.call(load + 4) & 0xffffff
+      code = offset + word.call(load).to_i
+      # Turn the GOT load into a store, use a different base, change the
+      # following dereference, or add a displacement to a host call.
+      {
+        {code, word.call(code) ^ 0x00400000_u32},
+        {code, word.call(code) ^ 0x20_u32},
+        {code + 4, 0xd503201f_u32},
+        {offset + word.call(branch).to_i, 0x94000001_u32},
+        {branch + 4, (word.call(branch + 4) & 0xff000000_u32) | guard},
+        {load + 4, (word.call(load + 4) & 0xff000000_u32) | (word.call(branch + 4) & 0xffffff)},
+      }.each do |(pos, value)|
+        damaged = bytes.dup
+        little.encode(value, damaged[pos, 4])
+        proof.failure(damaged, "schedule", allowed).should_not be_nil
+      end
+      command = 32
+      while word.call(command) != 2 # LC_SYMTAB
+        command += word.call(command + 4).to_i
+      end
+      symbol = word.call(command + 8).to_i + guard.to_i * 16
+      {6, 8}.each do |field|
+        damaged = bytes.dup
+        damaged[symbol + field] = 0x40_u8 # weak reference or common size
+        proof.failure(damaged, "schedule", allowed).should eq("invalid imported symbol")
+      end
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+
   it "accepts a self-contained entry and rejects imported, common, indirect and extra exported code" do
     directory = File.tempname("scheduler-proof")
     Dir.mkdir(directory, 0o700)

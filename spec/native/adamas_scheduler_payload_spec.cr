@@ -6,7 +6,7 @@ describe "typed scheduler messages and whole-run no alloc" do
       it "runs #{fixture} through the hosted compiler in #{mode}" do
         path = File.join(__DIR__, "fixtures/hosted_scheduler", fixture)
         AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read("#{path}.adm"), File.read("#{path}.c"),
-          closed_scheduler: fixture != "expiry")
+          scheduler_imports: fixture == "expiry" ? nil : [] of String)
       end
     end
 
@@ -85,12 +85,9 @@ describe "typed scheduler messages and whole-run no alloc" do
   {
     {"struct Leaks\n def initialize(@fd : BorrowedInt32)\n end\nend\nfun run() : Int32 no alloc\n ch = Channel(Leaks).new\n 0\nend", "BorrowedInt32"},
     {"fun run() : Int32 no alloc\n w = spawn do\n  child = spawn do\n   opaque()\n  end\n  child.join\n end\n w.join\nend", "opaque"},
-    {"fun run(fd : BorrowedInt32) : Int32 no alloc\n fd.await_bytes(1)\nend", "descriptor"},
-    {"fun run(ms : Int32) : Int32 no alloc\n ch = Channel(Int32).new\n ch.receive_for(ms, 0)\nend", "host clock"},
-    {"fun run() : Int32 no alloc\n w = spawn do\n  sleep_ms(1)\n  0\n end\n w.join\nend", "host clock"},
+    {"def unused() : Int32 no alloc\n sleep_ms(1)\n opaque()\nend\nyield_now()\n0", "opaque"},
     {"def work() : Int32\n opaque()\nend\nfun run() : Int32 no alloc\n w = spawn work()\n w.join\nend", "opaque"},
     {"fun run() : Int32 no alloc\n w = spawn do\n  Array(Int32).new\n  0\n end\n w.join\nend", "Array"},
-    {"def unused() : Int32 no alloc\n sleep_ms(1)\n 0\nend\nyield_now()\n0", "host clock"},
     {"fun run() : Int32 no alloc\n ch = Channel(Int32).new\n if false\n  ch.send(opaque())\n end\n 0\nend", "opaque"},
   }.each do |source, reason|
     it "rejects an unproved scheduled effect (#{reason}) with a source span" do

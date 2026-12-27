@@ -5,6 +5,7 @@ require "./unions"
 require "./expressions"
 require "./patterns"
 require "./object_proof"
+require "./host_effects"
 
 module AdamasV2
   private class SchedulerProgram
@@ -14,9 +15,35 @@ module AdamasV2
               {{ read_file("#{__DIR__}/runtime.c") }} + "\n" +
               {{ read_file("#{__DIR__}/channels.c") }}
 
+    def host_effects : SchedulerHostEffects
+      SchedulerHostEffects.new(@has_io, @has_timer, @has_read, @has_write)
+    end
+
+    # Share the exact admission directions with the generated C contract.
+    def scheduled_slots : Array(Int32)
+      @params.map_with_index do |(_, kind), slot|
+        kind.descriptor? ? (@access[{"", slot}]? || 1) : 0
+      end
+    end
+
     def source(harness : Bool) : String
       String.build do |io|
-        io << "#define AD_NO_ALLOC " << (no_alloc? ? 1 : 0) << "\n" << RUNTIME << "\n"
+        io << "#define AD_NO_ALLOC " << (no_alloc? ? 1 : 0) << "\n"
+        io << "#define AD_HAS_IO " << (@has_io ? 1 : 0) << "\n"
+        io << "#define AD_HAS_TIMER " << (@has_timer ? 1 : 0) << "\n"
+        io << "#define AD_HAS_READ " << (@has_read ? 1 : 0) << "\n"
+        io << "#define AD_HAS_WRITE " << (@has_write ? 1 : 0) << "\n"
+        io << RUNTIME << "\n"
+        if @has_io
+          io << "static int ad_slot_access(int index) {\n"
+          index = 0
+          scheduled_slots.each do |access|
+            next if access == 0
+            io << "  if (index == #{index}) return #{access};\n"
+            index += 1
+          end
+          io << "  return 0;\n}\n"
+        end
         io << "static void ad_step(ad_run *r, ad_task *t) {\n  int32_t buffer[AD_LOCALS];\n  switch (t->pc) {\n"
         @cases.each_with_index do |action, i|
           io << "  case " << i << ": { " << action << " return; }\n"
@@ -64,7 +91,7 @@ module AdamasV2
   private class LLVMScalarBackend
     def compile_scheduler(program : SchedulerProgram, stage : String, destination : String, mode : String, harness : Bool) : NativeCompileResult
       if name = program.name
-        header = ScalarCExportHeader.new(name, scheduled_slots: program.params.map { |_, kind| kind.descriptor? })
+        header = ScalarCExportHeader.new(name, scheduled_slots: program.scheduled_slots)
         File.write(File.join(stage, "scalar_export.h"), header.declaration)
         ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, stage, program.span)
       end
@@ -76,19 +103,21 @@ module AdamasV2
       args = @toolchain.link_arguments.reject(&.starts_with?("-fuse-ld=")) +
              %w(-std=c11 -Werror -Wno-tautological-compare -fno-color-diagnostics -S -emit-llvm -Xclang -disable-O0-optnone) +
              [path, "-o", ir]
-      args = %w(-ffreestanding -fno-builtin -fno-stack-protector -fno-jump-tables) + args if program.no_alloc?
+      args = %w(-fno-builtin -fstack-protector-all -fno-jump-tables) + args if program.no_alloc?
       env = tool_environment.merge({"CPATH" => nil, "C_INCLUDE_PATH" => nil, "CCC_OVERRIDE_OPTIONS" => nil})
       log = IO::Memory.new
       unless Process.run(@toolchain.tool_path("clang"), args, env: env, output: log, error: log).success?
         raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure, "scheduler compilation failed: #{log.to_s.strip}", program.span)
       end
       stem = File.join(stage, program.name ? "scalar_export" : "module")
-      object = compile_object(stem, File.read(ir), mode, keep_intermediates: false)
+      module_ir = File.read(ir)
+      imports = program.host_effects.verify!(module_ir, program.span) if program.no_alloc?
+      object = compile_object(stem, module_ir, mode, keep_intermediates: false)
       File.delete(path)
       File.delete(ir)
       validate_relocatable_mach_o!(object)
-      if program.no_alloc?
-        SchedulerObjectProof.verify!(object, program.name || (harness ? "ad_schedule" : "main"), program.span)
+      if imports
+        SchedulerObjectProof.verify!(object, program.name || (harness ? "ad_schedule" : "main"), program.span, imports)
       end
       if program.name
         NativeCompileResult.new(nil, nil, export_paths: {

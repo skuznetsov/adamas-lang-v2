@@ -29,9 +29,9 @@ arithmetic and ordered comparisons operate on Int32. String operations
 are limited to literal transport and equality. A dynamic string, mutable
 class, general Array, Slice, pointer, borrowed descriptor, recursive inline
 value or unknown representation has no safe copy rule here. A descriptor
-can still move at spawn in the ordinary I/O profile. A task or channel
-index can only originate in this run. The C boundary accepts Int32 and,
-outside the closed proof, descriptor slots. Task results remain Int32.
+can still move at spawn in both scheduler profiles. A task or channel
+index can only originate in this run. The C boundary accepts Int32 and
+exclusive descriptor slots. Task results remain Int32.
 
 A struct supplies a single empty initializer with typed instance field
 parameters. Closed generic instantiations substitute their own arguments.
@@ -73,42 +73,69 @@ arm. A timeout or drained `receive_or(nil)` leaves `Channel.selected` at -1.
 
 ## Scope of no alloc
 
-Any root or worker marked `no alloc` requires a closed implementation of
-the **whole scheduled invocation**, including other worker bodies, nested
-spawns, dead source branches, cancellation, deadlock and error paths.
+Any root or worker marked `no alloc` requires a proof for the **whole
+scheduled invocation**, including other workers, nested spawns, dead
+source branches, cancellation, deadlock and error paths. An unknown
+effect or an object that falls outside the checks below fails before
+publication. The compiler trusts the sealed frontend, its generated
+runtime, the manifested toolchain and the arm64 Darwin ABI.
 
-1. The compiler classifies effects on the sealed single-unit tree. Existing
-   failure, exception, contract and cleanup checks retain their own routes.
-   The scheduler admits only understood expressions, layouts and workers.
-   Project macro admission recognizes only the exact checked declaration
-   nodes on the same tree. Unknown code cannot acquire this exemption.
-2. The [runtime](../src/adamas_v2/native/scheduler/runtime.c) stores all
-   queues, frames, values and identities in fixed automatic storage.
-   Indefinite channel waits, joins, yields and literal zero timeouts need
-   no host calls. A nonzero or dynamic timeout, real clock, descriptor or
-   opaque call prevents this proof. The ordinary scheduler retains these
-   I/O and timing operations where supported.
-3. The [backend](../src/adamas_v2/native/scheduler/backend.cr) specializes
-   out the host paths and compiles freestanding C without builtins, jump
-   tables or the stack protector for this object only. The stack protector
-   would import the host guard and failure handler. This tradeoff keeps the
-   object self-contained. Fixed array bounds and runtime index validation
-   remain required. The ordinary hosted path retains the toolchain defaults.
-4. After LLVM code generation and before publication, the
-   [object check](../src/adamas_v2/native/scheduler/object_proof.cr)
-   requires a thin arm64 Darwin relocatable with one expected export, zero
-   imports and only admitted code, constants and unwind metadata. It checks
-   table ranges, symbols, relocations and direct branch destinations. It
-   rejects indirect control transfers other than ordinary returns, exception
-   instructions, unsupported sections and unrecognized object forms.
+1. The compiler classifies effects on the sealed single-unit tree.
+   Existing failure, exception, contract and cleanup checks keep their own
+   routes. Only the checked declarations receive project macro admission.
+   A source call to a host function by name receives no exemption.
+2. The [runtime](../src/adamas_v2/native/scheduler/runtime.c) keeps queues,
+   frames, pending values, descriptor ownership, poll arrays and byte
+   buffers in bounded automatic storage. Only the operations present in
+   the lowered program enable host code. The compiler propagates read and
+   write requirements from named workers back to the corresponding
+   argument slots until stable. Anonymous tasks inherit frame offsets.
+   The runtime validates the whole batch before transfer.
+3. The [backend](../src/adamas_v2/native/scheduler/backend.cr) requests
+   `-fstack-protector-all` and disables builtin substitution and jump
+   tables for this profile. The [IR check](../src/adamas_v2/native/scheduler/host_effects.cr)
+   requires LLVM `sspreq` on every definition. It checks direct calls,
+   their generated callers, argument shapes, the Darwin command and clock
+   constants before optimization. The downstream import set comes from
+   calls actually observed in this IR. An optimizer can remove calls.
+4. The [object check](../src/adamas_v2/native/scheduler/object_proof.cr)
+   requires one expected export and bounds the code, constants and compact
+   unwind records of a thin arm64 Darwin relocatable. Each function in
+   the emitted symbol table needs initial and checking canary loads and
+   a direct failure edge. Only matching GOT page and load relocations
+   with the expected register chain can reference the guard. A host
+   function requires a direct zero-addend branch in executable text.
+   Weak, common, unused or unaccounted imports, indirect transfers other
+   than ordinary returns, traps and unsupported object forms fail the check.
 
-This is a compiler guarantee under the trusted frontend, generated C
-runtime, manifested toolchain and target ABI. The object check supplements
-source and storage checks. It cannot establish the semantics of arbitrary
-machine code. The host, loader, executable startup and optional printing
-driver are outside the invocation. The guarantee covers heap allocation.
-It does not ensure sufficient caller stack, progress, success or absence
-of resource limits.
+### Darwin calls and trust boundary
+
+| Lowered operation | Permitted external dependencies |
+| --- | --- |
+| Every protected object | `__stack_chk_guard` as data and `__stack_chk_fail` on corruption |
+| Channels, joins, yields, literal zero timeouts | No additional dependencies |
+| Nonzero or dynamic durations | `clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)`, `poll`, `__error` |
+| Descriptor admission and cleanup | `fcntl(fd, F_GETFL, 0)`, `poll`, `close`, `__error` |
+| Byte transfer | `read` and/or `write` according to the operations used |
+
+The table uses C names. Darwin adds a leading underscore in the object.
+The explicit zero supplies the integer consumed by the
+[Darwin fcntl wrapper](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/cancelable/fcntl-base.c#L31-L83).
+For protected deadlines the [Darwin raw clock path](https://github.com/apple-oss-distributions/Libc/blob/main/gen/clock_gettime.c#L71-L126)
+uses continuous Mach time and the timebase conversion, avoiding the
+wall-clock and boot-time fallback. Ordinary deadlines retain
+`CLOCK_MONOTONIC`. Neither profile mixes clock domains within a run.
+
+The static guarantee covers the generated object. Extending it through
+system calls assumes the platform implementations of these specific
+operations use no user heap during normal execution, including ordinary
+error returns. The caller must provide an initialized host with ordinary
+bindings, stable descriptors and sufficient stack. Loader binding, process
+startup, arbitrary replacements or callbacks, signal handlers, pthread
+cancellation, kernel memory, and the [fatal stack corruption handler](https://github.com/apple-oss-distributions/Libc/blob/main/sys/OpenBSD/stack_protector.c)
+are outside the guarantee. Scheduler task cancellation is covered.
+The optional printing driver is a separate translation unit. These
+checks do not prove arbitrary machine code or libSystem implementations.
 
 ## Reproduction
 
@@ -122,6 +149,27 @@ values (`unions`), task forwarding and self-join rejection (`handles`),
 pool exhaustion and failure recovery (`pool`), real timeouts (`expiry`),
 and selecting a multiword result after two partial descriptor reads
 (`typed_race` with the same C client as `race`).
-The object tests also feed imported, indirect, malformed and misrelocated
-objects to the checker. Recheck after changing the source classifier,
-layouts, runtime, object generator, optimizer, manifest or target ABI.
+The [host tests](../spec/native/adamas_scheduler_host_effects_spec.cr)
+also check actual elapsed time, full-pipe cancellation (`pressure`),
+partial writes and duplex sockets (`writing`), interrupted polling, invalid
+watches, close-once reuse and rejected admission. The object tests mutate
+guard loads, branch targets, import attributes and relocation kinds.
+One test client supplies its own guard and failure handler. It changes
+the test canary during a clock call and succeeds only if control reaches
+the failure handler before the scheduler returns.
+
+The [heap witness](../spec/native/fixtures/hosted_scheduler/heap_probe.c)
+links a [test-only interposer](../spec/native/fixtures/hosted_scheduler/heap_observe.c).
+It counts calls through public allocator, typed and zone APIs during the
+first and subsequent invocations. Direct allocation, libc duplication
+and zone allocation must each trigger the counters outside the measured
+interval. The measured program writes a marker, waits for partial pipe
+input and runs real channel deadlines. The suite also covers EOF,
+truncation and rejected ownership transfer. A positive count fails the
+test. Zero observed calls are empirical evidence for those paths. Private
+allocator calls and direct VM operations can evade these hooks.
+
+Recheck after changing the source classifier, layouts, runtime, IR
+spelling, object generator, optimizer, manifest, SDK, operating system
+or final host bindings. Reassess the platform assumptions on every
+target change.

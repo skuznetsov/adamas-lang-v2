@@ -4,7 +4,7 @@ describe "scheduled enum matches" do
   {"debug", "release"}.each do |mode|
     it "transports nested variants and evaluates guarded arms in #{mode}" do
       path = File.join(__DIR__, "fixtures/hosted_scheduler/variants")
-      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read("#{path}.adm"), File.read("#{path}.c"), closed_scheduler: true)
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read("#{path}.adm"), File.read("#{path}.c"), scheduler_imports: [] of String)
     end
   end
 

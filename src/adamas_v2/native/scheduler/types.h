@@ -13,12 +13,12 @@ enum { AD_MAX_TASKS = 64, AD_MAX_CHANNELS = 64, AD_MAX_FDS = 64, AD_CAPACITY = 6
        AD_LOCALS = 64, AD_ARMS = 8, AD_POOL_WORDS = 4096 };
 enum { AD_OK, AD_DEADLOCK, AD_CLOSED, AD_CANCELLED, AD_LIMIT, AD_INVALID,
        AD_IO, AD_SHORT, AD_OVERFLOW, AD_CLOCK, AD_CLOSE, AD_LOST };
-enum { AD_READY, AD_RUNNING, AD_SEND, AD_RECV, AD_SLEEP, AD_READ,
+enum { AD_READY, AD_RUNNING, AD_SEND, AD_RECV, AD_SLEEP, AD_READ, AD_WRITE,
        AD_JOIN, AD_DONE, AD_STOPPED };
 typedef struct {
     int32_t v[AD_LOCALS], message[AD_LOCALS], result;
     int pc, state, dst, join_id;
-    int read_id, width, have;
+    int io_id, width, have;
     uint32_t prefix;
     uint64_t deadline, ticket;
     int ids[AD_ARMS], arms, selected, rotation, or_closed, message_width;
@@ -50,6 +50,11 @@ static void ad_copy(int32_t *dst, const int32_t *src, int width)
     }
 }
 
+/* The compiler specializes host capabilities for each generated program. */
+#if AD_HAS_IO
+/* Access bits for the statically observed use of a descriptor slot. */
+static int ad_slot_access(int index);
+#endif
 static void ad_step(ad_run *r, ad_task *t);
 /* runtime.c. Set deadline to zero for no timeout. A running task is
  * requeued automatically unless a helper parks or finishes it. */
@@ -61,7 +66,12 @@ static void ad_finish(ad_run *r, ad_task *t, int32_t result);
 static void ad_join(ad_run *r, ad_task *t, int id, int dst, int32_t ms, int32_t fallback);
 static void ad_cancel(ad_run *r, ad_task *t, int id);
 static void ad_sleep(ad_run *r, ad_task *t, int32_t ms);
+#if AD_HAS_READ
 static void ad_read(ad_run *r, ad_task *t, int id, int width, int dst);
+#endif
+#if AD_HAS_WRITE
+static void ad_write(ad_run *r, ad_task *t, int id, int32_t value, int width, int dst);
+#endif
 static void ad_execute(ad_run *r, int32_t *const *slots, int nslots);
 /* channels.c. dst is always a valid local. A receive stores the zero-based
  * arm in selected or -1 for a timeout or closed fallback. */

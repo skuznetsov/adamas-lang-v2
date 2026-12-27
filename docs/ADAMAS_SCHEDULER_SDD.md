@@ -3,7 +3,7 @@
 The experimental hosted Darwin arm64 compiler can run a single `.adm`
 unit as a program or export one blocking C entry point. Tasks within an
 invocation share one scheduler thread. A channel operation, a timer, a
-join and a nonblocking read all suspend through the same ready queue.
+join and nonblocking I/O all suspend through the same ready queue.
 Programs never need to drive the event loop themselves.
 
 ## A producer and a consumer
@@ -88,8 +88,9 @@ end
 ```
 
 Here `no alloc` covers the root, child, suspended message, join and
-scheduler runtime through the emitted object. A descriptor or a wait
-requiring the host clock makes this proof fail. See the
+scheduler runtime through the emitted object. The protected Darwin profile
+also supports descriptor reads, writes and real monotonic timeouts under
+an explicit host contract. See the
 [message layouts and proof boundary](ADAMAS_SCHEDULER_CHANNELS_SDD.md)
 for the exact admitted types, limits and checks.
 
@@ -98,8 +99,8 @@ for the exact admitted types, limits and checks.
 - `spawn do ... end` snapshots local values. Assignments in a child stay
   local. Copies of channel and task handles refer to the same run-local
   objects. `spawn produce(ch, n)` starts a declared `def` with typed
-  arguments. Workers accept copyable message types and, outside the
-  closed allocation proof, moved BorrowedInt32 descriptors.
+  arguments. Workers accept copyable message types and moved
+  BorrowedInt32 descriptors.
   Named workers and exports must produce Int32 through a final expression
   or explicit return. In an anonymous block a final effect such as `send`
   completes with zero. A local first bound inside a branch or loop stays
@@ -139,8 +140,11 @@ A `BorrowedInt32` parameter borrows the **slot** during admission. Its
 content is a descriptor offered for transfer. The host supplies distinct,
 valid, aligned, writable slots, disjoint from the result and with exclusive
 access to each descriptor. Each descriptor must already have `O_NONBLOCK`
-set and must admit reads and a zero-time poll. The scheduler checks
-access flags and probes every watch before replacing any slot with
+set and must admit a zero-time poll and every statically required direction.
+A slot used for both directions requires read/write access. An unused slot
+retains the readable default. Requirements propagate through child tasks,
+including across recursive worker calls. The scheduler checks access
+flags and probes every watch before replacing any slot with
 `-1`. In particular Darwin may report POLLNVAL for an open device.
 A failed preflight leaves the input slots with the caller. The host
 must never close, replace or change the flags of a transferred descriptor.
@@ -153,7 +157,45 @@ width. The [two-reader example](../spec/native/fixtures/hosted_scheduler/race.ad
 transfers one descriptor to a child and another through a second generation,
 selects the first available message and cancels the waiting reader.
 
-Reading a captured slot in a block moves ownership at spawn. Supplying a
+A task writes a big-endian word with `slot.await_write(value, width)`.
+The Int32 value must fit the unsigned width of 1–3 bytes. Completion
+returns the byte count. Invalid widths and out-of-range values fail with
+INVALID before writing that word. After a short write the task retains
+the remaining suffix. EAGAIN or EINTR returns control to the scheduler.
+A full pipe can wait for POLLOUT while another task runs or cancels the
+writer. Bytes already sent remain visible on cancellation or error.
+The exported C prototype labels each slot with its required access.
+The caller owns SIGPIPE policy. To receive IO with EPIPE on a broken
+pipe the host must prevent the default signal termination. The scheduler
+never changes process signal dispositions. See the [duplex example](../spec/native/fixtures/hosted_scheduler/writing.adm).
+
+### Forward one word with a read timeout
+
+```crystal
+fun relay(source : BorrowedInt32, sink : BorrowedInt32, ms : Int32) : Int32 no alloc
+  reader = spawn do
+    source.await_bytes(2)
+  end
+  word = reader.join_for(ms, -2)
+  if word < 0
+    reader.cancel
+    return word
+  end
+  sink.await_write(word, 2)
+end
+```
+
+The worker owns the input. The root keeps the output and starts writing
+only after receiving a complete word. A successful run returns 2 for a
+forwarded word, -1 for clean EOF or -2 for a timed-out join. The explicit
+cancel releases a pending reader. An incomplete word at EOF reports SHORT
+through the C status. The deadline applies to the join. A blocked output
+can still wait indefinitely. A timeout makes the task runnable and does
+not promise a wall-clock upper bound on when it will next run.
+
+### Descriptor lifetime
+
+Using a captured slot for I/O in a block moves ownership at spawn. Supplying a
 descriptor to a named worker also moves it. The compiler tracks descriptor
 slots separately from values. It rejects duplicate moves, use after move,
 copying into a local and transfers in conditional or repeated paths. A
@@ -188,13 +230,13 @@ task can commit a send, including when poll returns readiness at the deadline.
 Each invocation starts with fresh queues, channels, timers and ownership
 tables. A completed or failed invocation leaves no scheduler state for the
 next call. Each run has fixed stack storage for 64 task identities including the root,
-64 channel identities, 64 input descriptors, a 4096-word FIFO pool and
+64 channel identities, 64 descriptors, a 4096-word FIFO pool and
 64 32-bit local words per task including temporaries. Each task also has
 64 words for a suspended message. Task and channel identities last until the run
 ends. A full frame is a compiler diagnostic. Exceeding dynamic capacities
 reports LIMIT. This is single-threaded cooperative concurrency with bounded
 storage. There is no guarantee of termination for an infinite runnable
-task or an idle external reader without a deadline or cancellation path.
+task or an idle external reader or writer without a deadline or cancellation path.
 
 The [backend](../src/adamas_v2/native/scheduler/backend.cr) embeds the C11
 runtime in the compiler and emits helpers and checked operations from
@@ -220,7 +262,7 @@ different failure came first.
 | Status suffix | Meaning |
 | --- | --- |
 | OK | All remaining tasks completed successfully |
-| DEADLOCK | Only internal waiters remain, with no timer or reader |
+| DEADLOCK | Only internal waiters remain, with no timer or pending I/O |
 | CLOSED | Send on a closed channel or unhandled drained receive |
 | CANCELLED | A join observed cancellation |
 | LIMIT | Channel capacity, FIFO storage or run identity limit exceeded |

@@ -88,7 +88,7 @@ module AdamasV2
           return spawn_worker(args.first) if node.name == "spawn" && args.size == 1
           if node.name == "sleep_ms" && args.size == 1
             ms = timeout(args.first)
-            return effect(@no_alloc ? "" : "ad_sleep(r, t, #{ms});")
+            return effect("ad_sleep(r, t, #{ms});")
           end
           return effect("") if node.name == "yield_now" && args.empty?
         when CallForm::IndexRead
@@ -207,12 +207,21 @@ module AdamasV2
         end
         return effect("ad_cancel(r, t, #{id});") if node.name == "cancel" && args.empty?
       when .descriptor?
-        if node.name == "await_bytes" && args.size == 1
-          width = integer(args.first)
-          # Computing the width may itself suspend or spawn a worker.
+        write = node.name == "await_write" && args.size == 2
+        if write || (node.name == "await_bytes" && args.size == 1)
+          value = integer(args.first) if write
+          width = integer(args.last)
+          # Evaluating either argument may suspend or transfer this slot.
           slot = object.descriptor_slot.not_nil!
           reject(receiver, "a moved descriptor cannot be used again") if @frame.moved.includes?(slot)
           @frame.used << slot
+          key = {@scope_name, slot}
+          @access[key] = (@access[key]? || 0) | (write ? 2 : 1)
+          if write
+            @has_write = true
+            return output(node) { |dst| "ad_write(r, t, #{id}, #{value}, #{width}, #{dst});" }
+          end
+          @has_read = true
           return output(node) { |dst| "ad_read(r, t, #{id}, #{width}, #{dst});" }
         end
       else
@@ -225,9 +234,7 @@ module AdamasV2
     end
 
     private def timeout(node : SyntaxNode) : String
-      if @no_alloc && node.integer_literal.try(&.int32_value) != 0
-        unproven(node, "a timed wait requires the host clock and poll")
-      end
+      @has_timer = true unless node.integer_literal.try(&.int32_value) == 0
       integer(node)
     end
 
@@ -269,10 +276,16 @@ module AdamasV2
         reject(call, "spawn requires a declared worker with matching arguments")
       end
       transfer = [] of Int32
+      formal = 0
       args = children(call).map_with_index do |arg, index|
         kind = worker.params[index][1]
         value = typed_value(arg, kind)
-        transfer << value.descriptor_slot.not_nil! if kind.descriptor?
+        if kind.descriptor?
+          slot = value.descriptor_slot.not_nil!
+          transfer << slot
+          @sources[{call.name.not_nil!, formal}] << {@scope_name, slot}
+        end
+        formal += kind.width
         value.words
       end.flatten
       mask = move_mask(call, transfer)

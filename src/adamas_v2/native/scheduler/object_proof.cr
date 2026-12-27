@@ -5,9 +5,13 @@ module AdamasV2
   # verifier for arbitrary machine code. The source restriction establishes
   # the semantics, and this check catches code generation and linkage effects.
   class SchedulerObjectProof
-    def self.verify!(path : String, entry : String, span : SourceSpan) : Nil
+    GUARD        = "___stack_chk_guard"
+    FAIL_HANDLER = "___stack_chk_fail"
+    HOST         = %w(___error _clock_gettime_nsec_np _close _fcntl _poll _read _write)
+
+    def self.verify!(path : String, entry : String, span : SourceSpan, imports : Set(String)) : Nil
       reason = begin
-        failure(File.read(path).to_slice, entry)
+        failure(File.read(path).to_slice, entry, imports)
       rescue error : IO::Error
         "cannot read object"
       end
@@ -17,8 +21,10 @@ module AdamasV2
       end
     end
 
-    def self.failure(bytes : Bytes, entry : String) : String?
-      Parser.new(bytes).check(entry)
+    # A nil profile is for import-free structural probes only. Production
+    # always passes the observed IR calls, even for an empty host profile.
+    def self.failure(bytes : Bytes, entry : String, imports : Set(String)? = nil) : String?
+      Parser.new(bytes, imports).check(entry)
       nil
     rescue error : Invalid
       error.message || "invalid object"
@@ -36,7 +42,14 @@ module AdamasV2
       @symbols = [] of Tuple(Int32, Int32, Int64)
       @branch_relocs = Set(Int64).new
 
-      def initialize(@bytes : Bytes)
+      @imports = {} of Int64 => String
+      @used = Set(String).new
+      @starts = Set(Int64).new
+      @guard_pages = Set(Int64).new
+      @guard_loads = Set(Int64).new
+      @failures = Set(Int64).new
+
+      def initialize(@bytes : Bytes, @allowed : Set(String)?)
       end
 
       private def fail!(reason : String) : NoReturn
@@ -151,6 +164,10 @@ module AdamasV2
               if text
                 fail!("invalid text section flags") unless flags == 0x80000400 || flags == 0x80000000 || flags == 0x00000400
                 fail!("invalid text length") if length == 0 || length % 4 != 0
+              elsif seg == "__LD"
+                # Clang emits S_ATTR_DEBUG compact unwind records for
+                # hosted arm64 functions, each with one text relocation.
+                fail!("invalid compact unwind table") unless flags == 0x02000000 && length == count * 32
               else
                 fail!("executable or unsupported data section") unless {0_i64, 2_i64, 3_i64, 4_i64, 14_i64}.includes?(flags)
               end
@@ -198,8 +215,8 @@ module AdamasV2
         range!(stroff, strsize)
         d = dysym
         locals, extstart, extcount, undstart, undcount = u32(d + 12), u32(d + 16), u32(d + 20), u32(d + 24), u32(d + 28)
-        fail!("imports or invalid dynamic symbol partitions") unless u32(d + 8) == 0 && extstart == locals &&
-                                                                     extcount == 1 && undstart == locals + extcount && undcount == 0 && undstart == nsyms
+        fail!("invalid dynamic symbol partitions") unless u32(d + 8) == 0 && extstart == locals &&
+                                                          extcount == 1 && undstart == locals + extcount && undstart + undcount == nsyms
         (32...80).step(4) { |i| fail!("unsupported dynamic symbol data") unless u32(d + i) == 0 }
         fail!("invalid string table") unless u8(stroff) == 0
         entry_seen = false
@@ -208,6 +225,21 @@ module AdamasV2
           index, type, sect, value = u32(p), u8(p + 4), u8(p + 5), u64(p + 8)
           fail!("invalid symbol index") if index == 0 || index >= strsize
           sym = symbol_name(stroff + index, stroff + strsize)
+          if i >= undstart
+            allowed = @allowed
+            unless allowed && (sym == GUARD || sym == FAIL_HANDLER || (HOST.includes?(sym) && allowed.includes?(sym)))
+              fail!("unproved import #{sym}")
+            end
+            unless type == 0x01 && sect == 0 && value == 0 && u16(p + 6) == 0 && !@imports.has_value?(sym)
+              fail!("invalid imported symbol")
+            end
+            @imports[i] = sym
+            @symbols << {type, sect, value}
+            next
+          end
+          if sym == GUARD || sym == FAIL_HANDLER || HOST.includes?(sym)
+            fail!("shadowed host symbol")
+          end
           # An exported entry may have any valid source name. Known allocator
           # entry points must not be defined as hidden local helpers.
           if i < locals && {"_malloc", "_calloc", "_realloc", "_free", "_aligned_alloc",
@@ -219,6 +251,7 @@ module AdamasV2
           fail!("invalid symbol section") unless sect > 0 && sect <= @sections.size
           s = @sections[sect - 1]
           fail!("symbol outside section") if value < s.address || value - s.address > s.size
+          @starts << value if s.name == "__text" && value < s.address + s.size
           if i < locals
             fail!("unexpected external symbol") unless type == 0x0e
           else
@@ -230,9 +263,42 @@ module AdamasV2
         end
         fail!("missing entry") unless entry_seen
         @sections.each { |s| check_relocations(s) }
+        fail!("unused import") unless @used.size == @imports.size
+        fail!("unpaired stack guard relocation") unless @guard_pages == @guard_loads
         text = @sections.find { |s| s.name == "__text" && s.segment == "__TEXT" }
         fail!("missing text") unless text
         check_instructions(text)
+      end
+
+      private def check_import(s : Section, addr : Int64, sym : String, type : Int64, pc : Int64, length : Int64) : Nil
+        fail!("import outside text") unless s.name == "__text" && length == 2
+        insn = u32(s.offset + addr)
+        if sym == GUARD
+          # Only a zero-addend GOT address and a 64-bit load may refer to
+          # the canary. A store, call or arbitrary page fixup is never safe.
+          if type == 5 && pc == 1 && (insn & 0xffffffe0) == 0x90000000 && (insn & 31) != 31
+            @guard_pages << s.address + addr
+          elsif type == 6 && pc == 0 && (insn & 0xfffffc00) == 0xf9400000 &&
+                (insn & 31) != 31 && ((insn >> 5) & 31) != 31
+            fail!("incomplete stack guard load") if addr < 4 || addr + 8 > s.size
+            page = u32(s.offset + addr - 4)
+            load = u32(s.offset + addr + 4)
+            unless (page & 31) == ((insn >> 5) & 31) && (insn & 31) == ((load >> 5) & 31) &&
+                   (load & 0xfffffc00) == 0xf9400000 && (load & 31) != 31
+              fail!("invalid stack guard load")
+            end
+            @guard_loads << s.address + addr - 4
+          else
+            fail!("invalid stack guard relocation")
+          end
+        else
+          unless type == 2 && pc == 1 && (insn == 0x94000000 || insn == 0x14000000)
+            fail!("invalid host branch relocation")
+          end
+          @branch_relocs << s.address + addr
+          @failures << s.address + addr if sym == FAIL_HANDLER
+        end
+        @used << sym
       end
 
       private def check_relocations(s : Section) : Nil
@@ -245,10 +311,14 @@ module AdamasV2
           length = (bits >> 25) & 3
           external = (bits >> 27) & 1
           type = bits >> 28
-          fail!("unsupported relocation") unless {0_i64, 2_i64, 3_i64, 4_i64}.includes?(type)
           width = 1_i64 << length
           fail!("relocation outside section") if addr > s.size || width > s.size - addr || addr % width != 0
           fail!("duplicate relocation") unless relocated.add?(addr)
+          if external == 1 && (host = @imports[symbol]?)
+            check_import(s, addr, host, type, pc, length)
+            next
+          end
+          fail!("unsupported relocation") unless {0_i64, 2_i64, 3_i64, 4_i64}.includes?(type)
           target_section = if external == 1
                              fail!("invalid relocation symbol") if symbol >= @symbols.size
                              @symbols[symbol][1]
@@ -256,7 +326,12 @@ module AdamasV2
                              fail!("invalid relocation section") unless symbol > 0 && symbol <= @sections.size
                              symbol.to_i
                            end
-          if type == 2
+          if s.segment == "__LD"
+            unless type == 0 && pc == 0 && length == 3 && external == 0 && addr % 32 == 0 &&
+                   @sections[target_section - 1].name == "__text"
+              fail!("invalid compact unwind relocation")
+            end
+          elsif type == 2
             target = @sections[target_section - 1]
             fail!("invalid branch relocation") unless pc == 1 && length == 2 &&
                                                       s.name == "__text" && s.segment == "__TEXT" && target.name == "__text" && target.segment == "__TEXT"
@@ -290,8 +365,24 @@ module AdamasV2
       end
 
       private def check_instructions(s : Section) : Nil
+        # The pinned backend retains a text symbol for each function. Under
+        # -fstack-protector-all each needs both an initial and a checking
+        # load plus a failure edge. One protected helper cannot vouch for
+        # an unprotected entry (or vice versa).
+        guards = 0
+        failure = false
         (s.size // 4).times do |i|
           offset = i * 4
+          if @allowed
+            address = s.address + offset
+            if offset > 0 && @starts.includes?(address)
+              fail!("missing stack protector") unless guards >= 2 && failure
+              guards = 0
+              failure = false
+            end
+            guards += 1 if @guard_pages.includes?(address)
+            failure = true if @failures.includes?(address)
+          end
           insn = u32(s.offset + offset)
           # Only the normal return may use a branch register. In particular,
           # BR and BLR can call code with no symbol or relocation.
@@ -317,6 +408,7 @@ module AdamasV2
             fail!("direct branch outside text") if dest < 0 || dest >= s.size
           end
         end
+        fail!("missing stack protector") if @allowed && (guards < 2 || !failure)
       end
     end
   end

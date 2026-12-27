@@ -50,7 +50,7 @@ module AdamasV2::SpecSupport::HostedCleanup
       .sub("high * 256 + low", sum)
   end
 
-  def self.check(mode : String, extension : String, source : String, client : String, *, trap : Bool = false, descriptor : Bool = false, pending : Bool = false, closed_scheduler : Bool = false) : Nil
+  def self.check(mode : String, extension : String, source : String, client : String, *, trap : Bool = false, descriptor : Bool = false, pending : Bool = false, scheduler_imports : Array(String)? = nil, interposer : String? = nil) : Nil
     manifest_path = AdamasV2::SpecSupport.toolchain_manifest_path
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scope-cleanup") do |directory|
       root = File.join(directory, "main.adm")
@@ -65,13 +65,24 @@ module AdamasV2::SpecSupport::HostedCleanup
                                         product.snapshot.diagnostics.first?.try(&.message)
       paths = product.native_result.not_nil!.export_paths.not_nil!
       manifest = JSON.parse(File.read(manifest_path))
-      if descriptor || pending || closed_scheduler
-        File.read(paths[:header_path]).should contain("exclusive descriptor slot") unless closed_scheduler
+      if descriptor || pending || scheduler_imports
+        header = File.read(paths[:header_path])
+        if scheduler_imports
+          if scheduler_imports.includes?("_write")
+            header.should contain("SIGPIPE")
+            header.should match(/int32_t \* \/\* (read\/)?write \*\//)
+          end
+          if scheduler_imports.includes?("_read")
+            header.should match(/int32_t \* \/\* read(\/write)? \*\//)
+          end
+        else
+          header.should contain("exclusive descriptor slot")
+        end
         nm = File.join(File.dirname(manifest["tools"]["clang"]["path"].as_s), "llvm-nm")
         symbols = IO::Memory.new
         Process.run(nm, ["-u", "-j", paths[:object_path]], output: symbols).success?.should be_true
         imports = pending ? %w(___error _clock_gettime_nsec_np _close _fcntl _poll _read) : %w(___error _close _read)
-        imports.clear if closed_scheduler
+        imports = (scheduler_imports + %w(___stack_chk_fail ___stack_chk_guard)).sort if scheduler_imports
         symbols.to_s.lines.map(&.strip).sort.should eq(imports)
       end
       sdk = manifest["sdk"]
@@ -82,9 +93,16 @@ module AdamasV2::SpecSupport::HostedCleanup
                               witness, "-x", "none",
                               paths[:object_path], "-o", executable]
       log = IO::Memory.new
-      status = Process.run(manifest["tools"]["clang"]["path"].as_s, arguments,
-        env: {"DEVELOPER_DIR" => sdk["developer_dir"].as_s, "SDKROOT" => sdk["path"].as_s},
-        output: log, error: log)
+      clang = manifest["tools"]["clang"]["path"].as_s
+      env = {"DEVELOPER_DIR" => sdk["developer_dir"].as_s, "SDKROOT" => sdk["path"].as_s}
+      if interposer
+        library = File.join(directory, "observe.dylib")
+        flags = manifest["link_arguments"].as_a.map(&.as_s.sub(/\A-fuse-ld=/, "--ld-path="))
+        flags += %w(-std=c11 -Wall -Wextra -Werror -dynamiclib) + [interposer, "-o", library]
+        Process.run(clang, flags, env: env, output: log, error: log).success?.should be_true, log.to_s
+        arguments << library
+      end
+      status = Process.run(clang, arguments, env: env, output: log, error: log)
       status.success?.should be_true, log.to_s
       log = IO::Memory.new
       status = Process.run(executable, output: log, error: log)
