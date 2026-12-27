@@ -87,7 +87,7 @@ module AdamasV2
 
     private def propagate_join(node : SyntaxNode, result : Value) : Value
       source = result.kind.outcome
-      reject(node, "scheduled try requires a fallible join") unless source
+      reject(node, "scheduled try requires a fallible join") unless source && !result.kind.settled?
       target = @frame.failure
       reject(node, "try requires an enclosing fallible worker") unless target
       error = Value.new(result.words[1..], source)
@@ -99,26 +99,30 @@ module AdamasV2
 
     # The first discriminator separates success from error, even when both
     # are Int32. An error union has a second, nominal discriminator.
-    private def outcome_pattern(node : SyntaxNode, kind : Kind, error : Kind,
+    private def outcome_pattern(node : SyntaxNode, kind : Kind, error : Kind?,
                                 bindings : Array(PatternBinding), names : Set(String)) : Pattern
-      if (node.kind.var? || node.kind.call?) && node.name == "ok"
-        if node.child_count == 0 && (node.kind.var? || node.call_form == CallForm::Implicit)
-          success = pattern_wildcard(Kind::Int)
-        elsif node.call_form == CallForm::ParenthesizedDirect && node.child_count == 1
+      capture_error = kind.settled? && error && node.name == "error"
+      if (node.kind.var? || node.kind.call?) && (node.name == "ok" || capture_error)
+        field = capture_error ? error.not_nil! : Kind::Int
+        if node.call_form == CallForm::ParenthesizedDirect && node.child_count == 1
           arg = children(node).first
           bare = arg.kind.var? || (arg.kind.call? && arg.call_form == CallForm::Implicit)
           unless bare && arg.child_count == 0 && (name = arg.name) && name != "self" && name != "_" &&
                  name.matches?(/\A[a-z_][a-zA-Z0-9_]*\z/) && @tree.revision.bytes[arg.span.start_byte.to_i32...arg.span.end_byte.to_i32] == name.to_slice
-            reject(arg, "expected a name in ok(name)")
+            reject(arg, "expected a name in #{node.name}(name)")
           end
           names << name
-          bindings << PatternBinding.new(name, Kind::Int, 1)
-          success = pattern_wildcard(Kind::Int)
-        else
-          reject(node, "expected ok or ok(name) in a fallible match")
+          bindings << PatternBinding.new(name, field, 1)
+        elsif node.child_count != 0 || !(node.kind.var? || node.call_form == CallForm::Implicit)
+          reject(node, "expected #{node.name} or #{node.name}(name) in a fallible match")
         end
-        return Pattern.new(kind, 0, [success])
+        return Pattern.new(kind, capture_error ? 1 : 0, [pattern_wildcard(field)])
       end
+      if kind.settled? && node.name == "cancelled" && node.child_count == 0 &&
+         (node.kind.var? || (node.kind.call? && node.call_form == CallForm::Implicit))
+        return Pattern.new(kind, error ? 2 : 1, [] of Pattern)
+      end
+      reject(node, "expected ok or cancelled for an infallible task") unless error
       if error.alternatives.empty?
         pattern = parse_scheduler_pattern(node, error, 1, bindings, names)
       else

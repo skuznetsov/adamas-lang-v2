@@ -13,10 +13,11 @@ module AdamasV2
     getter? handles : ::Bool
     getter failure : SchedulerValueType?
     getter outcome : SchedulerValueType?
+    getter? settled : ::Bool
 
     def initialize(@name : String, @width = 1, *, @element = nil, @fields = [] of SchedulerValueType,
                    @variants = {} of String => Array(SchedulerValueType), @indexed = false,
-                   @alternatives = [] of SchedulerValueType, @failure = nil, @outcome = nil)
+                   @alternatives = [] of SchedulerValueType, @failure = nil, @outcome = nil, @settled = false)
       @handles = @name == "Task" || !@failure.nil? || !@element.nil? || @fields.any?(&.handles?) ||
                  @variants.any? { |_, fields| fields.any?(&.handles?) } || @alternatives.any?(&.handles?)
     end
@@ -256,7 +257,12 @@ module AdamasV2
 
     private def fixed_array(node : SyntaxNode, element : Kind, size : SyntaxNode) : Kind
       n = size.integer_literal.try(&.int32_value)
-      reject(size, "a static message array requires 1..64 words") unless n && n.in?(1..(64 // element.width))
+      reject(size, "a static message array requires 1..64 words") unless n
+      fixed_array(size, element, n)
+    end
+
+    private def fixed_array(node : SyntaxNode, element : Kind, n : Int32) : Kind
+      reject(node, "a static message array requires 1..64 words") unless n.in?(1..(64 // element.width))
       key = "StaticArray(#{element},#{n})"
       @types[key] ||= Kind.new(key, element.width * n, fields: Array.new(n, element), indexed: true)
     end

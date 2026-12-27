@@ -11,7 +11,7 @@ module AdamasV2
         node.children.skip(1).each do |child|
           each_match_pattern_leaf(node_for(child), true, &block)
         end
-      elsif node.kind.call? && node.name == "ok" && node.children.size == 1
+      elsif node.kind.call? && node.name.in?("ok", "error") && node.children.size == 1
         each_match_pattern_leaf(node_for(node.children.first), true, &block)
       else
         name = node.name

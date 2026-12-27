@@ -97,6 +97,9 @@ module AdamasV2
           if node.name == "[]" && args.size == 2
             value = expression(args.first)
             index = args.last.integer_literal.try(&.int32_value)
+            if !index && settlement_array?(value.kind)
+              return settlement_index(node, value, args.last)
+            end
             reject(node, "scheduled indexing requires a tuple or static array and a constant Int32") unless value.kind.indexed? && index
             return project_field(node, value, index)
           end
@@ -153,8 +156,9 @@ module AdamasV2
         reject(node, "expected a scheduled field constructor") if kind.indexed? || kind.fields.empty?
         return Value.new(arguments(node, kind.fields, args), kind)
       end
-      if path?(receiver, "Task") && node.name == "first_success"
-        return first_success(node, args, allow_outcome)
+      if path?(receiver, "Task")
+        return first_success(node, args, allow_outcome) if node.name == "first_success"
+        return all_settled(node, args) if node.name == "all_settled"
       end
       if path?(receiver, "Channel")
         if node.name == "selected" && args.empty?
@@ -176,6 +180,9 @@ module AdamasV2
         reject(node, "unknown scheduled Channel operation")
       end
       object = expression(receiver)
+      if node.name == "size" && args.empty? && settlement_array?(object.kind)
+        return Value.new(object.kind.fields.size.to_s, Kind::Int)
+      end
       id = object.code
       if args.empty? && (index = object.kind.readers[node.name]?)
         return project_field(node, object, index)

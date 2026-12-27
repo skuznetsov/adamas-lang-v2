@@ -50,6 +50,7 @@ module AdamasV2
     @has_scope = false
     @has_failure = false
     @has_race = false
+    @has_settlement = false
     @has_io = false
     @has_timer = false
     @has_read = false

@@ -30,6 +30,18 @@ private def match_with_value(node : AdamasV2::SyntaxNode, value : String?) : Ada
 end
 
 describe "Experimental Adamas contextual match syntax" do
+  it "binds an error payload only within the match arm and its guard" do
+    result = parse_adamas_match("match read()\nwhen error(reason) if reason > 0 then reason\nelse 0\nend\nreason")
+    result.status.complete?.should be_true, result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    tree.nodes.count { |node| node.kind.var? && node.name == "reason" }.should eq(2)
+    tree.resolve(tree.resolve(tree.root).children.last).kind.call?.should be_true
+
+    ordinary = parse_adamas_match("case read()\nwhen error(reason) then reason\nend")
+    ordinary.status.complete?.should be_true, ordinary.issue.try(&.message)
+    ordinary.tree.not_nil!.nodes.any? { |node| node.kind.var? && node.name == "reason" }.should be_false
+  end
+
   it "keeps an ok wildcard outside the admitted pattern syntax" do
     result = parse_adamas_match("match read()\nwhen ok(_) then 1\nelse 0\nend")
     result.status.complete?.should be_false

@@ -294,6 +294,10 @@ static void ad_cancel_tree(ad_run *r, uint64_t victims)
     }
     for (i = 0; i < r->count; ++i) {
         ad_task *waiter = &r->tasks[i];
+#if AD_HAS_SETTLEMENT
+        if (waiter->state == AD_SETTLE && r->tasks[waiter->join_id].state == AD_STOPPED)
+            ad_wake(r, waiter);
+#endif
         if (waiter->state == AD_JOIN && r->tasks[waiter->join_id].state == AD_STOPPED) {
             ad_fail(r, AD_CANCELLED, waiter->join_id);
             break;
@@ -351,6 +355,10 @@ static void ad_finish(ad_run *r, ad_task *t, int32_t result)
 #endif
     for (i = 0; i < r->count; ++i) {
         ad_task *waiter = &r->tasks[i];
+#if AD_HAS_SETTLEMENT
+        if (waiter->state == AD_SETTLE && waiter->join_id == id)
+            ad_wake(r, waiter);
+#endif
         if (waiter->state == AD_JOIN && waiter->join_id == id) {
             waiter->v[waiter->dst] = result;
             ad_wake(r, waiter);
@@ -471,6 +479,64 @@ static void ad_first_success(ad_run *r, ad_task *t, const int *ids, int arms, in
     t->width = width;
     t->state = AD_RACE;
     ad_race_decide(r, t);
+}
+#endif
+
+#if AD_HAS_SETTLEMENT
+/* The list has already been evaluated. All children remain runnable while
+ * the collector waits on one live member. A cancelled child is a row, not
+ * a failed join. No handle or reference survives in the result array. */
+static int ad_all_settled(ad_run *r, ad_task *t, const int *ids, int count, int dst, int width)
+{
+    int i, pending = -1, owner = (int)(t - r->tasks);
+    if (!t->active || !ids || count <= 0 || !ad_local(dst) || width < 0 || width >= AD_LOCALS) {
+        ad_fail(r, AD_INVALID, 0);
+        return 0;
+    }
+    int stride = width ? width + 1 : 2;
+    if (count > (AD_LOCALS - dst) / stride) {
+        ad_fail(r, AD_INVALID, count);
+        return 0;
+    }
+    for (i = 0; i < count; ++i) {
+        int id = ids[i];
+        if (id <= 0 || id >= r->count || r->tasks[id].state == AD_FREE ||
+            r->tasks[id].parent != owner || r->tasks[id].group != t->active) {
+            ad_fail(r, AD_INVALID, id);
+            return 0;
+        }
+        ad_task *child = &r->tasks[id];
+#if AD_HAS_FAILURE
+        if (child->failure_width && child->failure_width != width) {
+            ad_fail(r, AD_INVALID, id);
+            return 0;
+        }
+#endif
+        if (child->state != AD_DONE && child->state != AD_STOPPED && pending < 0)
+            pending = id;
+    }
+    if (pending >= 0) {
+        t->join_id = pending;
+        t->state = AD_SETTLE;
+        return 0;
+    }
+    for (i = 0; i < count; ++i) {
+        ad_task *child = &r->tasks[ids[i]];
+        int32_t *row = &t->v[dst + i * stride];
+        ad_zero(row, (size_t)stride * sizeof(*row));
+        if (child->state == AD_STOPPED) {
+            row[0] = width ? 2 : 1;
+#if AD_HAS_FAILURE
+        } else if (child->failure_width) {
+            row[0] = 1;
+            ad_copy(row + 1, child->message, width);
+            child->observed = 1;
+#endif
+        } else {
+            row[1] = child->result;
+        }
+    }
+    return 1;
 }
 #endif
 

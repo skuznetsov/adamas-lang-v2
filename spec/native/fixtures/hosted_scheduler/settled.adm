@@ -1,0 +1,67 @@
+enum RegionError
+  Unavailable(region : Int32, code : Int32)
+end
+
+def query(region : Int32, delay : Int32, value : Int32, should_fail : Bool,
+          gate : Channel(Int32), started : Channel(Int32), should_block : Bool) : Int32 fails RegionError no alloc
+  if should_block
+    started.send(region)
+    gate.receive
+  end
+  sleep_ms(delay)
+  if should_fail
+    fail => RegionError::Unavailable(region, value)
+  end
+  value
+end
+
+fun settled(mode : Int32) : Int32 no alloc
+  scope do
+    if mode == 1
+      gate = Channel(Int32).new
+      started = Channel(Int32).new
+      total = 0
+      a = spawn query(1, 7, 0, false, gate, started, false)
+      match a.join
+      when ok(value) then total = total * 1000 + 100 + value
+      when RegionError::Unavailable(region, code) then total = total * 1000 + 200 + region + code
+      end
+      b = spawn query(2, 3, 17, true, gate, started, false)
+      match b.join
+      when ok(value) then total = total * 1000 + 100 + value
+      when RegionError::Unavailable(region, code) then total = total * 1000 + 200 + region + code
+      end
+      c = spawn query(3, 5, 30, false, gate, started, false)
+      match c.join
+      when ok(value) then total = total * 1000 + 100 + value
+      when RegionError::Unavailable(region, code) then total = total * 1000 + 200 + region + code
+      end
+      return total
+    end
+
+    gate = Channel(Int32).new
+    started = Channel(Int32).new
+    a = spawn query(1, 7, 0, false, gate, started, false)
+    b = spawn query(2, 3, 17, mode != 2, gate, started, mode == 2)
+    c = spawn query(3, 5, 30, false, gate, started, false)
+    if mode == 2
+      started.receive
+      yield_now()
+      b.cancel
+    end
+
+    tasks = {a, b, c}
+    results = Task.all_settled(tasks)
+    i = 0
+    total = 0
+    while i < results.size
+      match results[i]
+      when ok(value) then total = total * 1000 + 100 + value
+      when RegionError::Unavailable(region, code) then total = total * 1000 + 200 + region + code
+      when cancelled then total = total * 1000 + 300
+      end
+      i += 1
+    end
+    total
+  end
+end

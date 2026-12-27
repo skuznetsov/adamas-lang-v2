@@ -273,6 +273,45 @@ end
   suppresses the result. Existing run errors take precedence. Cancellation
   cannot restore bytes already read or undo a write.
 
+## Ordered task settlement
+
+Launch independent requests before waiting for them. The
+[regional query example](../spec/native/fixtures/hosted_scheduler/settled.adm)
+uses three simulated requests. Their delays are 7, 3 and 5 ms. The second
+request fails first. The following loop still visits the regions in launch
+order because that is the order supplied in `tasks`.
+
+```crystal
+tasks = {first, second, third}
+results = Task.all_settled(tasks)
+i = 0
+total = 0
+while i < results.size
+  match results[i]
+  when ok(value) then total += value
+  when RegionError::Unavailable(region, code) then total -= code
+  when cancelled then total -= 1
+  end
+  i += 1
+end
+```
+
+Within `scope`, pass a nonempty tuple, a fixed array of task handles or
+positional arguments such as `Task.all_settled(first, second, third)`.
+Supply direct children of the current scope with the same task type,
+including the exact error domain. Repeated handles repeat the row.
+A cancellation before or during collection is a `cancelled` row. Other
+tasks keep running. A scheduler error such as a failed close still ends
+the invocation. Collecting observes every typed failure in the batch.
+
+The result is a fixed-size, by-value array. Match a successful row with
+`ok(value)`, a failure with its typed pattern or `error(reason)`, and a
+stopped task with `cancelled`. Plain tasks have only success and cancellation.
+The index must be an Int32. An invalid literal fails compilation. A dynamic
+index outside the array returns INVALID with the index in detail. Each row
+takes one tag word plus space for the larger of the success and failure
+payloads. The array and live locals must fit in the existing 64-word frame.
+
 ## Task lifetime and wait semantics
 
 - `spawn do ... end` snapshots local values. Assignments in a child stay

@@ -82,8 +82,8 @@ module AdamasV2
 
     private def parse_scheduler_pattern(node : SyntaxNode, kind : Kind, offset : Int32,
                                         bindings : Array(PatternBinding), names : Set(String)) : Pattern
-      if error = kind.outcome
-        return outcome_pattern(node, kind, error, bindings, names)
+      if kind.settled? || kind.outcome
+        return outcome_pattern(node, kind, kind.outcome, bindings, names)
       end
       return pattern_wildcard(kind) if node.kind.wildcard_pattern?
       if node.kind.var? && node.child_count == 0

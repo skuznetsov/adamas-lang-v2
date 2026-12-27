@@ -76,6 +76,13 @@ arm. A timeout or drained `receive_or(nil)` leaves `Channel.selected` at -1.
   the monotonic completion order. Ticket exhaustion reports LIMIT before
   wraparound. A 64-bit mask identifies losing roots for the bounded
   cancellation walk. No task or run fields are added.
+- [Ordered settlement](ADAMAS_SCHEDULER_SDD.md#ordered-task-settlement)
+  evaluates task handles once, checks membership and parks on one live
+  child at a time. All children can progress while the collector waits.
+  Completion and cancellation both wake the collector to recheck the
+  batch. Only terminal results are copied into bounded frame storage.
+  The collector reuses the join index. No additional per-task storage
+  is required.
 - The 64 channel identities share 4096 FIFO words. Each creation reserves
   `capacity * width` until its [owning scope](ADAMAS_SCHEDULER_SDD.md#structured-task-scopes)
   or the run ends. Rendezvous costs zero
