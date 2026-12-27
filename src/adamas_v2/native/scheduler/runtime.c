@@ -908,7 +908,8 @@ static uint64_t ad_expire(ad_run *r)
         }
         if (t->deadline <= now) {
             if (t->state == AD_RECV) {
-                ad_copy(&t->v[t->dst], t->message, t->message_width);
+                if (t->receive_mode != AD_RECV_LISTEN)
+                    ad_copy(&t->v[t->dst], t->message, t->message_width);
                 t->selected = -1;
             } else if (t->state == AD_JOIN) {
                 t->v[t->dst] = t->fallback;

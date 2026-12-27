@@ -381,15 +381,18 @@ page, including intentional EFAULT cases. The object tests mutate guard
 loads, failure edges, branch targets, relocations and trap instructions.
 
 The `timeline`, `settled`, `continuations`,
-[`completions`](../spec/native/fixtures/hosted_scheduler/completions.c) and
-[`awaiting`](../spec/native/fixtures/hosted_scheduler/awaiting.c)
+[`completions`](../spec/native/fixtures/hosted_scheduler/completions.c),
+[`awaiting`](../spec/native/fixtures/hosted_scheduler/awaiting.c) and
+[`listening`](../spec/native/fixtures/hosted_scheduler/listening.c)
 clients each link a native export and its replay counterpart. Each
 invocation checks the allocation and release counters. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
 also insert a call to `malloc` inside the unoptimized LLVM bodies of the
 replay helpers, batch collector, continuation step, cursor registration,
 next delivery, wake check, child validation and row copy. For
 [`await`](ADAMAS_SCHEDULER_SDD.md#awaiting-a-task) the tests inject into
-`ad_join`, `ad_observe_join` and `ad_finish_error`. Each mutation must
+`ad_join`, `ad_observe_join` and `ad_finish_error`. For
+[`listen`](ADAMAS_SCHEDULER_SDD.md#listening-to-channel-events) they cover
+`ad_step`, `ad_recv`, `ad_receive_closed` and `ad_expire`. Each mutation must
 report `NoAllocUnproven` for the affected helper and leave no published files.
 The tests also compare AArch64 release objects and headers from the
 `await` and `.join` spellings in native and replay builds.

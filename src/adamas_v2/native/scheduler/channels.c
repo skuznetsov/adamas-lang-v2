@@ -66,11 +66,15 @@ static void ad_received(ad_task *t, int arm, const int32_t *value, int width) {
 
 static void ad_receive_closed(ad_run *r, ad_task *t, int arm, int id) {
     if (t->arms > 1) t->rotation = (arm + 1) % t->arms;
-    if (!t->or_closed) {
+    if (t->receive_mode == AD_RECV_STRICT) {
         ad_fail(r, AD_CLOSED, id);
         return;
     }
-    ad_copy(&t->v[t->dst], t->message, t->message_width);
+    /* A drained listener exits without manufacturing a message or an idle tick. */
+    if (t->receive_mode == AD_RECV_LISTEN)
+        t->receive_mode = AD_RECV_DRAINED;
+    else
+        ad_copy(&t->v[t->dst], t->message, t->message_width);
     t->selected = -1;
 }
 
@@ -229,11 +233,14 @@ static void ad_send(ad_run *r, ad_task *t, int id, int tag, int width,
 }
 
 static void ad_recv(ad_run *r, ad_task *t, const int *ids, int arms, int tag,
-                    int width, int dst, int32_t ms, const int32_t *fallback, int or_closed) {
+                    int width, int dst, int32_t ms, const int32_t *fallback, int receive_mode) {
     int i, j, arm, id;
     if (!ad_local_valid(r, dst, width)) return;
     if (!ids || arms < 1 || arms > AD_ARMS || ms < -1 ||
-        (!fallback && (ms >= 0 || or_closed))) {
+        receive_mode < AD_RECV_STRICT || receive_mode > AD_RECV_LISTEN ||
+        (receive_mode == AD_RECV_LISTEN
+             ? (arms != 1 || ms == 0 || fallback)
+             : (!fallback && (ms >= 0 || receive_mode == AD_RECV_OR)))) {
         ad_fail(r, AD_INVALID, arms);
         return;
     }
@@ -251,7 +258,7 @@ static void ad_recv(ad_run *r, ad_task *t, const int *ids, int arms, int tag,
     t->arms = arms;
     t->message_width = width;
     if (fallback) ad_copy(t->message, fallback, width);
-    t->or_closed = or_closed;
+    t->receive_mode = receive_mode;
     t->selected = -1;
     for (i = 0; i < arms; ++i) t->ids[i] = ids[i];
     for (i = 0; i < arms; ++i) {

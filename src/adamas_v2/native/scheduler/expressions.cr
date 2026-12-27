@@ -285,7 +285,7 @@ module AdamasV2
     private def receive(node : SyntaxNode, kind : Kind, ids : Array(String), ms : String?, fallback : Value?, or_closed : Bool) : Value
       output(node, kind) do |dst|
         prefix = fallback ? pack(fallback) : ""
-        "#{guard_timeout(ms)}#{prefix}ad_recv(r, t, (const int[]){#{ids.join(", ")}}, #{ids.size}, #{transport(kind)}, #{dst}, #{ms || -1}, #{fallback ? "buffer" : "NULL"}, #{or_closed ? 1 : 0});"
+        "#{guard_timeout(ms)}#{prefix}ad_recv(r, t, (const int[]){#{ids.join(", ")}}, #{ids.size}, #{transport(kind)}, #{dst}, #{ms || -1}, #{fallback ? "buffer" : "NULL"}, #{or_closed ? "AD_RECV_OR" : "AD_RECV_STRICT"});"
       end
     end
 

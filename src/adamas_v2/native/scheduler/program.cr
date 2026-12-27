@@ -321,6 +321,21 @@ module AdamasV2
       @frame.slots = slots
     end
 
+    # A listener, like a while loop, owns only its innermost break/next
+    # targets and unwinds only scopes entered inside that loop.
+    private def local_loop(start : Int32, &) : Int32
+      previous_scopes = @frame.loop_scopes
+      @frame.loop_scopes = @frame.scopes.size
+      previous_head, previous_breaks = @frame.loop_head, @frame.breaks
+      @frame.loop_head, @frame.breaks = start, [] of Int32
+      yield
+      done = @cases.size
+      @frame.breaks.each { |pc| jump(pc, done) }
+      @frame.loop_head, @frame.breaks = previous_head, previous_breaks
+      @frame.loop_scopes = previous_scopes
+      done
+    end
+
     private def statement(node : SyntaxNode, tail : Bool) : Nil
       parts = children(node)
       # Scratch values survive suspension through their consuming step.
@@ -330,6 +345,9 @@ module AdamasV2
         call, block = parts
         if self.class.scope_call?(call) && @name != "scope" && !@workers.has_key?("scope")
           return task_scope(block, tail)
+        end
+        if listener_call?(call, "listen") && @name != "listen" && !@workers.has_key?("listen")
+          return listen(call, block, tail)
         end
       elsif node.kind.call? && node.name == "cancel" && node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&
             parts.size == 1 && parts.first.kind.call? && parts.first.name == "scope" && parts.first.child_count == 0 &&
@@ -366,16 +384,10 @@ module AdamasV2
         @frame.depth -= 1
         @frame.slots = base
         branch = reserve
-        previous_scopes = @frame.loop_scopes
-        @frame.loop_scopes = @frame.scopes.size
-        previous_head, previous_breaks = @frame.loop_head, @frame.breaks
-        @frame.loop_head, @frame.breaks = start, [] of Int32
-        scoped(parts[1])
-        jump(reserve, start)
-        done = @cases.size
-        @frame.breaks.each { |pc| jump(pc, done) }
-        @frame.loop_head, @frame.breaks = previous_head, previous_breaks
-        @frame.loop_scopes = previous_scopes
+        done = local_loop(start) do
+          scoped(parts[1])
+          jump(reserve, start)
+        end
         yes, no = branch + 1, done
         yes, no = no, yes if node.kind.until?
         @cases[branch] = "t->pc = #{test} ? #{yes} : #{no};"

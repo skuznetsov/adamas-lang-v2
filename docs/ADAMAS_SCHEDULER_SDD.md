@@ -96,6 +96,79 @@ A hosted caller must supply the initialized stack canary as data. See the
 [message layouts and proof boundary](ADAMAS_SCHEDULER_CHANNELS_SDD.md)
 for the exact admitted types, limits and checks.
 
+## Listening to channel events
+
+A listener waits for one message, runs one handler in the current task
+and repeats. Each handler and the listener itself have their own
+`do ... end` pair. Indentation has no effect on their boundaries.
+
+```crystal
+enum Scan
+  Page(region : Int32, count : Int32)
+  Done
+end
+
+fun count_pages(wanted : Int32) : Int32 no alloc
+  scope do
+    events = Channel(Scan).new
+    producer = spawn do
+      events.send(Scan::Page(1, 42))
+      events.send(Scan::Done)
+      0
+    end
+    total = 0
+    listen events do
+      on Scan::Page do |region, count|
+        if region == wanted
+          total += count
+        end
+      end
+      on Scan::Done do
+        break
+      end
+      on idle_ms(1000) do
+        return -1
+      end
+    end
+    total + producer.join
+  end
+end
+```
+
+- Cover each enum variant once. Parameters follow the declared payload
+  order, are read-only and belong only to that block. Use `_` to discard
+  a field. For the entire value of any supported `Channel(T)`, write one
+  `on message do |value| ... end` instead of the variant handlers. Use a
+  nested `match` for further tests. The optional idle block takes no
+  parameters. A worker or export named `listen` disables the intrinsic.
+  The other header names are contextual inside the listener.
+- The channel expression and optional interval are evaluated once on
+  entry. The interval must be a positive Int32. Nonpositive literals
+  fail compilation and a nonpositive dynamic value returns `INVALID`
+  before the first receive. A fresh idle deadline starts every time
+  the receiver parks. Continuous inactivity can trigger repeated calls.
+  A suspended handler has no idle timer. In replay, a producer that
+  wakes at the receive deadline cannot undo that expiry. Its message
+  is still eligible for the next receive.
+- Queued messages drain in FIFO order. Closing an empty channel ends
+  the listener, including one already parked. Closure never invokes
+  the idle handler or invents a payload. As for a single receive,
+  `Channel.selected` is 0 on delivery and -1 on timeout or drained close.
+  A later receive in the same task can change it.
+- `next` waits again and `break` leaves the listener. They target the
+  innermost loop and unwind only the scopes crossed. `return` exits
+  the enclosing task. A handler may suspend at `await` or a channel
+  operation. Producers still obey channel capacity while it runs.
+  Use explicit `spawn` for concurrent work. A listener creates no
+  implicit task or subscription and leaves an open channel open.
+
+The [lowering](../src/adamas_v2/native/scheduler/listener.cr) reserves
+one channel word, one word for an optional interval and one typed receive
+slot in the existing 64-word task frame. Handler parameters refer to the
+received fields until the next iteration. The [whole-invocation proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#scope-of-no-alloc)
+includes every handler, the operands, close and timer paths. The ordinary
+receiver and the listener share the waiter queue and cancellation rules.
+
 ## Structured task scopes
 
 ```crystal
@@ -765,6 +838,14 @@ clients, pass a task through a rendezvous channel, and propagate failures
 from a nested continuation. Run `--case awaiting` on Linux to check serial
 and overlapping launches, a repeated wait, typed recovery and the native
 and replay heap counters.
+The [listener tests](../spec/native/adamas_scheduler_listen_spec.cr)
+cover buffered drain, a parked close, cancellation, nested scope exits,
+retained payloads across a wait and both sides of a deadline. Run
+`--case listening` for the paired [two-producer example](../spec/native/fixtures/hosted_scheduler/listening.adm).
+An idle handler starts the first producer. Its two subsequent pauses
+last 7 and 4 ms. Replay observes four idle calls over 14 ms with a 3 ms
+interval. The native client checks event order without relying on
+wall-clock timing.
 The [first-success tests](../spec/native/adamas_scheduler_first_success_spec.cr)
 cover nested races, completed contenders, eight-way cancellation, a
 failed close and refusal of unproved effects. Run the Linux driver with

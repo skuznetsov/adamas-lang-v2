@@ -1,0 +1,75 @@
+enum ScanRegion
+  North
+  East
+  South
+end
+
+enum Scan
+  Page(region : ScanRegion, count : Int32)
+  Failed(code : Int32)
+  Done
+end
+
+fun listening(mode : Int32) : Int32 no alloc
+  events = Channel(Scan).new
+  start = Channel(Int32).new
+  turn = Channel(Int32).new
+  primary = spawn do
+    start.receive
+    events.send(Scan::Page(ScanRegion::North, 2))
+    turn.send(1)
+    turn.receive
+    sleep_ms(7)
+    events.send(Scan::Failed(7))
+    sleep_ms(4)
+    events.send(Scan::Page(ScanRegion::South, 5))
+    events.send(Scan::Done)
+    events.close
+    0
+  end
+  secondary = spawn do
+    turn.receive
+    events.send(Scan::Page(ScanRegion::East, 3))
+    turn.send(1)
+    0
+  end
+
+  trace = 0
+  page_total = 0
+  failure_code = 0
+  ticks = 0
+  listen events do
+    on Scan::Page do |region, count|
+      match region
+      when ScanRegion::North then trace = trace * 10 + 1
+      when ScanRegion::East then trace = trace * 10 + 2
+      when ScanRegion::South then trace = trace * 10 + 4
+      end
+      page_total += count
+    end
+    on Scan::Failed do |code|
+      trace = trace * 10 + 3
+      failure_code = code
+    end
+    on Scan::Done do
+      trace = trace * 10 + 5
+    end
+    on idle_ms(3) do
+      ticks += 1
+      if ticks == 1
+        start.send(1)
+      end
+    end
+  end
+  if (await primary) != 0 || (await secondary) != 0
+    return -1
+  end
+  if trace != 12345 || page_total != 10 || failure_code != 7 || ticks == 0
+    return -2
+  end
+  if mode == 1
+    ticks
+  else
+    trace
+  end
+end

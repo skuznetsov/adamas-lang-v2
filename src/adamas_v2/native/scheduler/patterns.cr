@@ -5,11 +5,11 @@ module AdamasV2
 
     @pattern_bindings = [] of Set(String)
 
-    # Match bindings are read-only throughout the guard and body. Nested
-    # matches may shadow them and restore the outer bindings on exit.
+    # Match and on bindings are read-only. Nested arms may shadow them
+    # and restore the outer bindings on exit.
     private def reject_pattern_write(node : SyntaxNode) : Nil
       if (name = node.name) && @pattern_bindings.any? { |group| group.includes?(name) }
-        reject(node, "scheduled match binding '#{name}' is read-only")
+        reject(node, "scheduled binding '#{name}' is read-only")
       end
     end
 
