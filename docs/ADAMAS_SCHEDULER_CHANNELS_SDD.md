@@ -20,7 +20,7 @@ distinct. A simple root alias denotes the underlying type.
 | Int64, UInt64 | Low and high words |
 | Finite Float32, Float64 | One or two words, with a canonical zero for equality |
 | String | One ID per distinct decoded plain literal in the unit |
-| Channel(T), Task | One index into this invocation's permanent identity table |
+| Channel(T), Task | One index valid for its owning scope or the invocation |
 | Tuple, static array, value struct | Concatenated field layouts |
 | Enum with optional payloads, union, T? | One tag and space for the largest alternative, zero padded |
 
@@ -56,7 +56,10 @@ arm. A timeout or drained `receive_or(nil)` leaves `Channel.selected` at -1.
   the child can run. This also covers overlapping field permutations.
 - The [channel runtime](../src/adamas_v2/native/scheduler/channels.c)
   checks type identity and width on every send and every receive arm
-  before committing. A parked task owns its copied message or fallback.
+  before committing. A negative type tag identifies a layout that can
+  carry handles, recursively through fields, variants and unions. Only
+  the declaring group can send that layout into a channel. A parked
+  task owns its copied message or fallback.
   Receiving a full FIFO copies the old head before a blocked sender can
   reuse the slot. Cancellation removes all registrations with one state
   change. Timeouts copy the entire fallback.
@@ -65,7 +68,8 @@ arm. A timeout or drained `receive_or(nil)` leaves `Channel.selected` at -1.
   may run out earlier if several live values overlap. The compiler rejects
   overlarge or recursive layouts and bounds type and pattern analysis.
 - The 64 channel identities share 4096 FIFO words. Each creation reserves
-  `capacity * width` for the rest of the invocation. Rendezvous costs zero
+  `capacity * width` until its [owning scope](ADAMAS_SCHEDULER_SDD.md#structured-task-scopes)
+  or the run ends. Rendezvous costs zero
   FIFO words. Overflow reports LIMIT before publishing a handle. There is
   no dynamic fallback. The run structure has a 65536-byte compile-time
   upper bound. This excludes helper frames, the step's 64-word packing
@@ -321,7 +325,10 @@ It counts calls through public allocator, typed and zone APIs during the
 first and subsequent invocations. Direct allocation, libc duplication,
 zone allocation and a replacement clock that allocates must each trigger
 the counters outside the measured interval. The replacement clock must
-never run inside an invocation. The measured program writes a marker,
+never run inside an invocation. Before writing a marker, the
+[measured program](../spec/native/fixtures/hosted_scheduler/heap_probe.adm)
+runs 80 scopes with a buffered channel, a joining parent and a waiting
+child. It cancels the subtree and reuses storage on each round. It then
 waits for partial pipe input and runs real channel deadlines. The suite also covers EOF,
 truncation and rejected ownership transfer. A positive count fails the
 test. Zero observed calls are empirical evidence for those paths. Private

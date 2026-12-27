@@ -1,0 +1,130 @@
+def nested_report(outbox : Channel(Int32), value : Int32) : Int32
+  scope do
+    child = spawn do
+      yield_now()
+      outbox.send(value)
+    end
+    12
+  end
+end
+
+fun scoped(mode : Int32) : Int32 no alloc
+  if mode == 1
+    scope do
+      ch = Channel(Int32).new
+      blocked = spawn do
+        ch.receive
+      end
+    end
+    return 99
+  end
+  if mode == 2
+    outside = Channel(Tuple(Int32, Task)).new(1)
+    scope do
+      work = spawn do
+        42
+      end
+      outside.send({1, work})
+    end
+    return 99
+  end
+  if mode == 3
+    outside = Channel(Channel(Int32)).new
+    receiver = spawn do
+      outside.receive.receive
+    end
+    scope do
+      local = Channel(Int32).new
+      outside.send(local)
+    end
+    return 99
+  end
+  if mode == 4
+    scope do
+      block = Channel(Int32).new
+      worker = spawn do
+        block.receive
+      end
+      worker.cancel
+      return worker.join
+    end
+  end
+  if mode == 5
+    scope do
+      i = 0
+      while i < 64
+        job = spawn do
+          1
+        end
+        i += job.join
+      end
+    end
+    return 99
+  end
+  if mode == 6
+    scope do
+      gate = Channel(Int32).new
+      worker = spawn do
+        gate.receive
+      end
+      scope do
+        other = spawn do
+          gate.receive
+        end
+        return 42
+      end
+    end
+  end
+  if mode == 7
+    scope do
+      gate = Channel(Int32).new
+      worker = spawn do
+        gate.receive
+      end
+      scope.cancel
+      return 99
+    end
+    return 42
+  end
+  if mode == 8
+    rounds = 0
+    while rounds < 200
+      scope do
+        gate = Channel(Int32).new
+        worker = spawn do
+          gate.receive
+        end
+        rounds += 1
+        if rounds < 42
+          next
+        end
+        break
+      end
+    end
+    return rounds
+  end
+
+  sibling = spawn do
+    40
+  end
+  history = Channel(Int32).new(2)
+  history.send(2)
+  i = 0
+  while i < 1024
+    scope do
+      outbox = Channel(Int32).new(64)
+      handles = Channel(Task).new(1)
+      parent = spawn do
+        inner = spawn nested_report(outbox, i)
+        handles.send(inner)
+        0
+      end
+      child = handles.receive
+      if child.join != 12 || child.join != 12
+        return 98
+      end
+    end
+    i += 1
+  end
+  sibling.join + history.receive
+end

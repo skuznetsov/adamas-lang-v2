@@ -10,10 +10,13 @@ module AdamasV2
     getter variants : Hash(String, Array(SchedulerValueType))
     getter alternatives : Array(SchedulerValueType)
     getter? indexed : ::Bool
+    getter? handles : ::Bool
 
     def initialize(@name : String, @width = 1, *, @element = nil, @fields = [] of SchedulerValueType,
                    @variants = {} of String => Array(SchedulerValueType), @indexed = false,
                    @alternatives = [] of SchedulerValueType)
+      @handles = @name == "Task" || !@element.nil? || @fields.any?(&.handles?) ||
+                 @variants.any? { |_, fields| fields.any?(&.handles?) } || @alternatives.any?(&.handles?)
     end
 
     Int        = SchedulerValueType.new("Int32")
@@ -335,7 +338,9 @@ module AdamasV2
     end
 
     private def transport(kind : Kind) : String
-      tag = @tags[kind] ||= @tags.size + 1
+      # The sign of a nonzero transport tag marks a handle-bearing layout.
+      # Keep the classifier inside the type identity checked on every path.
+      tag = @tags[kind] ||= (kind.handles? ? -1 : 1) * (@tags.size + 1)
       "#{tag}, #{kind.width}"
     end
   end

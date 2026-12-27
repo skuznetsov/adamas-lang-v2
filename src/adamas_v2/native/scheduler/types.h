@@ -44,10 +44,13 @@ enum { AD_MAX_TASKS = 64, AD_MAX_CHANNELS = 64, AD_MAX_FDS = 64, AD_CAPACITY = 6
 enum { AD_OK, AD_DEADLOCK, AD_CLOSED, AD_CANCELLED, AD_LIMIT, AD_INVALID,
        AD_IO, AD_SHORT, AD_OVERFLOW, AD_CLOCK, AD_CLOSE, AD_LOST };
 enum { AD_READY, AD_RUNNING, AD_SEND, AD_RECV, AD_SLEEP, AD_READ, AD_WRITE,
-       AD_JOIN, AD_DONE, AD_STOPPED };
+       AD_JOIN, AD_DONE, AD_STOPPED, AD_DRAIN, AD_FREE };
 typedef struct {
     int32_t v[AD_LOCALS], message[AD_LOCALS], result;
     int pc, state, dst, join_id;
+#if AD_HAS_SCOPE
+    int parent, group, active;
+#endif
     int io_id, width, have;
     uint32_t prefix;
     uint64_t deadline, ticket;
@@ -56,9 +59,17 @@ typedef struct {
 } ad_task;
 typedef struct {
     int capacity, head, size, closed, tag, width, offset;
+#if AD_HAS_SCOPE
+    int group;
+#endif
 } ad_channel;
 typedef struct {
     ad_task tasks[AD_MAX_TASKS];
+#if AD_HAS_SCOPE
+    /* Group zero lasts for the run. An open lexical scope has one owner. */
+    struct { int owner, previous, live; } scopes[AD_MAX_TASKS + 1];
+    int order[AD_MAX_TASKS], norder;
+#endif
     ad_channel channels[AD_MAX_CHANNELS];
     int32_t pool[AD_POOL_WORDS];
     int fds[AD_MAX_FDS], owners[AD_MAX_FDS];
@@ -109,6 +120,9 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots);
 /* channels.c. dst is always a valid local. A receive stores the zero-based
  * arm in selected or -1 for a timeout or closed fallback. */
 static void ad_channel_new(ad_run *r, ad_task *t, int capacity, int tag, int width, int dst);
+#if AD_HAS_SCOPE
+static void ad_release_channels(ad_run *r, int group);
+#endif
 static void ad_send(ad_run *r, ad_task *t, int id, int tag, int width,
                     const int32_t *value, int32_t ms, int dst);
 static void ad_recv(ad_run *r, ad_task *t, const int *ids, int arms, int tag,

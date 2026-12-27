@@ -1,0 +1,111 @@
+fun cascade(mode : Int32) : Int32 no alloc
+  gate = Channel(Int32).new
+  started = Channel(Int32).new
+  result = Channel(Int32).new(1)
+  if mode == 1
+    scope do
+      parent = spawn do
+        child = spawn do
+          started.send(1)
+          gate.receive
+        end
+        7
+      end
+      started.receive
+      if parent.join != 7
+        return 99
+      end
+      parent.cancel
+      parent.cancel
+      if parent.join != 7
+        return 98
+      end
+    end
+    return 42
+  end
+  if mode == 2
+    scope do
+      parent = spawn do
+        child = spawn do
+          started.send(1)
+          gate.receive
+        end
+        child.join
+      end
+      observer = spawn do
+        started.send(2)
+        parent.join
+      end
+      started.receive
+      started.receive
+      yield_now()
+      parent.cancel
+    end
+    return 99
+  end
+  if mode == 3
+    parent = spawn do
+      child = spawn do
+        started.send(1)
+        result.send(gate.receive)
+      end
+      child.join
+    end
+    started.receive
+    parent.cancel
+    gate.send(42)
+    return result.receive
+  end
+  if mode == 4
+    scope do
+      parent = spawn do
+        child = spawn do
+          yield_now()
+          yield_now()
+          result.send(42)
+        end
+        1
+      end
+    end
+    return result.receive_for(0, 99)
+  end
+  if mode == 5
+    scope do
+      job = spawn do
+        gate.receive
+      end
+      while true
+        break
+      end
+      gate.send(42)
+      return job.join
+    end
+  end
+  i = 0
+  while i < 256
+    scope do
+      parent = spawn do
+        scope do
+          mid = spawn do
+            leaf = spawn do
+              started.send(1)
+              gate.receive
+            end
+            leaf.join
+          end
+          mid.join
+        end
+      end
+      sibling = spawn do
+        result.send(42)
+      end
+      started.receive
+      parent.cancel
+      if gate.send_for(8, 0) || result.receive != 42
+        return 97
+      end
+    end
+    i += 1
+  end
+  42
+end

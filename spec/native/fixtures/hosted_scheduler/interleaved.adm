@@ -1,0 +1,47 @@
+fun interleaved() : Int32 no alloc
+  open_gate = Channel(Int32).new
+  packed = Channel(Int32).new
+  resume = Channel(Int32).new
+  parked = Channel(Int32).new
+  block = Channel(Int32).new
+  survivor = spawn do
+    open_gate.receive
+    scope do
+      data = Channel(Int32).new(2)
+      data.send(99)
+      data.send(40)
+      data.receive
+      data.send(2)
+      parent = spawn do
+        middle = spawn do
+          packed.send(1)
+          resume.receive
+          leaf = spawn do
+            parked.send(1)
+            block.receive
+          end
+          leaf.join
+        end
+        middle.join
+      end
+      parked.receive
+      parent.cancel
+      data.receive + data.receive
+    end
+  end
+
+  scope do
+    first = Channel(Int32).new(64)
+    first.send(23)
+    worker = spawn do
+      first.receive
+    end
+    if worker.join != 23
+      return 91
+    end
+    open_gate.send(1)
+    packed.receive
+  end
+  resume.send(1)
+  survivor.join
+end

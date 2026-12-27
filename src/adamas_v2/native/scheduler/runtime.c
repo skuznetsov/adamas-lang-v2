@@ -1,9 +1,9 @@
 /* Cooperative scheduler. The generated translation unit supplies ad_step.
- * A run owns its queues, task slots and descriptors. Task slots never recycle.
+ * A run owns its queues, task slots and descriptors. Only closed scopes recycle.
  */
 
 /* The closed execution path must stay independent of compiler-emitted
- * libc helpers, including at -O0. Task slots are never recycled. */
+ * libc helpers, including at -O0. */
 _Static_assert(sizeof(ad_run) <= 65536, "scheduler run exceeds the stack storage budget");
 static void ad_zero(void *data, size_t bytes)
 {
@@ -145,12 +145,23 @@ static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)
             return;
         }
     }
-    if (r->count >= AD_MAX_TASKS) {
+    id = r->count;
+#if AD_HAS_SCOPE
+    for (id = 1; id < r->count && r->tasks[id].state != AD_FREE; ++id) {}
+#endif
+    if (id >= AD_MAX_TASKS) {
         ad_fail(r, AD_LIMIT, 0);
         return;
     }
-    id = r->count++;
     child = &r->tasks[id];
+    if (id == r->count) ++r->count;
+#if AD_HAS_SCOPE
+    else ad_zero(child, sizeof(*child));
+    child->parent = owner;
+    child->group = child->active = t->active;
+    if (child->group) ++r->scopes[child->group].live;
+    r->order[r->norder++] = id;
+#endif
     ad_copy(child->v, t->v, AD_LOCALS);
     child->pc = pc;
     child->io_id = -1;
@@ -163,6 +174,122 @@ static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)
     ad_wake(r, child);
 }
 
+#if AD_HAS_SCOPE
+/* A task inherits its birth group, then pushes only the scopes it owns.
+ * A member cannot finish with an open inner scope. The final member wakes
+ * a draining owner to retry the leave step, never to run past it. */
+static void ad_scope_enter(ad_run *r, ad_task *t)
+{
+    int group;
+    for (group = 1; group <= AD_MAX_TASKS; ++group) {
+        if (r->scopes[group].owner < 0) {
+            r->scopes[group].owner = (int)(t - r->tasks);
+            r->scopes[group].previous = t->active;
+            r->scopes[group].live = 0;
+            t->active = group;
+            return;
+        }
+    }
+    ad_fail(r, AD_LIMIT, 0);
+}
+
+static void ad_member_done(ad_run *r, ad_task *t)
+{
+    int group = t->group;
+    if (group && --r->scopes[group].live == 0) {
+        ad_task *owner = &r->tasks[r->scopes[group].owner];
+        if (owner->state == AD_DRAIN && owner->active == group)
+            ad_wake(r, owner);
+    }
+}
+
+/* Compact both lists before a slot can be reused. In particular a ready
+ * entry for a cancelled task must never dispatch a later task in its slot. */
+static void ad_scope_release(ad_run *r, int group)
+{
+    int i, keep = 0;
+    for (i = 0; i < r->norder; ++i) {
+        int id = r->order[i];
+        if (r->tasks[id].group == group) r->tasks[id].state = AD_FREE;
+        else r->order[keep++] = id;
+    }
+    r->norder = keep;
+    keep = 0;
+    for (i = 0; i < r->ready; ++i) {
+        int id = r->queue[(r->head + i) % AD_MAX_TASKS];
+        if (r->tasks[id].state == AD_READY) {
+            r->queue[(r->head + keep) % AD_MAX_TASKS] = id;
+            ++keep;
+        }
+    }
+    r->ready = keep;
+    ad_release_channels(r, group);
+    r->scopes[group].owner = -1;
+}
+
+static void ad_scope_leave(ad_run *r, ad_task *t)
+{
+    int group = t->active;
+    if (r->scopes[group].live) {
+        --t->pc;
+        t->state = AD_DRAIN;
+        return;
+    }
+    t->active = r->scopes[group].previous;
+    ad_scope_release(r, group);
+}
+
+static uint64_t ad_bit(int id) { return UINT64_C(1) << id; }
+
+/* Creation order is topological even when a new child reuses a lower
+ * index. Keep completed ancestors in the traversal. Only scoped edges
+ * propagate cancellation. Stop all victims before observing any joins. */
+static void ad_cancel_tree(ad_run *r, uint64_t victims)
+{
+    int i;
+    for (i = 0; i < r->norder; ++i) {
+        int id = r->order[i];
+        ad_task *task = &r->tasks[id];
+        if (task->group && (victims & ad_bit(task->parent)))
+            victims |= ad_bit(id);
+        if (!(victims & ad_bit(id)) || task->state == AD_DONE || task->state == AD_STOPPED)
+            continue;
+        task->state = AD_STOPPED;
+        task->deadline = 0;
+        ad_drop_fd(r, task);
+        ad_member_done(r, task);
+    }
+    for (i = 0; i < r->count; ++i) {
+        ad_task *waiter = &r->tasks[i];
+        if (waiter->state == AD_JOIN && r->tasks[waiter->join_id].state == AD_STOPPED) {
+            ad_fail(r, AD_CANCELLED, waiter->join_id);
+            break;
+        }
+    }
+    /* Cancelled owners will never execute their pending leave steps. */
+    for (i = 1; i <= AD_MAX_TASKS; ++i) {
+        int owner = r->scopes[i].owner;
+        if (owner >= 0 && (victims & ad_bit(owner)))
+            ad_scope_release(r, i);
+    }
+}
+
+static void ad_scope_abort(ad_run *r, ad_task *t, int count)
+{
+    while (count-- > 0) {
+        int group = t->active, i;
+        uint64_t victims = 0;
+        for (i = 0; i < r->norder; ++i) {
+            int id = r->order[i];
+            if (r->tasks[id].group == group) victims |= ad_bit(id);
+        }
+        ad_cancel_tree(r, victims);
+        t->active = r->scopes[group].previous;
+        ad_scope_release(r, group);
+    }
+}
+#endif
+
 static void ad_finish(ad_run *r, ad_task *t, int32_t result)
 {
     int i, id = (int)(t - r->tasks);
@@ -170,6 +297,9 @@ static void ad_finish(ad_run *r, ad_task *t, int32_t result)
     t->state = AD_DONE;
     t->deadline = 0;
     ad_drop_fd(r, t);
+#if AD_HAS_SCOPE
+    ad_member_done(r, t);
+#endif
     for (i = 0; i < r->count; ++i) {
         ad_task *waiter = &r->tasks[i];
         if (waiter->state == AD_JOIN && waiter->join_id == id) {
@@ -188,7 +318,9 @@ static void ad_join(ad_run *r, ad_task *t, int id, int dst, int32_t ms, int32_t 
         return;
     }
     target = &r->tasks[id];
-    if (target->state == AD_DONE) {
+    if (target->state == AD_FREE) {
+        ad_fail(r, AD_INVALID, id);
+    } else if (target->state == AD_DONE) {
         t->v[dst] = target->result;
     } else if (target->state == AD_STOPPED) {
         ad_fail(r, AD_CANCELLED, id);
@@ -206,14 +338,16 @@ static void ad_join(ad_run *r, ad_task *t, int id, int dst, int32_t ms, int32_t 
 
 static void ad_cancel(ad_run *r, ad_task *t, int id)
 {
-    ad_task *target;
-    int i;
     (void)t;
-    if (id < 0 || id >= r->count) {
+    if (id < 0 || id >= r->count || r->tasks[id].state == AD_FREE) {
         ad_fail(r, AD_INVALID, 0);
         return;
     }
-    target = &r->tasks[id];
+#if AD_HAS_SCOPE
+    ad_cancel_tree(r, ad_bit(id));
+#else
+    int i;
+    ad_task *target = &r->tasks[id];
     if (target->state == AD_DONE || target->state == AD_STOPPED)
         return;
     target->state = AD_STOPPED;
@@ -226,6 +360,7 @@ static void ad_cancel(ad_run *r, ad_task *t, int id)
             break;
         }
     }
+#endif
 }
 
 static void ad_sleep(ad_run *r, ad_task *t, int32_t ms)
@@ -386,8 +521,13 @@ static uint64_t ad_expire(ad_run *r)
 {
     uint64_t now = 0, next = 0;
     int i;
+#if AD_HAS_SCOPE
+    for (i = 0; i < r->norder; ++i) {
+        ad_task *t = &r->tasks[r->order[i]];
+#else
     for (i = 0; i < r->count; ++i) {
         ad_task *t = &r->tasks[i];
+#endif
         if ((t->state != AD_SLEEP && t->state != AD_RECV &&
              t->state != AD_SEND && t->state != AD_JOIN) || !t->deadline)
             continue;
@@ -626,6 +766,10 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
     }
 #endif
     r->count = 1;
+#if AD_HAS_SCOPE
+    r->order[r->norder++] = 0;
+    for (i = 1; i <= AD_MAX_TASKS; ++i) r->scopes[i].owner = -1;
+#endif
     root->io_id = -1;
     root->selected = -1;
     root->state = AD_RUNNING;
@@ -638,7 +782,7 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
             break;
         for (i = 0; i < r->count; ++i) {
             int state = r->tasks[i].state;
-            if (state != AD_DONE && state != AD_STOPPED) {
+            if (state != AD_DONE && state != AD_STOPPED && state != AD_FREE) {
                 live = 1;
                 break;
             }

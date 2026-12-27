@@ -3,7 +3,7 @@
  * all of its registrations at once. Buffered values occupy a shared word pool.
  */
 static int ad_channel_valid(ad_run *r, int id) {
-    if (id < 0 || id >= r->nchan) {
+    if (id < 0 || id >= r->nchan || !r->channels[id].width) {
         ad_fail(r, AD_INVALID, id);
         return 0;
     }
@@ -117,6 +117,40 @@ static void ad_receive_value(ad_run *r, int id, ad_task *t, int arm) {
     }
 }
 
+#if AD_HAS_SCOPE
+/* Surviving FIFOs may have been created by interleaved owners. Slide them
+ * left in buffer order, preserving ring heads and every outstanding id.
+ * No task keeps a pool pointer across a scheduler step. */
+static void ad_release_channels(ad_run *r, int group) {
+    int i, scan = r->pool_used, used;
+    for (i = 0; i < r->nchan; ++i) {
+        ad_channel *c = &r->channels[i];
+        if (c->width && c->group == group) {
+            if (c->capacity && c->offset < scan) scan = c->offset;
+            c->width = 0;
+        }
+    }
+    used = scan;
+    while (scan < r->pool_used) {
+        ad_channel *next = NULL;
+        int words;
+        for (i = 0; i < r->nchan; ++i) {
+            ad_channel *c = &r->channels[i];
+            if (c->width && c->capacity && c->offset >= scan &&
+                (!next || c->offset < next->offset)) next = c;
+        }
+        if (!next) break;
+        words = next->capacity * next->width;
+        scan = next->offset + words;
+        if (next->offset != used)
+            ad_copy(&r->pool[used], &r->pool[next->offset], words);
+        next->offset = used;
+        used += words;
+    }
+    r->pool_used = used;
+}
+#endif
+
 static void ad_channel_new(ad_run *r, ad_task *t, int capacity, int tag, int width, int dst) {
     ad_channel *c;
     int id, words;
@@ -125,7 +159,11 @@ static void ad_channel_new(ad_run *r, ad_task *t, int capacity, int tag, int wid
         ad_fail(r, AD_INVALID, width);
         return;
     }
-    if (capacity < 0 || capacity > AD_CAPACITY || r->nchan >= AD_MAX_CHANNELS) {
+    id = r->nchan;
+#if AD_HAS_SCOPE
+    for (id = 0; id < r->nchan && r->channels[id].width; ++id) {}
+#endif
+    if (capacity < 0 || capacity > AD_CAPACITY || id >= AD_MAX_CHANNELS) {
         ad_fail(r, AD_LIMIT, capacity);
         return;
     }
@@ -135,8 +173,11 @@ static void ad_channel_new(ad_run *r, ad_task *t, int capacity, int tag, int wid
         ad_fail(r, AD_LIMIT, words);
         return;
     }
-    id = r->nchan++;
+    if (id == r->nchan) ++r->nchan;
     c = &r->channels[id];
+#if AD_HAS_SCOPE
+    c->group = t->active;
+#endif
     c->capacity = capacity;
     c->head = c->size = c->closed = 0;
     c->tag = tag;
@@ -157,6 +198,14 @@ static void ad_send(ad_run *r, ad_task *t, int id, int tag, int width,
         return;
     }
     c = &r->channels[id];
+#if AD_HAS_SCOPE
+    /* A negative type tag includes handles, even in inactive variants.
+     * Check the destination group before publishing to a FIFO or waiter. */
+    if (c->tag < 0 && c->group != t->active) {
+        ad_fail(r, AD_INVALID, id);
+        return;
+    }
+#endif
     if (c->closed) {
         ad_fail(r, AD_CLOSED, id);
         return;

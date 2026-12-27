@@ -1,5 +1,8 @@
 # Adamas Compiler + LSP Frontier SDD
 
+The [experimental Adamas task frontier](#experimental-adamas-task-frontier)
+tracks structured concurrency independently of the compiler bootstrap.
+
 **Status:** PROPOSED architecture; the source-revision/span/node-owner foundation, historical bounded lexer baseline, bounded expression-parser slices, native scalar arithmetic slice, scalar control-flow increments 1–2, primitive comparison-chain increment 3, typed-function increment 4, bounded source-unit syntax, syntax-only nominal declaration profile, one-unit and project-scoped nominal indexes, parser ownership extraction, whole-unit SourceSpan syntax, behavior-neutral SyntaxTree validator extraction, bounded ClassVariable compound-assignment syntax, bounded decimal `_u64` syntax, receiver-qualified nominal method syntax, the receiver-free no-parentheses typed Path-result MethodSignature correction, bounded logical `&&` expression syntax, bounded call-attached `do ... end` block syntax, receiver-qualified instance-variable read syntax, same-line typed parameter defaults, same-line untyped nominal method parameters, parenthesized nominal method-header LF continuations, bounded optional-final-comma nominal method parameter lists, measured multiline typed nominal method parameters composed with same-line defaults and typed @ivar parameters, bounded explicit-receiver NilPredicate syntax, bounded NilableCast syntax, bounded generic type application in direct receiver-free nominal method signatures plus direct nominal stored fields and typed getters, direct nominal constant-assignment syntax, bounded Union/Grouped type syntax, visibility-method IVar assignment syntax, recursively nested Generic restrictions on direct nominal @ivar parameters, postfix index-read syntax, measured multiline parenthesized call-argument syntax, and nominal method-body block-`if` assignment-condition/explicit-`else` syntax are admitted only at their recorded evidence scopes below. The shared Path/nilable type parser is VERIFIED only within its bounded syntax, validated-producer projection, preservation, and fail-closed consumer scope ([packet](../.landmark/evidence/shared-type-parser.json)). Same-line defaults are VERIFIED only in the existing parenthesized nominal typed method/instance-variable parameter slots, with exact captured projection and exercised guards; they add no default evaluation or type checking ([SDD](TYPED_PARAMETER_DEFAULTS_SDD.md), [plan](TYPED_PARAMETER_DEFAULTS_IMPLEMENTATION_PLAN.md), [packet](../.landmark/evidence/typed-parameter-defaults.json)). The explicit-receiver NilPredicate slice is VERIFIED only for its measured postfix grammar, exact eligible fixture projection, malformed-input/schema guards, and fail-closed native consumers ([SDD](NIL_PREDICATE_SDD.md), [plan](NIL_PREDICATE_IMPLEMENTATION_PLAN.md), [packet](../.landmark/evidence/nil-predicate-syntax.json)); it adds neither type semantics nor predicate execution. Source-unit parser syntax covers plain one-line strings and source-ordered top-level `require`; that parser does no resolution or loading. The separate [Compile Session](COMPILE_SESSION_SDD.md) original local-require capture/parse profile remains VERIFIED only at its historical source/API/gate scope ([plan](COMPILE_SESSION_IMPLEMENTATION_PLAN.md), [evidence](../.landmark/evidence/compile-session-source-capture.json)); Slice A require-once cycle behavior is tracked separately at the current frontier below. Compile Session does not resolve general names or types or enable a CLI or S1. The nominal profile covers only enumerated module/class/struct/enum syntax and preserves ordered declaration contributions without semantic resolution. The legacy nominal index inventories one complete captured tree and supports exact direct-namespace queries. The separate project index replays an admitted captured local-require graph in source order and supports exact cross-unit nominal-path queries; misses are scoped to `AbsentWithinCapturedProjectInventory`, while `TypeContext` remains Unknown. Neither is general name/type/method resolution. The parser extraction preserves the admitted profiles and is not complete parser modularity ([parser-modularity evidence](../.landmark/evidence/parser-modularity.json)). The SourceSpan increment matches all 125 normalized pin nodes for one unchanged 1,299-byte unit ([evidence](../.landmark/evidence/source-span-syntax.json)); it does not admit semantic resolution or code generation. The SyntaxTree extraction preserves the public API, validation order, and exercised malformed-tree guards without changing grammar ([evidence](../.landmark/evidence/syntax-tree-validator.json)). The bounded decimal `_u64` syntax increment preserves its distinct UInt64 payload kind and exact pin projection only at its [packet scope](../.landmark/evidence/decimal-uint64-syntax.json). The historical receiver-method slice admits only direct `def self.<identifier> : <Path|self>` nominal methods without parameters or parentheses, at its own [packet scope](../.landmark/evidence/receiver-method-syntax.json); parenthesized receiver-qualified forms are covered by the current [method-header packet](../.landmark/evidence/method-header-syntax.json). Receiver-qualified instance-variable reads admit only the documented postfix grammar, exact AST projection, and fail-closed consumer scope ([SDD](RECEIVER_IVAR_READ_SDD.md), [plan](RECEIVER_IVAR_READ_IMPLEMENTATION_PLAN.md), [evidence](../.landmark/evidence/receiver-ivar-read-syntax.json)). Comparison chains cover primitive Int32/Bool edges on the manifested target; mixed Bool/Int32 chains remain unsupported. Typed functions cover top-level explicitly typed Int32/Bool definitions and parenthesized direct calls in the admitted scalar/control grammar. No general Crystal parser, compiler, or LSP capability is design-sealed here.
 **Current frontier:** B3 project emission is **VERIFIED only** for the internal `ParsedSourceSnapshot` API and measured scalar profile: the exact two-unit increment witness and a separate candidate-only sparse-nested runtime guard passed in the manifested macOS arm64 debug profile. Focused04 passed 26 examples; the final dynamic full06 passed 79 specs / 1,233 examples and format07 passed the exact seven-path check on their recorded stable input closures. Pin accepted the exact expression-only 40/53-byte pair with empty output; a separately owned 56-byte Pin value harness emitted `VALUE 42\n`, so this is not same-source stdout parity. The candidate artifact returned 42, and four same-policy process-launch controls received the expected denial. The [B3 evidence packet](../.landmark/evidence/project-native-emission.json) binds source and fixture bytes, gate receipts, raw observation results, and failure lineage. No multi-unit CLI, release-mode project runtime, general require initialization order, runtime cycle semantics, broad graph execution, full Crystal compatibility, or S1 is established. Next is parser qualification and full normalized AST comparison over the actual product require closure, followed by semantic and runtime closure. The full Crystal 1.21.1 and standard-library `S0 → S1 → S2 → S3` objective remains active; no S1 stage or receipt exists.
 
@@ -144,6 +147,55 @@ The source-revision/span/node-owner foundation, bounded lexer, bounded expressio
 ## Entry gate before production implementation
 
 The source-revision/span/node-owner foundation used the recorded development-host compiler artifact and makes no grammar, compatibility, target, LSP, ABI, or runtime claim. The Crystal 1.21.1 source/stdlib oracle is verified for the bounded lexer/parser/native slices; before widening grammar or running broader differentials, reverify the pin and compiler artifact. The native slice additionally pins one target, SDK, LLVM toolchain, and selected link inputs; this does not establish general layout/ABI or the full OS/dynamic-library closure. Before widening target-dependent behavior, pin the relevant platform, backend/LLVM, and runtime/collector artifacts. Before each wider slice, agree on its revision ownership, cross-file invalidation, partial-result, external-boundary, concurrency, and safe-fallback contracts; define the unit and staged end-to-end falsifiers; and name exact files and rollback state. Execute each test as its boundary is implemented. The initial frontend implementation has no v2 cold baseline to record in advance: after full-file parsing exists and passes its correctness suite, measure cold parse/recompute before enabling reuse or making performance claims. Tie each implementation slice to one behavioral falsifier. If testing reveals stale publication, mixed-snapshot layout, identity duplication, unsafe stack selection, or nondeterminism, stop widening the frontier and repair that boundary first.
+
+## Experimental Adamas task frontier
+
+The opt-in `.adm` scheduler has a separate execution track from the
+Crystal bootstrap. Its baseline at `abf811a4` retained every task identity
+for a whole invocation. A root exhausted the table after 63 sequential
+spawn/join pairs. Cancelling a parent could leave a blocked child alive.
+
+1. **Structured lifetime and bounded reuse (verified for the cases below).**
+   [Lexical scopes](ADAMAS_SCHEDULER_SDD.md#structured-task-scopes)
+   wait for descendants on fallthrough and cancel them on early exit.
+   Cleanup precedes task, channel and FIFO reuse. The
+   [scope suite](../spec/native/adamas_scheduler_scope_spec.cr) exercises
+   1,024 sequential scopes in one invocation, LIMIT within one full scope,
+   repeat joins, handle escape guards, a blocked grandchild, a surviving
+   sibling, interleaved FIFOs and a recycled child below its parent in
+   slot order. The 64 task slots include the root.
+   [Reproduce the checks](ADAMAS_SCHEDULER_SDD.md#reproduction) on Darwin
+   arm64 and with the [Linux driver](../tools/native/test_linux_scheduler.sh).
+   The five Linux clients passed in debug and release under QEMU on
+   x86-64 and AArch64. Darwin used a local manifest matching the installed
+   linker. The [whole-run no alloc checks](ADAMAS_SCHEDULER_CHANNELS_SDD.md#scope-of-no-alloc)
+   still cover the generated IR and optimized object. The heap probes
+   observed no allocator calls on the measured paths. A missing stack
+   check or unknown effect blocks publication.
+2. **Typed worker results (next probe).** Carry a declared failure through
+   spawn and join. Compare a direct fallible call with the same worker
+   behind a join. Keep undeclared failures and unproved effects rejected.
+   Separate recoverable failures from cancellation and cleanup errors.
+   The current [eligibility check](../src/adamas_v2/native/scalar_restriction_preflight.cr)
+   excludes `fails`. The first probe should match `decode(41)` and
+   `decode(-1)` directly and behind `spawn` plus `join`, preserving
+   both the successful 42 and the declared error variant. Keep the
+   public C result ABI unchanged until a separate ABI decision.
+3. **First successful result (proposed).** Keep waiting after one
+   recoverable failure. Specify ties, all-failed results and errors during
+   loser cleanup before admitting syntax. Require a nested race and two
+   real pipe readers including EOF, a zero byte and an indefinitely
+   waiting loser. Cancellation cannot undo consumed input.
+4. **Repeatable schedules (proposed).** Replay timer expiry, channel
+   selection and scripted I/O readiness with a virtual clock, then match
+   native results. Distinguish sampled interleavings from exhaustive
+   finite checks.
+
+[Blood's scoped tasks](https://github.com/anomalyco/blood/blob/10acb26197433c0ee026513ee20d3ae390881d56/docs/guide/concurrency.md#scoped-tasks)
+and [nested races](https://github.com/anomalyco/blood/blob/10acb26197433c0ee026513ee20d3ae390881d56/examples/easyracer/src/scenario11.blood)
+supply comparison cases. Each stage needs its own Adamas witnesses.
+Recheck after changes to task lowering, ownership, runtime, target or
+toolchain. Windows remains paused.
 
 ## Next documentation references
 

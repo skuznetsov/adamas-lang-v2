@@ -96,6 +96,65 @@ A hosted caller must supply the initialized stack canary as data. See the
 [message layouts and proof boundary](ADAMAS_SCHEDULER_CHANNELS_SDD.md)
 for the exact admitted types, limits and checks.
 
+## Structured task scopes
+
+```crystal
+fun rounds(n : Int32) : Int32 no alloc
+  total = 0
+  while total < n
+    scope do
+      ch = Channel(Int32).new(1)
+      spawn do
+        ch.send(1)
+      end
+      total += ch.receive
+    end
+  end
+  total
+end
+```
+
+A `scope do ... end` statement owns tasks and channels created in the
+block, including those created by spawned blocks and named workers.
+On fallthrough the owner waits for all descendants, including children
+of already completed tasks. It then releases their slots and FIFO storage.
+A blocked descendant can still cause DEADLOCK. The owner can use
+`scope.cancel` to stop all members of its innermost lexical scope and
+continue immediately after the block. A return, break or next cancels
+only the scopes the jump exits. A loop local to a scope keeps that scope.
+
+Cancelling a scoped task reaches its scoped descendants even after the
+target has produced a result. Completed results remain joinable until
+scope exit. A stopped joiner inside the same cascade cannot fail the run.
+Cancelling an unscoped task also unwinds scopes it owns. An unrelated
+sibling and a caller's enclosing scope keep their own lifetimes.
+
+Scope locals are lexical. The compiler rejects writes of handle-bearing
+values to bindings outside the innermost scope, including aggregate and
+union values. Handles can be snapshotted by a child or passed to a worker.
+A send of a type containing a Task or Channel requires the destination
+channel to belong to the sender's current scope, checked before transfer
+(INVALID on mismatch). This conservative rule includes inactive variants.
+It prevents an older channel retaining an index across reclamation.
+An ordinary scalar message can still cross a scope boundary.
+
+A scope in tail position can produce an Int32 after draining its members.
+The block is not a general value expression. A typed tail that exits via
+`scope.cancel` lacks a result and is rejected. Inside an anonymous child
+a captured task can be cancelled, but the enclosing owner's lexical
+`scope.cancel` is unavailable. A new scope inside the child is independent
+of the owner's local control flow. Descriptor transfers retain the existing
+unconditional-spawn rule, including inside scopes nested in loops.
+
+The [runtime](../src/adamas_v2/native/scheduler/runtime.c) records birth
+group, current group and parent separately. It walks tasks in creation
+order, so a recycled slot below its parent still participates in the
+cascade. This bounded walk needs no recursive calls. It clears the whole
+victim set before checking surviving joiners. Scope release removes dead
+ready entries and retains the order of runnable siblings. It also compacts
+surviving FIFOs in buffer order. No task retains a pool pointer across a
+step. Reused task slots are zeroed before the parent snapshot is installed.
+
 ## Task lifetime and wait semantics
 
 - `spawn do ... end` snapshots local values. Assignments in a child stay
@@ -109,9 +168,10 @@ for the exact admitted types, limits and checks.
   such as `send` completes with zero. A local first bound inside a branch or loop stays
   in that scope. Initialize it before the branch to retain updates.
 - `task.join` can be repeated. `task.join_for(ms, fallback)` gives up the
-  wait without cancelling the task. `task.cancel` is idempotent and affects
-  only its target. Joining a cancelled task fails the run. All descendants
-  still belong to the run. A successful root return waits for every live
+  wait without cancelling the task. `task.cancel` is idempotent. Outside
+  structured scopes it retains single-target semantics for unscoped children.
+  Joining a cancelled task from a surviving task fails the run.
+  A successful root return waits for every live
   task, including workers without a handle. The first unhandled failure
   stops the run and releases its descriptors.
 - `yield_now()` hands control to the scheduler. `sleep_ms(ms)` waits for a
@@ -239,8 +299,10 @@ tables. A completed or failed invocation leaves no scheduler state for the
 next call. Each run has fixed stack storage for 64 task identities including the root,
 64 channel identities, 64 descriptors, a 4096-word FIFO pool and
 64 32-bit local words per task including temporaries. Each task also has
-64 words for a suspended message. Task and channel identities last until the run
-ends. A full frame is a compiler diagnostic. Exceeding dynamic capacities
+64 words for a suspended message. Up to 64 scopes can be open across
+the run. Unscoped identities last until the run ends. Within a scope
+even joined and stopped tasks occupy their slots until scope exit.
+A full frame is a compiler diagnostic. Exceeding dynamic capacities
 reports LIMIT. This is single-threaded cooperative concurrency with bounded
 storage. There is no guarantee of termination for an infinite runnable
 task or an idle external reader or writer without a deadline or cancellation path.
@@ -281,7 +343,7 @@ macros in `<unistd.h>`. Use a different export name in such cases.
 | CLOSED | Send on a closed channel or unhandled drained receive |
 | CANCELLED | A join observed cancellation |
 | LIMIT | Channel capacity, FIFO storage or run identity limit exceeded |
-| INVALID | Invalid arguments, ownership, choice, width or duration |
+| INVALID | Invalid arguments, ownership, choice, width, duration or cross-scope handle send |
 | IO / CLOCK / CLOSE | System failure with errno in detail |
 | SHORT | Partial word at EOF |
 | OVERFLOW | Checked integer arithmetic overflow |
@@ -295,6 +357,12 @@ The suites compile real Adamas programs in debug and release and check
 C11 and C++17 clients, standalone execution, FIFO backpressure, selection,
 timeouts, descriptor ownership, refusal without publication, interrupted
 poll, simultaneous invalid watches and close-once behavior after reuse.
+The [scope tests](../spec/native/adamas_scheduler_scope_spec.cr) cover
+1,024 sequential groups, repeat joins, live capacity, escapes, early exits,
+a wrapped ready queue and interleaved scopes. The [descriptor test](../spec/native/adamas_scheduler_scope_io_spec.cr)
+cancels a completed parent with a parked reader and checks descriptor
+reuse across calls. Run the Linux scheduler driver in both modes with
+`--case scoped`, `cascade`, `interleaved`, `scoped_io` and `heap_probe`.
 In ordinary builds the [deadline tests](../spec/native/fixtures/hosted_scheduler/deadlines.c)
 control the monotonic clock to exercise equal deadlines, overflow and
 timer removal after a commit. The [event tests](../spec/native/fixtures/hosted_scheduler/events.c)

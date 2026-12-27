@@ -14,8 +14,10 @@ module AdamasV2
     end
     record Worker, node : SyntaxNode, params : Array(Tuple(String, Kind)), entry : Int32
 
+    private record TaskScope, base : Int32, tail : Bool, exits : Array(Int32)
+
     # A spawn copies the parent's scalar slots. Channels and tasks are
-    # invocation-local handles. A captured descriptor moves exactly once.
+    # scope-bound handles. A captured descriptor moves exactly once.
     private class Frame
       property locals : Hash(String, Local)
       property slots : Int32
@@ -23,6 +25,8 @@ module AdamasV2
       property moved = Set(Int32).new
       property depth = 0
       property? typed_result = false
+      property scopes = [] of TaskScope
+      property loop_scopes = 0
       property loop_head : Int32? = nil
       property breaks = [] of Int32
 
@@ -41,6 +45,7 @@ module AdamasV2
     @scope_name = ""
     @access = {} of Descriptor => Int32
     @sources = Hash(Descriptor, Array(Descriptor)).new { |h, k| h[k] = [] of Descriptor }
+    @has_scope = false
     @has_io = false
     @has_timer = false
     @has_read = false
@@ -69,6 +74,9 @@ module AdamasV2
         declared << decl.name.not_nil!
       end
       nodes.any? do |node|
+        if node.kind.call_with_block? && !declared.includes?("scope")
+          next true if scope_call?(tree.resolve(node.children.first))
+        end
         next false unless node.kind.call?
         case node.name
         when "spawn", "yield_now", "sleep_ms"
@@ -85,6 +93,11 @@ module AdamasV2
           false
         end
       end
+    end
+
+    def self.scope_call?(call : SyntaxNode) : Bool
+      call.kind.call? && call.name == "scope" && call.child_count == 0 &&
+        call.call_form.in?(CallForm::Implicit, CallForm::ParenthesizedDirect)
     end
 
     def self.path?(tree : SyntaxTree, node : SyntaxNode, name : String) : Bool
@@ -237,10 +250,33 @@ module AdamasV2
       @cases << "t->pc = #{@cases.size + 1}; #{action}"
     end
 
+    # A normal tail drains inner scopes before publishing the result. The
+    # owner's frame remains intact across waits, including temporary words.
+    private def finish(value : String) : Nil
+      @frame.scopes.size.times { emit("ad_scope_leave(r, t);") }
+      @cases << "ad_finish(r, t, #{value});"
+    end
+
+    private def task_scope(block : SyntaxNode, tail : Bool) : Nil
+      reject(block, "scope requires a block without parameters") unless block.kind.block? && block.block_parameters.empty?
+      @has_scope = true
+      locals = @frame.locals.dup
+      scope = TaskScope.new(@frame.slots, tail, [] of Int32)
+      @frame.scopes << scope
+      emit("ad_scope_enter(r, t);")
+      statements(children(block).flat_map { |part| sequence(part) }, tail, block)
+      @frame.scopes.pop
+      @frame.locals = locals
+      @frame.slots = scope.base
+      emit("ad_scope_leave(r, t);") unless tail
+      scope.exits.each { |pc| @cases[pc] = "t->pc = #{@cases.size}; ad_scope_abort(r, t, 1);" }
+      finish("0") if tail && !scope.exits.empty?
+    end
+
     private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Nil
       if tail && nodes.empty?
         reject(owner, "scheduled functions must produce Int32") if @frame.typed_result?
-        @cases << "ad_finish(r, t, 0);"
+        finish("0")
       end
       nodes.each_with_index do |node, i|
         statement(node, tail && i == nodes.size - 1)
@@ -262,6 +298,20 @@ module AdamasV2
       # Scratch values survive suspension through their consuming step.
       # Only bindings that remain in scope need slots in the next statement.
       base = @frame.slots
+      if node.kind.call_with_block?
+        call, block = parts
+        if self.class.scope_call?(call) && @name != "scope" && !@workers.has_key?("scope")
+          return task_scope(block, tail)
+        end
+      elsif node.kind.call? && node.name == "cancel" && node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&
+            parts.size == 1 && parts.first.kind.call? && parts.first.name == "scope" && parts.first.child_count == 0 &&
+            parts.first.call_form == CallForm::Implicit
+        scope = @frame.scopes.last?
+        reject(node, "scope.cancel requires an enclosing task scope") unless scope
+        reject(node, "scope.cancel cannot produce an Int32 result") if scope.tail && @frame.typed_result?
+        scope.exits << reserve
+        return
+      end
       case node.kind
       when .case?
         reject(node, "scheduled case requires match") unless node.value == "match"
@@ -288,6 +338,8 @@ module AdamasV2
         @frame.depth -= 1
         @frame.slots = base
         branch = reserve
+        previous_scopes = @frame.loop_scopes
+        @frame.loop_scopes = @frame.scopes.size
         previous_head, previous_breaks = @frame.loop_head, @frame.breaks
         @frame.loop_head, @frame.breaks = start, [] of Int32
         scoped(parts[1])
@@ -295,14 +347,17 @@ module AdamasV2
         done = @cases.size
         @frame.breaks.each { |pc| jump(pc, done) }
         @frame.loop_head, @frame.breaks = previous_head, previous_breaks
+        @frame.loop_scopes = previous_scopes
         yes, no = branch + 1, done
         yes, no = no, yes if node.kind.until?
         @cases[branch] = "t->pc = #{test} ? #{yes} : #{no};"
-        @cases << "ad_finish(r, t, 0);" if tail
+        finish("0") if tail
         return
       when .break?, .next?
         head = @frame.loop_head
         reject(node, "loop control requires a local loop without a value") unless head && parts.empty?
+        count = @frame.scopes.size - @frame.loop_scopes
+        emit("ad_scope_abort(r, t, #{count});") if count > 0
         if node.kind.break?
           @frame.breaks << reserve
         else
@@ -312,7 +367,8 @@ module AdamasV2
       when .return?
         reject(node, "a scheduled return requires one Int32") unless parts.size == 1
         result = integer(parts[0])
-        @cases << "ad_finish(r, t, #{result});"
+        unwind = @frame.scopes.empty? ? "" : "ad_scope_abort(r, t, #{@frame.scopes.size}); "
+        @cases << "#{unwind}ad_finish(r, t, #{result});"
         @frame.slots = base
         return
       when .assign?, .op_assign?
@@ -332,6 +388,9 @@ module AdamasV2
           reject(node, "a scheduled assignment requires a stable, copyable local type")
         end
         @frame.slots = base
+        if previous && (scope = @frame.scopes.last?) && previous.slot < scope.base && value.kind.handles?
+          reject(node, "cannot assign a handle-bearing value outside its task scope")
+        end
         slot = previous.try(&.slot) || allocate(target, value.kind)
         @frame.locals[name] = Local.new(slot, value.kind)
         emit(assign_value(slot, value))
@@ -346,7 +405,7 @@ module AdamasV2
       if tail
         reject(node, "scheduled functions must produce Int32") if @frame.typed_result? && !value.kind.int?
         reject(node, "scheduled task results must be Int32") unless value.kind.int? || value.kind.unit?
-        @cases << "ad_finish(r, t, #{value.code});"
+        finish(value.code)
       end
     end
   end

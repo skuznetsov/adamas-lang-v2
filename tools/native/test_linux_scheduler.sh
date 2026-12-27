@@ -8,7 +8,7 @@ FIXTURES="$ROOT/spec/native/fixtures/hosted_scheduler"
 LINUX="$FIXTURES/linux"
 CASES=(heap_probe direct admission cancel deadlines events writing pressure typed_race canary kernel_probe
        messages variants words unions handles pool standalone bounds choice deadlock duplex
-       expiry pipeline race timeouts waiters)
+       expiry pipeline race timeouts waiters scoped cascade scoped_io interleaved)
 CLI= MANIFEST= TARGET= MODE=debug OUT= CC_COMMAND=cc RUNNER= NM= ACTION=both ONLY= CHECK_OBJECT=
 
 usage() {
@@ -24,7 +24,7 @@ optionally --runner or --case. The executables are written to OUT/bin/NAME. --cc
 use --cc cc. Cases are heap_probe, direct, admission, cancel, deadlines,
 events, writing, pressure, typed_race, canary, kernel_probe, messages, variants,
 words, unions, handles, pool, standalone, bounds, choice, deadlock, duplex,
-expiry, pipeline, race, timeouts, and waiters.
+expiry, pipeline, race, timeouts, waiters, scoped, cascade, scoped_io, and interleaved.
 USAGE
 }
 die() { printf 'test_linux_scheduler: %s\n' "$*" >&2; exit 1; }

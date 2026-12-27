@@ -1,0 +1,54 @@
+/* Exercise the instant between reclamation and dispatch. A black-box
+ * result can hide a stale entry if a new task finishes before its duplicate
+ * gets a turn. */
+#define AD_NO_ALLOC 1
+#define AD_HAS_SCOPE 1
+#define AD_HAS_IO 0
+#define AD_HAS_TIMER 0
+#define AD_HAS_READ 0
+#define AD_HAS_WRITE 0
+#include "types.h"
+#include "runtime.c"
+#include "channels.c"
+#include <assert.h>
+
+static void ad_step(ad_run *r, ad_task *t)
+{
+    if (t != &r->tasks[0]) {
+        ad_finish(r, t, 0);
+        return;
+    }
+
+    r->head = AD_MAX_TASKS - 2;
+    ad_spawn(r, t, 1, 0, 0);
+    ad_scope_enter(r, t);
+    ad_spawn(r, t, 1, 1, 0);
+    int recycled = t->v[1];
+    ad_task *old = &r->tasks[recycled];
+    old->ticket = 18;
+    old->rotation = 2;
+    old->have = 1;
+    old->message[5] = 7;
+    old->result = 3;
+    ad_spawn(r, t, 1, 2, 0);
+    ad_scope_abort(r, t, 1);
+    assert(r->ready == 1 && r->queue[r->head] == t->v[0]);
+    assert(r->norder == 2 && old->state == AD_FREE);
+    ad_scope_enter(r, t);
+    ad_spawn(r, t, 1, 3, 0);
+    assert(t->v[3] == recycled && old->state == AD_READY);
+    assert(r->ready == 2 && r->queue[(r->head + 1) % AD_MAX_TASKS] == recycled);
+    assert(!old->ticket && !old->rotation && !old->have && !old->message[5] && !old->result);
+    assert(old->io_id == -1 && old->selected == -1);
+    ad_scope_abort(r, t, 1);
+    assert(r->ready == 1 && r->queue[r->head] == t->v[0]);
+    ad_finish(r, t, 42);
+}
+
+int main(void)
+{
+    ad_run r;
+    ad_zero(&r, sizeof(r));
+    ad_execute(&r, NULL, 0);
+    return r.error || r.tasks[0].result != 42 || r.tasks[1].state != AD_DONE;
+}

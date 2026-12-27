@@ -1,4 +1,19 @@
 fun heap_probe(slot : BorrowedInt32, output : BorrowedInt32, mode : Int32) : Int32 no alloc
+  rounds = 0
+  while rounds < 80
+    scope do
+      signal = Channel(Int32).new(64)
+      parent = spawn do
+        leaf = spawn do
+          signal.receive
+        end
+        leaf.join
+      end
+      yield_now()
+      parent.cancel
+    end
+    rounds += 1
+  end
   ch = Channel(Int32).new(1)
   if mode == 1
     ch.receive_for(2, 40)
