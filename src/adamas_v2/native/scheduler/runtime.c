@@ -294,7 +294,7 @@ static void ad_cancel_tree(ad_run *r, uint64_t victims)
     }
     for (i = 0; i < r->count; ++i) {
         ad_task *waiter = &r->tasks[i];
-#if AD_HAS_SETTLEMENT
+#if AD_HAS_SETTLEMENT || AD_HAS_CONTINUATION
         if (waiter->state == AD_SETTLE && r->tasks[waiter->join_id].state == AD_STOPPED)
             ad_wake(r, waiter);
 #endif
@@ -355,7 +355,7 @@ static void ad_finish(ad_run *r, ad_task *t, int32_t result)
 #endif
     for (i = 0; i < r->count; ++i) {
         ad_task *waiter = &r->tasks[i];
-#if AD_HAS_SETTLEMENT
+#if AD_HAS_SETTLEMENT || AD_HAS_CONTINUATION
         if (waiter->state == AD_SETTLE && waiter->join_id == id)
             ad_wake(r, waiter);
 #endif
@@ -479,6 +479,47 @@ static void ad_first_success(ad_run *r, ad_task *t, const int *ids, int arms, in
     t->width = width;
     t->state = AD_RACE;
     ad_race_decide(r, t);
+}
+#endif
+
+#if AD_HAS_CONTINUATION
+/* A continuation is an ordinary sibling with one extra entry step. Never
+ * run user code on the predecessor's stack or retain a pointer to its frame. */
+static void ad_then(ad_run *r, ad_task *t, int id, int dst, int width, int next)
+{
+    int self = (int)(t - r->tasks);
+    if (id <= 0 || id >= r->count || id == self || !t->group ||
+        !ad_local(dst) || width < 0 || width >= AD_LOCALS) {
+        ad_fail(r, AD_INVALID, id);
+        return;
+    }
+    ad_task *source = &r->tasks[id];
+    if (source->state == AD_FREE || source->group != t->group || source->parent != t->parent) {
+        ad_fail(r, AD_INVALID, id);
+        return;
+    }
+    if (source->state == AD_STOPPED) {
+        ad_cancel_tree(r, ad_bit(self));
+        return;
+    }
+    if (source->state != AD_DONE) {
+        t->join_id = id;
+        t->state = AD_SETTLE;
+        return;
+    }
+#if AD_HAS_FAILURE
+    if (source->failure_width) {
+        if (source->failure_width != width) {
+            ad_fail(r, AD_INVALID, id);
+            return;
+        }
+        source->observed = 1;
+        ad_finish_error(r, t, source->message, width);
+        return;
+    }
+#endif
+    t->v[dst] = source->result;
+    t->pc = next;
 }
 #endif
 

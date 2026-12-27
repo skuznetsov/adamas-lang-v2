@@ -206,14 +206,16 @@ retains a tagged failure even when its payload equals a possible success.
   and all errors with patterns or a final `else`. A guarded arm alone
   cannot establish coverage. Bindings are read-only. A bare fallible spawn,
   a bare fallible join and a timed fallible join are rejected.
-- Inside a fallible named worker, `try job.join` yields the success word
-  or propagates the error. The receiving worker must admit every possible
+- Inside a fallible named worker or a [fallible continuation](#nested-continuations),
+  `try job.join` yields the success word or propagates the error.
+  The receiving task must admit every possible
   source error. Widening an enum set preserves the owner and variant,
   remaps the set tag and clears padding. Propagation cancels the scopes
   exited by the worker and releases owned descriptors before waking
-  joiners. Anonymous blocks and the C entry cannot propagate a failure.
+  joiners. Ordinary `spawn do` blocks and the C entry cannot propagate a failure.
 - Every waiting or later joiner sees the same result until scope exit.
-  A completed error must be observed by a join or a first-success race.
+  A completed error must be observed by a join, a first-success race,
+  a completed collection or a continuation that forwards the error.
   Otherwise scope release or final cleanup reports INVALID with the task
   index in `detail`, preserving any earlier run failure. Cancelling an
   already completed task leaves its result intact. Joining a stopped task,
@@ -312,6 +314,76 @@ index outside the array returns INVALID with the index in detail. Each row
 takes one tag word plus space for the larger of the success and failure
 payloads. The array and live locals must fit in the existing 64-word frame.
 
+## Nested continuations
+
+Use `.join` to wait here. Use `.then` to register work that can start as
+soon as one dependency succeeds. The caller can continue launching tasks.
+Each call returns a task, so callbacks can be chained directly. When
+`job` produces 10, the three steps below produce 14, 42 and 43. Only the
+last `.join` suspends the caller. An error or cancellation skips all
+remaining success callbacks.
+
+```crystal
+job.then { |x| x + 4 }.then { |y| y * 3 }.then { |z| z + 1 }.join
+```
+
+A block can also open a new scope, launch independent requests and put
+another callback on just one of them. Its result can feed a join, a race
+or a batch.
+
+```crystal
+scope do
+  fast = spawn service(10, 3, 0)
+  slow = spawn service(100, 20, 0)
+  downstream = fast.then do |value|
+    scope do
+      x = spawn service(value, 4, 1)
+      y = spawn service(value, 7, 2)
+      followed = y.then do |n|
+        sleep_ms(2)
+        n + value
+      end
+      x.join + followed.join
+    end
+  end
+  slow.join + downstream.join
+end
+```
+
+Here `service` waits the requested number of milliseconds and adds the
+increment. The [executable version](../spec/native/fixtures/hosted_scheduler/continuations.adm)
+uses `Task.all_settled` at both levels to handle cancellation explicitly.
+The [client](../spec/native/fixtures/hosted_scheduler/continuations.c)
+checks the same result of 133 under native execution and virtual time.
+
+| Schedule | Work on the critical path | Virtual finish |
+| --- | --- | ---: |
+| Register callbacks immediately | max(20, 3 + max(4, 7 + 2)) | 20 ms |
+| Wait for both regions before registering | max(20, 3) + max(4, 7 + 2) | 29 ms |
+| Launch each request after the last join | 3 + 20 + 4 + 7 + 2 | 36 ms |
+
+In the first schedule the fast region starts two independent requests at
+3 ms. They finish at 7 and 10 ms. The nested callback completes at 12 ms.
+The slow region continues independently until 20 ms. Collecting its row
+first does not delay either callback.
+
+- Register on a direct child of the current lexical scope. The callback
+  takes one named Int32 parameter and returns Int32. It runs as a new
+  sibling on the same FIFO queue, even if the source already completed.
+  Each registration consumes one task slot. Open an inner `scope` for a
+  nested group and finish it before returning the scalar result.
+- Registration copies local values and moves captured descriptors once,
+  just like `spawn do`. The callback can suspend. There is no recursive
+  dispatch on the completing task's stack and no detached callback.
+- A `Task(E)` yields another `Task(E)`. A typed failure skips the block and
+  forwards the original payload. The final error still needs an observer.
+  A callback may use `try child.join` with a compatible domain. An explicit
+  `fail =>` belongs in a named worker with a declared `fails` clause.
+- A stopped source stops its continuation without running the block.
+  Collect it as `cancelled`. An ordinary join on a stopped continuation
+  retains the run-wide CANCELLED rule. Cancelling a continuation does
+  not cancel its source or observe a failure it never forwarded.
+
 ## Task lifetime and wait semantics
 
 - `spawn do ... end` snapshots local values. Assignments in a child stay
@@ -321,7 +393,7 @@ payloads. The array and live locals must fit in the existing 64-word frame.
   BorrowedInt32 descriptors.
   Successful paths of named workers and exports produce Int32 through a
   final expression or explicit return. An empty arm of a final `match` cannot
-  supply that result. An empty anonymous block or one ending with an effect
+  supply that result. An empty `spawn do` block or one ending with an effect
   such as `send` completes with zero. A local first bound inside a branch or loop stays
   in that scope. Initialize it before the branch to retain updates.
 - `task.join` can be repeated. For plain tasks, `task.join_for(ms, fallback)`

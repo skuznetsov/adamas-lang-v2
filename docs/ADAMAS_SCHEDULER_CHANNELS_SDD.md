@@ -83,6 +83,13 @@ arm. A timeout or drained `receive_or(nil)` leaves `Channel.selected` at -1.
   batch. Only terminal results are copied into bounded frame storage.
   The collector reuses the join index. No additional per-task storage
   is required.
+- A [continuation](ADAMAS_SCHEDULER_SDD.md#nested-continuations) occupies
+  one ordinary task slot. Its entry step reuses the same wait state and
+  join index as settlement. Before executing the block it checks the
+  source's group and parent, then binds a successful result, forwards
+  the typed error or cancels the waiting task. A skipped block still
+  releases its captured descriptors. The compiler checks all block bodies,
+  including those behind an already stopped source.
 - The 64 channel identities share 4096 FIFO words. Each creation reserves
   `capacity * width` until its [owning scope](ADAMAS_SCHEDULER_SDD.md#structured-task-scopes)
   or the run ends. Rendezvous costs zero
@@ -361,6 +368,13 @@ checks the actual helpers against the host clocks, a wide arithmetic
 oracle, interrupted poll, untouched errno and buffers next to a protected
 page, including intentional EFAULT cases. The object tests mutate guard
 loads, failure edges, branch targets, relocations and trap instructions.
+
+The `timeline`, `settled` and `continuations` clients each link a native
+export and its replay counterpart. Each invocation checks the allocation
+and release counters. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
+also insert a call to `malloc` inside the unoptimized LLVM bodies of the
+replay helpers, batch collector and continuation step. Each mutation must
+report `NoAllocUnproven` for the affected helper and leave no published files.
 
 The [heap witness](../spec/native/fixtures/hosted_scheduler/heap_probe.c)
 links a [test-only interposer](../spec/native/fixtures/hosted_scheduler/heap_observe.c).

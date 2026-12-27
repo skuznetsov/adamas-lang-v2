@@ -78,6 +78,16 @@ module AdamasV2
            block.kind.block? && block.block_parameters.empty?
           return spawn_block(block)
         end
+        if call.name == "then" && call.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
+          reject(call, "Task.then requires an enclosing task scope") if @frame.scopes.empty?
+          params = block.block_parameters
+          unless call.child_count == 1 && block.kind.block? && params.size == 1 && !params.first.tuple? && !params.first.discard?
+            reject(node, "Task.then requires one named block parameter and no arguments")
+          end
+          source = expression(children(call).first)
+          reject(call, "Task.then requires a task receiver") unless source.kind.task?
+          return spawn_block(block, source)
+        end
       when .call?
         case node.call_form
         when CallForm::Operator
@@ -273,18 +283,29 @@ module AdamasV2
       bits.empty? ? "0" : bits.join(" | ")
     end
 
-    private def spawn_block(block : SyntaxNode) : Value
+    private def spawn_block(block : SyntaxNode, source : Value? = nil) : Value
       parent = @frame
       entry = reserve
       @frame = Frame.new(parent.locals.dup, parent.slots)
       @frame.moved = parent.moved.dup
+      if source
+        # Registration snapshots the receiver and all captures once. Only
+        # the child waits, retrying the same step until the source settles.
+        @has_continuation = true
+        @frame.typed_result = true
+        @frame.failure = source.kind.failure
+        slot = allocate(block)
+        @frame.locals[block.block_parameters.first.name] = Local.new(slot, Kind::Int)
+        width = source.kind.failure.try(&.width) || 0
+        @cases << "ad_then(r, t, #{source.code}, #{slot}, #{width}, #{@cases.size + 1});"
+      end
       statements(children(block).flat_map { |part| sequence(part) }, true, block)
       transfer = @frame.used
       @frame = parent
       mask = move_mask(block, transfer)
       dst = allocate(block)
       @cases[entry] = "t->pc = #{@cases.size}; ad_spawn(r, t, #{entry + 1}, #{dst}, #{mask});"
-      Value.new("t->v[#{dst}]", Kind::Task)
+      Value.new("t->v[#{dst}]", source.try(&.kind) || Kind::Task)
     end
 
     private def spawn_worker(call : SyntaxNode) : Value

@@ -1,0 +1,60 @@
+def service(value : Int32, delay_ms : Int32, increment : Int32) : Int32 no alloc
+  sleep_ms(delay_ms)
+  value + increment
+end
+
+fun continuations(mode : Int32) : Int32 no alloc
+  scope do
+    fast = spawn service(10, 3, 0)
+    if mode == 2
+      base = fast.join
+      serial_slow = spawn service(100, 20, 0)
+      other = serial_slow.join
+      first = spawn service(base, 4, 1)
+      left = first.join
+      second = spawn service(base, 7, 2)
+      right = second.join
+      sleep_ms(2)
+      return other + left + right + base
+    end
+
+    slow = spawn service(100, 20, 0)
+    if mode == 1
+      Task.all_settled(fast, slow)
+    end
+
+    downstream = fast.then do |value|
+      scope do
+        x = spawn service(value, 4, 1)
+        y = spawn service(value, 7, 2)
+        followed = y.then do |n|
+          sleep_ms(2)
+          n + value
+        end
+        inner = Task.all_settled({x, followed})
+        subtotal = 0
+        match inner[0]
+        when ok(n) then subtotal += n
+        when cancelled then subtotal = -1000
+        end
+        match inner[1]
+        when ok(n) then subtotal += n
+        when cancelled then subtotal = -2000
+        end
+        subtotal
+      end
+    end
+
+    rows = Task.all_settled({slow, downstream})
+    total = 0
+    match rows[0]
+    when ok(n) then total += n
+    when cancelled then total = -3000
+    end
+    match rows[1]
+    when ok(n) then total += n
+    when cancelled then total = -4000
+    end
+    total
+  end
+end
