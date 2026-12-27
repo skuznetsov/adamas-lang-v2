@@ -276,8 +276,8 @@ module AdamasV2
                         kind = op.kind
                         kind.field_if? || kind.field_else? || kind.field_end? ||
                           kind.field_read? || kind.field_write? || kind.int32_arithmetic? || kind.return_value? ||
-                          kind.loop_start? || kind.loop_condition? || kind.loop_end? ||
-                          kind.condition_test? || kind.jump_label? ||
+                          kind.loop_start? || kind.loop_condition? || kind.loop_forever? || kind.loop_end? ||
+                          kind.condition_test? || kind.jump? || kind.jump_label? ||
                           kind.local_read? || kind.local_write? || kind.constant_int32? ||
                           kind.array_read? || kind.array_write?
                       end

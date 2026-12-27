@@ -761,7 +761,7 @@ module AdamasV2
           binding = op.core_binding
           return false unless left && values.includes?(left) && (right.nil? || values.includes?(right)) &&
                               binding && binding.operation.int32_comparison? && binding.authorized_for?(ir.inventory, binding.operation)
-        when .field_else?, .field_end?, .loop_start?, .loop_end?, .jump_label?
+        when .field_else?, .field_end?, .loop_start?, .loop_forever?, .loop_end?, .jump?, .jump_label?
           # The sealed validator checks the matching control markers.
           next
         when .constant_int32?, .local_read?

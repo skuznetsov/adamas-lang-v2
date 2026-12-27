@@ -101,11 +101,7 @@ describe "ProductCompiler Int32 methods with loops" do
     {
       {step, "      left &-= 1 ^ 0\n", unsupported},
       {step, "      left = left >> 1\n", unsupported},
-      {step, step + "      break if left > 5\n", unsupported},
-      {step, step + "      next if left > 5\n", unsupported},
-      {step, step + "      return @a if left > 50\n", unsupported},
       {step, step + "      left = left > 5 ? left : left.abs\n", unsupported},
-      {step, step + "      until 5 > left\n        left = 0\n      end\n", unsupported},
       {step, step + "      read(0)\n", unsupported},
       {step, step + "      ::Pair.new(1, 2)\n", unsupported},
       {step, step + "      ::Pair.new(1, 2).read(0)\n", unsupported},

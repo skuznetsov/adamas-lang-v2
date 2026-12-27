@@ -40,12 +40,16 @@ module AdamasV2
       getter elements : Hash(Tuple(Int32, Int32), Int32)
       # The first access, by array length and index.
       getter accesses : Hash(Tuple(Int32, Int32), ProjectNativeInstanceIROperation)
+      # The state after a jump, where no code runs.
+      getter? ended : Bool
 
       def initialize(
         @slots = {} of Int32 => Int32,
         @narrowed = {} of Int32 => Interval,
         @elements = {} of Tuple(Int32, Int32) => Int32,
         @accesses = {} of Tuple(Int32, Int32) => ProjectNativeInstanceIROperation,
+        *,
+        @ended = false,
       )
       end
 
@@ -134,12 +138,15 @@ module AdamasV2
           return unless other = copy_state
           compare(operation, @state, other)
           @branches << other
+        when .loop_forever?
+          @branches << State.new(ended: true)
         when .condition_test?
           return unless jumped = copy_state
           compare(operation, @state, jumped)
-          label = operation.label.not_nil!
-          earlier = @jumps[label]?
-          @jumps[label] = earlier ? join(earlier, jumped) : jumped
+          jump(operation, jumped)
+        when .jump?
+          jump(operation, @state)
+          @state = State.new(ended: true)
         when .jump_label?
           @state = join(@jumps.delete(operation.label.not_nil!).not_nil!, @state)
         when .field_else?
@@ -274,7 +281,15 @@ module AdamasV2
       @state.copy if @copied <= @max_copied_facts
     end
 
+    private def jump(operation : ProjectNativeInstanceIROperation, state : State) : Nil
+      label = operation.label.not_nil!
+      earlier = @jumps[label]?
+      @jumps[label] = earlier ? join(earlier, state) : state
+    end
+
     private def join(one : State, two : State) : State
+      return two if one.ended?
+      return one if two.ended?
       result = State.new
       one.narrowed.each do |name, _|
         next unless two.narrowed.has_key?(name)

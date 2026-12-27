@@ -24,8 +24,10 @@ module AdamasV2
     LocalWrite
     LoopStart
     LoopCondition
+    LoopForever
     LoopEnd
     ConditionTest
+    Jump
     JumpLabel
     ArrayRead
     ArrayWrite
@@ -284,7 +286,7 @@ module AdamasV2
     end
 
     protected def self.loop_marker(kind : ProjectNativeInstanceIROperationKind, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
-      raise ArgumentError.new("invalid loop marker") unless kind.loop_start? || kind.loop_end?
+      raise ArgumentError.new("invalid loop marker") unless kind.loop_start? || kind.loop_forever? || kind.loop_end?
       new(kind, nil, nil, nil, nil, nil, nil, source)
     end
 
@@ -294,6 +296,10 @@ module AdamasV2
 
     protected def self.condition_test(left_id : Int32, right_id : Int32, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle, jump_if : Bool, label : Int32) : ProjectNativeInstanceIROperation
       new(ProjectNativeInstanceIROperationKind::ConditionTest, nil, nil, left_id, right_id, nil, binding, source, label: label, jump_if: jump_if)
+    end
+
+    protected def self.jump(label : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::Jump, nil, nil, nil, nil, nil, nil, source, label: label)
     end
 
     protected def self.jump_label(label : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
@@ -707,8 +713,8 @@ module AdamasV2
       unless @operations.all? { |op| op.local_slot.nil? != (op.kind.local_read? || op.kind.local_write?) && op.literal.nil? != op.kind.constant_int32? }
         raise ArgumentError.new("a local or a literal needs its own operation")
       end
-      unless @operations.all? { |op| op.label.nil? != (op.kind.condition_test? || op.kind.jump_label?) && (!op.jump_if? || op.kind.field_if? || op.kind.loop_condition? || op.kind.condition_test?) }
-        raise ArgumentError.new("a condition label or its jump needs its own operation")
+      unless @operations.all? { |op| op.label.nil? != (op.kind.condition_test? || op.kind.jump? || op.kind.jump_label?) && (!op.jump_if? || op.kind.field_if? || op.kind.loop_condition? || op.kind.condition_test?) }
+        raise ArgumentError.new("a label or a jump needs its own operation")
       end
       reference_forwarding = self.class.reference_forwarding_signature?(@method)
       allocated_reference = @method.allocated_reference_signature?

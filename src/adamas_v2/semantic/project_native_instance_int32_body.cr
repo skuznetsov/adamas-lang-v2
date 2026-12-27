@@ -14,7 +14,7 @@ module AdamasV2
       calls = false
       pending = [body]
       while node = pending.pop?
-        return true if node.kind.while? && body.kind.expressions?
+        return true if loop?(node) && body.kind.expressions?
         if node.kind.call?
           form = node.call_form
           return true if form && (form.index_read? || form.index_write?)
@@ -85,6 +85,27 @@ module AdamasV2
       node.kind.unless? ? {parts[0], parts[2]?, parts[1]} : {parts[0], parts[1], parts[2]?}
     end
 
+    def self.loop?(node : SyntaxNode) : Bool
+      node.kind.while? || node.kind.until?
+    end
+
+    # A loop that only a jump can leave.
+    def self.endless?(origin : ProjectSourceOrigin, node : SyntaxNode) : Bool
+      return false unless node.kind.while? && node.children.size == 2
+      test = unwrap(origin, origin.tree.resolve(node.children.first))
+      test.kind.bool_literal? && test.value == "true"
+    end
+
+    # The end of a path through the code around it.
+    def self.jump?(node : SyntaxNode) : Bool
+      node.kind.return? || node.kind.break? || node.kind.next?
+    end
+
+    # A last statement `return x` gives the value `x`.
+    def self.last_value(origin : ProjectSourceOrigin, node : SyntaxNode) : SyntaxNode
+      node.kind.return? && node.children.size == 1 ? origin.tree.resolve(node.children.first) : node
+    end
+
     # A parameter that the body assigns lives in a slot like a local. The scan
     # does not recurse.
     def self.assigned_parameters(origin : ProjectSourceOrigin, method : ProjectNativeInstanceMethod, body : SyntaxNode) : Array(String)
@@ -145,10 +166,25 @@ module AdamasV2
   # condition is the operation of the branch or the loop. Each other one is a
   # test: one result goes on to the code that follows, the other jumps to a
   # later label.
+  #
+  # `break`, `next` and an early `return` jump to a later label too. An early
+  # `return` first writes its value to a slot, which the end of the method
+  # reads.
   private class ProjectNativeInt32BodyLowering
-    # A place that a condition can jump to. It has a number after the first jump.
+    # A place that code can jump to. It has a number after the first jump.
     private class Target
       property label : Int32?
+    end
+
+    private class Loop
+      # The end of the body, and the code after the loop.
+      getter again = Target.new
+      getter over : Target
+      # The locals that have a value at each `break`.
+      property assigned : Set(String)?
+
+      def initialize(@over : Target)
+      end
     end
 
     # The locals that have a value if the condition holds, and if it does not.
@@ -166,7 +202,15 @@ module AdamasV2
       @slots = {} of String => Int32
       @next_slot = 0
       @next_label = 0
-      @assigned = Set(String).new
+      # The locals that have a value here. Nil after a jump.
+      @assigned = Set(String).new.as(Set(String)?)
+      # Whether code runs here. Nothing runs after an endless loop either, but
+      # Crystal counts the locals of that path at the end of an `if`.
+      @runs = true
+      # Nil within the condition of a loop.
+      @loops = [] of Loop?
+      @finish = Target.new
+      @result_slot = nil.as(Int32?)
     end
 
     def lower(body : SyntaxNode) : Array(ProjectNativeInstanceIROperation)
@@ -176,7 +220,14 @@ module AdamasV2
       statements = ProjectNativeInt32BodySource.statements(@origin, body)
       result = statements.pop? || raise unsupported(body)
       block(statements, 0)
-      @operations << ProjectNativeInstanceIROperation.return_value(value(result, 0), @method.body)
+      result_id = last_value(ProjectNativeInt32BodySource.last_value(@origin, result), 0)
+      if slot = @result_slot
+        @operations << ProjectNativeInstanceIROperation.local_write(slot, result_id, @method.body) if result_id
+        @operations << ProjectNativeInstanceIROperation.jump_label(@finish.label.not_nil!, @method.body)
+        result_id = issue { |id| ProjectNativeInstanceIROperation.local_read(id, slot, @method.body) }
+      end
+      result_id || raise refusal("MissingReturnValue", "an Int32 method needs a path that ends with an Int32 value", result)
+      @operations << ProjectNativeInstanceIROperation.return_value(result_id, @method.body)
       @operations
     end
 
@@ -184,10 +235,28 @@ module AdamasV2
       statements.each { |statement| lower_statement(statement, depth) }
     end
 
+    # The value of the last statement of a method or of an arm. There is none
+    # if a jump ends each path through it.
+    private def last_value(node : SyntaxNode, depth : Int32) : Int32?
+      if ProjectNativeInt32BodySource.jump?(node) || ProjectNativeInt32BodySource.endless?(@origin, node)
+        lower_statement(node, depth)
+        raise unsupported(node) if @runs
+      elsif parts = ProjectNativeInt32BodySource.branch(@origin, node)
+        check_reachable(node)
+        branch_value(node, parts, depth)
+      else
+        check_reachable(node)
+        value(node, depth)
+      end
+    end
+
     private def lower_statement(node : SyntaxNode, depth : Int32) : Nil
       check_depth(node, depth)
-      if node.kind.while?
+      check_reachable(node)
+      if ProjectNativeInt32BodySource.loop?(node)
         lower_loop(node, depth)
+      elsif ProjectNativeInt32BodySource.jump?(node)
+        jump(node, depth)
       elsif parts = ProjectNativeInt32BodySource.branch(@origin, node)
         lower_branch(node, parts, depth)
       elsif parts = ProjectNativeInt32BodySource.assignment(@origin, node)
@@ -203,13 +272,61 @@ module AdamasV2
       condition_node, body = ProjectNativeInt32BodySource.children(@origin, node)
       @operations << ProjectNativeInstanceIROperation.loop_marker(ProjectNativeInstanceIROperationKind::LoopStart, handle(node))
       met, other = Target.new, Target.new
-      # The body can run zero times.
-      @assigned, after = condition(condition_node, false, depth, met, other, true, ProjectNativeInstanceIROperationKind::LoopCondition)
-      place(met, node)
+      @loops << nil
+      if endless = ProjectNativeInt32BodySource.endless?(@origin, node)
+        @operations << ProjectNativeInstanceIROperation.loop_marker(ProjectNativeInstanceIROperationKind::LoopForever, handle(condition_node))
+        after = locals.dup
+      else
+        holds, fails = condition(condition_node, node.kind.until?, depth, met, other, true, ProjectNativeInstanceIROperationKind::LoopCondition)
+        # The body can run zero times.
+        @assigned, after = node.kind.until? ? {fails, holds} : {holds, fails}
+        place(met, node)
+      end
+      @loops[-1] = current = Loop.new(other)
       block(ProjectNativeInt32BodySource.statements(@origin, body), depth + 1)
-      @assigned = after
+      @loops.pop
+      place(current.again, node)
+      # The body of an endless loop can also end with a jump.
+      @assigned = endless ? current.assigned || (@assigned && after) : common(after, current.assigned)
+      @runs = !endless || !current.assigned.nil?
       @operations << ProjectNativeInstanceIROperation.loop_marker(ProjectNativeInstanceIROperationKind::LoopEnd, handle(node))
       place(other, node)
+    end
+
+    private def jump(node : SyntaxNode, depth : Int32) : Nil
+      if node.kind.return?
+        unless node.children.size == 1
+          raise refusal("MissingReturnValue", "a 'return' in an Int32 method needs one Int32 value", node)
+        end
+        stored = value(@origin.tree.resolve(node.children.first), depth + 1)
+        slot = @result_slot ||= new_slot
+        @operations << ProjectNativeInstanceIROperation.local_write(slot, stored, handle(node))
+        target = @finish
+      else
+        raise refusal("UnsupportedJumpValue", "a 'break' or 'next' in an Int32 method takes no value", node) unless node.children.empty?
+        # Crystal ends the inner loop for a `break` in its condition.
+        current = @loops.last? || raise refusal("MisplacedJump", "a 'break' or 'next' in an Int32 method belongs in the body of a loop", node)
+        current.assigned = common(@assigned, current.assigned) if node.kind.break?
+        target = node.kind.break? ? current.over : current.again
+      end
+      @operations << ProjectNativeInstanceIROperation.jump(target.label ||= new_label, handle(node))
+      @assigned = nil
+      @runs = false
+    end
+
+    # The locals that have a value on both paths. A path that ended with a jump
+    # has no say.
+    private def common(one : Set(String)?, two : Set(String)?) : Set(String)?
+      one && two ? one & two : one || two
+    end
+
+    private def locals : Set(String)
+      @assigned.not_nil!
+    end
+
+    private def check_reachable(node : SyntaxNode) : Nil
+      return if @runs
+      raise refusal("UnreachableStatement", "this statement never runs: a 'return', 'break' or 'next' ends every path to it", node)
     end
 
     # With a slot, each arm ends with a value for it.
@@ -220,11 +337,12 @@ module AdamasV2
       place(met, node)
       arm(node, yes, depth + 1, slot)
       @operations << ProjectNativeInstanceIROperation.field_marker(ProjectNativeInstanceIROperationKind::FieldElse, handle(no || node))
-      after = @assigned
-      @assigned = without
+      after, continues = @assigned, @runs
+      @assigned, @runs = without, true
       place(other, node)
       arm(node, no, depth + 1, slot)
-      @assigned &= after
+      @assigned = common(@assigned, after)
+      @runs ||= continues
       @operations << ProjectNativeInstanceIROperation.field_marker(ProjectNativeInstanceIROperationKind::FieldEnd, handle(node))
     end
 
@@ -233,7 +351,13 @@ module AdamasV2
       return block(statements, depth) unless slot
       last = statements.pop? || raise refusal("MissingBranchValue", "each arm of a conditional value in an Int32 method needs an Int32 value", node)
       block(statements, depth)
-      @operations << ProjectNativeInstanceIROperation.local_write(slot, value(last, depth), handle(node))
+      last_value(last, depth).try { |stored| @operations << ProjectNativeInstanceIROperation.local_write(slot, stored, handle(node)) }
+    end
+
+    private def branch_value(node : SyntaxNode, parts : Tuple(SyntaxNode, SyntaxNode?, SyntaxNode?), depth : Int32) : Int32?
+      slot = new_slot
+      lower_branch(node, parts, depth, slot)
+      issue { |id| ProjectNativeInstanceIROperation.local_read(id, slot, handle(node)) } if @runs
     end
 
     # The value of an assignment is the value that it stores. A compound
@@ -272,7 +396,7 @@ module AdamasV2
 
     private def write_local(name : String, stored : Int32, source : ProjectHirNodeHandle) : Nil
       slot = @slots[name] ||= new_slot
-      @assigned << name
+      locals << name
       @operations << ProjectNativeInstanceIROperation.local_write(slot, stored, source)
     end
 
@@ -326,7 +450,7 @@ module AdamasV2
       else
         ProjectNativeInstanceIROperation.field_if(left_id, right_id, binding(node), handle(node), jump_if)
       end
-      {@assigned.dup, @assigned.dup}
+      {locals.dup, locals.dup}
     end
 
     private def place(target : Target, node : SyntaxNode) : Nil
@@ -347,9 +471,8 @@ module AdamasV2
         return assign(node, parts, depth + 1)
       end
       if parts = ProjectNativeInt32BodySource.branch(@origin, node)
-        slot = new_slot
-        lower_branch(node, parts, depth, slot)
-        return issue { |id| ProjectNativeInstanceIROperation.local_read(id, slot, handle(node)) }
+        return branch_value(node, parts, depth) ||
+          raise refusal("MissingBranchValue", "a conditional value in an Int32 method needs an arm that gives a value", node)
       end
       if operands = ProjectNativeInt32BodySource.operands(@origin, node, ProjectNativeInt32BodySource::ARITHMETIC)
         left = value(operands[0], depth + 1)
@@ -361,7 +484,7 @@ module AdamasV2
         if slot.nil? && (id = ProjectNativeInt32BodySource.parameter_id(@method, name))
           return id
         end
-        unless slot && @assigned.includes?(name)
+        unless slot && locals.includes?(name)
           raise refusal("UnassignedMethodLocal", "an Int32 method reads a local that some path does not assign", node)
         end
         return issue { |id| ProjectNativeInstanceIROperation.local_read(id, slot, handle(node)) }
@@ -447,7 +570,7 @@ module AdamasV2
     end
 
     private def unsupported(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
-      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'unless', '? :', 'while', decimal literals, '+', '-', '*', '&+', '&-', '&*', '//' and '%', and an index into an Int32 array field", node)
+      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'unless', '? :', 'while', 'until', 'return', 'break', 'next', decimal literals, '+', '-', '*', '&+', '&-', '&*', '//' and '%', and an index into an Int32 array field", node)
     end
 
     private def refusal(code : String, message : String, node : SyntaxNode) : ProjectNativeInstanceIRRefusal
@@ -467,39 +590,123 @@ module AdamasV2
       @cursor = 0
       @next_id = @method.parameters.size + 1
       @slots = [] of String
-      @assigned = Set(String).new
+      # Nil after a jump.
+      @assigned = Set(String).new.as(Set(String)?)
+      # False after a jump and after a loop that never ends.
+      @runs = true
       @labels = 0
+      @around = [] of Around?
+      @finish = [nil] of Int32?
+      @returned = nil.as(Int32?)
     end
 
     def validate!(body : SyntaxNode) : Nil
       ProjectNativeInt32BodySource.assigned_parameters(@origin, @method, body).each do |name|
-        written = write_local(name, ProjectNativeInt32BodySource.parameter_id(@method, name).not_nil!)
-        raise ArgumentError.new("Int32 body copies a parameter from another source") unless written.source.source_ref == @method.body.source_ref
+        whole!(write_local(name, ProjectNativeInt32BodySource.parameter_id(@method, name).not_nil!))
       end
       statements = ProjectNativeInt32BodySource.statements(@origin, body)
       raise ArgumentError.new("Int32 body has no result") if statements.empty?
       statements[...-1].each { |statement| replay(statement, 0) }
-      result = value(statements.last, 0)
-      returned = take(:return_value, left: result)
-      unless returned.source.source_ref == @method.body.source_ref && @cursor == @operations.size
-        raise ArgumentError.new("Int32 body return differs from source or SSA")
+      result = outcome(ProjectNativeInt32BodySource.last_value(@origin, statements.last), 0)
+      # Early returns meet the last value in one slot.
+      if slot = @returned
+        whole!(take(:local_write, left: result, slot: slot)) if result
+        whole!(take(:jump_label, label: @finish[0]))
+        result = @next_id
+        whole!(take(:local_read, result: result, slot: slot))
       end
-      @inventory.bridge.hir_snapshot.resolve(returned.source)
+      whole!(take(:return_value, left: result || raise ArgumentError.new("Int32 body has no result")))
+      raise ArgumentError.new("Int32 body continues after its return") unless @cursor == @operations.size
+    end
+
+    # These operations belong to the method, not to a statement.
+    private def whole!(op : ProjectNativeInstanceIROperation) : Nil
+      @inventory.bridge.hir_snapshot.resolve(op.source)
+      return if op.source.source_ref == @method.body.source_ref
+      raise ArgumentError.new("Int32 body operation names a part of the body")
+    end
+
+    # Nil if no path reaches the end of the node.
+    private def outcome(node : SyntaxNode, depth : Int32) : Int32?
+      raise ArgumentError.new("value in an Int32 body never runs") unless @runs
+      return leave(node, depth) if ProjectNativeInt32BodySource.jump?(node)
+      if ProjectNativeInt32BodySource.endless?(@origin, node)
+        replay(node, depth)
+        raise ArgumentError.new("loop in an Int32 body has no value") if @runs
+        return
+      end
+      if parts = ProjectNativeInt32BodySource.branch(@origin, node)
+        return choice(node, parts, depth)
+      end
+      value(node, depth)
+    end
+
+    # The labels at the end of the body of a loop and after the loop, and the
+    # locals that have a value on each path to the code after it.
+    private record Around, again : Array(Int32?), after : Array(Int32?), assigned : Array(Set(String))
+
+    private def leave(node : SyntaxNode, depth : Int32) : Nil
+      check_depth(depth)
+      children = ProjectNativeInt32BodySource.children(@origin, node)
+      raise ArgumentError.new("invalid value of a jump in an Int32 body") unless children.size == (node.kind.return? ? 1 : 0)
+      if operand = children.first?
+        stored = value(operand, depth + 1)
+        slot = @returned ||= new_slot
+        source!(take(:local_write, left: stored, slot: slot), node)
+        label = @finish
+      else
+        around = @around.last? || raise ArgumentError.new("jump in an Int32 body has no loop")
+        around.assigned << locals if node.kind.break?
+        label = node.kind.break? ? around.after : around.again
+      end
+      source!(take(:jump, label: label[0] ||= next_label), node)
+      @assigned = nil
+      @runs = false
+    end
+
+    # No variable has an empty name.
+    private def new_slot : Int32
+      @slots << ""
+      @slots.size - 1
+    end
+
+    private def locals : Set(String)
+      @assigned || raise ArgumentError.new("operation in an Int32 body never runs")
     end
 
     private def replay(node : SyntaxNode, depth : Int32) : Nil
       check_depth(depth)
-      if node.kind.while?
+      raise ArgumentError.new("statement in an Int32 body never runs") unless @runs
+      if ProjectNativeInt32BodySource.jump?(node)
+        leave(node, depth)
+      elsif ProjectNativeInt32BodySource.loop?(node)
         children = ProjectNativeInt32BodySource.children(@origin, node)
         raise ArgumentError.new("invalid loop") unless children.size == 2
         source!(take(:loop_start), node)
-        exits = condition(:loop_condition, children[0], depth)
-        label!(exits.met, node)
-        @assigned = exits.assigned_if_met
+        @around << nil
+        before = nil.as(Set(String)?)
+        if ProjectNativeInt32BodySource.endless?(@origin, node)
+          before = locals.dup
+          source!(take(:loop_forever), children[0])
+          around = Around.new([nil] of Int32?, [nil] of Int32?, [] of Set(String))
+        else
+          exits = condition(:loop_condition, children[0], depth, node.kind.while?)
+          label!(exits.met, node)
+          around = Around.new([nil] of Int32?, [exits.other] of Int32?, [node.kind.while? ? exits.assigned_if_not : exits.assigned_if_met])
+          @assigned = node.kind.while? ? exits.assigned_if_met : exits.assigned_if_not
+        end
+        @around[-1] = around
         arm(node, children[1], depth, nil)
-        @assigned = exits.assigned_if_not
+        @around.pop
+        label!(around.again[0], node)
         source!(take(:loop_end), node)
-        label!(exits.other, node)
+        label!(around.after[0], node)
+        ended = @assigned.nil?
+        @assigned = around.assigned.reduce? { |one, two| one & two }
+        @runs = !@assigned.nil?
+        # An `if` around a loop that never ends still sees the locals that had
+        # a value before it.
+        @assigned ||= before unless ended
       elsif parts = ProjectNativeInt32BodySource.branch(@origin, node)
         branch(node, parts, depth, nil)
       elsif parts = ProjectNativeInt32BodySource.assignment(@origin, node)
@@ -515,12 +722,17 @@ module AdamasV2
       label!(exits.met, node)
       @assigned = exits.assigned_if_met
       arm(node, met, depth, slot)
-      yes = @assigned
-      @assigned = exits.assigned_if_not
+      yes, continues = @assigned, @runs
+      @assigned, @runs = exits.assigned_if_not, true
       source!(take(:field_else), other || node)
       label!(exits.other, node)
       arm(node, other, depth, slot)
-      @assigned = Set(String).new(@assigned.select { |name| yes.includes?(name) })
+      if yes && (no = @assigned)
+        @assigned = Set(String).new(no.select { |name| yes.includes?(name) })
+      else
+        @assigned ||= yes
+      end
+      @runs ||= continues
       source!(take(:field_end), node)
     end
 
@@ -529,10 +741,18 @@ module AdamasV2
       if slot
         raise ArgumentError.new("arm of a conditional value has no value") if statements.empty?
         statements[...-1].each { |statement| replay(statement, depth + 1) }
-        source!(take(:local_write, left: value(statements.last, depth + 1), slot: slot), node)
+        if stored = outcome(statements.last, depth + 1)
+          source!(take(:local_write, left: stored, slot: slot), node)
+        end
       else
         statements.each { |statement| replay(statement, depth + 1) }
       end
+    end
+
+    private def choice(node : SyntaxNode, parts : Tuple(SyntaxNode, SyntaxNode?, SyntaxNode?), depth : Int32) : Int32?
+      slot = new_slot
+      branch(node, parts, depth, slot)
+      result!(take(:local_read, result: @next_id, slot: slot), node) if @runs
     end
 
     private def assign(node : SyntaxNode, parts : Tuple(SyntaxNode, String?, SyntaxNode), depth : Int32) : Int32
@@ -565,7 +785,7 @@ module AdamasV2
 
     private def write_local(name : String, stored : Int32) : ProjectNativeInstanceIROperation
       @slots << name unless @slots.includes?(name)
-      @assigned << name
+      locals << name
       take(:local_write, left: stored, slot: @slots.index!(name))
     end
 
@@ -582,10 +802,11 @@ module AdamasV2
     # Read the comparisons from left to right. Each one but the last decides a
     # part of the condition, and the jump goes to the first code that still
     # depends on that part.
-    private def condition(kind : ProjectNativeInstanceIROperationKind, node : SyntaxNode, depth : Int32) : Exits
+    # With `positive` false, the condition holds if its source does not.
+    private def condition(kind : ProjectNativeInstanceIROperationKind, node : SyntaxNode, depth : Int32, positive : Bool = true) : Exits
       met = [nil] of Int32?
       other = [nil] of Int32?
-      assigned = part(kind, node, true, depth, met, other)
+      assigned = part(kind, node, positive, depth, met, other)
       Exits.new(met[0], other[0], assigned[0], assigned[1])
     end
 
@@ -632,7 +853,7 @@ module AdamasV2
       # The comparison jumps if the part does not have the result `goes_on`.
       jump_if = positive ? !goes_on : goes_on
       source!(take(kind, left: left, right: right, operator: operator(node.name), label: number, jump_if: jump_if), node)
-      {@assigned.dup, @assigned.dup}
+      {locals.dup, locals.dup}
     end
 
     private def next_label : Int32
@@ -652,11 +873,7 @@ module AdamasV2
         return assign(node, parts, depth + 1)
       end
       if parts = ProjectNativeInt32BodySource.branch(@origin, node)
-        # No variable has an empty name.
-        @slots << ""
-        slot = @slots.size - 1
-        branch(node, parts, depth, slot)
-        return result!(take(:local_read, result: @next_id, slot: slot), node)
+        return choice(node, parts, depth) || raise ArgumentError.new("conditional value in an Int32 body has no value")
       end
       if operands = ProjectNativeInt32BodySource.operands(@origin, node, ProjectNativeInt32BodySource::ARITHMETIC)
         left = value(operands[0], depth + 1)
@@ -666,7 +883,7 @@ module AdamasV2
         if !@slots.includes?(name) && (id = ProjectNativeInt32BodySource.parameter_id(@method, name))
           return id
         end
-        raise ArgumentError.new("Int32 body reads an unassigned local") unless @assigned.includes?(name)
+        raise ArgumentError.new("Int32 body reads an unassigned local") unless locals.includes?(name)
         op = take(:local_read, result: @next_id, slot: @slots.index!(name))
       elsif node.kind.instance_variable?
         op = take(:field_read, result: @next_id, receiver: 0, field: field!(node))

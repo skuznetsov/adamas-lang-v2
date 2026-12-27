@@ -150,7 +150,6 @@ describe "ProductCompiler Int32 methods without a loop" do
       {"best = x\n    best ^= y\n    best", supported},
       {"best = x > y ? x : nil\n    x", supported},
       {"best = if x > y\n      x\n    end\n    x", "each arm of a conditional value in an Int32 method needs an Int32 value"},
-      {"return x if x > y\n    y", supported},
       {"best = -x\n    best", supported},
       {"best = y\n    if x & y\n      best = x\n    end\n    best", "a condition in an Int32 method joins comparisons of two Int32 values"},
       {"if x > y\n      best = x\n    end\n    best || 0", supported},

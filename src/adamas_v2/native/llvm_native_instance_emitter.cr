@@ -297,10 +297,14 @@ module AdamasV2
             loops << emit_loop_start
           when .loop_condition?
             emit_loop_condition(ir, operation, values, loops)
+          when .loop_forever?
+            # Only a jump leaves this loop.
           when .loop_end?
             emit_loop_end(loops)
           when .condition_test?
             emit_condition_test(ir, operation, values)
+          when .jump?
+            emit_jump(operation)
           when .jump_label?
             emit_jump_label(operation)
           when .constant_int32?
@@ -799,6 +803,14 @@ module AdamasV2
       emit_field_comparison(ir, operation, values, prefix, "#{prefix}_next", jump_label(operation))
     end
 
+    # The markers up to the next label belong to a block that never runs.
+    private def emit_jump(operation) : Nil
+      @lines << "  br label %#{jump_label(operation)}"
+      @current_block = "field_ended_#{@next_field_branch}"
+      @next_field_branch += 1
+      @lines << "#{@current_block}:"
+    end
+
     # The code before the label continues there too.
     private def emit_jump_label(operation) : Nil
       label = jump_label(operation)
@@ -808,7 +820,7 @@ module AdamasV2
     end
 
     private def jump_label(operation) : String
-      label = operation.label || raise NativeInstanceEmissionError.new("InvalidFieldBranch", "condition test has no label")
+      label = operation.label || raise NativeInstanceEmissionError.new("InvalidFieldBranch", "a jump has no label")
       "field_label_#{label}"
     end
 

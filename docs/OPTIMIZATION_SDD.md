@@ -453,8 +453,7 @@ and `%`. A comparison of two Int32 values uses `>`, `>=`, `<`, `<=`, `==` or
 sources that define `Int32#+`. A read of a local needs an assignment on every
 path to it, because Crystal gives any other local the type `Int32 | Nil`. The
 body of a loop can run zero times, so an assignment in it does not count after
-the loop. `break`, `next`, `return`, `until`, calls and other operators are
-refused.
+the loop. Calls and other operators are refused.
 
 [A condition](../spec/native/native_instance_int32_conditions_product_spec.cr)
 is one comparison, or several that `&&`, `||` and `!` join. The IR has no
@@ -477,6 +476,23 @@ assignment reads its target before the right side runs, and it evaluates the
 index of an array element once. `x = x` is refused, as in Crystal. `if`,
 `unless` and `? :` can give a value or the result of the method. Then each arm
 needs an Int32 value, because a missing one would add `Nil` to the type.
+
+[A jump](../spec/native/native_instance_int32_jumps_product_spec.cr) is
+`return` with one Int32 value, or `break` or `next` without a value in the body
+of a loop. `until` is a loop with the two targets of its condition swapped. In
+the IR a jump is one operation with a label. `next` jumps to the start of its
+loop, `break` to a label after the loop, and `return` stores the result in a
+slot and jumps to a label at the end of the method. The method keeps one exit,
+so the rules for stack placement and for reference counts see no new case. A
+path that ends with a jump does not take part in the check for assigned locals,
+in the bounds of values, or in the value of a conditional. After a loop, the
+locals that count are those assigned both where its condition fails and at
+every `break`. Only a jump leaves a loop with the condition `true`, so there
+the condition has no part in this, and a loop without `break` can be the last
+statement. No code runs after such a loop. An `if` around it still counts the
+locals assigned before it, because Crystal does, unless its body ends with a
+jump. A statement that no path reaches is refused, although Crystal accepts it.
+So is a `break` in the condition of an inner loop.
 
 [`//` and `%`](../spec/native/native_instance_int32_division_product_spec.cr)
 are methods of the pinned `int.cr`, so a program that uses them also needs the
