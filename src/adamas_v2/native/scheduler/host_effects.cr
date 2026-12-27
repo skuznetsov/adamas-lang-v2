@@ -7,7 +7,7 @@ module AdamasV2
   # and caller names. A generated helper is the only place a transition to
   # the kernel may occur. There are no approved external function calls.
   class SchedulerHostEffects
-    def initialize(@io : Bool, @timer : Bool, @read : Bool, @write : Bool)
+    def initialize(@io : Bool, @timer : Bool, @read : Bool, @write : Bool, @watch : Bool = false)
     end
 
     def verify!(ir : String, span : SourceSpan, target : String) : Set(String)
@@ -21,7 +21,7 @@ module AdamasV2
 
     def failure(ir : String, traps = Set(String).new, target = SchedulerKernel::TARGET) : String?
       if SchedulerKernel.linux?(target)
-        return LinuxSchedulerHostEffects.new(@io, @timer, @read, @write, target).failure(ir, traps)
+        return LinuxSchedulerHostEffects.new(@io, @timer, @read, @write, target, @watch).failure(ir, traps)
       end
       return "unsupported scheduler kernel ABI" unless target == SchedulerKernel::TARGET
       protected_groups = Set(String).new
@@ -135,7 +135,7 @@ module AdamasV2
         if caller == "ad_execute"
           @io && args.matches?(/\Aptr noundef %\d+, i32 noundef 1, i32 noundef 0\z/)
         elsif caller == "ad_poll"
-          if @read || @write
+          if @read || @write || (@io && @watch)
             args.matches?(/\Aptr noundef %\d+, i32 noundef %\d+, i32 noundef %\d+\z/)
           else
             @timer && args.matches?(/\Aptr noundef null, i32 noundef 0, i32 noundef %\d+\z/)

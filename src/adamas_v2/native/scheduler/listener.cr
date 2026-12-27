@@ -20,9 +20,23 @@ module AdamasV2
       end
     end
 
+    private def listener_arms(block : SyntaxNode, &) : Nil
+      children(block).flat_map { |child| sequence(child) }.each do |arm|
+        reject(arm, "listen accepts only on blocks") unless arm.kind.call_with_block?
+        header, body = children(arm)
+        unless listener_call?(header, "on") && header.child_count == 1
+          reject(header, "listen requires on with exactly one event")
+        end
+        listener_block(body)
+        event = children(header).first
+        yield event, body, arm
+      end
+    end
+
     private def listen(call : SyntaxNode, block : SyntaxNode, tail : Bool) : Nil
       reject(call, "scheduled functions must produce Int32") if tail && @frame.typed_result?
       listener_block(block)
+      return multiplex(call, block, tail) if call.child_count == 0
       unless call.child_count == 1 && block.block_parameters.empty?
         reject(call, "listen requires one channel and no block parameters")
       end
@@ -35,14 +49,7 @@ module AdamasV2
 
       variants = {} of Int32 => SyntaxNode
       message = idle = duration = nil.as(SyntaxNode?)
-      children(block).flat_map { |child| sequence(child) }.each do |arm|
-        reject(arm, "listen accepts only on blocks") unless arm.kind.call_with_block?
-        header, body = children(arm)
-        unless listener_call?(header, "on") && header.child_count == 1
-          reject(header, "listen requires on with exactly one event")
-        end
-        listener_block(body)
-        event = children(header).first
+      listener_arms(block) do |event, body, arm|
         if listener_call?(event, "idle_ms") && event.call_form == CallForm::ParenthesizedDirect
           reject(event, "duplicate idle_ms handler") if idle
           unless event.child_count == 1 && body.block_parameters.empty?
@@ -69,7 +76,7 @@ module AdamasV2
 
       # Snapshot both operands once. Each new receive arms a fresh relative
       # deadline. Handler suspension never overlaps another receive here.
-      interval = duration ? listen_interval(duration) : "-1"
+      interval = duration ? "t->v[#{listen_interval(duration)}]" : "-1"
       slot = allocate(call, element)
       start = @cases.size
       emit("ad_recv(r, t, (const int[]){t->v[#{channel}]}, 1, #{transport(element)}, #{slot}, #{interval}, NULL, AD_RECV_LISTEN);")
@@ -97,16 +104,16 @@ module AdamasV2
       finish("0") if tail
     end
 
-    private def listen_interval(node : SyntaxNode) : String
+    private def listen_interval(node : SyntaxNode, name = "idle_ms") : Int32
       if (literal = node.integer_literal.try(&.int32_value)) && literal <= 0
-        reject(node, "idle_ms requires a positive interval")
+        reject(node, "#{name} requires a positive interval")
       end
       base = @frame.slots
       ms = timeout(node)
       @frame.slots = base
       slot = allocate(node)
       emit("t->v[#{slot}] = #{ms}; if (t->v[#{slot}] <= 0) ad_fail(r, AD_INVALID, 0);")
-      "t->v[#{slot}]"
+      slot
     end
 
     private def listen_handler(block : SyntaxNode, offset : Int32, fields : Array(Kind), start : Int32) : Nil

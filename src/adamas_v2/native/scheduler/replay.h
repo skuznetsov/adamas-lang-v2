@@ -91,7 +91,13 @@ static int ad_replay_poll(ad_run *r, struct pollfd *watches, int count, int ms)
     uint64_t until = ms < 0 ? UINT64_MAX : p->elapsed_ms + (uint64_t)ms;
     int n = 0, i;
     for (i = 0; i < count; ++i) {
-        int index = ad_replay_next(p, watches[i].fd, watches[i].events == POLLOUT);
+        int writing = (watches[i].events & POLLOUT) != 0;
+        int index;
+        if (!writing && (r->eof & (UINT64_C(1) << watches[i].fd))) {
+            until = p->elapsed_ms;
+            continue;
+        }
+        index = ad_replay_next(p, watches[i].fd, writing);
         if (index >= 0 && (uint64_t)p->events[index].at_ms < until)
             until = (uint64_t)p->events[index].at_ms;
     }
@@ -101,7 +107,14 @@ static int ad_replay_poll(ad_run *r, struct pollfd *watches, int count, int ms)
     }
     if (until > p->elapsed_ms) p->elapsed_ms = until;
     for (i = 0; i < count; ++i) {
-        int index = ad_replay_next(p, watches[i].fd, watches[i].events == POLLOUT);
+        int writing = (watches[i].events & POLLOUT) != 0;
+        int index;
+        if (!writing && (r->eof & (UINT64_C(1) << watches[i].fd))) {
+            watches[i].revents = watches[i].events;
+            ++n;
+            continue;
+        }
+        index = ad_replay_next(p, watches[i].fd, writing);
         if (index >= 0 && (uint64_t)p->events[index].at_ms <= p->elapsed_ms) {
             watches[i].revents = watches[i].events;
             ++n;

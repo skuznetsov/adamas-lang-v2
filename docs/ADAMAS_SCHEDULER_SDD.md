@@ -169,6 +169,101 @@ received fields until the next iteration. The [whole-invocation proof](ADAMAS_SC
 includes every handler, the operands, close and timer paths. The ordinary
 receiver and the listener share the waiter queue and cancellation rules.
 
+## Listening to multiple sources
+
+Use `listen do` when each handler names its own source. Each `on`
+has its own `do ... end`, just like the single-channel form. This
+example accumulates updates and task results until a byte, EOF or a
+deadline ends the loop.
+
+```crystal
+fun collect_until_input(source : BorrowedInt32) : Int32 no alloc
+  scope do
+    updates = Channel(Int32).new(1)
+    updates.send(7)
+    updates.close
+    job = spawn do
+      sleep_ms(2)
+      11
+    end
+    total = 0
+
+    listen do
+      on receive(updates) do |value|
+        total += value
+      end
+      on completed(job) do |result|
+        match result
+        when ok(value) then total += value
+        when cancelled then return -2
+        end
+      end
+      on readable(source) do
+        byte = source.await_bytes(1)
+        if byte >= 0
+          total += byte
+        end
+        break
+      end
+      on after_ms(50) do
+        break
+      end
+    end
+    total
+  end
+end
+```
+
+With one replay byte of 24 at 3 ms, the total is 42. If that byte arrives
+at 51 ms the listener exits at 50 ms with 18 and leaves the byte untouched.
+At exactly 50 ms, the next position after the completed job is the read
+watch, so the byte wins.
+
+| Handler | Delivery and lifetime |
+| --- | --- |
+| `on receive(ch) do \|value\|` | Receive one typed value. Use `match` to unpack an enum. Drain queued values before retiring a closed channel. Channels can have different element types. |
+| `on completed(job) do \|result\|` | Deliver one typed [settlement](#ordered-task-settlement) for a direct child of the current scope. Retire this arm after delivery. |
+| `on completed(cursor) do \|index, result\|` | Advance a named `Task.as_completed` cursor by one position in completion order. Retire it when empty. |
+| `on after_ms(n) do` | Fire once, relative to the first wait. |
+| `on every_ms(n) do` | Keep the original phase. Coalesce any missed periods into one delivery and schedule the next future tick. |
+| `on idle_ms(n) do` | Restart the interval on each wait. Run only when no other source is ready. At most one idle arm is allowed and it requires another source. |
+| `on readable(fd) do`, `on writable(fd) do` | Watch an owned descriptor for level-triggered readiness, including hangup and error. Transfer bytes explicitly with `await_bytes` or `await_write`. |
+
+A listener accepts one to eight arms including idle. The compiler checks
+parameter types and arity and evaluates source operands once, left to right.
+A cursor uses its original local storage. Duplicate channel handles, direct
+jobs, cursor variables or equal directions on the same descriptor fail with
+`INVALID` before selection. One descriptor may be watched in both directions.
+The positive Int32 interval rule also applies to `after_ms` and `every_ms`.
+
+- Each wait has one ticket. An arriving sender can complete a parked
+  receive directly in FIFO order. For sources already ready at a scheduler
+  check, the first selection starts in declaration order. Each subsequent
+  search begins just after the previous non-idle winner, wrapping around.
+  An idle handler preserves the next source's turn. Each listener has
+  its own position, independent of `Channel.select`.
+  `Channel.selected` gives the zero-based handler index on channel
+  delivery and -1 on other deliveries or drain.
+- The [scheduler](../src/adamas_v2/native/scheduler/multiplex.c) first
+  checks local readiness and the nearest deadline. It samples all
+  descriptors without blocking when any task can progress, then chooses
+  one winner. Losing sources keep their messages, cursor positions, bytes
+  and unobserved failures. A sleeping child must still run to publish its
+  outcome after its sleep expires.
+- Handlers run serially in the listening task. A handler may suspend.
+  Timers do not interrupt it. `next` waits again and `break` leaves the
+  listener without cancelling children. The listener also exits when all
+  finite sources retire and no periodic timer or descriptor watch remains.
+  A persistent watch needs a way to consume the readiness or leave.
+  EOF stays readable, including in replay. Ignoring a ready descriptor
+  can keep the task runnable and prevent virtual time from advancing.
+- The [lowering](../src/adamas_v2/native/scheduler/multiplex.cr) reserves
+  one rotation word, one word per channel or direct job, three per timer
+  and space for the widest delivery in the existing 64-word frame.
+  Descriptor and cursor references use existing locals. The wait reuses
+  message scratch for arm descriptions. Cancellation removes all watches
+  with the task state change. No callback list or helper task is created.
+
 ## Structured task scopes
 
 ```crystal
@@ -700,12 +795,16 @@ reserving scratch locations through the consuming instruction even when an
 operand suspends. An operation installs its successor before parking.
 The [runtime](../src/adamas_v2/native/scheduler/runtime.c) runs one step
 per ready turn. A single task state and registration ticket cover every
-arm of a [channel choice](../src/adamas_v2/native/scheduler/channels.c).
+arm of a [channel choice](../src/adamas_v2/native/scheduler/channels.c)
+or a [mixed listener](#listening-to-multiple-sources).
 Changing state removes all losing waits, including on cancellation.
-Only an empty runnable queue permits blocking poll. Interrupted waits
+Blocking poll requires both an empty runnable queue and no immediately
+dispatchable listener. Interrupted waits
 recompute the remaining absolute deadline. Due timers expire before the next
 task can commit a send, including when poll returns readiness at the deadline.
-Waits due in one expiry pass enter the ready queue in task creation order.
+Ordinary waits due in one expiry pass enter the ready queue in task
+creation order. Mixed listeners arbitrate their own timers alongside the
+other ready sources after poll.
 A relative poll can finish late after system sleep even though the protected
 clock counts time asleep.
 
@@ -846,6 +945,20 @@ An idle handler starts the first producer. Its two subsequent pauses
 last 7 and 4 ms. Replay observes four idle calls over 14 ms with a 3 ms
 interval. The native client checks event order without relying on
 wall-clock timing.
+
+Run `--case multiplex` for the [mixed listener](../spec/native/fixtures/hosted_scheduler/multiplex.adm)
+and its [paired client](../spec/native/fixtures/hosted_scheduler/multiplex.c).
+The [source tests](../spec/native/adamas_scheduler_multiplex_sources_spec.cr)
+exercise eight-way selection, independent cursors, typed failures, cancellation,
+duplicate registrations and a parked close. The [readiness tests](../spec/native/adamas_scheduler_multiplex_spec.cr)
+cover competing descriptor directions, persistent EOF, simultaneous timers,
+handler suspension, unobserved failures and rejection of unproved effects.
+One replay test compares the handler sequence and consumed bytes with a
+discrete timeline for all 1,000 arrival triples from 0 to 9 ms. Another
+parks 16 listeners watching 63 descriptors in both directions. It checks
+that all 126 registrations fit, that readiness leaves the data unread
+and that adding one more word to the full root frame fails at compile time.
+
 The [first-success tests](../spec/native/adamas_scheduler_first_success_spec.cr)
 cover nested races, completed contenders, eight-way cancellation, a
 failed close and refusal of unproved effects. Run the Linux driver with

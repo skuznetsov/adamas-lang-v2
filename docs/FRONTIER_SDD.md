@@ -334,10 +334,29 @@ toolchain. Windows remains paused.
    AArch64 imports only stack guard data. Recheck the
    [whole-run proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#reproduction)
    after changes to lowering, waiter state, clocks or toolchains.
-2. **Multiple sources (proposed).** Coordinate distinct message types,
-   completion cursors and I/O readiness. Specify fairness and simultaneous
-   arrivals before extending the single-channel wait. Keep periodic
-   deadlines distinct from inactivity.
+2. **Multiple sources.** At `60a38d51` the scheduler required one
+   channel. A [mixed listener](ADAMAS_SCHEDULER_SDD.md#listening-to-multiple-sources)
+   now accepts one to eight explicit `on ... do ... end` handlers
+   for typed channels, child tasks, completion cursors, timers and I/O
+   readiness. Each turn delivers one event. Selection rotates past the
+   last non-idle winner. `idle_ms` preserves that position and `every_ms`
+   coalesces missed ticks without shifting phase. Losing sources retain
+   their messages, cursor positions, unread bytes and unobserved errors.
+   The [source tests](../spec/native/adamas_scheduler_multiplex_sources_spec.cr)
+   check delivery and retirement. The [replay tests](../spec/native/adamas_scheduler_multiplex_spec.cr)
+   cover 1,000 arrival schedules and 126 simultaneous I/O watches.
+   The [mixed example](../spec/native/fixtures/hosted_scheduler/multiplex.adm)
+   shares the existing 64-word task frame and the 65,536-byte scheduler
+   state bound. The [heap client](../spec/native/fixtures/hosted_scheduler/multiplex.c)
+   measured zero allocations and releases through the observed APIs in
+   native and replay calls. All 42 clients passed under QEMU on Linux
+   x86-64 and AArch64 in debug and release. Darwin arm64 used the local
+   linker digest as above. Across the three targets none of the twelve
+   mixed listener objects imports a function. The [Linux IR tests](../spec/native/adamas_scheduler_linux_ir_spec.cr)
+   reject an undeclared watch. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
+   inject `malloc` in five additional wait, dispatch and poll helpers.
+   Recheck the [whole-run proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#reproduction)
+   after changes to arbitration, frame layout, host effects or toolchains.
 3. **Composition (proposed).** Combine event handlers with async calls
    and explicit scoped children. Check cancellation and storage bounds
    while a handler is suspended and the producer is still active.

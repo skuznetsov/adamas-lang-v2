@@ -256,11 +256,7 @@ module AdamasV2
           value = integer(args.first) if write
           width = integer(args.last)
           # Evaluating either argument may suspend or transfer this slot.
-          slot = object.descriptor_slot.not_nil!
-          reject(receiver, "a moved descriptor cannot be used again") if @frame.moved.includes?(slot)
-          @frame.used << slot
-          key = {@scope_name, slot}
-          @access[key] = (@access[key]? || 0) | (write ? 2 : 1)
+          descriptor_access(receiver, object.descriptor_slot.not_nil!, write)
           if write
             @has_write = true
             return output(node) { |dst| "ad_write(r, t, #{id}, #{value}, #{width}, #{dst});" }
@@ -271,6 +267,13 @@ module AdamasV2
       else
       end
       reject(node, "invalid scheduled receiver or arguments for '#{node.name}'")
+    end
+
+    private def descriptor_access(node : SyntaxNode, slot : Int32, write : Bool) : Nil
+      reject(node, "a moved descriptor cannot be used again") if @frame.moved.includes?(slot)
+      @frame.used << slot
+      key = {@scope_name, slot}
+      @access[key] = (@access[key]? || 0) | (write ? 2 : 1)
     end
 
     private def guard_timeout(ms : String?) : String

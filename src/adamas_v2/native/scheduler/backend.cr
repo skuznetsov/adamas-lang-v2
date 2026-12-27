@@ -5,6 +5,7 @@ require "./unions"
 require "./expressions"
 require "./patterns"
 require "./listener"
+require "./multiplex"
 require "./failures"
 require "./settlement"
 require "./object_proof"
@@ -22,11 +23,12 @@ module AdamasV2
               "\n#if AD_REPLAY\n" + {{ read_file("#{__DIR__}/replay.h") }} +
               "\n#else\n" + KERNEL + "\n#endif\n" +
               {{ read_file("#{__DIR__}/runtime.c") }} + "\n" +
-              {{ read_file("#{__DIR__}/channels.c") }}
+              {{ read_file("#{__DIR__}/channels.c") }} + "\n" +
+              {{ read_file("#{__DIR__}/multiplex.c") }}
 
     def host_effects : SchedulerHostEffects
       return SchedulerHostEffects.new(false, false, false, false) if replay?
-      SchedulerHostEffects.new(@has_io, @has_timer, @has_read, @has_write)
+      SchedulerHostEffects.new(@has_io, @has_timer, @has_read, @has_write, @has_mux_io)
     end
 
     # Share the exact admission directions with the generated C contract.
@@ -46,6 +48,8 @@ module AdamasV2
         io << "#define AD_HAS_SETTLEMENT " << (@has_settlement ? 1 : 0) << "\n"
         io << "#define AD_HAS_CONTINUATION " << (@has_continuation ? 1 : 0) << "\n"
         io << "#define AD_HAS_IO " << (@has_io ? 1 : 0) << "\n"
+        io << "#define AD_HAS_MUX " << (@has_mux ? 1 : 0) << "\n"
+        io << "#define AD_HAS_MUX_IO " << (@has_mux_io ? 1 : 0) << "\n"
         io << "#define AD_HAS_TIMER " << (@has_timer ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ " << (@has_read ? 1 : 0) << "\n"
         io << "#define AD_HAS_WRITE " << (@has_write ? 1 : 0) << "\n"

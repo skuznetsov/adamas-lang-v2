@@ -43,7 +43,7 @@ enum { AD_MAX_TASKS = 64, AD_MAX_CHANNELS = 64, AD_MAX_FDS = 64, AD_CAPACITY = 6
        AD_LOCALS = 64, AD_ARMS = 8, AD_POOL_WORDS = 4096 };
 enum { AD_OK, AD_DEADLOCK, AD_CLOSED, AD_CANCELLED, AD_LIMIT, AD_INVALID,
        AD_IO, AD_SHORT, AD_OVERFLOW, AD_CLOCK, AD_CLOSE, AD_LOST };
-enum { AD_RECV_STRICT, AD_RECV_OR, AD_RECV_LISTEN, AD_RECV_DRAINED };
+enum { AD_RECV_STRICT, AD_RECV_OR, AD_RECV_LISTEN, AD_RECV_DRAINED, AD_RECV_MUX };
 enum { AD_READY, AD_RUNNING, AD_SEND, AD_RECV, AD_SLEEP, AD_READ, AD_WRITE,
        AD_JOIN, AD_DONE, AD_STOPPED, AD_DRAIN, AD_FREE, AD_RACE, AD_SETTLE, AD_NEXT };
 typedef struct {
@@ -101,6 +101,22 @@ static void ad_copy(int32_t *dst, const int32_t *src, int width)
         for (i = 0; i < width; ++i) out[i] = src[i];
     }
 }
+
+#if AD_HAS_MUX
+/* A parked listener has no pending send or fallback. Reuse its scratch
+ * words for the immutable descriptions of up to eight sources. */
+enum { AD_M_CHANNEL, AD_M_TASK, AD_M_CURSOR, AD_M_READ, AD_M_WRITE,
+       AD_M_AFTER, AD_M_EVERY, AD_M_IDLE };
+#define AD_M_KIND(t, i)  ((t)->message[4 * (i)])
+#define AD_M_SLOT(t, i)  ((t)->message[4 * (i) + 1])
+#define AD_M_META(t, i)  ((t)->message[4 * (i) + 2])
+#define AD_M_WIDTH(t, i) ((t)->message[4 * (i) + 3])
+_Static_assert(4 * AD_ARMS <= AD_LOCALS, "listener scratch capacity");
+static int ad_mux_parked(ad_task *t) {
+    return t->state == AD_RECV && t->receive_mode == AD_RECV_MUX;
+}
+static int ad_mux_scan(ad_run *r, ad_task *t, uint64_t *next, int commit);
+#endif
 
 /* The compiler specializes host capabilities for each generated program. */
 #if AD_HAS_IO || AD_REPLAY

@@ -131,6 +131,16 @@ runtime, the manifested toolchain and the selected kernel ABI.
    write requirements from named workers back to the corresponding
    argument slots until stable. Anonymous tasks inherit frame offsets.
    The runtime validates the whole batch before transfer.
+   [Mixed listeners](ADAMAS_SCHEDULER_SDD.md#listening-to-multiple-sources)
+   use up to two poll entries per descriptor, one per direction. Only one
+   task can own each of the 64 descriptors. Each readiness bit belongs to
+   a parked arm and sampling it does not perform a byte transfer. The
+   source descriptions reuse each task's pending-message storage. The
+   65,536-byte bound on `ad_run` still applies. Poll arrays are separate
+   bounded automatic storage. A readiness-only program must declare
+   which descriptor directions it watches. On both Linux and Darwin the
+   IR check distinguishes a poll with a descriptor list from a timer-only
+   wait with a null pointer and zero count.
 3. The [backend](../src/adamas_v2/native/scheduler/backend.cr) requests
    `-fstack-protector-all`, disables builtin substitution and jump tables,
    and checks the generated LLVM IR before optimization. The
@@ -192,7 +202,7 @@ Ordinary scheduled programs keep their existing libc calls.
 | --- | --- |
 | Channels, joins, yields, literal zero timeouts | None on their own |
 | Nonzero or dynamic durations | Continuous time −4, timebase −89, poll 417 |
-| Descriptor admission and cleanup | F_GETFL 406, poll 417, close 399 |
+| Descriptor admission, readiness and cleanup | F_GETFL 406, poll 417, close 399 |
 | Byte transfer | Read 396 and/or write 397 as used |
 
 The [BSD entries](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/syscalls.master#L590-L626)
@@ -382,8 +392,9 @@ loads, failure edges, branch targets, relocations and trap instructions.
 
 The `timeline`, `settled`, `continuations`,
 [`completions`](../spec/native/fixtures/hosted_scheduler/completions.c),
-[`awaiting`](../spec/native/fixtures/hosted_scheduler/awaiting.c) and
-[`listening`](../spec/native/fixtures/hosted_scheduler/listening.c)
+[`awaiting`](../spec/native/fixtures/hosted_scheduler/awaiting.c),
+[`listening`](../spec/native/fixtures/hosted_scheduler/listening.c) and
+[`multiplex`](../spec/native/fixtures/hosted_scheduler/multiplex.c)
 clients each link a native export and its replay counterpart. Each
 invocation checks the allocation and release counters. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
 also insert a call to `malloc` inside the unoptimized LLVM bodies of the
@@ -392,8 +403,15 @@ next delivery, wake check, child validation and row copy. For
 [`await`](ADAMAS_SCHEDULER_SDD.md#awaiting-a-task) the tests inject into
 `ad_join`, `ad_observe_join` and `ad_finish_error`. For
 [`listen`](ADAMAS_SCHEDULER_SDD.md#listening-to-channel-events) they cover
-`ad_step`, `ad_recv`, `ad_receive_closed` and `ad_expire`. Each mutation must
-report `NoAllocUnproven` for the affected helper and leave no published files.
+`ad_step`, `ad_recv`, `ad_receive_closed` and `ad_expire`. The mixed case
+adds `ad_mux_arm`, `ad_mux_wait`, `ad_mux_scan`, `ad_mux_schedule` and
+`ad_poll`. The [watch-only test](../spec/native/adamas_scheduler_multiplex_spec.cr)
+also checks the three Darwin selectors for admission, polling and cleanup
+and reads back the untouched byte from a duplicate descriptor. The
+[Linux IR checks](../spec/native/adamas_scheduler_linux_ir_spec.cr)
+reject a descriptor poll without a declared watch or transfer, and
+reject swapping the descriptor and timer-only argument shapes.
+Each allocation mutation must report `NoAllocUnproven` for the affected helper and leave no published files.
 The tests also compare AArch64 release objects and headers from the
 `await` and `.join` spellings in native and replay builds.
 

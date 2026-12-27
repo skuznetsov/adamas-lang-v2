@@ -61,7 +61,9 @@ static ad_task *ad_receiver(ad_run *r, int id, int *arm) {
 static void ad_received(ad_task *t, int arm, const int32_t *value, int width) {
     ad_copy(&t->v[t->dst], value, width);
     t->selected = arm;
-    if (t->arms > 1) t->rotation = (arm + 1) % t->arms;
+    /* Each multiplexed listener has its own cursor in the frame. */
+    if (t->arms > 1 && t->receive_mode != AD_RECV_MUX)
+        t->rotation = (arm + 1) % t->arms;
 }
 
 static void ad_receive_closed(ad_run *r, ad_task *t, int arm, int id) {
@@ -293,6 +295,12 @@ static void ad_close(ad_run *r, int id) {
     while ((t = ad_receiver(r, id, &arm)) != 0) {
         if (c->size) {
             ad_receive_value(r, id, t, arm);
+#if AD_HAS_MUX
+        } else if (ad_mux_parked(t)) {
+            /* Only this drained arm retires. Keep the listener's ticket. */
+            t->ids[arm] = -1;
+            continue;
+#endif
         } else {
             ad_receive_closed(r, t, arm, id);
             if (r->error != AD_OK) return;

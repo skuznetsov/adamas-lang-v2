@@ -1,0 +1,74 @@
+enum Notice
+  Value(value : Int32)
+  Stop
+end
+
+def plain(value : Int32) : Int32 no alloc
+  value
+end
+
+fun multiplex(source : BorrowedInt32, sink : BorrowedInt32) : Int32 no alloc
+  scope do
+    events = Channel(Notice).new(1)
+    events.send(Notice::Value(7))
+    job = spawn plain(11)
+
+    event_seen = false
+    job_seen = false
+    source_seen = false
+    timer_seen = false
+    event_value = 0
+    job_value = 0
+    source_value = 0
+
+    listen do
+      on receive(events) do |event|
+        match event
+        when Notice::Value(value) then event_value = value
+        when Notice::Stop then event_value = -1
+        end
+        event_seen = true
+        if event_seen && job_seen && source_seen && timer_seen
+          break
+        end
+      end
+      on completed(job) do |result|
+        match result
+        when ok(value) then job_value = value
+        when cancelled then job_value = -2
+        end
+        job_seen = true
+        if event_seen && job_seen && source_seen && timer_seen
+          break
+        end
+      end
+      on readable(source) do
+        source_value = source.await_bytes(1)
+        source_seen = true
+        if event_seen && job_seen && source_seen && timer_seen
+          break
+        end
+      end
+      on after_ms(3) do
+        timer_seen = true
+        if event_seen && job_seen && source_seen && timer_seen
+          break
+        end
+      end
+    end
+
+    if !event_seen || !job_seen || !source_seen || !timer_seen
+      return -10
+    end
+
+    written = 0
+    listen do
+      on writable(sink) do
+        written = sink.await_write(0x5a, 1)
+        break
+      end
+    end
+
+    event_value + job_value + source_value + written + 1
+  end
+end

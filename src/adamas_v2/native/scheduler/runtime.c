@@ -737,7 +737,7 @@ static void ad_sleep(ad_run *r, ad_task *t, int32_t ms)
         t->state = AD_SLEEP;
 }
 
-#if AD_HAS_READ || AD_HAS_WRITE
+#if AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
 /* A number reported lost may already have been reused. Never close it. */
 static void ad_lost_fd(ad_run *r, int id)
 {
@@ -928,41 +928,73 @@ static uint64_t ad_expire(ad_run *r)
 static uint64_t ad_expire(ad_run *r) { (void)r; return 0; }
 #endif
 
-#if AD_HAS_TIMER || AD_HAS_READ || AD_HAS_WRITE
+#if AD_HAS_TIMER || AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
 /* Poll with zero timeout while tasks are runnable. Only an empty ready
- * queue permits a blocking poll. EINTR returns to the scheduler so it can
- * recompute the absolute deadline and service other work.
+ * queue permits a blocking poll. The scheduler can also request an
+ * immediate poll when a listener has local work to arbitrate. EINTR returns
+ * to the scheduler so it can recompute the absolute deadline and service
+ * other work.
  */
-static void ad_poll(ad_run *r, uint64_t next)
+static void ad_poll(ad_run *r, uint64_t next, int immediate)
 {
-#if AD_HAS_READ || AD_HAS_WRITE
-    struct pollfd watches[AD_MAX_TASKS];
-    int ids[AD_MAX_TASKS];
-#endif
     int n = 0, ms = 0, rc;
-#if AD_HAS_READ || AD_HAS_WRITE
+#if AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
+    /* A slot has a single owner. A listener can watch each direction
+     * once, while a transfer always waits on exactly one direction. */
+    enum { capacity = AD_HAS_MUX_IO ? 2 * AD_MAX_FDS : AD_MAX_TASKS };
+    struct pollfd watches[capacity];
+    int ids[capacity];
+#if AD_HAS_MUX_IO
+    int fdids[capacity], arms[capacity];
+#endif
     int i;
     for (i = 0; i < r->count; ++i) {
         ad_task *t = &r->tasks[i];
-        short events = 0;
+        int count = 1;
+        short transfer = 0;
 #if AD_HAS_READ
-        if (t->state == AD_READ) events = POLLIN;
+        if (t->state == AD_READ) transfer = POLLIN;
 #endif
 #if AD_HAS_WRITE
-        if (t->state == AD_WRITE) events = POLLOUT;
+        if (t->state == AD_WRITE) transfer = POLLOUT;
 #endif
-        if (events) {
+        if (!transfer) {
+#if AD_HAS_MUX_IO
+            if (!ad_mux_parked(t) || !t->have) continue;
+            count = t->arms;
+#else
+            continue;
+#endif
+        }
+        for (int arm = 0; arm < count; ++arm) {
             int id = t->io_id;
-            if (!ad_io_owned(r, t, id))
+            short events = transfer;
+#if AD_HAS_MUX_IO
+            if (!transfer) {
+                int kind = AD_M_KIND(t, arm);
+                if (kind != AD_M_READ && kind != AD_M_WRITE) continue;
+                events = kind == AD_M_READ ? POLLIN : POLLOUT;
+                id = t->v[AD_M_SLOT(t, arm)];
+            }
+#endif
+            if (!ad_io_owned(r, t, id)) return;
+            if (n >= capacity) {
+                ad_fail(r, AD_LIMIT, n);
                 return;
+            }
             watches[n].fd = r->fds[id];
             watches[n].events = events;
             watches[n].revents = 0;
-            ids[n++] = i;
+            ids[n] = i;
+#if AD_HAS_MUX_IO
+            fdids[n] = id;
+            arms[n] = transfer ? -1 : arm;
+#endif
+            ++n;
         }
     }
 #endif
-    if (!r->ready) {
+    if (!immediate) {
 #if AD_HAS_TIMER
         if (next) {
             uint64_t now = ad_now(r), delta, rounded;
@@ -984,12 +1016,12 @@ static void ad_poll(ad_run *r, uint64_t next)
     if (!n && ms == 0)
         return;
 #if AD_REPLAY
-#if AD_HAS_READ || AD_HAS_WRITE
+#if AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
     rc = ad_replay_poll(r, watches, n, ms);
 #else
     rc = ad_replay_poll(r, NULL, 0, ms);
 #endif
-#elif AD_HAS_READ || AD_HAS_WRITE
+#elif AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
     rc = ad_poll_wait(n ? watches : NULL, (nfds_t)n, ms);
 #else
     rc = ad_poll_wait(NULL, 0, ms);
@@ -1001,17 +1033,28 @@ static void ad_poll(ad_run *r, uint64_t next)
     }
     if (!rc)
         return;
-#if AD_HAS_READ || AD_HAS_WRITE
+#if AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
     /* Invalidate every lost number before any other event can fail.
      * Cleanup must never close a number shown to have been lost.
      */
     for (i = 0; i < n; ++i) {
-        ad_task *t = &r->tasks[ids[i]];
-        if (watches[i].revents & POLLNVAL)
-            ad_lost_fd(r, t->io_id);
+        if (!(watches[i].revents & POLLNVAL)) continue;
+#if AD_HAS_MUX_IO
+        ad_lost_fd(r, fdids[i]);
+#else
+        ad_lost_fd(r, r->tasks[ids[i]].io_id);
+#endif
     }
     for (i = 0; i < n && r->error == AD_OK; ++i) {
         ad_task *t = &r->tasks[ids[i]];
+#if AD_HAS_MUX_IO
+        if (arms[i] >= 0) {
+            if (ad_mux_parked(t) &&
+                (watches[i].revents & (watches[i].events | POLLHUP | POLLERR)))
+                t->prefix |= UINT32_C(1) << arms[i];
+            continue;
+        }
+#endif
 #if AD_HAS_READ
         if (t->state == AD_READ && (watches[i].revents & (POLLIN | POLLHUP | POLLERR)))
             ad_read_progress(r, t);
@@ -1026,7 +1069,8 @@ static void ad_poll(ad_run *r, uint64_t next)
 #endif
 }
 #else
-static void ad_poll(ad_run *r, uint64_t next) { (void)r; (void)next; }
+static void ad_poll(ad_run *r, uint64_t next, int immediate)
+{ (void)r; (void)next; (void)immediate; }
 #endif
 
 #if AD_HAS_IO || AD_REPLAY
@@ -1177,8 +1221,20 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
             r->head = (r->head + 1) % AD_MAX_TASKS;
             --r->ready;
         }
-        if (!r->ready && !next) {
-            int watches = 0;
+        int urgent = 0, watches = 0;
+#if AD_HAS_MUX
+        /* Check local sources before deciding whether poll may sleep.
+         * Include a zero-time readiness sample in the same arbitration. */
+        for (i = 0; i < r->count; ++i) {
+            ad_task *t = &r->tasks[i];
+            if (!ad_mux_parked(t)) continue;
+            t->prefix = 0;
+            watches += t->have;
+            urgent |= ad_mux_scan(r, t, &next, 0);
+        }
+        if (r->error) break;
+#endif
+        if (!r->ready && !next && !urgent) {
             for (i = 0; i < r->count; ++i)
                 watches += r->tasks[i].state == AD_READ || r->tasks[i].state == AD_WRITE;
             if (!watches) {
@@ -1186,7 +1242,13 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
                 break;
             }
         }
-        ad_poll(r, next);
+        ad_poll(r, next, r->ready || urgent);
+#if AD_HAS_MUX
+        for (i = 0; i < r->count && !r->error; ++i) {
+            ad_task *t = &r->tasks[i];
+            if (ad_mux_parked(t)) (void)ad_mux_scan(r, t, &next, 1);
+        }
+#endif
         if (r->error != AD_OK)
             break;
         /* A blocking poll may return at or beyond a timer's deadline.

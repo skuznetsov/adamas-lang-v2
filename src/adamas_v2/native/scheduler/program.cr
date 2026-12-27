@@ -55,6 +55,8 @@ module AdamasV2
     @has_continuation = false
     @has_io = false
     @has_timer = false
+    @has_mux = false
+    @has_mux_io = false
     @has_read = false
     @has_write = false
     @workers = {} of String => Worker
@@ -81,8 +83,11 @@ module AdamasV2
         declared << decl.name.not_nil!
       end
       nodes.any? do |node|
-        if node.kind.call_with_block? && !declared.includes?("scope")
-          next true if scope_call?(tree.resolve(node.children.first))
+        if node.kind.call_with_block?
+          call = tree.resolve(node.children.first)
+          next true if !declared.includes?("scope") && scope_call?(call)
+          next true if call.name == "listen" && !declared.includes?("listen") && call.child_count == 0 &&
+                       call.call_form.in?(CallForm::Implicit, CallForm::ParenthesizedDirect)
         end
         next false unless node.kind.call?
         case node.name
