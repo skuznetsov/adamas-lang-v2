@@ -34,7 +34,7 @@ module AdamasV2
       body.kind.expressions? ? children(origin, body) : [body]
     end
 
-    ARITHMETIC  = {"+", "-", "*", "&+", "&-", "&*", "//", "%"}
+    ARITHMETIC  = {"+", "-", "*", "&+", "&-", "&*", "//", "%", "&", "|", "^"}
     COMPARISONS = {">", ">=", "<", "<=", "==", "!="}
 
     # One pair of parentheses holds one expression.
@@ -46,6 +46,17 @@ module AdamasV2
     def self.operands(origin : ProjectSourceOrigin, node : SyntaxNode, operators : Tuple) : Tuple(SyntaxNode, SyntaxNode)?
       return unless node.kind.call? && node.call_form.try(&.operator?) == true && node.children.size == 2 && operators.includes?(node.name)
       {origin.tree.resolve(node.children.first), origin.tree.resolve(node.children.last)}
+    end
+
+    # The operand of a prefix operator, and the constant that Int32 combines
+    # with it: `-x` is `0 - x` and `~x` is `x ^ -1`.
+    def self.prefix(origin : ProjectSourceOrigin, node : SyntaxNode) : Tuple(SyntaxNode, Int32)?
+      return unless node.kind.call? && node.call_form.try(&.operator?) == true && node.children.size == 1
+      operand = origin.tree.resolve(node.children.first)
+      case node.name
+      when "-" then {operand, 0}
+      when "~" then {operand, -1}
+      end
     end
 
     # The target, the operator of a compound assignment, and the right side.
@@ -479,6 +490,13 @@ module AdamasV2
         right = value(operands[1], depth + 1)
         return issue { |id| ProjectNativeInstanceIROperation.binary_int32(id, left, right, binding(node), handle(node)) }
       end
+      if parts = ProjectNativeInt32BodySource.prefix(@origin, node)
+        operand, constant = parts
+        left = value(operand, depth + 1)
+        right = issue { |id| ProjectNativeInstanceIROperation.constant_int32(id, constant, handle(node)) }
+        left, right = right, left if node.name == "-"
+        return issue { |id| ProjectNativeInstanceIROperation.binary_int32(id, left, right, binding(node), handle(node)) }
+      end
       if name = ProjectNativeInt32BodySource.variable(node)
         slot = @slots[name]?
         if slot.nil? && (id = ProjectNativeInt32BodySource.parameter_id(@method, name))
@@ -549,7 +567,12 @@ module AdamasV2
         case spelling
         when "[]"  then bindings.int32_array_read_for(@inventory)
         when "[]=" then bindings.int32_array_write_for(@inventory)
-        else            bindings.int32_operator_for(@inventory, spelling)
+        else
+          if node.kind.call? && node.children.size == 1
+            bindings.int32_prefix_for(@inventory, spelling)
+          else
+            bindings.int32_operator_for(@inventory, spelling)
+          end
         end
       end
       selected || raise refusal("UnresolvedOperatorBinding", "operator spelling and scalar annotations do not prove the selected pinned Int32 operation", node)
@@ -570,7 +593,7 @@ module AdamasV2
     end
 
     private def unsupported(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
-      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'unless', '? :', 'while', 'until', 'return', 'break', 'next', decimal literals, '+', '-', '*', '&+', '&-', '&*', '//' and '%', and an index into an Int32 array field", node)
+      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'unless', '? :', 'while', 'until', 'return', 'break', 'next', decimal literals, '+', '-', '*', '&+', '&-', '&*', '//', '%', '&', '|', '^' and '~', and an index into an Int32 array field", node)
     end
 
     private def refusal(code : String, message : String, node : SyntaxNode) : ProjectNativeInstanceIRRefusal
@@ -879,6 +902,15 @@ module AdamasV2
         left = value(operands[0], depth + 1)
         right = value(operands[1], depth + 1)
         return combine(node, node.name.not_nil!, left, right)
+      elsif parts = ProjectNativeInt32BodySource.prefix(@origin, node)
+        operand, constant = parts
+        operand_id = value(operand, depth + 1)
+        constant_id = result!(take(:constant_int32, result: @next_id, literal: constant), node)
+        if node.name == "-"
+          op = take(:checked_subtract_int32, result: @next_id, left: constant_id, right: operand_id, operator: ProjectNativeCoreBindingOperation::Int32Negate)
+        else
+          op = take(:bitwise_xor_int32, result: @next_id, left: operand_id, right: constant_id, operator: ProjectNativeCoreBindingOperation::Int32Complement)
+        end
       elsif name = ProjectNativeInt32BodySource.variable(node)
         if !@slots.includes?(name) && (id = ProjectNativeInt32BodySource.parameter_id(@method, name))
           return id
@@ -913,6 +945,9 @@ module AdamasV2
       when "&*" then ProjectNativeInstanceIROperationKind::WrappingMultiplyInt32
       when "//" then ProjectNativeInstanceIROperationKind::FloorDivideInt32
       when "%"  then ProjectNativeInstanceIROperationKind::FloorModuloInt32
+      when "&"  then ProjectNativeInstanceIROperationKind::BitwiseAndInt32
+      when "|"  then ProjectNativeInstanceIROperationKind::BitwiseOrInt32
+      when "^"  then ProjectNativeInstanceIROperationKind::BitwiseXorInt32
       else           ProjectNativeInstanceIROperationKind::WrappingSubtractInt32
       end
     end

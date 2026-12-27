@@ -129,6 +129,8 @@ module AdamasV2
           @defined[operation.result_id.not_nil!] = {Math.max(low, INT32[0]), Math.min(high, INT32[1])}
           # Later operations run only if the divisor is not zero.
           narrow(@state, name(operation.right_id.not_nil!), {right[0] == 0 ? 1_i64 : INT32[0], right[1] == 0 ? -1_i64 : INT32[1]})
+        when .bitwise_and_int32?, .bitwise_or_int32?, .bitwise_xor_int32?
+          @defined[operation.result_id.not_nil!] = bitwise(operation.kind, *operands(operation))
         when .loop_start?
           slots, arrays = loop_writes[loop_index]
           slots.each { |slot| @state.slots.delete(slot) }
@@ -233,6 +235,25 @@ module AdamasV2
       low = Math.max(low, left[0]) if left[1] <= 0
       high = Math.min(high, left[1]) if left[0] >= 0
       {low, high}
+    end
+
+    # A value from -2**n to 2**n - 1 has only copies of its sign above the n low
+    # bits. If both operands have such bounds, the result has them too.
+    private def bitwise(kind : ProjectNativeInstanceIROperationKind, left : Interval, right : Interval) : Interval
+      largest = {left[1], right[1], ~left[0], ~right[0], 0_i64}.max
+      mask = (1_i64 << (64 - largest.leading_zeros_count)) - 1
+      positive = left[0] >= 0 && right[0] >= 0
+      if kind.bitwise_and_int32?
+        # A value that is not negative clears the sign and the bits above its own.
+        limits = [left, right].select { |operand| operand[0] >= 0 }.map(&.last)
+        limits.empty? ? {~mask, Math.max(left[1], right[1])} : {0_i64, limits.min}
+      elsif kind.bitwise_or_int32?
+        # Each bit that is added makes the value larger, except the sign bit.
+        low = positive ? Math.max(left[0], right[0]) : Math.min(left[0], right[0])
+        {low, left[1] < 0 || right[1] < 0 ? -1_i64 : mask}
+      else
+        {positive ? 0_i64 : ~mask, mask}
+      end
     end
 
     private def fits?(low : Int64, high : Int64) : Bool

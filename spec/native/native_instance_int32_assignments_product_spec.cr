@@ -176,7 +176,7 @@ describe "ProductCompiler assignments and conditional values in Int32 methods" d
     useless = "an assignment of a variable to itself has no effect"
     unassigned = "an Int32 method reads a local that some path does not assign"
     {
-      {"x |= 1\n    x", supported, true},
+      {"x &&= 1\n    x", supported, true},
       {"x <<= 1\n    x", supported, true},
       {"x **= 2\n    x", "", true},
       {"x ||= 2\n    x", supported, true},

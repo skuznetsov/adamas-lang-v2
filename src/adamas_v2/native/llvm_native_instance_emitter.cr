@@ -882,7 +882,8 @@ module AdamasV2
         end
         @lines << "  #{result} = sub i32 #{left}, #{right}"
       when .checked_subtract_int32?
-        unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32CheckedSubtract)
+        unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32CheckedSubtract) ||
+               binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32Negate)
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "checked subtraction lacks source-authenticated Int32#- authority")
         end
         return emit_checked_arithmetic("ssub", left, right, result, "method_#{method_index}") unless fits
@@ -908,6 +909,22 @@ module AdamasV2
         else
           emit_floored_division(kind.floor_modulo_int32?, left, right, result, "method_#{method_index}", fits)
         end
+      when .bitwise_and_int32?
+        unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32BitwiseAnd)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "bitwise and lacks source-authenticated Int32#& authority")
+        end
+        @lines << "  #{result} = and i32 #{left}, #{right}"
+      when .bitwise_or_int32?
+        unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32BitwiseOr)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "bitwise or lacks source-authenticated Int32#| authority")
+        end
+        @lines << "  #{result} = or i32 #{left}, #{right}"
+      when .bitwise_xor_int32?
+        unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32BitwiseXor) ||
+               binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32Complement)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "bitwise xor lacks source-authenticated Int32#^ or Int32#~ authority")
+        end
+        @lines << "  #{result} = xor i32 #{left}, #{right}"
       else
         raise NativeInstanceEmissionError.new("UnsupportedMethodOperation", "expected an instance arithmetic operation")
       end

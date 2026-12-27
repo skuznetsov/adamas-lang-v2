@@ -447,10 +447,13 @@ literal, an Int32 parameter, or one `+`, `&+` or `&-` of them. Calls of
 methods that create objects follow the same rule. Loops and `if` statements
 nest and can have empty bodies. The `else` is optional and `elsif` works.
 [The operators](../spec/native/native_instance_int32_operators_product_spec.cr)
-are the checked `+`, `-` and `*`, the wrapping `&+`, `&-` and `&*`, and `//`
-and `%`. A comparison of two Int32 values uses `>`, `>=`, `<`, `<=`, `==` or
-`!=`. Except for `//` and `%`, all of them are primitives of the sealed
-sources that define `Int32#+`. A read of a local needs an assignment on every
+are the checked `+`, `-` and `*`, the wrapping `&+`, `&-` and `&*`, `//` and
+`%`, and the bitwise `&`, `|` and `^`. A comparison of two Int32 values uses
+`>`, `>=`, `<`, `<=`, `==` or `!=`. Except for `//` and `%`, all of them are
+primitives of the sealed sources that define `Int32#+`. The prefix operators
+`-` and `~` are methods of the pinned `int.cr`. As there, `-x` is `0 - x`, so
+it traps for the smallest Int32, and `~x` is `x ^ -1`. Prefix `+` and the
+shifts are refused. A read of a local needs an assignment on every
 path to it, because Crystal gives any other local the type `Int32 | Nil`. The
 body of a loop can run zero times, so an assignment in it does not count after
 the loop. Calls and other operators are refused.
@@ -552,7 +555,9 @@ a product come from the bounds of its operands, and so do those of a quotient
 and a remainder. A division omits its trap test if the bounds exclude a zero
 divisor and the one overflow. It omits the correction too if the dividend is
 not negative and the divisor is positive. After a division the divisor is
-known not to be zero. A loop starts with no facts
+known not to be zero. `&` with a value that is not negative gives a result
+from 0 to that value, so a mask is enough to drop later checks. `|` and `^`
+keep the number of bits of their larger operand. A loop starts with no facts
 about the locals it assigns, so one visit of its body holds for every
 iteration. A value read from memory has no bounds. LLVM drops most of these
 checks without help, but not the one in the inner loop of a sieve. The direct

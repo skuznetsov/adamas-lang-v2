@@ -99,7 +99,7 @@ describe "ProductCompiler Int32 methods with loops" do
     unassigned = "an Int32 method reads a local that some path does not assign"
     condition = "a condition in an Int32 method joins comparisons of two Int32 values"
     {
-      {step, "      left &-= 1 ^ 0\n", unsupported},
+      {step, "      left &-= 0x1\n", unsupported},
       {step, "      left = left >> 1\n", unsupported},
       {step, step + "      left = left > 5 ? left : left.abs\n", unsupported},
       {step, step + "      read(0)\n", unsupported},

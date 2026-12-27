@@ -26,7 +26,7 @@ private INTEGER_RANGE_ADDITIONS = {
 
 private RANGE_OPERATOR_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-range-operators", "main.cr"))
 
-private RANGE_OPERATOR_OUTPUT = "-3\n-2147483645\n8\n-3\n1\n8\n1\n2147483645\n-2147483648\n2147483647\n1073741828\n-1610612706\n-1610612706\n46338\n0\n0\n-1\n-2147483648\n-2\n1073741822\n"
+private RANGE_OPERATOR_OUTPUT = "-3\n-2147483645\n8\n-3\n1\n8\n1\n2147483645\n-2147483648\n2147483647\n1073741828\n-1610612706\n-1610612706\n46338\n0\n0\n-1\n-2147483648\n-2\n1073741822\n-10\n-34\n2147483607\n20\n"
 
 # The checked operations that cannot overflow and the ones that keep their check.
 private RANGE_OPERATORS = {
@@ -40,6 +40,10 @@ private RANGE_OPERATORS = {
   "negative" => { {"x - y"}, {"x + y", "x * y"} },
   "down"     => { {"left - 1"}, {"left - 1"} },
   "wrapped"  => { {"(x &* 268435456) + 268435455"}, {"(x &* 268435456) + 268435456", "(x &* 1073741824) - 1"} },
+  "masked"   => { {"low + 2147483642", "(low | high) + 2147483616", "(low ^ high) + 2147483616", "(low | 8) + -2147483648", "((low | 8) + -2147483648) - 8", "(low | 8) + -2147483648"},
+               {"low + 2147483643", "(low | high) + 2147483617", "(low ^ high) + 2147483617", "((low | 8) + -2147483648) - 9"} },
+  "signed" => { {"-x", "-x + 2147483641", "-x", "~x + 2147483640", "(x | 9) + 2147483632", "(x ^ 9) - 2147483632", "(x & -3) - 2147483640", "(x & -3) + 2147483644", "(x | -4) + -2147483642", "-2147483648 - (x | -4)"},
+               {"-x + 2147483642", "~x + 2147483641", "(x | 9) + 2147483633", "(x ^ 9) - 2147483633", "(x & -3) - 2147483641", "(x & -3) + 2147483645", "(x | -4) + -2147483643", "-(x | y)"} },
 }
 
 private REPEATED_INDEX_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-repeated-indices", "main.cr"))

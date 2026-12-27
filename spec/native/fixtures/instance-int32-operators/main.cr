@@ -100,6 +100,43 @@ class Calc
     end
     seed
   end
+
+  # `&` binds tighter than `|` and `^`, which fold from the left.
+  def bits(x : ::Int32, y : ::Int32) : ::Int32
+    @n ^ x & y | x ^ y
+  end
+
+  def flagged(x : ::Int32, y : ::Int32) : ::Int32
+    flags = x
+    flags |= y
+    flags &= -16
+    flags ^= @n
+    @n &= 7
+    flags &+ @n
+  end
+
+  # Each turn clears the lowest bit that is set.
+  def ones(x : ::Int32) : ::Int32
+    count = 0
+    while x != 0
+      x &= x &- 1
+      count += 1
+    end
+    count
+  end
+
+  def negated(x : ::Int32) : ::Int32
+    -x
+  end
+
+  # A prefix operator binds tighter than a product.
+  def prefixed(x : ::Int32, y : ::Int32) : ::Int32
+    -x * ~y - -@n &+ ~(x &* -y) &- -5
+  end
+
+  def complement(x : ::Int32) : ::Int32
+    ~x
+  end
 end
 
 calc = Calc.new(10)
@@ -125,3 +162,18 @@ puts(calc.wrapped_product(-2147483648, -1))
 puts(calc.wrapped_product(3, -5))
 puts(calc.scrambled(1, 0))
 puts(calc.scrambled(2147483647, -1))
+puts(calc.bits(12, 10))
+puts(calc.bits(-2147483648, 2147483647))
+puts(calc.flagged(100, 37))
+puts(calc.flagged(-2147483648, 5))
+puts(calc.ones(-1))
+puts(calc.ones(1431655765))
+puts(calc.ones(-2147483648))
+puts(calc.negated(2147483647))
+puts(calc.negated(-2147483647))
+puts(calc.negated(0))
+puts(calc.prefixed(7, 4))
+puts(calc.prefixed(-7, -300))
+puts(calc.complement(0))
+puts(calc.complement(-2147483648))
+puts(calc.complement(2147483647))

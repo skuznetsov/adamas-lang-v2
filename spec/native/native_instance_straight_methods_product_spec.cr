@@ -144,13 +144,13 @@ describe "ProductCompiler Int32 methods without a loop" do
     call = "pair = Pair.new(1, 2)\nputs(pair.pick(3, 4))\n"
     supported = "an Int32 method supports only Int32 assignments"
     {
-      {"x = -y\n    x", supported},
-      {"x & y", supported},
+      {"x = +y\n    x", supported},
+      {"+x", supported},
       {"best = x << y\n    best", supported},
-      {"best = x\n    best ^= y\n    best", supported},
+      {"best = x\n    best ||= y\n    best", supported},
       {"best = x > y ? x : nil\n    x", supported},
       {"best = if x > y\n      x\n    end\n    x", "each arm of a conditional value in an Int32 method needs an Int32 value"},
-      {"best = -x\n    best", supported},
+      {"best = x > y\n    x", supported},
       {"best = y\n    if x & y\n      best = x\n    end\n    best", "a condition in an Int32 method joins comparisons of two Int32 values"},
       {"if x > y\n      best = x\n    end\n    best || 0", supported},
       {"best = x\n    best.abs", "method allocation requires an exact constructor"},

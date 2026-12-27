@@ -148,9 +148,9 @@ describe "ProductCompiler Int32 array fields" do
 
   it "refuses other uses of several parameters" do
     source = one_array(8, "@cells[index] = value", "puts(row.at(1, 2))").sub("at(index : ::Int32)", "at(index : ::Int32, value : ::Int32)")
-    straight = "  def straight(left : ::Int32, right : ::Int32) : ::Int32\n    left | right\n  end\n\n  def at("
+    straight = "  def straight(left : ::Int32, right : ::Int32) : ::Int32\n    left &- +right\n  end\n\n  def at("
     check_refusals({
-      {replaced(source, "    @cells[index] = value\n", "    value ^= 3\n    @cells[index] = value\n"), "an Int32 method supports only Int32 assignments"},
+      {replaced(source, "    @cells[index] = value\n", "    value ||= 3\n    @cells[index] = value\n"), "an Int32 method supports only Int32 assignments"},
       {replaced(source, "puts(row.at(1, 2))", "puts(row.at(1, row.at(2, 3)))"), "Int32"},
       {replaced(source, "  def at(", straight).sub("row.at(1, 2)", "row.straight(1, 2)"), "an Int32 method supports only Int32 assignments"},
       {replaced(source, "puts(row.at(1, 2))", "result = 0\n::Thread.new { result = row.at(1, 2) }.join\nputs(result)"), "joined thread requires a private result local"},
@@ -347,7 +347,7 @@ describe "ProductCompiler Int32 array fields" do
     read = "    @cells[index]\n"
     unsupported = "an Int32 method supports only Int32 assignments"
     check_refusals({
-      {replaced(source, read, "    @cells[index] |= 1\n"), unsupported},
+      {replaced(source, read, "    @cells[index] &- +index\n"), unsupported},
       {replaced(source, read, "    @cells[index]\n    @cells.size\n"), unsupported},
       {replaced(source, read, "    copy = @cells\n    copy[index]\n"), "an Int32 method uses only its locals and Int32 fields of its receiver"},
       {replaced(source, read, "    @cells[index]?\n    3\n"), "MethodRejected"},

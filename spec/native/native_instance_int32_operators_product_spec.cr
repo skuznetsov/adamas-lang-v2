@@ -2,7 +2,7 @@ require "../support/native_instance_build_matrix"
 
 private alias OperatorBridge = AdamasV2::SpecSupport::NativeInstanceBridge
 private alias OperatorMatrix = AdamasV2::SpecSupport::NativeInstanceBuildMatrix
-private OPERATOR_OUTPUT = "35\n44\n26\n44\n35\n1333\n1000\n479001600\n12\n-2147483648\n2147483647\n-2\n2147395600\n-2147483648\n2147483647\n-14\n-6\n-2147479015\n-2147483648\n-15\n-1301145010\n206675705\n"
+private OPERATOR_OUTPUT = "35\n44\n26\n44\n35\n1333\n1000\n479001600\n12\n-2147483648\n2147483647\n-2\n2147395600\n-2147483648\n2147483647\n-14\n-6\n-2147479015\n-2147483648\n-15\n-1301145010\n206675705\n4\n-3\n100\n-2147483644\n32\n16\n1\n-2147483647\n2147483647\n0\n69\n4199\n-1\n2147483647\n-2147483648\n"
 
 private def operator_text : String
   File.read(File.join(__DIR__, "fixtures", "instance-int32-operators", "main.cr"))
@@ -26,7 +26,7 @@ describe "ProductCompiler Int32 operators in methods" do
   {
     "difference(-2147483648, 1)", "difference(2147483647, -1)", "difference(0, -2147483648)",
     "product(46341, 46341)", "product(65536, 32768)", "product(-2147483648, -1)",
-    "factorial(13)", "mixed(1073741824)",
+    "factorial(13)", "mixed(1073741824)", "negated(-2147483648)", "prefixed(-2147483648, 0)",
   }.each do |call|
     it "traps in #{call}" do
       OperatorMatrix.check(with_call(call), nil, {"release"}, counted: true)
@@ -37,10 +37,8 @@ describe "ProductCompiler Int32 operators in methods" do
     supported = "an Int32 method supports only Int32 assignments"
     condition = "a condition in an Int32 method joins comparisons of two Int32 values"
     {
-      {"    x - y\n", "    x | (y &+ 1)\n", supported},
-      {"    x - y\n", "    x ^ (y &+ 1)\n", supported},
-      {"    x - y\n", "    x ^ y\n", supported},
-      {"    x - y\n", "    x | y\n", supported},
+      {"    x - y\n", "    x << (y & 7)\n", supported},
+      {"    x - y\n", "    +x\n", supported},
       {"    if x >= y\n", "    if x & y\n", condition},
       {"    if x >= y\n", "    if !x\n", condition},
       {"    if x >= y\n", "    if x > y || x\n", condition},

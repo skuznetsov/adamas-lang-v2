@@ -36,12 +36,16 @@ module AdamasV2
     WrappingMultiplyInt32
     FloorDivideInt32
     FloorModuloInt32
+    BitwiseAndInt32
+    BitwiseOrInt32
+    BitwiseXorInt32
 
     # One operation on two Int32 values that has an Int32 result.
     def int32_arithmetic? : Bool
       checked_add_int32? || wrapping_add_int32? || wrapping_subtract_int32? ||
         checked_subtract_int32? || checked_multiply_int32? || wrapping_multiply_int32? ||
-        floor_divide_int32? || floor_modulo_int32?
+        floor_divide_int32? || floor_modulo_int32? ||
+        bitwise_and_int32? || bitwise_or_int32? || bitwise_xor_int32?
     end
   end
 
@@ -338,7 +342,7 @@ module AdamasV2
         ProjectNativeInstanceIROperationKind::WrappingAddInt32
       when .int32_wrapping_subtract?
         ProjectNativeInstanceIROperationKind::WrappingSubtractInt32
-      when .int32_checked_subtract?
+      when .int32_checked_subtract?, .int32_negate?
         ProjectNativeInstanceIROperationKind::CheckedSubtractInt32
       when .int32_checked_multiply?
         ProjectNativeInstanceIROperationKind::CheckedMultiplyInt32
@@ -348,6 +352,12 @@ module AdamasV2
         ProjectNativeInstanceIROperationKind::FloorDivideInt32
       when .int32_floor_modulo?
         ProjectNativeInstanceIROperationKind::FloorModuloInt32
+      when .int32_bitwise_and?
+        ProjectNativeInstanceIROperationKind::BitwiseAndInt32
+      when .int32_bitwise_or?
+        ProjectNativeInstanceIROperationKind::BitwiseOrInt32
+      when .int32_bitwise_xor?, .int32_complement?
+        ProjectNativeInstanceIROperationKind::BitwiseXorInt32
       else
         raise ArgumentError.new("integer operation has no supported native instance binding")
       end

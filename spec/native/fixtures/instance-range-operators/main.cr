@@ -94,6 +94,33 @@ class Bounds
     end
     @n
   end
+
+  # A mask bounds any value. The other results have the bits of the operands.
+  def masked(x : ::Int32, y : ::Int32) : ::Int32
+    low = x & 5
+    high = 24 & y
+    @n = (low + 2147483642) &+ (low + 2147483643)
+    @n = @n &+ ((low | high) + 2147483616) &+ ((low | high) + 2147483617)
+    @n = @n &+ ((low ^ high) + 2147483616) &+ ((low ^ high) + 2147483617)
+    @n &+ (((low | 8) + -2147483648) - 8) &+ (((low | 8) + -2147483648) - 9)
+  end
+
+  # A value that can be negative keeps its sign in some results.
+  def signed(x : ::Int32, y : ::Int32) : ::Int32
+    if x >= -6
+      if x <= 3
+        @n = (-x + 2147483641) &+ (-x + 2147483642)
+        @n = @n &+ (~x + 2147483640) &+ (~x + 2147483641)
+        @n = @n &+ ((x | 9) + 2147483632) &+ ((x | 9) + 2147483633)
+        @n = @n &+ ((x ^ 9) - 2147483632) &+ ((x ^ 9) - 2147483633)
+        @n = @n &+ ((x & -3) - 2147483640) &+ ((x & -3) - 2147483641)
+        @n = @n &+ ((x & -3) + 2147483644) &+ ((x & -3) + 2147483645)
+        @n = @n &+ ((x | -4) + -2147483642) &+ ((x | -4) + -2147483643)
+        @n = @n &+ (-2147483648 - (x | -4)) &+ -(x | y)
+      end
+    end
+    @n
+  end
 end
 
 bounds = Bounds.new(0)
@@ -117,3 +144,7 @@ puts(bounds.down(7))
 puts(bounds.down(-2147483647))
 puts(bounds.wrapped(5))
 puts(bounds.wrapped(3))
+puts(bounds.masked(-2, 24))
+puts(bounds.masked(1, -1))
+puts(bounds.signed(-1, -1))
+puts(bounds.signed(2, -2147483647))

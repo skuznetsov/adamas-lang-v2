@@ -21,6 +21,11 @@ module AdamasV2
     Int32WrappingMultiply
     Int32FloorDivide
     Int32FloorModulo
+    Int32BitwiseAnd
+    Int32BitwiseOr
+    Int32BitwiseXor
+    Int32Negate
+    Int32Complement
 
     # The definition that an operator between two Int32 values selects.
     def self.for_int32_operator?(spelling : String?) : ProjectNativeCoreBindingOperation?
@@ -33,6 +38,9 @@ module AdamasV2
       when "&*" then Int32WrappingMultiply
       when "//" then Int32FloorDivide
       when "%"  then Int32FloorModulo
+      when "&"  then Int32BitwiseAnd
+      when "|"  then Int32BitwiseOr
+      when "^"  then Int32BitwiseXor
       when ">"  then Int32GreaterThan
       when ">=" then Int32GreaterOrEqual
       when "<"  then Int32LessThan
@@ -40,6 +48,18 @@ module AdamasV2
       when "==" then Int32Equal
       when "!=" then Int32NotEqual
       end
+    end
+
+    # The definition that an operator before one Int32 value selects.
+    def self.for_int32_prefix?(spelling : String?) : ProjectNativeCoreBindingOperation?
+      case spelling
+      when "-" then Int32Negate
+      when "~" then Int32Complement
+      end
+    end
+
+    def int32_prefix? : Bool
+      int32_negate? || int32_complement?
     end
 
     def int32_comparison? : Bool
@@ -294,9 +314,10 @@ module AdamasV2
     end
 
     # Every arithmetic and comparison operator between two Int32 values is a
-    # primitive of the two captured sources, except `//` and `%`. Int defines
-    # these two with primitives. The operators above keep their first binding;
-    # the others are issued when a method uses them.
+    # primitive of the two captured sources, except `//` and `%`. The source of
+    # Int defines these two and both prefix operators with primitives. The
+    # operators above keep their first binding; the others are issued when a
+    # method uses them.
     def int32_operator_for(inventory : ProjectNativeInstanceInventory, spelling : String?) : ProjectNativeCoreBinding?
       return nil unless @inventory.same?(inventory) && (operation = ProjectNativeCoreBindingOperation.for_int32_operator?(spelling))
       binding = case operation
@@ -312,13 +333,23 @@ module AdamasV2
       nil
     end
 
+    def int32_prefix_for(inventory : ProjectNativeInstanceInventory, spelling : String?) : ProjectNativeCoreBinding?
+      return nil unless @inventory.same?(inventory) && (operation = ProjectNativeCoreBindingOperation.for_int32_prefix?(spelling))
+      binding = @int32_operators[operation] ||= issue_int32_operator(operation, spelling.not_nil!)
+      binding if binding.authorized_for?(inventory, operation)
+    rescue ProjectNativeCoreBindingRefusal | ArgumentError | IndexError | OverflowError | File::Error | IO::Error
+      nil
+    end
+
     private def issue_int32_operator(operation : ProjectNativeCoreBindingOperation, spelling : String) : ProjectNativeCoreBinding
       sources = @checked_int32_add.captured_sources
       effect = ProjectNativeCoreEffect::Pure
-      if operation.int32_checked_subtract? || operation.int32_checked_multiply?
+      if operation.int32_checked_subtract? || operation.int32_checked_multiply? || operation.int32_negate?
         effect = ProjectNativeCoreEffect::RaisesOverflow
       elsif operation.int32_floor_divide? || operation.int32_floor_modulo?
         effect = ProjectNativeCoreEffect::RaisesDivisionError
+      end
+      if effect.raises_division_error? || operation.int32_prefix?
         int_source = @int_source ||= self.class.capture_int_source!(@environment)
         sources = [int_source] + sources
       end
@@ -326,7 +357,7 @@ module AdamasV2
         operation,
         effect,
         effect.pure? ? ProjectNativeCoreOverflowLowering::NotApplicable : ProjectNativeCoreOverflowLowering::TrapUntilExceptionRuntime,
-        "::Int32##{spelling}(other : ::Int32) : #{operation.int32_comparison? ? "::Bool" : "::Int32"}",
+        "::Int32##{spelling}(#{"other : ::Int32" unless operation.int32_prefix?}) : #{operation.int32_comparison? ? "::Bool" : "::Int32"}",
         @environment,
         @inventory,
         sources,

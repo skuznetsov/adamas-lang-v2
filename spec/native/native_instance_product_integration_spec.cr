@@ -1232,9 +1232,9 @@ describe "ProductCompiler native instance integration" do
     shape = "an Int32 method supports only Int32 assignments"
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-branch-refusal") do |scratch|
       {
-        "ternary"           => {template.sub("@other = delta", "@other = delta > 0 ? delta : delta ^ 1"), shape},
-        "compound"          => {template.sub("@value = @value + delta", "@value ^= delta"), shape},
-        "result"            => {template.sub("    @value\n  end", "    @value ^ 1\n  end"), shape},
+        "ternary"           => {template.sub("@other = delta", "@other = delta > 0 ? delta : +delta"), shape},
+        "compound"          => {template.sub("@value = @value + delta", "@value ||= delta"), shape},
+        "result"            => {template.sub("    @value\n  end", "    +@value\n  end"), shape},
         "unknown-condition" => {template.sub("@value > 0", "@value & 1"), "a condition in an Int32 method joins comparisons of two Int32 values"},
         "branch-call"       => {template.sub("@other = delta", "@other = bump(delta)"), "unsupported field sequence operator"},
       }.each do |label, pair|
