@@ -29,8 +29,8 @@ module AdamasV2
       node.children.map { |ref| origin.tree.resolve(ref) }
     end
 
-    def self.statements(origin : ProjectSourceOrigin, body : SyntaxNode) : Array(SyntaxNode)
-      return [] of SyntaxNode if body.kind.nop?
+    def self.statements(origin : ProjectSourceOrigin, body : SyntaxNode?) : Array(SyntaxNode)
+      return [] of SyntaxNode if body.nil? || body.kind.nop?
       body.kind.expressions? ? children(origin, body) : [body]
     end
 
@@ -46,6 +46,46 @@ module AdamasV2
     def self.operands(origin : ProjectSourceOrigin, node : SyntaxNode, operators : Tuple) : Tuple(SyntaxNode, SyntaxNode)?
       return unless node.kind.call? && node.call_form.try(&.operator?) == true && node.children.size == 2 && operators.includes?(node.name)
       {origin.tree.resolve(node.children.first), origin.tree.resolve(node.children.last)}
+    end
+
+    # The target, the operator of a compound assignment, and the right side.
+    def self.assignment(origin : ProjectSourceOrigin, node : SyntaxNode) : Tuple(SyntaxNode, String?, SyntaxNode)?
+      return unless node.children.size == 2
+      if node.kind.op_assign?
+        operator = node.name
+        return unless ARITHMETIC.includes?(operator)
+      elsif !node.kind.assign?
+        return
+      end
+      {origin.tree.resolve(node.children.first), operator, origin.tree.resolve(node.children.last)}
+    end
+
+    # Crystal refuses `x = x` and `@x = @x`.
+    def self.no_effect?(origin : ProjectSourceOrigin, target : SyntaxNode, right : SyntaxNode) : Bool
+      while (inner = unwrap(origin, right)) != right
+        right = inner
+      end
+      right.kind == target.kind && right.name == target.name && (right.kind.var? || right.kind.instance_variable?)
+    end
+
+    # The condition, the arm that runs if it holds, and the other arm.
+    def self.branch(origin : ProjectSourceOrigin, node : SyntaxNode) : Tuple(SyntaxNode, SyntaxNode?, SyntaxNode?)?
+      return unless (node.kind.if? || node.kind.unless? || node.kind.ternary?) && node.children.size.in?(2, 3)
+      parts = children(origin, node)
+      node.kind.unless? ? {parts[0], parts[2]?, parts[1]} : {parts[0], parts[1], parts[2]?}
+    end
+
+    # A parameter that the body assigns lives in a slot like a local. The scan
+    # does not recurse.
+    def self.assigned_parameters(origin : ProjectSourceOrigin, method : ProjectNativeInstanceMethod, body : SyntaxNode) : Array(String)
+      assigned = Set(String).new
+      pending = [body]
+      while node = pending.pop?
+        parts = assignment(origin, node)
+        parts.try { |target, _, _| variable(target).try { |name| assigned << name } }
+        node.children.each { |ref| pending << origin.tree.resolve(ref) }
+      end
+      method.parameters.map(&.name).select { |name| assigned.includes?(name) }
     end
 
     # The receiver, the index, and the stored value of an array access.
@@ -85,10 +125,11 @@ module AdamasV2
   end
 
   # An Int32 method that uses only its parameters, its locals and the fields of
-  # its receiver. Its locals are numbered slots, so a value ID never crosses a
-  # statement and no block needs a merge of its own. A read of a local needs an
-  # assignment on every path to it: Crystal gives any other local the type
-  # `Int32 | Nil`.
+  # its receiver. Its locals, the parameters that it assigns and the results of
+  # its conditional values are numbered slots. So no block needs a merge of its
+  # own: a value ID crosses blocks only from the code before a conditional value
+  # to the code after it. A read of a local needs an assignment on every path to
+  # it: Crystal gives any other local the type `Int32 | Nil`.
   private class ProjectNativeInt32BodyLowering
     def initialize(
       @inventory : ProjectNativeInstanceInventory,
@@ -100,10 +141,14 @@ module AdamasV2
       @operations = [] of ProjectNativeInstanceIROperation
       @next_id = @method.parameters.size + 1
       @slots = {} of String => Int32
+      @next_slot = 0
       @assigned = Set(String).new
     end
 
     def lower(body : SyntaxNode) : Array(ProjectNativeInstanceIROperation)
+      ProjectNativeInt32BodySource.assigned_parameters(@origin, @method, body).each do |name|
+        write_local(name, ProjectNativeInt32BodySource.parameter_id(@method, name).not_nil!, @method.body)
+      end
       statements = ProjectNativeInt32BodySource.statements(@origin, body)
       result = statements.pop? || raise unsupported(body)
       block(statements, 0)
@@ -117,49 +162,97 @@ module AdamasV2
 
     private def lower_statement(node : SyntaxNode, depth : Int32) : Nil
       check_depth(node, depth)
-      source = handle(node)
-      children = ProjectNativeInt32BodySource.children(@origin, node)
-      case node.kind
-      when .while?
-        raise unsupported(node) unless children.size == 2
-        @operations << ProjectNativeInstanceIROperation.loop_marker(ProjectNativeInstanceIROperationKind::LoopStart, source)
-        left, right, binding = condition(children[0], depth)
-        @operations << ProjectNativeInstanceIROperation.loop_condition(left, right, binding, handle(children[0]))
-        # The body can run zero times.
-        before = @assigned.dup
-        block(ProjectNativeInt32BodySource.statements(@origin, children[1]), depth + 1)
-        @assigned = before
-        @operations << ProjectNativeInstanceIROperation.loop_marker(ProjectNativeInstanceIROperationKind::LoopEnd, source)
-      when .if?
-        raise unsupported(node) unless children.size.in?(2, 3)
-        left, right, binding = condition(children[0], depth)
-        @operations << ProjectNativeInstanceIROperation.field_if(left, right, binding, handle(children[0]))
-        before = @assigned.dup
-        block(ProjectNativeInt32BodySource.statements(@origin, children[1]), depth + 1)
-        @operations << ProjectNativeInstanceIROperation.field_marker(ProjectNativeInstanceIROperationKind::FieldElse, handle(children[2]? || node))
-        after = @assigned
-        @assigned = before
-        block(ProjectNativeInt32BodySource.statements(@origin, children[2]), depth + 1) if children[2]?
-        @assigned &= after
-        @operations << ProjectNativeInstanceIROperation.field_marker(ProjectNativeInstanceIROperationKind::FieldEnd, source)
-      when .assign?
-        raise unsupported(node) unless children.size == 2
-        target = children[0]
-        stored = value(children[1], depth)
-        if name = ProjectNativeInt32BodySource.variable(target)
-          if ProjectNativeInt32BodySource.parameter_id(@method, name)
-            raise refusal("UnsupportedMethodStatement", "an Int32 method cannot assign its parameter", target)
-          end
-          slot = @slots[name] ||= @slots.size
-          @assigned << name
-          @operations << ProjectNativeInstanceIROperation.local_write(slot, stored, source)
-        else
-          @operations << ProjectNativeInstanceIROperation.field_write(stored, int32_field(target), source)
-        end
+      if node.kind.while?
+        lower_loop(node, depth)
+      elsif parts = ProjectNativeInt32BodySource.branch(@origin, node)
+        lower_branch(node, parts, depth)
+      elsif parts = ProjectNativeInt32BodySource.assignment(@origin, node)
+        assign(node, parts, depth)
       else
         # A discarded checked addition can still overflow.
         value(node, depth)
       end
+    end
+
+    private def lower_loop(node : SyntaxNode, depth : Int32) : Nil
+      raise unsupported(node) unless node.children.size == 2
+      condition_node, body = ProjectNativeInt32BodySource.children(@origin, node)
+      @operations << ProjectNativeInstanceIROperation.loop_marker(ProjectNativeInstanceIROperationKind::LoopStart, handle(node))
+      left, right, binding = condition(condition_node, depth)
+      @operations << ProjectNativeInstanceIROperation.loop_condition(left, right, binding, handle(condition_node))
+      # The body can run zero times.
+      before = @assigned.dup
+      block(ProjectNativeInt32BodySource.statements(@origin, body), depth + 1)
+      @assigned = before
+      @operations << ProjectNativeInstanceIROperation.loop_marker(ProjectNativeInstanceIROperationKind::LoopEnd, handle(node))
+    end
+
+    # With a slot, each arm ends with a value for it.
+    private def lower_branch(node : SyntaxNode, parts : Tuple(SyntaxNode, SyntaxNode?, SyntaxNode?), depth : Int32, slot : Int32? = nil) : Nil
+      condition_node, met, other = parts
+      left, right, binding = condition(condition_node, depth)
+      @operations << ProjectNativeInstanceIROperation.field_if(left, right, binding, handle(condition_node))
+      before = @assigned.dup
+      arm(node, met, depth + 1, slot)
+      @operations << ProjectNativeInstanceIROperation.field_marker(ProjectNativeInstanceIROperationKind::FieldElse, handle(other || node))
+      after = @assigned
+      @assigned = before
+      arm(node, other, depth + 1, slot)
+      @assigned &= after
+      @operations << ProjectNativeInstanceIROperation.field_marker(ProjectNativeInstanceIROperationKind::FieldEnd, handle(node))
+    end
+
+    private def arm(node : SyntaxNode, body : SyntaxNode?, depth : Int32, slot : Int32?) : Nil
+      statements = ProjectNativeInt32BodySource.statements(@origin, body)
+      return block(statements, depth) unless slot
+      last = statements.pop? || raise refusal("MissingBranchValue", "each arm of a conditional value in an Int32 method needs an Int32 value", node)
+      block(statements, depth)
+      @operations << ProjectNativeInstanceIROperation.local_write(slot, value(last, depth), handle(node))
+    end
+
+    # The value of an assignment is the value that it stores. A compound
+    # assignment reads its target before the right side, and evaluates an
+    # index once.
+    private def assign(node : SyntaxNode, parts : Tuple(SyntaxNode, String?, SyntaxNode), depth : Int32) : Int32
+      target, operator, right = parts
+      if operator && (access = ProjectNativeInt32BodySource.array_access(@origin, target))
+        field = array_field(access[0], target)
+        index = array_index(access[1], field.value_type.array_length, depth + 1)
+        old = issue { |id| ProjectNativeInstanceIROperation.array_read(id, index, field, binding(target), handle(target)) }
+        stored = combine(node, operator, old, value(right, depth))
+        @operations << ProjectNativeInstanceIROperation.array_write(index, stored, field, binding(node, "[]="), handle(node))
+        return stored
+      end
+      name = ProjectNativeInt32BodySource.variable(target)
+      field = int32_field(target) unless name
+      if operator
+        old = value(target, depth)
+        stored = combine(node, operator, old, value(right, depth))
+      else
+        raise refusal("UselessAssignment", "an assignment of a variable to itself has no effect", node) if ProjectNativeInt32BodySource.no_effect?(@origin, target, right)
+        stored = value(right, depth)
+      end
+      if name
+        write_local(name, stored, handle(node))
+      elsif field
+        @operations << ProjectNativeInstanceIROperation.field_write(stored, field, handle(node))
+      end
+      stored
+    end
+
+    private def combine(node : SyntaxNode, operator : String, left : Int32, right : Int32) : Int32
+      issue { |id| ProjectNativeInstanceIROperation.binary_int32(id, left, right, binding(node, operator), handle(node)) }
+    end
+
+    private def write_local(name : String, stored : Int32, source : ProjectHirNodeHandle) : Nil
+      slot = @slots[name] ||= new_slot
+      @assigned << name
+      @operations << ProjectNativeInstanceIROperation.local_write(slot, stored, source)
+    end
+
+    private def new_slot : Int32
+      @next_slot += 1
+      @next_slot - 1
     end
 
     private def condition(node : SyntaxNode, depth : Int32) : Tuple(Int32, Int32, ProjectNativeCoreBinding)
@@ -176,16 +269,25 @@ module AdamasV2
       if node.kind.expressions_paren? && node.children.size == 1
         return value(ProjectNativeInt32BodySource.unwrap(@origin, node), depth + 1)
       end
+      if parts = ProjectNativeInt32BodySource.assignment(@origin, node)
+        return assign(node, parts, depth + 1)
+      end
+      if parts = ProjectNativeInt32BodySource.branch(@origin, node)
+        slot = new_slot
+        lower_branch(node, parts, depth, slot)
+        return issue { |id| ProjectNativeInstanceIROperation.local_read(id, slot, handle(node)) }
+      end
       if operands = ProjectNativeInt32BodySource.operands(@origin, node, ProjectNativeInt32BodySource::ARITHMETIC)
         left = value(operands[0], depth + 1)
         right = value(operands[1], depth + 1)
         return issue { |id| ProjectNativeInstanceIROperation.binary_int32(id, left, right, binding(node), handle(node)) }
       end
       if name = ProjectNativeInt32BodySource.variable(node)
-        if id = ProjectNativeInt32BodySource.parameter_id(@method, name)
+        slot = @slots[name]?
+        if slot.nil? && (id = ProjectNativeInt32BodySource.parameter_id(@method, name))
           return id
         end
-        unless (slot = @slots[name]?) && @assigned.includes?(name)
+        unless slot && @assigned.includes?(name)
           raise refusal("UnassignedMethodLocal", "an Int32 method reads a local that some path does not assign", node)
         end
         return issue { |id| ProjectNativeInstanceIROperation.local_read(id, slot, handle(node)) }
@@ -218,8 +320,7 @@ module AdamasV2
     # value that it stored.
     private def array_access(node : SyntaxNode, access : Tuple(SyntaxNode, SyntaxNode, SyntaxNode?), depth : Int32) : Int32
       receiver, index_node, stored_node = access
-      field = ProjectNativeInt32BodySource.field(@inventory, @method, receiver, ProjectNativeInstanceTypeKind::Int32Array) ||
-              raise refusal("InvalidArrayReceiver", "an index needs an Int32 array field of the receiver", node)
+      field = array_field(receiver, node)
       index = array_index(index_node, field.value_type.array_length, depth + 1)
       unless stored_node
         return issue { |id| ProjectNativeInstanceIROperation.array_read(id, index, field, binding(node), handle(node)) }
@@ -229,6 +330,11 @@ module AdamasV2
       stored
     end
 
+    private def array_field(receiver : SyntaxNode, node : SyntaxNode) : ProjectNativeInstanceField
+      ProjectNativeInt32BodySource.field(@inventory, @method, receiver, ProjectNativeInstanceTypeKind::Int32Array) ||
+        raise refusal("InvalidArrayReceiver", "an index needs an Int32 array field of the receiver", node)
+    end
+
     private def issue(& : Int32 -> ProjectNativeInstanceIROperation) : Int32
       id = @next_id
       @operations << yield id
@@ -236,15 +342,17 @@ module AdamasV2
       id
     end
 
-    private def binding(node : SyntaxNode) : ProjectNativeCoreBinding
-      if message = @macro_call_admission.try(&.refusal_for_revision_call(@origin.revision, @origin.tree, node))
+    # The operators of a compound assignment have no call node. Each has an
+    # Int32 or an array as its receiver, which no macro of a project can have.
+    private def binding(node : SyntaxNode, spelling : String? = node.name) : ProjectNativeCoreBinding
+      if node.kind.call? && (message = @macro_call_admission.try(&.refusal_for_revision_call(@origin.revision, @origin.tree, node)))
         raise refusal("MacroAdmissionRefused", message, node)
       end
       selected = @core_bindings.try do |bindings|
-        case node.name
+        case spelling
         when "[]"  then bindings.int32_array_read_for(@inventory)
         when "[]=" then bindings.int32_array_write_for(@inventory)
-        else            bindings.int32_operator_for(@inventory, node.name)
+        else            bindings.int32_operator_for(@inventory, spelling)
         end
       end
       selected || raise refusal("UnresolvedOperatorBinding", "operator spelling and scalar annotations do not prove the selected pinned Int32 operation", node)
@@ -265,7 +373,7 @@ module AdamasV2
     end
 
     private def unsupported(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
-      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'while', decimal literals, '+', '-', '*', '&+', '&-', '&*', '//' and '%', and an index into an Int32 array field", node)
+      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'unless', '? :', 'while', decimal literals, '+', '-', '*', '&+', '&-', '&*', '//' and '%', and an index into an Int32 array field", node)
     end
 
     private def refusal(code : String, message : String, node : SyntaxNode) : ProjectNativeInstanceIRRefusal
@@ -289,6 +397,10 @@ module AdamasV2
     end
 
     def validate!(body : SyntaxNode) : Nil
+      ProjectNativeInt32BodySource.assigned_parameters(@origin, @method, body).each do |name|
+        written = write_local(name, ProjectNativeInt32BodySource.parameter_id(@method, name).not_nil!)
+        raise ArgumentError.new("Int32 body copies a parameter from another source") unless written.source.source_ref == @method.body.source_ref
+      end
       statements = ProjectNativeInt32BodySource.statements(@origin, body)
       raise ArgumentError.new("Int32 body has no result") if statements.empty?
       statements[...-1].each { |statement| replay(statement, 0) }
@@ -302,45 +414,86 @@ module AdamasV2
 
     private def replay(node : SyntaxNode, depth : Int32) : Nil
       check_depth(depth)
-      children = ProjectNativeInt32BodySource.children(@origin, node)
       if node.kind.while?
+        children = ProjectNativeInt32BodySource.children(@origin, node)
         raise ArgumentError.new("invalid loop") unless children.size == 2
         source!(take(:loop_start), node)
         condition(:loop_condition, children[0], depth)
         before = @assigned.dup
-        arm(children[1], depth)
+        arm(node, children[1], depth, nil)
         @assigned = before
         source!(take(:loop_end), node)
-      elsif node.kind.if?
-        raise ArgumentError.new("invalid branch in an Int32 body") unless children.size.in?(2, 3)
-        condition(:field_if, children[0], depth)
-        before = @assigned.dup
-        arm(children[1], depth)
-        yes = @assigned
-        @assigned = before
-        no = children[2]?
-        source!(take(:field_else), no || node)
-        arm(no, depth) if no
-        @assigned = Set(String).new(@assigned.select { |name| yes.includes?(name) })
-        source!(take(:field_end), node)
-      elsif node.kind.assign?
-        raise ArgumentError.new("invalid assignment in an Int32 body") unless children.size == 2
-        stored = value(children[1], depth)
-        if name = ProjectNativeInt32BodySource.variable(children[0])
-          raise ArgumentError.new("Int32 body assigns its parameter") if ProjectNativeInt32BodySource.parameter_id(@method, name)
-          @slots << name unless @slots.includes?(name)
-          @assigned << name
-          source!(take(:local_write, left: stored, slot: @slots.index!(name)), node)
-        else
-          source!(take(:field_write, receiver: 0, left: stored, field: field!(children[0])), node)
-        end
+      elsif parts = ProjectNativeInt32BodySource.branch(@origin, node)
+        branch(node, parts, depth, nil)
+      elsif parts = ProjectNativeInt32BodySource.assignment(@origin, node)
+        assign(node, parts, depth)
       else
         value(node, depth)
       end
     end
 
-    private def arm(body : SyntaxNode, depth : Int32) : Nil
-      ProjectNativeInt32BodySource.statements(@origin, body).each { |statement| replay(statement, depth + 1) }
+    private def branch(node : SyntaxNode, parts : Tuple(SyntaxNode, SyntaxNode?, SyntaxNode?), depth : Int32, slot : Int32?) : Nil
+      test, met, other = parts
+      condition(:field_if, test, depth)
+      before = @assigned.dup
+      arm(node, met, depth, slot)
+      yes = @assigned
+      @assigned = before
+      source!(take(:field_else), other || node)
+      arm(node, other, depth, slot)
+      @assigned = Set(String).new(@assigned.select { |name| yes.includes?(name) })
+      source!(take(:field_end), node)
+    end
+
+    private def arm(node : SyntaxNode, body : SyntaxNode?, depth : Int32, slot : Int32?) : Nil
+      statements = ProjectNativeInt32BodySource.statements(@origin, body)
+      if slot
+        raise ArgumentError.new("arm of a conditional value has no value") if statements.empty?
+        statements[...-1].each { |statement| replay(statement, depth + 1) }
+        source!(take(:local_write, left: value(statements.last, depth + 1), slot: slot), node)
+      else
+        statements.each { |statement| replay(statement, depth + 1) }
+      end
+    end
+
+    private def assign(node : SyntaxNode, parts : Tuple(SyntaxNode, String?, SyntaxNode), depth : Int32) : Int32
+      target, operator, right = parts
+      if operator && (access = ProjectNativeInt32BodySource.array_access(@origin, target))
+        array = array_field!(access[0])
+        index = array_index(access[1], array.value_type.array_length, depth + 1)
+        old = result!(take(:array_read, result: @next_id, receiver: 0, left: index, field: array, operator: ProjectNativeCoreBindingOperation::Int32ArrayRead), target)
+        stored = combine(node, operator, old, value(right, depth))
+        source!(take(:array_write, receiver: 0, left: index, right: stored, field: array, operator: ProjectNativeCoreBindingOperation::Int32ArrayWrite), node)
+        return stored
+      end
+      if operator
+        old = value(target, depth)
+        stored = combine(node, operator, old, value(right, depth))
+      else
+        stored = value(right, depth)
+      end
+      if name = ProjectNativeInt32BodySource.variable(target)
+        source!(write_local(name, stored), node)
+      else
+        source!(take(:field_write, receiver: 0, left: stored, field: field!(target)), node)
+      end
+      stored
+    end
+
+    private def combine(node : SyntaxNode, spelling : String, left : Int32, right : Int32) : Int32
+      result!(take(arithmetic(spelling), result: @next_id, left: left, right: right, operator: operator(spelling)), node)
+    end
+
+    private def write_local(name : String, stored : Int32) : ProjectNativeInstanceIROperation
+      @slots << name unless @slots.includes?(name)
+      @assigned << name
+      take(:local_write, left: stored, slot: @slots.index!(name))
+    end
+
+    private def result!(op : ProjectNativeInstanceIROperation, node : SyntaxNode) : Int32
+      source!(op, node)
+      @next_id += 1
+      @next_id - 1
     end
 
     private def condition(kind : ProjectNativeInstanceIROperationKind, node : SyntaxNode, depth : Int32) : Nil
@@ -349,29 +502,29 @@ module AdamasV2
                  raise ArgumentError.new("invalid condition in an Int32 body")
       left = value(operands[0], depth + 1)
       right = value(operands[1], depth + 1)
-      source!(take(kind, left: left, right: right, operator: operator(call)), node)
+      source!(take(kind, left: left, right: right, operator: operator(call.name)), node)
     end
 
     private def value(node : SyntaxNode, depth : Int32) : Int32
       check_depth(depth)
       inner = ProjectNativeInt32BodySource.unwrap(@origin, node)
       return value(inner, depth + 1) unless inner.same?(node)
+      if parts = ProjectNativeInt32BodySource.assignment(@origin, node)
+        return assign(node, parts, depth + 1)
+      end
+      if parts = ProjectNativeInt32BodySource.branch(@origin, node)
+        # No variable has an empty name.
+        @slots << ""
+        slot = @slots.size - 1
+        branch(node, parts, depth, slot)
+        return result!(take(:local_read, result: @next_id, slot: slot), node)
+      end
       if operands = ProjectNativeInt32BodySource.operands(@origin, node, ProjectNativeInt32BodySource::ARITHMETIC)
         left = value(operands[0], depth + 1)
         right = value(operands[1], depth + 1)
-        kind = case node.name
-               when "+"  then ProjectNativeInstanceIROperationKind::CheckedAddInt32
-               when "-"  then ProjectNativeInstanceIROperationKind::CheckedSubtractInt32
-               when "*"  then ProjectNativeInstanceIROperationKind::CheckedMultiplyInt32
-               when "&+" then ProjectNativeInstanceIROperationKind::WrappingAddInt32
-               when "&*" then ProjectNativeInstanceIROperationKind::WrappingMultiplyInt32
-               when "//" then ProjectNativeInstanceIROperationKind::FloorDivideInt32
-               when "%"  then ProjectNativeInstanceIROperationKind::FloorModuloInt32
-               else           ProjectNativeInstanceIROperationKind::WrappingSubtractInt32
-               end
-        op = take(kind, result: @next_id, left: left, right: right, operator: operator(node))
+        return combine(node, node.name.not_nil!, left, right)
       elsif name = ProjectNativeInt32BodySource.variable(node)
-        if id = ProjectNativeInt32BodySource.parameter_id(@method, name)
+        if !@slots.includes?(name) && (id = ProjectNativeInt32BodySource.parameter_id(@method, name))
           return id
         end
         raise ArgumentError.new("Int32 body reads an unassigned local") unless @assigned.includes?(name)
@@ -380,8 +533,7 @@ module AdamasV2
         op = take(:field_read, result: @next_id, receiver: 0, field: field!(node))
       elsif access = ProjectNativeInt32BodySource.array_access(@origin, node)
         receiver, index_node, stored_node = access
-        array = ProjectNativeInt32BodySource.field(@inventory, @method, receiver, ProjectNativeInstanceTypeKind::Int32Array) ||
-                raise ArgumentError.new("invalid array receiver in an Int32 body")
+        array = array_field!(receiver)
         index = array_index(index_node, array.value_type.array_length, depth + 1)
         if stored_node
           stored = value(stored_node, depth + 1)
@@ -393,13 +545,29 @@ module AdamasV2
         literal = ProjectNativeInstanceReferenceTailSource.literal(node) || raise ArgumentError.new("invalid value in an Int32 body")
         op = take(:constant_int32, result: @next_id, literal: literal)
       end
-      source!(op, node)
-      @next_id += 1
-      @next_id - 1
+      result!(op, node)
     end
 
-    private def operator(node : SyntaxNode) : ProjectNativeCoreBindingOperation
-      ProjectNativeCoreBindingOperation.for_int32_operator?(node.name) || raise ArgumentError.new("invalid operator in an Int32 body")
+    private def arithmetic(spelling : String) : ProjectNativeInstanceIROperationKind
+      case spelling
+      when "+"  then ProjectNativeInstanceIROperationKind::CheckedAddInt32
+      when "-"  then ProjectNativeInstanceIROperationKind::CheckedSubtractInt32
+      when "*"  then ProjectNativeInstanceIROperationKind::CheckedMultiplyInt32
+      when "&+" then ProjectNativeInstanceIROperationKind::WrappingAddInt32
+      when "&*" then ProjectNativeInstanceIROperationKind::WrappingMultiplyInt32
+      when "//" then ProjectNativeInstanceIROperationKind::FloorDivideInt32
+      when "%"  then ProjectNativeInstanceIROperationKind::FloorModuloInt32
+      else           ProjectNativeInstanceIROperationKind::WrappingSubtractInt32
+      end
+    end
+
+    private def operator(spelling : String?) : ProjectNativeCoreBindingOperation
+      ProjectNativeCoreBindingOperation.for_int32_operator?(spelling) || raise ArgumentError.new("invalid operator in an Int32 body")
+    end
+
+    private def array_field!(receiver : SyntaxNode) : ProjectNativeInstanceField
+      ProjectNativeInt32BodySource.field(@inventory, @method, receiver, ProjectNativeInstanceTypeKind::Int32Array) ||
+        raise ArgumentError.new("invalid array receiver in an Int32 body")
     end
 
     private def array_index(node : SyntaxNode, length : Int32, depth : Int32) : Int32
@@ -407,9 +575,7 @@ module AdamasV2
       return value(node, depth) unless literal
       source, index = literal
       raise ArgumentError.new("array index in an Int32 body is out of bounds") unless -length <= index < length
-      source!(take(:constant_int32, result: @next_id, literal: index < 0 ? index + length : index), source)
-      @next_id += 1
-      @next_id - 1
+      result!(take(:constant_int32, result: @next_id, literal: index < 0 ? index + length : index), source)
     end
 
     # Every operand that the operation does not have must be absent.

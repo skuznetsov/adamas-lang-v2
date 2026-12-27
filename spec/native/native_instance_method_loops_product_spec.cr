@@ -99,19 +99,18 @@ describe "ProductCompiler Int32 methods with loops" do
     unassigned = "an Int32 method reads a local that some path does not assign"
     condition = "a condition in an Int32 method is one comparison of two Int32 values"
     {
-      {step, "      left &-= 1\n", unsupported},
+      {step, "      left &-= 1 ^ 0\n", unsupported},
       {step, "      left = left >> 1\n", unsupported},
       {step, step + "      break if left > 5\n", unsupported},
       {step, step + "      next if left > 5\n", unsupported},
       {step, step + "      return @a if left > 50\n", unsupported},
-      {step, step + "      unless left > 5\n        left = 0\n      end\n", unsupported},
-      {step, step + "      left = left > 5 ? left : 0\n", unsupported},
+      {step, step + "      left = left > 5 ? left : left.abs\n", unsupported},
       {step, step + "      until 5 > left\n        left = 0\n      end\n", unsupported},
       {step, step + "      read(0)\n", unsupported},
       {step, step + "      ::Pair.new(1, 2)\n", unsupported},
       {step, step + "      ::Pair.new(1, 2).read(0)\n", unsupported},
       {step, "      left = #{"(" * 63}left#{")" * 63} &- 1\n", "nests more than 64 levels deep"},
-      {"    left = count\n    while left > 0", "    left = count\n    count = 1\n    while left > 0", "an Int32 method cannot assign its parameter"},
+      {"    left = count\n    while left > 0", "    left = count\n    count ||= 1\n    while left > 0", unsupported},
       {"while left > 0", "while left > 0 && count > 0", condition},
       {"while left > 0", "while (left > 0) == true", unsupported},
       {step + "    end\n", step + "    end\n    sum\n", unassigned},

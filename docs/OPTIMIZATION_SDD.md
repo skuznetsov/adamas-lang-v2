@@ -427,8 +427,8 @@ result. The branches can nest or occur in sequence. Compare an Int32
 receiver field or the scalar parameter with zero or that parameter using
 the pinned signed `>` operation. The method seal checks the condition,
 operand IDs, arm delimiters and source identities. An implicit else and
-`elsif` send the method to the lane below. A conditional as the method
-result and calls inside the scalar leaf are refused.
+`elsif` send the method to the lane below, as does a conditional as the method
+result. Calls inside the scalar leaf are refused.
 
 A body with
 [a `while` loop](../spec/native/native_instance_method_loops_product_spec.cr)
@@ -453,8 +453,15 @@ and `%`. A condition is one comparison of two Int32 values with `>`, `>=`,
 of the sealed sources that define `Int32#+`. A read of a local needs an
 assignment on every path to it, because Crystal gives any other local the type
 `Int32 | Nil`. The body of a loop can run zero times, so an assignment in it
-does not count after the loop. Assigning a parameter, `break`, `next`,
-`return`, calls and other operators are refused.
+does not count after the loop. `break`, `next`, `return`, `until`, `&&`, `||`,
+`!`, calls and other operators are refused.
+
+[An assignment](../spec/native/native_instance_int32_assignments_product_spec.cr)
+can change a parameter, be compound, and be part of an expression. A compound
+assignment reads its target before the right side runs, and it evaluates the
+index of an array element once. `x = x` is refused, as in Crystal. `if`,
+`unless` and `? :` can give a value or the result of the method. Then each arm
+needs an Int32 value, because a missing one would add `Nil` to the type.
 
 [`//` and `%`](../spec/native/native_instance_int32_division_product_spec.cr)
 are methods of the pinned `int.cr`, so a program that uses them also needs the
@@ -464,8 +471,11 @@ digest of that file. They round toward the floor: `-5 // 3` is -2 and
 toward zero, so the emitter corrects its result where the operands have
 different signs.
 
-Each local is a numbered slot, so an SSA value never crosses a statement
-and the IR needs no merges. The method seal replays the source and
+Each local is a numbered slot. So is each parameter that the body assigns,
+which gets its first value at the entry, and the result of each conditional
+value, which both arms store. So the IR needs no merges: a value from before a
+conditional value stays valid after it, and no other SSA value crosses a
+statement. The method seal replays the source and
 requires exactly the operations, slots and value IDs that it implies. The
 emitter gives each slot one `alloca` in the entry block, and LLVM's
 `mem2reg` turns it into values. One pass over such a method is not its
