@@ -48,7 +48,7 @@ private RANGE_OPERATORS = {
 
 private REPEATED_INDEX_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-repeated-indices", "main.cr"))
 
-private REPEATED_INDEX_OUTPUT = "3\n4\n-1\n2\n1\n2\n1\n2\n2\n2\n4\n2\n0\n2\n3\n1\n0\n0\n8\n4\n0\n8\n2\n"
+private REPEATED_INDEX_OUTPUT = "3\n4\n-1\n2\n1\n2\n1\n2\n2\n2\n4\n2\n0\n2\n3\n1\n0\n0\n8\n4\n0\n8\n2\n2\n7\n4\n"
 
 # The number of accesses and the ones that follow an access at the same place.
 private REPEATED_INDICES = {
@@ -61,6 +61,8 @@ private REPEATED_INDICES = {
   "arm"     => {3, {"@items[index]"}},
   "arms"    => {4, {"@marks[index]", "@marks[index] = value", "@marks[index]"}},
   "rounds"  => {6, {"@items[index]", "@items[place] = turn"}},
+  "renewed" => {4, {"@items[index]"}},
+  "called"  => {4, {"@items[index]"}},
   "maybe"   => {2, Tuple.new},
 }
 
@@ -257,7 +259,7 @@ describe AdamasV2::NativeInstanceIntegerRanges do
   end
 
   # An earlier access does not cover the last one in these calls.
-  {"lengths(5)", "moved(7)", "arm(8, 0)", "maybe(8, 0)", "rounds(0, 9)", "stored(0, 8)"}.each do |call|
+  {"lengths(5)", "moved(7)", "arm(8, 0)", "maybe(8, 0)", "rounds(0, 9)", "stored(0, 8)", "renewed(0, 8)", "called(0, 10)"}.each do |call|
     it "traps outside the array in #{call}" do
       source = REPEATED_INDEX_SOURCE.partition("table = Table.new\n")[0] + "table = Table.new\nputs(table.#{call})\n"
       RangeMatrix.check(source, nil, {"release"}, counted: true, error: "Index out of bounds", builds: RangeMatrix::BUILDS.first(1))

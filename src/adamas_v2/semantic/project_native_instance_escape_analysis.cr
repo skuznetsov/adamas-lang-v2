@@ -435,6 +435,18 @@ module AdamasV2
                    operation.field.try(&.value_type.kind.int32_array?) == true
                when .return_value?
                  operation.left_id != 0 && ir.method.result_type.kind.int32?
+               when .call_self?
+                 # The callee has the same receiver and gets only Int32 values.
+                 call = operation.self_call
+                 if call && operation.receiver_id == 0 && call.none?(0) && call.target.allocation.nil? && call.target.reference_tail.nil?
+                   @dependencies << call.target.method.declaration
+                   if reason = cover_leaf(call.target)
+                     return reason
+                   end
+                   true
+                 else
+                   false
+                 end
                else
                  false
                end

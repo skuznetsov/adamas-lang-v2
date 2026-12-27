@@ -48,8 +48,16 @@ module AdamasV2
         # Admitting a new backend operation must not silently establish its
         # allocation effect. Sealed reference tails contain no operations and
         # can only target other such tails. Record the whole cycle iteratively.
+        if path.includes?(method)
+          reject_frame(ir, path + [method], ir.operations.first, "a method that calls itself has no finite frame")
+        end
         ir.operations.each do |op|
           case op.kind
+          when .call_self?
+            path << method
+            callee = prove_frame(op.self_call.not_nil!.target.method, methods, classes, frames, path)
+            reject_frame(ir, path, op, "the called method creates objects") unless callee.peak_bytes == 0
+            path.pop
           when .field_read?, .field_write?, .array_read?, .array_write?,
                .constant_int32?, .local_read?, .local_write?, .int32_arithmetic?, .return_value?,
                .field_if?, .field_else?, .field_end?, .loop_start?, .loop_condition?, .loop_forever?, .loop_end?,

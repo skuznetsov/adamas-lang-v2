@@ -84,6 +84,25 @@ class Table
     total &+ @items[place]
   end
 
+  # The method that it calls can store into the array. The index is the same.
+  def renewed(index : ::Int32, value : ::Int32) : ::Int32
+    first = @marks[@items[index]]
+    set(index, value)
+    first &+ @marks[@items[index]]
+  end
+
+  # A later iteration reads the element that the call stores.
+  def called(index : ::Int32, count : ::Int32) : ::Int32
+    total = @marks[@items[index]]
+    turn = 0
+    while count > turn
+      total = total &+ @marks[@items[index]]
+      set(index, turn)
+      turn = turn + 1
+    end
+    total
+  end
+
   # A loop that may not run proves nothing after it.
   def maybe(index : ::Int32, count : ::Int32) : ::Int32
     total = 0
@@ -120,3 +139,6 @@ puts(table.rounds(1, 2))
 puts(table.rounds(1, 0))
 puts(table.maybe(7, 3))
 puts(table.maybe(7, 0))
+puts(table.renewed(2, 0))
+puts(table.set(2, 7))
+puts(table.called(2, 5))

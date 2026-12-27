@@ -102,7 +102,7 @@ describe "ProductCompiler Int32 methods with loops" do
       {step, "      left &-= 0x1\n", unsupported},
       {step, step + "      left = +left\n", unsupported},
       {step, step + "      left = left > 5 ? left : left.abs\n", unsupported},
-      {step, step + "      read(0)\n", unsupported},
+      {step, step + "      fibonacci(0)\n", "an Int32 method cannot call itself, directly or through another method"},
       {step, step + "      ::Pair.new(1, 2)\n", unsupported},
       {step, step + "      ::Pair.new(1, 2).read(0)\n", unsupported},
       {step, "      left = #{"(" * 63}left#{")" * 63} &- 1\n", "nests more than 64 levels deep"},

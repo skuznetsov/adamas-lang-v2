@@ -8,9 +8,10 @@ module AdamasV2
     MAX_DEPTH = 64
 
     # A body with a loop or an array access always takes this lane. One with a
-    # call belongs to the lanes of allocating methods, and a body that the
-    # field sequence covers stays there. Those lanes need a parameter, so a
-    # method without one always comes here. The scan does not recurse.
+    # call belongs to the lanes of allocating methods, unless each of its calls
+    # has the receiver of the method. A body that the field sequence covers
+    # stays there. Those lanes need a parameter, so a method without one always
+    # comes here. The scan does not recurse.
     def self.applies?(origin : ProjectSourceOrigin, method : ProjectNativeInstanceMethod, body : SyntaxNode) : Bool
       return true if method.parameters.empty?
       calls = false
@@ -20,7 +21,7 @@ module AdamasV2
         if node.kind.call?
           form = node.call_form
           return true if form && (form.index_read? || form.index_write?)
-          calls ||= form.nil? || !form.operator?
+          calls ||= (form.nil? || !form.operator?) && self_call(origin, node).nil?
         end
         node.children.each { |ref| pending << origin.tree.resolve(ref) }
       end
@@ -143,6 +144,23 @@ module AdamasV2
       end
     end
 
+    # The name and the arguments of a call that has the receiver of the method.
+    def self.self_call(origin : ProjectSourceOrigin, node : SyntaxNode) : Tuple(String, Array(SyntaxNode))?
+      return unless node.kind.call? && (form = node.call_form) && (name = node.name)
+      parts = children(origin, node)
+      return {name, parts} if form.implicit? || form.parenthesized_direct? || form.implicit_arguments?
+      return unless form.receiver? || form.receiver_parenthesized? || form.receiver_command_arguments?
+      receiver = parts.shift? || return
+      {name, parts} if receiver.kind.var? && receiver.children.empty? && receiver.name == "self"
+    end
+
+    # Such a call selects by the name and the number of its arguments. Its
+    # class has no superclass, so no other method can take its place.
+    def self.self_call_target(inventory : ProjectNativeInstanceInventory, method : ProjectNativeInstanceMethod, name : String, arity : Int32) : ProjectNativeInstanceMethod?
+      target = inventory.resolve_method(method.owner, name, arity)
+      target if target && ProjectNativeInstanceMethodIR.scalar_signature?(target)
+    end
+
     # The literal that is the whole index, within any parentheses.
     def self.literal_index(origin : ProjectSourceOrigin, node : SyntaxNode) : Tuple(SyntaxNode, Int32)?
       until (inner = unwrap(origin, node)).same?(node)
@@ -168,8 +186,9 @@ module AdamasV2
     end
   end
 
-  # An Int32 method that uses only its parameters, its locals and the fields of
-  # its receiver. Its locals, the parameters that it assigns and the results of
+  # An Int32 method that uses only its parameters, its locals, the fields of its
+  # receiver and other such methods of its receiver. Its locals, the parameters
+  # that it assigns and the results of
   # its conditional values are numbered slots. So no block needs a merge of its
   # own: a value ID crosses blocks only from the code before a conditional value
   # to the code after it. A read of a local needs an assignment on every path to
@@ -209,6 +228,7 @@ module AdamasV2
       @origin : ProjectSourceOrigin,
       @core_bindings : ProjectNativeCoreBindingSet?,
       @macro_call_admission : ProjectNativeMacroCallAdmission?,
+      @lower_target : Proc(ProjectNativeInstanceMethod, ProjectHirNodeHandle, ProjectNativeInstanceMethodIR),
     )
       @operations = [] of ProjectNativeInstanceIROperation
       @next_id = @method.parameters.size + 1
@@ -516,8 +536,21 @@ module AdamasV2
       if access = ProjectNativeInt32BodySource.array_access(@origin, node)
         return array_access(node, access, depth)
       end
+      if call = ProjectNativeInt32BodySource.self_call(@origin, node)
+        return self_call(node, call, depth)
+      end
       literal = ProjectNativeInstanceReferenceTailSource.literal(node) || raise unsupported(node)
       issue { |id| ProjectNativeInstanceIROperation.constant_int32(id, literal, handle(node)) }
+    end
+
+    private def self_call(node : SyntaxNode, call : Tuple(String, Array(SyntaxNode)), depth : Int32) : Int32
+      name, arguments = call
+      target = ProjectNativeInt32BodySource.self_call_target(@inventory, @method, name, arguments.size) ||
+               raise refusal("UnresolvedMethodCall", "an Int32 method calls only methods of its own class that take and return Int32 values", node)
+      check_macros(node)
+      ids = arguments.map { |argument| value(argument, depth + 1) }
+      sealed = ProjectNativeInstanceIRSelfCall.new(@lower_target.call(target, handle(node)), ids)
+      issue { |id| ProjectNativeInstanceIROperation.call_self(id, sealed, handle(node)) }
     end
 
     # Only a literal counts from the end in Adamas source. One outside the
@@ -562,9 +595,7 @@ module AdamasV2
     # The operators of a compound assignment have no call node. Each has an
     # Int32 or an array as its receiver, which no macro of a project can have.
     private def binding(node : SyntaxNode, spelling : String? = node.name) : ProjectNativeCoreBinding
-      if node.kind.call? && (message = @macro_call_admission.try(&.refusal_for_revision_call(@origin.revision, @origin.tree, node)))
-        raise refusal("MacroAdmissionRefused", message, node)
-      end
+      check_macros(node) if node.kind.call?
       selected = @core_bindings.try do |bindings|
         case spelling
         when "[]"  then bindings.int32_array_read_for(@inventory)
@@ -578,6 +609,11 @@ module AdamasV2
         end
       end
       selected || raise refusal("UnresolvedOperatorBinding", "operator spelling and scalar annotations do not prove the selected pinned Int32 operation", node)
+    end
+
+    private def check_macros(node : SyntaxNode) : Nil
+      message = @macro_call_admission.try(&.refusal_for_revision_call(@origin.revision, @origin.tree, node))
+      raise refusal("MacroAdmissionRefused", message, node) if message
     end
 
     private def int32_field(node : SyntaxNode) : ProjectNativeInstanceField
@@ -595,7 +631,7 @@ module AdamasV2
     end
 
     private def unsupported(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
-      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'unless', '? :', 'while', 'until', 'return', 'break', 'next', decimal literals, '+', '-', '*', '&+', '&-', '&*', '//', '%', '&', '|', '^', '~', '<<' and '>>', and an index into an Int32 array field", node)
+      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'unless', '? :', 'while', 'until', 'return', 'break', 'next', decimal literals, '+', '-', '*', '&+', '&-', '&*', '//', '%', '&', '|', '^', '~', '<<' and '>>', an index into an Int32 array field, and calls of Int32 methods of its own class", node)
     end
 
     private def refusal(code : String, message : String, node : SyntaxNode) : ProjectNativeInstanceIRRefusal
@@ -931,6 +967,13 @@ module AdamasV2
           return stored
         end
         op = take(:array_read, result: @next_id, receiver: 0, left: index, field: array, operator: ProjectNativeCoreBindingOperation::Int32ArrayRead)
+      elsif call = ProjectNativeInt32BodySource.self_call(@origin, node)
+        name, arguments = call
+        target = ProjectNativeInt32BodySource.self_call_target(@inventory, @method, name, arguments.size) ||
+                 raise ArgumentError.new("invalid call in an Int32 body")
+        ids = arguments.map { |argument| value(argument, depth + 1) }
+        op = take(:call_self, result: @next_id, receiver: 0, target: target)
+        raise ArgumentError.new("call in an Int32 body has other arguments") unless op.self_call.not_nil!.to_a == ids
       else
         literal = ProjectNativeInstanceReferenceTailSource.literal(node) || raise ArgumentError.new("invalid value in an Int32 body")
         op = take(:constant_int32, result: @next_id, literal: literal)
@@ -987,14 +1030,17 @@ module AdamasV2
       literal : Int32? = nil,
       label : Int32? = nil,
       jump_if : Bool = false,
+      target : ProjectNativeInstanceMethod? = nil,
     ) : ProjectNativeInstanceIROperation
       op = @operations[@cursor]? || raise ArgumentError.new("missing Int32 body operation")
       @cursor += 1
       bound = op.core_binding
       authorized = operator && bound ? bound.authorized_for?(@inventory, operator) : operator.nil? && bound.nil?
       same_field = field ? op.field.try(&.same?(field)) == true : op.field.nil?
+      callee = op.self_call.try(&.target)
+      same_target = target ? callee && callee.method.same?(target) && callee.inventory.same?(@inventory) && callee.allocation_count == 0 : callee.nil?
       unless op.kind == kind && op.result_id == result && op.receiver_id == receiver && op.left_id == left &&
-             op.right_id == right && op.local_slot == slot && op.literal == literal && op.label == label && op.jump_if? == jump_if && same_field && authorized &&
+             op.right_id == right && op.local_slot == slot && op.literal == literal && op.label == label && op.jump_if? == jump_if && same_field && authorized && same_target &&
              op.initializer.nil? && op.initializer_scalar.nil? && op.scalar_call.nil? && op.factory_call.nil? && op.return_choice.nil?
         raise ArgumentError.new("Int32 body operation differs from source or SSA")
       end

@@ -115,7 +115,7 @@ module AdamasV2
         factories, scalar_methods = methods.values.reject { |ir| ir.allocation_count == 0 }.partition(&.method.result_type.kind.reference?)
         # A factory leaves the objects of its own factory calls to its caller
         # too, so a called factory comes first. Its call path is shorter.
-        (factories.sort_by(&.allocating_call_depth) + scalar_methods).each do |ir|
+        (factories.sort_by(&.call_depth) + scalar_methods).each do |ir|
           entry = classes[ir.method.owner]?
           return unless entry && !ir.reference_tail && !ir.method.parameters.empty? &&
                         ir.method.parameters.all? { |p| !p.instance_variable && (p.value_type.kind.int32? || p.value_type.kind.reference?) }
@@ -162,7 +162,7 @@ module AdamasV2
         parameters = ir.method.parameters
         if ir.method.result_type.kind.int32? && (parameters.size == 1 || ir.int32_body?)
           return unless parameters.all? { |parameter| parameter.value_type.kind.int32? && !parameter.instance_variable } &&
-                        scalar_leaf?(ir, entry.klass, fields)
+                        scalar_leaf?(ir, entry.klass, fields, methods)
         else
           # A forwarded result is one of two operands that main already owns.
           # Private method graphs cannot be operands, so they do not matter here.
@@ -746,6 +746,7 @@ module AdamasV2
       ir : ProjectNativeInstanceMethodIR,
       klass : ProjectNativeInstanceClass,
       fields : Array(ProjectNativeInstanceField),
+      methods : MethodCatalog,
     ) : Bool
       return false if ir.reference_tail || ir.allocation_count != 0
       values = Set.new(1..ir.method.parameters.size) # Int32 arguments; receiver is formal 0
@@ -803,6 +804,16 @@ module AdamasV2
           left = op.left_id
           right = op.right_id
           return false unless id && left && right && values.includes?(left) && values.includes?(right) && values.add?(id)
+        when .call_self?
+          # The catalog has the body that runs, and it gets the same check. So
+          # the callee changes no ownership edge either.
+          id = op.result_id
+          call = op.self_call
+          callee = call.try { |entry| methods[entry.target.method]? }
+          return false unless op.receiver_id == 0 && call && callee && callee.allocation_count == 0 && callee.reference_tail.nil? &&
+                              callee.method.owner.same_type?(klass.type_key) && callee.method.result_type.kind.int32? &&
+                              callee.method.parameters.size == call.size &&
+                              call.all? { |argument| values.includes?(argument) } && id && values.add?(id)
         when .return_value?
           left = op.left_id
           return false unless index == operations.size - 1 && left && values.includes?(left) && op.return_choice.nil?

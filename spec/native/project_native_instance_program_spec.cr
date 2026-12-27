@@ -212,8 +212,8 @@ class AdamasV2::ProjectNativeInstanceIROperation
     return_choice(choice, source)
   end
 
-  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil, literal : Int32 | AdamasV2::ProjectNativeInstanceIRComputedArgument | Nil = nil, factory : AdamasV2::ProjectNativeInstanceIRFactoryCall? = nil, slot : Int32? = nil, constant : Int32? = nil)
-    new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call, literal, factory_call: factory, local_slot: slot, literal: constant)
+  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil, literal : Int32 | AdamasV2::ProjectNativeInstanceIRComputedArgument | Nil = nil, factory : AdamasV2::ProjectNativeInstanceIRFactoryCall? = nil, slot : Int32? = nil, constant : Int32? = nil, self_call : AdamasV2::ProjectNativeInstanceIRSelfCall? = nil)
+    new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call, literal, factory_call: factory, local_slot: slot, literal: constant, self_call: self_call)
   end
 end
 
@@ -10481,6 +10481,65 @@ describe "arguments computed for constructors" do
       with_one.copy_with(target: sealed.target),
       sealed,
     ].each { |call| expect_raises(ArgumentError) { issue.call(one, call) } }
+  end
+
+  it "seals a call on self" do
+    program = build_foreign_graph_variant(<<-CRYSTAL)
+      class Pair
+        def initialize(@a : ::Int32)
+        end
+
+        def add(x : ::Int32, y : ::Int32) : ::Int32
+          @a + x &* y
+        end
+
+        def sub(x : ::Int32, y : ::Int32) : ::Int32
+          @a - x &* y
+        end
+
+        def fresh(x : ::Int32, y : ::Int32) : ::Int32
+          own = ::Pair.new(x)
+          own.add(x, y)
+        end
+
+        def twice(x : ::Int32, y : ::Int32) : ::Int32
+          add(x, y) + sub(y, x)
+        end
+      end
+
+      pair = Pair.new(1)
+      puts(pair.twice(3, 4))
+      puts(pair.fresh(3, 4))
+      CRYSTAL
+    ir = program.method_irs.find! { |entry| entry.method.name == "twice" }
+    program.method_irs.map(&.method.name).sort!.should eq(["add", "fresh", "sub", "twice"])
+    first, second = ir.operations.select(&.kind.call_self?)
+    issue = ->(call : AdamasV2::ProjectNativeInstanceIRSelfCall?, kind : SpecInstanceOpKind, receiver : Int32?) do
+      ops = ir.operations.map do |op|
+        next op unless op.same?(first)
+        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(kind, op.result_id, receiver, nil, nil, nil, nil, op.source, self_call: call)
+      end
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    sealed = first.self_call.not_nil!
+    sealed.to_a.should eq([1, 2])
+    target = sealed.target
+    issue.call(sealed, SpecInstanceOpKind::CallSelf, 0)
+    fresh = program.method_irs.find! { |entry| entry.method.name == "fresh" }
+    self_call = AdamasV2::ProjectNativeInstanceIRSelfCall
+    [
+      nil,
+      self_call.new(target, [2, 1]),
+      self_call.new(target, [1]),
+      self_call.new(target, [1, 2, 2]),
+      self_call.new(target, [0, 2]),
+      self_call.new(second.self_call.not_nil!.target, [1, 2]),
+      self_call.new(fresh, [1, 2]),
+      self_call.new(ir, [1, 2]),
+    ].each { |call| expect_raises(ArgumentError) { issue.call(call, SpecInstanceOpKind::CallSelf, 0) } }
+    expect_raises(ArgumentError) { issue.call(sealed, SpecInstanceOpKind::CallSelf, 1) }
+    expect_raises(ArgumentError) { issue.call(sealed, SpecInstanceOpKind::CallSelf, nil) }
+    expect_raises(ArgumentError) { issue.call(sealed, SpecInstanceOpKind::LocalRead, 0) }
   end
 
   it "seals the zero fill of an object that a method creates" do

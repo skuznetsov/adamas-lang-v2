@@ -23,8 +23,8 @@ module AdamasV2
   # its sides in each arm. A label keeps the facts that all paths to it share.
   # The body is visited once, in source order. A loop starts with no facts
   # about the locals it assigns, so its first visit holds for every iteration.
-  # Calls do not occur in these bodies. An element read again before a write to
-  # its array has its old value.
+  # An element read again before a write to its array has its old value. A call
+  # can write any array of the receiver, and its result can be any Int32.
   class NativeInstanceIntegerRanges
     # Each branch copies the facts of its method. Beyond this total no check
     # is removed, which bounds the work for a long method.
@@ -65,6 +65,10 @@ module AdamasV2
 
       def forget_elements(field : Int32) : Nil
         @elements.reject! { |(array, _), _| array == field }
+      end
+
+      def forget_elements : Nil
+        @elements.clear
       end
     end
 
@@ -141,9 +145,10 @@ module AdamasV2
             @defined[operation.result_id.not_nil!] = shifted
           end
         when .loop_start?
-          slots, arrays = loop_writes[loop_index]
+          slots, arrays, calls = loop_writes[loop_index]
           slots.each { |slot| @state.slots.delete(slot) }
           arrays.each { |field| @state.forget_elements(field) }
+          @state.forget_elements if calls
           loop_index += 1
         when .field_if?, .loop_condition?
           return unless other = copy_state
@@ -166,6 +171,8 @@ module AdamasV2
           @state = join(@branches.pop, @state)
         when .loop_end?
           @state = @branches.pop
+        when .call_self?
+          @state.forget_elements
         when .field_read?, .field_write?, .return_value?
           # No fact changes.
         else
@@ -175,21 +182,24 @@ module AdamasV2
       NativeInstanceIntegerFacts.new(safe, single, positions)
     end
 
-    # The local slots and the array fields that each loop writes.
-    private def written_by_loops : Array(Tuple(Set(Int32), Set(Int32)))
-      written = [] of Tuple(Set(Int32), Set(Int32))
+    # The local slots and the array fields that each loop writes, and whether it
+    # makes a call.
+    private def written_by_loops : Array(Tuple(Set(Int32), Set(Int32), Bool))
+      written = [] of Tuple(Set(Int32), Set(Int32), Bool)
       open = [] of Int32
       @operations.each do |operation|
         case operation.kind
         when .loop_start?
           open << written.size
-          written << {Set(Int32).new, Set(Int32).new}
+          written << {Set(Int32).new, Set(Int32).new, false}
         when .loop_end?
           open.pop
         when .local_write?
           open.each { |index| written[index][0] << operation.local_slot.not_nil! }
         when .array_write?
           open.each { |index| written[index][1] << operation.field.not_nil!.index }
+        when .call_self?
+          open.each { |index| written[index] = {written[index][0], written[index][1], true} }
         end
       end
       written

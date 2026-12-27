@@ -279,7 +279,8 @@ module AdamasV2
                           kind.loop_start? || kind.loop_condition? || kind.loop_forever? || kind.loop_end? ||
                           kind.condition_test? || kind.jump? || kind.jump_label? ||
                           kind.local_read? || kind.local_write? || kind.constant_int32? ||
-                          kind.array_read? || kind.array_write?
+                          kind.array_read? || kind.array_write? ||
+                          (kind.call_self? && valid_self_call?(ir, op))
                       end
                     end
         types = ir.method.physical_parameter_types
@@ -293,6 +294,17 @@ module AdamasV2
       end
     rescue error : NativeInstanceRuntimeFactsError
       raise ProjectNativeInstanceEmissionPlanError.new("NativeFactsRejected", "runtime facts became stale after plan issuance")
+    end
+
+    # The callee has the receiver of its caller and no objects of its own. The
+    # emitter defines each method of the catalog.
+    private def valid_self_call?(ir : ProjectNativeInstanceMethodIR, op : ProjectNativeInstanceIROperation) : Bool
+      return false unless call = op.self_call
+      target = call.target
+      parameters = target.method.parameters
+      op.receiver_id == 0 && target.inventory.same?(@program.inventory) && target.method.owner.same_type?(ir.method.owner) &&
+        target.allocation_count == 0 && target.reference_tail.nil? && !@program.method_index?(target.method).nil? &&
+        target.method.result_type.kind.int32? && parameters.size == call.size && parameters.all?(&.value_type.kind.int32?)
     end
 
     private def validate_allocation_operations?(

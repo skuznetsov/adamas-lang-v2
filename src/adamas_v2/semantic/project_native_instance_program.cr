@@ -833,24 +833,24 @@ module AdamasV2
       visited = Set(ProjectNativeInstanceMethod).new
       entries.each do |entry|
         roots << entry
-        # An allocating target contributes its own calls. The IR tree is
-        # finite, and each declaration is expanded once.
+        # A target contributes its own calls. The IR tree is finite, and each
+        # declaration is expanded once.
         pending = [entry]
         while ir = pending.pop?
-          next if ir.allocation && !visited.add?(ir.method)
+          next unless visited.add?(ir.method)
           ir.operations.each do |operation|
             if edge = operation.scalar_call
               edge.projection.try(&.each { |step| roots << step.target })
               target = edge.target
             elsif factory = operation.factory_call
               target = factory.target
+            elsif inner = operation.self_call
+              target = inner.target
             else
               next
             end
-            if target.allocation
-              target = invoked[target.method]? || target
-              pending << target
-            end
+            target = invoked[target.method]? || target if target.allocation
+            pending << target
             roots << target
           end
         end

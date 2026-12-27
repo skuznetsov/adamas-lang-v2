@@ -41,6 +41,7 @@ module AdamasV2
     BitwiseXorInt32
     ShiftLeftInt32
     ShiftRightInt32
+    CallSelf
 
     # One operation on two Int32 values that has an Int32 result.
     def int32_arithmetic? : Bool
@@ -211,6 +212,26 @@ module AdamasV2
     end
   end
 
+  # A call of a method of the calling method's own receiver. The arguments are
+  # value IDs of the calling method.
+  struct ProjectNativeInstanceIRSelfCall
+    include Indexable(Int32)
+
+    getter target : ProjectNativeInstanceMethodIR
+
+    def initialize(@target : ProjectNativeInstanceMethodIR, arguments : Array(Int32))
+      @arguments = arguments.dup
+    end
+
+    def size : Int32
+      @arguments.size
+    end
+
+    def unsafe_fetch(index : Int) : Int32
+      @arguments.unsafe_fetch(index)
+    end
+  end
+
   record ProjectNativeInstanceReferenceStore,
     field : ProjectNativeInstanceField,
     source : ProjectHirNodeHandle
@@ -252,6 +273,7 @@ module AdamasV2
     # The comparison result that makes a condition test jump. The branch and
     # loop conditions use false, and true if the source negates them.
     getter? jump_if : Bool
+    getter self_call : ProjectNativeInstanceIRSelfCall?
 
     protected def initialize(
       @kind : ProjectNativeInstanceIROperationKind,
@@ -271,6 +293,7 @@ module AdamasV2
       @literal : Int32? = nil,
       @label : Int32? = nil,
       @jump_if : Bool = false,
+      @self_call : ProjectNativeInstanceIRSelfCall? = nil,
     )
     end
 
@@ -392,6 +415,15 @@ module AdamasV2
     protected def self.call_factory(result_id : Int32, receiver_id : Int32, call : ProjectNativeInstanceIRFactoryCall, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
       new(ProjectNativeInstanceIROperationKind::CallFactory, result_id, receiver_id, nil, nil, nil, nil, source, factory_call: call)
     end
+
+    protected def self.call_self(result_id : Int32, call : ProjectNativeInstanceIRSelfCall, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::CallSelf, result_id, 0, nil, nil, nil, nil, source, self_call: call)
+    end
+
+    # The method that this operation calls with the sealed operands.
+    def call_target : ProjectNativeInstanceMethodIR?
+      (scalar_call || factory_call || self_call).try(&.target)
+    end
   end
 
   class ProjectNativeInstanceMethodIR
@@ -410,8 +442,9 @@ module AdamasV2
     # Start of that shared range. A factory keeps every slot before it live
     # after it returns: its own objects and those of the factories it called.
     getter shared_root_offset : Int32
-    # Allocating methods on the longest call path from here, itself included.
-    getter allocating_call_depth : Int32
+    # Methods on the longest call path from here, itself included. A method
+    # that has no objects and makes no calls does not count.
+    getter call_depth : Int32
     # Such a body has its own lowering and takes any number of Int32 values. It
     # can read and write a field any number of times, so one pass over its
     # operations is not its access order.
@@ -455,7 +488,8 @@ module AdamasV2
       end
       nested = @operations.max_of? { |op| op.scalar_call.try(&.target.root_slot_count) || 0 } || 0
       @root_slot_count = Math.max(@root_slot_count, @shared_root_offset + nested)
-      @allocating_call_depth = @allocation_count == 0 ? 0 : 1 + (@operations.max_of? { |op| (op.scalar_call || op.factory_call).try(&.target.allocating_call_depth) || 0 } || 0)
+      nested_calls = @operations.max_of? { |op| op.call_target.try(&.call_depth) || -1 } || -1
+      @call_depth = @allocation_count == 0 && nested_calls < 0 ? 0 : 1 + Math.max(nested_calls, 0)
       validate!
     end
 
@@ -731,6 +765,9 @@ module AdamasV2
       end
       unless @operations.all? { |op| op.factory_call.nil? != op.kind.call_factory? }
         raise ArgumentError.new("a factory call needs its own operation")
+      end
+      unless @operations.all? { |op| op.self_call.nil? != op.kind.call_self? }
+        raise ArgumentError.new("a call on self needs its own operation")
       end
       unless @operations.all? { |op| op.local_slot.nil? != (op.kind.local_read? || op.kind.local_write?) && op.literal.nil? != op.kind.constant_int32? }
         raise ArgumentError.new("a local or a literal needs its own operation")
@@ -1851,7 +1888,7 @@ module AdamasV2
 
   private class ProjectNativeInstanceMethodLowering
     # Source controls this depth, and lowering recurses once per level.
-    MAX_ALLOCATING_CALL_DEPTH = 64
+    MAX_CALL_DEPTH = 64
 
     # One lowering per declaration, even if several callers reach it. The
     # active methods are those whose bodies still wait for a nested target.
@@ -1870,7 +1907,27 @@ module AdamasV2
     end
 
     private def too_deep(source : ProjectHirNodeHandle) : ProjectNativeInstanceIRRefusal
-      refusal("UnsupportedLocalAllocationCall", "allocating methods nest more than #{MAX_ALLOCATING_CALL_DEPTH} calls deep", source)
+      refusal("UnsupportedLocalAllocationCall", "allocating methods nest more than #{MAX_CALL_DEPTH} calls deep", source)
+    end
+
+    # An Int32 method calls another one on its own receiver.
+    private def lower_self_call_target(target : ProjectNativeInstanceMethod, source : ProjectHirNodeHandle) : ProjectNativeInstanceMethodIR
+      if @active.includes?(target)
+        raise refusal("RecursiveMethodCall", "an Int32 method cannot call itself, directly or through another method", source)
+      end
+      deep = refusal("UnsupportedMethodCall", "Int32 methods nest more than #{MAX_CALL_DEPTH} calls deep", source)
+      raise deep if @active.size > MAX_CALL_DEPTH
+      begin
+        callee = lower_target(target, allow_allocation: true)
+      rescue error : ProjectNativeInstanceIRRefusal
+        raise ProjectNativeInstanceIRRefusal.new(error.code, error.message.not_nil!, error.source || source, [target] + error.call_path)
+      end
+      unless callee.allocation_count == 0
+        raise refusal("AllocatingMethodCall", "an Int32 method without objects cannot call one that creates objects", source)
+      end
+      # A target lowered earlier on a shorter path brings its own depth.
+      raise deep if @active.size + callee.call_depth > MAX_CALL_DEPTH
+      callee
     end
 
     def build(allow_allocation : Bool = true) : ProjectNativeInstanceMethodIR
@@ -1925,13 +1982,16 @@ module AdamasV2
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
       if scalar && ProjectNativeInt32BodySource.applies?(origin, @method, expression)
-        operations = ProjectNativeInt32BodyLowering.new(@inventory, @method, origin, @core_bindings, @macro_call_admission).lower(expression)
+        @active << @method
+        self_call_target = ->lower_self_call_target(ProjectNativeInstanceMethod, ProjectHirNodeHandle)
+        operations = ProjectNativeInt32BodyLowering.new(@inventory, @method, origin, @core_bindings, @macro_call_admission, self_call_target).lower(expression)
+        @active.delete(@method)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
       parameter = @method.parameters.first
       if allow_allocation && ((allocated_reference && (!reference_forwarding || expression.kind.expressions?)) ||
          ((scalar || borrowing) && local_allocation))
-        if @active.size >= MAX_ALLOCATING_CALL_DEPTH
+        if @active.size >= MAX_CALL_DEPTH
           raise too_deep(expression_handle)
         end
         @active << @method
@@ -2301,7 +2361,7 @@ module AdamasV2
         raise ProjectNativeInstanceIRRefusal.new("UnsupportedLocalAllocationCall", "unsupported local receiver method: #{error.message}", error.source || source, [target] + error.call_path)
       end
       # A target lowered earlier on a shorter path brings its own depth.
-      raise too_deep(source) if @active.size + leaf.allocating_call_depth > MAX_ALLOCATING_CALL_DEPTH
+      raise too_deep(source) if @active.size + leaf.call_depth > MAX_CALL_DEPTH
       leaf
     end
 

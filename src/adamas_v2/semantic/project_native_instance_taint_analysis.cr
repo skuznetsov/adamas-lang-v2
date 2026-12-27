@@ -188,6 +188,15 @@ module AdamasV2
                  operation.left_id.try(&.>(0)) == true && (operation.kind.array_read? || operation.right_id.try(&.>(0)) == true)
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
+        when .call_self?
+          call = operation.self_call
+          unless call && operation.receiver_id == 0 && call.none?(0) && call.target.allocation.nil?
+            return ProjectNativeInstanceTaintGap::UncoveredOperation
+          end
+          @dependencies << call.target.method.declaration
+          if gap = cover_method(call.target, receiver_origin)
+            return gap
+          end
         when .return_value?
           operation.return_choice.try &.each_guard do |guard|
             unless cover(guard.condition) && cover(guard.then_call) && cover(guard.else_call)

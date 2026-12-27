@@ -342,6 +342,12 @@ module AdamasV2
             fits = facts.try(&.fitting.includes?(operation)) || false
             emit_arithmetic(ir, operation.kind, operation.core_binding, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index, fits, facts.try(&.single.includes?(operation)) || false)
             values[result_id] = value_name(result_id)
+          when .call_self?
+            result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "call on self has no SSA result")
+            call = operation.self_call || raise NativeInstanceEmissionError.new("MissingCall", "call on self has no sealed target")
+            arguments = call.map { |argument| ", i32 #{value(values, argument)}" }
+            values[result_id] = value_name(result_id)
+            @lines << "  #{values[result_id]} = call i32 @#{@plan.method_symbol(call.target)}(ptr %receiver#{arguments.join})"
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
             emit_constructor_arguments(ir, operations, position + 1, values, method_index)

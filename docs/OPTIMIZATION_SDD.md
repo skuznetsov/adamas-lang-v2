@@ -458,8 +458,23 @@ primitives of the sealed sources that define `Int32#+`. The prefix operators
 traps for the smallest Int32, and `~x` is `x ^ -1`. Prefix `+` is refused. A
 read of a local needs an assignment on every path to it, because Crystal gives
 any other local the type `Int32 | Nil`. The body of a loop can run zero times,
-so an assignment in it does not count after the loop. Calls and other
-operators are refused.
+so an assignment in it does not count after the loop. Other operators are
+refused, and so are calls, except those that follow.
+
+[A call on `self`](../spec/native/native_instance_self_calls_product_spec.cr)
+runs another Int32 method of the class on the same receiver. `add(x)`,
+`add x`, `self.add(x)` and `self.add x` are the same call, and its arguments
+are any Int32 values. A name without arguments is a call unless a local has
+that name. The name and the number of arguments select the method. Classes
+here have no superclass and no overloads by type, so the selection needs
+nothing else. The called method can assign fields, so a caller reads them
+again after the call, but a value that it read before stays. The called
+method creates no objects. Then a frame, a reference count or the collector
+has nothing to do at the call, and the ownership proofs check that for each
+call. Recursion is refused, directly or through another method, and so are
+more than 64 nested calls. So the stack that a program needs is known when it
+is compiled. Methods with other parameters or results, named arguments,
+splats and blocks are refused.
 
 [A condition](../spec/native/native_instance_int32_conditions_product_spec.cr)
 is one comparison, or several that `&&`, `||` and `!` join. The IR has no
@@ -583,7 +598,10 @@ of the same length. The earlier access did not trap, so the optimized builds
 reuse its checked position and emit only the address computation. Two reads of
 one element count as equal only when no write to that array field can happen
 between them. In `@marks[@items[index]] = @marks[@items[index]] &+ 1` the
-write then uses the position that the read has checked. The
+write then uses the position that the read has checked. A call can write to
+every array of the receiver, so an element read before it and one read after
+it are not equal. The index of an access before the call stays checked, since
+the length of an array is constant. The
 [range tests](../spec/native/native_instance_integer_ranges_spec.cr) list the
 repeated accesses of each method and run the trapping cases.
 
