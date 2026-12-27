@@ -715,7 +715,7 @@ module AdamasV2
                          !counter.nil? && arity == 2 && instruction.argument_count == 1
                        else
                          counter.nil? && arity == instruction.argument_count &&
-                           (arity == 1 || !instruction.method_ir.allocation.nil? || instruction.method_ir.loop_body?)
+                           (arity == 1 || !instruction.method_ir.allocation.nil? || instruction.method_ir.int32_body?)
                        end
       receiver_owner = reference_owner(instruction.receiver, objects, reference_results)
       unless receiver_owner && method.owner.same_type?(receiver_owner) && instruction.method_ir.inventory.same?(@inventory) &&
@@ -1544,7 +1544,7 @@ module AdamasV2
       # every computed argument has emitted its own instructions, left to right.
       computed = result_id.nil? && method_ir.accepts_computed_arguments?
       argument_value = instance_argument!(origin, argument_node, parameters.first.value_type, computed)
-      if parameters.size > 1 && (method_ir.allocation || method_ir.loop_body?)
+      if parameters.size > 1 && (method_ir.allocation || method_ir.int32_body?)
         additional = Array(ProjectNativeInstanceArgument).new(parameters.size - 1) do |offset|
           node = origin.tree.resolve(call.children[offset + 2])
           value = instance_argument!(origin, node, parameters[offset + 1].value_type, computed)

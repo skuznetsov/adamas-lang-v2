@@ -2496,7 +2496,7 @@ describe "field sequence IR seal" do
   end
 end
 
-describe "loop body IR seal" do
+describe "Int32 body IR seal" do
   {
     {"instance-method-loops", ["fibonacci", "gcd", "rows", "walk", "down"], 4},
     {"instance-array-fields", ["get", "mark", "last", "back", "follow", "order", "fill", "total", "primes"], 6},
@@ -2504,7 +2504,7 @@ describe "loop body IR seal" do
     it "rejects every changed, missing, repeated or reordered operation of #{fixture}" do
       project = File.realpath(File.expand_path("fixtures/#{fixture}", __DIR__))
       _, program = build_instance_program(project, "native-instance-loop-seal")
-      irs = program.invocations.map(&.method_ir).select { |ir| ir.loop? || ir.operations.any? { |op| op.kind.array_read? || op.kind.array_write? } }.uniq!
+      irs = program.invocations.map(&.method_ir).select { |ir| ir.int32_body? }.uniq!
       irs.map(&.method.name).should eq(names)
       seal = AdamasV2::ProjectNativeInstanceMethodIR
       bindings = irs.flat_map(&.operations).compact_map(&.core_binding).uniq!(&.operation)
@@ -2563,15 +2563,15 @@ describe "loop body IR seal" do
     end
   end
 
-  it "rejects these operations in a body without a loop" do
+  it "rejects these operations in another body" do
     project = File.realpath(File.expand_path("fixtures/instance-method-loops", __DIR__))
     _, program = build_instance_program(project, "native-instance-loop-foreign")
-    loops = program.invocations.find!(&.method_ir.loop?).method_ir.operations
+    loops = program.invocations.find!(&.method_ir.int32_body?).method_ir.operations
     kinds = loops.uniq(&.kind)
     _, other = build_instance_program(File.realpath(File.expand_path("fixtures/instance-bridge-field-sequence", __DIR__)), "native-instance-loop-none")
     irs = [program.invocations.find!(&.method_ir.method.name.==("read")).method_ir, other.invocations.find!(&.method_ir.method.name.==("bump")).method_ir]
     irs.each do |ir|
-      ir.loop?.should be_false
+      ir.int32_body?.should be_false
       kinds.each do |op|
         forged = AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(op.kind, op.result_id, op.receiver_id, op.left_id, op.right_id, op.field, op.core_binding,
           ir.operations.first.source, slot: op.local_slot, constant: op.literal)

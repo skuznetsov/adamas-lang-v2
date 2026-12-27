@@ -60,7 +60,7 @@ module AdamasV2
 
     # Nil when a limit or an operation of another profile ends the analysis.
     def self.find(ir : ProjectNativeInstanceMethodIR, max_copied_facts : Int32 = MAX_COPIED_FACTS) : NativeInstanceIntegerFacts?
-      new(ir.operations, ir.negative_index?, max_copied_facts).run if ir.loop_body?
+      new(ir.operations, ir.negative_index?, max_copied_facts).run if ir.int32_body?
     end
 
     private def initialize(@operations : Array(ProjectNativeInstanceIROperation), @negative_index : Bool, @max_copied_facts : Int32)

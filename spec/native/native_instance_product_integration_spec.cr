@@ -1229,13 +1229,13 @@ describe "ProductCompiler native instance integration" do
 
   it "refuses unsupported field branches before publishing the product" do
     template = File.read(File.join(__DIR__, "fixtures/instance-bridge-field-join/main.cr"))
-    shape = "field sequence requires explicit structured branches and a terminal result"
+    shape = "an Int32 method supports only Int32 assignments"
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-branch-refusal") do |scratch|
       {
-        "implicit"          => {template.sub("    else\n      @value = @value &- delta\n      @other = delta\n", ""), shape},
-        "elsif"             => {template.sub("    else\n", "    elsif delta > 0\n      @other = delta\n    else\n"), shape},
+        "ternary"           => {template.sub("@other = delta", "@other = delta > 0 ? delta : 1"), shape},
+        "compound"          => {template.sub("@value = @value + delta", "@value += delta"), shape},
         "result"            => {template.sub("    @value\n  end", "  end"), shape},
-        "unknown-condition" => {template.sub("@value > 0", "@value > 1"), "against zero or the parameter"},
+        "unknown-condition" => {template.sub("@value > 0", "@value >= 1"), "a condition in an Int32 method compares two Int32 values with '>'"},
         "branch-call"       => {template.sub("@other = delta", "@other = bump(delta)"), "unsupported field sequence operator"},
       }.each do |label, pair|
         project = File.join(scratch, label)

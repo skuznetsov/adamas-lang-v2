@@ -148,11 +148,11 @@ describe "ProductCompiler Int32 array fields" do
 
   it "refuses other uses of several parameters" do
     source = one_array(8, "@cells[index] = value", "puts(row.at(1, 2))").sub("at(index : ::Int32)", "at(index : ::Int32, value : ::Int32)")
-    straight = "  def straight(left : ::Int32, right : ::Int32) : ::Int32\n    left + right\n  end\n\n  def at("
+    straight = "  def straight(left : ::Int32, right : ::Int32) : ::Int32\n    left - right\n  end\n\n  def at("
     check_refusals({
-      {replaced(source, "    @cells[index] = value\n", "    value = 3\n    @cells[index] = value\n"), "a method with a loop cannot assign its parameter"},
+      {replaced(source, "    @cells[index] = value\n", "    value = 3\n    @cells[index] = value\n"), "an Int32 method cannot assign its parameter"},
       {replaced(source, "puts(row.at(1, 2))", "puts(row.at(1, row.at(2, 3)))"), "Int32"},
-      {replaced(source, "  def at(", straight).sub("row.at(1, 2)", "row.straight(1, 2)"), "method expression must be an exact supported binary Int32 operator"},
+      {replaced(source, "  def at(", straight).sub("row.at(1, 2)", "row.straight(1, 2)"), "an Int32 method supports only Int32 assignments"},
       {replaced(source, "puts(row.at(1, 2))", "result = 0\n::Thread.new { result = row.at(1, 2) }.join\nputs(result)"), "joined thread requires a private result local"},
     })
     ArrayMatrix.with_project(source.sub("index : ::Int32, value : ::Int32", "value : ::Int32, value : ::Int32").sub("@cells[index]", "@cells[value]")) do |_, project|
@@ -338,18 +338,18 @@ describe "ProductCompiler Int32 array fields" do
     made = "  def made(index : ::Int32) : ::Int32\n    own = ::Row.new\n    own.at(index)\n  end\n\n  def at("
     source = one_array(8, "@cells[index]", "puts(row.made(1))").sub("  def at(", made)
     check_refusals({
-      {replaced(source, "    own.at(index)\n", "    count = 0\n    while index > count\n      own = ::Row.new\n      count = count + 1\n    end\n    own.at(index)\n"), "a method with a loop supports only Int32 assignments"},
+      {replaced(source, "    own.at(index)\n", "    count = 0\n    while index > count\n      own = ::Row.new\n      count = count + 1\n    end\n    own.at(index)\n"), "an Int32 method supports only Int32 assignments"},
     })
   end
 
   it "refuses other uses of an array field" do
     source = one_array(8, "@cells[index]", "puts(row.at(1))")
     read = "    @cells[index]\n"
-    unsupported = "a method with a loop supports only Int32 assignments"
+    unsupported = "an Int32 method supports only Int32 assignments"
     check_refusals({
       {replaced(source, read, "    @cells[index] += 1\n"), unsupported},
       {replaced(source, read, "    @cells[index]\n    @cells.size\n"), unsupported},
-      {replaced(source, read, "    copy = @cells\n    copy[index]\n"), "a method with a loop uses only its locals and Int32 fields of its receiver"},
+      {replaced(source, read, "    copy = @cells\n    copy[index]\n"), "an Int32 method uses only its locals and Int32 fields of its receiver"},
       {replaced(source, read, "    @cells[index]?\n    3\n"), "MethodRejected"},
       {replaced(source, read, "    @cells.unsafe_fetch(index)\n"), "MethodRejected"},
       {replaced(source, read, "    @cells.size\n"), "MethodRejected"},

@@ -426,12 +426,16 @@ admits explicit nonempty `if/else` statements before a common scalar
 result. The branches can nest or occur in sequence. Compare an Int32
 receiver field or the scalar parameter with zero or that parameter using
 the pinned signed `>` operation. The method seal checks the condition,
-operand IDs, arm delimiters and source identities. An implicit else,
-`elsif`, a conditional as the method result and calls inside the scalar
-leaf remain outside this profile.
+operand IDs, arm delimiters and source identities. An implicit else and
+`elsif` send the method to the lane below. A conditional as the method
+result and calls inside the scalar leaf are refused.
 
 A body with [a `while` loop](../spec/native/native_instance_method_loops_product_spec.cr)
-takes [its own lane](../src/adamas_v2/semantic/project_native_instance_loop_body.cr).
+takes [its own lane](../src/adamas_v2/semantic/project_native_instance_int32_body.cr).
+So does [a body without a loop](../spec/native/native_instance_straight_methods_product_spec.cr)
+that has locals, several parameters, or an expression that the sequence
+above does not cover, such as `@a + (x &+ 1)`. A one-parameter method that
+the sequence covers stays there, because its fields can leave memory.
 The method takes one or more Int32 parameters and creates no objects. It
 assigns Int32 locals and Int32 fields of its receiver, and the last expression
 is the result. The main program passes a decimal literal for each parameter.

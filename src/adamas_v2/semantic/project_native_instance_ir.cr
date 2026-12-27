@@ -222,7 +222,7 @@ module AdamasV2
     getter initializer_scalar : Int32 | ProjectNativeInstanceIRComputedArgument | Nil
     getter return_choice : ProjectNativeInstanceIRReferenceChoice?
     getter factory_call : ProjectNativeInstanceIRFactoryCall?
-    # An Int32 local of a method with a loop.
+    # An Int32 local of an Int32 method.
     getter local_slot : Int32?
     getter literal : Int32?
 
@@ -351,6 +351,10 @@ module AdamasV2
     getter shared_root_offset : Int32
     # Allocating methods on the longest call path from here, itself included.
     getter allocating_call_depth : Int32
+    # Such a body has its own lowering and takes any number of Int32 values. It
+    # can read and write a field any number of times, so one pass over its
+    # operations is not its access order.
+    getter? int32_body : Bool = false
     getter returned_local_allocation : ProjectNativeInstanceIROperation?
     getter returned_allocation_index : Int32?
     @formals : Array(ProjectNativeInstanceIRFormal)
@@ -434,7 +438,7 @@ module AdamasV2
     end
 
     def projected_scalar_read : ProjectNativeInstanceIROperation?
-      return unless @operations.size == 3 && @method.result_type.kind.int32? && !@reference_tail
+      return unless @operations.size == 3 && @method.result_type.kind.int32? && !@reference_tail && !int32_body?
       read, add, returned = @operations
       read if read.kind.field_read? && add.kind.checked_add_int32? && returned.kind.return_value?
     end
@@ -452,27 +456,12 @@ module AdamasV2
       store
     end
 
-    # Such a method can read and write a field any number of times, so one
-    # pass over its operations is not its access order.
-    def loop? : Bool
-      @operations.any?(&.kind.loop_start?)
-    end
-
-    def array_access? : Bool
-      @operations.any? { |op| op.kind.array_read? || op.kind.array_write? }
-    end
-
     # Crystal counts a computed negative index from the end. In Adamas source
     # it is out of bounds.
     def negative_index? : Bool
       unit = @method.body.source_ref.unit_key
       origin = @inventory.bridge.source_origins.origin_for(unit) || raise ArgumentError.new("method has no sealed source")
       origin.tree.language_profile.crystal?
-    end
-
-    # Such a body has its own lowering and takes any number of Int32 values.
-    def loop_body? : Bool
-      loop? || array_access?
     end
 
     def allocations : Array(ProjectNativeInstanceIROperation)
@@ -738,8 +727,9 @@ module AdamasV2
         return
       end
 
-      if ProjectNativeLoopBodySource.applies?(origin, expression)
-        ProjectNativeLoopBodyReplay.new(@inventory, @method, origin, @operations).validate!(expression)
+      if ProjectNativeInt32BodySource.applies?(origin, @method, expression)
+        ProjectNativeInt32BodyReplay.new(@inventory, @method, origin, @operations).validate!(expression)
+        @int32_body = true
         return
       end
       raise ArgumentError.new("a straight body without objects takes one parameter") unless parameters.size == 1
@@ -1491,7 +1481,7 @@ module AdamasV2
              call.argument_count == target.parameters.size && call.argument == call.argument_at(0) &&
              target.parameters.size.times.all? { |index| exact_scalar_argument?(origin, origin.tree.resolve(expression.children[index + 1]), call.argument_at(index)) } &&
              !target.same?(@method) && call.target.class == ProjectNativeInstanceMethodIR && call.target.inventory.same?(@inventory) &&
-             call.target.method.same?(target) && (call.target.allocation || call.target.loop_body?) &&
+             call.target.method.same?(target) && (call.target.allocation || call.target.int32_body?) &&
              @inventory.bridge.hir_snapshot.resolve(operation.source).same?(expression)
         raise ArgumentError.new("a call with several arguments must use its exact receiver, method and source arguments")
       end
@@ -1716,12 +1706,49 @@ module AdamasV2
     def self.condition(origin : ProjectSourceOrigin, node : SyntaxNode, parameter : ProjectNativeInstanceParameter) : Tuple(SyntaxNode, Bool)?
       return nil unless node.kind.call? && node.name == ">" && node.call_form.try(&.operator?) == true && node.children.size == 2
       left, right = node.children.map { |ref| origin.tree.resolve(ref) }
-      named = ->(n : SyntaxNode) { n.kind.var? && n.children.empty? && n.name == parameter.name }
-      return nil unless named.call(left) || (left.kind.instance_variable? && left.children.empty?)
+      return nil unless parameter?(left, parameter) || field?(left)
       literal = right.integer_literal
       zero = right.kind.number_literal? && literal && (literal.kind.decimal? || literal.kind.decimal_int32?) && literal.int32_value == 0
-      return nil unless zero || named.call(right)
+      return nil unless zero || parameter?(right, parameter)
       {left, !zero}
+    end
+
+    # Whether every value of the body is a field, the parameter, or one
+    # operation on a field and the parameter. The fields of such a body can
+    # leave memory.
+    def self.covers?(origin : ProjectSourceOrigin, expression : SyntaxNode, parameter : ProjectNativeInstanceParameter) : Bool
+      return binary?(origin, expression, parameter) unless expression.kind.expressions?
+      return false unless list = events(origin, expression)
+      list.each_with_index.all? do |event, index|
+        role, node = event
+        terminal = index == list.size - 1
+        case role
+        when :if
+          !condition(origin, node, parameter).nil?
+        when :statement
+          if node.kind.assign? && node.children.size == 2
+            target, value = node.children.map { |ref| origin.tree.resolve(ref) }
+            !terminal && field?(target) && (parameter?(value, parameter) || binary?(origin, value, parameter))
+          else
+            binary?(origin, node, parameter) || (terminal && field?(node))
+          end
+        else
+          true
+        end
+      end
+    end
+
+    private def self.binary?(origin : ProjectSourceOrigin, node : SyntaxNode, parameter : ProjectNativeInstanceParameter) : Bool
+      return false unless node.kind.call? && {"+", "&+", "&-"}.includes?(node.name) && node.call_form.try(&.operator?) == true && node.children.size == 2
+      field?(origin.tree.resolve(node.children.first)) && parameter?(origin.tree.resolve(node.children.last), parameter)
+    end
+
+    private def self.field?(node : SyntaxNode) : Bool
+      node.kind.instance_variable? && node.children.empty?
+    end
+
+    private def self.parameter?(node : SyntaxNode, parameter : ProjectNativeInstanceParameter) : Bool
+      node.kind.var? && node.children.empty? && node.name == parameter.name
     end
   end
 
@@ -1828,8 +1855,8 @@ module AdamasV2
         ]
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
-      if scalar && ProjectNativeLoopBodySource.applies?(origin, expression)
-        operations = ProjectNativeLoopBodyLowering.new(@inventory, @method, origin, @core_bindings, @macro_call_admission).lower(expression)
+      if scalar && ProjectNativeInt32BodySource.applies?(origin, @method, expression)
+        operations = ProjectNativeInt32BodyLowering.new(@inventory, @method, origin, @core_bindings, @macro_call_admission).lower(expression)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
       if allow_allocation && ((allocated_reference && (!reference_forwarding || expression.kind.expressions?)) ||
@@ -2581,4 +2608,4 @@ module AdamasV2
   end
 end
 
-require "./project_native_instance_loop_body"
+require "./project_native_instance_int32_body"

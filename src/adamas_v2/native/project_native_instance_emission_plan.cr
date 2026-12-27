@@ -272,7 +272,7 @@ module AdamasV2
                     else
                       # Source and SSA are sealed by MethodIR. Keep the set
                       # of leaf effects supported by this ABI explicit.
-                      operations.size >= (ir.array_access? ? 2 : 3) && operations.all? do |op|
+                      operations.size >= (ir.int32_body? ? 1 : 3) && operations.all? do |op|
                         kind = op.kind
                         kind.field_if? || kind.field_else? || kind.field_end? ||
                           kind.field_read? || kind.field_write? || kind.checked_add_int32? ||
@@ -284,7 +284,7 @@ module AdamasV2
                     end
         types = ir.method.physical_parameter_types
         valid_arity = formals.size == 2 ||
-                      (formals.size > 2 && (ir.allocation || ir.loop_body?) &&
+                      (formals.size > 2 && (ir.allocation || ir.int32_body?) &&
                        types.all? { |type| type.kind.reference? || type.kind.int32? })
         unless valid_arity && formals.size == types.size && supported && operations.last.kind.return_value? &&
                formals.each_with_index.all? { |formal, i| formal.value_id == i && formal.value_type.same_type?(types[i]) }
@@ -353,7 +353,7 @@ module AdamasV2
                               call.argument_count.times.all? { |index| valid_scalar_argument?(call.argument_at(index), formals) } &&
                               (call.reference_id || call.argument_count == call.target.method.parameters.size) &&
                               (call.several.nil? || (call.projection.nil? && call.reference_id.nil? &&
-                              (call.target.allocation || call.target.loop_body?))) &&
+                              (call.target.allocation || call.target.int32_body?))) &&
                               (target_index = @program.method_index?(call.target.method)) != nil
           if call.target.allocation
             # The caller reserves roots for the body that the catalog emits.

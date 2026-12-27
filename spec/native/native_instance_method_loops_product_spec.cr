@@ -95,9 +95,9 @@ describe "ProductCompiler Int32 methods with loops" do
   it "refuses other bodies" do
     source = loop_text
     step = "      left = left &- 1\n"
-    unsupported = "a method with a loop supports only Int32 assignments"
-    unassigned = "a method with a loop reads a local that some path does not assign"
-    condition = "a condition in a method with a loop compares two Int32 values with '>'"
+    unsupported = "an Int32 method supports only Int32 assignments"
+    unassigned = "an Int32 method reads a local that some path does not assign"
+    condition = "a condition in an Int32 method compares two Int32 values with '>'"
     {
       {step, "      left &-= 1\n", unsupported},
       {step, "      left = left - 1\n", unsupported},
@@ -111,12 +111,12 @@ describe "ProductCompiler Int32 methods with loops" do
       {step, step + "      ::Pair.new(1, 2)\n", unsupported},
       {step, step + "      ::Pair.new(1, 2).read(0)\n", unsupported},
       {step, "      left = #{"(" * 63}left#{")" * 63} &- 1\n", "nests more than 64 levels deep"},
-      {"    left = count\n    while left > 0", "    left = count\n    count = 1\n    while left > 0", "a method with a loop cannot assign its parameter"},
+      {"    left = count\n    while left > 0", "    left = count\n    count = 1\n    while left > 0", "an Int32 method cannot assign its parameter"},
       {"while left > 0", "while left >= 1", condition},
       {"while left > 0", "while 1 <= left", condition},
       {step + "    end\n", step + "    end\n    sum\n", unassigned},
       {step + "    end\n", step + "    end\n    if count > 5\n      last = 1\n    end\n    last\n", unassigned},
-      {"      @n = @n &- 3\n", "      @n = @n &- 3\n      @pair\n", "a method with a loop uses only its locals and Int32 fields of its receiver"},
+      {"      @n = @n &- 3\n", "      @n = @n &- 3\n      @pair\n", "an Int32 method uses only its locals and Int32 fields of its receiver"},
     }.each do |before, after, message|
       source.scan(before).size.should eq(1), before
       LoopMatrix.with_project(source.sub(before, after)) do |scratch, project|
@@ -132,9 +132,9 @@ describe "ProductCompiler Int32 methods with loops" do
     source = loop_text
     empty = "    while 0 > count\n    end\n"
     {
-      {"    own.fibonacci(count)\n    own.read(100)", empty + "    own.read(100)", "a method with a loop supports only Int32 assignments"},
+      {"    own.fibonacci(count)\n    own.read(100)", empty + "    own.read(100)", "an Int32 method supports only Int32 assignments"},
       {"    own.fibonacci(count)\n    own\n", empty + "    own\n", "expected a scalar method call on the constructed local"},
-      {"def straight(delta : ::Int32) : ::Int32\n", "def straight(delta : ::Int32, count : ::Int32) : ::Int32\n" + empty, "a method with a loop supports only Int32 assignments"},
+      {"def straight(delta : ::Int32) : ::Int32\n", "def straight(delta : ::Int32, count : ::Int32) : ::Int32\n" + empty, "an Int32 method supports only Int32 assignments"},
     }.each do |before, after, message|
       source.scan(before).size.should eq(1), before
       LoopMatrix.with_project(source.sub(before, after).sub("straight(2)", after.includes?("delta") ? "straight(2, 3)" : "straight(2)")) do |scratch, project|
@@ -204,10 +204,6 @@ describe "ProductCompiler Int32 methods with loops" do
           @a
         end
 
-        def plain(left : ::Int32, right : ::Int32) : ::Int32
-          left + right
-        end
-
         def fresh(times : ::Int32) : ::Int32
           own = ::Pair.new(5)
           own.raised(times, 2)
@@ -220,7 +216,6 @@ describe "ProductCompiler Int32 methods with loops" do
     {
       {"own.raised(times, 2)", "own.raised(own, 2)", "requires a decimal Int32 literal, an Int32 parameter"},
       {"own.raised(times, 2)", "own.raised(times, own.raised(1, 2))", "requires a decimal Int32 literal, an Int32 parameter"},
-      {"own.raised(times, 2)", "own.plain(times, 2)", "unsupported local receiver method"},
       {"own.raised(times, 2)", "own.fresh(times, 2)", "reference store requires a fresh local receiver"},
       {"def fresh(times : ::Int32) : ::Int32\n    own = ::Pair.new(5)\n    own.raised(times, 2)",
        "def fresh(times : ::Int32, step : ::Int32) : ::Int32\n    own = ::Pair.new(5)\n    own.fresh(times, step)", "cannot reenter"},

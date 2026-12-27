@@ -160,7 +160,7 @@ module AdamasV2
         fields = fields_by_class[ir.method.owner]?
         return unless entry && fields
         parameters = ir.method.parameters
-        if ir.method.result_type.kind.int32? && (parameters.size == 1 || ir.loop_body?)
+        if ir.method.result_type.kind.int32? && (parameters.size == 1 || ir.int32_body?)
           return unless parameters.all? { |parameter| parameter.value_type.kind.int32? && !parameter.instance_variable } &&
                         scalar_leaf?(ir, entry.klass, fields)
         else
@@ -560,7 +560,7 @@ module AdamasV2
                           ir.class == ProjectNativeInstanceMethodIR &&
                           methods[method]?.try(&.inventory.same?(ir.inventory)) &&
                           method.owner.same_type?(klass.type_key) && method.result_type.kind.int32? &&
-                          (method.parameters.size == 1 || ir.loop_body?) &&
+                          (method.parameters.size == 1 || ir.int32_body?) &&
                           method.parameters.all?(&.value_type.kind.int32?) &&
                           call.counter.nil? && call.argument_count == method.parameters.size
       call.argument_count.times.all? do |index|
