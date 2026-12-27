@@ -35,15 +35,15 @@ describe "ProductCompiler Int32 operators in methods" do
 
   it "refuses other operators" do
     supported = "an Int32 method supports only Int32 assignments"
-    condition = "a condition in an Int32 method is one comparison of two Int32 values"
+    condition = "a condition in an Int32 method joins comparisons of two Int32 values"
     {
       {"    x - y\n", "    x | (y &+ 1)\n", supported},
       {"    x - y\n", "    x ^ (y &+ 1)\n", supported},
       {"    x - y\n", "    x ^ y\n", supported},
       {"    x - y\n", "    x | y\n", supported},
       {"    if x >= y\n", "    if x & y\n", condition},
-      {"    if x >= y\n", "    if !(x < y)\n", condition},
-      {"    if x >= y\n", "    if x > y || x == y\n", condition},
+      {"    if x >= y\n", "    if !x\n", condition},
+      {"    if x >= y\n", "    if x > y || x\n", condition},
       {"    if x >= y\n", "    if x\n", condition},
       {"    if x >= y\n", "    if (x >= y) == true\n", supported},
       {"    if x >= y\n", "    if x == nil\n", supported},

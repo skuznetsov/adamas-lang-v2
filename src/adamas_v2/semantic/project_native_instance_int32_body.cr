@@ -68,6 +68,16 @@ module AdamasV2
       right.kind == target.kind && right.name == target.name && (right.kind.var? || right.kind.instance_variable?)
     end
 
+    # The operands of `&&` or `||`, and whether both must hold.
+    def self.logical(origin : ProjectSourceOrigin, node : SyntaxNode) : Tuple(SyntaxNode, SyntaxNode, Bool)?
+      return unless (node.kind.and? || node.kind.or?) && node.children.size == 2
+      {origin.tree.resolve(node.children.first), origin.tree.resolve(node.children.last), node.kind.and?}
+    end
+
+    def self.negated(origin : ProjectSourceOrigin, node : SyntaxNode) : SyntaxNode?
+      origin.tree.resolve(node.children.first) if node.kind.not? && node.children.size == 1
+    end
+
     # The condition, the arm that runs if it holds, and the other arm.
     def self.branch(origin : ProjectSourceOrigin, node : SyntaxNode) : Tuple(SyntaxNode, SyntaxNode?, SyntaxNode?)?
       return unless (node.kind.if? || node.kind.unless? || node.kind.ternary?) && node.children.size.in?(2, 3)
@@ -130,7 +140,20 @@ module AdamasV2
   # own: a value ID crosses blocks only from the code before a conditional value
   # to the code after it. A read of a local needs an assignment on every path to
   # it: Crystal gives any other local the type `Int32 | Nil`.
+  #
+  # `&&`, `||` and `!` are jumps between comparisons. The last comparison of a
+  # condition is the operation of the branch or the loop. Each other one is a
+  # test: one result goes on to the code that follows, the other jumps to a
+  # later label.
   private class ProjectNativeInt32BodyLowering
+    # A place that a condition can jump to. It has a number after the first jump.
+    private class Target
+      property label : Int32?
+    end
+
+    # The locals that have a value if the condition holds, and if it does not.
+    private alias Outcome = Tuple(Set(String), Set(String))
+
     def initialize(
       @inventory : ProjectNativeInstanceInventory,
       @method : ProjectNativeInstanceMethod,
@@ -142,6 +165,7 @@ module AdamasV2
       @next_id = @method.parameters.size + 1
       @slots = {} of String => Int32
       @next_slot = 0
+      @next_label = 0
       @assigned = Set(String).new
     end
 
@@ -178,26 +202,28 @@ module AdamasV2
       raise unsupported(node) unless node.children.size == 2
       condition_node, body = ProjectNativeInt32BodySource.children(@origin, node)
       @operations << ProjectNativeInstanceIROperation.loop_marker(ProjectNativeInstanceIROperationKind::LoopStart, handle(node))
-      left, right, binding = condition(condition_node, depth)
-      @operations << ProjectNativeInstanceIROperation.loop_condition(left, right, binding, handle(condition_node))
+      met, other = Target.new, Target.new
       # The body can run zero times.
-      before = @assigned.dup
+      @assigned, after = condition(condition_node, false, depth, met, other, true, ProjectNativeInstanceIROperationKind::LoopCondition)
+      place(met, node)
       block(ProjectNativeInt32BodySource.statements(@origin, body), depth + 1)
-      @assigned = before
+      @assigned = after
       @operations << ProjectNativeInstanceIROperation.loop_marker(ProjectNativeInstanceIROperationKind::LoopEnd, handle(node))
+      place(other, node)
     end
 
     # With a slot, each arm ends with a value for it.
     private def lower_branch(node : SyntaxNode, parts : Tuple(SyntaxNode, SyntaxNode?, SyntaxNode?), depth : Int32, slot : Int32? = nil) : Nil
-      condition_node, met, other = parts
-      left, right, binding = condition(condition_node, depth)
-      @operations << ProjectNativeInstanceIROperation.field_if(left, right, binding, handle(condition_node))
-      before = @assigned.dup
-      arm(node, met, depth + 1, slot)
-      @operations << ProjectNativeInstanceIROperation.field_marker(ProjectNativeInstanceIROperationKind::FieldElse, handle(other || node))
+      condition_node, yes, no = parts
+      met, other = Target.new, Target.new
+      @assigned, without = condition(condition_node, false, depth, met, other, true, ProjectNativeInstanceIROperationKind::FieldIf)
+      place(met, node)
+      arm(node, yes, depth + 1, slot)
+      @operations << ProjectNativeInstanceIROperation.field_marker(ProjectNativeInstanceIROperationKind::FieldElse, handle(no || node))
       after = @assigned
-      @assigned = before
-      arm(node, other, depth + 1, slot)
+      @assigned = without
+      place(other, node)
+      arm(node, no, depth + 1, slot)
       @assigned &= after
       @operations << ProjectNativeInstanceIROperation.field_marker(ProjectNativeInstanceIROperationKind::FieldEnd, handle(node))
     end
@@ -255,13 +281,61 @@ module AdamasV2
       @next_slot - 1
     end
 
-    private def condition(node : SyntaxNode, depth : Int32) : Tuple(Int32, Int32, ProjectNativeCoreBinding)
-      call = ProjectNativeInt32BodySource.unwrap(@origin, node)
-      operands = ProjectNativeInt32BodySource.operands(@origin, call, ProjectNativeInt32BodySource::COMPARISONS) ||
-                 raise refusal("UnsupportedMethodCondition", "a condition in an Int32 method is one comparison of two Int32 values", node)
-      left = value(operands[0], depth + 1)
-      right = value(operands[1], depth + 1)
-      {left, right, binding(call)}
+    # The code after this condition runs if its result is `onward`. The other
+    # result jumps. The last comparison is the operation `last`, and its jump
+    # is part of the branch or the loop.
+    private def condition(
+      node : SyntaxNode, negated : Bool, depth : Int32, met : Target, other : Target, onward : Bool,
+      last : ProjectNativeInstanceIROperationKind? = nil,
+    ) : Outcome
+      check_depth(node, depth)
+      inner = ProjectNativeInt32BodySource.unwrap(@origin, node)
+      return condition(inner, negated, depth + 1, met, other, onward, last) unless inner.same?(node)
+      if inner = ProjectNativeInt32BodySource.negated(@origin, node)
+        yes, no = condition(inner, !negated, depth + 1, met, other, onward, last)
+        return {no, yes}
+      end
+      if parts = ProjectNativeInt32BodySource.logical(@origin, node)
+        left, right, both = parts
+        # `!(a && b)` is `!a || !b`.
+        needs_both = both != negated
+        middle = Target.new
+        yes, no = condition(left, negated, depth + 1, needs_both ? middle : met, needs_both ? other : middle, needs_both)
+        always = yes & no
+        place(middle, node)
+        @assigned = (both ? yes : always).dup
+        earlier = @slots.keys
+        added, _ = condition(right, negated, depth + 1, met, other, onward, last)
+        # Crystal lets a local that the right side of `&&` assigns lose `Nil`
+        # only if no code before the right side assigns it. It never does so
+        # for the right side of `||`.
+        return {both ? yes | (added - earlier) : always.dup, always}
+      end
+      operands = ProjectNativeInt32BodySource.operands(@origin, node, ProjectNativeInt32BodySource::COMPARISONS) ||
+                 raise refusal("UnsupportedMethodCondition", "a condition in an Int32 method joins comparisons of two Int32 values with '&&', '||' and '!'", node)
+      left_id = value(operands[0], depth + 1)
+      right_id = value(operands[1], depth + 1)
+      jump_if = onward == negated
+      @operations << case last
+      when Nil
+        target = onward ? other : met
+        label = target.label ||= new_label
+        ProjectNativeInstanceIROperation.condition_test(left_id, right_id, binding(node), handle(node), jump_if, label)
+      when .loop_condition?
+        ProjectNativeInstanceIROperation.loop_condition(left_id, right_id, binding(node), handle(node), jump_if)
+      else
+        ProjectNativeInstanceIROperation.field_if(left_id, right_id, binding(node), handle(node), jump_if)
+      end
+      {@assigned.dup, @assigned.dup}
+    end
+
+    private def place(target : Target, node : SyntaxNode) : Nil
+      target.label.try { |label| @operations << ProjectNativeInstanceIROperation.jump_label(label, handle(node)) }
+    end
+
+    private def new_label : Int32
+      @next_label += 1
+      @next_label - 1
     end
 
     private def value(node : SyntaxNode, depth : Int32) : Int32
@@ -394,6 +468,7 @@ module AdamasV2
       @next_id = @method.parameters.size + 1
       @slots = [] of String
       @assigned = Set(String).new
+      @labels = 0
     end
 
     def validate!(body : SyntaxNode) : Nil
@@ -418,11 +493,13 @@ module AdamasV2
         children = ProjectNativeInt32BodySource.children(@origin, node)
         raise ArgumentError.new("invalid loop") unless children.size == 2
         source!(take(:loop_start), node)
-        condition(:loop_condition, children[0], depth)
-        before = @assigned.dup
+        exits = condition(:loop_condition, children[0], depth)
+        label!(exits.met, node)
+        @assigned = exits.assigned_if_met
         arm(node, children[1], depth, nil)
-        @assigned = before
+        @assigned = exits.assigned_if_not
         source!(take(:loop_end), node)
+        label!(exits.other, node)
       elsif parts = ProjectNativeInt32BodySource.branch(@origin, node)
         branch(node, parts, depth, nil)
       elsif parts = ProjectNativeInt32BodySource.assignment(@origin, node)
@@ -434,12 +511,14 @@ module AdamasV2
 
     private def branch(node : SyntaxNode, parts : Tuple(SyntaxNode, SyntaxNode?, SyntaxNode?), depth : Int32, slot : Int32?) : Nil
       test, met, other = parts
-      condition(:field_if, test, depth)
-      before = @assigned.dup
+      exits = condition(:field_if, test, depth)
+      label!(exits.met, node)
+      @assigned = exits.assigned_if_met
       arm(node, met, depth, slot)
       yes = @assigned
-      @assigned = before
+      @assigned = exits.assigned_if_not
       source!(take(:field_else), other || node)
+      label!(exits.other, node)
       arm(node, other, depth, slot)
       @assigned = Set(String).new(@assigned.select { |name| yes.includes?(name) })
       source!(take(:field_end), node)
@@ -496,13 +575,73 @@ module AdamasV2
       @next_id - 1
     end
 
-    private def condition(kind : ProjectNativeInstanceIROperationKind, node : SyntaxNode, depth : Int32) : Nil
-      call = ProjectNativeInt32BodySource.unwrap(@origin, node)
-      operands = ProjectNativeInt32BodySource.operands(@origin, call, ProjectNativeInt32BodySource::COMPARISONS) ||
+    # The labels that the comparisons of one condition jump to when it holds
+    # and when it does not, and the locals that then have a value.
+    private record Exits, met : Int32?, other : Int32?, assigned_if_met : Set(String), assigned_if_not : Set(String)
+
+    # Read the comparisons from left to right. Each one but the last decides a
+    # part of the condition, and the jump goes to the first code that still
+    # depends on that part.
+    private def condition(kind : ProjectNativeInstanceIROperationKind, node : SyntaxNode, depth : Int32) : Exits
+      met = [nil] of Int32?
+      other = [nil] of Int32?
+      assigned = part(kind, node, true, depth, met, other)
+      Exits.new(met[0], other[0], assigned[0], assigned[1])
+    end
+
+    # `positive` is false under an odd number of `!`. A one-element array holds
+    # the number of a label, or nil before the first jump to it. The operation
+    # `kind` ends the whole condition, and `condition_test` ends any other part.
+    # Such a part continues with the next one if it has the result `goes_on`.
+    private def part(
+      kind : ProjectNativeInstanceIROperationKind, node : SyntaxNode, positive : Bool, depth : Int32,
+      met : Array(Int32?), other : Array(Int32?), goes_on : Bool = true,
+    ) : Tuple(Set(String), Set(String))
+      check_depth(depth)
+      inner = ProjectNativeInt32BodySource.unwrap(@origin, node)
+      return part(kind, inner, positive, depth + 1, met, other, goes_on) unless inner.same?(node)
+      if inner = ProjectNativeInt32BodySource.negated(@origin, node)
+        return part(kind, inner, !positive, depth + 1, met, other, goes_on).reverse
+      end
+      if parts = ProjectNativeInt32BodySource.logical(@origin, node)
+        first, second, conjunction = parts
+        between = [nil] of Int32?
+        # The first part holds and more must hold, or it fails and more can hold.
+        if conjunction == positive
+          assigned = part(:condition_test, first, positive, depth + 1, between, other, true)
+        else
+          assigned = part(:condition_test, first, positive, depth + 1, met, between, false)
+        end
+        surely = assigned[0] & assigned[1]
+        label!(between[0], node)
+        @assigned = (conjunction ? assigned[0] : surely).dup
+        # A local that has a slot here keeps its state from the first part.
+        slots = @slots.size
+        added = part(kind, second, positive, depth + 1, met, other, goes_on)[0]
+        return {surely.dup, surely} unless conjunction
+        return {assigned[0] | added.select { |name| @slots.index!(name) >= slots }.to_set, surely}
+      end
+      operands = ProjectNativeInt32BodySource.operands(@origin, node, ProjectNativeInt32BodySource::COMPARISONS) ||
                  raise ArgumentError.new("invalid condition in an Int32 body")
       left = value(operands[0], depth + 1)
       right = value(operands[1], depth + 1)
-      source!(take(kind, left: left, right: right, operator: operator(call.name)), node)
+      if kind.condition_test?
+        target = goes_on ? other : met
+        number = target[0] ||= next_label
+      end
+      # The comparison jumps if the part does not have the result `goes_on`.
+      jump_if = positive ? !goes_on : goes_on
+      source!(take(kind, left: left, right: right, operator: operator(node.name), label: number, jump_if: jump_if), node)
+      {@assigned.dup, @assigned.dup}
+    end
+
+    private def next_label : Int32
+      @labels += 1
+      @labels - 1
+    end
+
+    private def label!(number : Int32?, node : SyntaxNode) : Nil
+      source!(take(:jump_label, label: number), node) if number
     end
 
     private def value(node : SyntaxNode, depth : Int32) : Int32
@@ -590,6 +729,8 @@ module AdamasV2
       operator : ProjectNativeCoreBindingOperation? = nil,
       slot : Int32? = nil,
       literal : Int32? = nil,
+      label : Int32? = nil,
+      jump_if : Bool = false,
     ) : ProjectNativeInstanceIROperation
       op = @operations[@cursor]? || raise ArgumentError.new("missing Int32 body operation")
       @cursor += 1
@@ -597,7 +738,7 @@ module AdamasV2
       authorized = operator && bound ? bound.authorized_for?(@inventory, operator) : operator.nil? && bound.nil?
       same_field = field ? op.field.try(&.same?(field)) == true : op.field.nil?
       unless op.kind == kind && op.result_id == result && op.receiver_id == receiver && op.left_id == left &&
-             op.right_id == right && op.local_slot == slot && op.literal == literal && same_field && authorized &&
+             op.right_id == right && op.local_slot == slot && op.literal == literal && op.label == label && op.jump_if? == jump_if && same_field && authorized &&
              op.initializer.nil? && op.initializer_scalar.nil? && op.scalar_call.nil? && op.factory_call.nil? && op.return_choice.nil?
         raise ArgumentError.new("Int32 body operation differs from source or SSA")
       end

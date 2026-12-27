@@ -299,6 +299,10 @@ module AdamasV2
             emit_loop_condition(ir, operation, values, loops)
           when .loop_end?
             emit_loop_end(loops)
+          when .condition_test?
+            emit_condition_test(ir, operation, values)
+          when .jump_label?
+            emit_jump_label(operation)
           when .constant_int32?
             values[operation.result_id.not_nil!] = operation.literal.not_nil!.to_s
           when .local_read?
@@ -740,12 +744,12 @@ module AdamasV2
     ) : NativeFieldBranch
       prefix = "field_if_#{@next_field_branch}"
       @next_field_branch += 1
-      emit_field_comparison(ir, operation, values, prefix, "then", "else")
+      emit_field_comparison(ir, operation, values, prefix, "#{prefix}_then", "#{prefix}_else")
       NativeFieldBranch.new(prefix)
     end
 
-    # Continue in the block that a true comparison selects.
-    private def emit_field_comparison(ir, operation, values, prefix : String, yes : String, no : String) : Nil
+    # Continue in the block for the comparison result that does not jump.
+    private def emit_field_comparison(ir, operation, values, prefix : String, onward : String, jump : String) : Nil
       binding = operation.core_binding
       predicate = binding.try { |bound| comparison_predicate(bound.operation) }
       unless binding && predicate && binding.authorized_for?(ir.inventory, binding.operation)
@@ -754,9 +758,10 @@ module AdamasV2
       left = value(values, operation.left_id)
       right = operation.right_id ? value(values, operation.right_id) : "0"
       @lines << "  %#{prefix}_condition = icmp #{predicate} i32 #{left}, #{right}"
-      @lines << "  br i1 %#{prefix}_condition, label %#{prefix}_#{yes}, label %#{prefix}_#{no}"
-      @lines << "#{prefix}_#{yes}:"
-      @current_block = "#{prefix}_#{yes}"
+      met, other = operation.jump_if? ? {jump, onward} : {onward, jump}
+      @lines << "  br i1 %#{prefix}_condition, label %#{met}, label %#{other}"
+      @lines << "#{onward}:"
+      @current_block = onward
     end
 
     private def comparison_predicate(operation : ProjectNativeCoreBindingOperation) : String?
@@ -785,7 +790,26 @@ module AdamasV2
 
     private def emit_loop_condition(ir, operation, values, loops : Array(String)) : Nil
       prefix = loops.last? || raise NativeInstanceEmissionError.new("InvalidFieldBranch", "loop condition has no matching loop")
-      emit_field_comparison(ir, operation, values, prefix, "body", "end")
+      emit_field_comparison(ir, operation, values, prefix, "#{prefix}_body", "#{prefix}_end")
+    end
+
+    private def emit_condition_test(ir, operation, values) : Nil
+      prefix = "field_test_#{@next_field_branch}"
+      @next_field_branch += 1
+      emit_field_comparison(ir, operation, values, prefix, "#{prefix}_next", jump_label(operation))
+    end
+
+    # The code before the label continues there too.
+    private def emit_jump_label(operation) : Nil
+      label = jump_label(operation)
+      @lines << "  br label %#{label}"
+      @lines << "#{label}:"
+      @current_block = label
+    end
+
+    private def jump_label(operation) : String
+      label = operation.label || raise NativeInstanceEmissionError.new("InvalidFieldBranch", "condition test has no label")
+      "field_label_#{label}"
     end
 
     private def emit_loop_end(loops : Array(String)) : Nil

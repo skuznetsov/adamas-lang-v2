@@ -18,10 +18,11 @@ module AdamasV2
   #
   # An access that did not trap leaves its index in -length...length, or in
   # 0...length where no index counts from the end. A comparison bounds both of
-  # its sides in each arm. The body is visited once, in source order. A loop
-  # starts with no facts about the locals it assigns, so its first visit holds
-  # for every iteration. Calls do not occur in these bodies. An element read
-  # again before a write to its array has its old value.
+  # its sides in each arm. A label keeps the facts that all paths to it share.
+  # The body is visited once, in source order. A loop starts with no facts
+  # about the locals it assigns, so its first visit holds for every iteration.
+  # Calls do not occur in these bodies. An element read again before a write to
+  # its array has its old value.
   class NativeInstanceIntegerRanges
     # Each branch copies the facts of its method. Beyond this total no check
     # is removed, which bounds the work for a long method.
@@ -73,6 +74,7 @@ module AdamasV2
       @joined = 0
       @copied = 0
       @branches = [] of State
+      @jumps = {} of Int32 => State
     end
 
     protected def run : NativeInstanceIntegerFacts?
@@ -132,6 +134,14 @@ module AdamasV2
           return unless other = copy_state
           compare(operation, @state, other)
           @branches << other
+        when .condition_test?
+          return unless jumped = copy_state
+          compare(operation, @state, jumped)
+          label = operation.label.not_nil!
+          earlier = @jumps[label]?
+          @jumps[label] = earlier ? join(earlier, jumped) : jumped
+        when .jump_label?
+          @state = join(@jumps.delete(operation.label.not_nil!).not_nil!, @state)
         when .field_else?
           @state, @branches[-1] = @branches.last, @state
         when .field_end?
@@ -228,7 +238,9 @@ module AdamasV2
       state.narrowed[name] = narrowed unless narrowed == current
     end
 
-    private def compare(operation : ProjectNativeInstanceIROperation, met : State, other : State) : Nil
+    # `jumped` is the state after the comparison result that jumps.
+    private def compare(operation : ProjectNativeInstanceIROperation, onward : State, jumped : State) : Nil
+      met, other = operation.jump_if? ? {jumped, onward} : {onward, jumped}
       left = name(operation.left_id.not_nil!)
       right = name(operation.right_id.not_nil!)
       case operation.core_binding.not_nil!.operation

@@ -195,7 +195,7 @@ module AdamasV2
             end
           end
         when .field_if?, .field_else?, .field_end?, .int32_arithmetic?,
-             .loop_start?, .loop_condition?, .loop_end?, .local_read?, .local_write?, .constant_int32?
+             .loop_start?, .loop_condition?, .loop_end?, .condition_test?, .jump_label?, .local_read?, .local_write?, .constant_int32?
           # Structural coverage includes both arms in source order, and the
           # body of a loop once.
         else

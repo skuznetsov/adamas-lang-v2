@@ -424,7 +424,7 @@ module AdamasV2
                  operation.receiver_id == 0 && operation.left_id != nil && operation.left_id != 0 &&
                    operation.field.try(&.value_type.kind.int32?) == true
                when .field_if?, .field_else?, .field_end?, .int32_arithmetic?,
-                    .loop_start?, .loop_condition?, .loop_end?, .constant_int32?, .local_read?
+                    .loop_start?, .loop_condition?, .loop_end?, .condition_test?, .jump_label?, .constant_int32?, .local_read?
                  true
                when .local_write?
                  # A local holds an Int32. The receiver is not one.

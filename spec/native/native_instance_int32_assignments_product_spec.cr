@@ -193,7 +193,7 @@ describe "ProductCompiler assignments and conditional values in Int32 methods" d
       {"z = while x > 0\n      x -= 1\n    end\n    x", supported, true},
       {"x = x\n    x", useless, false},
       {"@n = ((@n))\n    x", useless, false},
-      {"x ? 1 : 2", "a condition in an Int32 method is one comparison of two Int32 values", true},
+      {"x ? 1 : 2", "a condition in an Int32 method joins comparisons of two Int32 values", true},
       {"@m += 1", "an Int32 method uses only its locals and Int32 fields of its receiver", false},
     }.each do |body, message, accepted|
       AssignMatrix.with_project(pick_class(body)) do |_, project|

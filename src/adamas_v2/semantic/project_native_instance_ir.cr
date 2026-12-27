@@ -25,6 +25,8 @@ module AdamasV2
     LoopStart
     LoopCondition
     LoopEnd
+    ConditionTest
+    JumpLabel
     ArrayRead
     ArrayWrite
     CheckedSubtractInt32
@@ -237,6 +239,11 @@ module AdamasV2
     # An Int32 local of an Int32 method.
     getter local_slot : Int32?
     getter literal : Int32?
+    # The label that a condition test jumps to, or that this operation places.
+    getter label : Int32?
+    # The comparison result that makes a condition test jump. The branch and
+    # loop conditions use false, and true if the source negates them.
+    getter? jump_if : Bool
 
     protected def initialize(
       @kind : ProjectNativeInstanceIROperationKind,
@@ -254,6 +261,8 @@ module AdamasV2
       @factory_call : ProjectNativeInstanceIRFactoryCall? = nil,
       @local_slot : Int32? = nil,
       @literal : Int32? = nil,
+      @label : Int32? = nil,
+      @jump_if : Bool = false,
     )
     end
 
@@ -265,8 +274,8 @@ module AdamasV2
       new(ProjectNativeInstanceIROperationKind::FieldWrite, nil, 0, value_id, nil, field, nil, source)
     end
 
-    protected def self.field_if(left_id : Int32, right_id : Int32?, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
-      new(ProjectNativeInstanceIROperationKind::FieldIf, nil, nil, left_id, right_id, nil, binding, source)
+    protected def self.field_if(left_id : Int32, right_id : Int32?, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle, jump_if : Bool = false) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::FieldIf, nil, nil, left_id, right_id, nil, binding, source, jump_if: jump_if)
     end
 
     protected def self.field_marker(kind : ProjectNativeInstanceIROperationKind, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
@@ -279,8 +288,16 @@ module AdamasV2
       new(kind, nil, nil, nil, nil, nil, nil, source)
     end
 
-    protected def self.loop_condition(left_id : Int32, right_id : Int32, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
-      new(ProjectNativeInstanceIROperationKind::LoopCondition, nil, nil, left_id, right_id, nil, binding, source)
+    protected def self.loop_condition(left_id : Int32, right_id : Int32, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle, jump_if : Bool = false) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::LoopCondition, nil, nil, left_id, right_id, nil, binding, source, jump_if: jump_if)
+    end
+
+    protected def self.condition_test(left_id : Int32, right_id : Int32, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle, jump_if : Bool, label : Int32) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::ConditionTest, nil, nil, left_id, right_id, nil, binding, source, label: label, jump_if: jump_if)
+    end
+
+    protected def self.jump_label(label : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::JumpLabel, nil, nil, nil, nil, nil, nil, source, label: label)
     end
 
     protected def self.local_read(result_id : Int32, slot : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
@@ -689,6 +706,9 @@ module AdamasV2
       end
       unless @operations.all? { |op| op.local_slot.nil? != (op.kind.local_read? || op.kind.local_write?) && op.literal.nil? != op.kind.constant_int32? }
         raise ArgumentError.new("a local or a literal needs its own operation")
+      end
+      unless @operations.all? { |op| op.label.nil? != (op.kind.condition_test? || op.kind.jump_label?) && (!op.jump_if? || op.kind.field_if? || op.kind.loop_condition? || op.kind.condition_test?) }
+        raise ArgumentError.new("a condition label or its jump needs its own operation")
       end
       reference_forwarding = self.class.reference_forwarding_signature?(@method)
       allocated_reference = @method.allocated_reference_signature?

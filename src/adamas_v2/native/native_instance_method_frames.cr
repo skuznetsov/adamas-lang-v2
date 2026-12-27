@@ -52,7 +52,8 @@ module AdamasV2
           case op.kind
           when .field_read?, .field_write?, .array_read?, .array_write?,
                .constant_int32?, .local_read?, .local_write?, .int32_arithmetic?, .return_value?,
-               .field_if?, .field_else?, .field_end?, .loop_start?, .loop_condition?, .loop_end?
+               .field_if?, .field_else?, .field_end?, .loop_start?, .loop_condition?, .loop_end?,
+               .condition_test?, .jump_label?
           else
             reject_frame(ir, path + [method], op, "unknown allocation effect for #{op.kind}")
           end

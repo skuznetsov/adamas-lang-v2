@@ -753,7 +753,7 @@ module AdamasV2
       return false if operations.empty?
       operations.each_with_index do |op, index|
         case op.kind
-        when .field_if?, .loop_condition?
+        when .field_if?, .loop_condition?, .condition_test?
           # The sealed body validators authenticate the structured arms, the
           # loops, and their SSA operands. No address or allocation is involved.
           left = op.left_id
@@ -761,7 +761,7 @@ module AdamasV2
           binding = op.core_binding
           return false unless left && values.includes?(left) && (right.nil? || values.includes?(right)) &&
                               binding && binding.operation.int32_comparison? && binding.authorized_for?(ir.inventory, binding.operation)
-        when .field_else?, .field_end?, .loop_start?, .loop_end?
+        when .field_else?, .field_end?, .loop_start?, .loop_end?, .jump_label?
           # The sealed validator checks the matching control markers.
           next
         when .constant_int32?, .local_read?

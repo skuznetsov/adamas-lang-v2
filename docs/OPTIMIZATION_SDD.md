@@ -448,13 +448,28 @@ methods that create objects follow the same rule. Loops and `if` statements
 nest and can have empty bodies. The `else` is optional and `elsif` works.
 [The operators](../spec/native/native_instance_int32_operators_product_spec.cr)
 are the checked `+`, `-` and `*`, the wrapping `&+`, `&-` and `&*`, and `//`
-and `%`. A condition is one comparison of two Int32 values with `>`, `>=`,
-`<`, `<=`, `==` or `!=`. Except for `//` and `%`, all of them are primitives
-of the sealed sources that define `Int32#+`. A read of a local needs an
-assignment on every path to it, because Crystal gives any other local the type
-`Int32 | Nil`. The body of a loop can run zero times, so an assignment in it
-does not count after the loop. `break`, `next`, `return`, `until`, `&&`, `||`,
-`!`, calls and other operators are refused.
+and `%`. A comparison of two Int32 values uses `>`, `>=`, `<`, `<=`, `==` or
+`!=`. Except for `//` and `%`, all of them are primitives of the sealed
+sources that define `Int32#+`. A read of a local needs an assignment on every
+path to it, because Crystal gives any other local the type `Int32 | Nil`. The
+body of a loop can run zero times, so an assignment in it does not count after
+the loop. `break`, `next`, `return`, `until`, calls and other operators are
+refused.
+
+[A condition](../spec/native/native_instance_int32_conditions_product_spec.cr)
+is one comparison, or several that `&&`, `||` and `!` join. The IR has no
+Boolean values. The last comparison is the operation of the `if` or the loop.
+Each earlier one is a test that either continues or jumps to a later label, so
+a comparison runs only if the ones before it did not decide the result. `!`
+swaps the two targets and adds no operation. A chain such as `a < b < c`, a
+Bool value and an Int32 value without a comparison are refused as conditions.
+
+An assignment in the right side of `&&` counts where the whole `&&` holds, but
+only if no code before that side assigns the same local. One in the right side
+of `||` does not count after it. Both rules are those of Crystal. Crystal
+1.21.1 also counts the assignment in `a && (b || (z = y) > 1)`, although it
+runs only if `b` is false. A later read of `z` can then give an arbitrary
+value, so this read is refused.
 
 [An assignment](../spec/native/native_instance_int32_assignments_product_spec.cr)
 can change a parameter, be compound, and be part of an expression. A compound
@@ -515,7 +530,8 @@ The optimized builds also drop overflow checks that a
 [range analysis](../src/adamas_v2/native/native_instance_integer_ranges.cr)
 proves unnecessary in these methods. An access that did not trap bounds its
 index. An order comparison bounds both of its sides in each arm, and `==` and
-`!=` do so in the arm where the sides are equal. The bounds of a difference or
+`!=` do so in the arm where the sides are equal. If several comparisons of a
+condition lead to one arm, it starts with the facts that they share. The bounds of a difference or
 a product come from the bounds of its operands, and so do those of a quotient
 and a remainder. A division omits its trap test if the bounds exclude a zero
 divisor and the one overflow. It omits the correction too if the dividend is
