@@ -35,12 +35,35 @@ module AdamasV2
       @cases << "#{pack(error)}#{unwind}ad_finish_error(r, t, buffer, #{error.kind.width});"
     end
 
+    private def outcome_type(error : Kind) : Kind
+      key = "<join:#{error.name}>"
+      @types[key] ||= Kind.new(key, 1 + error.width, outcome: error,
+        variants: {"ok" => [Kind::Int], "error" => [error]})
+    end
+
+    # The runtime validates dynamic identity and parentage before it can
+    # cancel anything. The result has exactly the shape of one join.
+    private def first_success(node : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool) : Value
+      reject(node, "Task.first_success requires an enclosing task scope") if @frame.scopes.empty?
+      reject(node, "Task.first_success requires 2..8 tasks") unless args.size.in?(2..8)
+      tasks = args.map { |arg| expression(arg) }
+      kind = tasks.first.kind
+      unless kind.task? && tasks.all? { |task| task.kind == kind }
+        reject(node, "Task.first_success requires tasks of the same type")
+      end
+      error = kind.failure
+      reject(node, "a fallible race requires match or try") if error && !allow_outcome
+      @has_race = true
+      ids = tasks.map(&.code).join(", ")
+      output(node, error ? outcome_type(error) : Kind::Int) do |dst|
+        "ad_first_success(r, t, (const int[]){#{ids}}, #{tasks.size}, #{dst}, #{error.try(&.width) || 0});"
+      end
+    end
+
     # ad_join owns all waiting and cancellation rules. Only its successful
     # continuation may read the completed task, still in its owning group.
     private def join_outcome(node : SyntaxNode, id : String, error : Kind) : Value
-      key = "<join:#{error.name}>"
-      kind = @types[key] ||= Kind.new(key, 1 + error.width, outcome: error,
-        variants: {"ok" => [Kind::Int], "error" => [error]})
+      kind = outcome_type(error)
       dst = allocate(node, kind)
       emit("ad_join(r, t, #{id}, #{dst + 1}, -1, 0);")
       emit("ad_observe_join(r, t, #{id}, #{dst}, #{error.width});")

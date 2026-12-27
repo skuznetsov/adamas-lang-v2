@@ -213,7 +213,7 @@ retains a tagged failure even when its payload equals a possible success.
   exited by the worker and releases owned descriptors before waking
   joiners. Anonymous blocks and the C entry cannot propagate a failure.
 - Every waiting or later joiner sees the same result until scope exit.
-  A completed error must be observed by at least one join continuation.
+  A completed error must be observed by a join or a first-success race.
   Otherwise scope release or final cleanup reports INVALID with the task
   index in `detail`, preserving any earlier run failure. Cancelling an
   already completed task leaves its result intact. Joining a stopped task,
@@ -229,6 +229,49 @@ type. With scopes and timers enabled on Darwin arm64, this raises
 65,536-byte limit on that structure. The 64-word frame limit includes
 live locals, the outcome and temporaries.
 The exported result layout and status numbers are unchanged.
+
+## First successful result
+
+Use `Task.first_success` to wait for the first successful completion of
+two to eight distinct tasks. For example, the worker below uses `decode`
+from the preceding example. With `x == -1`, the primary reports
+`DecodeError::Invalid` and the backup supplies 42.
+
+```crystal
+def choose(x : Int32) : Int32 fails DecodeError
+  scope do
+    primary = spawn decode(x)
+    backup = spawn decode(41)
+    try Task.first_success(primary, backup)
+  end
+end
+```
+
+- Call it inside a lexical task scope. All handles must have the same
+  type and refer to direct children spawned by the caller in that scope.
+  The compiler checks arity and types. The runtime checks identity, parent
+  and group before cancelling anything. Aliases of a single task,
+  grandchildren and tasks from another scope report INVALID.
+- Plain `Task` arguments produce Int32. For `Task(E)` use an exhaustive
+  `match` or a compatible `try`, just as for a fallible join. Each
+  completed contender's declared error counts as observed. If they all
+  fail, the first argument supplies its original typed error, regardless
+  of completion order. A pending contender can still succeed. There is no
+  implicit timeout, so a race can block or report DEADLOCK.
+- The single dispatcher orders completions, including successes that
+  preceded registration. Even when several descriptors are ready together,
+  the first task to finish successfully wins. A zero result is a success.
+- Before resuming the caller, the scheduler cancels the other contenders'
+  live subtrees in one traversal, including descendants of completed
+  losers. If all fail, it cancels all their remaining descendants. The
+  winner's descendants and unrelated siblings retain their ordinary
+  lifetimes. Completed results remain joinable until scope exit.
+  Unobserved errors outside the contender set still report INVALID,
+  including errors in a cancelled subtree.
+- An externally stopped contender or a surviving joiner of a stopped
+  loser reports CANCELLED. A failed descriptor close reports CLOSE and
+  suppresses the result. Existing run errors take precedence. Cancellation
+  cannot restore bytes already read or undo a write.
 
 ## Task lifetime and wait semantics
 
@@ -416,7 +459,7 @@ macros in `<unistd.h>`. Use a different export name in such cases.
 | OK | The root succeeded and all completed worker errors were observed |
 | DEADLOCK | Only internal waiters remain, with no timer or pending I/O |
 | CLOSED | Send on a closed channel or unhandled drained receive |
-| CANCELLED | A join observed cancellation |
+| CANCELLED | A surviving join or first-success race observed cancellation |
 | LIMIT | Channel capacity, FIFO storage or run identity limit exceeded |
 | INVALID | Invalid arguments, ownership, choice, width, duration, cross-scope handle send or an unobserved worker error |
 | IO / CLOCK / CLOSE | System failure with errno in detail |
@@ -443,6 +486,12 @@ compare direct calls and joins, including guard coverage, incompatible
 error sets, slot reuse and dead effects. Add `--case typed_join` and
 `--case typed_pipe` to the Linux runs. The latter requires the parent to
 read a byte and EOF from a pipe whose writer succeeded or failed.
+The [first-success tests](../spec/native/adamas_scheduler_first_success_spec.cr)
+cover nested races, completed contenders, eight-way cancellation, a
+failed close and refusal of unproved effects. Run the Linux driver with
+`--case first_success` and `--case first_pipe` separately. The latter
+uses two real pipes and checks both EOF orders, an open empty loser,
+a zero byte and a partially consumed losing read.
 In ordinary builds the [deadline tests](../spec/native/fixtures/hosted_scheduler/deadlines.c)
 control the monotonic clock to exercise equal deadlines, overflow and
 timer removal after a commit. The [event tests](../spec/native/fixtures/hosted_scheduler/events.c)

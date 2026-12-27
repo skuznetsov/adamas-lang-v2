@@ -29,15 +29,6 @@ static int ad_channel_type(ad_run *r, int id, int tag, int width) {
     return 1;
 }
 
-static int ad_channel_ticket(ad_run *r, ad_task *t) {
-    if (r->ticket == UINT64_MAX) {
-        ad_fail(r, AD_LIMIT, 0);
-        return 0;
-    }
-    t->ticket = ++r->ticket;
-    return 1;
-}
-
 /* The oldest matching task wins regardless of its position in the array. */
 static ad_task *ad_sender(ad_run *r, int id) {
     ad_task *best = 0;
@@ -226,7 +217,7 @@ static void ad_send(ad_run *r, ad_task *t, int id, int tag, int width,
         t->v[dst] = 0;
         return;
     }
-    if (!ad_deadline(r, t, ms) || !ad_channel_ticket(r, t)) return;
+    if (!ad_deadline(r, t, ms) || !ad_issue_ticket(r, t)) return;
     t->ids[0] = id;
     ad_copy(t->message, value, width);
     t->message_width = width;
@@ -280,7 +271,7 @@ static void ad_recv(ad_run *r, ad_task *t, const int *ids, int arms, int tag,
         return;
     }
     if (ms > 0 && !ad_deadline(r, t, ms)) return;
-    if (!ad_channel_ticket(r, t)) return;
+    if (!ad_issue_ticket(r, t)) return;
     t->state = AD_RECV;
 }
 

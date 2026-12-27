@@ -37,6 +37,7 @@ module AdamasV2
         io << "#define AD_NO_ALLOC " << (no_alloc? ? 1 : 0) << "\n"
         io << "#define AD_HAS_SCOPE " << (@has_scope ? 1 : 0) << "\n"
         io << "#define AD_HAS_FAILURE " << (@has_failure ? 1 : 0) << "\n"
+        io << "#define AD_HAS_RACE " << (@has_race ? 1 : 0) << "\n"
         io << "#define AD_HAS_IO " << (@has_io ? 1 : 0) << "\n"
         io << "#define AD_HAS_TIMER " << (@has_timer ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ " << (@has_read ? 1 : 0) << "\n"

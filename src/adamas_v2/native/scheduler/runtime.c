@@ -23,6 +23,18 @@ static void ad_fail(ad_run *r, int error, int detail)
     }
 }
 
+/* Channel waits and task completions are disjoint. The same monotonic
+ * sequence orders both, including successes before race registration. */
+static int ad_issue_ticket(ad_run *r, ad_task *t)
+{
+    if (r->ticket == UINT64_MAX) {
+        ad_fail(r, AD_LIMIT, 0);
+        return 0;
+    }
+    t->ticket = ++r->ticket;
+    return 1;
+}
+
 static int ad_local(int dst)
 {
     return dst >= 0 && dst < AD_LOCALS;
@@ -279,6 +291,15 @@ static void ad_cancel_tree(ad_run *r, uint64_t victims)
             ad_fail(r, AD_CANCELLED, waiter->join_id);
             break;
         }
+#if AD_HAS_RACE
+        if (waiter->state == AD_RACE) {
+            for (int j = 0; j < waiter->arms; ++j) {
+                int id = waiter->ids[j];
+                if (r->tasks[id].state == AD_STOPPED)
+                    ad_fail(r, AD_CANCELLED, id);
+            }
+        }
+#endif
     }
     /* Cancelled owners will never execute their pending leave steps. */
     for (i = 1; i <= AD_MAX_TASKS; ++i) {
@@ -304,9 +325,16 @@ static void ad_scope_abort(ad_run *r, ad_task *t, int count)
 }
 #endif
 
+#if AD_HAS_RACE
+static void ad_race_decide(ad_run *r, ad_task *t);
+#endif
+
 static void ad_finish(ad_run *r, ad_task *t, int32_t result)
 {
     int i, id = (int)(t - r->tasks);
+#if AD_HAS_RACE
+    if (!ad_issue_ticket(r, t)) return;
+#endif
     t->result = result;
     t->state = AD_DONE;
     t->deadline = 0;
@@ -321,6 +349,13 @@ static void ad_finish(ad_run *r, ad_task *t, int32_t result)
             ad_wake(r, waiter);
         }
     }
+#if AD_HAS_RACE
+    /* Only the direct parent can be racing this task. Decide before a
+     * ready loser gets another dispatch or another chance to consume I/O. */
+    ad_task *parent = &r->tasks[t->parent];
+    if (parent->state == AD_RACE && !r->error)
+        ad_race_decide(r, parent);
+#endif
 }
 
 #if AD_HAS_FAILURE
@@ -349,6 +384,86 @@ static void ad_observe_join(ad_run *r, ad_task *t, int id, int dst, int width)
         ad_copy(&t->v[dst + 1], target->message, width);
         target->observed = 1;
     }
+}
+#endif
+
+#if AD_HAS_RACE
+/* An AD_RACE task borrows its idle channel arm list and I/O width.
+ * Width zero means a plain Int32 result, otherwise it is the error width. */
+static void ad_race_decide(ad_run *r, ad_task *t)
+{
+    int i, pending = 0, winner = -1;
+    uint64_t losers = 0;
+    for (i = 0; i < t->arms; ++i) {
+        int id = t->ids[i];
+        ad_task *child = &r->tasks[id];
+        losers |= ad_bit(id);
+        if (child->state != AD_DONE) {
+            pending = 1;
+            continue;
+        }
+#if AD_HAS_FAILURE
+        if (child->failure_width) {
+            if (child->failure_width != t->width) {
+                ad_fail(r, AD_INVALID, id);
+                return;
+            }
+            child->observed = 1;
+            continue;
+        }
+#endif
+        if (winner < 0 || child->ticket < r->tasks[winner].ticket)
+            winner = id;
+    }
+    if (winner < 0 && pending) return;
+
+    /* Withdraw this wait before stopping the entire losing forest. A
+     * surviving external waiter still observes the usual cancellation. */
+    t->state = AD_RUNNING;
+    if (winner >= 0) {
+        losers &= ~ad_bit(winner);
+        if (t->width) t->v[t->dst] = 0;
+        t->v[t->dst + (t->width != 0)] = r->tasks[winner].result;
+    }
+#if AD_HAS_FAILURE
+    else {
+        /* All failed. Argument order, not timing, selects the error. */
+        ad_observe_join(r, t, t->ids[0], t->dst, t->width);
+    }
+#endif
+    ad_cancel_tree(r, losers);
+    if (!r->error) ad_wake(r, t);
+}
+
+static void ad_first_success(ad_run *r, ad_task *t, const int *ids, int arms, int dst, int width)
+{
+    int i, owner = (int)(t - r->tasks);
+    uint64_t seen = 0;
+    if (!t->active || !ids || arms < 2 || arms > AD_ARMS ||
+        !ad_local(dst) || width < 0 || width >= AD_LOCALS - dst) {
+        ad_fail(r, AD_INVALID, 0);
+        return;
+    }
+    for (i = 0; i < arms; ++i) {
+        int id = ids[i];
+        if (id <= 0 || id >= r->count || (seen & ad_bit(id)) ||
+            r->tasks[id].state == AD_FREE || r->tasks[id].parent != owner ||
+            r->tasks[id].group != t->active) {
+            ad_fail(r, AD_INVALID, id);
+            return;
+        }
+        if (r->tasks[id].state == AD_STOPPED) {
+            ad_fail(r, AD_CANCELLED, id);
+            return;
+        }
+        seen |= ad_bit(id);
+        t->ids[i] = id;
+    }
+    t->arms = arms;
+    t->dst = dst;
+    t->width = width;
+    t->state = AD_RACE;
+    ad_race_decide(r, t);
 }
 #endif
 

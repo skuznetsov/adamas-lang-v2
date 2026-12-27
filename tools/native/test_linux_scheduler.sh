@@ -8,7 +8,8 @@ FIXTURES="$ROOT/spec/native/fixtures/hosted_scheduler"
 LINUX="$FIXTURES/linux"
 CASES=(heap_probe direct admission cancel deadlines events writing pressure typed_race canary kernel_probe
        messages variants words unions handles pool standalone bounds choice deadlock duplex
-       expiry pipeline race timeouts waiters scoped cascade scoped_io interleaved typed_join typed_pipe)
+       expiry pipeline race timeouts waiters scoped cascade scoped_io interleaved typed_join typed_pipe
+       first_success first_pipe)
 CLI= MANIFEST= TARGET= MODE=debug OUT= CC_COMMAND=cc RUNNER= NM= ACTION=both ONLY= CHECK_OBJECT=
 
 usage() {
@@ -24,7 +25,8 @@ optionally --runner or --case. The executables are written to OUT/bin/NAME. --cc
 use --cc cc. Cases are heap_probe, direct, admission, cancel, deadlines,
 events, writing, pressure, typed_race, canary, kernel_probe, messages, variants,
 words, unions, handles, pool, standalone, bounds, choice, deadlock, duplex,
-expiry, pipeline, race, timeouts, waiters, scoped, cascade, scoped_io, interleaved, typed_join, and typed_pipe.
+expiry, pipeline, race, timeouts, waiters, scoped, cascade, scoped_io, interleaved,
+typed_join, typed_pipe, first_success, and first_pipe.
 USAGE
 }
 die() { printf 'test_linux_scheduler: %s\n' "$*" >&2; exit 1; }
@@ -151,7 +153,7 @@ if [[ $ACTION != run ]]; then
             canary|admission|writing) client="$LINUX/$name.c" ;;
             direct|cancel|deadlines|events) client="$FIXTURES/${name}_noalloc.c" ;;
             typed_race) client="$FIXTURES/race.c"; extra+=(-pthread) ;;
-            duplex|race) extra+=(-pthread) ;;
+            duplex|race|first_pipe) extra+=(-pthread) ;;
             heap_probe)
                 client="$LINUX/heap_probe.c"
                 extra+=("$LINUX/heap_observe.c")

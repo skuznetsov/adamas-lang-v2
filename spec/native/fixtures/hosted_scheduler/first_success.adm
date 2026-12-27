@@ -1,0 +1,213 @@
+enum Miss
+  Code(n : Int32)
+end
+
+def attempt(x : Int32, turns : Int32) : Int32 fails Miss
+  i = 0
+  while i < turns
+    yield_now()
+    i += 1
+  end
+  if x < 0
+    fail => Miss::Code(x)
+  end
+  x
+end
+
+def wait_for(gate : Channel(Int32)) : Int32 fails Miss
+  gate.receive
+end
+
+def report(started : Channel(Int32)) : Int32 fails Miss
+  started.send(1)
+  fail => Miss::Code(-99)
+end
+
+def retry(x : Int32) : Int32 fails Miss
+  scope do
+    slow = spawn attempt(x, 4)
+    fast = spawn attempt(-7, 0)
+    try Task.first_success(slow, fast)
+  end
+end
+
+fun first_success(mode : Int32) : Int32 no alloc
+  scope do
+    gate = Channel(Int32).new
+    if mode == 0
+      early = spawn do
+        31
+      end
+      late = spawn do
+        12
+      end
+      late.join
+      return Task.first_success(late, early)
+    end
+    if mode == 1
+      miss = spawn attempt(-21, 0)
+      blocked = spawn wait_for(gate)
+      success = spawn attempt(0, 5)
+      match Task.first_success(miss, blocked, success)
+      when ok(n) then return n
+      when Miss::Code(n) then return n
+      end
+    end
+    if mode == 2 || mode == 3
+      x = -41
+      if mode == 3
+        x = 42
+      end
+      nested = spawn retry(x)
+      failed = spawn attempt(-22, 0)
+      match Task.first_success(nested, failed)
+      when ok(n) then return n
+      when Miss::Code(n) then return n
+      end
+    end
+    if mode == 4
+      started = Channel(Int32).new
+      inner = spawn do
+        scope do
+          a = spawn do
+            started.send(1)
+            gate.receive
+          end
+          b = spawn do
+            started.send(2)
+            gate.receive
+          end
+          Task.first_success(a, b)
+        end
+      end
+      winner = spawn do
+        started.receive
+        started.receive
+        40
+      end
+      sibling = spawn do
+        gate.receive
+      end
+      result = Task.first_success(inner, winner)
+      gate.send(2)
+      return result + sibling.join
+    end
+    if mode == 5
+      a = spawn wait_for(gate)
+      b = spawn wait_for(gate)
+      a.cancel
+      match Task.first_success(a, b)
+      when ok then return 1
+      else return 2
+      end
+    end
+    if mode == 6
+      a = spawn do
+        1
+      end
+      alias_job = a
+      return Task.first_success(a, alias_job)
+    end
+    if mode == 7
+      a = spawn do
+        1
+      end
+      scope do
+        b = spawn do
+          2
+        end
+        return Task.first_success(a, b)
+      end
+    end
+    if mode == 8
+      a = spawn do
+        gate.receive
+      end
+      b = spawn do
+        gate.receive
+      end
+      spawn do
+        yield_now()
+        yield_now()
+        a.cancel
+      end
+      return Task.first_success(a, b)
+    end
+    if mode == 9
+      a = spawn do
+        gate.receive
+      end
+      waiter = spawn do
+        a.join
+      end
+      b = spawn do
+        yield_now()
+        42
+      end
+      return Task.first_success(a, b)
+    end
+    if mode == 10
+      a = spawn do
+        2147483647 + 1
+      end
+      b = spawn do
+        gate.receive
+      end
+      return Task.first_success(a, b)
+    end
+    if mode == 11
+      miss = spawn attempt(-1, 0)
+      blocked = spawn wait_for(gate)
+      match Task.first_success(miss, blocked)
+      when ok then return 1
+      else return 2
+      end
+    end
+    if mode == 12
+      unobserved = spawn attempt(-12, 0)
+      a = spawn do
+        1
+      end
+      b = spawn do
+        2
+      end
+      return Task.first_success(a, b)
+    end
+    if mode == 13
+      started = Channel(Int32).new
+      losing = spawn do
+        scope do
+          unobserved = spawn report(started)
+          gate.receive
+        end
+      end
+      winner = spawn do
+        started.receive
+        yield_now()
+        42
+      end
+      return Task.first_success(losing, winner)
+    end
+    if mode == 14
+      first = spawn attempt(-11, 0)
+      last = spawn attempt(-33, 4)
+      match Task.first_success(first, last)
+      when ok then return 1
+      when Miss::Code(n) then return n
+      end
+    end
+    if mode == 15
+      handles = Channel(Task).new(1)
+      parent = spawn do
+        child = spawn do
+          gate.receive
+        end
+        handles.send(child)
+        gate.receive
+      end
+      child = handles.receive
+      return Task.first_success(parent, child)
+    end
+    -99
+  end
+end

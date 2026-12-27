@@ -153,6 +153,9 @@ module AdamasV2
         reject(node, "expected a scheduled field constructor") if kind.indexed? || kind.fields.empty?
         return Value.new(arguments(node, kind.fields, args), kind)
       end
+      if path?(receiver, "Task") && node.name == "first_success"
+        return first_success(node, args, allow_outcome)
+      end
       if path?(receiver, "Channel")
         if node.name == "selected" && args.empty?
           return output(node) { |dst| "t->v[#{dst}] = t->selected;" }

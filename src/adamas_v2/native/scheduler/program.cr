@@ -48,6 +48,7 @@ module AdamasV2
     @sources = Hash(Descriptor, Array(Descriptor)).new { |h, k| h[k] = [] of Descriptor }
     @has_scope = false
     @has_failure = false
+    @has_race = false
     @has_io = false
     @has_timer = false
     @has_read = false

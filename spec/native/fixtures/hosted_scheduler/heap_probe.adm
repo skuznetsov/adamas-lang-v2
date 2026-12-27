@@ -14,6 +14,14 @@ def forward_result(x : Int32) : Int32 fails ProbeError
   try inner.join
 end
 
+def race_result(x : Int32) : Int32 fails ProbeError
+  scope do
+    first = spawn forward_result(x)
+    other = spawn probe_result(100)
+    try Task.first_success(first, other)
+  end
+end
+
 fun heap_probe(slot : BorrowedInt32, output : BorrowedInt32, mode : Int32) : Int32 no alloc
   rounds = 0
   while rounds < 80
@@ -27,7 +35,16 @@ fun heap_probe(slot : BorrowedInt32, output : BorrowedInt32, mode : Int32) : Int
       end
       yield_now()
       parent.cancel
-      job = spawn forward_result(rounds)
+      blocked = spawn do
+        signal.receive
+      end
+      ready = spawn do
+        rounds
+      end
+      if Task.first_success(blocked, ready) != rounds
+        return -7
+      end
+      job = spawn race_result(rounds)
       match job.join
       when ok(value)
         if rounds != 0 || value != 42

@@ -42,6 +42,50 @@ private module LinuxSchedulerSpec
 end
 
 describe "Linux scheduler no alloc publication" do
+  it "proves the stack checks of a large AArch64 first-success dispatcher" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-first-success") do |dir|
+      source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/first_success.adm"))
+      result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release")
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      LinuxSchedulerSpec.check_elf(result.export_paths.not_nil![:object_path], "aarch64", 1)
+    end
+  end
+
+  %w(ad_first_success ad_race_decide ad_issue_ticket).each do |helper|
+    it "refuses an allocation in #{helper} before publishing the race" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-race-effect") do |dir|
+        path, document = LinuxSchedulerSpec.local_profile(dir, "aarch64")
+        clang = document["tools"]["clang"].as_h
+        wrapper = File.join(File.dirname(path), "test-clang")
+        # Inject into the actual unoptimized dispatcher module. An unused
+        # allocation can disappear under O2, so a clean object is insufficient.
+        File.write(wrapper, <<-SH)
+          #!/bin/sh
+          set -eu
+          "#{clang["path"].as_s}" "$@"
+          for output do :; done
+          case "$output" in
+            */build/scheduled.ll)
+              awk '{print} /^define internal .*@#{helper}[(]/ { print "  %unexpected = call ptr @malloc(i64 16)" }
+                END { print "declare ptr @malloc(i64)" }' "$output" > "$output.tmp"
+              mv "$output.tmp" "$output"
+              ;;
+          esac
+          SH
+        File.chmod(wrapper, 0o700)
+        clang["path"] = JSON::Any.new(wrapper)
+        clang["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(wrapper)))
+        File.write(path, document.to_json)
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/first_success.adm"))
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path)
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("unverified call malloc in #{helper}")
+        Dir.children(dir).sort.should eq(%w(main.adm tools))
+      end
+    end
+  end
+
   {"x86_64", "aarch64"}.each do |arch|
     {"debug", "release"}.each do |mode|
       it "publishes only the checked #{arch} object and public header in #{mode}" do

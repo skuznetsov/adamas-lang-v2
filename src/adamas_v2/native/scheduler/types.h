@@ -44,7 +44,7 @@ enum { AD_MAX_TASKS = 64, AD_MAX_CHANNELS = 64, AD_MAX_FDS = 64, AD_CAPACITY = 6
 enum { AD_OK, AD_DEADLOCK, AD_CLOSED, AD_CANCELLED, AD_LIMIT, AD_INVALID,
        AD_IO, AD_SHORT, AD_OVERFLOW, AD_CLOCK, AD_CLOSE, AD_LOST };
 enum { AD_READY, AD_RUNNING, AD_SEND, AD_RECV, AD_SLEEP, AD_READ, AD_WRITE,
-       AD_JOIN, AD_DONE, AD_STOPPED, AD_DRAIN, AD_FREE };
+       AD_JOIN, AD_DONE, AD_STOPPED, AD_DRAIN, AD_FREE, AD_RACE };
 typedef struct {
     int32_t v[AD_LOCALS], message[AD_LOCALS], result;
     int pc, state, dst, join_id;
@@ -101,6 +101,11 @@ static void ad_copy(int32_t *dst, const int32_t *src, int width)
 #if AD_HAS_IO
 /* Access bits for the statically observed use of a descriptor slot. */
 static int ad_slot_access(int index);
+#endif
+#if defined(__linux__) && defined(__aarch64__) && AD_NO_ALLOC && AD_HAS_RACE
+/* Keep the large race dispatcher's stack checks local to their exits.
+ * LLVM 22 can otherwise share a comparison beyond the ELF proof window. */
+__attribute__((disable_tail_calls))
 #endif
 static void ad_step(ad_run *r, ad_task *t);
 /* runtime.c. Set deadline to zero for no timeout. A running task is

@@ -70,6 +70,12 @@ arm. A timeout or drained `receive_or(nil)` leaves `Channel.selected` at -1.
   for one pending transfer. A value can occupy at most 64 words. A frame
   may run out earlier if several live values overlap. The compiler rejects
   overlarge or recursive layouts and bounds type and pattern analysis.
+- A [first-success race](ADAMAS_SCHEDULER_SDD.md#first-successful-result)
+  uses the waiting task's existing eight channel indices, count, destination
+  and width. On completion, a task can reuse its channel wait ticket for
+  the monotonic completion order. Ticket exhaustion reports LIMIT before
+  wraparound. A 64-bit mask identifies losing roots for the bounded
+  cancellation walk. No task or run fields are added.
 - The 64 channel identities share 4096 FIFO words. Each creation reserves
   `capacity * width` until its [owning scope](ADAMAS_SCHEDULER_SDD.md#structured-task-scopes)
   or the run ends. Rendezvous costs zero
@@ -227,7 +233,13 @@ embedded C with only the pinned freestanding stdint.h, no target sysroot,
 no builtin calls, no jump tables and stack protection on every function.
 Release runs the LLVM O2 pipeline. Both modes constrain machine scheduling
 and common subexpression elimination to preserve distinct guard loads and
-a checkable instruction order. The
+a checkable instruction order. For Linux AArch64 `no alloc` programs with
+`Task.first_success`, the [dispatcher declaration](../src/adamas_v2/native/scheduler/types.h)
+also disables tail calls on `ad_step`. LLVM 22 otherwise shares a stack
+comparison across distant exits in the large
+[first-success fixture](../spec/native/fixtures/hosted_scheduler/first_success.adm).
+The [publication test](../spec/native/adamas_scheduler_linux_spec.cr)
+requires the same stack protection and proof as every other export. The
 [ELF verifier](../src/adamas_v2/native/scheduler/elf_proof.cr) checks the
 relocatable before either export or static linking. It parses ELF sections,
 symbols, relocations and instruction boundaries, matches objdump bytes
@@ -334,9 +346,11 @@ never run inside an invocation. Before writing a marker, the
 [measured program](../spec/native/fixtures/hosted_scheduler/heap_probe.adm)
 runs 80 scopes with a buffered channel, a joining parent and a waiting
 child. It cancels the subtree and reuses storage on each round. Each
-scope also joins a forwarding worker that uses `try` on a second join.
-The first round checks success and the next 79 check distinct error
-payloads. The program then waits for partial input and runs real channel
+scope then races a blocked receiver against a plain result and joins
+a worker that propagates a typed race through `try`. One contender
+forwards a nested join and the other always fails. The first round
+checks success. The next 79 check distinct first-argument error payloads
+when both fail. The program then waits for partial input and runs real channel
 deadlines. The suite also covers EOF, truncation and rejected ownership
 transfer. A positive count fails the test. Zero observed calls are
 empirical evidence for those paths. Private allocator calls and direct

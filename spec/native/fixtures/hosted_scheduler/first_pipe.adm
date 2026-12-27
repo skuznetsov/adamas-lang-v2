@@ -1,0 +1,34 @@
+enum PipeError
+  LeftEof
+  RightEof
+end
+
+def read_one(slot : BorrowedInt32, side : Int32, width : Int32, turns : Int32) : Int32 fails PipeError no alloc
+  i = 0
+  while i < turns
+    yield_now()
+    i += 1
+  end
+  value = slot.await_bytes(width)
+  if value == -1
+    if side == 0
+      fail => PipeError::LeftEof
+    end
+    fail => PipeError::RightEof
+  end
+  value
+end
+
+fun first_pipe(left : BorrowedInt32, right : BorrowedInt32, left_width : Int32, right_width : Int32, left_turns : Int32, right_turns : Int32) : Int32 no alloc
+  answer = -999
+  scope do
+    a = spawn read_one(left, 0, left_width, left_turns)
+    b = spawn read_one(right, 1, right_width, right_turns)
+    match Task.first_success(a, b)
+    when ok(value) then answer = value
+    when PipeError::LeftEof then answer = -101
+    when PipeError::RightEof then answer = -102
+    end
+  end
+  answer
+end
