@@ -4,6 +4,14 @@ require "../../src/adamas_v2/native/scheduler/host_effects"
 private HOST_FIXTURES = File.join(__DIR__, "fixtures/hosted_scheduler")
 
 describe "protected no alloc scheduler calls on Darwin" do
+  %w(f r w x).each do |name|
+    it "rejects the #{name.upcase}_OK macro collision before publication" do
+      source = "fun #{name}() : Int32 no alloc\n sleep_ms(1)\n 42\nend\n"
+      AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(source,
+        "identifier '#{name.upcase}_OK' that expands to a macro", "UnsupportedSyntax")
+    end
+  end
+
   {"debug", "release"}.each do |mode|
     timer = %w(___error _clock_gettime_nsec_np _poll)
     read = %w(___error _close _fcntl _poll _read)

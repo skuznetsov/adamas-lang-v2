@@ -260,6 +260,11 @@ can fail before writing the result. After admission, `detail` records the
 first failure's context and `cleanup` the first close errno, even when a
 different failure came first.
 
+The compiler checks generated status names against the scheduler's POSIX
+headers before publication. For example, the exports `f`, `r`, `w` and `x`
+would generate `F_OK`, `R_OK`, `W_OK` and `X_OK`, which are access mode
+macros in `<unistd.h>`. Use a different export name in such cases.
+
 | Status suffix | Meaning |
 | --- | --- |
 | OK | All remaining tasks completed successfully |

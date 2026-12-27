@@ -18,7 +18,7 @@ module AdamasV2
     @result_type : String
     @parameters : String
     @statuses : Array(Tuple(String, Int32))
-    @scheduled = false
+    getter? scheduled : Bool = false
     @scheduled_write = false
 
     SCHEDULER_STATUSES = %w(OK DEADLOCK CLOSED CANCELLED LIMIT INVALID IO SHORT OVERFLOW CLOCK CLOSE LOST)
@@ -115,6 +115,12 @@ module AdamasV2
 
     def name_probe : String
       String.build do |io|
+        # Match the POSIX headers used before scalar_export.h by the scheduler.
+        # Check generated status identifiers too, e.g. R_OK from access(2).
+        if @scheduled
+          io << "#ifndef _DARWIN_C_SOURCE\n#define _DARWIN_C_SOURCE\n#endif\n"
+          io << "#include <fcntl.h>\n#include <poll.h>\n#include <unistd.h>\n"
+        end
         STANDARD_HEADERS.each { |header| io << "#include <" << header << ".h>\n" }
         OPTIONAL_HEADERS.each { |header| write_optional_header(io, header) }
         io << "#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L\n"
