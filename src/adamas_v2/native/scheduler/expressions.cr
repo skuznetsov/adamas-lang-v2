@@ -37,6 +37,9 @@ module AdamasV2
       args = children(node)
       case node.kind
       when .var?
+        if bindings = @elision.try(&.bindings)
+          return bindings[node.name.not_nil!]
+        end
         return local(node)
       when .number_literal?
         return number_value(node)
@@ -103,6 +106,9 @@ module AdamasV2
           # never silently turn an ordinary call into a scheduler operation.
           if node.name == "await" && @name != "await" && !@workers.has_key?("await")
             reject(node, "await requires exactly one task") unless args.size == 1
+            if plan = @elision
+              return inline_await(args.first, plan)
+            end
             return await_task(node, expression(args.first), allow_outcome)
           end
           if node.name == "sleep_ms" && args.size == 1

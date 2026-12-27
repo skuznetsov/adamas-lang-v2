@@ -407,8 +407,9 @@ An `async def` declares an `Int32` success value and optionally a
 `fails` domain. A direct call evaluates its arguments and immediately
 schedules one child in the current `scope`. The caller receives a `Task`
 or `Task(E)`. Use [await](#awaiting-a-task) where the value is needed.
-Direct calls use the same launch, storage and [no alloc checks](ADAMAS_SCHEDULER_CHANNELS_SDD.md#scope-of-no-alloc)
-as an explicit `spawn` of an ordinary worker.
+A direct call has the same observable behavior and [no alloc checks](ADAMAS_SCHEDULER_CHANNELS_SDD.md#scope-of-no-alloc)
+as an explicit `spawn` of an ordinary worker. In a serial computation
+the compiler can sometimes [remove the intermediate task](#eliding-immediate-awaits).
 
 ```crystal
 async def fetch(pages : Int32, delay_ms : Int32) : Int32 no alloc
@@ -473,6 +474,61 @@ requests keep running. An unbuffered send to the suspended listener would
 wait until it listens again. The progress channel here holds three events.
 The [client](../spec/native/fixtures/hosted_scheduler/regions.c) requires
 the exact replay order and accepts host clock ties in native execution.
+
+### Eliding immediate awaits
+
+In the [serial example](../spec/native/fixtures/hosted_scheduler/elision.adm)
+each iteration awaits a worker that itself awaits a second worker.
+
+```crystal
+async def leaf(value : Int32) : Int32 no alloc
+  value * 3 + 2
+end
+
+async def nested(offset : Int32, seed : Int32) : Int32 no alloc
+  scope do
+    (await leaf(seed - offset)) * offset + seed
+  end
+end
+```
+
+A native call to `await nested(index + value, value)` can compute both
+results in the caller's frame. The same checked arithmetic runs in the
+same order. Every argument still runs once, including unused arguments.
+The caller still enters and leaves its own lexical scope. No intermediate
+task needs a queue entry, frame copy or join.
+
+The [compiler](../src/adamas_v2/native/scheduler/await_elision.cr) first
+lowers the complete program normally. Only a checked native `no alloc`
+invocation qualifies. The decision covers the whole unit.
+
+- Every task launch must be a directly awaited async call. All workers
+  must be accounted for, including any that could enable completion
+  tracking. Workers have only `Int32` parameters, no typed failure and
+  one scalar expression, optionally inside one scope. Their call graph
+  must be acyclic. The root can also use local assignments, branches,
+  loops and early returns.
+- Stored handles, other runnable tasks, channels, clocks, descriptor
+  transfers, I/O and cancellation keep the original dispatcher. With
+  none of these present there is no observer of a removed scheduling
+  step. Overflow still stops execution at the first failing operation.
+- Count the expanded launches, including nested arguments and both arms
+  of a branch. Allow at most 63 children plus the root and at most 64
+  scopes. A loop may repeat a launch only inside a scope entered on
+  that iteration. An outer scope would retain each completed task and
+  the 64th child would fail with `LIMIT`. Entering another loop requires
+  a fresh proof for its own iterations.
+- Limit the depth of the combined expression to the default syntax
+  tree budget (256). Checking each worker in isolation would miss a
+  deeply nested expression formed by following otherwise shallow calls.
+  Keep the original code if expansion exceeds that depth, needs more
+  than 64 frame words or increases the number of dispatcher cases.
+  Original diagnostics always take precedence.
+
+Replay always keeps the original scheduler. Task IDs, program counters
+and the step limit are observable. The [paired client](../spec/native/fixtures/hosted_scheduler/elision.c)
+checks every step for 0, 3 and 4 iterations. At 96 iterations the native
+call succeeds and replay stops at its usual 1,024-step limit.
 
 ## Awaiting a task
 
@@ -1011,7 +1067,11 @@ clients, pass a task through a rendezvous channel, and propagate failures
 from a nested continuation. Run `--case awaiting` on Linux to check serial
 and overlapping launches, a repeated wait, typed recovery and the native
 and replay heap counters.
-Run `--case regions` for the paired async collector. The
+Run `--case elision` for the serial chain. The [elision tests](../spec/native/adamas_scheduler_await_elision_spec.cr)
+cover ignored arguments, overflow, frame pressure and retained children.
+The [Linux tests](../spec/native/adamas_scheduler_linux_spec.cr) inspect
+the actual dispatcher before LLVM optimization and compare replay with
+explicit tasks. Run `--case regions` for the paired async collector. The
 [async tests](../spec/native/adamas_scheduler_async_spec.cr) combine
 a first-success race with a continuation, channel, completion cursor
 and input-order settlement. The [handler tests](../spec/native/adamas_scheduler_async_composition_spec.cr)

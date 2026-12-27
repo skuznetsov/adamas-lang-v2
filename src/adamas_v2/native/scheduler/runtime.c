@@ -5,6 +5,7 @@
 /* The closed execution path must stay independent of compiler-emitted
  * libc helpers, including at -O0. */
 _Static_assert(sizeof(ad_run) <= 65536, "scheduler run exceeds the stack storage budget");
+_Static_assert(AD_MAX_TASKS == 64 && AD_LOCALS == 64, "match the compiler's task and frame bounds");
 static void ad_zero(void *data, size_t bytes)
 {
 #if AD_NO_ALLOC

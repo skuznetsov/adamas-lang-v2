@@ -1,0 +1,21 @@
+async def leaf(value : Int32) : Int32 no alloc
+  value * 3 + 2
+end
+
+async def nested(offset : Int32, seed : Int32) : Int32 no alloc
+  scope do
+    (await leaf(seed - offset)) * offset + seed
+  end
+end
+
+fun elision(value : Int32, count : Int32) : Int32 no alloc
+  index = 0
+  total = 0
+  while index < count
+    scope do
+      total = total + await nested(index + value, value)
+    end
+    index = index + 1
+  end
+  total
+end

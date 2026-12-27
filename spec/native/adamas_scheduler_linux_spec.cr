@@ -28,6 +28,51 @@ private module LinuxSchedulerSpec
     AdamasV2::NativeSliceCompiler.new(profile, scheduler_replay: replay).compile(snapshot, File.join(directory, "out"), target, mode, harness: harness)
   end
 
+  # Keep a copy of the actual pre-O2 module inside the scratch profile.
+  # An unused allocation could disappear under O2, so poison it here.
+  def self.observe_ir(dir : String, helper : String? = nil) : Tuple(String, String)
+    path, document = local_profile(dir, "aarch64")
+    clang = document["tools"]["clang"].as_h
+    wrapper = File.join(File.dirname(path), "test-clang")
+    ir = File.join(File.dirname(path), "observed.ll")
+    File.write(wrapper, <<-SH)
+      #!/bin/sh
+      set -eu
+      "#{clang["path"].as_s}" "$@"
+      for output do :; done
+      case "$output" in
+        */build/scheduled.ll)
+          cp "$output" "#{ir}"
+          if [ -n "#{helper}" ]; then
+            awk '{print} /^define internal .*@#{helper}[(]/ { print "  %unexpected = call ptr @malloc(i64 16)" }
+              END { print "declare ptr @malloc(i64)" }' "$output" > "$output.tmp"
+            mv "$output.tmp" "$output"
+          fi
+          ;;
+      esac
+      SH
+    File.chmod(wrapper, 0o700)
+    clang["path"] = JSON::Any.new(wrapper)
+    clang["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(wrapper)))
+    File.write(path, document.to_json)
+    {path, ir}
+  end
+
+  def self.step(ir : String) : String
+    File.read(ir)[/^define internal [^\n]*@ad_step\(.*?^\}/m]
+  end
+
+  def self.dispatch(source : String, *, replay = false) : Tuple(String, String, String)
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-elision") do |dir|
+      profile, ir = observe_ir(dir)
+      result = compile(dir, source, "aarch64", "release", profile: profile, replay: replay)
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      paths = result.export_paths.not_nil!
+      check_elf(paths[:object_path], "aarch64", 1)
+      {step(ir), Digest::SHA256.hexdigest(File.read(paths[:object_path])), File.read(paths[:header_path])}
+    end
+  end
+
   def self.check_elf(path : String, arch : String, kind : Int32) : Nil
     bytes = File.read(path).to_slice
     bytes[0, 7].should eq("\x7fELF\x02\x01\x01".to_slice)
@@ -87,6 +132,90 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  it "removes both native task edges before O2 and leaves replay identical to explicit spawn" do
+    source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/elision.adm"))
+    reference = source.gsub("async def ", "def ").gsub("await ", "await spawn ")
+    {false, true}.each do |replay|
+      step, product, header = LinuxSchedulerSpec.dispatch(source, replay: replay)
+      ordinary, baseline, original_header = LinuxSchedulerSpec.dispatch(reference, replay: replay)
+      header.should eq(original_header)
+      ordinary.should contain("@ad_spawn(")
+      ordinary.should contain("@ad_join(")
+      if replay
+        step.should eq(ordinary)
+        product.should eq(baseline)
+      else
+        step.should_not contain("@ad_spawn(")
+        step.should_not contain("@ad_join(")
+        step.should contain("@llvm.smul.with.overflow.i32(")
+        step.should contain("@llvm.sadd.with.overflow.i32(")
+        product.should_not eq(baseline)
+      end
+    end
+  end
+
+  it "keeps the scheduler when suspension, handles, recursion or retained slots are possible" do
+    worker = "async def one() : Int32 no alloc\n 1\nend\n"
+    caller = "fun entry() : Int32 no alloc\n scope do\n await one()\n end\nend\n"
+    sibling = worker + caller.sub("await one()", "other = one()\n await one()")
+    LinuxSchedulerSpec.dispatch(sibling).first.scan("@ad_spawn(").size.should eq(2)
+    {worker.sub(" 1", " sleep_ms(1)\n 1") + caller,
+     worker + caller.sub("await one()", "job = one()\n await job"),
+     worker.sub(" 1", " scope do\n await one()\n end") + caller,
+     worker + caller.sub("await one()", "await one()\n" * 64),
+     worker + caller.sub("await one()", "while false\n await one()\n end\n 1"),
+     worker + worker.sub("one()", "unused()") + caller}.each do |source|
+      step = LinuxSchedulerSpec.dispatch(source).first
+      step.should contain("@ad_spawn(")
+      step.should contain("@ad_join(")
+    end
+  end
+
+  it "charges the root task, nested worker scopes and expansion size before eliding" do
+    worker = "async def one() : Int32 no alloc\n 1\nend\n"
+    caller = "fun entry() : Int32 no alloc\n scope do\n await one()\n end\nend\n"
+    full = worker + caller.sub("await one()", "await one()\n" * 63)
+    LinuxSchedulerSpec.dispatch(full).first.should_not contain("@ad_spawn(")
+
+    scoped = worker.sub(" 1", " scope do\n 1\n end")
+    {63, 64}.each do |depth|
+      source = scoped + "fun entry() : Int32 no alloc\n" + "scope do\n" * depth + "await one()\n" + "end\n" * (depth + 1)
+      step = LinuxSchedulerSpec.dispatch(source).first
+      step.includes?("@ad_spawn(").should eq(depth == 64)
+    end
+
+    repeated = worker.sub(" 1", " 1 + 1 + 1 + 1 + 1 + 1") + caller.sub("await one()", "await one()\n" * 6)
+    LinuxSchedulerSpec.dispatch(repeated).first.should contain("@ad_spawn(")
+  end
+
+  it "bounds expression depth across workers even when every source body is shallow" do
+    # Both call graphs fit the task and scope tables. Expanding the second
+    # would nest more than 2,600 parentheses in a single expression.
+    {0, 42}.each do |groups|
+      workers = (0...63).map do |i|
+        arg = i == 0 ? "seed" : "await layer#{i - 1}(seed)"
+        expression = "(" * groups + arg + ")" * groups
+        "async def layer#{i}(seed : Int32) : Int32 no alloc\n scope do\n #{expression}\n end\nend\n"
+      end
+      source = workers.join + "fun chain(seed : Int32) : Int32 no alloc\n scope do\n await layer62(seed)\n end\nend\n"
+      step = LinuxSchedulerSpec.dispatch(source).first
+      step.includes?("@ad_spawn(").should eq(groups > 0)
+    end
+  end
+
+  it "rejects an allocation injected into the actual elided dispatcher before publication" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-elided-effect") do |dir|
+      path, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_step")
+      source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/elision.adm"))
+      result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path)
+      LinuxSchedulerSpec.step(ir).should_not contain("@ad_spawn(")
+      diagnostic = result.diagnostic.not_nil!
+      diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+      diagnostic.message.should contain("unverified call malloc in ad_step")
+      Dir.children(dir).sort.should eq(%w(main.adm tools))
+    end
+  end
+
   %w(ad_first_success ad_race_decide ad_issue_ticket ad_all_settled ad_then
     ad_as_completed ad_next_completed ad_notify_completed ad_settlement_child ad_settlement_row
     ad_spawn ad_scope_enter ad_scope_leave ad_scope_release ad_scope_abort
@@ -95,28 +224,7 @@ describe "Linux scheduler no alloc publication" do
     ad_replay_poll ad_replay_transfer ad_replay_dispatch).each do |helper|
     it "refuses an allocation in #{helper} before publishing the scheduler" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-race-effect") do |dir|
-        path, document = LinuxSchedulerSpec.local_profile(dir, "aarch64")
-        clang = document["tools"]["clang"].as_h
-        wrapper = File.join(File.dirname(path), "test-clang")
-        # Inject into the actual unoptimized dispatcher module. An unused
-        # allocation can disappear under O2, so a clean object is insufficient.
-        File.write(wrapper, <<-SH)
-          #!/bin/sh
-          set -eu
-          "#{clang["path"].as_s}" "$@"
-          for output do :; done
-          case "$output" in
-            */build/scheduled.ll)
-              awk '{print} /^define internal .*@#{helper}[(]/ { print "  %unexpected = call ptr @malloc(i64 16)" }
-                END { print "declare ptr @malloc(i64)" }' "$output" > "$output.tmp"
-              mv "$output.tmp" "$output"
-              ;;
-          esac
-          SH
-        File.chmod(wrapper, 0o700)
-        clang["path"] = JSON::Any.new(wrapper)
-        clang["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(wrapper)))
-        File.write(path, document.to_json)
+        path, _ = LinuxSchedulerSpec.observe_ir(dir, helper)
         replay = helper.starts_with?("ad_replay_")
         fixture = case helper
                   when "ad_as_completed", "ad_next_completed", "ad_notify_completed", "ad_settlement_child", "ad_settlement_row"

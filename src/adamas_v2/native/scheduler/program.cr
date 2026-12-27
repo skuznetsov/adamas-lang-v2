@@ -163,6 +163,7 @@ module AdamasV2
         statements(function_body(worker.node), true, worker.node)
       end
       propagate_access
+      elide_serial_awaits(body, export) if !replay? && no_alloc? && @tree.first_async_worker_span
       if replay?
         reject(root, "scheduler replay requires a named no alloc export") unless export && no_alloc?
         @name = "#{@name}_replay"
@@ -263,7 +264,10 @@ module AdamasV2
 
     private def allocate(node : SyntaxNode, kind : Kind = Kind::Int) : Int32
       slot = @frame.slots
-      reject(node, "a scheduled task exceeds 64 scalar frame slots") if kind.width > 64 - slot
+      if kind.width > 64 - slot
+        raise ElisionFrameFull.new if @elision
+        reject(node, "a scheduled task exceeds 64 scalar frame slots")
+      end
       @frame.slots += kind.width
       slot
     end

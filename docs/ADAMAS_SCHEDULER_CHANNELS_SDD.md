@@ -131,6 +131,11 @@ runtime, the manifested toolchain and the selected kernel ABI.
    uses the existing worker launch, argument copy and descriptor move.
    Even an uncalled async worker is checked. The native compiler rejects
    any async declaration that would fall through to a scalar route.
+   [Immediate await elision](ADAMAS_SCHEDULER_SDD.md#eliding-immediate-awaits)
+   runs only after ordinary lowering has checked every worker, argument
+   and frame. It can replace the dispatcher cases without changing
+   source admission, the host effect set or the public ABI. The final
+   dispatcher goes through the same IR and object checks below.
 2. The [runtime](../src/adamas_v2/native/scheduler/runtime.c) keeps queues,
    frames, pending values, descriptor ownership, poll arrays and byte
    buffers in bounded automatic storage. Only the operations present in
@@ -401,8 +406,9 @@ The `timeline`, `settled`, `continuations`,
 [`completions`](../spec/native/fixtures/hosted_scheduler/completions.c),
 [`awaiting`](../spec/native/fixtures/hosted_scheduler/awaiting.c),
 [`listening`](../spec/native/fixtures/hosted_scheduler/listening.c),
-[`multiplex`](../spec/native/fixtures/hosted_scheduler/multiplex.c) and
-[`regions`](../spec/native/fixtures/hosted_scheduler/regions.c)
+[`multiplex`](../spec/native/fixtures/hosted_scheduler/multiplex.c),
+[`regions`](../spec/native/fixtures/hosted_scheduler/regions.c) and
+[`elision`](../spec/native/fixtures/hosted_scheduler/elision.c)
 clients each link a native export and its replay counterpart. Each
 invocation checks the allocation and release counters. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
 also insert a call to `malloc` inside the unoptimized LLVM bodies of the
@@ -423,8 +429,13 @@ For the async collector, allocation mutations cover `ad_spawn`,
 `ad_scope_enter`, `ad_scope_leave`, `ad_scope_release` and `ad_scope_abort`.
 Each allocation mutation must report `NoAllocUnproven` for the affected
 helper and leave no published files. The tests also compare AArch64
-release objects and headers for `await` versus `.join` and for direct
-async calls versus explicit `spawn` in native and replay builds.
+release objects and headers for `await` versus `.join` and for
+overlapping async calls versus explicit `spawn` in native and replay builds.
+For the serial chain the tests inspect the body of `ad_step` before O2.
+Checked multiplication and addition remain. Only the native direct-await
+version omits both `ad_spawn` and `ad_join`. A separate mutation inserts
+`malloc` in that reduced body and requires rejection before publication.
+The explicit-task and direct-await replay objects must be byte-identical.
 
 The [heap witness](../spec/native/fixtures/hosted_scheduler/heap_probe.c)
 links a [test-only interposer](../spec/native/fixtures/hosted_scheduler/heap_observe.c).
