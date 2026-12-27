@@ -83,6 +83,17 @@ arm. A timeout or drained `receive_or(nil)` leaves `Channel.selected` at -1.
   batch. Only terminal results are copied into bounded frame storage.
   The collector reuses the join index. No additional per-task storage
   is required.
+- A [completion cursor](ADAMAS_SCHEDULER_SDD.md#results-in-completion-order)
+  stores one count and one handle per input position in the existing
+  frame. Delivered positions become zero, which is never a child ID.
+  Each read scans the remaining IDs for the earliest terminal ticket.
+  A delivered event costs one index word plus a settlement row. A parked
+  owner reuses the join index for the cursor base and the arm count for
+  the list length. The wake check reads IDs directly from the frame,
+  so the eight channel arms do not limit the list. Both checks take
+  linear time in the original list length. A cancellation walk issues
+  tickets in creation order and completes cleanup even on ticket exhaustion.
+  There are no additional task or run fields.
 - A [continuation](ADAMAS_SCHEDULER_SDD.md#nested-continuations) occupies
   one ordinary task slot. Its entry step reuses the same wait state and
   join index as settlement. Before executing the block it checks the
@@ -369,11 +380,13 @@ oracle, interrupted poll, untouched errno and buffers next to a protected
 page, including intentional EFAULT cases. The object tests mutate guard
 loads, failure edges, branch targets, relocations and trap instructions.
 
-The `timeline`, `settled` and `continuations` clients each link a native
-export and its replay counterpart. Each invocation checks the allocation
-and release counters. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
+The `timeline`, `settled`, `continuations` and
+[`completions`](../spec/native/fixtures/hosted_scheduler/completions.c)
+clients each link a native export and its replay counterpart. Each
+invocation checks the allocation and release counters. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
 also insert a call to `malloc` inside the unoptimized LLVM bodies of the
-replay helpers, batch collector and continuation step. Each mutation must
+replay helpers, batch collector, continuation step, cursor registration,
+next delivery, wake check, child validation and row copy. Each mutation must
 report `NoAllocUnproven` for the affected helper and leave no published files.
 
 The [heap witness](../spec/native/fixtures/hosted_scheduler/heap_probe.c)

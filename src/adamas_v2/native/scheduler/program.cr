@@ -51,6 +51,7 @@ module AdamasV2
     @has_failure = false
     @has_race = false
     @has_settlement = false
+    @has_completions = false
     @has_continuation = false
     @has_io = false
     @has_timer = false

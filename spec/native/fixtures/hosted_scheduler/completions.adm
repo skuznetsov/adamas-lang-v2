@@ -1,0 +1,78 @@
+enum WorkError
+  Failed(code : Int32)
+end
+
+def work(value : Int32, should_fail : Bool, gate : Channel(Int32),
+         started : Channel(Int32), should_block : Bool) : Int32 fails WorkError no alloc
+  if should_block
+    started.send(value)
+    gate.receive
+  end
+  if should_fail
+    fail => WorkError::Failed(value)
+  end
+  value
+end
+
+fun completions() : Int32 no alloc
+  scope do
+    gate = Channel(Int32).new
+    cancel_gate = Channel(Int32).new
+    started = Channel(Int32).new
+    blocked = spawn work(31, false, gate, started, true)
+    cancelled_job = spawn work(44, false, cancel_gate, started, true)
+    first_started = started.receive
+    second_started = started.receive
+    if first_started + second_started != 75
+      return -1
+    end
+
+    early_failure = spawn work(22, true, gate, started, false)
+    pending = Task.as_completed({blocked, cancelled_job, early_failure})
+    if pending.remaining != 3
+      return -2
+    end
+
+    total = 0
+    entry = pending.next
+    if pending.remaining != 2 || entry.index != 2
+      return -3
+    end
+    match entry.result
+    when ok then return -4
+    when WorkError::Failed(code) then
+      if code != 22
+        return -5
+      end
+      total = total * 10 + 2
+    when cancelled then return -6
+    end
+
+    cancelled_job.cancel
+    entry = pending.next
+    if pending.remaining != 1 || entry.index != 1
+      return -7
+    end
+    match entry.result
+    when ok then return -8
+    when WorkError::Failed(ignored) then return -9
+    when cancelled then total = total * 10 + 3
+    end
+
+    gate.send(1)
+    entry = pending.next
+    if pending.remaining != 0 || entry.index != 0
+      return -10
+    end
+    match entry.result
+    when ok(value) then
+      if value != 31
+        return -11
+      end
+      total = total * 10 + 1
+    when WorkError::Failed(ignored) then return -12
+    when cancelled then return -13
+    end
+    total
+  end
+end

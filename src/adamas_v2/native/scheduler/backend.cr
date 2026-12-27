@@ -41,6 +41,7 @@ module AdamasV2
         io << "#define AD_HAS_SCOPE " << (@has_scope ? 1 : 0) << "\n"
         io << "#define AD_HAS_FAILURE " << (@has_failure ? 1 : 0) << "\n"
         io << "#define AD_HAS_RACE " << (@has_race ? 1 : 0) << "\n"
+        io << "#define AD_HAS_COMPLETIONS " << (@has_completions ? 1 : 0) << "\n"
         io << "#define AD_HAS_SETTLEMENT " << (@has_settlement ? 1 : 0) << "\n"
         io << "#define AD_HAS_CONTINUATION " << (@has_continuation ? 1 : 0) << "\n"
         io << "#define AD_HAS_IO " << (@has_io ? 1 : 0) << "\n"

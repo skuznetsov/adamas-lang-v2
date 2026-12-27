@@ -314,6 +314,58 @@ index outside the array returns INVALID with the index in detail. Each row
 takes one tag word plus space for the larger of the success and failure
 payloads. The array and live locals must fit in the existing 64-word frame.
 
+## Results in completion order
+
+Use `Task.as_completed` when the first answer can start useful work while
+other requests are still in flight. For example, keep the same three
+regional requests as above and record their original indices as they
+finish. With the simulated delays the indices arrive in order 1, 2, 0.
+
+```crystal
+pending = Task.as_completed({first, second, third})
+order = 0
+total = 0
+while pending.remaining > 0
+  entry = pending.next
+  order = order * 10 + entry.index
+  match entry.result
+  when ok(value) then total += value
+  when RegionError::Unavailable(region, code) then total -= code
+  when cancelled then total -= 1
+  end
+end
+```
+
+The constructor accepts the same nonempty, homogeneous task lists as
+[`Task.all_settled`](#ordered-task-settlement). It snapshots the handles
+without waiting. Call `.next` on a named cursor in the owning scope.
+It waits only until one undelivered position has a terminal result.
+The event holds a zero-based input index and a by-value settlement.
+A failure or cancellation can arrive first. Reading never cancels a sibling.
+
+The scheduler records each transition to success, failure or cancellation,
+including before registration and while the reader is busy. The earliest
+undelivered transition wins. Equal clock readings follow scheduler order.
+Repeated handles share one transition and yield their positions in input
+order. Each cursor delivers each position once. Copying a cursor copies
+its current position set. The two copies advance independently without
+restarting any task.
+
+`.remaining` counts all undelivered positions, including those already
+ready. Reading past zero reports INVALID with the original input count in
+detail. A cursor carries task handles and cannot leave its scope. Both
+registration and delivery check the direct parent and active scope.
+Only delivery observes the corresponding typed failure. If the consumer
+stops early, ordinary scope exit still drains the children and reports
+any unobserved failure. Explicit early exits retain the usual
+[scope cancellation rules](#structured-task-scopes).
+
+The [channel example](../spec/native/fixtures/hosted_scheduler/completions.adm)
+can finish only if the caller receives the failed request before releasing
+the blocked request. A separate explicit cancellation produces the middle
+event. The [storage bounds](ADAMAS_SCHEDULER_CHANNELS_SDD.md#transfer-invariant-and-bounds)
+apply to the cursor, returned event and all live temporaries.
+
 ## Nested continuations
 
 Use `.join` to wait here. Use `.then` to register work that can start as
@@ -653,6 +705,15 @@ failed close and refusal of unproved effects. Run the Linux driver with
 `--case first_success` and `--case first_pipe` separately. The latter
 uses two real pipes and checks both EOF orders, an open empty loser,
 a zero byte and a partially consumed losing read.
+The [completion tests](../spec/native/adamas_scheduler_completion_spec.cr)
+vary two input times independently from 0 through 7 ms. If one input
+arrives at 2 ms and the other at 4 ms, three milliseconds of work after
+the first delivery must finish at 5 ms with both results available. A native
+test admits a byte to one of two pipes. Only the consumer of that byte
+can write to the other pipe. Both orders must succeed. The suite also
+exercises a parked reader, repeated positions, cursor copies, partial reads
+and reuse. Run the Linux driver with `--case completions` to check the
+native and replay exports together with the heap counters.
 In ordinary builds the [deadline tests](../spec/native/fixtures/hosted_scheduler/deadlines.c)
 control the monotonic clock to exercise equal deadlines, overflow and
 timer removal after a commit. The [event tests](../spec/native/fixtures/hosted_scheduler/events.c)

@@ -169,6 +169,7 @@ module AdamasV2
       if path?(receiver, "Task")
         return first_success(node, args, allow_outcome) if node.name == "first_success"
         return all_settled(node, args) if node.name == "all_settled"
+        return as_completed(node, args) if node.name == "as_completed"
       end
       if path?(receiver, "Channel")
         if node.name == "selected" && args.empty?
@@ -190,6 +191,9 @@ module AdamasV2
         reject(node, "unknown scheduled Channel operation")
       end
       object = expression(receiver)
+      if row = object.kind.completion_row
+        return completion_read(node, receiver, object, row, args)
+      end
       if node.name == "size" && args.empty? && settlement_array?(object.kind)
         return Value.new(object.kind.fields.size.to_s, Kind::Int)
       end

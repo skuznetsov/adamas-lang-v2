@@ -274,6 +274,24 @@ static void ad_scope_leave(ad_run *r, ad_task *t)
 
 static uint64_t ad_bit(int id) { return UINT64_C(1) << id; }
 
+#if AD_HAS_COMPLETIONS
+/* Only the parent may wait on this cursor. Its frame is stable while
+ * parked. The cursor can have more positions than a channel select. */
+static void ad_notify_completed(ad_run *r, ad_task *child)
+{
+    if (!child->group) return;
+    ad_task *owner = &r->tasks[child->parent];
+    if (owner->state != AD_NEXT) return;
+    int id = (int)(child - r->tasks);
+    for (int i = 0; i < owner->arms; ++i) {
+        if (owner->v[owner->join_id + 1 + i] == id) {
+            ad_wake(r, owner);
+            return;
+        }
+    }
+}
+#endif
+
 /* Creation order is topological even when a new child reuses a lower
  * index. Keep completed ancestors in the traversal. Only scoped edges
  * propagate cancellation. Stop all victims before observing any joins. */
@@ -287,10 +305,17 @@ static void ad_cancel_tree(ad_run *r, uint64_t victims)
             victims |= ad_bit(id);
         if (!(victims & ad_bit(id)) || task->state == AD_DONE || task->state == AD_STOPPED)
             continue;
+#if AD_HAS_COMPLETIONS
+        /* Ticket exhaustion must not interrupt cancellation cleanup. */
+        (void)ad_issue_ticket(r, task);
+#endif
         task->state = AD_STOPPED;
         task->deadline = 0;
         ad_drop_fd(r, task);
         ad_member_done(r, task);
+#if AD_HAS_COMPLETIONS
+        ad_notify_completed(r, task);
+#endif
     }
     for (i = 0; i < r->count; ++i) {
         ad_task *waiter = &r->tasks[i];
@@ -343,7 +368,7 @@ static void ad_race_decide(ad_run *r, ad_task *t);
 static void ad_finish(ad_run *r, ad_task *t, int32_t result)
 {
     int i, id = (int)(t - r->tasks);
-#if AD_HAS_RACE
+#if AD_HAS_RACE || AD_HAS_COMPLETIONS
     if (!ad_issue_ticket(r, t)) return;
 #endif
     t->result = result;
@@ -352,6 +377,9 @@ static void ad_finish(ad_run *r, ad_task *t, int32_t result)
     ad_drop_fd(r, t);
 #if AD_HAS_SCOPE
     ad_member_done(r, t);
+#endif
+#if AD_HAS_COMPLETIONS
+    ad_notify_completed(r, t);
 #endif
     for (i = 0; i < r->count; ++i) {
         ad_task *waiter = &r->tasks[i];
@@ -523,14 +551,51 @@ static void ad_then(ad_run *r, ad_task *t, int id, int dst, int width, int next)
 }
 #endif
 
+#if AD_HAS_SETTLEMENT || AD_HAS_COMPLETIONS
+static ad_task *ad_settlement_child(ad_run *r, ad_task *t, int id, int width)
+{
+    if (!t->active || id <= 0 || id >= r->count || r->tasks[id].state == AD_FREE ||
+        r->tasks[id].parent != (int)(t - r->tasks) || r->tasks[id].group != t->active) {
+        ad_fail(r, AD_INVALID, id);
+        return NULL;
+    }
+    ad_task *child = &r->tasks[id];
+#if AD_HAS_FAILURE
+    if (child->failure_width && child->failure_width != width) {
+        ad_fail(r, AD_INVALID, id);
+        return NULL;
+    }
+#else
+    (void)width;
+#endif
+    return child;
+}
+
+/* Only delivery observes a failure. Scanning pending positions and
+ * validating a new cursor must leave the scope's error check intact. */
+static void ad_settlement_row(ad_task *child, int32_t *row, int width)
+{
+    ad_zero(row, (size_t)(width ? width + 1 : 2) * sizeof(*row));
+    if (child->state == AD_STOPPED) {
+        row[0] = width ? 2 : 1;
+#if AD_HAS_FAILURE
+    } else if (child->failure_width) {
+        row[0] = 1;
+        ad_copy(row + 1, child->message, width);
+        child->observed = 1;
+#endif
+    } else {
+        row[1] = child->result;
+    }
+}
+#endif
+
 #if AD_HAS_SETTLEMENT
-/* The list has already been evaluated. All children remain runnable while
- * the collector waits on one live member. A cancelled child is a row, not
- * a failed join. No handle or reference survives in the result array. */
+/* All children remain runnable while the collector waits on one live member. */
 static int ad_all_settled(ad_run *r, ad_task *t, const int *ids, int count, int dst, int width)
 {
-    int i, pending = -1, owner = (int)(t - r->tasks);
-    if (!t->active || !ids || count <= 0 || !ad_local(dst) || width < 0 || width >= AD_LOCALS) {
+    int i, pending = -1;
+    if (!ids || count <= 0 || !ad_local(dst) || width < 0 || width >= AD_LOCALS) {
         ad_fail(r, AD_INVALID, 0);
         return 0;
     }
@@ -540,43 +605,68 @@ static int ad_all_settled(ad_run *r, ad_task *t, const int *ids, int count, int 
         return 0;
     }
     for (i = 0; i < count; ++i) {
-        int id = ids[i];
-        if (id <= 0 || id >= r->count || r->tasks[id].state == AD_FREE ||
-            r->tasks[id].parent != owner || r->tasks[id].group != t->active) {
-            ad_fail(r, AD_INVALID, id);
-            return 0;
-        }
-        ad_task *child = &r->tasks[id];
-#if AD_HAS_FAILURE
-        if (child->failure_width && child->failure_width != width) {
-            ad_fail(r, AD_INVALID, id);
-            return 0;
-        }
-#endif
+        ad_task *child = ad_settlement_child(r, t, ids[i], width);
+        if (!child) return 0;
         if (child->state != AD_DONE && child->state != AD_STOPPED && pending < 0)
-            pending = id;
+            pending = ids[i];
     }
     if (pending >= 0) {
         t->join_id = pending;
         t->state = AD_SETTLE;
         return 0;
     }
-    for (i = 0; i < count; ++i) {
-        ad_task *child = &r->tasks[ids[i]];
-        int32_t *row = &t->v[dst + i * stride];
-        ad_zero(row, (size_t)stride * sizeof(*row));
-        if (child->state == AD_STOPPED) {
-            row[0] = width ? 2 : 1;
-#if AD_HAS_FAILURE
-        } else if (child->failure_width) {
-            row[0] = 1;
-            ad_copy(row + 1, child->message, width);
-            child->observed = 1;
+    for (i = 0; i < count; ++i)
+        ad_settlement_row(&r->tasks[ids[i]], &t->v[dst + i * stride], width);
+    return 1;
+}
 #endif
-        } else {
-            row[1] = child->result;
+
+#if AD_HAS_COMPLETIONS
+static void ad_as_completed(ad_run *r, ad_task *t, const int *ids, int count, int base, int width)
+{
+    if (!ids || !ad_local(base) || count <= 0 || count >= AD_LOCALS - base) {
+        ad_fail(r, AD_INVALID, count);
+        return;
+    }
+    t->v[base] = count;
+    for (int i = 0; i < count; ++i) {
+        if (!ad_settlement_child(r, t, ids[i], width)) return;
+        t->v[base + 1 + i] = ids[i];
+    }
+}
+
+static int ad_next_completed(ad_run *r, ad_task *t, int base, int count, int dst, int width)
+{
+    if (!ad_local(base) || count <= 0 || count >= AD_LOCALS - base || !ad_local(dst) ||
+        width < 0 || width >= AD_LOCALS || (width ? width + 1 : 2) >= AD_LOCALS - dst ||
+        t->v[base] <= 0 || t->v[base] > count) {
+        ad_fail(r, AD_INVALID, count);
+        return 0;
+    }
+    int32_t *ids = &t->v[base + 1];
+    int index = -1;
+    ad_task *first = NULL;
+    for (int i = 0; i < count; ++i) {
+        if (!ids[i]) continue;
+        ad_task *child = ad_settlement_child(r, t, ids[i], width);
+        if (!child) return 0;
+        /* Repeated handles share a ticket. Take their positions in order. */
+        if ((child->state == AD_DONE || child->state == AD_STOPPED) &&
+            (!first || child->ticket < first->ticket)) {
+            first = child;
+            index = i;
         }
     }
+    if (!first) {
+        t->join_id = base;
+        t->arms = count;
+        t->state = AD_NEXT;
+        return 0;
+    }
+    t->v[dst] = index;
+    ad_settlement_row(first, &t->v[dst + 1], width);
+    ids[index] = 0;
+    --t->v[base];
     return 1;
 }
 #endif

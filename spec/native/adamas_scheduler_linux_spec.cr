@@ -51,7 +51,9 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
-  %w(ad_first_success ad_race_decide ad_issue_ticket ad_all_settled ad_then ad_replay_poll ad_replay_transfer ad_replay_dispatch).each do |helper|
+  %w(ad_first_success ad_race_decide ad_issue_ticket ad_all_settled ad_then
+    ad_as_completed ad_next_completed ad_notify_completed ad_settlement_child ad_settlement_row
+    ad_replay_poll ad_replay_transfer ad_replay_dispatch).each do |helper|
     it "refuses an allocation in #{helper} before publishing the scheduler" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-race-effect") do |dir|
         path, document = LinuxSchedulerSpec.local_profile(dir, "aarch64")
@@ -78,6 +80,8 @@ describe "Linux scheduler no alloc publication" do
         File.write(path, document.to_json)
         replay = helper.starts_with?("ad_replay_")
         fixture = case helper
+                  when "ad_as_completed", "ad_next_completed", "ad_notify_completed", "ad_settlement_child", "ad_settlement_row"
+                    "completions"
                   when "ad_all_settled" then "settled"
                   when "ad_then"        then "continuations"
                   else                       replay ? "first_pipe" : "first_success"
