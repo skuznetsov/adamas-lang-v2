@@ -33,7 +33,7 @@ module AdamasV2
       Value.new("0", Kind::Unit)
     end
 
-    private def expression(node : SyntaxNode) : Value
+    private def expression(node : SyntaxNode, *, allow_outcome = false) : Value
       args = children(node)
       case node.kind
       when .var?
@@ -56,7 +56,9 @@ module AdamasV2
       when .bool_literal?
         return Value.new(node.value == "true" ? "1" : "0", Kind::Bool)
       when .expressions_paren?
-        return expression(args.first) if args.size == 1
+        return expression(args.first, allow_outcome: allow_outcome) if args.size == 1
+      when .try_propagation?
+        return propagate_join(node, expression(args.first, allow_outcome: true))
       when .not?
         return Value.new("(!#{condition(args.first)})", Kind::Bool)
       when .and?, .or?
@@ -99,7 +101,7 @@ module AdamasV2
             return project_field(node, value, index)
           end
         when CallForm::Receiver, CallForm::ReceiverParenthesized
-          return receiver_call(node, args.shift, args)
+          return receiver_call(node, args.shift, args, allow_outcome)
         end
       end
       unproven(node, "unverified expression '#{node.name || node.kind}'") if @no_alloc
@@ -136,7 +138,7 @@ module AdamasV2
       end
     end
 
-    private def receiver_call(node : SyntaxNode, receiver : SyntaxNode, args : Array(SyntaxNode)) : Value
+    private def receiver_call(node : SyntaxNode, receiver : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool) : Value
       if (receiver.kind.generic_application? || receiver.kind.path?) && node.name == "new"
         kind = resolve_type(receiver)
         if element = kind.element
@@ -197,6 +199,11 @@ module AdamasV2
           return effect("ad_close(r, #{id});") if args.empty?
         end
       when .task?
+        if (failure = object.kind.failure) && node.name.in?("join", "join_for")
+          reject(node, "fallible tasks require an untimed join") unless node.name == "join" && args.empty?
+          reject(node, "a fallible join requires match or try") unless allow_outcome
+          return join_outcome(node, id, failure)
+        end
         if node.name == "join" && args.empty?
           return output(node) { |dst| "ad_join(r, t, #{id}, #{dst}, -1, 0);" }
         end
@@ -289,7 +296,7 @@ module AdamasV2
         value.words
       end.flatten
       mask = move_mask(call, transfer)
-      output(call, Kind::Task) do |dst|
+      output(call, worker.task) do |dst|
         setup = args.map_with_index { |arg, index| "r->tasks[t->v[#{dst}]].v[#{index}] = #{arg};" }.join(" ")
         "ad_spawn(r, t, #{worker.entry}, #{dst}, #{mask}); if (!r->error) { #{setup} }"
       end

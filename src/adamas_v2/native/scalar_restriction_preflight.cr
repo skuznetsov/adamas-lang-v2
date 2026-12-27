@@ -56,11 +56,11 @@ module AdamasV2
       end
     end
 
-    # The scheduler has its own whole-run no alloc proof. No other
-    # contract or cleanup obligation may leave its existing admission path.
+    # A selected scheduler checks every worker's failure channel and
+    # whole-run no alloc obligation. Keep other contracts on their own paths.
     def scheduler_eligible? : Bool
-      !@failure && !@no_raise_root && !@no_raise_method && !@method_contract &&
-        !@cleanup && !@user_contract && (!@required || @root_contract)
+      !@no_raise_root && !@no_raise_method && !@method_contract &&
+        !@cleanup && !@user_contract && (!@required || @root_contract || @failure)
     end
 
     # Preserve the full native instance profile for standalone reference

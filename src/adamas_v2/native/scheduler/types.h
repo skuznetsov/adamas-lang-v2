@@ -48,6 +48,9 @@ enum { AD_READY, AD_RUNNING, AD_SEND, AD_RECV, AD_SLEEP, AD_READ, AD_WRITE,
 typedef struct {
     int32_t v[AD_LOCALS], message[AD_LOCALS], result;
     int pc, state, dst, join_id;
+#if AD_HAS_FAILURE
+    int failure_width, observed;
+#endif
 #if AD_HAS_SCOPE
     int parent, group, active;
 #endif

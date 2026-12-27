@@ -1,0 +1,25 @@
+enum WriteError
+  AfterByte(value : Int32)
+end
+
+def deliver(output : BorrowedInt32, value : Int32) : Int32 fails WriteError no alloc
+  count = output.await_write(value, 1)
+  if value == 0
+    fail => WriteError::AfterByte(value)
+  end
+  count
+end
+
+fun typed_pipe(input : BorrowedInt32, output : BorrowedInt32, value : Int32) : Int32 no alloc
+  job = spawn deliver(output, value)
+  marker = 0
+  match job.join
+  when ok(count) then marker = count
+  when WriteError::AfterByte(sent) then marker = 1000 + sent
+  end
+  byte = input.await_bytes(1)
+  if input.await_bytes(1) != -1
+    return -1
+  end
+  marker + byte
+end

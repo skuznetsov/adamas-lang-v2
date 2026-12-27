@@ -12,7 +12,7 @@ module AdamasV2
         @words.first
       end
     end
-    record Worker, node : SyntaxNode, params : Array(Tuple(String, Kind)), entry : Int32
+    record Worker, node : SyntaxNode, params : Array(Tuple(String, Kind)), entry : Int32, task : Kind
 
     private record TaskScope, base : Int32, tail : Bool, exits : Array(Int32)
 
@@ -25,6 +25,7 @@ module AdamasV2
       property moved = Set(Int32).new
       property depth = 0
       property? typed_result = false
+      property failure : Kind?
       property scopes = [] of TaskScope
       property loop_scopes = 0
       property loop_head : Int32? = nil
@@ -46,6 +47,7 @@ module AdamasV2
     @access = {} of Descriptor => Int32
     @sources = Hash(Descriptor, Array(Descriptor)).new { |h, k| h[k] = [] of Descriptor }
     @has_scope = false
+    @has_failure = false
     @has_io = false
     @has_timer = false
     @has_read = false
@@ -119,7 +121,7 @@ module AdamasV2
       body = [] of SyntaxNode
       reserve # Stable entry zero, even with named workers.
       statements.each do |node|
-        unless node.kind.function_def?
+        unless node.kind.function_def? || node.kind.method_def?
           reject(node, "a scheduled export admits only worker definitions at file scope") if export
           body << node
           next
@@ -132,10 +134,11 @@ module AdamasV2
           end
           @name = name
           @span = node.name_span || node.span
-          @params = signature(node, true)
+          @params = signature(node, true).first
           body = function_body(node)
         else
-          @workers[name] = Worker.new(node, signature(node, false), reserve)
+          params, task = signature(node, false)
+          @workers[name] = Worker.new(node, params, reserve, task)
         end
       end
       @frame = frame_for(@params, export)
@@ -144,6 +147,7 @@ module AdamasV2
       @workers.each do |name, worker|
         @scope_name = name
         @frame = frame_for(worker.params, worker.node)
+        @frame.failure = worker.task.failure
         jump(worker.entry, @cases.size)
         statements(function_body(worker.node), true, worker.node)
       end
@@ -167,16 +171,26 @@ module AdamasV2
       end
     end
 
-    private def signature(node : SyntaxNode, exported : Bool) : Array(Tuple(String, Kind))
+    private def signature(node : SyntaxNode, exported : Bool) : Tuple(Array(Tuple(String, Kind)), Kind)
       parts = children(node)
-      reject(node, "scheduled functions require a plain signature without effects or contracts") unless parts.size == 2 && parts.first.kind.function_signature? && parts.last.kind.function_body?
+      plain = parts.size == 2 && parts.first.kind.function_signature? && parts.last.kind.function_body?
+      fallible = !exported && parts.size == 2 && parts.first.kind.method_signature? && parts.last.kind.method_body? &&
+                 !node.visibility && !node.is_abstract
+      reject(node, "scheduled functions require a plain signature or a fallible root worker") unless plain || fallible
       items = children(parts.first)
       items.pop if items.last?.try(&.kind.no_alloc_restriction?)
+      task = Kind::Task
+      if fallible
+        marker = items.pop?
+        reject(node, "expected a scheduled worker with a fails clause") unless marker && marker.kind.failure_restriction?
+        task = worker_task(marker)
+      end
       reject(node, "scheduled functions must return Int32") unless !items.empty? && path?(items.last, "Int32")
       items.pop
       names = Set(String).new
-      items.map do |param|
-        unless param.kind.parameter? && param.child_count == 1 && !param.external_parameter_name && (name = param.name) && names.add?(name)
+      params = items.map do |param|
+        expected = fallible ? param.kind.method_parameter? : param.kind.parameter?
+        unless expected && param.child_count == 1 && !param.external_parameter_name && (name = param.name) && names.add?(name)
           reject(param, "expected a unique, typed scheduled function parameter")
         end
         type = children(param).first
@@ -191,6 +205,7 @@ module AdamasV2
                end
         {name, kind}
       end
+      {params, task}
     end
 
     private def frame_for(params : Array(Tuple(String, Kind)), declaration : SyntaxNode?) : Frame
@@ -364,6 +379,12 @@ module AdamasV2
           jump(reserve, head)
         end
         return
+      when .failure_return?
+        kind = @frame.failure
+        reject(node, "a scheduled failure requires an enclosing fails clause") unless kind
+        fail_worker(typed_value(parts.first, kind))
+        @frame.slots = base
+        return
       when .return?
         reject(node, "a scheduled return requires one Int32") unless parts.size == 1
         result = integer(parts[0])
@@ -399,6 +420,7 @@ module AdamasV2
         value = Value.new("0", Kind::Unit)
       else
         value = expression(node)
+        reject(node, "a fallible task handle cannot be discarded") if value.kind.failure
         emit("(void)(#{value.code});") unless tail || value.kind.unit?
         @frame.slots = base
       end

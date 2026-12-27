@@ -155,6 +155,81 @@ ready entries and retains the order of runnable siblings. It also compacts
 surviving FIFOs in buffer order. No task retains a pool pointer across a
 step. Reused task slots are zeroed before the parent snapshot is installed.
 
+## Typed worker failures
+
+A named worker can declare a recoverable error. The handle carries its
+error type until the caller matches or propagates the result.
+
+```crystal
+enum DecodeError
+  Invalid
+  Bad(code : Int32)
+end
+
+def decode(x : Int32) : Int32 fails DecodeError no alloc
+  if x == -1
+    fail => DecodeError::Invalid
+  end
+  if x < 0
+    fail => DecodeError::Bad(x)
+  end
+  x + 1
+end
+
+def forward(x : Int32) : Int32 fails DecodeError
+  job = spawn decode(x)
+  try job.join
+end
+
+fun example(x : Int32) : Int32 no alloc
+  job = spawn forward(x)
+  match job.join
+  when ok(value) then value
+  when DecodeError::Invalid then 17
+  when DecodeError::Bad(code) then code
+  end
+end
+```
+
+For inputs 41, -1 and -73 this export returns OK with values 42, 17 and
+-73. The last two values are the caller's recovery policy. The worker
+retains a tagged failure even when its payload equals a possible success.
+
+- The worker's success type is Int32. Its `fails` clause accepts Int32,
+  Bool or a set of distinct declared error enums with implicit ordinals
+  and bounded scalar or nested enum payloads. The
+  [declared domain checker](../src/adamas_v2/native/declared_failure_domain.cr)
+  checks the set before layout normalization. Handles cannot escape in an
+  error. A typed task handle has type `Task(E)`, including inside a channel
+  or a captured aggregate. A plain `Task` cannot erase that type.
+- Match a fallible join directly. Cover success with `ok` or `ok(value)`
+  and all errors with patterns or a final `else`. A guarded arm alone
+  cannot establish coverage. Bindings are read-only. A bare fallible spawn,
+  a bare fallible join and a timed fallible join are rejected.
+- Inside a fallible named worker, `try job.join` yields the success word
+  or propagates the error. The receiving worker must admit every possible
+  source error. Widening an enum set preserves the owner and variant,
+  remaps the set tag and clears padding. Propagation cancels the scopes
+  exited by the worker and releases owned descriptors before waking
+  joiners. Anonymous blocks and the C entry cannot propagate a failure.
+- Every waiting or later joiner sees the same result until scope exit.
+  A completed error must be observed by at least one join continuation.
+  Otherwise scope release or final cleanup reports INVALID with the task
+  index in `detail`, preserving any earlier run failure. Cancelling an
+  already completed task leaves its result intact. Joining a stopped task,
+  overflow, I/O and cleanup failures retain their run-wide statuses.
+
+The [lowering](../src/adamas_v2/native/scheduler/failures.cr) keeps a
+private outcome tag followed by either the success word or the complete
+error in the joiner's frame. A finished worker reuses its suspended
+message buffer for the immutable error. The two per-task fields for
+width and observation are enabled by a fallible worker or a `Task(E)`
+type. With scopes and timers enabled on Darwin arm64, this raises
+`sizeof(ad_run)` from 60,744 to 61,256 bytes. Every build checks the
+65,536-byte limit on that structure. The 64-word frame limit includes
+live locals, the outcome and temporaries.
+The exported result layout and status numbers are unchanged.
+
 ## Task lifetime and wait semantics
 
 - `spawn do ... end` snapshots local values. Assignments in a child stay
@@ -162,17 +237,17 @@ step. Reused task slots are zeroed before the parent snapshot is installed.
   objects. `spawn produce(ch, n)` starts a declared `def` with typed
   arguments. Workers accept copyable message types and moved
   BorrowedInt32 descriptors.
-  Named workers and exports must produce Int32 through a final expression
-  or explicit return on every path. An empty arm of a final `match` cannot
+  Successful paths of named workers and exports produce Int32 through a
+  final expression or explicit return. An empty arm of a final `match` cannot
   supply that result. An empty anonymous block or one ending with an effect
   such as `send` completes with zero. A local first bound inside a branch or loop stays
   in that scope. Initialize it before the branch to retain updates.
-- `task.join` can be repeated. `task.join_for(ms, fallback)` gives up the
-  wait without cancelling the task. `task.cancel` is idempotent. Outside
+- `task.join` can be repeated. For plain tasks, `task.join_for(ms, fallback)`
+  gives up the wait without cancelling the task. `task.cancel` is idempotent. Outside
   structured scopes it retains single-target semantics for unscoped children.
   Joining a cancelled task from a surviving task fails the run.
   A successful root return waits for every live
-  task, including workers without a handle. The first unhandled failure
+  task, including workers without a handle. The first run-wide failure
   stops the run and releases its descriptors.
 - `yield_now()` hands control to the scheduler. `sleep_ms(ms)` waits for a
   monotonic deadline. All durations are nonnegative Int32 milliseconds.
@@ -338,12 +413,12 @@ macros in `<unistd.h>`. Use a different export name in such cases.
 
 | Status suffix | Meaning |
 | --- | --- |
-| OK | All remaining tasks completed successfully |
+| OK | The root succeeded and all completed worker errors were observed |
 | DEADLOCK | Only internal waiters remain, with no timer or pending I/O |
 | CLOSED | Send on a closed channel or unhandled drained receive |
 | CANCELLED | A join observed cancellation |
 | LIMIT | Channel capacity, FIFO storage or run identity limit exceeded |
-| INVALID | Invalid arguments, ownership, choice, width, duration or cross-scope handle send |
+| INVALID | Invalid arguments, ownership, choice, width, duration, cross-scope handle send or an unobserved worker error |
 | IO / CLOCK / CLOSE | System failure with errno in detail |
 | SHORT | Partial word at EOF |
 | OVERFLOW | Checked integer arithmetic overflow |
@@ -363,6 +438,11 @@ a wrapped ready queue and interleaved scopes. The [descriptor test](../spec/nati
 cancels a completed parent with a parked reader and checks descriptor
 reuse across calls. Run the Linux scheduler driver in both modes with
 `--case scoped`, `cascade`, `interleaved`, `scoped_io` and `heap_probe`.
+The [typed join tests](../spec/native/adamas_scheduler_failure_spec.cr)
+compare direct calls and joins, including guard coverage, incompatible
+error sets, slot reuse and dead effects. Add `--case typed_join` and
+`--case typed_pipe` to the Linux runs. The latter requires the parent to
+read a byte and EOF from a pipe whose writer succeeded or failed.
 In ordinary builds the [deadline tests](../spec/native/fixtures/hosted_scheduler/deadlines.c)
 control the monotonic clock to exercise equal deadlines, overflow and
 timer removal after a commit. The [event tests](../spec/native/fixtures/hosted_scheduler/events.c)

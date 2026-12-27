@@ -1,0 +1,157 @@
+enum DecodeError
+  Invalid
+  Bad(code : Int32)
+end
+
+def decode(x : Int32) : Int32 fails DecodeError no alloc
+  if x == -127
+    i = 0
+    while i < 8
+      yield_now()
+      i += 1
+    end
+  end
+  if x == -1
+    fail => DecodeError::Invalid
+  end
+  if x < 0
+    fail => DecodeError::Bad(x)
+  end
+  x + 1
+end
+
+def forward(x : Int32) : Int32 fails DecodeError
+  scope do
+    gate = Channel(Int32).new
+    blocked = spawn do
+      gate.receive
+    end
+    job = spawn decode(x)
+    result = try job.join
+    blocked.cancel
+    result
+  end
+end
+
+def observe(job : Task(DecodeError)) : Int32
+  match job.join
+  when ok(value) then value
+  when DecodeError::Invalid then -1
+  when DecodeError::Bad(code) then code
+  end
+end
+
+fun typed_join(mode : Int32) : Int32 no alloc
+  if mode == 3
+    job = spawn decode(41)
+    first = spawn observe(job)
+    original = first.join
+    yield_now()
+    match job.join
+    when ok(value) then return original + value
+    else return 99
+    end
+  end
+  if mode == 4
+    job = spawn decode(-127)
+    left = spawn observe(job)
+    right = spawn do
+      match job.join
+      when ok(value) then value
+      when DecodeError::Invalid then -1
+      when DecodeError::Bad(code) then code
+      end
+    end
+    return left.join + right.join
+  end
+  if mode == 5
+    rounds = 0
+    total = 0
+    negative = false
+    while rounds < 160
+      scope do
+        x = 41
+        if negative
+          x = 0 - rounds - 10
+        end
+        job = spawn decode(x)
+        match job.join
+        when ok(value) then total += value
+        when DecodeError::Invalid then return 99
+        when DecodeError::Bad(code) then total += code
+        end
+        negative = !negative
+      end
+      rounds += 1
+    end
+    return total
+  end
+  if mode == 6 || mode == 9
+    x = -73
+    if mode == 9
+      x = 41
+    end
+    job = spawn forward(x)
+    match job.join
+    when ok(value) then return value
+    when DecodeError::Invalid then return 99
+    when DecodeError::Bad(code) then return 0 - code
+    end
+  end
+  if mode == 12
+    outside = Channel(Task(DecodeError)).new(1)
+    scope do
+      job = spawn decode(41)
+      outside.send(job)
+    end
+    return 99
+  end
+  if mode == 13
+    job = spawn decode(-73)
+    reader = spawn observe(job)
+    first = reader.join
+    job.cancel
+    match job.join
+    when ok then return 99
+    when DecodeError::Invalid then return 99
+    when DecodeError::Bad(code) then return first + code
+    end
+  end
+  if mode == 10
+    scope do
+      seen = spawn decode(-1)
+      match seen.join
+      when ok then return 99
+      when DecodeError::Invalid then yield_now()
+      when DecodeError::Bad(code) then return 99
+      end
+    end
+    scope do
+      unobserved = spawn decode(-1)
+    end
+    return 99
+  end
+  if mode == 11
+    unobserved = spawn decode(-1)
+    return 99
+  end
+  x = 41
+  if mode == 1
+    x = -1
+  end
+  if mode == 2
+    x = -73
+  end
+  if mode == 8
+    x = 2147483647
+  end
+  job = spawn decode(x)
+  if mode == 7
+    job.cancel
+  end
+  match job.join
+  when ok(value) then value
+  when DecodeError::Invalid then -1
+  when DecodeError::Bad(code) then code
+  end
+end

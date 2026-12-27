@@ -11,11 +11,13 @@ module AdamasV2
     getter alternatives : Array(SchedulerValueType)
     getter? indexed : ::Bool
     getter? handles : ::Bool
+    getter failure : SchedulerValueType?
+    getter outcome : SchedulerValueType?
 
     def initialize(@name : String, @width = 1, *, @element = nil, @fields = [] of SchedulerValueType,
                    @variants = {} of String => Array(SchedulerValueType), @indexed = false,
-                   @alternatives = [] of SchedulerValueType)
-      @handles = @name == "Task" || !@element.nil? || @fields.any?(&.handles?) ||
+                   @alternatives = [] of SchedulerValueType, @failure = nil, @outcome = nil)
+      @handles = @name == "Task" || !@failure.nil? || !@element.nil? || @fields.any?(&.handles?) ||
                  @variants.any? { |_, fields| fields.any?(&.handles?) } || @alternatives.any?(&.handles?)
     end
 
@@ -38,7 +40,7 @@ module AdamasV2
     end
 
     def task? : ::Bool
-      self == Task
+      self == Task || !@failure.nil?
     end
 
     def unit? : ::Bool
@@ -217,6 +219,9 @@ module AdamasV2
       case name
       when "Tuple"
         tuple_type(node, args)
+      when "Task"
+        reject(node, "expected Task(E) with one failure type") unless args.size == 1
+        task_type(node, args.first)
       when "Channel"
         reject(node, "expected Channel(T) with one element type") unless args.size == 1
         key = application(node, name, args)

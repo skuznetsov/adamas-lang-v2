@@ -1,0 +1,111 @@
+module AdamasV2
+  private class SchedulerProgram
+    @failure_domains : DeclaredFailureDomains?
+
+    # The scalar signature checker owns the failure grammar. Resolve it
+    # before scheduled union normalization can erase duplicate arms or aliases.
+    private def worker_task(marker : SyntaxNode) : Kind
+      type = children(marker).first
+      return task_type(marker, Kind::Int) if path?(type, "Int32")
+      return task_type(marker, Kind::Bool) if path?(type, "Bool")
+      index = @failure_domains ||= DeclaredFailureDomains.new(@tree)
+      domain = index.resolve(type.ref)
+      reject(marker, "a scheduled failure must be Int32, Bool or a declared enum error set") unless domain
+      task_type(marker, union_type(type, domain.type_names.map { |name| @types[name] }))
+    end
+
+    # A task handle stays one word. Its static type carries the exact error
+    # domain, including through channels, aliases and aggregate snapshots.
+    private def task_type(node : SyntaxNode, error : Kind) : Kind
+      unless error.int? || error.bool? || !error.variants.empty? ||
+             (!error.alternatives.empty? && error.alternatives.all? { |member| !member.variants.empty? })
+        reject(node, "a scheduled failure must be Int32, Bool or a declared enum error set")
+      end
+      reject(node, "a scheduled failure cannot contain task or channel handles") if error.handles?
+      reject(node, "a scheduled failure exceeds 63 words plus its outcome tag") if error.width >= 64
+      @has_failure = true
+      key = application(node, "Task", [error])
+      @types[key] ||= Kind.new(key, failure: error)
+    end
+
+    # A completed task has no suspended send or receive. Keep the immutable
+    # error there for every joiner, without another per-task payload buffer.
+    private def fail_worker(error : Value) : Nil
+      unwind = @frame.scopes.empty? ? "" : "ad_scope_abort(r, t, #{@frame.scopes.size}); "
+      @cases << "#{pack(error)}#{unwind}ad_finish_error(r, t, buffer, #{error.kind.width});"
+    end
+
+    # ad_join owns all waiting and cancellation rules. Only its successful
+    # continuation may read the completed task, still in its owning group.
+    private def join_outcome(node : SyntaxNode, id : String, error : Kind) : Value
+      key = "<join:#{error.name}>"
+      kind = @types[key] ||= Kind.new(key, 1 + error.width, outcome: error,
+        variants: {"ok" => [Kind::Int], "error" => [error]})
+      dst = allocate(node, kind)
+      emit("ad_join(r, t, #{id}, #{dst + 1}, -1, 0);")
+      emit("ad_observe_join(r, t, #{id}, #{dst}, #{error.width});")
+      frame_value(dst, kind)
+    end
+
+    # An expanded set may insert names before existing ones and have a
+    # wider largest member. Remap the outer tag and zero the new padding.
+    private def widen_error(node : SyntaxNode, value : Value, target : Kind) : Value
+      members = value.kind.alternatives
+      return coerce(node, value, target) if members.empty? || value.kind == target
+      tags = members.map do |member|
+        target.alternatives.index(member) || reject(node, "expected #{target} in scheduled expression")
+      end
+      tag = tags.pop.to_s
+      tags.each_with_index do |mapped, original|
+        tag = "(#{value.code} == #{original} ? #{mapped} : #{tag})"
+      end
+      Value.new([tag] + value.words[1..] + Array.new(target.width - value.kind.width, "0"), target)
+    end
+
+    private def propagate_join(node : SyntaxNode, result : Value) : Value
+      source = result.kind.outcome
+      reject(node, "scheduled try requires a fallible join") unless source
+      target = @frame.failure
+      reject(node, "try requires an enclosing fallible worker") unless target
+      error = Value.new(result.words[1..], source)
+      branch = reserve
+      fail_worker(widen_error(node, error, target))
+      @cases[branch] = "t->pc = #{result.code} ? #{branch + 1} : #{@cases.size};"
+      Value.new(result.words[1], Kind::Int)
+    end
+
+    # The first discriminator separates success from error, even when both
+    # are Int32. An error union has a second, nominal discriminator.
+    private def outcome_pattern(node : SyntaxNode, kind : Kind, error : Kind,
+                                bindings : Array(PatternBinding), names : Set(String)) : Pattern
+      if (node.kind.var? || node.kind.call?) && node.name == "ok"
+        if node.child_count == 0 && (node.kind.var? || node.call_form == CallForm::Implicit)
+          success = pattern_wildcard(Kind::Int)
+        elsif node.call_form == CallForm::ParenthesizedDirect && node.child_count == 1
+          arg = children(node).first
+          bare = arg.kind.var? || (arg.kind.call? && arg.call_form == CallForm::Implicit)
+          unless bare && arg.child_count == 0 && (name = arg.name) && name != "self" && name != "_" &&
+                 name.matches?(/\A[a-z_][a-zA-Z0-9_]*\z/) && @tree.revision.bytes[arg.span.start_byte.to_i32...arg.span.end_byte.to_i32] == name.to_slice
+            reject(arg, "expected a name in ok(name)")
+          end
+          names << name
+          bindings << PatternBinding.new(name, Kind::Int, 1)
+          success = pattern_wildcard(Kind::Int)
+        else
+          reject(node, "expected ok or ok(name) in a fallible match")
+        end
+        return Pattern.new(kind, 0, [success])
+      end
+      if error.alternatives.empty?
+        pattern = parse_scheduler_pattern(node, error, 1, bindings, names)
+      else
+        owner, _ = variant_path(node.kind.variant_application? ? children(node).first : node)
+        tag = error.alternatives.index(owner)
+        reject(node, "scheduled match variant is outside the declared error set") unless tag
+        field = parse_scheduler_pattern(node, owner, 2, bindings, names)
+        pattern = Pattern.new(error, tag, [field])
+      end
+      Pattern.new(kind, 1, [pattern])
+    end
+  end
+end

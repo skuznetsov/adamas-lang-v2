@@ -39,6 +39,9 @@ module AdamasV2
       if kind == Kind::Bool
         return [0, 1].map { |key| Pattern.new(kind, key, [] of Pattern) }
       end
+      unless kind.alternatives.empty?
+        return kind.alternatives.map_with_index { |member, tag| Pattern.new(kind, tag, [pattern_wildcard(member)]) }
+      end
       return nil if kind.variants.empty?
       kind.variants.values.map_with_index do |fields, tag|
         Pattern.new(kind, tag, fields.map { |field| pattern_wildcard(field) })
@@ -79,6 +82,9 @@ module AdamasV2
 
     private def parse_scheduler_pattern(node : SyntaxNode, kind : Kind, offset : Int32,
                                         bindings : Array(PatternBinding), names : Set(String)) : Pattern
+      if error = kind.outcome
+        return outcome_pattern(node, kind, error, bindings, names)
+      end
       return pattern_wildcard(kind) if node.kind.wildcard_pattern?
       if node.kind.var? && node.child_count == 0
         name = node.name.not_nil!
@@ -132,14 +138,19 @@ module AdamasV2
       parts = children(node)
       reject(node, "scheduled match requires at least one arm") if node.value != "match" || parts.size < 2
       base = @frame.slots
-      value = expression(parts.first)
+      value = expression(parts.first, allow_outcome: true)
       unless value.kind == Kind::Int || value.kind == Kind::Bool || !value.kind.variants.empty?
         reject(parts.first, "scheduled match requires an integer, boolean or enum value")
       end
       # The subject must survive guard evaluation and any suspension it causes.
-      slot = allocate(parts.first, value.kind)
-      emit(assign_value(slot, value))
-      subject = Value.new(Array.new(value.kind.width) { |i| "t->v[#{slot + i}]" }, value.kind)
+      if value.kind.outcome
+        # A joined outcome already occupies a fresh, private frame range.
+        subject = value
+      else
+        slot = allocate(parts.first, value.kind)
+        emit(assign_value(slot, value))
+        subject = frame_value(slot, value.kind)
+      end
       held = @frame.slots
       rows = [] of Array(Pattern)
       budget = [0]
@@ -171,6 +182,7 @@ module AdamasV2
           patterns.each do |pattern|
             arm_bindings = [] of PatternBinding
             result = parse_scheduler_pattern(pattern, value.kind, 0, arm_bindings, Set(String).new)
+            reject(pattern, "a scheduled ok arm must be separate") if value.kind.outcome && result.key == 0 && patterns.size > 1
             reject(pattern, "scheduled match alternatives cannot bind names") if patterns.size > 1 && !arm_bindings.empty?
             reject(pattern, "unreachable scheduled match pattern") unless useful_pattern?(rows, [result], pattern, budget)
             reject(pattern, "duplicate scheduled match alternative") if parsed.includes?(result)
@@ -212,6 +224,10 @@ module AdamasV2
       end
       if pc = pending
         jump(pc, @cases.size)
+      end
+      if value.kind.outcome
+        success = Pattern.new(value.kind, 0, [pattern_wildcard(Kind::Int)])
+        reject(node, "a fallible match requires exhaustive ok coverage") if useful_pattern?(rows, [success], node, budget)
       end
       unless fallback
         reject(node, "non-exhaustive scheduled match") if useful_pattern?(rows, [pattern_wildcard(value.kind)], node, budget)

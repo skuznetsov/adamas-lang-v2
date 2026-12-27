@@ -20,7 +20,7 @@ distinct. A simple root alias denotes the underlying type.
 | Int64, UInt64 | Low and high words |
 | Finite Float32, Float64 | One or two words, with a canonical zero for equality |
 | String | One ID per distinct decoded plain literal in the unit |
-| Channel(T), Task | One index valid for its owning scope or the invocation |
+| Channel(T), Task, Task(E) | One index valid for its owning scope or the invocation |
 | Tuple, static array, value struct | Concatenated field layouts |
 | Enum with optional payloads, union, T? | One tag and space for the largest alternative, zero padded |
 
@@ -31,7 +31,10 @@ class, general Array, Slice, pointer, borrowed descriptor, recursive inline
 value or unknown representation has no safe copy rule here. A descriptor
 can still move at spawn in both scheduler profiles. A task or channel
 index can only originate in this run. The C boundary accepts Int32 and
-exclusive descriptor slots. Task results remain Int32.
+exclusive descriptor slots. Successful workers return Int32. A
+[fallible worker](ADAMAS_SCHEDULER_SDD.md#typed-worker-failures) also
+retains a typed error for each joiner. Only its one-word handle crosses
+a channel, with the error type included in the static channel identity.
 
 A struct supplies a single empty initializer with typed instance field
 parameters. Closed generic instantiations substitute their own arguments.
@@ -85,8 +88,10 @@ publication. The compiler trusts the sealed frontend, its generated
 runtime, the manifested toolchain and the selected kernel ABI.
 
 1. The compiler classifies effects on the sealed single-unit tree.
-   Existing failure, exception, contract and cleanup checks keep their own
-   routes. Only the checked declarations receive project macro admission.
+   For a scheduled program, the compiler checks every worker's failure
+   signature and body, including failure operands and recovery arms.
+   Other exception, contract and cleanup checks keep their own routes.
+   Only the checked declarations receive project macro admission.
    A source call to a host function by name receives no exemption.
 2. The [runtime](../src/adamas_v2/native/scheduler/runtime.c) keeps queues,
    frames, pending values, descriptor ownership, poll arrays and byte
@@ -328,11 +333,14 @@ the counters outside the measured interval. The replacement clock must
 never run inside an invocation. Before writing a marker, the
 [measured program](../spec/native/fixtures/hosted_scheduler/heap_probe.adm)
 runs 80 scopes with a buffered channel, a joining parent and a waiting
-child. It cancels the subtree and reuses storage on each round. It then
-waits for partial pipe input and runs real channel deadlines. The suite also covers EOF,
-truncation and rejected ownership transfer. A positive count fails the
-test. Zero observed calls are empirical evidence for those paths. Private
-allocator calls and direct VM operations can evade these hooks.
+child. It cancels the subtree and reuses storage on each round. Each
+scope also joins a forwarding worker that uses `try` on a second join.
+The first round checks success and the next 79 check distinct error
+payloads. The program then waits for partial input and runs real channel
+deadlines. The suite also covers EOF, truncation and rejected ownership
+transfer. A positive count fails the test. Zero observed calls are
+empirical evidence for those paths. Private allocator calls and direct
+VM operations can evade these hooks.
 
 Recheck after changing the source classifier, layouts, runtime, IR
 spelling, object generator, optimizer, manifest, SDK, operating system

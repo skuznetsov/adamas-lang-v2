@@ -1,3 +1,19 @@
+enum ProbeError
+  Expected(code : Int32)
+end
+
+def probe_result(x : Int32) : Int32 fails ProbeError
+  if x > 0
+    fail => ProbeError::Expected(x)
+  end
+  42
+end
+
+def forward_result(x : Int32) : Int32 fails ProbeError
+  inner = spawn probe_result(x)
+  try inner.join
+end
+
 fun heap_probe(slot : BorrowedInt32, output : BorrowedInt32, mode : Int32) : Int32 no alloc
   rounds = 0
   while rounds < 80
@@ -11,6 +27,17 @@ fun heap_probe(slot : BorrowedInt32, output : BorrowedInt32, mode : Int32) : Int
       end
       yield_now()
       parent.cancel
+      job = spawn forward_result(rounds)
+      match job.join
+      when ok(value)
+        if rounds != 0 || value != 42
+          return -5
+        end
+      when ProbeError::Expected(code)
+        if rounds == 0 || code != rounds
+          return -6
+        end
+      end
     end
     rounds += 1
   end

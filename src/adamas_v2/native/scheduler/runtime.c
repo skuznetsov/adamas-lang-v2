@@ -174,6 +174,16 @@ static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)
     ad_wake(r, child);
 }
 
+#if AD_HAS_FAILURE
+/* Do not erase an unhandled worker failure at scope or invocation exit. */
+static void ad_check_observed(ad_run *r, int id)
+{
+    ad_task *task = &r->tasks[id];
+    if (task->state == AD_DONE && task->failure_width && !task->observed)
+        ad_fail(r, AD_INVALID, id);
+}
+#endif
+
 #if AD_HAS_SCOPE
 /* A task inherits its birth group, then pushes only the scopes it owns.
  * A member cannot finish with an open inner scope. The final member wakes
@@ -210,8 +220,12 @@ static void ad_scope_release(ad_run *r, int group)
     int i, keep = 0;
     for (i = 0; i < r->norder; ++i) {
         int id = r->order[i];
-        if (r->tasks[id].group == group) r->tasks[id].state = AD_FREE;
-        else r->order[keep++] = id;
+        if (r->tasks[id].group == group) {
+#if AD_HAS_FAILURE
+            ad_check_observed(r, id);
+#endif
+            r->tasks[id].state = AD_FREE;
+        } else r->order[keep++] = id;
     }
     r->norder = keep;
     keep = 0;
@@ -308,6 +322,35 @@ static void ad_finish(ad_run *r, ad_task *t, int32_t result)
         }
     }
 }
+
+#if AD_HAS_FAILURE
+static void ad_finish_error(ad_run *r, ad_task *t, const int32_t *payload, int width)
+{
+    ad_copy(t->message, payload, width);
+    t->failure_width = width;
+    ad_finish(r, t, 0);
+}
+
+/* The ordinary join already delivered the success word at dst + 1.
+ * A failed task retains the original payload even after the first join. */
+static void ad_observe_join(ad_run *r, ad_task *t, int id, int dst, int width)
+{
+    if (id < 0 || id >= r->count || dst < 0 || width < 1 || width >= AD_LOCALS - dst) {
+        ad_fail(r, AD_INVALID, id);
+        return;
+    }
+    ad_task *target = &r->tasks[id];
+    if (target->state != AD_DONE || (target->failure_width && target->failure_width != width)) {
+        ad_fail(r, AD_INVALID, id);
+        return;
+    }
+    t->v[dst] = target->failure_width != 0;
+    if (target->failure_width) {
+        ad_copy(&t->v[dst + 1], target->message, width);
+        target->observed = 1;
+    }
+}
+#endif
 
 static void ad_join(ad_run *r, ad_task *t, int id, int dst, int32_t ms, int32_t fallback)
 {
@@ -832,6 +875,9 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
      */
     for (i = 0; i < r->count; ++i) {
         ad_task *t = &r->tasks[i];
+#if AD_HAS_FAILURE
+        ad_check_observed(r, i);
+#endif
         if (t->state != AD_DONE)
             t->state = AD_STOPPED;
         t->deadline = 0;
