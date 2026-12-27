@@ -8,6 +8,7 @@ require "./llvm_scalar_contracts"
 require "./llvm_scalar_scope"
 require "./llvm_scalar_owned"
 require "./llvm_scalar_descriptor"
+require "./llvm_scalar_pending"
 require "./project_native_call_graph_emission_plan"
 require "./scalar_c_export_abi"
 require "./scalar_optimization"
@@ -201,6 +202,7 @@ module AdamasV2
     @emission_plan : ScalarEmissionPlan?
     @project_program : ProjectScalarProgram?
     @project_emission_plan : ProjectScalarEmissionPlan?
+    @pending_owner : ScalarPendingPlan?
     @graph_program : ProjectNativeCallGraphProgram?
     @graph_emission_plan : ProjectNativeCallGraphEmissionPlan?
     @harness : Bool
@@ -318,6 +320,7 @@ module AdamasV2
         @lines << "declare i64 @read(i32, ptr, i64)"
         @lines << "declare i32 @close(i32)"
         @lines << "declare ptr @__error()"
+        @lines << "declare i32 @fcntl(i32, i32, ...)" if plan.pending
       end
       if export_kind.hosted_frame?
         @lines << "%adamas.frame.stage = type { i32, i32, i1 }"
@@ -328,7 +331,11 @@ module AdamasV2
       when .hosted_frame?
         emit_hosted_frame_export_wrapper(entry, export)
       when .borrowed_bytes?, .borrowed_int32?, .scalar?
-        emit_result_export_wrapper(entry, export) unless @direct_export || export.abi.status_map
+        if pending = plan.pending
+          emit_pending_export_wrapper(entry, export, pending)
+        elsif !@direct_export && !export.abi.status_map
+          emit_result_export_wrapper(entry, export)
+        end
       end
       @lines.join("\n") + "\n"
     end
@@ -360,6 +367,15 @@ module AdamasV2
         arguments << "ptr %error" if failure_type
         return_type = failure_type ? "i2" : "i1"
       end
+      @pending_owner = nil
+      if pending = @project_emission_plan.try(&.pending)
+        if entry.reference == pending.reader
+          arguments << "ptr %pending.buffer" << "ptr %pending.position"
+        elsif entry.reference == pending.owner || entry.reference == pending.entry
+          @pending_owner = pending if entry.reference == pending.owner
+          arguments << "ptr %pending.state"
+        end
+      end
       public_name = @status_map ? export.not_nil!.name : direct_export_name(entry)
       linkage = public_name ? "" : "internal "
       @lines << "define #{linkage}#{return_type} @#{public_name || transport_symbol(entry)}(#{arguments.join(", ")}) {"
@@ -385,6 +401,14 @@ module AdamasV2
         @lines << "  store #{llvm_type(type)} %arg#{index}, ptr %local#{index}, align #{llvm_alignment(type)}"
       end
       emit_tree_scratch_allocations
+      if @pending_owner
+        @lines << "  %pending.buffer = getelementptr i64, ptr %pending.state, i64 #{ScalarPendingPlan::BUFFER_WORD}"
+        @lines << "  %pending.position = getelementptr i64, ptr %pending.state, i64 2"
+        @lines << "  %pending.phase = load i64, ptr %pending.state, align 8"
+        @lines << "  %pending.resume = icmp eq i64 %pending.phase, 2"
+        @lines << "  br i1 %pending.resume, label %pending.continue, label %pending.start"
+        emit_label("pending.start")
+      end
       @tree.contracts.try { |checks| emit_contract_checks(checks.preconditions) }
 
       last_value = emit_value(@tree.root)
@@ -404,7 +428,11 @@ module AdamasV2
 
     private def emit_local_allocations : Nil
       @local_types.each_with_index do |type, slot|
-        @lines << "  %local#{slot} = alloca #{llvm_type(type)}#{local_alignment(type)}"
+        if slot != 0 && (pending = @pending_owner)
+          @lines << "  %local#{slot} = getelementptr i64, ptr %pending.state, i64 #{pending.local_word(slot)}"
+        else
+          @lines << "  %local#{slot} = alloca #{llvm_type(type)}#{local_alignment(type)}"
+        end
       end
     end
 
@@ -713,8 +741,18 @@ module AdamasV2
         return cached
       end
       values << "ptr %callerr#{node.ref.index}"
+      resumable = @project_emission_plan.try(&.pending).try(&.owner) == target.reference
+      values << "ptr %pending.state" if resumable
       status = temp
       @lines << "  #{status} = call i2 @#{transport_symbol(target)}(#{values.join(", ")})"
+      if resumable
+        # Suspension bypasses the export's typed handlers and result store.
+        @lines << "  %pending.suspended = icmp eq i2 #{status}, 3"
+        @lines << "  br i1 %pending.suspended, label %pending.yield, label %pending.finish"
+        emit_label("pending.yield")
+        @lines << "  ret i1 false"
+        emit_label("pending.finish")
+      end
       status
     end
 
@@ -1695,7 +1733,7 @@ module AdamasV2
 
       export = program.export || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project has no validated scalar export")
       header_path = File.join(staging, "scalar_export.h")
-      header = ScalarCExportHeader.new(export.name, export.abi, descriptor: plan.callable_entries.any?(&.body.descriptor))
+      header = ScalarCExportHeader.new(export.name, export.abi, descriptor: plan.callable_entries.any?(&.body.descriptor), pending: plan.pending)
       File.write(header_path, header.declaration)
       ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, staging, export.span)
 

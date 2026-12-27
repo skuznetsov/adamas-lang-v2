@@ -163,12 +163,12 @@ Run with the project's pinned Crystal and native manifest.
 ```sh
 crystal spec spec/native/scope_cleanup_spec.cr spec/native/borrowed_int32_spec.cr \
   spec/native/scope_cleanup_hosted_spec.cr spec/native/adamas_frame_cleanup_spec.cr \
-  spec/native/adamas_descriptor_stream_spec.cr
+  spec/native/adamas_descriptor_stream_spec.cr spec/native/adamas_pending_stream_spec.cr
 ```
 
 ## Owned descriptor streams
 
-On hosted ARM64 macOS an experimental Adamas export accepts a writable C
+On hosted ARM64 macOS the synchronous Adamas export accepts a writable C
 `int32_t *` slot. One `own` cursor takes exclusive ownership of the
 descriptor. A negative input stays unchanged and fails acquisition.
 Every nonnegative input, including zero, moves into
@@ -233,3 +233,86 @@ descriptor number replaced with `dup2` before close reports EINTR.
 The fixture objects import only `_read`, `_close` and `___error`.
 Recheck these assumptions when changing the target, SDK, layout or
 emitter. The external calls do not carry `no alloc` or `no raise` proofs.
+
+### Resumable descriptor input on hosted Darwin arm64
+
+The [resumable example](../spec/native/fixtures/hosted_pending_fd/stream.adm)
+uses `try fd.await_bytes(ReadError::Short, ReadError::Io)` in the private
+reader. The declared record, typed failures and ordinary cleanup follow
+the synchronous rules. EAGAIN or EWOULDBLOCK suspends the pull and returns
+control to the caller. EINTR retries only the missing suffix. Each
+invocation drains complete records until suspension, exit or error. The
+host schedules readiness and cancellation. There is no scheduler, timeout,
+fairness bound or general coroutine transform in the generated code.
+
+#### Host protocol
+
+Opting into `await_bytes` changes the generated C signature. Recompile the
+host against the matching generated header. For the example, the interface
+is equivalent to the following use of `scalar_export.h`.
+
+```c
+struct pump_state state = {{0}};
+int32_t slot = fd, result;
+int32_t status = pump(&state, PUMP_START, &slot, &result);
+/* On PUMP_PENDING, keep state alive and arrange a readiness notification.
+   On readiness, execute the next line once and inspect status again. */
+if (status == PUMP_PENDING && ready_to_read(fd))
+    status = pump(&state, PUMP_RESUME, NULL, &result);
+/* When abandoning a pending operation, consume its ownership. */
+if (status == PUMP_PENDING && cancelled())
+    status = pump(&state, PUMP_CANCEL, NULL, &result);
+```
+
+Here `ready_to_read` and `cancelled` stand for host decisions. The
+[pipe client](../spec/native/fixtures/hosted_pending_fd/witness.c) uses
+`poll` and interleaves two independent states. Keep the numeric fd only
+for readiness observation after transfer. Never read, close, reuse or
+change flags through an alias. Use a pipe or socket with nonblocking
+semantics. Checking O_NONBLOCK alone does not bound regular file I/O.
+
+| Result | Effect |
+| --- | --- |
+| `DONE` (0) | Terminal. `out` is the ordinary exported result, including mapped typed failures. A negative slot remains unchanged and follows the typed acquisition failure path. |
+| `PENDING` (1) | The original slot has become -1. The descriptor, prefix and owner locals remain live. No close, terminal handler or output store ran. |
+| `CANCELLED` (2) | Terminal. Close succeeded and `out` is zero. |
+| `INVALID` (-1) | Invalid action, arguments or state. No change to ownership or output. |
+| `CLOSE_FAILED` (-2) | Terminal cancellation. `out` is errno. Even an interrupted close is never retried. |
+| `NOT_NONBLOCKING` (-3) | F_GETFL failed or O_NONBLOCK was clear. START leaves the slot untouched. RESUME retains the pending operation, which can still be cancelled. |
+
+Use a fresh zeroed state for START. Keep it exclusive at a stable address
+through terminal completion. Supply disjoint, aligned, valid storage.
+RESUME and CANCEL take a null slot and require an active state. No pointer
+to an earlier slot or output is retained. The address check refuses a copy
+at a different address. It cannot protect against deliberate mutation,
+restoring stale bytes at the original address or concurrent access by C.
+The opaque size and layout are specific to the compiled program.
+Cancellation marks the state terminal before calling close. Typed work
+and close failures on ordinary completion still flow through the declared
+combined variant. As in the synchronous profile, traps terminate execution
+outside the cleanup protocol.
+
+#### Compiler boundary
+
+[ScalarPendingPlan](../src/adamas_v2/native/scalar_pending.cr) checks one
+direct exported match on a fallible owner with a single transfer slot,
+one immediate `while true` after registration and one leading
+`match try` on the owned reader in that loop. No other invocation may
+enter the owner or reader. The export and owner must be free of contracts.
+The transfer slot is forwarded directly and used once. Entry on resume
+skips setup and acquisition, reloads the handle and proceeds to the pull.
+The state holds a phase, its own address, prefix length, 1 to 64 bytes
+of record storage rounded up to whole words, and aligned scalar locals.
+Only a live, open pull may suspend. Terminal cursor caches and call
+scratch therefore remain invocation-local. The internal fourth i2 status
+bypasses typed handlers and cleanup until the host resumes or cancels.
+
+The [native spec](../spec/native/adamas_pending_stream_spec.cr) exercises
+the C11 and C++17 clients, all frame truncation points with a socket
+suspended after every byte, and a 64-byte record split at byte 63. A
+[scripted client](../spec/native/fixtures/hosted_pending_fd/interruptions.c)
+checks exact read offsets and call counts, repeated EAGAIN, both errors
+after suspension and reentrant cancellation after descriptor reuse.
+The pending examples import only `_read`, `_close`, `___error` and
+`_fcntl`. They carry no external `no alloc` or `no raise` proof.
+Re-run both descriptor specs after compiler, ABI, SDK or target changes.

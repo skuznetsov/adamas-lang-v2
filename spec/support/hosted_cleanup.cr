@@ -20,7 +20,37 @@ module AdamasV2::SpecSupport::HostedCleanup
     )
   end
 
-  def self.check(mode : String, extension : String, source : String, client : String, *, trap : Bool = false, descriptor : Bool = false) : Nil
+  def self.refuse_descriptor(source : String, reason : String, code : String = "InvalidType") : Nil
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("descriptor-refusal") do |directory|
+      root = File.join(directory, "main.adm")
+      File.write(root, source)
+      snapshot = session(directory).run(root_path: root)
+      snapshot.readiness.ready_for_semantic_phase?.should be_true, snapshot.diagnostics.first?.try(&.message)
+      compiler = AdamasV2::NativeSliceCompiler.new(AdamasV2::SpecSupport.toolchain_manifest_path)
+      {"debug", "release"}.each do |mode|
+        result = compiler.compile(snapshot, File.join(directory, mode), AdamasV2::PinnedCrystalProfileLock::TARGET, mode)
+        result.success?.should be_false, source
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq(code), diagnostic.message
+        diagnostic.message.should contain(reason)
+        diagnostic.range.as(AdamasV2::SourceSpan).validate_for!(snapshot.sources.units[snapshot.sources.root].revision)
+        Dir.children(directory).should eq(["main.adm"])
+      end
+    end
+  end
+
+  # Exercise the same logic with more words per pull and reversed enum tags.
+  def self.descriptor_words(source : String, count : Int32) : String
+    fields = Array.new(count * 2) { |i| "b#{i}" }
+    types = fields.map { |name| "#{name} : Int32" }.join(", ")
+    sum = Array.new(count) { |i| "b#{2 * i} * 256 + b#{2 * i + 1}" }.join(" + ")
+    source.sub("Item(high : Int32, low : Int32)\n  End", "End\n  Item(#{types})")
+      .gsub("Item(_, _)", "Item(#{fields.map { "_" }.join(", ")})")
+      .sub("Item(high, low)", "Item(#{fields.join(", ")})")
+      .sub("high * 256 + low", sum)
+  end
+
+  def self.check(mode : String, extension : String, source : String, client : String, *, trap : Bool = false, descriptor : Bool = false, pending : Bool = false) : Nil
     manifest_path = AdamasV2::SpecSupport.toolchain_manifest_path
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scope-cleanup") do |directory|
       root = File.join(directory, "main.adm")
@@ -35,12 +65,13 @@ module AdamasV2::SpecSupport::HostedCleanup
                                         product.snapshot.diagnostics.first?.try(&.message)
       paths = product.native_result.not_nil!.export_paths.not_nil!
       manifest = JSON.parse(File.read(manifest_path))
-      if descriptor
+      if descriptor || pending
         File.read(paths[:header_path]).should contain("exclusive descriptor slot")
         nm = File.join(File.dirname(manifest["tools"]["clang"]["path"].as_s), "llvm-nm")
         symbols = IO::Memory.new
         Process.run(nm, ["-u", "-j", paths[:object_path]], output: symbols).success?.should be_true
-        symbols.to_s.lines.map(&.strip).sort.should eq(%w(___error _close _read))
+        imports = pending ? %w(___error _close _fcntl _read) : %w(___error _close _read)
+        symbols.to_s.lines.map(&.strip).sort.should eq(imports)
       end
       sdk = manifest["sdk"]
       executable = File.join(directory, "witness-#{extension}")

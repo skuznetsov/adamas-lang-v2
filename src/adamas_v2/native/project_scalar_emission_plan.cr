@@ -7,6 +7,7 @@ module AdamasV2
   # Source names and unit paths never become backend authority.
   class ProjectScalarEmissionPlan
     getter program : ProjectScalarProgram
+    getter pending : ScalarPendingPlan?
 
     @program : ProjectScalarProgram
     @entries : Array(ScalarEmissionEntry)
@@ -17,6 +18,7 @@ module AdamasV2
 
     private def initialize(
       @program : ProjectScalarProgram,
+      @pending : ScalarPendingPlan?,
       entries : Array(ScalarEmissionEntry),
       budget : ScalarCompileBudget,
     )
@@ -100,7 +102,7 @@ module AdamasV2
         # charges intentionally use the same aggregate budget.
         ProjectNominalStaticMethodProgramValidator.preflight_main_references!(root, program.main, budget)
       end
-      ProjectScalarProgramValidator.validate!(
+      pending = ProjectScalarProgramValidator.validate!(
         origins,
         inventory,
         root,
@@ -181,7 +183,7 @@ module AdamasV2
           entries << entry
         end
       end
-      new(program, entries, budget)
+      new(program, pending, entries, budget)
     end
 
     def bound_to?(program : ProjectScalarProgram) : Bool

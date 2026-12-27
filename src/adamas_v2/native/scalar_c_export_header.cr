@@ -19,10 +19,20 @@ module AdamasV2
     @parameters : String
     @statuses : Array(Tuple(String, Int32))
 
-    def initialize(@name : String, abi : ScalarCExportABI, *, @descriptor : Bool = false)
+    def initialize(@name : String, abi : ScalarCExportABI, *, @descriptor : Bool = false, @pending : ScalarPendingPlan? = nil)
       @kind = abi.kind
       @result_type = c_type(abi.result_type)
       @statuses = [] of Tuple(String, Int32)
+      if @pending
+        prefix = @name.underscore.upcase
+        {ScalarPendingPlan::Action, ScalarPendingPlan::Status}.each do |domain|
+          domain.values.each do |code|
+            @statuses << {"#{prefix}_#{code.to_s.underscore.upcase}", code.value}
+          end
+        end
+        @parameters = "struct #{@name}_state *state, int32_t action, int32_t *slot, int32_t *out"
+        return
+      end
       if map = abi.status_map
         prefix = @name.underscore.upcase
         @statuses << {"#{prefix}_OK", 0} << {"#{prefix}_INVALID_ARGUMENT", -1}
@@ -100,7 +110,18 @@ module AdamasV2
           io << @statuses.map { |name, value| "  #{name} = #{value}" }.join(",\n")
           io << "\n};\n\n"
         end
-        if @descriptor
+        if pending = @pending
+          io << "/* Zero once. Keep this opaque state exclusive at a stable address until terminal.\n"
+          io << " * START takes an exclusive descriptor slot with O_NONBLOCK set, replacing fd with -1.\n"
+          io << " * Negative input is unchanged and follows the typed acquisition failure path.\n"
+          io << " * Keep only a readiness watch on the fd. Do not close it or change flags.\n"
+          io << " * PENDING leaves out untouched. RESUME and CANCEL take a null slot.\n"
+          io << " * DONE publishes the program result. CANCELLED publishes 0, CLOSE_FAILED errno.\n"
+          io << " * All three are terminal. INVALID and NOT_NONBLOCKING leave inputs unchanged.\n"
+          io << " * NOT_NONBLOCKING means F_GETFL failed or O_NONBLOCK was clear.\n"
+          io << " * State, slot and out must be disjoint. Always supply state and out. */\n"
+          io << "struct #{@name}_state { uint64_t opaque[#{pending.words}]; };\n"
+        elsif @descriptor
           io << "/* Pass an exclusive descriptor slot. On transfer, a nonnegative fd becomes -1.\n"
           io << " * Do not use or close the transferred fd. Negative input remains unchanged. */\n"
         end
@@ -129,6 +150,7 @@ module AdamasV2
       names = [@name]
       @statuses.each { |status| names << status[0] }
       names << "out" unless @statuses.empty?
+      names.concat(["#{@name}_state", "opaque", "state", "action", "slot"]) if @pending
       if @kind.hosted_frame?
         names << HostedFrameABI::RESULT_TAG
         names.concat(HostedFrameABI::FIELDS.to_a)

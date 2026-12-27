@@ -1710,8 +1710,15 @@ arbitrary sequence of frames with two big-endian header words and a
 variable payload. The cursor owns the descriptor and copies byte values
 out of a bounded stack buffer. There is no persistent borrowed view.
 A nonblocking source that would block ends this synchronous cursor with
-a typed failure. A resumable nonblocking stream would require a distinct
-pending state that retains the prefix without starting cleanup.
+a typed failure.
+
+The [resumable reader](ADAMAS_SCOPE_CLEANUP_SDD.md#resumable-descriptor-input-on-hosted-darwin-arm64)
+opts in with `await_bytes`. A caller-owned state retains the partial record,
+locals and descriptor across EAGAIN. Resume after readiness or cancel
+once. Run the [resumable spec](../spec/native/adamas_pending_stream_spec.cr)
+alongside the synchronous one to check the C protocol, partial reads,
+resumed frame parsing and combined failures. The first profile has one
+statically checked suspension site. Readiness scheduling belongs to the host.
 The existing hosted decoder and its fixed C layout remain separate controls.
 
 The experimental scalar profile checks `no alloc` and
