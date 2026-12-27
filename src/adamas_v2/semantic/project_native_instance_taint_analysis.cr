@@ -189,7 +189,7 @@ module AdamasV2
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
         when .call_self?
-          call = operation.self_call
+          call = operation.inner_call
           unless call && operation.receiver_id == 0 && call.none?(0) && call.target.allocation.nil?
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
@@ -197,6 +197,10 @@ module AdamasV2
           if gap = cover_method(call.target, receiver_origin)
             return gap
           end
+        when .call_field?
+          # The receiver of the callee is another object, and nothing here
+          # says where that one was created.
+          return ProjectNativeInstanceTaintGap::UncoveredOperation
         when .return_value?
           operation.return_choice.try &.each_guard do |guard|
             unless cover(guard.condition) && cover(guard.then_call) && cover(guard.else_call)

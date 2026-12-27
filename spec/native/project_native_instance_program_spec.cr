@@ -212,8 +212,8 @@ class AdamasV2::ProjectNativeInstanceIROperation
     return_choice(choice, source)
   end
 
-  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil, literal : Int32 | AdamasV2::ProjectNativeInstanceIRComputedArgument | Nil = nil, factory : AdamasV2::ProjectNativeInstanceIRFactoryCall? = nil, slot : Int32? = nil, constant : Int32? = nil, self_call : AdamasV2::ProjectNativeInstanceIRSelfCall? = nil)
-    new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call, literal, factory_call: factory, local_slot: slot, literal: constant, self_call: self_call)
+  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil, literal : Int32 | AdamasV2::ProjectNativeInstanceIRComputedArgument | Nil = nil, factory : AdamasV2::ProjectNativeInstanceIRFactoryCall? = nil, slot : Int32? = nil, constant : Int32? = nil, inner_call : AdamasV2::ProjectNativeInstanceIRInnerCall? = nil)
+    new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call, literal, factory_call: factory, local_slot: slot, literal: constant, inner_call: inner_call)
   end
 end
 
@@ -10514,32 +10514,94 @@ describe "arguments computed for constructors" do
     ir = program.method_irs.find! { |entry| entry.method.name == "twice" }
     program.method_irs.map(&.method.name).sort!.should eq(["add", "fresh", "sub", "twice"])
     first, second = ir.operations.select(&.kind.call_self?)
-    issue = ->(call : AdamasV2::ProjectNativeInstanceIRSelfCall?, kind : SpecInstanceOpKind, receiver : Int32?) do
+    issue = ->(call : AdamasV2::ProjectNativeInstanceIRInnerCall?, kind : SpecInstanceOpKind, receiver : Int32?) do
       ops = ir.operations.map do |op|
         next op unless op.same?(first)
-        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(kind, op.result_id, receiver, nil, nil, nil, nil, op.source, self_call: call)
+        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(kind, op.result_id, receiver, nil, nil, nil, nil, op.source, inner_call: call)
       end
       AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
     end
-    sealed = first.self_call.not_nil!
+    sealed = first.inner_call.not_nil!
     sealed.to_a.should eq([1, 2])
     target = sealed.target
     issue.call(sealed, SpecInstanceOpKind::CallSelf, 0)
     fresh = program.method_irs.find! { |entry| entry.method.name == "fresh" }
-    self_call = AdamasV2::ProjectNativeInstanceIRSelfCall
+    inner_call = AdamasV2::ProjectNativeInstanceIRInnerCall
     [
       nil,
-      self_call.new(target, [2, 1]),
-      self_call.new(target, [1]),
-      self_call.new(target, [1, 2, 2]),
-      self_call.new(target, [0, 2]),
-      self_call.new(second.self_call.not_nil!.target, [1, 2]),
-      self_call.new(fresh, [1, 2]),
-      self_call.new(ir, [1, 2]),
+      inner_call.new(target, [2, 1]),
+      inner_call.new(target, [1]),
+      inner_call.new(target, [1, 2, 2]),
+      inner_call.new(target, [0, 2]),
+      inner_call.new(second.inner_call.not_nil!.target, [1, 2]),
+      inner_call.new(fresh, [1, 2]),
+      inner_call.new(ir, [1, 2]),
     ].each { |call| expect_raises(ArgumentError) { issue.call(call, SpecInstanceOpKind::CallSelf, 0) } }
     expect_raises(ArgumentError) { issue.call(sealed, SpecInstanceOpKind::CallSelf, 1) }
     expect_raises(ArgumentError) { issue.call(sealed, SpecInstanceOpKind::CallSelf, nil) }
     expect_raises(ArgumentError) { issue.call(sealed, SpecInstanceOpKind::LocalRead, 0) }
+  end
+
+  it "seals a call on the object in a field" do
+    program = build_foreign_graph_variant(<<-CRYSTAL)
+      class Inner
+        def initialize(@a : ::Int32)
+        end
+
+        def add(x : ::Int32) : ::Int32
+          @a &+ x &* 2
+        end
+      end
+
+      class Outer
+        def initialize(@left : ::Inner, @right : ::Inner, @b : ::Int32)
+        end
+
+        def add(x : ::Int32) : ::Int32
+          @b &+ x &* 2
+        end
+
+        def both(x : ::Int32) : ::Int32
+          @left.add(x) + @right.add(x) + add(x)
+        end
+      end
+
+      left = Inner.new(1)
+      right = Inner.new(2)
+      outer = Outer.new(left, right, 3)
+      puts(outer.both(4))
+      CRYSTAL
+    ir = program.method_irs.find! { |entry| entry.method.name == "both" }
+    first, second = ir.operations.select(&.kind.call_field?)
+    on_self = ir.operations.find!(&.kind.call_self?)
+    left, right = first.field.not_nil!, second.field.not_nil!
+    {left.name, right.name}.should eq({"left", "right"})
+    kind = SpecInstanceOpKind::CallField
+    issue = ->(replaced : AdamasV2::ProjectNativeInstanceIROperation, call : AdamasV2::ProjectNativeInstanceIRInnerCall?, other : SpecInstanceOpKind, receiver : Int32?, field : AdamasV2::ProjectNativeInstanceField?) do
+      ops = ir.operations.map do |op|
+        next op unless op.same?(replaced)
+        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(other, op.result_id, receiver, nil, nil, field, nil, op.source, inner_call: call)
+      end
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    sealed = first.inner_call.not_nil!
+    own = on_self.inner_call.not_nil!
+    issue.call(first, sealed, kind, 0, left)
+    issue.call(on_self, own, SpecInstanceOpKind::CallSelf, 0, nil)
+    [
+      {first, nil, kind, 0, left},
+      {first, own, kind, 0, left},
+      {first, sealed, kind, 0, right},
+      {first, sealed, kind, 0, ir.inventory.resolve_field(ir.method.owner, "b")},
+      {first, sealed, kind, 0, nil},
+      {first, sealed, kind, 1, left},
+      {first, sealed, kind, nil, left},
+      {first, sealed, SpecInstanceOpKind::CallSelf, 0, nil},
+      {first, sealed, SpecInstanceOpKind::CallSelf, 0, left},
+      {first, AdamasV2::ProjectNativeInstanceIRInnerCall.new(sealed.target, [0]), kind, 0, left},
+      {on_self, own, kind, 0, left},
+      {on_self, sealed, SpecInstanceOpKind::CallSelf, 0, nil},
+    ].each { |entry| expect_raises(ArgumentError) { issue.call(*entry) } }
   end
 
   it "seals the zero fill of an object that a method creates" do

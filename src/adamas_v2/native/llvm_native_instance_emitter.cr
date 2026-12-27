@@ -274,7 +274,7 @@ module AdamasV2
         # A pointer first computed in one arm cannot be reused in its sibling.
         if ir.int32_body? || operations.any?(&.kind.field_if?)
           operations.each do |operation|
-            next unless operation.kind.field_read? || operation.kind.field_write? || operation.kind.array_read? || operation.kind.array_write?
+            next unless operation.kind.field_read? || operation.kind.field_write? || operation.kind.array_read? || operation.kind.array_write? || operation.kind.call_field?
             receiver_field_pointer(operation, planned, method_index, field_pointers)
           end
         end
@@ -342,12 +342,17 @@ module AdamasV2
             fits = facts.try(&.fitting.includes?(operation)) || false
             emit_arithmetic(ir, operation.kind, operation.core_binding, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index, fits, facts.try(&.single.includes?(operation)) || false)
             values[result_id] = value_name(result_id)
-          when .call_self?
-            result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "call on self has no SSA result")
-            call = operation.self_call || raise NativeInstanceEmissionError.new("MissingCall", "call on self has no sealed target")
+          when .inner_call?
+            result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "call of an Int32 method has no SSA result")
+            call = operation.inner_call || raise NativeInstanceEmissionError.new("MissingCall", "call of an Int32 method has no sealed target")
+            receiver = "%receiver"
+            if operation.kind.call_field?
+              receiver = "#{value_name(result_id)}_receiver"
+              @lines << "  #{receiver} = load ptr, ptr #{receiver_field_pointer(operation, planned, method_index, field_pointers)}, align 8"
+            end
             arguments = call.map { |argument| ", i32 #{value(values, argument)}" }
             values[result_id] = value_name(result_id)
-            @lines << "  #{values[result_id]} = call i32 @#{@plan.method_symbol(call.target)}(ptr %receiver#{arguments.join})"
+            @lines << "  #{values[result_id]} = call i32 @#{@plan.method_symbol(call.target)}(ptr #{receiver}#{arguments.join})"
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
             emit_constructor_arguments(ir, operations, position + 1, values, method_index)

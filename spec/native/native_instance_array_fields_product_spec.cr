@@ -348,7 +348,7 @@ describe "ProductCompiler Int32 array fields" do
     unsupported = "an Int32 method supports only Int32 assignments"
     check_refusals({
       {replaced(source, read, "    @cells[index] &- +index\n"), unsupported},
-      {replaced(source, read, "    @cells[index]\n    @cells.size\n"), unsupported},
+      {replaced(source, read, "    @cells[index]\n    @cells.size\n"), "an Int32 method calls only methods of the object in a reference field"},
       {replaced(source, read, "    copy = @cells\n    copy[index]\n"), "an Int32 method uses only its locals and Int32 fields of its receiver"},
       {replaced(source, read, "    @cells[index]?\n    3\n"), "MethodRejected"},
       {replaced(source, read, "    @cells.unsafe_fetch(index)\n"), "MethodRejected"},

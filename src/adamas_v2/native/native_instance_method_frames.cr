@@ -53,9 +53,9 @@ module AdamasV2
         end
         ir.operations.each do |op|
           case op.kind
-          when .call_self?
+          when .inner_call?
             path << method
-            callee = prove_frame(op.self_call.not_nil!.target.method, methods, classes, frames, path)
+            callee = prove_frame(op.inner_call.not_nil!.target.method, methods, classes, frames, path)
             reject_frame(ir, path, op, "the called method creates objects") unless callee.peak_bytes == 0
             path.pop
           when .field_read?, .field_write?, .array_read?, .array_write?,

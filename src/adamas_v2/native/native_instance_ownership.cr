@@ -804,14 +804,22 @@ module AdamasV2
           left = op.left_id
           right = op.right_id
           return false unless id && left && right && values.includes?(left) && values.includes?(right) && values.add?(id)
-        when .call_self?
+        when .inner_call?
           # The catalog has the body that runs, and it gets the same check. So
-          # the callee changes no ownership edge either.
+          # the callee changes no ownership edge either. The receiver keeps the
+          # object in its field alive, and no method on the way stores another
+          # one there.
+          owner = klass.type_key
+          if op.kind.call_field?
+            field = op.field
+            return false unless field && field.owner.same_type?(owner) && fields[field.index]?.try(&.same?(field)) &&
+                                field.value_type.kind.reference? && (owner = field.value_type.nominal_key)
+          end
           id = op.result_id
-          call = op.self_call
+          call = op.inner_call
           callee = call.try { |entry| methods[entry.target.method]? }
           return false unless op.receiver_id == 0 && call && callee && callee.allocation_count == 0 && callee.reference_tail.nil? &&
-                              callee.method.owner.same_type?(klass.type_key) && callee.method.result_type.kind.int32? &&
+                              callee.method.owner.same_type?(owner) && callee.method.result_type.kind.int32? &&
                               callee.method.parameters.size == call.size &&
                               call.all? { |argument| values.includes?(argument) } && id && values.add?(id)
         when .return_value?

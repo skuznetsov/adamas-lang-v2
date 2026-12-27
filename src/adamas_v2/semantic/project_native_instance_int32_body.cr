@@ -8,10 +8,10 @@ module AdamasV2
     MAX_DEPTH = 64
 
     # A body with a loop or an array access always takes this lane. One with a
-    # call belongs to the lanes of allocating methods, unless each of its calls
-    # has the receiver of the method. A body that the field sequence covers
-    # stays there. Those lanes need a parameter, so a method without one always
-    # comes here. The scan does not recurse.
+    # call belongs to the lanes of allocating methods, unless the receiver of
+    # each call is that of the method or an instance variable. A body that the
+    # field sequence covers stays there. Those lanes need a parameter, so a
+    # method without one always comes here. The scan does not recurse.
     def self.applies?(origin : ProjectSourceOrigin, method : ProjectNativeInstanceMethod, body : SyntaxNode) : Bool
       return true if method.parameters.empty?
       calls = false
@@ -21,7 +21,7 @@ module AdamasV2
         if node.kind.call?
           form = node.call_form
           return true if form && (form.index_read? || form.index_write?)
-          calls ||= (form.nil? || !form.operator?) && self_call(origin, node).nil?
+          calls ||= (form.nil? || !form.operator?) && inner_call(origin, node).nil?
         end
         node.children.each { |ref| pending << origin.tree.resolve(ref) }
       end
@@ -144,21 +144,34 @@ module AdamasV2
       end
     end
 
-    # The name and the arguments of a call that has the receiver of the method.
-    def self.self_call(origin : ProjectSourceOrigin, node : SyntaxNode) : Tuple(String, Array(SyntaxNode))?
+    # A call on the receiver of the calling method, or on an instance variable.
+    record InnerCall, variable : SyntaxNode?, name : String, arguments : Array(SyntaxNode)
+
+    def self.inner_call(origin : ProjectSourceOrigin, node : SyntaxNode) : InnerCall?
       return unless node.kind.call? && (form = node.call_form) && (name = node.name)
       parts = children(origin, node)
-      return {name, parts} if form.implicit? || form.parenthesized_direct? || form.implicit_arguments?
+      return InnerCall.new(nil, name, parts) if form.implicit? || form.parenthesized_direct? || form.implicit_arguments?
       return unless form.receiver? || form.receiver_parenthesized? || form.receiver_command_arguments?
       receiver = parts.shift? || return
-      {name, parts} if receiver.kind.var? && receiver.children.empty? && receiver.name == "self"
+      return unless receiver.children.empty?
+      if receiver.kind.instance_variable?
+        InnerCall.new(receiver, name, parts)
+      elsif receiver.kind.var? && receiver.name == "self"
+        InnerCall.new(nil, name, parts)
+      end
     end
 
-    # Such a call selects by the name and the number of its arguments. Its
-    # class has no superclass, so no other method can take its place.
-    def self.self_call_target(inventory : ProjectNativeInstanceInventory, method : ProjectNativeInstanceMethod, name : String, arity : Int32) : ProjectNativeInstanceMethod?
-      target = inventory.resolve_method(method.owner, name, arity)
-      target if target && ProjectNativeInstanceMethodIR.scalar_signature?(target)
+    # The method that such a call runs, and the field that has its receiver.
+    # The name and the number of arguments select the method. No class has a
+    # superclass, so the object in a field has exactly the class of the field.
+    def self.inner_call_target(inventory : ProjectNativeInstanceInventory, method : ProjectNativeInstanceMethod, call : InnerCall) : Tuple(ProjectNativeInstanceMethod, ProjectNativeInstanceField?)?
+      owner = method.owner
+      if variable = call.variable
+        holder = field(inventory, method, variable, ProjectNativeInstanceTypeKind::Reference)
+        owner = holder.try(&.value_type.nominal_key) || return
+      end
+      target = inventory.resolve_method(owner, call.name, call.arguments.size)
+      {target, holder} if target && ProjectNativeInstanceMethodIR.scalar_signature?(target)
     end
 
     # The literal that is the whole index, within any parentheses.
@@ -536,20 +549,25 @@ module AdamasV2
       if access = ProjectNativeInt32BodySource.array_access(@origin, node)
         return array_access(node, access, depth)
       end
-      if call = ProjectNativeInt32BodySource.self_call(@origin, node)
-        return self_call(node, call, depth)
+      if call = ProjectNativeInt32BodySource.inner_call(@origin, node)
+        return inner_call(node, call, depth)
       end
       literal = ProjectNativeInstanceReferenceTailSource.literal(node) || raise unsupported(node)
       issue { |id| ProjectNativeInstanceIROperation.constant_int32(id, literal, handle(node)) }
     end
 
-    private def self_call(node : SyntaxNode, call : Tuple(String, Array(SyntaxNode)), depth : Int32) : Int32
-      name, arguments = call
-      target = ProjectNativeInt32BodySource.self_call_target(@inventory, @method, name, arguments.size) ||
-               raise refusal("UnresolvedMethodCall", "an Int32 method calls only methods of its own class that take and return Int32 values", node)
+    # An Int32 method never stores a reference. So the object in a field is the
+    # same one before and after the arguments are evaluated.
+    private def inner_call(node : SyntaxNode, call : ProjectNativeInt32BodySource::InnerCall, depth : Int32) : Int32
+      unless selected = ProjectNativeInt32BodySource.inner_call_target(@inventory, @method, call)
+        where = call.variable ? "of the object in a reference field" : "of its own class"
+        raise refusal("UnresolvedMethodCall", "an Int32 method calls only methods #{where} that take and return Int32 values", node)
+      end
+      target, holder = selected
       check_macros(node)
-      ids = arguments.map { |argument| value(argument, depth + 1) }
-      sealed = ProjectNativeInstanceIRSelfCall.new(@lower_target.call(target, handle(node)), ids)
+      ids = call.arguments.map { |argument| value(argument, depth + 1) }
+      sealed = ProjectNativeInstanceIRInnerCall.new(@lower_target.call(target, handle(node)), ids)
+      return issue { |id| ProjectNativeInstanceIROperation.call_field(id, holder, sealed, handle(node)) } if holder
       issue { |id| ProjectNativeInstanceIROperation.call_self(id, sealed, handle(node)) }
     end
 
@@ -631,7 +649,7 @@ module AdamasV2
     end
 
     private def unsupported(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
-      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'unless', '? :', 'while', 'until', 'return', 'break', 'next', decimal literals, '+', '-', '*', '&+', '&-', '&*', '//', '%', '&', '|', '^', '~', '<<' and '>>', an index into an Int32 array field, and calls of Int32 methods of its own class", node)
+      refusal("UnsupportedMethodStatement", "an Int32 method supports only Int32 assignments, 'if', 'unless', '? :', 'while', 'until', 'return', 'break', 'next', decimal literals, '+', '-', '*', '&+', '&-', '&*', '//', '%', '&', '|', '^', '~', '<<' and '>>', an index into an Int32 array field, and calls of Int32 methods on 'self' or on the object in a field", node)
     end
 
     private def refusal(code : String, message : String, node : SyntaxNode) : ProjectNativeInstanceIRRefusal
@@ -967,13 +985,12 @@ module AdamasV2
           return stored
         end
         op = take(:array_read, result: @next_id, receiver: 0, left: index, field: array, operator: ProjectNativeCoreBindingOperation::Int32ArrayRead)
-      elsif call = ProjectNativeInt32BodySource.self_call(@origin, node)
-        name, arguments = call
-        target = ProjectNativeInt32BodySource.self_call_target(@inventory, @method, name, arguments.size) ||
-                 raise ArgumentError.new("invalid call in an Int32 body")
-        ids = arguments.map { |argument| value(argument, depth + 1) }
-        op = take(:call_self, result: @next_id, receiver: 0, target: target)
-        raise ArgumentError.new("call in an Int32 body has other arguments") unless op.self_call.not_nil!.to_a == ids
+      elsif call = ProjectNativeInt32BodySource.inner_call(@origin, node)
+        target, holder = ProjectNativeInt32BodySource.inner_call_target(@inventory, @method, call) ||
+                         raise ArgumentError.new("invalid call in an Int32 body")
+        ids = call.arguments.map { |argument| value(argument, depth + 1) }
+        op = take(holder ? ProjectNativeInstanceIROperationKind::CallField : ProjectNativeInstanceIROperationKind::CallSelf, result: @next_id, receiver: 0, field: holder, target: target)
+        raise ArgumentError.new("call in an Int32 body has other arguments") unless op.inner_call.not_nil!.to_a == ids
       else
         literal = ProjectNativeInstanceReferenceTailSource.literal(node) || raise ArgumentError.new("invalid value in an Int32 body")
         op = take(:constant_int32, result: @next_id, literal: literal)
@@ -1037,7 +1054,7 @@ module AdamasV2
       bound = op.core_binding
       authorized = operator && bound ? bound.authorized_for?(@inventory, operator) : operator.nil? && bound.nil?
       same_field = field ? op.field.try(&.same?(field)) == true : op.field.nil?
-      callee = op.self_call.try(&.target)
+      callee = op.inner_call.try(&.target)
       same_target = target ? callee && callee.method.same?(target) && callee.inventory.same?(@inventory) && callee.allocation_count == 0 : callee.nil?
       unless op.kind == kind && op.result_id == result && op.receiver_id == receiver && op.left_id == left &&
              op.right_id == right && op.local_slot == slot && op.literal == literal && op.label == label && op.jump_if? == jump_if && same_field && authorized && same_target &&

@@ -280,7 +280,7 @@ module AdamasV2
                           kind.condition_test? || kind.jump? || kind.jump_label? ||
                           kind.local_read? || kind.local_write? || kind.constant_int32? ||
                           kind.array_read? || kind.array_write? ||
-                          (kind.call_self? && valid_self_call?(ir, op))
+                          (kind.inner_call? && valid_inner_call?(ir, op))
                       end
                     end
         types = ir.method.physical_parameter_types
@@ -296,13 +296,18 @@ module AdamasV2
       raise ProjectNativeInstanceEmissionPlanError.new("NativeFactsRejected", "runtime facts became stale after plan issuance")
     end
 
-    # The callee has the receiver of its caller and no objects of its own. The
-    # emitter defines each method of the catalog.
-    private def valid_self_call?(ir : ProjectNativeInstanceMethodIR, op : ProjectNativeInstanceIROperation) : Bool
-      return false unless call = op.self_call
+    # The callee has the receiver of its caller, or the object in a field of it,
+    # and no objects of its own. The emitter defines each method of the catalog.
+    private def valid_inner_call?(ir : ProjectNativeInstanceMethodIR, op : ProjectNativeInstanceIROperation) : Bool
+      return false unless call = op.inner_call
       target = call.target
       parameters = target.method.parameters
-      op.receiver_id == 0 && target.inventory.same?(@program.inventory) && target.method.owner.same_type?(ir.method.owner) &&
+      owner = ir.method.owner
+      if op.kind.call_field?
+        field = op.field
+        return false unless field && field.owner.same_type?(owner) && field.value_type.kind.reference? && (owner = field.value_type.nominal_key)
+      end
+      op.receiver_id == 0 && target.inventory.same?(@program.inventory) && target.method.owner.same_type?(owner) &&
         target.allocation_count == 0 && target.reference_tail.nil? && !@program.method_index?(target.method).nil? &&
         target.method.result_type.kind.int32? && parameters.size == call.size && parameters.all?(&.value_type.kind.int32?)
     end

@@ -844,7 +844,7 @@ module AdamasV2
               target = edge.target
             elsif factory = operation.factory_call
               target = factory.target
-            elsif inner = operation.self_call
+            elsif inner = operation.inner_call
               target = inner.target
             else
               next

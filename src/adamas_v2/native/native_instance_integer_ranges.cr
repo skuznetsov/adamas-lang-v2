@@ -171,7 +171,9 @@ module AdamasV2
           @state = join(@branches.pop, @state)
         when .loop_end?
           @state = @branches.pop
-        when .call_self?
+        when .inner_call?
+          # The object in a field can be the receiver, directly or through its
+          # own fields.
           @state.forget_elements
         when .field_read?, .field_write?, .return_value?
           # No fact changes.
@@ -198,7 +200,7 @@ module AdamasV2
           open.each { |index| written[index][0] << operation.local_slot.not_nil! }
         when .array_write?
           open.each { |index| written[index][1] << operation.field.not_nil!.index }
-        when .call_self?
+        when .inner_call?
           open.each { |index| written[index] = {written[index][0], written[index][1], true} }
         end
       end

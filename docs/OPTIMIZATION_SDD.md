@@ -476,6 +476,18 @@ more than 64 nested calls. So the stack that a program needs is known when it
 is compiled. Methods with other parameters or results, named arguments,
 splats and blocks are refused.
 
+[A call on the object in a field](../spec/native/native_instance_linked_calls_product_spec.cr),
+such as `@pair.add(x)`, runs an Int32 method of the class of that field. The
+field has one class without subclasses, so the call has one target. An Int32
+method never stores a reference, so the field holds the same object before
+and after the arguments. The object can be shared, can link back to the
+caller, or can be the caller itself. So a caller reads its own fields again
+after such a call too. The rules for the called method, its arguments,
+recursion and nested calls are those of a call on `self`. Recursion is a
+property of the methods, not of the objects, so a method that calls itself on
+the next object of a chain is refused. In such a caller, only a
+field can hold the receiver: a call on the result of a call is refused.
+
 [A condition](../spec/native/native_instance_int32_conditions_product_spec.cr)
 is one comparison, or several that `&&`, `||` and `!` join. The IR has no
 Boolean values. The last comparison is the operation of the `if` or the loop.

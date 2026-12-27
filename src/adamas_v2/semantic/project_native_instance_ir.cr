@@ -42,6 +42,13 @@ module AdamasV2
     ShiftLeftInt32
     ShiftRightInt32
     CallSelf
+    CallField
+
+    # A call of another Int32 method, on the receiver of this method or on the
+    # object in one of its fields.
+    def inner_call? : Bool
+      call_self? || call_field?
+    end
 
     # One operation on two Int32 values that has an Int32 result.
     def int32_arithmetic? : Bool
@@ -212,9 +219,9 @@ module AdamasV2
     end
   end
 
-  # A call of a method of the calling method's own receiver. The arguments are
-  # value IDs of the calling method.
-  struct ProjectNativeInstanceIRSelfCall
+  # A call of an Int32 method that creates no objects, from another one. The
+  # arguments are value IDs of the calling method.
+  struct ProjectNativeInstanceIRInnerCall
     include Indexable(Int32)
 
     getter target : ProjectNativeInstanceMethodIR
@@ -273,7 +280,7 @@ module AdamasV2
     # The comparison result that makes a condition test jump. The branch and
     # loop conditions use false, and true if the source negates them.
     getter? jump_if : Bool
-    getter self_call : ProjectNativeInstanceIRSelfCall?
+    getter inner_call : ProjectNativeInstanceIRInnerCall?
 
     protected def initialize(
       @kind : ProjectNativeInstanceIROperationKind,
@@ -293,7 +300,7 @@ module AdamasV2
       @literal : Int32? = nil,
       @label : Int32? = nil,
       @jump_if : Bool = false,
-      @self_call : ProjectNativeInstanceIRSelfCall? = nil,
+      @inner_call : ProjectNativeInstanceIRInnerCall? = nil,
     )
     end
 
@@ -416,13 +423,17 @@ module AdamasV2
       new(ProjectNativeInstanceIROperationKind::CallFactory, result_id, receiver_id, nil, nil, nil, nil, source, factory_call: call)
     end
 
-    protected def self.call_self(result_id : Int32, call : ProjectNativeInstanceIRSelfCall, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
-      new(ProjectNativeInstanceIROperationKind::CallSelf, result_id, 0, nil, nil, nil, nil, source, self_call: call)
+    protected def self.call_self(result_id : Int32, call : ProjectNativeInstanceIRInnerCall, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::CallSelf, result_id, 0, nil, nil, nil, nil, source, inner_call: call)
+    end
+
+    protected def self.call_field(result_id : Int32, field : ProjectNativeInstanceField, call : ProjectNativeInstanceIRInnerCall, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      new(ProjectNativeInstanceIROperationKind::CallField, result_id, 0, nil, nil, field, nil, source, inner_call: call)
     end
 
     # The method that this operation calls with the sealed operands.
     def call_target : ProjectNativeInstanceMethodIR?
-      (scalar_call || factory_call || self_call).try(&.target)
+      (scalar_call || factory_call || inner_call).try(&.target)
     end
   end
 
@@ -766,8 +777,8 @@ module AdamasV2
       unless @operations.all? { |op| op.factory_call.nil? != op.kind.call_factory? }
         raise ArgumentError.new("a factory call needs its own operation")
       end
-      unless @operations.all? { |op| op.self_call.nil? != op.kind.call_self? }
-        raise ArgumentError.new("a call on self needs its own operation")
+      unless @operations.all? { |op| op.inner_call.nil? != op.kind.inner_call? }
+        raise ArgumentError.new("a call of an Int32 method needs its own operation")
       end
       unless @operations.all? { |op| op.local_slot.nil? != (op.kind.local_read? || op.kind.local_write?) && op.literal.nil? != op.kind.constant_int32? }
         raise ArgumentError.new("a local or a literal needs its own operation")
@@ -1910,8 +1921,9 @@ module AdamasV2
       refusal("UnsupportedLocalAllocationCall", "allocating methods nest more than #{MAX_CALL_DEPTH} calls deep", source)
     end
 
-    # An Int32 method calls another one on its own receiver.
-    private def lower_self_call_target(target : ProjectNativeInstanceMethod, source : ProjectHirNodeHandle) : ProjectNativeInstanceMethodIR
+    # An Int32 method calls another one on its own receiver or on the object in
+    # a field.
+    private def lower_inner_call_target(target : ProjectNativeInstanceMethod, source : ProjectHirNodeHandle) : ProjectNativeInstanceMethodIR
       if @active.includes?(target)
         raise refusal("RecursiveMethodCall", "an Int32 method cannot call itself, directly or through another method", source)
       end
@@ -1983,8 +1995,8 @@ module AdamasV2
       end
       if scalar && ProjectNativeInt32BodySource.applies?(origin, @method, expression)
         @active << @method
-        self_call_target = ->lower_self_call_target(ProjectNativeInstanceMethod, ProjectHirNodeHandle)
-        operations = ProjectNativeInt32BodyLowering.new(@inventory, @method, origin, @core_bindings, @macro_call_admission, self_call_target).lower(expression)
+        inner_call_target = ->lower_inner_call_target(ProjectNativeInstanceMethod, ProjectHirNodeHandle)
+        operations = ProjectNativeInt32BodyLowering.new(@inventory, @method, origin, @core_bindings, @macro_call_admission, inner_call_target).lower(expression)
         @active.delete(@method)
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
