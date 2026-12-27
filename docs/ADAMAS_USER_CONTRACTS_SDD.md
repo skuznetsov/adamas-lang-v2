@@ -97,6 +97,23 @@ iteration. This includes zero iterations and the last test that exits the
 loop. The expressions can read parameters and scalar locals already bound
 before the loop. A loop must also have an executable body.
 
+## Comparisons and membership
+
+Contract predicates follow the [scalar comparison rules](COMPARISON_NORMALIZATION_SDD.md).
+In `0 <= x < 10`, both comparisons must hold. The compiler checks every
+adjacent pair for compatible types, even after a false pair. At runtime
+a false comparison skips all later operands. A computed middle operand
+runs once. Explicit parentheses keep a nested comparison as a single
+operand. For example, `true == false == false` is false, while
+`(true == false) == false` is true.
+
+For an `Int32` operand, `x in (0...10)` and `0 <= x < 10` test the
+same bounds. `x not in [-1, 0]` excludes two literal values. The list
+or half-open range uses signed `Int32` literals and adds no allocation.
+`and` and `or` retain the precedence and short-circuit behavior of
+`&&` and `||`. Use `!` for Boolean negation. The word `not` remains
+an identifier outside `not in`.
+
 ## Predicates and failure behavior
 
 - Predicates admit `Bool`, `Int32`, `UInt32` and `UInt64` where the

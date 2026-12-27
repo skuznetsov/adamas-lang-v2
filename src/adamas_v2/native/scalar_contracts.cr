@@ -11,6 +11,14 @@ module AdamasV2
         !tree.adamas_root_callable?(node.name.not_nil!)
     end
 
+    def self.misplaced(node : SyntaxNode) : String
+      case node.name
+      when "old"       then "old is available only in ensures"
+      when "invariant" then "invariant belongs at the start of a while body or in an immutable initializer"
+      else                  "#{node.name} belongs at the start of a typed function or method"
+      end
+    end
+
     def self.contains?(tree : SyntaxTree, refs : Array(NodeRef)) : Bool
       return false unless tree.language_profile.experimental_adamas?
       pending = refs.dup
@@ -133,7 +141,7 @@ module AdamasV2
           end
         end
         if ScalarContractSyntax.directive?(@source, node)
-          raise ScalarContractError.new(node.span, "misplaced #{node.name} in contract or executable code")
+          raise ScalarContractError.new(node.span, ScalarContractSyntax.misplaced(node))
         end
         pending.concat(node.children)
       end

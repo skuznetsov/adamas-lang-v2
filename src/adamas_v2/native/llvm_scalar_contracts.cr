@@ -30,11 +30,13 @@ module AdamasV2
         negated = temp
         @lines << "  #{negated} = xor i1 #{value}, true"
         negated
-      when "==", "!=", "<", "<=", ">", ">="
-        left, right = expression.children
-        left_value = emit_contract_expression(left, result)
-        right_value = emit_contract_expression(right, result)
-        emit_comparison_values(expression.operation, left.type, left_value, right_value)
+      when "compare"
+        emit_contract_comparison(expression, result)
+      when "range", "list"
+        operands = expression.children
+        value = emit_contract_expression(operands.shift, result)
+        constants = operands.map { |item| item.value.not_nil!.to_s }
+        emit_membership_values(value, constants, expression.operation == "range", false)
       when "+", "-", "*"
         left, right = expression.children
         left_value = emit_contract_expression(left, result)
@@ -48,6 +50,40 @@ module AdamasV2
       else
         raise ArgumentError.new("unsupported contract operation #{expression.operation}")
       end
+    end
+
+    private def emit_contract_comparison(expression : ScalarContractExpression, result : String?) : String
+      operands = expression.children
+      operators = expression.operators.not_nil!
+      type = operands.first.type
+      left = emit_contract_expression(operands.first, result)
+      if operators.size == 1
+        right = emit_contract_expression(operands.last, result)
+        return emit_comparison_values(operators.first, type, left, right)
+      end
+
+      # Predicates have no writes or user dispatch. Carry each middle
+      # value in SSA and evaluate later operands only on a successful edge.
+      id = @next_label
+      @next_label += 1
+      failed = "contract.chain.false.#{id}"
+      passed = "contract.chain.true.#{id}"
+      merge = "contract.chain.merge.#{id}"
+      operators.each_with_index do |operator, i|
+        right = emit_contract_expression(operands[i + 1], result)
+        comparison = emit_comparison_values(operator, type, left, right)
+        continuation = i + 1 == operators.size ? passed : "contract.chain.next.#{id}.#{i}"
+        @lines << "  br i1 #{comparison}, label %#{continuation}, label %#{failed}"
+        emit_label(continuation)
+        left = right
+      end
+      @lines << "  br label %#{merge}"
+      emit_label(failed)
+      @lines << "  br label %#{merge}"
+      emit_label(merge)
+      value = temp
+      @lines << "  #{value} = phi i1 [ true, %#{passed} ], [ false, %#{failed} ]"
+      value
     end
 
     private def emit_contract_logical(expression : ScalarContractExpression, result : String?) : String

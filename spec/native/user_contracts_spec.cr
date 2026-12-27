@@ -21,7 +21,7 @@ private def user_contract_snapshot(project : String, source : String) : AdamasV2
   parsed
 end
 
-private def check_user_contract_program(source : String, expected : String?, inspect_guards = false) : Nil
+private def check_user_contract_program(source : String, expected : String?, inspect_guards = false, *, checked_adds : Int32? = nil) : Nil
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("user-contracts") do |project|
     parsed = user_contract_snapshot(project, source)
     compiler = AdamasV2::NativeSliceCompiler.new(AdamasV2::SpecSupport.toolchain_manifest_path)
@@ -40,6 +40,11 @@ private def check_user_contract_program(source : String, expected : String?, ins
         status.exit_signal?.should eq(Signal::TRAP), "#{mode} #{status}: #{source}"
         stdout.to_s.should be_empty
       end
+      if count = checked_adds
+        ir = File.read(File.join(destination, "module.ll"))
+        ir.scan("call { i32, i1 } @llvm.sadd.with.overflow.i32").size.should eq(count)
+        ir.should_not match(/@malloc|@calloc|@GC_|@realloc/)
+      end
       if inspect_guards
         # Contract failure edges terminate in unreachable blocks. Do not
         # depend on temporary names or the spelling of the trap declaration.
@@ -51,7 +56,7 @@ private def check_user_contract_program(source : String, expected : String?, ins
   end
 end
 
-private def reject_user_contract(source : String, label : String) : Nil
+private def reject_user_contract(source : String, label : String, reason : String? = nil) : Nil
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("invalid-user-contract") do |project|
     parsed = user_contract_snapshot(project, source)
     compiler = AdamasV2::NativeSliceCompiler.new(AdamasV2::SpecSupport.toolchain_manifest_path)
@@ -61,6 +66,7 @@ private def reject_user_contract(source : String, label : String) : Nil
       result.success?.should be_false, label
       diagnostic = result.diagnostic.not_nil!
       diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidContract), "#{label}: #{diagnostic.message}"
+      diagnostic.message.should contain(reason) if reason
       File.exists?(destination).should be_false, label
       File.symlink?(destination).should be_false, label
       Dir.glob(File.join(project, ".#{mode}.adamas-native-*")).should be_empty, label
@@ -101,6 +107,126 @@ describe "native Adamas user contracts" do
         AdamasV2::ProjectScalarProgramValidator.validate_body_closure!(origins, inventory, bodies, AdamasV2::ScalarCompileBudget.new)
       end
     end
+  end
+
+  it "checks adjacent pairs and keeps grouped Boolean comparisons distinct" do
+    source = <<-ADM
+      def accept(flag : Bool) : Int32
+        requires(true == flag == false)
+        42
+      end
+      accept(false)
+      ADM
+    check_user_contract_program(source, nil)
+    check_user_contract_program(source.sub("true == flag == false", "(true == flag) == false"), "VALUE 42\n")
+    check_user_contract_program(source.sub("true == flag == false", "false == flag == false"), "VALUE 42\n")
+    reject_user_contract(user_contract_function("requires(true == false == false)\n  x"), "constant chain", "always false")
+  end
+
+  it "agrees with ordinary scalar bodies across chain, grouping and membership boundaries" do
+    predicates = [
+      "true == flag == false",
+      "false == flag == false",
+      "flag != true != false",
+      "true == (flag and x > 1) == (x < 0 or flag)",
+      "(true == flag) == false",
+      "0 < x < 3",
+      "3 > x >= 0",
+      "-2 < x <= x + 1 < 3 < 4",
+      "false == (1 < x < 42) == flag",
+      "x != 1 != 2",
+      "x == 1 == 1",
+      "0 < x + 1 <= 43",
+      "x in (-1...3)",
+      "x + 1 not in [0, 2, 43]",
+    ]
+    source = String.build do |io|
+      predicates.each_with_index do |predicate, i|
+        io << "def check#{i}(x : Int32, flag : Bool) : Bool no alloc\n"
+        io << "  ensures(result == (#{predicate}))\n"
+        io << "  #{predicate}\nend\n"
+      end
+      predicates.each_index do |i|
+        io << "check#{i}(-1, false)\ncheck#{i}(1, true)\ncheck#{i}(42, false)\n"
+      end
+      io << "42\n"
+    end
+    check_user_contract_program(source, "VALUE 42\n")
+  end
+
+  it "evaluates a computed middle once and skips a later overflowing operand" do
+    source = <<-ADM
+      def clip(x : Int32) : Int32 no alloc
+        requires(0 < x + 1 <= 43)
+        requires(!(44 < x < (x + 2147483647)))
+        ensures(0 < result <= old(x))
+        x
+      end
+      clip(42)
+      ADM
+    check_user_contract_program(source, "VALUE 42\n", checked_adds: 2)
+    check_user_contract_program(source.sub("44 < x", "0 < x"), nil)
+    reject_user_contract(source.sub("result <= old(x)", "result == old(x)"), "right-side equality stays grouped", "same type")
+    reject_user_contract(user_contract_function("requires(3 < 2 < true)\n  x"), "unreachable type error", "same type")
+    reject_user_contract(user_contract_function("requires(3 < 2 < foo(x))\n  x"), "unreachable call", "cannot call")
+  end
+
+  it "combines literal membership, word logic and chains in loop and object invariants" do
+    source = <<-ADM
+      class Counter
+        def initialize(@n : Int32, @edge : UInt64)
+          invariant(@n in (0...43) and 0_u64 < @edge <= 18446744073709551615_u64)
+        end
+        def count(x : Int32) : Int32 no alloc
+          requires(x not in [-1, 0] and x in [1, 2, 42])
+          ensures(result in [42] and old(x) not in (43...45))
+          while x < @n
+            invariant(1 <= x <= @n and x not in (4...4))
+            x += 1
+          end
+          x
+        end
+      end
+      c = Counter.new(42, 18446744073709551615_u64)
+      c.count(2)
+      ADM
+    check_user_contract_program(source, "VALUE 42\n")
+    check_user_contract_program(source.sub("c.count(2)", "c.count(0)"), nil)
+    check_user_contract_program(source.sub("0...43", "0...42"), nil)
+    reject_user_contract(user_contract_function("requires(true in [1, 2])\n  x"), "Bool membership", "Int32")
+    reject_user_contract(user_contract_function("requires(1 not in [1, 2])\n  x"), "constant list", "always false")
+    reject_user_contract(user_contract_function("requires(2 in (2...2))\n  x"), "empty range", "always false")
+  end
+
+  it "evaluates a computed membership operand just once without allocating a list" do
+    source = <<-ADM
+      def select_value(x : Int32) : Int32 no alloc
+        requires(x + 1 in [-1, 1, 43])
+        x
+      end
+      select_value(42)
+      ADM
+    check_user_contract_program(source, "VALUE 42\n", checked_adds: 1)
+    check_user_contract_program(source.sub("select_value(42)", "select_value(2147483647)"), nil)
+  end
+
+  it "explains stray old and standalone not in a predicate" do
+    reject_user_contract(<<-ADM, "implicit method name", "explicit receiver")
+      class Value
+        def initialize(@x : Int32)
+        end
+        def old(x : Int32) : Int32
+          x
+        end
+        def read() : Int32
+          old(1)
+        end
+      end
+      v = Value.new(42)
+      v.read()
+      ADM
+    reject_user_contract(user_contract_function("old(x)"), "stray snapshot", "old is available only in ensures")
+    reject_user_contract(user_contract_function("requires(not (x == 0))\n  x"), "word negation", "use !")
   end
 
   it "checks scalar preconditions and postconditions with entry snapshots" do

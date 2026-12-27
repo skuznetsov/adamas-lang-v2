@@ -757,7 +757,7 @@ module AdamasV2
 
     private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode, *, propagation_span : SourceSpan? = nil, wrapper : SyntaxNode? = nil) : NodeRef
       if ScalarContractSyntax.directive?(syntax_tree, syntax_node)
-        fail_lowering(NativeDiagnosticCode::InvalidContract, "misplaced #{syntax_node.name} clause or old value", syntax_node.span)
+        fail_lowering(NativeDiagnosticCode::InvalidContract, ScalarContractSyntax.misplaced(syntax_node), syntax_node.span)
       end
       if profile = @stack_object_profile
         if profile.constructor(syntax_node)
@@ -938,13 +938,12 @@ module AdamasV2
         return append(kind, syntax_node.span, nil, nil, nil, children)
       end
 
-      if form.operator? && name.in?("<", "<=", ">", ">=", "==", "!=")
-        operand_syntax_refs = [] of NodeRef
-        operators = [] of String
-        flatten_comparison_receiver_spine(syntax_tree, syntax_node.ref, operand_syntax_refs, operators)
-        unless operators.size == operand_syntax_refs.size - 1 && !operators.empty?
-          fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "comparison receiver spine is malformed", syntax_node.span)
+      if ScalarComparisonSyntax.comparison?(syntax_node)
+        spine = ScalarComparisonSyntax.spine(syntax_tree, syntax_node)
+        unless spine
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "comparison operators require two operands", syntax_node.span)
         end
+        operand_syntax_refs, operators = spine
         if @source_call_resolver && !(name == ">" && operators.size == 1 && operand_syntax_refs.size == 2)
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "graph primitives admit only a single direct > comparison", syntax_node.span)
         end
@@ -1265,35 +1264,6 @@ module AdamasV2
         function_syntax_ref: syntax_node.ref,
         call_target: resolution.call_target,
       )
-    end
-
-    private def flatten_comparison_receiver_spine(
-      syntax_tree : SyntaxTree,
-      ref : NodeRef,
-      operands : Array(NodeRef),
-      operators : Array(String),
-    ) : Nil
-      node = syntax_tree.resolve(ref)
-      name = node.name
-      unless node.kind.call? && name && name.in?("<", "<=", ">", ">=", "==", "!=")
-        operands << ref
-        return
-      end
-
-      children = node.children
-      unless children.size == 2
-        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "comparison operators require two operands", node.span)
-      end
-      left = syntax_tree.resolve(children.first)
-      if left.kind.call? && (left_name = left.name) && left_name.in?("<", "<=", ">", ">=", "==", "!=")
-        flatten_comparison_receiver_spine(syntax_tree, children.first, operands, operators)
-      else
-        operands << children.first
-      end
-      operators << name
-      # The rewrite follows only the receiver side. A comparison on this side
-      # remains one operand, matching the pinned normalizer's RHS behavior.
-      operands << children.last
     end
 
     private def validate_comparison_edges!(
