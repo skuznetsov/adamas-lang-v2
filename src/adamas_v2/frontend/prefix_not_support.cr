@@ -19,7 +19,9 @@ module AdamasV2
       StatementBoundary
     end
 
-    PREFIX_KEYWORDS = {"if", "unless", "while", "return", "when", "elsif", "yield"}
+    PREFIX_KEYWORDS = {
+      "if", "elsif", "else", "unless", "while", "until", "case", "when", "then", "do", "return", "break", "next", "yield",
+    }
 
     @revision : SourceRevision
     @prefix_bang_offsets : Set(Int64)
@@ -153,7 +155,7 @@ module AdamasV2
       text = token.text
 
       if atom
-        return PreviousToken::Other if atom.kind.in?("string", "character", "regex")
+        return PreviousToken::Other if atom.kind.in?("string", "character", "regex", "command")
         return nil
       end
 
@@ -174,9 +176,9 @@ module AdamasV2
         PreviousToken::StatementBoundary
       when ","
         PreviousToken::Comma
-      when "(", "[", "@[", "{"
+      when "(", "[", "@[", "{", "{%"
         PreviousToken::OpeningDelimiter
-      when ")", "]", "}"
+      when ")", "]", "}", "%}", "$~", "$?"
         PreviousToken::Other
       when ".", "..", "...", "&.", "::"
         PreviousToken::Dot
@@ -200,7 +202,7 @@ module AdamasV2
         if cursor < token.end_byte && @revision.byte_at(cursor) == 0x40_u8
           cursor += 1
         end
-        return nil if cursor >= token.end_byte || @revision.byte_at(cursor) == 0x5f_u8
+        return nil if cursor >= token.end_byte
         return nil unless identifier_start_byte?(@revision.byte_at(cursor))
         PreviousToken::Identifier
       else
@@ -228,7 +230,7 @@ module AdamasV2
       return false if text.empty?
       text.starts_with?("=") || text.starts_with?(":") || text.starts_with?("+") ||
         text.starts_with?("-") || text.starts_with?("*") || text.starts_with?("/") ||
-        text.starts_with?("&") || text.starts_with?("|") || text.starts_with?("^") ||
+        text == "%" || text.starts_with?("&") || text.starts_with?("|") || text.starts_with?("^") ||
         text.starts_with?("~") || text.starts_with?("<") ||
         text.starts_with?(">") || text.starts_with?("?")
     end

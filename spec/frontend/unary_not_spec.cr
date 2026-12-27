@@ -402,6 +402,52 @@ describe "prefix not" do
     loop_tree.nodes.count { |node| node.kind.to_s == "Not" }.should eq(1)
   end
 
+  it "accepts a prefix Not after every keyword that starts an expression" do
+    {
+      "until !true\n  0\nend",
+      "until !(1 > 2) || !false\n  0\nend",
+      "while true\n  break !true\nend",
+      "while true\n  break !true if !false\nend",
+      "while true\n  next !(1 > 2)\nend",
+      "if true\n  0\nelse !true\nend",
+      "case !true\nwhen true\n  0\nend",
+      "case true\nwhen !true then !false\nelse !true\nend",
+      "foo do !true end",
+    }.each do |source|
+      result = unary_not_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source}: #{result.issue.try(&.message)}"
+      nots = result.tree.not_nil!.nodes.select { |node| node.kind.to_s == "Not" }
+      nots.map(&.span.start_byte).sort!.should eq((0...source.bytesize).select { |offset| source.byte_at(offset) == '!'.ord }.map(&.to_i64)), source
+    end
+  end
+
+  it "keeps method names that match a keyword out of prefix positions" do
+    {"a.until !b", "a.break !b", "a.next !b", "a.else !b", "a.case !b", "a.then !b", "a.do !b"}.each do |source|
+      AdamasV2::PrefixNotSourceIndexProbe.query(source, [source.index!('!').to_i64]).should eq([false]), source
+    end
+    {"a.until != b", "a.next! != b", "break_even != b", "until_now != b"}.each do |source|
+      result = unary_not_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source}: #{result.issue.try(&.message)}"
+      result.tree.not_nil!.nodes.none? { |node| node.kind.to_s == "Not" }.should be_true, source
+    end
+  end
+
+  it "keeps finding a prefix Not after every token of the preceding source" do
+    {
+      "a = 7 % 3", "a = 7 %3", "a = 7%3", "a = 7 % -3", "a = 7 % 3 % 2", "a = \"s\" % 1", "a = \"s\" % [1]", "a = \"s\" % {1}",
+      "a = `ls`", "a = $~", "a = $?", "@@_a", "{% raise \"x\" %}", "{% a = b %}",
+    }.each do |head|
+      source = "#{head}\n!true\nfoo(!false)\n"
+      result = unary_not_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source}: #{result.issue.try(&.message)}"
+      nots = result.tree.not_nil!.nodes.select { |node| node.kind.to_s == "Not" }
+      nots.map(&.span.start_byte).sort!.should eq((0...source.bytesize).select { |offset| source.byte_at(offset) == '!'.ord }.map(&.to_i64)), source
+    end
+    operand = unary_not_result("a = 7 % 3\nb = a % !true\n")
+    operand.status.should eq(AdamasV2::ParseStatus::Complete), operand.issue.try(&.message)
+    operand.tree.not_nil!.nodes.count { |node| node.kind.to_s == "Not" }.should eq(1)
+  end
+
   it "does not borrow bang bytes from suffixes, comments, strings, or member access" do
     rows = [
       {"foo! # comment\ntrue", 3_i64},
