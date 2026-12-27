@@ -1,0 +1,162 @@
+require "../support/hosted_cleanup"
+
+private module LinuxSchedulerSpec
+  STANDALONE = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/linux/standalone.adm"))
+  TIMER      = "fun sentinel() : Int32 no alloc\n sleep_ms(2)\n 42\nend\n"
+
+  def self.manifest(arch : String) : String
+    File.expand_path("../../tools/native/linux-#{arch}.json", __DIR__)
+  end
+
+  def self.local_profile(dir : String, arch : String) : Tuple(String, JSON::Any)
+    document = JSON.parse(File.read(manifest(arch)))
+    path = File.join(dir, "tools", "native", "manifest.json")
+    Dir.mkdir_p(File.dirname(path))
+    oracle = document["oracle_manifest"]["path"].as_s
+    Dir.mkdir_p(File.dirname(File.join(dir, oracle)))
+    File.copy(File.expand_path("../../#{oracle}", __DIR__), File.join(dir, oracle))
+    {path, document}
+  end
+
+  def self.compile(directory : String, source : String, arch : String, mode = "debug",
+                   *, harness = false, profile = manifest(arch)) : AdamasV2::NativeCompileResult
+    target = "#{arch}-unknown-linux-gnu"
+    root = File.join(directory, "main.adm")
+    File.write(root, source)
+    snapshot = AdamasV2::SpecSupport::HostedCleanup.session(directory).run(root_path: root, target: target)
+    snapshot.readiness.ready_for_semantic_phase?.should be_true, snapshot.diagnostics.first?.try(&.message)
+    AdamasV2::NativeSliceCompiler.new(profile).compile(snapshot, File.join(directory, "out"), target, mode, harness: harness)
+  end
+
+  def self.check_elf(path : String, arch : String, kind : Int32) : Nil
+    bytes = File.read(path).to_slice
+    bytes[0, 7].should eq("\x7fELF\x02\x01\x01".to_slice)
+    bytes[16].should eq(kind)
+    bytes[18].should eq(arch == "x86_64" ? 62 : 183)
+    tools = JSON.parse(File.read(manifest(arch)))["tools"]
+    nm = File.join(File.dirname(tools["llc"]["path"].as_s), "llvm-nm")
+    log = IO::Memory.new
+    Process.run(nm, ["-ju", path], output: log, error: log).success?.should be_true, log.to_s
+    log.to_s.strip.should eq(kind == 1 && arch == "aarch64" ? "__stack_chk_guard" : "")
+  end
+end
+
+describe "Linux scheduler no alloc publication" do
+  {"x86_64", "aarch64"}.each do |arch|
+    {"debug", "release"}.each do |mode|
+      it "publishes only the checked #{arch} object and public header in #{mode}" do
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-scheduler") do |dir|
+          source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/heap_probe.adm"))
+          result = LinuxSchedulerSpec.compile(dir, source, arch, mode)
+          result.success?.should be_true, result.diagnostic.try(&.message)
+          Dir.children(File.join(dir, "out")).sort.should eq(%w(scalar_export.h scalar_export.o))
+          paths = result.export_paths.not_nil!
+          File.read(paths[:header_path]).should contain("struct heap_probe_result")
+          LinuxSchedulerSpec.check_elf(paths[:object_path], arch, 1)
+        end
+      end
+
+      it "links a standalone #{arch} worker in #{mode} with and without the test driver" do
+        {true, false}.each do |harness|
+          AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-standalone") do |dir|
+            result = LinuxSchedulerSpec.compile(dir, LinuxSchedulerSpec::STANDALONE, arch, mode, harness: harness)
+            result.success?.should be_true, result.diagnostic.try(&.message)
+            Dir.children(File.join(dir, "out")).should eq(["program"])
+            LinuxSchedulerSpec.check_elf(result.executable_path.not_nil!, arch, 2)
+          end
+        end
+      end
+    end
+
+    it "accepts multiword channel traffic without any kernel entries on #{arch}" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-channel") do |dir|
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/messages.adm"))
+          .sub(/fun [^\n]+ : Int32\n/) { |line| line.chomp + " no alloc\n" }
+        result = LinuxSchedulerSpec.compile(dir, source, arch, "release")
+        result.success?.should be_true, result.diagnostic.try(&.message)
+        path = result.export_paths.not_nil![:object_path]
+        tools = JSON.parse(File.read(LinuxSchedulerSpec.manifest(arch)))["tools"]
+        log = IO::Memory.new
+        Process.run(tools["llvm_objdump"]["path"].as_s, ["-d", path], output: log).success?.should be_true
+        log.to_s.should_not match(/\s(syscall|svc)\b/)
+      end
+    end
+
+    it "rejects unproven effects, other native lanes, conflicting exports and target drift on #{arch}" do
+      source = LinuxSchedulerSpec::TIMER
+      {
+        {source.sub(" no alloc", ""), "TargetMismatch"},
+        {"1 + 2\n", "TargetMismatch"},
+        {source.sub("42", "unverified()"), "NoAllocUnproven"},
+        {source.sub("sentinel", "read"), "UnsupportedSyntax"},
+        {source.sub("sentinel", "template"), "UnsupportedSyntax"},
+        {source.sub("sentinel", "r"), "UnsupportedSyntax"},
+      }.each do |sample, code|
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-refusal") do |dir|
+          result = LinuxSchedulerSpec.compile(dir, sample, arch)
+          result.success?.should be_false, sample
+          result.diagnostic.not_nil!.code.to_s.should eq(code), result.diagnostic.not_nil!.message
+          Dir.children(dir).should eq(["main.adm"])
+        end
+      end
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-revision") do |dir|
+        revision = AdamasV2::SourceRevision.capture(
+          AdamasV2::SourceUnitKey.new("linux-spec", "mem://linux/entry.adm", "root"), source.to_slice)
+        result = AdamasV2::NativeSliceCompiler.new(LinuxSchedulerSpec.manifest(arch))
+          .compile(revision, File.join(dir, "out"), "#{arch}-unknown-linux-gnu")
+        result.diagnostic.not_nil!.code.to_s.should eq("TargetMismatch")
+        Dir.children(dir).should be_empty
+      end
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-mismatch") do |dir|
+        other = arch == "x86_64" ? "aarch64" : "x86_64"
+        result = LinuxSchedulerSpec.compile(dir, source, arch, profile: LinuxSchedulerSpec.manifest(other))
+        result.diagnostic.not_nil!.code.to_s.should eq("TargetMismatch")
+        Dir.children(dir).should eq(["main.adm"])
+      end
+    end
+
+    it "removes the stage if llc emits the wrong ELF machine for #{arch}" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-late-refusal") do |dir|
+        path, document = LinuxSchedulerSpec.local_profile(dir, arch)
+        llc = document["tools"]["llc"].as_h
+        wrapper = File.join(File.dirname(path), "test-llc")
+        # Simulate a toolchain regression after IR verification. Write only
+        # the e_machine field of the compiler's private output object.
+        File.write(wrapper, <<-SH)
+          #!/bin/sh
+          set -eu
+          "#{llc["path"].as_s}" "$@"
+          if [ "$1" != "--version" ]; then
+            for output do :; done
+            case "$output" in
+              */build/scheduled.o) printf '\\000\\000' | dd of="$output" bs=1 seek=18 conv=notrunc 2>/dev/null ;;
+              *) exit 1 ;;
+            esac
+          fi
+          SH
+        File.chmod(wrapper, 0o700)
+        llc["path"] = JSON::Any.new(wrapper)
+        llc["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(wrapper)))
+        File.write(path, document.to_json)
+        result = LinuxSchedulerSpec.compile(dir, LinuxSchedulerSpec::TIMER, arch, profile: path)
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("expected ELF64")
+        Dir.children(dir).sort.should eq(%w(main.adm tools))
+      end
+    end
+
+    it "refuses a changed disassembler pin before publishing for #{arch}" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-tools") do |dir|
+        path, document = LinuxSchedulerSpec.local_profile(dir, arch)
+        document["tools"]["llvm_objdump"].as_h["sha256"] = JSON::Any.new("0" * 64)
+        File.write(path, document.to_json)
+        result = LinuxSchedulerSpec.compile(dir, LinuxSchedulerSpec::TIMER, arch, profile: path)
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("ToolchainMismatch")
+        diagnostic.message.should contain("llvm_objdump executable hash")
+        Dir.children(dir).sort.should eq(%w(main.adm tools))
+      end
+    end
+  end
+end

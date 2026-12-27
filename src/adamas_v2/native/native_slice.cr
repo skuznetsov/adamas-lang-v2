@@ -89,8 +89,17 @@ module AdamasV2
       # Only a fully lowered, sealed scheduler program may vouch for its
       # passive declaration nodes. Other project routes get no exemptions.
       scheduled = SchedulerProgram.lower?(origins) if restrictions.scheduler_eligible?
+      linux = SchedulerKernel.linux?(target)
+      if linux && (!scheduled || !scheduled.no_alloc? || @pinned_environment)
+        return failure(NativeDiagnosticCode::TargetMismatch,
+          "Linux requires a closed no alloc Adamas scheduler without a Crystal source environment")
+      end
+      # A fully lowered scheduler uses only the pinned frontend's declaration
+      # inventory. It never resolves Crystal calls for a cross target. This
+      # admission cannot flow into the ordinary target-dependent lanes.
+      source_target = linux ? PinnedCrystalProfileLock::TARGET : target
       macro_call_admission = ProjectNativeMacroCallAdmission.capture_project(
-        origins, project_source_budget, target, @pinned_environment, scheduled,
+        origins, project_source_budget, source_target, @pinned_environment, scheduled,
       )
       if refusal = macro_call_admission.project_effects_refusal
         return NativeCompileResult.new(nil, NativeDiagnostic.new(
@@ -101,10 +110,13 @@ module AdamasV2
       end
 
       if scheduled
-        unless toolchain.target == PinnedCrystalProfileLock::TARGET
-          return failure(NativeDiagnosticCode::TargetMismatch, "scheduled tasks require the hosted ARM64 macOS target")
+        if linux
+          toolchain.verify_linux_scheduler!
+        elsif toolchain.target == PinnedCrystalProfileLock::TARGET
+          toolchain.verify!
+        else
+          return failure(NativeDiagnosticCode::TargetMismatch, "unsupported scheduler target")
         end
-        toolchain.verify!
         parent = File.dirname(destination)
         FileUtils.mkdir_p(parent)
         task_stage = create_staging_directory(parent, File.basename(destination))
@@ -270,6 +282,9 @@ module AdamasV2
         return failure(NativeDiagnosticCode::OutputExists, "native output destination already exists")
       end
 
+      if SchedulerKernel.linux?(target)
+        return failure(NativeDiagnosticCode::TargetMismatch, "Linux requires a sealed Adamas scheduler project")
+      end
       parse_result = Parser.new(revision).parse
       unless parse_result.status.complete?
         issue = parse_result.issue.not_nil!

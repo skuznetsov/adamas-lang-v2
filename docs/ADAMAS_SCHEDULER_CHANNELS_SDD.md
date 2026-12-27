@@ -78,7 +78,7 @@ scheduled invocation**, including other workers, nested spawns, dead
 source branches, cancellation, deadlock and error paths. An unknown
 effect or an object that falls outside the checks below fails before
 publication. The compiler trusts the sealed frontend, its generated
-runtime, the manifested toolchain and the arm64 Darwin ABI.
+runtime, the manifested toolchain and the selected kernel ABI.
 
 1. The compiler classifies effects on the sealed single-unit tree.
    Existing failure, exception, contract and cleanup checks keep their own
@@ -101,7 +101,7 @@ runtime, the manifested toolchain and the arm64 Darwin ABI.
    assembly template can appear there, with fixed registers, side effects,
    condition codes and a memory clobber. The observed helper set bounds
    the final object even when optimization eliminates a dead path.
-4. The [object check](../src/adamas_v2/native/scheduler/object_proof.cr)
+4. On Darwin the [object check](../src/adamas_v2/native/scheduler/object_proof.cr)
    requires one expected export and bounds the code, constants and compact
    unwind records of a thin arm64 Darwin relocatable. Each kernel helper
    that survives optimization must contain one `svc #0x80` and its exact
@@ -109,7 +109,7 @@ runtime, the manifested toolchain and the arm64 Darwin ABI.
    relocation into this sequence, an unexpected exception instruction,
    indirect transfer other than return, or any external function fails
    the check.
-5. The sole undefined symbol is `___stack_chk_guard`, read as data through
+5. On Darwin the sole undefined symbol is `___stack_chk_guard`, read as data through
    paired GOT relocations. Each protected function needs initial and
    checking loads and a direct zero-addend failure edge. The seven
    small kernel entries use `noinline` and `optnone` so a specialized
@@ -123,7 +123,8 @@ runtime, the manifested toolchain and the arm64 Darwin ABI.
 ### Darwin kernel calls and trust boundary
 
 The [private runtime](../src/adamas_v2/native/scheduler/kernel.h) targets
-`aarch64-apple-darwin25.6.0` only. A different target fails the proof.
+`aarch64-apple-darwin25.6.0` in the Darwin profile. The manifest declares
+the ABI. It cannot attest the kernel version of a future host.
 These are XNU implementation interfaces. A deployment must match this
 kernel ABI. There is no runtime OS-version check or libc fallback.
 Ordinary scheduled programs keep their existing libc calls.
@@ -167,6 +168,128 @@ kernel memory and the optional separate printing driver are outside that
 boundary. The caller supplies sufficient stack and exclusive descriptors.
 These checks apply to the generated object. They do not establish safety
 of arbitrary machine code, a modified linked image or a future OS release.
+
+### Linux x86-64 and AArch64 proof boundary
+
+The Linux profiles accept a closed, single-unit Adamas scheduler with
+`no alloc` on the root or any worker. Only the LP64 little-endian triples
+`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` qualify. The
+compiler retains aggregate source-effect admission. Crystal macro lookup,
+a pinned Crystal source environment, other native lanes and ordinary
+Linux scheduler builds are outside these profiles.
+
+The acceptance test requires both a protected, freestanding LLVM module
+and a checked ELF relocatable. Removing a guard check, adding a foreign
+call or changing a syscall selector must prevent publication. Both modes
+must execute real I/O, channel waits and deadlines on both Linux ABIs.
+Startup, signal handlers, host bindings and memory used by the kernel
+remain outside the invocation. Any ABI, compiler or object change
+requires rerunning the checks on the intended targets.
+
+The [runtime](../src/adamas_v2/native/scheduler/linux_kernel.h) uses the
+[x86-64](https://github.com/torvalds/linux/blob/v6.12/arch/x86/entry/syscalls/syscall_64.tbl)
+and [AArch64](https://github.com/torvalds/linux/blob/v6.12/include/uapi/asm-generic/unistd.h)
+Linux syscall tables. The IR verifier checks immediate selectors, register
+constraints, fixed arguments, callers and the exact set of helpers implied
+by the source. The machine verifier checks the corresponding instructions
+in each helper. No kernel entries are needed for untimed channel traffic.
+
+| Operation | x86-64 `syscall` in EAX | arm64 `svc #0` in X8 |
+| --- | ---: | ---: |
+| read | 0 | 63 |
+| write | 1 | 64 |
+| close | 3 | 57 |
+| fcntl with F_GETFL | 72 | 25 |
+| ppoll with a null signal mask | 271 | 73 |
+| clock_gettime with CLOCK_BOOTTIME | 228 | 113 |
+
+Kernel errors arrive as negative values. The runtime converts them into
+positive Linux errno values in the result without consulting thread-local
+errno. It refuses O_PATH and checks nonblocking access before ownership
+transfer. Each [ppoll](https://github.com/torvalds/linux/blob/v6.12/fs/select.c)
+gets a fresh relative timeout or a null pointer for indefinite waits.
+After EINTR the scheduler recomputes remaining time against the absolute
+[boot-time clock](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/time.h).
+Deadlines include suspend time. A relative kernel wait can delay dispatch
+after resume. File operations still follow the host's SIGPIPE policy.
+
+The [backend](../src/adamas_v2/native/scheduler/linux_backend.cr) compiles
+embedded C with only the pinned freestanding stdint.h, no target sysroot,
+no builtin calls, no jump tables and stack protection on every function.
+Release runs the LLVM O2 pipeline. Both modes constrain machine scheduling
+and common subexpression elimination to preserve distinct guard loads and
+a checkable instruction order. The
+[ELF verifier](../src/adamas_v2/native/scheduler/elf_proof.cr) checks the
+relocatable before either export or static linking. It parses ELF sections,
+symbols, relocations and instruction boundaries, matches objdump bytes
+against the object, and checks direct control flow, kernel templates,
+stack checks on return paths and a local terminal failure instruction.
+Only recognized data and arithmetic instructions or padding may fall
+through without a separate control-flow check. New code generation
+patterns require review before the verifier accepts them.
+The verifier is specific to this compiler pipeline. It trusts the compiler
+and decoder and does not attest arbitrary machine code or a host relink.
+
+| Host contract | x86-64 | arm64 |
+| --- | --- | --- |
+| Initialized canary | per-thread FS + 40 | global `__stack_chk_guard` data |
+| Permitted undefined symbols | none | only `__stack_chk_guard` |
+| Local stack failure | `ud2` | `brk #1` |
+
+The C host provides a stable initialized guard and a compatible ABI.
+The freestanding header probes cover C11, C23 and C++20. Without a target
+libc inventory, the caller must also avoid symbol and macro conflicts
+with its actual host. The [static executable](../src/adamas_v2/native/scheduler/linux_start.S)
+has its own entry with no CRT. It seeds the canary from
+[AT_RANDOM](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/auxvec.h),
+sets the x86 thread base using
+[ARCH_SET_FS](https://github.com/torvalds/linux/blob/v6.12/arch/x86/include/uapi/asm/prctl.h)
+and traps on failed setup. Startup, exit and optional test printing
+are separate from the checked object. The linker and normal relocation
+semantics remain trusted. The executable check requires a static ELF
+with an executable entry, a non-executable stack and no writable code.
+
+#### Building and testing the Linux profiles
+
+The checked-in [x86-64](../tools/native/linux-x86_64.json) and
+[arm64](../tools/native/linux-aarch64.json) manifests describe the macOS
+cross-build host. They pin LLVM 22.1.8, LLD 23.1.8, the resource header,
+selected tool libraries and the frontend oracle manifest. Other hosts
+need equivalent locally verified paths and hashes. Build the CLI with the
+project's pinned Crystal compiler, then select the matching pair explicitly.
+
+```sh
+arch=x86_64  # or aarch64
+target="$arch-unknown-linux-gnu"
+manifest="$PWD/tools/native/linux-$arch.json"
+root="$PWD/spec/native/fixtures/hosted_scheduler"
+./adamas-v2 --experimental-adamas --project-root "$root" \
+  --source "$root/heap_probe.adm" --target "$target" --mode release \
+  --toolchain-manifest "$manifest" --output-dir "$PWD/linux-export"
+
+tools/native/test_linux_scheduler.sh --cli "$PWD/adamas-v2" \
+  --manifest "$manifest" --target "$target" --mode release \
+  --cc "zig cc -target $arch-linux-musl -static" --nm /path/to/llvm-nm \
+  --out "$PWD/witness-$arch" --compile-only
+```
+
+Use a fresh output directory for each architecture and mode. Copy the
+witness directory and script to matching Linux, then run
+`bash test_linux_scheduler.sh --run-only --out /path/to/witness`.
+Alternatively run every executable in its `bin` directory under the
+matching Linux kernel. The C client in this example uses static musl.
+The generated object has no libc function dependency. The suite includes
+real partial I/O, cancellation, ownership, deadlines, guard mutation and
+ABI probes. Linker wrappers count allocator and libc calls and deliberately
+exercise the counters outside the measured intervals. They provide path
+evidence alongside the compiler checks.
+
+The test executable deliberately changes a live canary in a child process
+and requires the generated local trap. Only the test signal handler that
+changes the guard and the test constructor that initializes it can return
+across a guard change, so those two client functions omit stack checks.
+No scheduler function receives this exemption. The test driver and
+startup code are outside the checked invocation.
 
 ## Reproduction
 

@@ -1,0 +1,12 @@
+def produce(ch : Channel(Bool)) : Int32 no alloc
+  sleep_ms(2)
+  ch.send(true)
+  42
+end
+ch = Channel(Bool).new
+worker = spawn produce(ch)
+if ch.receive
+  worker.join
+else
+  0
+end

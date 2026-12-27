@@ -1,8 +1,28 @@
 module AdamasV2
-  # Private XNU calling convention. The spelling and instruction checks
-  # must agree with the generated runtime on this exact target.
+  # Private XNU and Linux kernel ABIs. The spelling and instruction checks
+  # must agree with the generated runtime on each exact target.
   module SchedulerKernel
     TARGET = "aarch64-apple-darwin25.6.0"
+
+    LINUX_X86_64  = "x86_64-unknown-linux-gnu"
+    LINUX_AARCH64 = "aarch64-unknown-linux-gnu"
+
+    def self.linux?(target : String) : Bool
+      target == LINUX_X86_64 || target == LINUX_AARCH64
+    end
+
+    def self.linux_selectors(target : String) : Hash(String, Int32)
+      case target
+      when LINUX_X86_64
+        {"ad_sys_read" => 0, "ad_sys_write" => 1, "ad_sys_close" => 3,
+         "ad_sys_flags" => 72, "ad_sys_poll" => 271, "ad_sys_clock" => 228}
+      when LINUX_AARCH64
+        {"ad_sys_read" => 63, "ad_sys_write" => 64, "ad_sys_close" => 57,
+         "ad_sys_flags" => 25, "ad_sys_poll" => 73, "ad_sys_clock" => 113}
+      else
+        raise ArgumentError.new("unsupported Linux scheduler ABI")
+      end
+    end
 
     SELECTORS = {
       "ad_sys_read"     => 396,

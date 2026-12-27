@@ -1,4 +1,33 @@
 /* Compiler-private C11 runtime. All references are indices within one run. */
+#if defined(__linux__) && AD_NO_ALLOC
+/* Linux 64-bit UAPI layout. No system headers are needed except stdint.h. */
+#include <stdint.h>
+typedef __SIZE_TYPE__ size_t;
+typedef __PTRDIFF_TYPE__ ssize_t;
+typedef unsigned long nfds_t;
+struct pollfd { int fd; short events, revents; };
+struct timespec { long tv_sec, tv_nsec; };
+#define NULL ((void *)0)
+#define INT_MAX __INT_MAX__
+#define EINTR 4
+#define EIO 5
+#define EBADF 9
+#define EAGAIN 11
+#define EWOULDBLOCK EAGAIN
+#define O_ACCMODE 3
+#define O_RDONLY 0
+#define O_WRONLY 1
+#define O_RDWR 2
+#define O_NONBLOCK (1 << 11)
+#define O_PATH (1 << 21)
+#define F_GETFL 3
+#define CLOCK_BOOTTIME 7
+#define POLLIN 0x001
+#define POLLOUT 0x004
+#define POLLERR 0x008
+#define POLLHUP 0x010
+#define POLLNVAL 0x020
+#else
 #define _DARWIN_C_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -8,6 +37,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#endif
 
 enum { AD_MAX_TASKS = 64, AD_MAX_CHANNELS = 64, AD_MAX_FDS = 64, AD_CAPACITY = 64,
        AD_LOCALS = 64, AD_ARMS = 8, AD_POOL_WORDS = 4096 };
@@ -35,7 +65,7 @@ typedef struct {
     int queue[AD_MAX_TASKS], head, ready, count, nchan, nfds, pool_used;
     int error, detail, cleanup;
     uint64_t ticket;
-#if AD_NO_ALLOC && AD_HAS_TIMER
+#if AD_NO_ALLOC && AD_HAS_TIMER && !defined(__linux__)
     uint32_t timebase[2];
 #endif
 } ad_run;

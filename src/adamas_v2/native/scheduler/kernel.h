@@ -1,6 +1,10 @@
+#if defined(__linux__) && AD_NO_ALLOC
+#include "linux_kernel.h"
+#else
 /* Only compiler-owned code may use this private Darwin arm64 ABI. The IR
  * and final object checks both match these templates. A selector is always
  * an immediate in the same asm block as the transition to the kernel. */
+#define ad_poll_wait ad_sys_poll
 #if !AD_NO_ALLOC
 #define ad_sys_read read
 #define ad_sys_write write
@@ -101,6 +105,7 @@ static uint64_t ad_nanoseconds(uint64_t ticks, uint32_t numer, uint32_t denom)
         return 0;
     return whole * numer + part;
 }
+#endif
 #endif
 #endif
 #endif

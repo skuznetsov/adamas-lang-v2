@@ -1,0 +1,4 @@
+fun sentinel() : Int32 no alloc
+  sleep_ms(1000)
+  42
+end

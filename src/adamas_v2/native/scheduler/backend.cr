@@ -6,13 +6,17 @@ require "./expressions"
 require "./patterns"
 require "./object_proof"
 require "./host_effects"
+require "./linux_backend"
 
 module AdamasV2
   private class SchedulerProgram
     # Embed the version-matched runtime in the compiler. No runtime source
     # path or local checkout is needed when invoking the compiled CLI.
+    KERNEL = {{ read_file("#{__DIR__}/kernel.h") }}.sub(%q(#include "linux_kernel.h")) do
+      {{ read_file("#{__DIR__}/linux_kernel.h") }}
+    end
     RUNTIME = {{ read_file("#{__DIR__}/types.h") }} + "\n" +
-              {{ read_file("#{__DIR__}/kernel.h") }} + "\n" +
+              KERNEL + "\n" +
               {{ read_file("#{__DIR__}/runtime.c") }} + "\n" +
               {{ read_file("#{__DIR__}/channels.c") }}
 
@@ -91,6 +95,9 @@ module AdamasV2
 
   private class LLVMScalarBackend
     def compile_scheduler(program : SchedulerProgram, stage : String, destination : String, mode : String, harness : Bool) : NativeCompileResult
+      if SchedulerKernel.linux?(@toolchain.target)
+        return compile_linux_scheduler(program, stage, destination, mode, harness)
+      end
       if name = program.name
         header = ScalarCExportHeader.new(name, scheduled_slots: program.scheduled_slots)
         File.write(File.join(stage, "scalar_export.h"), header.declaration)

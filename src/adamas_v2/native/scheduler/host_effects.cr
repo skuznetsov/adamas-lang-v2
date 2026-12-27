@@ -1,5 +1,6 @@
 require "set"
 require "./kernel"
+require "./linux_host_effects"
 
 module AdamasV2
   # Inspect the pinned Clang IR before optimization erases call arguments
@@ -19,6 +20,9 @@ module AdamasV2
     end
 
     def failure(ir : String, traps = Set(String).new, target = SchedulerKernel::TARGET) : String?
+      if SchedulerKernel.linux?(target)
+        return LinuxSchedulerHostEffects.new(@io, @timer, @read, @write, target).failure(ir, traps)
+      end
       return "unsupported scheduler kernel ABI" unless target == SchedulerKernel::TARGET
       protected_groups = Set(String).new
       functions = Set(String).new

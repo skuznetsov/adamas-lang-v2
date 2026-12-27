@@ -1,7 +1,9 @@
 # Cooperative Adamas tasks and channels
 
-The experimental hosted Darwin arm64 compiler can run a single `.adm`
-unit as a program or export one blocking C entry point. Tasks within an
+The experimental compiler can run a single `.adm` unit as a program or
+export one blocking C entry point on Darwin arm64. The
+[Linux x86-64 and AArch64 profiles](ADAMAS_SCHEDULER_CHANNELS_SDD.md#linux-x86-64-and-aarch64-proof-boundary)
+support these two forms for scheduled `no alloc` programs. Tasks within an
 invocation share one scheduler thread. A channel operation, a timer, a
 join and nonblocking I/O all suspend through the same ready queue.
 Programs never need to drive the event loop themselves.
@@ -88,9 +90,9 @@ end
 ```
 
 Here `no alloc` covers the root, child, suspended message, join and
-scheduler runtime through its direct kernel calls on the pinned Darwin
-arm64 target. Descriptor I/O and real deadlines require no calls to libc.
-The platform still supplies the initialized stack canary as data. See the
+scheduler runtime through its direct kernel calls on the selected ABI.
+Descriptor I/O and real deadlines require no calls to libc.
+A hosted caller must supply the initialized stack canary as data. See the
 [message layouts and proof boundary](ADAMAS_SCHEDULER_CHANNELS_SDD.md)
 for the exact admitted types, limits and checks.
 
@@ -248,14 +250,15 @@ runtime in the compiler and emits helpers and checked operations from
 the sealed syntax tree. The manifested clang emits LLVM IR. The existing
 LLVM verifier, optimization, code generation and staged publication paths
 produce the executable or `scalar_export.h` and `scalar_export.o`.
-There is no separately installed scheduler library. The existing header
-and system symbol probes also check scheduled exports. The runtime reserves
-`ad_` and the status prefix `AD`. The current profile supports typed
+There is no separately installed scheduler library. Darwin exports use the existing header
+and system symbol probes. Linux checks the freestanding header and reserves
+common host names. The integrator must check the final host namespace.
+The runtime reserves `ad_` and the status prefix `AD`. The current profile supports typed
 locals, checked Int32 addition, subtraction and multiplication, comparisons,
 short-circuit Bool expressions, conditionals, loops and guarded enum matches.
 General methods, shared mutable captures and cross-unit workers remain
-outside this profile. The protected runtime uses a private XNU ABI. Its
-[object checks and deployment assumptions](ADAMAS_SCHEDULER_CHANNELS_SDD.md#darwin-kernel-calls-and-trust-boundary)
+outside this profile. The protected runtime uses direct XNU or Linux
+kernel calls. Its [object checks and deployment assumptions](ADAMAS_SCHEDULER_CHANNELS_SDD.md)
 apply to the scheduled `no alloc` invocation only.
 Existing effect and contract checks retain precedence.
 
@@ -267,8 +270,7 @@ first failure's context and `cleanup` the first close errno, even when a
 different failure came first. Use those fields to inspect failures.
 The protected kernel path leaves the calling thread's errno untouched.
 
-The compiler checks generated status names against the scheduler's POSIX
-headers before publication. For example, the exports `f`, `r`, `w` and `x`
+Both profiles reserve status names that conflict with POSIX access modes. For example, the exports `f`, `r`, `w` and `x`
 would generate `F_OK`, `R_OK`, `W_OK` and `X_OK`, which are access mode
 macros in `<unistd.h>`. Use a different export name in such cases.
 

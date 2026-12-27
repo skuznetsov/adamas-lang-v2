@@ -1,0 +1,159 @@
+require "set"
+require "./kernel"
+
+module AdamasV2
+  # Check Clang's unoptimized IR before kernel calls lose their source names.
+  # The object proof checks the corresponding machine instructions separately.
+  class LinuxSchedulerHostEffects
+    def initialize(@io : Bool, @timer : Bool, @read : Bool, @write : Bool, @target : String)
+    end
+
+    def failure(ir : String, traps = Set(String).new) : String?
+      return "unsupported Linux scheduler kernel ABI" unless SchedulerKernel.linux?(@target)
+      protected_groups = Set(String).new
+      functions = Set(String).new
+      helpers = Set(String).new
+      expected = Set(String).new
+      if @io
+        expected << "ad_sys_flags" << "ad_sys_close"
+        expected << "ad_sys_read" if @read
+        expected << "ad_sys_write" if @write
+      end
+      expected << "ad_sys_poll" if @io || @timer
+      expected << "ad_sys_clock" if @timer
+      ir.each_line do |line|
+        if group = line.match(/\Aattributes (#\d+) = \{ .*?\bsspreq\b/)
+          protected_groups << group[1]
+        elsif line.starts_with?("define ")
+          definition = line.match(/@(\w+)\(.*\) (#\d+) \{\z/)
+          return "unsupported scheduler definition" unless definition && functions.add?(definition[1])
+          name = definition[1]
+          if name.starts_with?("ad_sys_")
+            return "unexpected kernel helper #{name}" unless line.starts_with?("define internal ") && expected.includes?(name)
+            helpers << name
+          end
+        end
+      end
+      return "missing protected scheduler definitions" if functions.empty? || helpers != expected
+
+      called = Set(String).new
+      transitions = Set(String).new
+      caller = ""
+      ir.each_line do |line|
+        if line.starts_with?("define ")
+          definition = line.match(/@(\w+)\(.*\) (#\d+) \{\z/).not_nil!
+          return "missing stack protection" unless protected_groups.includes?(definition[2])
+          caller = definition[1]
+        elsif line == "}"
+          caller = ""
+        elsif line.starts_with?("declare ")
+          name = line.match(/@([^ (]+)\(/).try(&.[1])
+          return "unsupported scheduler declaration" unless name && intrinsic?(name)
+        elsif line.includes?(" asm ")
+          unless helpers.includes?(caller) && template?(caller, line) && transitions.add?(caller)
+            return "unverified kernel transition in #{caller}"
+          end
+        elsif line.includes?(" call ")
+          call = line.match(/ call (.+?) @([^ (]+)\(([^@()]*)\)(?: #\d+)?\z/)
+          return "indirect or unsupported scheduler call" unless call
+          name = call[2]
+          next if intrinsic?(name)
+          return "unverified call #{name} in #{caller}" unless functions.includes?(name)
+          if helpers.includes?(name)
+            return "unverified kernel call #{name} in #{caller}" unless admitted?(caller, name, call[1], call[3])
+            called << name
+          elsif name == "ad_poll_wait"
+            return "unverified poll call in #{caller}" unless poll_wait_call?(caller, call[1], call[3])
+          end
+        elsif line.includes?('@') && !line.starts_with?(';') && !line.starts_with?("source_filename = ")
+          return "unexpected scheduler symbol reference"
+        elsif line.includes?(" invoke ") || line.includes?(" callbr ")
+          return "unsupported scheduler control transfer"
+        end
+      end
+      return "incomplete kernel helper" unless helpers == transitions && helpers == called
+      traps.concat(transitions)
+      nil
+    end
+
+    private def intrinsic?(name : String) : Bool
+      name.matches?(/\Allvm\.s(add|sub|mul)\.with\.overflow\.i32\z/)
+    end
+
+    private def template?(name : String, line : String) : Bool
+      block = line.match(/\A  %\d+ = call i64 asm sideeffect "([^"]+)", "([^"]+)"\(([^()]*)\) #\d+, !srcloc !\d+\z/)
+      return false unless block
+      number = SchedulerKernel.linux_selectors(@target)[name]?
+      return false unless number
+      sequence = [] of String
+      if @target == SchedulerKernel::LINUX_X86_64
+        case name
+        when "ad_sys_flags"
+          sequence.concat(["movl $$3, %esi", "xorl %edx, %edx"])
+          registers, count = "={ax},{di},~{rsi},~{rdx}", 1
+        when "ad_sys_poll"
+          sequence.concat(["xorl %r10d, %r10d", "movl $$8, %r8d"])
+          registers, count = "={ax},{di},{si},{dx},~{r10},~{r8}", 3
+        when "ad_sys_clock"
+          sequence << "movl $$7, %edi"
+          registers, count = "={ax},{si},~{rdi}", 1
+        when "ad_sys_close"
+          registers, count = "={ax},{di}", 1
+        else
+          registers, count = "={ax},{di},{si},{dx}", 3
+        end
+        sequence << "movl $$#{number}, %eax" << "syscall"
+        registers += ",~{rcx},~{r11},~{cc},~{memory},~{dirflag},~{fpsr},~{flags}"
+      else
+        case name
+        when "ad_sys_flags"
+          sequence.concat(["mov x1, #3", "mov x2, #0"])
+          registers, count = "={x0},{x0},~{x1},~{x2}", 1
+        when "ad_sys_poll"
+          sequence.concat(["mov x3, #0", "mov x4, #8"])
+          registers, count = "={x0},{x1},{x2},{x0},~{x3},~{x4}", 3
+        when "ad_sys_clock"
+          sequence << "mov x0, #7"
+          registers, count = "={x0},{x1}", 1
+        when "ad_sys_close"
+          registers, count = "={x0},{x0}", 1
+        else
+          registers, count = "={x0},{x1},{x2},{x0}", 3
+        end
+        sequence << "mov x8, ##{number}" << "svc #0"
+        registers += ",~{x8},~{cc},~{memory}"
+      end
+      block[1] == sequence.join(%q(\0A\09)) && block[2] == registers &&
+        block[3].gsub(/%\d+/, "%") == Array.new(count, "i64 %").join(", ")
+    end
+
+    private def admitted?(caller : String, name : String, result : String, args : String) : Bool
+      case name
+      when "ad_sys_clock"
+        caller == "ad_now" && result == "i32" && args.matches?(/\Aptr noundef %\d+\z/)
+      when "ad_sys_poll"
+        caller == "ad_poll_wait" && result == "i32" &&
+          args.matches?(/\Aptr noundef %\d+, i64 noundef %\d+, ptr noundef %\d+\z/)
+      when "ad_sys_read", "ad_sys_write"
+        caller == (name == "ad_sys_read" ? "ad_read_progress" : "ad_write_progress") && result == "i64" &&
+          args.matches?(/\Ai32 noundef %\d+, ptr noundef %\d+, i64 noundef %\d+\z/)
+      when "ad_sys_flags", "ad_sys_close"
+        caller == (name == "ad_sys_flags" ? "ad_execute" : "ad_drop_fd") && result == "i32" &&
+          args.matches?(/\Ai32 noundef %\d+\z/)
+      else
+        false
+      end
+    end
+
+    private def poll_wait_call?(caller : String, result : String, args : String) : Bool
+      return false unless result == "i32"
+      if caller == "ad_execute"
+        @io && args.matches?(/\Aptr noundef %\d+, i64 noundef 1, i32 noundef 0\z/)
+      elsif caller == "ad_poll"
+        args.matches?(/\Aptr noundef (?:%\d+|null), i64 noundef (?:%\d+|0), i32 noundef %\d+\z/)
+      else
+        false
+      end
+    end
+  end
+end

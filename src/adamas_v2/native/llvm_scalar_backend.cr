@@ -175,7 +175,7 @@ module AdamasV2
       unless File.file?(path)
         mismatch("#{name} is missing: #{path}")
       end
-      actual = Digest::SHA256.hexdigest(File.read(path))
+      actual = File.open(path) { |file| Digest::SHA256.hexdigest(file) }
       unless actual == expected
         mismatch("#{name} hash differs from the native manifest: #{path}")
       end

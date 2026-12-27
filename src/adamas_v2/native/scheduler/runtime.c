@@ -45,7 +45,20 @@ static void ad_wake(ad_run *r, ad_task *t)
 #if AD_HAS_TIMER
 static uint64_t ad_now(ad_run *r)
 {
-#if AD_NO_ALLOC
+#if defined(__linux__) && AD_NO_ALLOC
+    struct timespec ts;
+    int rc = ad_sys_clock(&ts);
+    uint64_t now = 0;
+    if (rc < 0) {
+        ad_fail(r, AD_CLOCK, AD_ERROR(rc));
+    } else if (ts.tv_sec < 0 || ts.tv_nsec < 0 || ts.tv_nsec >= 1000000000L ||
+               (uint64_t)ts.tv_sec > (UINT64_MAX - (uint64_t)ts.tv_nsec) / UINT64_C(1000000000)) {
+        ad_fail(r, AD_CLOCK, EIO);
+    } else {
+        now = (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
+        if (!now) ad_fail(r, AD_CLOCK, EIO);
+    }
+#elif AD_NO_ALLOC
     if (!r->timebase[0] && ad_sys_timebase(r->timebase) != 0) {
         ad_fail(r, AD_CLOCK, EIO);
         return 0;
@@ -460,9 +473,9 @@ static void ad_poll(ad_run *r, uint64_t next)
     if (!n && ms == 0)
         return;
 #if AD_HAS_READ || AD_HAS_WRITE
-    rc = ad_sys_poll(n ? watches : NULL, (nfds_t)n, ms);
+    rc = ad_poll_wait(n ? watches : NULL, (nfds_t)n, ms);
 #else
-    rc = ad_sys_poll(NULL, 0, ms);
+    rc = ad_poll_wait(NULL, 0, ms);
 #endif
     if (rc < 0) {
         if (AD_ERROR(rc) != EINTR)
@@ -562,12 +575,17 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
         }
         mode = flags & O_ACCMODE;
         access = ad_slot_access(i);
-        /* O_EVTONLY and O_EXEC can appear as O_RDONLY in F_GETFL.
+        /* O_PATH, O_EVTONLY and O_EXEC can appear as O_RDONLY in F_GETFL.
          * Require the access needed by the complete static use of the slot.
          */
-        if (access < 1 || access > 3 || (flags & O_EVTONLY)
+        if (access < 1 || access > 3
+#if defined(__linux__) && AD_NO_ALLOC
+            || (flags & O_PATH)
+#else
+            || (flags & O_EVTONLY)
 #ifdef O_EXEC
             || (flags & O_EXEC)
+#endif
 #endif
             || ((access & 1) && mode != O_RDONLY && mode != O_RDWR)
             || ((access & 2) && mode != O_WRONLY && mode != O_RDWR)) {
@@ -582,7 +600,7 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
             watch.events = ((access & 1) ? POLLIN : 0) |
                            ((access & 2) ? POLLOUT : 0);
             watch.revents = 0;
-            rc = ad_sys_poll(&watch, 1, 0);
+            rc = ad_poll_wait(&watch, 1, 0);
         } while (rc < 0 && AD_ERROR(rc) == EINTR);
         if (rc < 0) {
             ad_fail(r, AD_IO, AD_ERROR(rc));
