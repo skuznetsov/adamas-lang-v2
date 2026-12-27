@@ -42,9 +42,9 @@ private REPEATED_INDICES = {
   "maybe"   => {2, Tuple.new},
 }
 
-private def with_range_plan(source : String = INTEGER_RANGE_SOURCE, & : AdamasV2::ProjectNativeInstanceEmissionPlan ->) : Nil
-  RangeMatrix.with_project(source) do |_, project|
-    _, program = AdamasV2::SpecSupport::NativeInstanceProgram.build(project, "integer-ranges")
+private def with_range_plan(source : String = INTEGER_RANGE_SOURCE, root : String = "main.cr", & : AdamasV2::ProjectNativeInstanceEmissionPlan ->) : Nil
+  RangeMatrix.with_project(source, root) do |_, project|
+    _, program = AdamasV2::SpecSupport::NativeInstanceProgram.build(project, "integer-ranges", root)
     facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
     yield AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
   end
@@ -74,6 +74,31 @@ describe AdamasV2::NativeInstanceIntegerRanges do
       needed = (0..100).find! { |limit| AdamasV2::NativeInstanceIntegerRanges.find(ir, limit) }
       needed.should be > 0
       AdamasV2::NativeInstanceIntegerRanges.find(ir, needed).not_nil!.additions.size.should eq(3)
+    end
+  end
+
+  it "bounds an index from below where none counts from the end" do
+    source = <<-CRYSTAL
+      class Table
+        def initialize
+          @items = StaticArray(::Int32, 8).new(0)
+        end
+
+        def lowest(index : ::Int32) : ::Int32
+          @items[index] &+ (index + -2147483648)
+        end
+      end
+
+      table = Table.new
+      puts(table.lowest(3))
+      CRYSTAL
+    { {"main.cr", 0}, {"main.adm", 1} }.each do |root, safe|
+      with_range_plan(source, root) do |plan|
+        ir = plan.method_irs.find! { |entry| entry.method.name == "lowest" }
+        AdamasV2::NativeInstanceIntegerRanges.find(ir).not_nil!.additions.size.should eq(safe), root
+        emitted = AdamasV2::LLVMNativeInstanceEmitter.emit(plan, RangeMode::ElideLocalOwnership)
+        emitted.scan("icmp ult i32").size.should eq(2 - safe), root
+      end
     end
   end
 

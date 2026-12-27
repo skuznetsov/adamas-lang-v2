@@ -3106,21 +3106,34 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
-  # A computed negative index is out of bounds in Adamas source and counts from
-  # the end in Crystal. The array lane has only the Crystal rule.
-  it "refuses array fields in Adamas source" do
-    fixture = File.read(File.join(__DIR__, "fixtures", "instance-array-fields", "main.cr"))
+  # The file decides, not the session: a computed negative index counts from the
+  # end in Crystal source and is out of bounds in Adamas source.
+  it "takes the index rule of an array from its source file" do
+    program = <<-CRYSTAL
+      class Row
+        def initialize
+          @cells = StaticArray(::Int32, 2).new(0)
+        end
+
+        def at(index : ::Int32) : ::Int32
+          @cells[index]
+        end
+      end
+
+      row = Row.new
+      puts(row.at(-1))
+      CRYSTAL
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-array-language") do |scratch|
-      {"main.cr", "main.adm"}.each do |name|
+      {"main.cr" => {0, nil, "0\n"}, "main.adm" => {nil, Signal::TRAP, ""}}.each do |name, expected|
         source = File.join(scratch, name)
-        File.write(source, fixture)
+        File.write(source, program)
         output = File.join(scratch, "output-#{name}")
         result = native_instance_product_compiler(scratch, experimental_adamas: true).compile(
           root_path: source, output_directory: output, target: NATIVE_INSTANCE_PRODUCT_TARGET, mode: "debug")
-        result.compiled?.should eq(name == "main.cr"), native_instance_failure_detail(result)
-        next if result.compiled?
-        native_instance_failure_detail(result).should contain("initializer body permits only a single direct self write")
-        File.exists?(output).should be_false
+        result.compiled?.should be_true, native_instance_failure_detail(result)
+        stdout = IO::Memory.new
+        status = AdamasV2::SpecSupport::NativeCrashReport.run(File.join(output, "bundle/bin/program"), output: stdout, error: IO::Memory.new)
+        {status.exit_code?, status.exit_signal?, stdout.to_s}.should eq(expected)
       end
     end
   end

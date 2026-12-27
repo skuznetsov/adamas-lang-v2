@@ -24,11 +24,8 @@ module AdamasV2
     # Pinned Crystal needs minutes for a longer array and crashes at 65_536.
     MAX_LENGTH = 32_768
 
-    # Returns the statements only when the whole body consists of them. A
-    # computed negative index is out of bounds in Adamas source but counts from
-    # the end in Crystal, so this profile takes only the Crystal rule.
+    # Returns the statements only when the whole body consists of them.
     def self.writes(origin : ProjectSourceOrigin, body : SyntaxNode) : Array(ProjectNativeInstanceArrayWrite)?
-      return nil unless origin.tree.language_profile.crystal?
       return nil unless body.kind.method_body? && !body.children.empty?
       refs = body.children
       if refs.size == 1 && (only = origin.tree.resolve(refs.first)).kind.expressions?

@@ -13,11 +13,12 @@ module AdamasV2
   # It does not carry what an access says about its index through an inner
   # loop, and it can compute the address of a repeated access twice.
   #
-  # An access that did not trap leaves its index in -length...length, and a
-  # comparison bounds both of its sides in each arm. The body is visited once,
-  # in source order. A loop starts with no facts about the locals it assigns,
-  # so its first visit holds for every iteration. Calls do not occur in these
-  # bodies. An element read again before a write to its array has its old value.
+  # An access that did not trap leaves its index in -length...length, or in
+  # 0...length where no index counts from the end. A comparison bounds both of
+  # its sides in each arm. The body is visited once, in source order. A loop
+  # starts with no facts about the locals it assigns, so its first visit holds
+  # for every iteration. Calls do not occur in these bodies. An element read
+  # again before a write to its array has its old value.
   class NativeInstanceIntegerRanges
     # Each branch copies the facts of its method. Beyond this total no check
     # is removed, which bounds the work for a long method.
@@ -59,10 +60,10 @@ module AdamasV2
 
     # Nil when a limit or an operation of another profile ends the analysis.
     def self.find(ir : ProjectNativeInstanceMethodIR, max_copied_facts : Int32 = MAX_COPIED_FACTS) : NativeInstanceIntegerFacts?
-      new(ir.operations, max_copied_facts).run if ir.loop_body?
+      new(ir.operations, ir.negative_index?, max_copied_facts).run if ir.loop_body?
     end
 
-    private def initialize(@operations : Array(ProjectNativeInstanceIROperation), @max_copied_facts : Int32)
+    private def initialize(@operations : Array(ProjectNativeInstanceIROperation), @negative_index : Bool, @max_copied_facts : Int32)
       @state = State.new
       @names = {} of Int32 => Int32
       @defined = {} of Int32 => Interval
@@ -92,7 +93,7 @@ module AdamasV2
           index = name(operation.left_id.not_nil!)
           first = @state.accesses[{length, index}] ||= operation
           positions[operation] = first unless first.same?(operation)
-          narrow(@state, index, {-length.to_i64, length.to_i64 - 1})
+          narrow(@state, index, {@negative_index ? -length.to_i64 : 0_i64, length.to_i64 - 1})
           if operation.kind.array_write?
             @state.forget_elements(field.index)
           else

@@ -15,7 +15,7 @@ module AdamasV2::SpecSupport::NativeInstanceProgram
     )
   end
 
-  def self.capture_instance_program_origins(project_root : String, workspace_id : String) : AdamasV2::ProjectSourceOrigins
+  def self.capture_instance_program_origins(project_root : String, workspace_id : String, root : String = "main.cr") : AdamasV2::ProjectSourceOrigins
     provider = AdamasV2::FileSourceProvider.new(
       project_root: project_root,
       workspace_id: workspace_id,
@@ -33,8 +33,9 @@ module AdamasV2::SpecSupport::NativeInstanceProgram
         max_aggregate_bytes: 65_536_i64,
         parse_budget: AdamasV2::ParseBudget.new,
       ),
+      experimental_adamas: root.ends_with?(".adm"),
     )
-    parsed = session.run(root_path: File.expand_path("main.cr", project_root))
+    parsed = session.run(root_path: File.expand_path(root, project_root))
     unless parsed.readiness == AdamasV2::CompileReadiness::ReadyForSemanticPhase
       detail = parsed.diagnostics.map { |diagnostic| "#{diagnostic.phase}/#{diagnostic.code}: #{diagnostic.message}" }.join("\n")
       raise "compile session is not ready: #{detail}"
@@ -45,8 +46,8 @@ module AdamasV2::SpecSupport::NativeInstanceProgram
     sealed.as(AdamasV2::ProjectSourceOriginsSealed).origins
   end
 
-  def self.build(project_root : String, workspace_id : String) : Tuple(AdamasV2::ProjectSourceOrigins, AdamasV2::ProjectNativeInstanceProgram)
-    origins = capture_instance_program_origins(project_root, workspace_id)
+  def self.build(project_root : String, workspace_id : String, root : String = "main.cr") : Tuple(AdamasV2::ProjectSourceOrigins, AdamasV2::ProjectNativeInstanceProgram)
+    origins = capture_instance_program_origins(project_root, workspace_id, root)
     {origins, build_from_origins(origins)}
   end
 

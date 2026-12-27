@@ -462,6 +462,14 @@ module AdamasV2
       @operations.any? { |op| op.kind.array_read? || op.kind.array_write? }
     end
 
+    # Crystal counts a computed negative index from the end. In Adamas source
+    # it is out of bounds.
+    def negative_index? : Bool
+      unit = @method.body.source_ref.unit_key
+      origin = @inventory.bridge.source_origins.origin_for(unit) || raise ArgumentError.new("method has no sealed source")
+      origin.tree.language_profile.crystal?
+    end
+
     # Such a body has its own lowering and takes any number of Int32 values.
     def loop_body? : Bool
       loop? || array_access?

@@ -50,6 +50,14 @@ module AdamasV2
       end
     end
 
+    # The literal that is the whole index, within any parentheses.
+    def self.literal_index(origin : ProjectSourceOrigin, node : SyntaxNode) : Tuple(SyntaxNode, Int32)?
+      until (inner = unwrap(origin, node)).same?(node)
+        node = inner
+      end
+      ProjectNativeInstanceReferenceTailSource.literal(node).try { |literal| {node, literal} }
+    end
+
     def self.variable(node : SyntaxNode) : String?
       node.name if node.kind.var? && node.children.empty? && node.name != "self"
     end
@@ -183,13 +191,26 @@ module AdamasV2
       issue { |id| ProjectNativeInstanceIROperation.constant_int32(id, literal, handle(node)) }
     end
 
+    # Only a literal counts from the end in Adamas source. One outside the
+    # array is an error here because it can never pass the check.
+    private def array_index(node : SyntaxNode, length : Int32, depth : Int32) : Int32
+      literal = ProjectNativeLoopBodySource.literal_index(@origin, node) unless @origin.tree.language_profile.crystal?
+      return value(node, depth) unless literal
+      source, index = literal
+      unless -length <= index < length
+        raise refusal("ArrayIndexOutOfBounds", "index #{index} is outside an array of #{length} elements", source)
+      end
+      index += length if index < 0
+      issue { |id| ProjectNativeInstanceIROperation.constant_int32(id, index, handle(source)) }
+    end
+
     # Both operands are evaluated before the index is checked. A store has the
     # value that it stored.
     private def array_access(node : SyntaxNode, access : Tuple(SyntaxNode, SyntaxNode, SyntaxNode?), depth : Int32) : Int32
       receiver, index_node, stored_node = access
       field = ProjectNativeLoopBodySource.field(@inventory, @method, receiver, ProjectNativeInstanceTypeKind::Int32Array) ||
               raise refusal("InvalidArrayReceiver", "an index needs an Int32 array field of the receiver", node)
-      index = value(index_node, depth + 1)
+      index = array_index(index_node, field.value_type.array_length, depth + 1)
       unless stored_node
         return issue { |id| ProjectNativeInstanceIROperation.array_read(id, index, field, binding(node), handle(node)) }
       end
@@ -351,7 +372,7 @@ module AdamasV2
         receiver, index_node, stored_node = access
         array = ProjectNativeLoopBodySource.field(@inventory, @method, receiver, ProjectNativeInstanceTypeKind::Int32Array) ||
                 raise ArgumentError.new("invalid array receiver in a loop body")
-        index = value(index_node, depth + 1)
+        index = array_index(index_node, array.value_type.array_length, depth + 1)
         if stored_node
           stored = value(stored_node, depth + 1)
           source!(take(:array_write, receiver: 0, left: index, right: stored, field: array, operator: ProjectNativeCoreBindingOperation::Int32ArrayWrite), node)
@@ -363,6 +384,16 @@ module AdamasV2
         op = take(:constant_int32, result: @next_id, literal: literal)
       end
       source!(op, node)
+      @next_id += 1
+      @next_id - 1
+    end
+
+    private def array_index(node : SyntaxNode, length : Int32, depth : Int32) : Int32
+      literal = ProjectNativeLoopBodySource.literal_index(@origin, node) unless @origin.tree.language_profile.crystal?
+      return value(node, depth) unless literal
+      source, index = literal
+      raise ArgumentError.new("array index in a loop body is out of bounds") unless -length <= index < length
+      source!(take(:constant_int32, result: @next_id, literal: index < 0 ? index + length : index), source)
       @next_id += 1
       @next_id - 1
     end

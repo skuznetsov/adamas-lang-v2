@@ -669,8 +669,9 @@ inside the view. Decide this when a remainder needs reads at an offset.
   `items[i - 1]` with `i = 0` reads the last element. The language owner
   chose to keep this in `.adm` only for a literal such as `items[-1]`. A
   computed negative index is out of bounds there. A `.cr` file keeps the
-  Crystal rule. Computed indexes from the end can be added later if a safe
-  form is shown.
+  Crystal rule. [Int32 array fields](OPTIMIZATION_SDD.md) follow this rule,
+  and a literal outside the array is a compile error. Computed indexes from
+  the end can be added later if a safe form is shown.
 - **Changes under a live view.** Appending can move the buffer while a view
   still points to the old one. Under the collector the view then reads stale
   elements. With counted or stack buffers it would read released memory.

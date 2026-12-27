@@ -1649,8 +1649,8 @@ module AdamasV2
       @lines << "  call void @llvm.memset.p0.i64(ptr align #{alignment} #{field_pointer}, i8 0, i64 #{size}, i1 false)"
     end
 
-    # A negative index counts from the end, as in Indexable#[]. Only an access
-    # that follows an equal one has no check of its own.
+    # In Crystal source a negative index counts from the end, as in
+    # Indexable#[]. Only an access that follows an equal one has no check.
     private def emit_array_element(
       ir : ProjectNativeInstanceMethodIR,
       operation : ProjectNativeInstanceIROperation,
@@ -1679,19 +1679,25 @@ module AdamasV2
       end
       # Only an index outside the array takes the second test. A select would
       # delay every element address by the adjustment of negative indices.
+      from_end = ir.negative_index?
       @lines << "  %#{scope}_inside = icmp ult i32 #{index}, #{length}"
-      @lines << "  br i1 %#{scope}_inside, label %#{scope}_ok, label %#{scope}_outside, !prof !0"
-      @lines << "#{scope}_outside:"
-      @lines << "  %#{scope}_from_end = add i32 #{index}, #{length}"
-      @lines << "  %#{scope}_negative = icmp ult i32 %#{scope}_from_end, #{length}"
-      @lines << "  br i1 %#{scope}_negative, label %#{scope}_ok, label %#{scope}_fail"
+      @lines << "  br i1 %#{scope}_inside, label %#{scope}_ok, label %#{scope}_#{from_end ? "outside" : "fail"}, !prof !0"
+      if from_end
+        @lines << "#{scope}_outside:"
+        @lines << "  %#{scope}_from_end = add i32 #{index}, #{length}"
+        @lines << "  %#{scope}_negative = icmp ult i32 %#{scope}_from_end, #{length}"
+        @lines << "  br i1 %#{scope}_negative, label %#{scope}_ok, label %#{scope}_fail"
+      end
       @lines << "#{scope}_fail:"
       @lines << "  call void @llvm.trap()"
       @lines << "  unreachable"
       @lines << "#{scope}_ok:"
-      @lines << "  %#{scope}_position = phi i32 [ #{index}, %#{@current_block} ], [ %#{scope}_from_end, %#{scope}_outside ]"
+      if from_end
+        @lines << "  %#{scope}_position = phi i32 [ #{index}, %#{@current_block} ], [ %#{scope}_from_end, %#{scope}_outside ]"
+        index = "%#{scope}_position"
+      end
       @current_block = "#{scope}_ok"
-      @lines << "  %#{scope}_offset = zext i32 %#{scope}_position to i64"
+      @lines << "  %#{scope}_offset = zext i32 #{index} to i64"
       checked_positions[operation] = "%#{scope}_offset"
       @lines << "  %#{scope}_element = getelementptr inbounds [#{length} x i32], ptr #{pointer}, i64 0, i64 %#{scope}_offset"
       "%#{scope}_element"

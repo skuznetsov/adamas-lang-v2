@@ -13,11 +13,11 @@ module AdamasV2::SpecSupport::NativeInstanceBuildMatrix
     {"partial-graph-locals-v1", NativeInstanceOptimizationMode::ScalarReplaceLocalFields},
   }
 
-  def self.with_project(source : String, & : String, String ->) : Nil
+  def self.with_project(source : String, root : String = "main.cr", & : String, String ->) : Nil
     NativeInstanceBridge.with_scratch("build-matrix") do |scratch|
       project = File.join(scratch, "source")
       Dir.mkdir(project)
-      File.write(File.join(project, "main.cr"), source)
+      File.write(File.join(project, root), source)
       yield scratch, project
     end
   end
@@ -26,10 +26,10 @@ module AdamasV2::SpecSupport::NativeInstanceBuildMatrix
   # Without the oracle, the caller derives the output.
   # Counted objects without shared references need no collector. Collected
   # programs have no proof for the frame or for counts in any profile.
-  def self.check(source : String, output : String?, modes = {"debug"}, *, error = "Arithmetic overflow (OverflowError)", stack = true, counted = false, collected = false, oracle = true, builds = BUILDS) : Nil
-    with_project(source) do |scratch, project|
+  def self.check(source : String, output : String?, modes = {"debug"}, *, error = "Arithmetic overflow (OverflowError)", stack = true, counted = false, collected = false, oracle = true, builds = BUILDS, root = "main.cr") : Nil
+    with_project(source, root) do |scratch, project|
       if oracle
-        pinned = NativeInstanceBridge.run_pinned(project)
+        pinned = NativeInstanceBridge.run_pinned(project, root)
         pinned[:success].should eq(!output.nil?), pinned[:stderr]
         if output
           pinned[:stdout].should eq(output)
@@ -41,7 +41,7 @@ module AdamasV2::SpecSupport::NativeInstanceBuildMatrix
         modes.each do |mode|
           label = "#{mode}-#{profile}-#{optimization}"
           binary = File.join(scratch, label)
-          ArcProduct.arc_compile(project, binary, ArcProduct.arc_manifest(scratch, "bdwgc-8.2.12-#{profile}"), mode, optimization,
+          ArcProduct.arc_compile(project, binary, ArcProduct.arc_manifest(scratch, "bdwgc-8.2.12-#{profile}"), mode, optimization, root: root,
             collector: collected || !(profile == "hybrid-stack-v1" || (counted && profile == "hybrid-arc-v1")), inspect_optimized: ->(optimized : String) do
             optimized.should_not contain("@GC_")
             # LLVM merges an allocation with its zero fill into calloc.

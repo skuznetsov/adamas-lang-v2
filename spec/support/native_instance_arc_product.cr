@@ -34,6 +34,7 @@ module AdamasV2::SpecSupport::ArcProduct
     collector : Bool = false,
     expected_allocations : Int32 = 2,
     inspect_optimized : Proc(String, Nil)? = nil,
+    root : String = "main.cr",
   ) : String
     configuration = AdamasV2::SpecSupport::NativeInstanceBridge.pinned_environment
     provider = AdamasV2::FileSourceProvider.new(
@@ -50,6 +51,7 @@ module AdamasV2::SpecSupport::ArcProduct
         max_file_bytes: 16_384_i64, max_aggregate_bytes: 65_536_i64,
         parse_budget: AdamasV2::ParseBudget.new(128, 20_000, 256),
       ),
+      experimental_adamas: root.ends_with?(".adm"),
     )
     compiler = AdamasV2::ProductCompiler.new(
       session: session,
@@ -81,7 +83,7 @@ module AdamasV2::SpecSupport::ArcProduct
     end
     observation = AdamasV2::SpecSupport::NativeInstanceEmissionObservation.new(false, false, transform, observer, inspect_bitcode)
     result = observation.capture do
-      compiler.compile(root_path: File.join(project, "main.cr"), output_directory: output,
+      compiler.compile(root_path: File.join(project, root), output_directory: output,
         target: AdamasV2::PinnedCrystalProfileLock::TARGET, mode: mode)
     end
     unless result.compiled?

@@ -475,6 +475,13 @@ unlikely, adds the length and compares again. A `select` in place of that
 branch would put the adjustment before every element address, and a loop whose
 elements are its next indices would wait for it in each iteration.
 
+[Adamas source](../spec/native/native_instance_adamas_array_fields_spec.cr)
+has another rule: only a literal counts from the end. The lowering replaces
+`@items[-1]` with the index of the last element. It refuses a literal outside
+the array, also in code that never runs. Every computed index needs only the
+first comparison, and a negative one traps. In such a method the range
+analysis below knows that a checked index is not negative.
+
 The optimized builds also drop overflow checks that a
 [range analysis](../src/adamas_v2/native/native_instance_integer_ranges.cr)
 proves unnecessary in methods with a loop or an array access. An access that
@@ -499,8 +506,7 @@ repeated accesses of each method and run the trapping cases.
 The operations need the sealed sources of `StaticArray`, `Indexable` and
 `Indexable::Mutable`. The parser accepts no `::` before a generic type in this
 position, so the inventory proves instead that the program names `StaticArray`
-only in its array fields. Adamas source is refused, because a computed negative
-index is an error there.
+only in its array fields.
 
 The length limit is 32768. Pinned Crystal needs about two minutes to compile
 an array of that length and crashes at 65536. The longest array that the
