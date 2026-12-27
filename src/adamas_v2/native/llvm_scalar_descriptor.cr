@@ -46,6 +46,18 @@ module AdamasV2
       # An interrupted read retains the position reached by earlier reads.
       initial = awaiting ? "%descriptor.saved.position, %descriptor.read.start" : "0, %entry"
       @lines << "  %descriptor.position = phi i64 [ #{initial} ], [ %descriptor.next, %descriptor.read.advance ], [ %descriptor.position, %descriptor.read.errno ]"
+      if awaiting
+        # Charge every syscall, including an interrupted read. The sentinel
+        # -1 keeps the ordinary pump's unlimited behavior.
+        @lines << "  %descriptor.budget = load i64, ptr %pending.budget, align 8"
+        @lines << "  %descriptor.can.read = icmp ne i64 %descriptor.budget, 0"
+        @lines << "  br i1 %descriptor.can.read, label %descriptor.read.charge, label %descriptor.read.pending"
+        emit_label("descriptor.read.charge")
+        @lines << "  %descriptor.unlimited = icmp eq i64 %descriptor.budget, -1"
+        @lines << "  %descriptor.budget.decremented = sub i64 %descriptor.budget, 1"
+        @lines << "  %descriptor.budget.next = select i1 %descriptor.unlimited, i64 -1, i64 %descriptor.budget.decremented"
+        @lines << "  store i64 %descriptor.budget.next, ptr %pending.budget, align 8"
+      end
       @lines << "  %descriptor.remaining = sub i64 #{width}, %descriptor.position"
       @lines << "  %descriptor.destination = getelementptr i8, ptr #{buffer}, i64 %descriptor.position"
       @lines << "  %descriptor.count = call i64 @read(i32 %arg0, ptr %descriptor.destination, i64 %descriptor.remaining)"

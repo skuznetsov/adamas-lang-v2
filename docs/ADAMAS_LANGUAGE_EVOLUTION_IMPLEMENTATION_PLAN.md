@@ -1718,8 +1718,14 @@ locals and descriptor across EAGAIN. Resume after readiness or cancel
 once. Run the [resumable spec](../spec/native/adamas_pending_stream_spec.cr)
 alongside the synchronous one to check the C protocol, partial reads,
 resumed frame parsing and combined failures. The first profile has one
-statically checked suspension site. Readiness scheduling belongs to the host.
-The existing hosted decoder and its fixed C layout remain separate controls.
+statically checked suspension site. Its companion
+[native event loop](ADAMAS_SCOPE_CLEANUP_SDD.md#native-event-loop-for-resumable-readers)
+can drive up to 64 instances of the same export without manual resumption.
+Run the [event loop spec](../spec/native/adamas_event_loop_spec.cr) for
+admission, one read per ready task per round, deadlines, descriptor reuse
+and independent cancellation. The host can still drive one state directly.
+Channel scheduling and multiple suspension sites remain open. The existing
+hosted decoder and its fixed C layout remain separate controls.
 
 The experimental scalar profile checks `no alloc` and
 [`no raise`](ADAMAS_NO_RAISE_SDD.md) independently. Keep the

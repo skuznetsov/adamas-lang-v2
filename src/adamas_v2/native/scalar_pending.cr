@@ -15,6 +15,9 @@ module AdamasV2
       Invalid        = -1
       CloseFailed    = -2
       NotNonblocking = -3
+      PollFailed     = -4
+      DescriptorLost = -5
+      ClockFailed    = -6
     end
 
     getter entry : FunctionRef
@@ -26,7 +29,8 @@ module AdamasV2
     @offsets : Array(Int32)
 
     # Phase, state address and prefix length precede the record buffer.
-    BUFFER_WORD = 3
+    BUFFER_WORD =  3
+    MAX_TASKS   = 64
 
     def initialize(bodies : Hash(FunctionRef, ProjectScalarFunctionBody), export : ProjectScalarExport,
                    body : ProjectScalarFunctionBody, plan : ScalarOwnedPlan, @width : Int32,
@@ -40,7 +44,7 @@ module AdamasV2
       outer_tree = outer.tree
       root = outer_tree.resolve(outer_tree.root)
       call = outer_tree.resolve(root.children.first) if root.child_count == 1
-      if export.name == "fcntl"
+      if export.name.in?("fcntl", "poll", "clock_gettime_nsec_np")
         raise ScalarMatchError.new(outer.candidate.definition_span, "await_bytes requires a distinct hosted export name")
       end
       unless !export.abi.status_map && !outer_tree.contracts && !tree.contracts &&

@@ -30,6 +30,7 @@ module AdamasV2
             @statuses << {"#{prefix}_#{code.to_s.underscore.upcase}", code.value}
           end
         end
+        @statuses << {"#{prefix}_MAX_TASKS", ScalarPendingPlan::MAX_TASKS}
         @parameters = "struct #{@name}_state *state, int32_t action, int32_t *slot, int32_t *out"
         return
       end
@@ -74,11 +75,16 @@ module AdamasV2
     end
 
     def syntax_probe : String
+      loop_probe = @pending ? "static int32_t (*const __adamas_loop_probe)(struct #{@name}_task *, int32_t, int32_t) = &#{@name}_run;\n" : ""
       <<-C
       #include "scalar_export.h"
       static #{@result_type} (*const __adamas_export_probe)(#{@parameters}) = &#{@name};
-
+      #{loop_probe}
       C
+    end
+
+    def symbols : Array(String)
+      @pending ? [@name, "#{@name}_run"] : [@name]
     end
 
     def name_probe : String
@@ -126,6 +132,24 @@ module AdamasV2
           io << " * Do not use or close the transferred fd. Negative input remains unchanged. */\n"
         end
         io << @result_type << " " << @name << "(" << @parameters << ");\n"
+        if @pending
+          io << <<-C
+
+          /* Zero each task once, then set slot. Keep the array exclusive and stationary.
+           * Run 1..#{ScalarPendingPlan::MAX_TASKS} tasks until all finish (-1), for one poll round (0), or until
+           * a shared timeout expires (>0 ms). Each ready task gets one read per round.
+           * DONE means all terminal. PENDING preserves ownership. POLL_FAILED and CLOCK_FAILED
+           * set errno. A task reporting DESCRIPTOR_LOST is terminal with result EBADF.
+           * Inspect status and result per task. To cancel a pending task between runs,
+           * assign status from #{@name}(&task.state, #{@name.underscore.upcase}_CANCEL, NULL, &task.result). */
+          struct #{@name}_task {
+            struct #{@name}_state state;
+            int32_t slot, status, result;
+          };
+          int32_t #{@name}_run(struct #{@name}_task *tasks, int32_t count, int32_t timeout_ms);
+
+          C
+        end
       end
     end
 
@@ -147,10 +171,13 @@ module AdamasV2
     end
 
     private def identifiers : Array(String)
-      names = [@name]
+      names = symbols
       @statuses.each { |status| names << status[0] }
       names << "out" unless @statuses.empty?
-      names.concat(["#{@name}_state", "opaque", "state", "action", "slot"]) if @pending
+      if @pending
+        names.concat(["#{@name}_state", "#{@name}_task", "opaque", "state", "action", "slot",
+                      "status", "result", "tasks", "count", "timeout_ms"])
+      end
       if @kind.hosted_frame?
         names << HostedFrameABI::RESULT_TAG
         names.concat(HostedFrameABI::FIELDS.to_a)
@@ -160,7 +187,7 @@ module AdamasV2
     end
 
     private def ordinary_identifiers : Array(String)
-      names = [@name]
+      names = symbols
       @statuses.each { |status| names << status[0] }
       if @kind.hosted_frame?
         HostedFrameStatus.values.each { |status| names << status.c_name }

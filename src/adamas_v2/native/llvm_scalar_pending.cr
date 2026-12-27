@@ -7,6 +7,14 @@ module AdamasV2
       state_bytes = pending.words.to_i64 * 8
       @lines << <<-LLVM
       define i32 @#{export.name}(ptr %state, i32 %action, ptr %slot, ptr %out) {
+        %status = call i32 @.adamas.dispatch(ptr %state, i32 %action, ptr %slot, ptr %out, i64 -1, i1 false)
+        ret i32 %status
+      }
+
+      ; A probe validates START or RESUME and writes only the watch fd.
+      ; Budget 0 registers a preflighted task, 1 advances a ready reader,
+      ; and -1 preserves the public manual drive-to-EAGAIN protocol.
+      define internal i32 @.adamas.dispatch(ptr %state, i32 %action, ptr %slot, ptr %out, i64 %budget, i1 %probe) {
       entry:
         %missing.state = icmp eq ptr %state, null
         %missing.out = icmp eq ptr %out, null
@@ -49,7 +57,9 @@ module AdamasV2
       start.fd:
         %fd.start = load volatile i32, ptr %slot, align 4
         %negative.start = icmp slt i32 %fd.start, 0
-        br i1 %negative.start, label %start.transfer, label %flags
+        %registered = icmp eq i64 %budget, 0
+        %skip.flags = or i1 %negative.start, %registered
+        br i1 %skip.flags, label %ready, label %flags
       active:
         %pending = icmp eq i64 %phase, 2
         %no.slot = icmp eq ptr %slot, null
@@ -80,6 +90,12 @@ module AdamasV2
         %can.read = and i1 %flags.ok, %nonblocking
         br i1 %can.read, label %ready, label %not.nonblocking
       ready:
+        %watch.fd = phi i32 [ %fd.start, %start.fd ], [ %fd, %flags ]
+        br i1 %probe, label %watch, label %run
+      watch:
+        store i32 %watch.fd, ptr %out, align 4
+        ret i32 #{ScalarPendingPlan::Status::Done.value}
+      run:
         br i1 %starting, label %start.transfer, label %invoke
       start.transfer:
         store ptr %state, ptr %identity.ptr, align 8
@@ -100,8 +116,11 @@ module AdamasV2
         store i32 %errno, ptr %out, align 4
         ret i32 #{ScalarPendingPlan::Status::CloseFailed.value}
       invoke:
+        ; The budget is invocation-local and never enlarges the saved state.
+        %budget.ptr = alloca i64, align 8
+        store i64 %budget, ptr %budget.ptr, align 8
         %result = alloca i32, align 4
-        %overflow = call i1 @#{transport_symbol(entry)}(ptr %slot, ptr %result, ptr %state)
+        %overflow = call i1 @#{transport_symbol(entry)}(ptr %slot, ptr %result, ptr %state, ptr %budget.ptr)
         br i1 %overflow, label %overflow.exit, label %returned
       overflow.exit:
         call void @llvm.trap()

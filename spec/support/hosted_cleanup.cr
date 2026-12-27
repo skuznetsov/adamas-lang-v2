@@ -70,7 +70,7 @@ module AdamasV2::SpecSupport::HostedCleanup
         nm = File.join(File.dirname(manifest["tools"]["clang"]["path"].as_s), "llvm-nm")
         symbols = IO::Memory.new
         Process.run(nm, ["-u", "-j", paths[:object_path]], output: symbols).success?.should be_true
-        imports = pending ? %w(___error _close _fcntl _read) : %w(___error _close _read)
+        imports = pending ? %w(___error _clock_gettime_nsec_np _close _fcntl _poll _read) : %w(___error _close _read)
         symbols.to_s.lines.map(&.strip).sort.should eq(imports)
       end
       sdk = manifest["sdk"]

@@ -158,7 +158,7 @@ module AdamasV2
       target = resolve_call_entry(@tree.resolve(plan.read))
       args = @owned_args.not_nil!.dup
       args << "ptr %owned.read.out" << "ptr %owned.read.err"
-      args << "ptr %pending.buffer" << "ptr %pending.position" if @pending_owner
+      args << "ptr %pending.buffer" << "ptr %pending.position" << "ptr %pending.budget" if @pending_owner
       id = owned_label_id
       closed = temp
       @lines << "  #{closed} = load i1, ptr %owned.closed, align 1"

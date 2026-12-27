@@ -9,6 +9,7 @@ require "./llvm_scalar_scope"
 require "./llvm_scalar_owned"
 require "./llvm_scalar_descriptor"
 require "./llvm_scalar_pending"
+require "./llvm_scalar_event_loop"
 require "./project_native_call_graph_emission_plan"
 require "./scalar_c_export_abi"
 require "./scalar_optimization"
@@ -333,6 +334,7 @@ module AdamasV2
       when .borrowed_bytes?, .borrowed_int32?, .scalar?
         if pending = plan.pending
           emit_pending_export_wrapper(entry, export, pending)
+          emit_event_loop(export, pending)
         elsif !@direct_export && !export.abi.status_map
           emit_result_export_wrapper(entry, export)
         end
@@ -370,10 +372,10 @@ module AdamasV2
       @pending_owner = nil
       if pending = @project_emission_plan.try(&.pending)
         if entry.reference == pending.reader
-          arguments << "ptr %pending.buffer" << "ptr %pending.position"
+          arguments << "ptr %pending.buffer" << "ptr %pending.position" << "ptr %pending.budget"
         elsif entry.reference == pending.owner || entry.reference == pending.entry
           @pending_owner = pending if entry.reference == pending.owner
-          arguments << "ptr %pending.state"
+          arguments << "ptr %pending.state" << "ptr %pending.budget"
         end
       end
       public_name = @status_map ? export.not_nil!.name : direct_export_name(entry)
@@ -742,7 +744,7 @@ module AdamasV2
       end
       values << "ptr %callerr#{node.ref.index}"
       resumable = @project_emission_plan.try(&.pending).try(&.owner) == target.reference
-      values << "ptr %pending.state" if resumable
+      values << "ptr %pending.state" << "ptr %pending.budget" if resumable
       status = temp
       @lines << "  #{status} = call i2 @#{transport_symbol(target)}(#{values.join(", ")})"
       if resumable
