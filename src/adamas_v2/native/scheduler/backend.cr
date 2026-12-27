@@ -71,7 +71,7 @@ module AdamasV2
       # Clang lowers only compiler-owned C. Reuse the manifested LLVM
       # verifier, optimization pipeline, target CPU and publication checks.
       args = @toolchain.link_arguments.reject(&.starts_with?("-fuse-ld=")) +
-             %w(-std=c11 -Werror -fno-color-diagnostics -S -emit-llvm -Xclang -disable-O0-optnone) +
+             %w(-std=c11 -Werror -Wno-tautological-compare -fno-color-diagnostics -S -emit-llvm -Xclang -disable-O0-optnone) +
              [path, "-o", ir]
       env = tool_environment.merge({"CPATH" => nil, "C_INCLUDE_PATH" => nil, "CCC_OVERRIDE_OPTIONS" => nil})
       log = IO::Memory.new

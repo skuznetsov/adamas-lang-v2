@@ -2,6 +2,26 @@ require "../support/hosted_cleanup"
 
 describe "cooperative Adamas tasks and channels" do
   {"debug", "release"}.each do |mode|
+    it "allows self comparisons in generated steps in #{mode}" do
+      source = <<-ADM
+        fun reflexive(x : Int32) : Int32
+          yield_now()
+          if x == x && !(x < x)
+            return 1
+          end
+          0
+        end
+        ADM
+      client = <<-C
+        #include "scalar_export.h"
+        int main(void) {
+          struct reflexive_result out;
+          return reflexive(-7, &out) != REFLEXIVE_OK || out.value != 1;
+        }
+        C
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client)
+    end
+
     {"pipeline", "choice", "race", "timeouts", "waiters", "deadlines", "bounds"}.each do |name|
       it "runs #{name} through the product compiler in #{mode}" do
         path = File.join(__DIR__, "fixtures/hosted_scheduler", name)
