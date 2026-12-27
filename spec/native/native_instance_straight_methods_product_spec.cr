@@ -145,8 +145,8 @@ describe "ProductCompiler Int32 methods without a loop" do
     supported = "an Int32 method supports only Int32 assignments"
     {
       {"x = 3\n    x + y", "an Int32 method cannot assign its parameter"},
-      {"x // y", supported},
-      {"best = x % y\n    best", supported},
+      {"x & y", supported},
+      {"best = x << y\n    best", supported},
       {"best = x\n    best += y\n    best", supported},
       {"best = x > y ? x : y\n    best", supported},
       {"if x > y\n      x\n    else\n      y\n    end", supported},

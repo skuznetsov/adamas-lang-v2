@@ -2,11 +2,13 @@ require "../semantic/project_native_instance_ir"
 
 module AdamasV2
   # The checks that an Int32 method does not need. The result of a `fitting`
-  # operation is always an Int32. An access in
+  # operation is always an Int32. Neither operand of a `nonnegative` division
+  # is below zero, and its divisor is above zero. An access in
   # `positions` always runs after the access it maps to, with an equal index
   # into an array of the same length.
   record NativeInstanceIntegerFacts,
     fitting : Set(ProjectNativeInstanceIROperation),
+    nonnegative : Set(ProjectNativeInstanceIROperation),
     positions : Hash(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation)
 
   # Finds the checked Int32 operations that cannot overflow and the array
@@ -75,6 +77,7 @@ module AdamasV2
 
     protected def run : NativeInstanceIntegerFacts?
       safe = Set(ProjectNativeInstanceIROperation).new
+      nonnegative = Set(ProjectNativeInstanceIROperation).new
       positions = {} of ProjectNativeInstanceIROperation => ProjectNativeInstanceIROperation
       loop_writes = written_by_loops
       loop_index = 0
@@ -110,6 +113,16 @@ module AdamasV2
           # A wrapped result can be any Int32.
           low, high = exact(operation)
           @defined[operation.result_id.not_nil!] = {low, high} if fits?(low, high)
+        when .floor_divide_int32?, .floor_modulo_int32?
+          left, right = operands(operation)
+          if one_sign?(right) && (left[0] > INT32[0] || right[1] < -1 || right[0] > 0)
+            safe << operation
+            nonnegative << operation if left[0] >= 0 && right[0] > 0
+          end
+          low, high = operation.kind.floor_divide_int32? ? quotient(left, right) : modulus(left, right)
+          @defined[operation.result_id.not_nil!] = {Math.max(low, INT32[0]), Math.min(high, INT32[1])}
+          # Later operations run only if the divisor is not zero.
+          narrow(@state, name(operation.right_id.not_nil!), {right[0] == 0 ? 1_i64 : INT32[0], right[1] == 0 ? -1_i64 : INT32[1]})
         when .loop_start?
           slots, arrays = loop_writes[loop_index]
           slots.each { |slot| @state.slots.delete(slot) }
@@ -131,7 +144,7 @@ module AdamasV2
           return
         end
       end
-      NativeInstanceIntegerFacts.new(safe, positions)
+      NativeInstanceIntegerFacts.new(safe, nonnegative, positions)
     end
 
     # The local slots and the array fields that each loop writes.
@@ -182,6 +195,27 @@ module AdamasV2
       else
         {left[0] * right[0], left[0] * right[1], left[1] * right[0], left[1] * right[1]}.minmax
       end
+    end
+
+    # In a branch that never runs, the bounds can be in reverse order.
+    private def one_sign?(divisor : Interval) : Bool
+      (divisor[0] > 0 && divisor[1] > 0) || (divisor[0] < 0 && divisor[1] < 0)
+    end
+
+    private def quotient(left : Interval, right : Interval) : Interval
+      return {left[0] // right[0], left[0] // right[1], left[1] // right[0], left[1] // right[1]}.minmax if one_sign?(right)
+      largest = Math.max(left[0].abs, left[1].abs)
+      {-largest, largest}
+    end
+
+    # A modulus has the sign of the divisor and is closer to zero. It is also
+    # not farther from zero than a dividend of the same sign.
+    private def modulus(left : Interval, right : Interval) : Interval
+      low = right[0] < 0 ? right[0] + 1 : 0_i64
+      high = right[1] > 0 ? right[1] - 1 : 0_i64
+      low = Math.max(low, left[0]) if left[1] <= 0
+      high = Math.min(high, left[1]) if left[0] >= 0
+      {low, high}
     end
 
     private def fits?(low : Int64, high : Int64) : Bool

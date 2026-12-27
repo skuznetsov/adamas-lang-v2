@@ -447,14 +447,22 @@ literal, an Int32 parameter, or one `+`, `&+` or `&-` of them. Calls of
 methods that create objects follow the same rule. Loops and `if` statements
 nest and can have empty bodies. The `else` is optional and `elsif` works.
 [The operators](../spec/native/native_instance_int32_operators_product_spec.cr)
-are the checked `+`, `-` and `*` and the wrapping `&+`, `&-` and `&*`. A
-condition is one comparison of two Int32 values with `>`, `>=`, `<`, `<=`,
-`==` or `!=`. All of them are primitives of the sealed sources that define
-`Int32#+`. A read of a local needs an assignment on every path to it, because
-Crystal gives any other local the type `Int32 | Nil`. The body of a loop can
-run zero times, so an assignment in it does not count after the loop.
-Assigning a parameter,
-`break`, `next`, `return`, calls and other operators are refused.
+are the checked `+`, `-` and `*`, the wrapping `&+`, `&-` and `&*`, and `//`
+and `%`. A condition is one comparison of two Int32 values with `>`, `>=`,
+`<`, `<=`, `==` or `!=`. Except for `//` and `%`, all of them are primitives
+of the sealed sources that define `Int32#+`. A read of a local needs an
+assignment on every path to it, because Crystal gives any other local the type
+`Int32 | Nil`. The body of a loop can run zero times, so an assignment in it
+does not count after the loop. Assigning a parameter, `break`, `next`,
+`return`, calls and other operators are refused.
+
+[`//` and `%`](../spec/native/native_instance_int32_division_product_spec.cr)
+are methods of the pinned `int.cr`, so a program that uses them also needs the
+digest of that file. They round toward the floor: `-5 // 3` is -2 and
+`-5 % 3` is 1. A zero divisor traps in every build, as does
+`-2147483648 // -1`, but `-2147483648 % -1` is 0. The machine division rounds
+toward zero, so the emitter corrects its result where the operands have
+different signs.
 
 Each local is a numbered slot, so an SSA value never crosses a statement
 and the IR needs no merges. The method seal replays the source and
@@ -498,7 +506,11 @@ The optimized builds also drop overflow checks that a
 proves unnecessary in these methods. An access that did not trap bounds its
 index. An order comparison bounds both of its sides in each arm, and `==` and
 `!=` do so in the arm where the sides are equal. The bounds of a difference or
-a product come from the bounds of its operands. A loop starts with no facts
+a product come from the bounds of its operands, and so do those of a quotient
+and a remainder. A division omits its trap test if the bounds exclude a zero
+divisor and the one overflow. It omits the correction too if the dividend is
+not negative and the divisor is positive. After a division the divisor is
+known not to be zero. A loop starts with no facts
 about the locals it assigns, so one visit of its body holds for every
 iteration. A value read from memory has no bounds. LLVM drops most of these
 checks without help, but not the one in the inner loop of a sieve. The direct

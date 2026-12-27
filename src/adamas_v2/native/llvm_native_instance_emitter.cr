@@ -332,7 +332,7 @@ module AdamasV2
           when .int32_arithmetic?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "integer arithmetic has no SSA result")
             fits = facts.try(&.fitting.includes?(operation)) || false
-            emit_arithmetic(ir, operation.kind, operation.core_binding, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index, fits)
+            emit_arithmetic(ir, operation.kind, operation.core_binding, value(values, operation.left_id), value(values, operation.right_id), value_name(result_id), method_index, fits, facts.try(&.nonnegative.includes?(operation)) || false)
             values[result_id] = value_name(result_id)
           when .allocate?
             result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "method allocation has no SSA result")
@@ -823,6 +823,7 @@ module AdamasV2
       result : String,
       method_index : Int32,
       fits : Bool = false,
+      nonnegative : Bool = false,
     ) : Nil
       raise NativeInstanceEmissionError.new("MissingCoreBinding", "integer arithmetic has no authenticated primitive binding") unless binding
       case kind
@@ -861,6 +862,16 @@ module AdamasV2
           raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping multiplication lacks source-authenticated Int32#&* authority")
         end
         @lines << "  #{result} = mul i32 #{left}, #{right}"
+      when .floor_divide_int32?, .floor_modulo_int32?
+        expected = kind.floor_divide_int32? ? ProjectNativeCoreBindingOperation::Int32FloorDivide : ProjectNativeCoreBindingOperation::Int32FloorModulo
+        unless binding.authorized_for?(ir.inventory, expected)
+          raise NativeInstanceEmissionError.new("MissingCoreBinding", "floored division lacks source-authenticated Int32#// or Int32#% authority")
+        end
+        if nonnegative
+          @lines << "  #{result} = #{kind.floor_divide_int32? ? "udiv" : "urem"} i32 #{left}, #{right}"
+        else
+          emit_floored_division(kind.floor_modulo_int32?, left, right, result, "method_#{method_index}", fits)
+        end
       else
         raise NativeInstanceEmissionError.new("UnsupportedMethodOperation", "expected an instance arithmetic operation")
       end
@@ -1753,6 +1764,50 @@ module AdamasV2
       @lines << "  unreachable"
       @lines << "#{continuation}:"
       @current_block = continuation
+    end
+
+    # The LLVM instructions round toward zero. An inexact result with operands
+    # of different signs moves to the floor. A zero divisor and MIN // -1 trap,
+    # but MIN % -1 is 0, and LLVM leaves both divisions of MIN by -1 undefined.
+    private def emit_floored_division(modulo : Bool, left : String, right : String, result : String, scope : String, fits : Bool) : Nil
+      prefix = "#{scope}_division_#{@next_check}"
+      @next_check += 1
+      divisor = right
+      unless fits
+        @lines << "  %#{prefix}_zero = icmp eq i32 #{right}, 0"
+        @lines << "  %#{prefix}_minus_one = icmp eq i32 #{right}, -1"
+        if modulo
+          failed = "%#{prefix}_zero"
+        else
+          failed = "%#{prefix}_failed"
+          @lines << "  %#{prefix}_lowest = icmp eq i32 #{left}, #{Int32::MIN}"
+          @lines << "  %#{prefix}_overflow = and i1 %#{prefix}_lowest, %#{prefix}_minus_one"
+          @lines << "  #{failed} = or i1 %#{prefix}_zero, %#{prefix}_overflow"
+        end
+        @lines << "  br i1 #{failed}, label %#{prefix}_fail, label %#{prefix}_ok"
+        @lines << "#{prefix}_fail:"
+        @lines << "  call void @llvm.trap()"
+        @lines << "  unreachable"
+        @lines << "#{prefix}_ok:"
+        @current_block = "#{prefix}_ok"
+        if modulo
+          divisor = "%#{prefix}_divisor"
+          @lines << "  #{divisor} = select i1 %#{prefix}_minus_one, i32 1, i32 #{right}"
+        end
+      end
+      @lines << "  %#{prefix}_remainder = srem i32 #{left}, #{divisor}"
+      @lines << "  %#{prefix}_signs = xor i32 %#{prefix}_remainder, #{right}"
+      @lines << "  %#{prefix}_opposite = icmp slt i32 %#{prefix}_signs, 0"
+      @lines << "  %#{prefix}_inexact = icmp ne i32 %#{prefix}_remainder, 0"
+      @lines << "  %#{prefix}_moved = and i1 %#{prefix}_opposite, %#{prefix}_inexact"
+      if modulo
+        @lines << "  %#{prefix}_floored = add i32 %#{prefix}_remainder, #{right}"
+        @lines << "  #{result} = select i1 %#{prefix}_moved, i32 %#{prefix}_floored, i32 %#{prefix}_remainder"
+      else
+        @lines << "  %#{prefix}_quotient = sdiv i32 #{left}, #{right}"
+        @lines << "  %#{prefix}_one = zext i1 %#{prefix}_moved to i32"
+        @lines << "  #{result} = sub i32 %#{prefix}_quotient, %#{prefix}_one"
+      end
     end
 
     private def type_name(planned : ProjectNativeInstancePlannedClass) : String

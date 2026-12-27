@@ -19,8 +19,10 @@ module AdamasV2
     Int32CheckedSubtract
     Int32CheckedMultiply
     Int32WrappingMultiply
+    Int32FloorDivide
+    Int32FloorModulo
 
-    # The primitive that an operator between two Int32 values selects.
+    # The definition that an operator between two Int32 values selects.
     def self.for_int32_operator?(spelling : String?) : ProjectNativeCoreBindingOperation?
       case spelling
       when "+"  then Int32CheckedAdd
@@ -29,6 +31,8 @@ module AdamasV2
       when "&+" then Int32WrappingAdd
       when "&-" then Int32WrappingSubtract
       when "&*" then Int32WrappingMultiply
+      when "//" then Int32FloorDivide
+      when "%"  then Int32FloorModulo
       when ">"  then Int32GreaterThan
       when ">=" then Int32GreaterOrEqual
       when "<"  then Int32LessThan
@@ -48,6 +52,7 @@ module AdamasV2
     RaisesOverflow
     WritesStdout
     RaisesIndexError
+    RaisesDivisionError
   end
 
   enum ProjectNativeCoreOverflowLowering
@@ -164,6 +169,7 @@ module AdamasV2
     @root_puts_definition : ProjectNativeCoreBinding
     @int32_array : Tuple(ProjectNativeCoreBinding, ProjectNativeCoreBinding)?
     @int32_operators = {} of ProjectNativeCoreBindingOperation => ProjectNativeCoreBinding
+    @int_source : CapturedUnit?
 
     private def initialize(
       @environment : PinnedCrystalSourceEnvironment,
@@ -288,8 +294,9 @@ module AdamasV2
     end
 
     # Every arithmetic and comparison operator between two Int32 values is a
-    # primitive of the two captured sources. The operators above keep their
-    # first binding; the others are issued when a method uses them.
+    # primitive of the two captured sources, except `//` and `%`. Int defines
+    # these two with primitives. The operators above keep their first binding;
+    # the others are issued when a method uses them.
     def int32_operator_for(inventory : ProjectNativeInstanceInventory, spelling : String?) : ProjectNativeCoreBinding?
       return nil unless @inventory.same?(inventory) && (operation = ProjectNativeCoreBindingOperation.for_int32_operator?(spelling))
       binding = case operation
@@ -301,19 +308,34 @@ module AdamasV2
                   @int32_operators[operation] ||= issue_int32_operator(operation, spelling.not_nil!)
                 end
       binding if binding.authorized_for?(inventory, operation)
+    rescue ProjectNativeCoreBindingRefusal | ArgumentError | IndexError | OverflowError | File::Error | IO::Error
+      nil
     end
 
     private def issue_int32_operator(operation : ProjectNativeCoreBindingOperation, spelling : String) : ProjectNativeCoreBinding
-      checked = operation.int32_checked_subtract? || operation.int32_checked_multiply?
+      sources = @checked_int32_add.captured_sources
+      effect = ProjectNativeCoreEffect::Pure
+      if operation.int32_checked_subtract? || operation.int32_checked_multiply?
+        effect = ProjectNativeCoreEffect::RaisesOverflow
+      elsif operation.int32_floor_divide? || operation.int32_floor_modulo?
+        effect = ProjectNativeCoreEffect::RaisesDivisionError
+        int_source = @int_source ||= self.class.capture_int_source!(@environment)
+        sources = [int_source] + sources
+      end
       ProjectNativeCoreBinding.issue(
         operation,
-        checked ? ProjectNativeCoreEffect::RaisesOverflow : ProjectNativeCoreEffect::Pure,
-        checked ? ProjectNativeCoreOverflowLowering::TrapUntilExceptionRuntime : ProjectNativeCoreOverflowLowering::NotApplicable,
+        effect,
+        effect.pure? ? ProjectNativeCoreOverflowLowering::NotApplicable : ProjectNativeCoreOverflowLowering::TrapUntilExceptionRuntime,
         "::Int32##{spelling}(other : ::Int32) : #{operation.int32_comparison? ? "::Bool" : "::Int32"}",
         @environment,
         @inventory,
-        @checked_int32_add.captured_sources,
+        sources,
       )
+    end
+
+    protected def self.capture_int_source!(environment : PinnedCrystalSourceEnvironment) : CapturedUnit
+      capture_locked_source!(environment, "int.cr", 76_929_i64,
+        "724c2a98c24ddb251a9c05a928c5d0f387834262483badda37a496228e4416ed", 8_u64)
     end
 
     # This authenticates the pinned free definition only. A future call-site

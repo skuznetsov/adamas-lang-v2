@@ -100,7 +100,7 @@ describe "ProductCompiler Int32 methods with loops" do
     condition = "a condition in an Int32 method is one comparison of two Int32 values"
     {
       {step, "      left &-= 1\n", unsupported},
-      {step, "      left = left // 1 &- 1\n", unsupported},
+      {step, "      left = left >> 1\n", unsupported},
       {step, step + "      break if left > 5\n", unsupported},
       {step, step + "      next if left > 5\n", unsupported},
       {step, step + "      return @a if left > 50\n", unsupported},

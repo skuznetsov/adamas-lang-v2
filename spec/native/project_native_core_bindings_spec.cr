@@ -144,6 +144,30 @@ describe "pinned native core bindings" do
     bindings.int32_array_write_for(other).should be_nil
   end
 
+  it "binds Int32 division to the pinned definitions of Int" do
+    origins = core_origins(CELL_CORE_PROJECT)
+    inventory = core_inventory(origins)
+    bindings = AdamasV2::ProjectNativeCoreBindingSet.build(pinned_core_environment, inventory).as(AdamasV2::ProjectNativeCoreBindingsBuilt).bindings
+    other = core_inventory(origins)
+    {
+      {"//", AdamasV2::ProjectNativeCoreBindingOperation::Int32FloorDivide},
+      {"%", AdamasV2::ProjectNativeCoreBindingOperation::Int32FloorModulo},
+    }.each do |spelling, operation|
+      binding = bindings.int32_operator_for(inventory, spelling).not_nil!
+      binding.operation.should eq(operation)
+      binding.semantic_signature.should eq("::Int32##{spelling}(other : ::Int32) : ::Int32")
+      binding.source_sha256s.should eq([
+        "724c2a98c24ddb251a9c05a928c5d0f387834262483badda37a496228e4416ed",
+        "62fe263764198ee4be5ca4a3f5f723686fb233ce2201212927aa911093de80cf",
+        "a55cda18887f1354fc5279f0310fc3de63f6b64b07ecda456f822b4403d81c10",
+      ])
+      binding.effect.should eq(AdamasV2::ProjectNativeCoreEffect::RaisesDivisionError)
+      binding.overflow_lowering.should eq(AdamasV2::ProjectNativeCoreOverflowLowering::TrapUntilExceptionRuntime)
+      binding.authorized_for?(inventory, operation).should be_true
+      bindings.int32_operator_for(other, spelling).should be_nil
+    end
+  end
+
   it "refuses a user root-scope puts definition before binding the pinned free definition" do
     origins = core_origins(PUTS_SHADOW_PROJECT)
     inventory = core_inventory(origins)
