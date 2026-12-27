@@ -1,6 +1,6 @@
 require "set"
 require "./project_call_resolver"
-require "./project_no_alloc"
+require "./project_scalar_effect_check"
 require "./project_scalar_export"
 require "./project_nominal_static_method_inventory"
 require "./scalar_lowering"
@@ -336,7 +336,7 @@ module AdamasV2
       pending = [] of FunctionRef
       pending << expected_export.reference if expected_export
       inventory.candidates.each do |candidate|
-        pending << candidate.reference if candidate.fallible? || candidate.no_alloc? || ScalarContractSyntax.contracted?(candidate)
+        pending << candidate.reference if candidate.fallible? || candidate.no_alloc? || candidate.no_raise? || ScalarContractSyntax.contracted?(candidate)
       end
       enqueue_calls(source_origins, inventory, root_origin, main, pending, budget, nominal_method_inventory) if main
 
@@ -366,7 +366,7 @@ module AdamasV2
       # emission. No cached verdict or caller-supplied call list is trusted.
       if inventory.no_alloc_count > 0
         allowed_stack_bodies = Set(FunctionRef).new
-        refusal = ProjectNoAlloc.new(inventory, budget).check do |candidate|
+        refusal = ProjectScalarEffectCheck.new(inventory, budget, ScalarEffect::NoAlloc).check do |candidate|
           allowed_stack_bodies << candidate.reference
           reachable_bodies[candidate.reference].tree
         end
@@ -379,6 +379,13 @@ module AdamasV2
             end
           end
         end
+      end
+
+      if inventory.no_raise_count > 0
+        refusal = ProjectScalarEffectCheck.new(inventory, budget, ScalarEffect::NoRaise).check do |candidate|
+          reachable_bodies[candidate.reference].tree
+        end
+        raise ArgumentError.new(refusal.message) if refusal
       end
 
       charge_count!(budget, root_origin.tree.resolve(root_origin.tree.root).span, reachable_bodies.size.to_i64)
@@ -417,7 +424,13 @@ module AdamasV2
           raise ArgumentError.new("project function candidate differs from its exact source definition")
         end
         signature = candidate.origin.tree.resolve(resolved.node.children.first)
-        marker = signature.children.last?.try { |ref| candidate.origin.tree.resolve(ref).kind.no_alloc_restriction? } == true
+        suffix = signature.children
+        no_raise = suffix.last?.try { |ref| candidate.origin.tree.resolve(ref).kind.no_raise_restriction? } == true
+        unless no_raise == candidate.no_raise? && no_raise == !candidate.no_raise_span.nil?
+          raise ArgumentError.new("no raise obligation differs from the source signature")
+        end
+        suffix.pop if no_raise
+        marker = suffix.last?.try { |ref| candidate.origin.tree.resolve(ref).kind.no_alloc_restriction? } == true
         unless marker == candidate.no_alloc? && marker == !candidate.no_alloc_span.nil?
           raise ArgumentError.new("no alloc obligation differs from the source signature")
         end
@@ -816,7 +829,7 @@ module AdamasV2
       signature_children = signature.children
       charge_count!(budget, signature.span, signature_fact.parameter_count.to_i64)
       parameter_facts = signature_fact.parameters
-      expected_signature_children = parameter_facts.size + 1 + (candidate.fallible? ? 1 : 0) + (candidate.no_alloc? ? 1 : 0)
+      expected_signature_children = parameter_facts.size + 1 + (candidate.fallible? ? 1 : 0) + (candidate.no_alloc? ? 1 : 0) + (candidate.no_raise? ? 1 : 0)
       raise ArgumentError.new("function signature facts differ from source child count") unless signature_children.size == expected_signature_children
       raise ArgumentError.new("function body parameters differ from its signature") unless body.parameter_count == parameter_facts.size
       charge_count!(budget, signature.span, body.parameter_count.to_i64)
@@ -879,13 +892,27 @@ module AdamasV2
         marker_span = signature_fact.no_alloc_restriction_span || raise ArgumentError.new("no alloc candidate lost its source restriction span")
         marker_result = origins.resolve(marker_ref)
         marker = marker_result.node
-        unless marker_result.origin.same?(origin) && marker.ref == signature_children.last &&
+        unless marker_result.origin.same?(origin) && marker.ref == signature_children[candidate.no_raise? ? -2 : -1] &&
                marker.kind.no_alloc_restriction? && marker.children.empty? &&
                same_span?(marker.span, marker_span, origin.revision)
           raise ArgumentError.new("no alloc restriction differs from its exact source syntax")
         end
       elsif signature_fact.no_alloc_restriction_span
         raise ArgumentError.new("no alloc restriction span has no source ref")
+      end
+
+      if candidate.no_raise?
+        marker_ref = signature_fact.no_raise_restriction_ref || raise ArgumentError.new("no raise candidate lost its source restriction ref")
+        marker_span = signature_fact.no_raise_restriction_span || raise ArgumentError.new("no raise candidate lost its source restriction span")
+        marker_result = origins.resolve(marker_ref)
+        marker = marker_result.node
+        unless marker_result.origin.same?(origin) && marker.ref == signature_children.last &&
+               marker.kind.no_raise_restriction? && marker.children.empty? &&
+               same_span?(marker.span, marker_span, origin.revision)
+          raise ArgumentError.new("no raise restriction differs from its exact source syntax")
+        end
+      elsif signature_fact.no_raise_restriction_span
+        raise ArgumentError.new("no raise restriction span has no source ref")
       end
 
       if candidate.fallible?

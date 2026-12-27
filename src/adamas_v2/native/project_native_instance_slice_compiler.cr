@@ -101,7 +101,8 @@ module AdamasV2
                   when ProjectNativeInstanceInventoryBuilt
                     built.inventory
                   when ProjectNativeInstanceInventoryRejected
-                    return refused(NativeDiagnosticCode::UnsupportedSyntax, "selected instance inventory refused source: #{built.message}")
+                    code = built.code == "NoRaiseUnproven" ? NativeDiagnosticCode::NoRaiseUnproven : NativeDiagnosticCode::UnsupportedSyntax
+                    return refused(code, "selected instance inventory refused source: #{built.message}")
                   else
                     return refused(NativeDiagnosticCode::InvalidScalarTree, "selected instance inventory returned an unknown outcome")
                   end

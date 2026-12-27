@@ -39,12 +39,14 @@ private def with_no_alloc_fact(
   marker_ref : AdamasV2::ProjectSourceRef?,
   marker_span : AdamasV2::SourceSpan?,
   ordered_refs : Array(AdamasV2::ProjectSourceRef)? = nil,
+  raise_ref : AdamasV2::ProjectSourceRef? = fact.no_raise_restriction_ref,
+  raise_span : AdamasV2::SourceSpan? = fact.no_raise_restriction_span,
 ) : AdamasV2::ProjectFunctionSignatureFact
   AdamasV2::ProjectFunctionSignatureFact.new(
     fact.syntax_ref, fact.span, ordered_refs || fact.ordered_child_refs, fact.ordered_child_spans, fact.parameters,
     fact.result_type_ref, fact.result_type_span, fact.result_scalar_type,
     fact.failure_restriction_ref, fact.failure_restriction_span, fact.failure_type_ref,
-    fact.failure_type_span, fact.failure_scalar_type, marker_ref, marker_span, fact.supported_shape,
+    fact.failure_type_span, fact.failure_scalar_type, marker_ref, marker_span, fact.supported_shape, raise_ref, raise_span,
   )
 end
 
@@ -151,6 +153,81 @@ describe "no alloc signature custody" do
         end
       ensure
         candidate.replace_signature_fact_for_spec(fact)
+      end
+    end
+  end
+end
+
+describe "no raise signature custody" do
+  it "refuses unchecked single-unit and general instance paths before discarding an unused promise" do
+    with_no_alloc_inventory("def unused(x : Int32) : Int32 no raise\n  unknown(x)\nend\n0") do |origins, _|
+      origin = origins.root_origin
+      result = AdamasV2::ScalarProgramLowerer.new(origin.revision, origin.tree).lower
+      result.diagnostic.not_nil!.code.no_raise_unproven?.should be_true
+      budget = AdamasV2::ProjectNominalIndexBudget.new(
+        max_units: 1, max_nodes: 1024_i64, max_require_edges: 1_i64, max_events: 128_i64,
+        max_unit_depth: 1, max_ast_depth: 64, max_total_source_bytes: 8192_i64,
+      )
+      rejected = AdamasV2::ProjectNativeInstanceInventory.build(origins, budget)
+      rejected.as(AdamasV2::ProjectNativeInstanceInventoryRejected).code.should eq("NoRaiseUnproven")
+    end
+  end
+
+  it "keeps each source obligation even when an unused function has all three clauses" do
+    source = <<-ADM
+      def other(x : Int32) : Int32 no raise
+        x
+      end
+      def unused(x : Int32) : Int32 fails Int32 no alloc no raise
+        fail => x
+      end
+      fun exported(x : Int32) : Int32 no alloc no raise
+        x
+      end
+      ADM
+    with_no_alloc_inventory(source) do |origins, inventory|
+      inventory.no_raise_count.should eq(3)
+      inventory.no_alloc_count.should eq(2)
+      lowered = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+      lowered.success?.should be_true, lowered.unavailable.try(&.diagnostic.message)
+      program = lowered.program.not_nil!
+      candidate = inventory.candidates_named("unused").first
+      fact = candidate.signature_fact.not_nil!
+      other = inventory.candidates_named("other").first.signature_fact.not_nil!
+      markers = fact.ordered_child_refs.last(3).map { |ref| origins.resolve(ref).node.kind }
+      markers.should eq([AdamasV2::SyntaxNodeKind::FailureRestriction, AdamasV2::SyntaxNodeKind::NoAllocRestriction,
+                         AdamasV2::SyntaxNodeKind::NoRaiseRestriction])
+      alloc = fact.no_alloc_restriction_ref
+      alloc_span = fact.no_alloc_restriction_span
+      swapped = fact.ordered_child_refs
+      swapped.swap(-1, -2)
+      forged = [
+        with_no_alloc_fact(fact, alloc, alloc_span, raise_ref: nil, raise_span: nil),
+        with_no_alloc_fact(fact, alloc, alloc_span, raise_ref: nil),
+        with_no_alloc_fact(fact, alloc, alloc_span, raise_ref: other.no_raise_restriction_ref, raise_span: other.no_raise_restriction_span),
+        with_no_alloc_fact(fact, alloc, alloc_span, raise_span: alloc_span),
+        with_no_alloc_fact(fact, alloc, alloc_span, swapped),
+        with_no_alloc_fact(fact, nil, nil),
+      ]
+      begin
+        forged.each do |replacement|
+          candidate.replace_signature_fact_for_spec(replacement)
+          expect_raises(ArgumentError) do
+            AdamasV2::ProjectScalarProgramValidator.validate!(
+              origins, inventory, origins.root_origin, program.main, program.root_statement_refs,
+              program.reachable_bodies, AdamasV2::ScalarCompileBudget.new, export: program.export)
+          end
+        end
+      ensure
+        candidate.replace_signature_fact_for_spec(fact)
+      end
+      unused = inventory.candidates_named("other").first
+      bodies = program.reachable_bodies
+      bodies.delete(unused.reference).should_not be_nil
+      expect_raises(ArgumentError, "reachable function has no published body record") do
+        AdamasV2::ProjectScalarProgramValidator.validate!(
+          origins, inventory, origins.root_origin, program.main, program.root_statement_refs,
+          bodies, AdamasV2::ScalarCompileBudget.new, export: program.export)
       end
     end
   end

@@ -5,6 +5,8 @@ module AdamasV2
   # authorizes the remaining method markers on concrete class members.
   private class ScalarRestrictionNativePreflight
     getter method_contract : SourceSpan?
+    getter no_raise_method : SourceSpan?
+    @no_raise_root = false
     getter user_contract : SourceSpan?
     getter? has_classes : Bool = false
     getter collision : SourceSpan?
@@ -29,10 +31,20 @@ module AdamasV2
           end
           next unless node.kind.function_signature? || node.kind.method_signature?
           children = node.children
+          root = node.kind.function_signature? || children.any? { |ref| tree.resolve(ref).kind.failure_restriction? }
+          if children.last?.try { |ref| tree.resolve(ref).kind.no_raise_restriction? }
+            marker = tree.resolve(children.pop)
+            if root
+              @required = true
+              @no_raise_root = true
+            else
+              @no_raise_method ||= marker.span
+            end
+          end
           next unless last = children.last?
           marker = tree.resolve(last)
           next unless marker.kind.no_alloc_restriction?
-          if node.kind.function_signature? || children.any? { |ref| tree.resolve(ref).kind.failure_restriction? }
+          if root
             @required = true
             @root_contract = true
           else
@@ -45,15 +57,15 @@ module AdamasV2
     # Preserve the full native instance profile for standalone reference
     # programs, and the scalar export and failure profiles for their own ABIs.
     def mixed_profile(origins : ProjectSourceOrigins) : ScalarStackObjectProfile?
-      return nil unless (@root_contract || @method_contract || (@user_contract && @has_classes)) && !@failure && origins.origin_count == 1
+      return nil unless (@root_contract || @method_contract || @no_raise_root || @no_raise_method || (@user_contract && @has_classes)) && !@failure && origins.origin_count == 1
       tree = origins.root_origin.tree
       return nil unless tree.root_c_exports.empty?
       root = tree.resolve(tree.root)
       refs = root.kind.expressions? ? root.children : [root.ref]
       has_functions = refs.any? { |ref| tree.resolve(ref).kind.function_def? }
-      return nil unless has_functions || @method_contract || @user_contract
+      return nil unless has_functions || @method_contract || @no_raise_method || @user_contract
       profile = ScalarStackObjectProfile.build(origins, mixed: true) || return nil
-      return profile if @user_contract
+      return profile if @user_contract || @no_raise_method || @no_raise_root
       if @method_contract
         return profile if has_functions || !profile.int32_fields_only?
       elsif @root_contract

@@ -246,9 +246,9 @@ def run_control(
         print(f"{mode} refusal {name}: no artifacts published", flush=True)
 
     source_text = SOURCE.read_text(encoding="utf-8")
-    signature = "fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus no alloc"
+    signature = "fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus no alloc no raise"
     if source_text.count(signature) != 1:
-        raise ComparisonError("the authored no-alloc frame export signature is not unique")
+        raise ComparisonError("expected one frame export with both effect promises")
     for helper in ("read_header", "decode"):
         declaration = (
             f"def {helper}(bytes : BorrowedBytes, output : FrameOutput) "
@@ -256,6 +256,11 @@ def run_control(
         )
         if source_text.count(declaration) != 1:
             raise ComparisonError(f"the authored no-alloc {helper} declaration is not unique")
+    overflow_source = OVERFLOW_SOURCE.read_text(encoding="utf-8")
+    overflow_signature = signature.replace("no alloc no raise", "no raise")
+    overflow_operation = "ByteCount.new(0_u64) - bytes.size"
+    if overflow_source.count(overflow_signature) != 1 or overflow_source.count(overflow_operation) != 1:
+        raise ComparisonError("expected one no-raise export and one nested overflow operation")
     stage = "output.stage(kind, payload_size)"
     payload_guard = "  if ByteCount.new(payload_size.to_u64) > payload.size\n    fail => FrameError::TruncatedPayload"
     if source_text.count(stage) != 1 or source_text.count(payload_guard) != 1:
@@ -320,7 +325,7 @@ def run_control(
 
     invalid_signature = source_text.replace(
         signature,
-        "fun adamas_decode_frame(output : FrameOutput, bytes : BorrowedBytes) : FrameStatus no alloc",
+        "fun adamas_decode_frame(output : FrameOutput, bytes : BorrowedBytes) : FrameStatus no alloc no raise",
     )
     invalid_stage = source_text.replace(stage, "output.stage(kind, payload_size.to_u64)")
     if invalid_signature == source_text or invalid_stage == source_text:
@@ -337,6 +342,18 @@ def run_control(
                 "in that order, and a FrameStatus result"
             ),
             marker=signature_marker,
+        )
+        assert_refused_before_publication(
+            "unknown-unwind",
+            overflow_source.replace(overflow_operation, "unverified(bytes)"),
+            mode,
+            expected_code="NoRaiseUnproven",
+            expected_message=(
+                "cannot prove no raise for adamas_decode_frame -> decode -> read_count: "
+                "unknown unwinding effect of call 'unverified' "
+                "(no captured top-level free function named unverified)"
+            ),
+            marker="unverified(bytes)",
         )
         stage_marker = "output.stage(kind, payload_size.to_u64)"
         assert_refused_before_publication(

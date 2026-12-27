@@ -1,21 +1,46 @@
 require "./project_function_inventory"
 
 module AdamasV2
+  # These are separate proof obligations. They share the traversal and the
+  # current primitive operations, never a verdict or a set of visited bodies.
+  private enum ScalarEffect
+    NoAlloc
+    NoRaise
+
+    def label : String
+      no_raise? ? "no raise" : "no alloc"
+    end
+
+    def diagnostic_code : NativeDiagnosticCode
+      no_raise? ? NativeDiagnosticCode::NoRaiseUnproven : NativeDiagnosticCode::NoAllocUnproven
+    end
+
+    def description : String
+      no_raise? ? "unwinding" : "allocation"
+    end
+  end
+
   # The proof is local to a sealed inventory. Walk all annotated roots first,
   # including uncalled declarations, then each distinct resolved callee once.
   # Cycles are allowed. A visited edge alone proves nothing: every body in the
   # cycle must pass the same closed operation check before publication.
-  private class ProjectNoAlloc
+  private class ProjectScalarEffectCheck
     @parents = {} of FunctionRef => FunctionRef?
     @pending = [] of FunctionRef
 
-    def initialize(@inventory : ProjectFunctionInventory, @budget : ScalarCompileBudget)
+    def initialize(@inventory : ProjectFunctionInventory, @budget : ScalarCompileBudget, @effect : ScalarEffect)
     end
 
     def check(&body_for : ProjectFunctionCandidate -> ScalarTree) : NativeDiagnostic?
       @inventory.candidates.each do |candidate|
-        next unless candidate.no_alloc?
-        span = candidate.no_alloc_span || raise ArgumentError.new("no alloc candidate lost its restriction span")
+        if @effect.no_alloc?
+          next unless candidate.no_alloc?
+          span = candidate.no_alloc_span
+        else
+          next unless candidate.no_raise?
+          span = candidate.no_raise_span
+        end
+        raise ArgumentError.new("#{@effect.label} candidate lost its restriction span") unless span
         enqueue(candidate.reference, nil, span)
       end
       cursor = 0
@@ -29,21 +54,23 @@ module AdamasV2
           case node.kind
           when .function_call?, .try_call?, .handled_call?, .match_call?
             unless target = node.function_ref
-              return refusal(candidate, node.span, "call target has no closed allocation effect")
+              return refusal(candidate, node.span, "call target has no closed #{@effect.description} effect")
             end
             enqueue(target, reference, node.span)
           else
-            next if ProjectNoAlloc.local_operation?(node.kind)
-            return refusal(candidate, node.span, "unknown allocation effect for #{node.kind}")
+            next if ProjectScalarEffectCheck.closed_primitive?(node.kind)
+            return refusal(candidate, node.span, "unknown #{@effect.description} effect for #{node.kind}")
           end
         end
       end
       nil
     end
 
-    # The scalar and mixed plans must agree on every non-call operation.
+    # Only primitives proven BOTH allocation-free and non-unwinding belong
+    # here. Scalar overflow uses an ordinary status return or llvm.trap,
+    # including on the C path. A raising runtime must not reuse that rule.
     # Calls are checked against their own exact, source-bound tables.
-    def self.local_operation?(kind : ScalarNodeKind) : Bool
+    def self.closed_primitive?(kind : ScalarNodeKind) : Bool
       case kind
       when .sequence?, .group?, .int32_literal?, .bool?, .local_read?, .assign?,
            .stack_object_init?, .stack_object_read?,
@@ -75,26 +102,27 @@ module AdamasV2
       span = diagnostic.range.as?(SourceSpan) || return diagnostic
       span.validate_for!(diagnostic_origin.revision)
       tree = diagnostic_origin.tree
-      refusal(candidate, span, ProjectNoAlloc.source_reason(tree, span, diagnostic, @budget))
+      refusal(candidate, span, ProjectScalarEffectCheck.source_reason(tree, span, diagnostic, @budget, @effect))
     end
 
-    def self.source_reason(tree : SyntaxTree, span : SourceSpan, diagnostic : NativeDiagnostic, budget : ScalarCompileBudget) : String
+    def self.source_reason(tree : SyntaxTree, span : SourceSpan, diagnostic : NativeDiagnostic, budget : ScalarCompileBudget, effect : ScalarEffect) : String
       budget.consume!(span, tree.node_count.to_i32)
       node = tree.nodes.find { |item| item.span.start_byte == span.start_byte && item.span.end_byte == span.end_byte }
       case node.try(&.kind)
       when SyntaxNodeKind::Call
         call = node.not_nil!
         target = call_name(tree, call)
-        if call.name == "new" && call.receiver_argument_children
+        if effect.no_alloc? && call.name == "new" && call.receiver_argument_children
           "constructor '#{target}' may allocate on the heap, no stack placement proof"
         else
-          "unknown allocation effect of call '#{target}' (#{diagnostic.message})"
+          "unknown #{effect.description} effect of call '#{target}' (#{diagnostic.message})"
         end
       when SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
            SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::TypedHashLiteral
+        return "collection construction has no proven non-unwinding runtime" if effect.no_raise?
         "collection literal may allocate on the heap, no fixed storage proof"
       else
-        "unknown allocation effect (#{diagnostic.message})"
+        "unknown #{effect.description} effect (#{diagnostic.message})"
       end
     end
 
@@ -127,7 +155,7 @@ module AdamasV2
         candidate = @inventory.resolve(parent)
         path << candidate.name
       end
-      NativeDiagnostic.new(NativeDiagnosticCode::NoAllocUnproven, "cannot prove no alloc for #{path.reverse!.join(" -> ")}: #{reason}", span)
+      NativeDiagnostic.new(@effect.diagnostic_code, "cannot prove #{@effect.label} for #{path.reverse!.join(" -> ")}: #{reason}", span)
     end
   end
 end

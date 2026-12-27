@@ -345,6 +345,20 @@ describe "ProductCompiler declared failure boundary" do
       end
     end
 
+    it "returns typed errors from a no raise C entry without writing the result in #{mode}" do
+      source = MATRIX_ERROR_SOURCE + <<-ADM
+        fun outcome(x : Int32) : Int32 no raise
+          export_result(both(x), #{MATRIX_STATUS_ARMS})
+        end
+        ADM
+      with_matrix_product(source, mode: mode) do |product, _, directory|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+        paths = product.native_result.not_nil!.export_paths.not_nil!
+        check_mapped_client(paths, directory, "c", 7)
+        check_mapped_client(paths, directory, "cpp", 7)
+      end
+    end
+
     it "checks contracted C entries after null validation and only on mapped success in #{mode}" do
       source = MATRIX_ERROR_SOURCE + <<-ADM
         fun outcome(x : Int32) : Int32 no alloc

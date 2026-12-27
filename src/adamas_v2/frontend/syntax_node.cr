@@ -175,6 +175,8 @@ module AdamasV2
     VariantApplication
     # Source-owned experimental callable allocation contract. Keep append-only.
     NoAllocRestriction
+    # Source-owned experimental callable unwind contract. Keep append-only.
+    NoRaiseRestriction
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

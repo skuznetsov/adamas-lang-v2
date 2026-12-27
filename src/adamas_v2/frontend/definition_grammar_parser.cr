@@ -38,6 +38,7 @@ module AdamasV2
     getter result_type : NodeRef?
     getter failure_restriction : NodeRef?
     getter no_alloc_restriction : NodeRef?
+    getter no_raise_restriction : NodeRef?
     getter forall_type_parameters : NodeRef?
     getter signature_span : SourceSpan
 
@@ -53,6 +54,7 @@ module AdamasV2
       @result_arrow : ParseToken? = nil,
       @failure_restriction : NodeRef? = nil,
       @no_alloc_restriction : NodeRef? = nil,
+      @no_raise_restriction : NodeRef? = nil,
     )
     end
   end
@@ -141,27 +143,27 @@ module AdamasV2
         allowed: adamas_binders && prefix.receiver.nil? && (!result_colon.nil? || !result_arrow.nil?) && extension.nil?,
       )
       restriction_end = failure_restriction.try { |ref| @session.span_for(ref).end_byte } || header_end
-      no_alloc_restriction = parse_no_alloc_restriction(
-        restriction_end,
-        allowed: @session.language_profile.experimental_adamas? &&
-                 prefix.receiver.nil? && !result_type.nil? && extension.nil? &&
-                 ((root && (result_arrow.nil? || !failure_restriction.nil?)) ||
-                  (concrete_class_instance && name.value != "initialize" && !result_colon.nil? &&
-                   failure_restriction.nil? &&
-                   result_type.try { |ref| @session.node_for(ref).kind.common_type_root? } == true &&
-                   parameters.all? do |parameter|
-                     parameter.restriction.try { |ref| @session.node_for(ref).kind.common_type_root? } == true &&
-                       parameter.default_value.nil? && parameter.special_node.nil? &&
-                       parameter.external_name_token.nil? && parameter.splat_token.nil? &&
-                       !parameter.instance_variable && parameter.type_binder.nil?
-                   end)),
-      )
-      if no_alloc_restriction
-        no_alloc_end = @session.span_for(no_alloc_restriction).end_byte
-        if duplicate = no_alloc_keyword(no_alloc_end)
-          @session.reject(duplicate[0].span, ParseIssueCode::UnexpectedToken, "a definition admits only one 'no alloc' clause")
+      effects_allowed = @session.language_profile.experimental_adamas? &&
+                        prefix.receiver.nil? && !result_type.nil? && extension.nil? &&
+                        ((root && (result_arrow.nil? || !failure_restriction.nil?)) ||
+                         (concrete_class_instance && name.value != "initialize" && !result_colon.nil? &&
+                          failure_restriction.nil? &&
+                          result_type.try { |ref| @session.node_for(ref).kind.common_type_root? } == true &&
+                          parameters.all? do |parameter|
+                            parameter.restriction.try { |ref| @session.node_for(ref).kind.common_type_root? } == true &&
+                              parameter.default_value.nil? && parameter.special_node.nil? &&
+                              parameter.external_name_token.nil? && parameter.splat_token.nil? &&
+                              !parameter.instance_variable && parameter.type_binder.nil?
+                          end))
+      no_alloc_restriction = parse_no_restriction(restriction_end, "alloc", allowed: effects_allowed)
+      effect_end = no_alloc_restriction.try { |ref| @session.span_for(ref).end_byte } || restriction_end
+      no_raise_restriction = parse_no_restriction(effect_end, "raise", allowed: effects_allowed)
+      effect_end = @session.span_for(no_raise_restriction).end_byte if no_raise_restriction
+      if no_alloc_restriction || no_raise_restriction
+        if duplicate = no_keyword(effect_end, "alloc") || no_keyword(effect_end, "raise")
+          @session.reject(duplicate[0].span, ParseIssueCode::UnexpectedToken, "effect clauses must appear once in 'no alloc', 'no raise' order")
         end
-        parse_failure_restriction(no_alloc_end, allowed: false)
+        parse_failure_restriction(effect_end, allowed: false)
       end
       if result_arrow && extension.nil? && failure_restriction.nil?
         @session.unsupported(result_arrow.span, "a definition result arrow requires an input type binder or a 'fails' clause")
@@ -169,20 +171,21 @@ module AdamasV2
       forall_type_parameters : NodeRef? = nil
       if forall_keyword = @session.current_token
         if forall_keyword.kind.identifier? && forall_keyword.value == "forall"
-          header_end = @session.span_for(no_alloc_restriction).end_byte if no_alloc_restriction
-          header_end = @session.span_for(failure_restriction).end_byte if failure_restriction && !no_alloc_restriction
+          header_end = effect_end
           if SyntaxSourceLayout.new(@session.revision).line_terminator_free?(header_end, forall_keyword.span.start_byte)
             if extension
               @session.reject(forall_keyword.span, ParseIssueCode::UnexpectedToken, "cannot mix an explicit type binder with 'forall'")
             end
-            if no_alloc_restriction
-              @session.unsupported(forall_keyword.span, "'no alloc' cannot be combined with 'forall'")
+            if no_alloc_restriction || no_raise_restriction
+              @session.unsupported(forall_keyword.span, "effect clauses cannot be combined with 'forall'")
             elsif failure_restriction
               @session.unsupported(forall_keyword.span, "'fails' cannot be combined with 'forall'")
             end
             forall_type_parameters = parse_forall_type_parameter_list!(forall_keyword)
             @session.skip_horizontal_and_comments
             parse_failure_restriction(@session.span_for(forall_type_parameters).end_byte, allowed: false)
+            parse_no_restriction(@session.span_for(forall_type_parameters).end_byte, "alloc", allowed: false)
+            parse_no_restriction(@session.span_for(forall_type_parameters).end_byte, "raise", allowed: false)
           end
         end
       end
@@ -191,6 +194,7 @@ module AdamasV2
       signature_start = opening.try(&.span.start_byte) || result_colon.try(&.span.start_byte) || result_arrow.try(&.span.start_byte) ||
                         forall_type_parameters.try { |ref| @session.span_for(ref).start_byte } || name.span.end_byte
       signature_end = forall_type_parameters.try { |ref| @session.span_for(ref).end_byte } ||
+                      no_raise_restriction.try { |ref| @session.span_for(ref).end_byte } ||
                       no_alloc_restriction.try { |ref| @session.span_for(ref).end_byte } ||
                       failure_restriction.try { |ref| @session.span_for(ref).end_byte } ||
                       result_type.try { |ref| @session.span_for(ref).end_byte } || closing.try(&.span.end_byte) || signature_start
@@ -206,12 +210,13 @@ module AdamasV2
         result_arrow: result_arrow,
         failure_restriction: failure_restriction,
         no_alloc_restriction: no_alloc_restriction,
+        no_raise_restriction: no_raise_restriction,
       )
     end
 
     # Both words must be complete tokens on the same line, separated only by
     # horizontal whitespace. A single contextual word remains ordinary syntax.
-    private def no_alloc_keyword(previous_end : Int64) : Tuple(ParseToken, ParseToken)?
+    private def no_keyword(previous_end : Int64, effect : String) : Tuple(ParseToken, ParseToken)?
       keyword = @session.current_token
       return nil unless keyword && keyword.kind.identifier? && keyword.value == "no" &&
                         keyword.span.start_byte > previous_end
@@ -229,24 +234,25 @@ module AdamasV2
         break
       end
       word = @session.raw_item_at(offset).as?(ParseToken)
-      return nil unless word && word.kind.identifier? && word.value == "alloc" &&
+      return nil unless word && word.kind.identifier? && word.value == effect &&
                         word.span.start_byte > keyword.span.end_byte &&
                         layout.skip_horizontal_only(keyword.span.end_byte, word.span.start_byte) == word.span.start_byte
       {keyword, word}
     end
 
-    private def parse_no_alloc_restriction(previous_end : Int64, *, allowed : Bool) : NodeRef?
+    private def parse_no_restriction(previous_end : Int64, effect : String, *, allowed : Bool) : NodeRef?
       return unless @session.language_profile.experimental_adamas?
-      return unless words = no_alloc_keyword(previous_end)
+      return unless words = no_keyword(previous_end, effect)
       keyword, word = words
       unless allowed
-        @session.unsupported(keyword.span, "'no alloc' requires a concrete root callable or supported class instance method")
+        @session.unsupported(keyword.span, "'no #{effect}' requires a concrete root callable or supported class instance method")
       end
       @session.consume_item
       @session.skip_horizontal_space
       @session.consume_item
       @session.skip_horizontal_and_comments
-      @session.append(SyntaxNodeKind::NoAllocRestriction,
+      kind = effect == "alloc" ? SyntaxNodeKind::NoAllocRestriction : SyntaxNodeKind::NoRaiseRestriction
+      @session.append(kind,
         @session.source_span(keyword.span.start_byte, word.span.end_byte))
     end
 

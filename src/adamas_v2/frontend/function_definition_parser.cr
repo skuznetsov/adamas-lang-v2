@@ -47,7 +47,7 @@ module AdamasV2
       end
       if !root_c_export &&
          (MethodDefinitionNameGrammar.matches_token?(name.kind, name.value) ||
-          MethodDefinitionNameGrammar.valid_composite_spelling?(name.value))
+         MethodDefinitionNameGrammar.valid_composite_spelling?(name.value))
         @session.unsupported(name.span, "method name '#{name.value}' is outside the parser slice")
       end
       unless ContextualNameGrammar.function_name?(name.kind, name.value)
@@ -79,6 +79,10 @@ module AdamasV2
       if header.no_alloc_restriction && !typed_profile && !header.failure_restriction
         @session.unsupported(@session.span_for(header.no_alloc_restriction.not_nil!),
           "'no alloc' requires a supported scalar root def signature")
+      end
+      if header.no_raise_restriction && !typed_profile && !header.failure_restriction
+        @session.unsupported(@session.span_for(header.no_raise_restriction.not_nil!),
+          "'no raise' requires a supported scalar root def signature")
       end
 
       if typed_profile
@@ -133,7 +137,9 @@ module AdamasV2
       signature = @session.append(
         SyntaxNodeKind::FunctionSignature,
         header.signature_span,
-        children: parameter_nodes + [return_type] + (header.no_alloc_restriction.try { |ref| [ref] } || [] of NodeRef)
+        children: parameter_nodes + [return_type] +
+                  (header.no_alloc_restriction.try { |ref| [ref] } || [] of NodeRef) +
+                  (header.no_raise_restriction.try { |ref| [ref] } || [] of NodeRef)
       )
       finish_root_callable(
         open, name, signature, SyntaxNodeKind::FunctionBody,
@@ -183,6 +189,7 @@ module AdamasV2
       signature_children << header.forall_type_parameters.not_nil! if header.forall_type_parameters
       signature_children << header.failure_restriction.not_nil! if header.failure_restriction
       signature_children << header.no_alloc_restriction.not_nil! if header.no_alloc_restriction
+      signature_children << header.no_raise_restriction.not_nil! if header.no_raise_restriction
       signature = @session.append(SyntaxNodeKind::MethodSignature, header.signature_span, children: signature_children)
       finish_root_callable(
         open, name, signature, SyntaxNodeKind::MethodBody,

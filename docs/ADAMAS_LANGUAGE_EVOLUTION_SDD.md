@@ -695,6 +695,15 @@ objects and loop heads. The compiler checks the predicates for purity and
 types. Input-dependent checks remain active in debug and release. A
 violation traps, while a typed failure skips the success postconditions.
 
+### A checked no-raise contract
+
+Append `no raise` after the result and any `fails E` and `no alloc`
+clauses to rule out unwinding through the caller. A typed failure can
+still propagate as a value. A trap can still stop the process. The
+[no-raise contract](ADAMAS_NO_RAISE_SDD.md) covers concrete scalar
+functions, C exports and methods in the closed immutable stack profile.
+It has its own roots, proof and diagnostics.
+
 ### A checked allocation contract
 
 In a `.adm` file compiled with `--experimental-adamas`, append `no alloc`
@@ -733,7 +742,7 @@ Recursion can still exhaust the stack. This contract permits typed failures
 and traps and provides no guarantee about unwinding, termination or stack
 size.
 
-[ProjectNoAlloc](../src/adamas_v2/native/project_no_alloc.cr) walks the
+[ProjectScalarEffectCheck](../src/adamas_v2/native/project_scalar_effect_check.cr) walks the
 resolved scalar bodies by function identity. It admits fixed-size scalar
 and variant operations, borrowed byte access, output staging and internal
 calls with checked targets. For example, `ByteCount.new` lowers to a scalar
