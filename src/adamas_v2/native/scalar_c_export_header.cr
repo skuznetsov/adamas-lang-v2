@@ -145,7 +145,7 @@ module AdamasV2
           io << " * PENDING leaves out untouched. RESUME and CANCEL take a null slot.\n"
           io << " * DONE publishes the program result. CANCELLED publishes 0, CLOSE_FAILED errno.\n"
           io << " * All three are terminal. INVALID and NOT_NONBLOCKING leave inputs unchanged.\n"
-          io << " * NOT_NONBLOCKING means F_GETFL failed or O_NONBLOCK was clear.\n"
+          io << " * NOT_NONBLOCKING means F_GETFL failed or the fd lacks nonblocking read access.\n"
           io << " * State, slot and out must be disjoint. Always supply state and out. */\n"
           io << "struct #{@name}_state { uint64_t opaque[#{pending.words}]; };\n"
         elsif @descriptor
@@ -159,6 +159,7 @@ module AdamasV2
           /* Zero each task once, then set slot. Keep the array exclusive and stationary.
            * Run 1..#{ScalarPendingPlan::MAX_TASKS} tasks until all finish (-1), for one poll round (0), or until
            * a shared timeout expires (>0 ms). Each ready task gets one read per round.
+           * Fresh fds must support poll. A failed admission probe leaves all slots unchanged.
            * DONE means all terminal. PENDING preserves ownership. POLL_FAILED and CLOCK_FAILED
            * set errno. A task reporting DESCRIPTOR_LOST is terminal with result EBADF.
            * Inspect status and result per task. To cancel a pending task between runs,

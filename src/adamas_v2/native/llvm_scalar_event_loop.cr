@@ -12,6 +12,7 @@ module AdamasV2
       declare i64 @clock_gettime_nsec_np(i32)
       LLVM
       emit_event_loop_admission
+      emit_event_loop_poll_fresh
       emit_event_loop_run(export)
     end
 
@@ -90,9 +91,17 @@ module AdamasV2
         %updated = add i32 %live, %add
         %next = add i32 %i, 1
         %complete = icmp eq i32 %next, %count
-        br i1 %complete, label %register, label %check
+        br i1 %complete, label %preflight, label %check
+      preflight:
+        ; Probe fresh descriptors before any slot is transferred. A valid
+        ; F_GETFL does not establish that poll can watch the descriptor.
+        %admission = call i32 @.adamas.poll_fresh(ptr %tasks, i32 %count, ptr %watches)
+        %admitted = icmp eq i32 %admission, 0
+        br i1 %admitted, label %register, label %poll.refused
+      poll.refused:
+        ret i32 %admission
       register:
-        %k = phi i32 [ 0, %advance ], [ %following, %registered ]
+        %k = phi i32 [ 0, %preflight ], [ %following, %registered ]
         %state = getelementptr %adamas.task, ptr %tasks, i32 %k
         %current = load i64, ptr %state, align 8
         %new = icmp eq i64 %current, 0
@@ -112,6 +121,71 @@ module AdamasV2
         ret i32 %updated
       invalid:
         ret i32 #{ScalarPendingPlan::Status::Invalid.value}
+      }
+      LLVM
+    end
+
+    # Only fresh descriptors are polled here. Pending tasks already own their
+    # descriptors and retain the normal dispatch checks on every resume.
+    private def emit_event_loop_poll_fresh : Nil
+      @lines << <<-LLVM
+      define internal i32 @.adamas.poll_fresh(ptr %tasks, i32 %count, ptr %watches) {
+      entry:
+        %fresh.watches = alloca [#{ScalarPendingPlan::MAX_TASKS} x %adamas.watch], align 8
+        br label %build
+      build:
+        %i = phi i32 [ 0, %entry ], [ %next, %build ]
+        %any = phi i1 [ false, %entry ], [ %any.next, %build ]
+        %task = getelementptr %adamas.task, ptr %tasks, i32 %i
+        %phase = load i64, ptr %task, align 8
+        %fresh = icmp eq i64 %phase, 0
+        %watch = getelementptr %adamas.watch, ptr %watches, i32 %i
+        %fd = load i32, ptr %watch, align 4
+        %present = icmp sge i32 %fd, 0
+        %check = and i1 %fresh, %present
+        %probe.fd = select i1 %check, i32 %fd, i32 -1
+        %probe = getelementptr [#{ScalarPendingPlan::MAX_TASKS} x %adamas.watch], ptr %fresh.watches, i32 0, i32 %i
+        %events = getelementptr %adamas.watch, ptr %probe, i32 0, i32 1
+        %bits = getelementptr %adamas.watch, ptr %probe, i32 0, i32 2
+        store i32 %probe.fd, ptr %probe, align 4
+        store i16 1, ptr %events, align 2
+        store i16 0, ptr %bits, align 2
+        %any.next = or i1 %any, %check
+        %next = add i32 %i, 1
+        %built = icmp eq i32 %next, %count
+        br i1 %built, label %choose, label %build
+      choose:
+        br i1 %any.next, label %poll, label %ready
+      poll:
+        %rc = call i32 @poll(ptr %fresh.watches, i32 %count, i32 0)
+        %error = icmp slt i32 %rc, 0
+        br i1 %error, label %poll.error, label %scan
+      poll.error:
+        %errno.ptr = call ptr @__error()
+        %errno = load i32, ptr %errno.ptr, align 4
+        %interrupted = icmp eq i32 %errno, 4
+        br i1 %interrupted, label %poll, label %failed
+      scan:
+        %j = phi i32 [ 0, %poll ], [ %following, %advance ]
+        %probe.watch = getelementptr [#{ScalarPendingPlan::MAX_TASKS} x %adamas.watch], ptr %fresh.watches, i32 0, i32 %j
+        %probe.bits = getelementptr %adamas.watch, ptr %probe.watch, i32 0, i32 2
+        %revents = load i16, ptr %probe.bits, align 2
+        %nval = and i16 %revents, 32
+        %bad = icmp ne i16 %nval, 0
+        br i1 %bad, label %invalid.fd, label %advance
+      advance:
+        %following = add i32 %j, 1
+        %complete = icmp eq i32 %following, %count
+        br i1 %complete, label %ready, label %scan
+      invalid.fd:
+        ; The caller still owns this descriptor and the whole batch.
+        %bad.errno = call ptr @__error()
+        store i32 9, ptr %bad.errno, align 4
+        br label %failed
+      failed:
+        ret i32 #{ScalarPendingPlan::Status::PollFailed.value}
+      ready:
+        ret i32 0
       }
       LLVM
     end

@@ -81,13 +81,23 @@ module AdamasV2
         %valid.position = icmp ult i64 %position, #{pending.width}
         br i1 %valid.position, label %flags, label %invalid
       flags:
-        ; Darwin F_GETFL = 3, O_NONBLOCK = 4. Never change shared flags.
+        ; Darwin F_GETFL = 3. Require O_NONBLOCK and a readable access mode.
+        ; O_EVTONLY and O_EXEC/O_SEARCH do not grant read access, even if
+        ; their O_ACCMODE bits look like O_RDONLY. Never change shared flags.
         %fd = phi i32 [ %fd.start, %start.fd ], [ %saved, %resume ]
         %flags.value = call i32 (i32, i32, ...) @fcntl(i32 %fd, i32 3)
         %flags.ok = icmp sge i32 %flags.value, 0
         %bit = and i32 %flags.value, 4
         %nonblocking = icmp ne i32 %bit, 0
-        %can.read = and i1 %flags.ok, %nonblocking
+        %access = and i32 %flags.value, 3
+        %read.only = icmp eq i32 %access, 0
+        %read.write = icmp eq i32 %access, 2
+        %read.mode = or i1 %read.only, %read.write
+        %special = and i32 %flags.value, 1073774592
+        %ordinary = icmp eq i32 %special, 0
+        %readable = and i1 %read.mode, %ordinary
+        %usable = and i1 %flags.ok, %nonblocking
+        %can.read = and i1 %usable, %readable
         br i1 %can.read, label %ready, label %not.nonblocking
       ready:
         %watch.fd = phi i32 [ %fd.start, %start.fd ], [ %fd, %flags ]

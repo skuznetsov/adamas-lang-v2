@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -158,6 +159,49 @@ static void preflight(void)
     CHECK(close(a[0]) == 0 && close(a[1]) == 0 && close(b[1]) == 0);
 }
 
+/* Flag validation also applies to the manual pump. A batch must refuse a
+ * non-pollable fresh descriptor before taking any of the other slots. */
+static void descriptor_admission(void)
+{
+    int p[2];
+    struct pump_task tasks[2], saved[2];
+    make_pipe(p);
+    int writer = open("/dev/null", O_WRONLY | O_NONBLOCK);
+    int event = open("/dev/null", O_EVTONLY | O_NONBLOCK);
+    int executable = open("/usr/bin/true", O_EXEC | O_NONBLOCK);
+    int search = open("/", O_SEARCH | O_NONBLOCK);
+    int null = open("/dev/null", O_RDONLY | O_NONBLOCK);
+    CHECK(writer >= 0 && event >= 0 && executable >= 0 && search >= 0 && null >= 0);
+    const int unreadable[] = {writer, event, executable, search};
+    for (size_t i = 0; i < sizeof(unreadable) / sizeof(*unreadable); ++i) {
+        struct pump_state state = {{0}};
+        int32_t slot = unreadable[i], result = SENTINEL;
+        CHECK(pump(&state, PUMP_START, &slot, &result) == PUMP_NOT_NONBLOCKING);
+        CHECK(slot == unreadable[i] && result == SENTINEL && fcntl(slot, F_GETFD) >= 0);
+        init(&tasks[0], p[0]);
+        init(&tasks[1], unreadable[i]);
+        memcpy(saved, tasks, sizeof(tasks));
+        CHECK(pump_run(tasks, 2, 0) == PUMP_NOT_NONBLOCKING);
+        CHECK(memcmp(tasks, saved, sizeof(tasks)) == 0 && fcntl(p[0], F_GETFD) >= 0);
+    }
+    /* On Darwin /dev/null is readable by read(2), but poll(2) reports
+     * POLLNVAL. The event loop cannot own it, while the manual API can. */
+    struct pollfd watch = {null, POLLIN, 0};
+    CHECK(poll(&watch, 1, 0) == 1 && (watch.revents & POLLNVAL));
+    init(&tasks[0], p[0]);
+    init(&tasks[1], null);
+    memcpy(saved, tasks, sizeof(tasks));
+    CHECK(pump_run(tasks, 2, 0) == PUMP_POLL_FAILED && errno == EBADF);
+    CHECK(memcmp(tasks, saved, sizeof(tasks)) == 0);
+    CHECK(fcntl(p[0], F_GETFD) >= 0 && fcntl(null, F_GETFD) >= 0);
+    struct pump_state manual = {{0}};
+    int32_t slot = null, result = SENTINEL;
+    CHECK(pump(&manual, PUMP_START, &slot, &result) == PUMP_DONE);
+    CHECK(slot == -1 && result == 0 && closed(null));
+    CHECK(close(writer) == 0 && close(event) == 0 && close(executable) == 0 && close(search) == 0);
+    CHECK(close(p[0]) == 0 && close(p[1]) == 0);
+}
+
 static void maximum_batch(void)
 {
     struct pump_task tasks[PUMP_MAX_TASKS];
@@ -303,6 +347,7 @@ int main(void)
     CHECK(sigemptyset(&action.sa_mask) == 0 && sigaction(SIGALRM, &action, NULL) == 0);
     alarm(20);
     preflight();
+    descriptor_admission();
     maximum_batch();
     interleaved();
     producer_wait();

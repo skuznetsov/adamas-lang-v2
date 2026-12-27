@@ -9,6 +9,7 @@
 #include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -45,6 +46,7 @@ static size_t poll_count, next_poll;
 static int reader_count, round_open, expected_reads[MAX_READERS];
 static uint64_t now_ns;
 static int fail_clock;
+static int preflight_calls, preflight_interruptions, preflight_error, preflight_nval;
 
 uint64_t clock_gettime_nsec_np(clockid_t clock_id)
 {
@@ -68,6 +70,37 @@ static void finish_round(void)
 
 int poll(struct pollfd *fds, nfds_t count, int timeout)
 {
+    /* Fresh descriptors are checked as a batch before ownership changes.
+     * This separate zero-time probe must not consume a runtime poll step. */
+    int fresh = 0;
+    CHECK(count == (nfds_t)reader_count);
+    for (int i = 0; i < reader_count; ++i)
+        if (tasks[i].slot >= 0 && tasks[i].status == 0) fresh = 1;
+    if (fresh) {
+        CHECK(timeout == 0);
+        for (int i = 0; i < reader_count; ++i) {
+            if (tasks[i].slot >= 0 && tasks[i].status == 0)
+                CHECK(fds[i].fd == tasks[i].slot && (fds[i].events & POLLIN));
+            else
+                CHECK(fds[i].fd == -1);
+        }
+        ++preflight_calls;
+        if (preflight_interruptions > 0) {
+            --preflight_interruptions;
+            errno = EINTR;
+            return -1;
+        }
+        if (preflight_error) {
+            errno = preflight_error;
+            return -1;
+        }
+        if (preflight_nval) {
+            fds[0].revents = POLLNVAL;
+            return 1;
+        }
+        for (int i = 0; i < reader_count; ++i) fds[i].revents = 0;
+        return 0;
+    }
     finish_round();
     CHECK(next_poll < poll_count && count == (nfds_t)reader_count);
     const struct poll_step *step = &polls[next_poll++];
@@ -132,6 +165,7 @@ static void setup(struct pump_task *batch, int count,
     poll_count = n;
     next_poll = 0;
     round_open = 0;
+    preflight_calls = preflight_interruptions = preflight_error = preflight_nval = 0;
     now_ns = UINT64_C(1000000000);
     for (int i = 0; i < count; ++i) {
         batch[i] = (struct pump_task){0};
@@ -236,6 +270,63 @@ static void poll_errors(void)
     check_script();
 }
 
+static void preflight_errors(void)
+{
+    static const struct poll_step waits[] = {
+        {0, 1, {0}, 0, 0},
+        {0, 1, {0}, 0, 0},
+    };
+    struct pump_task batch[1], saved[1];
+    setup(batch, 1, waits, 2);
+    memcpy(saved, batch, sizeof(batch));
+    preflight_error = EIO;
+    CHECK(pump_run(batch, 1, 0) == PUMP_POLL_FAILED && errno == EIO);
+    CHECK(memcmp(batch, saved, sizeof(batch)) == 0);
+    CHECK(fcntl(readers[0].fd, F_GETFD) >= 0 && preflight_calls == 1);
+    preflight_error = 0;
+    preflight_nval = 1;
+    CHECK(pump_run(batch, 1, 0) == PUMP_POLL_FAILED && errno == EBADF);
+    CHECK(memcmp(batch, saved, sizeof(batch)) == 0);
+    CHECK(fcntl(readers[0].fd, F_GETFD) >= 0 && preflight_calls == 2);
+    preflight_nval = 0;
+    preflight_interruptions = 2;
+    CHECK(pump_run(batch, 1, 0) == PUMP_PENDING);
+    pending(batch, 0);
+    CHECK(preflight_calls == 5 && next_poll == 1);
+    CHECK(pump_run(batch, 1, 0) == PUMP_PENDING);
+    pending(batch, 0);
+    CHECK(preflight_calls == 5 && next_poll == 2);
+    CHECK(pump(&batch[0].state, PUMP_CANCEL, NULL, &batch[0].result) == PUMP_CANCELLED);
+    check_script();
+}
+
+static void mixed_preflight(void)
+{
+    static const struct poll_step waits[] = {
+        {0, 3, {0, 0}, 0, 0},
+        {0, 3, {0, 0}, 0, 0},
+    };
+    struct pump_task batch[2];
+    setup(batch, 2, waits, 2);
+    CHECK(pump_run(batch, 2, 0) == PUMP_PENDING && preflight_calls == 1);
+    pending(&batch[0], 0);
+    pending(&batch[1], 1);
+    CHECK(pump(&batch[0].state, PUMP_CANCEL, NULL, &batch[0].result) == PUMP_CANCELLED);
+    int fd = open("/dev/null", O_RDONLY | O_NONBLOCK);
+    CHECK(fd > STDERR_FILENO);
+    readers[0].fd = fd;
+    batch[0] = (struct pump_task){0};
+    batch[0].slot = fd;
+    batch[0].result = SENTINEL;
+    /* Only index 0 is probed. Index 1 remains owned throughout. */
+    CHECK(pump_run(batch, 2, 0) == PUMP_PENDING && preflight_calls == 2);
+    pending(&batch[0], 0);
+    pending(&batch[1], 1);
+    for (int i = 0; i < 2; ++i)
+        CHECK(pump(&batch[i].state, PUMP_CANCEL, NULL, &batch[i].result) == PUMP_CANCELLED);
+    check_script();
+}
+
 static void clock_errors(void)
 {
     const struct poll_step waits[] = {{1, 1, {POLLIN}, 0, 1000000}};
@@ -303,6 +394,8 @@ static void fairness(void)
 int main(void)
 {
     alarm(10);
+    preflight_errors();
+    mixed_preflight();
     deadline_and_prefix();
     poll_errors();
     clock_errors();

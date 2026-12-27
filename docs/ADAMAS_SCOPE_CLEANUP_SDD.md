@@ -279,7 +279,7 @@ semantics. Checking O_NONBLOCK alone does not bound regular file I/O.
 | `CANCELLED` (2) | Terminal. Close succeeded and `out` is zero. |
 | `INVALID` (-1) | Invalid action, arguments or state. No change to ownership or output. |
 | `CLOSE_FAILED` (-2) | Terminal cancellation. `out` is errno. Even an interrupted close is never retried. |
-| `NOT_NONBLOCKING` (-3) | F_GETFL failed or O_NONBLOCK was clear. START leaves the slot untouched. RESUME retains the pending operation, which can still be cancelled. |
+| `NOT_NONBLOCKING` (-3) | F_GETFL failed or the descriptor lacks nonblocking read access. START leaves the slot untouched. RESUME retains the pending operation, which can still be cancelled. |
 
 Use a fresh zeroed state for START. Keep it exclusive at a stable address
 through terminal completion. Supply disjoint, aligned, valid storage.
@@ -355,8 +355,11 @@ file I/O. No callback runs on a separate thread.
 
 The bound is `1..PUMP_MAX_TASKS` (64). Admission checks the entire array
 before any transfer, including the phase, active state address, prefix
-bounds, nonblocking flags and duplicate nonnegative numbers across new
-and active tasks. A negative input follows the ordinary typed acquisition
+bounds, nonblocking read access and duplicate nonnegative numbers across new
+and active tasks. A separate zero-time poll probes only fresh nonnegative
+descriptors before transfer. It retries EINTR. An error returns
+`PUMP_POLL_FAILED` with the original errno, or EBADF for POLLNVAL.
+All slots remain with their current owners. A negative input follows the ordinary typed acquisition
 failure path. A valid transfer replaces its slot with -1. Pending results
 remain untouched. Completed entries retain their status and result across
 later calls, even if their former descriptor numbers are reused.
@@ -369,7 +372,7 @@ later calls, even if their former descriptor numbers are reused.
 | `PUMP_NOT_NONBLOCKING` | A flag check failed. Preflight transfers nothing. A failed recheck during dispatch preserves the pending task and any earlier progress. |
 | `PUMP_POLL_FAILED` or `PUMP_CLOCK_FAILED` | Inspect errno and the slots. A failed initial clock sample precedes transfer. After admission, pending tasks still own their descriptors. Retry or cancel them. |
 
-If the kernel reports POLLNVAL, that task becomes terminal with
+If the kernel reports POLLNVAL after transfer, that task becomes terminal with
 `PUMP_DESCRIPTOR_LOST` and result EBADF. The driver never reads or closes
 that number again and continues the other tasks. The host must still
 protect the descriptors against outside close, reuse and flag changes.
