@@ -5,6 +5,9 @@ require "set"
 require "./project_scalar_emission_plan"
 require "./mixed_stack_plan"
 require "./llvm_scalar_contracts"
+require "./llvm_scalar_scope"
+require "./llvm_scalar_owned"
+require "./llvm_scalar_descriptor"
 require "./project_native_call_graph_emission_plan"
 require "./scalar_c_export_abi"
 require "./scalar_optimization"
@@ -311,6 +314,11 @@ module AdamasV2
       @export_optimization = optimization unless optimization.direct?
       @lines << "source_filename = \"adamas-v2-scalar-export\""
       emit_checked_arithmetic_declarations
+      if plan.callable_entries.any?(&.body.descriptor)
+        @lines << "declare i64 @read(i32, ptr, i64)"
+        @lines << "declare i32 @close(i32)"
+        @lines << "declare ptr @__error()"
+      end
       if export_kind.hosted_frame?
         @lines << "%adamas.frame.stage = type { i32, i32, i1 }"
       end
@@ -319,7 +327,7 @@ module AdamasV2
       case export_kind
       when .hosted_frame?
         emit_hosted_frame_export_wrapper(entry, export)
-      when .borrowed_bytes?, .scalar?
+      when .borrowed_bytes?, .borrowed_int32?, .scalar?
         emit_result_export_wrapper(entry, export) unless @direct_export || export.abi.status_map
       end
       @lines.join("\n") + "\n"
@@ -327,6 +335,7 @@ module AdamasV2
 
     private def emit_callable(entry : ScalarEmissionEntry) : Nil
       @tree = entry.body
+      reset_scope
       @known_union_tests = @export_optimization.try { |mode| ScalarOptimizationSchedule.run(@tree, mode) }
       @local_types = @tree.local_types
       @next_temporary = 0
@@ -355,6 +364,11 @@ module AdamasV2
       linkage = public_name ? "" : "internal "
       @lines << "define #{linkage}#{return_type} @#{public_name || transport_symbol(entry)}(#{arguments.join(", ")}) {"
       @lines << "entry:"
+      if adapter = @tree.descriptor
+        emit_descriptor_adapter(adapter)
+        @lines << "}" << ""
+        return
+      end
       if @status_map
         @lines << "  %missing.output = icmp eq ptr %result, null"
         @lines << "  br i1 %missing.output, label %export.invalid, label %export.invoke"
@@ -363,6 +377,10 @@ module AdamasV2
         emit_label("export.invoke")
       end
       emit_local_allocations
+      if @tree.has_cleanup?
+        emit_owned_allocations if @tree.owned_cursor
+        @lines << "  %scope.value = alloca #{llvm_type(result_type)}#{local_alignment(result_type)}"
+      end
       parameter_types.each_with_index do |type, index|
         @lines << "  store #{llvm_type(type)} %arg#{index}, ptr %local#{index}, align #{llvm_alignment(type)}"
       end
@@ -374,17 +392,12 @@ module AdamasV2
         case result_type
         when .int32?, .u_int32?, .u_int64?, .byte_offset?, .byte_count?, .bool?, .frame_status?, .enum_value?
           value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function result has no LLVM value")
-          @tree.contracts.try { |checks| emit_contract_checks(checks.postconditions, value) }
-          if @direct_export
-            @lines << "  ret #{return_type} #{value}"
-          else
-            emit_store(result_type, value, "%result")
-            @lines << (@status_map ? "  ret i32 0" : (failure_type ? "  ret i2 0" : "  ret i1 false"))
-          end
+          emit_success_exit(result_type, value)
         else
           raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function has no supported result storage")
         end
       end
+      emit_scope_completion(result_type)
       @lines << "}"
       @lines << ""
     end
@@ -419,6 +432,11 @@ module AdamasV2
           end
         end
         if node.kind.call? && !@direct_export
+          # Registration operands describe adapters. Their outcomes have
+          # dedicated storage and no call-site consumer.
+          if (plan = @tree.owned_cursor) && node.ref.in?(plan.read, plan.close)
+            next
+          end
           type = node.call_result_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type")
           @lines << "  %callout#{node.ref.index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
           if node.kind.try_call? || node.kind.handled_call? || node.kind.match_call?
@@ -431,6 +449,7 @@ module AdamasV2
     end
 
     private def emit_evaluator : Nil
+      reset_scope
       @tree = @program.try(&.main) || @project_program.try(&.main) || @graph_program.try(&.main) || @mixed_plan.try(&.main) || @tree
       if @tree.failure_type
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "standalone scalar evaluation cannot return typed failure")
@@ -587,8 +606,24 @@ module AdamasV2
         emit_call(node)
       when ScalarNodeKind::FailureReturn
         emit_failure_return(node)
+      when .success_return?
+        operand = node.children.first
+        value = emit_value(operand).not_nil!
+        emit_success_exit(@tree.value_type(operand), value)
+        nil
+      when .cursor_break?
+        emit_owned_break
+        nil
+      when .own_cursor?
+        register_owned(node)
+        nil
+      when .defer_call?
+        register_cleanup(@tree.resolve(node.children.first))
+        nil
       when ScalarNodeKind::ByteCountFromUInt64
         emit_byte_count_from_uint64(node)
+      when ScalarNodeKind::BorrowedInt32Load, ScalarNodeKind::BorrowedInt32Store
+        emit_borrowed_int32(node)
       when ScalarNodeKind::BorrowedBytesStart
         emit_borrowed_bytes_start(node)
       when ScalarNodeKind::BorrowedBytesSize
@@ -670,6 +705,21 @@ module AdamasV2
         end
         values << "#{llvm_type(parameter_types[index])} #{value}"
       end
+      emit_invocation(node, target, values)
+    end
+
+    private def emit_fallible_status(node : ScalarNode, target : ScalarEmissionEntry, values : Array(String)) : String
+      if cached = emit_owned_status(node)
+        return cached
+      end
+      values << "ptr %callerr#{node.ref.index}"
+      status = temp
+      @lines << "  #{status} = call i2 @#{transport_symbol(target)}(#{values.join(", ")})"
+      status
+    end
+
+    private def emit_invocation(node : ScalarNode, target : ScalarEmissionEntry, values : Array(String)) : String
+      failure_type = target.body.failure_type
       if @direct_export
         result = temp
         @lines << "  #{result} = call #{llvm_type(target.result_type)} @#{transport_symbol(target)}(#{values.join(", ")})"
@@ -677,12 +727,10 @@ module AdamasV2
       end
 
       values << "ptr %callout#{node.ref.index}"
-      status = temp
       label_id = @next_label
       @next_label += 1
       if failure_type
-        values << "ptr %callerr#{node.ref.index}"
-        @lines << "  #{status} = call i2 @#{transport_symbol(target)}(#{values.join(", ")})"
+        status = emit_fallible_status(node, target, values)
         success_label = "call.success.#{label_id}"
         failure_label = "call.failure.#{label_id}"
         overflow_label = "call.overflow.#{label_id}"
@@ -699,7 +747,7 @@ module AdamasV2
           emit_failure_handler(node, handler, error, failure_type, label_id, success_label, invalid_label)
         else
           emit_store(failure_type, error, "%error")
-          @lines << "  ret i2 1"
+          emit_typed_failure_exit
         end
         emit_label(overflow_label)
         emit_overflow_exit
@@ -707,6 +755,7 @@ module AdamasV2
         @lines << "  unreachable"
         emit_label(success_label)
       else
+        status = temp
         @lines << "  #{status} = call i1 @#{transport_symbol(target)}(#{values.join(", ")})"
         overflow_label = "call.overflow.#{label_id}"
         continue_label = "call.continue.#{label_id}"
@@ -794,9 +843,7 @@ module AdamasV2
         values << "#{llvm_type(type)} #{value}"
       end
       values << "ptr %callout#{node.ref.index}"
-      values << "ptr %callerr#{node.ref.index}"
-      status = temp
-      @lines << "  #{status} = call i2 @#{transport_symbol(target)}(#{values.join(", ")})"
+      status = emit_fallible_status(node, target, values)
 
       label_id = @next_label
       @next_label += 1
@@ -1080,18 +1127,31 @@ module AdamasV2
       value
     end
 
+    private def emit_borrowed_int32(node : ScalarNode) : String?
+      pointer = emit_value(node.children.first).not_nil!
+      if node.kind.borrowed_int32_load?
+        value = temp
+        @lines << "  #{value} = load volatile i32, ptr #{pointer}, align 4"
+        value
+      else
+        value = emit_value(node.children.last).not_nil!
+        @lines << "  store volatile i32 #{value}, ptr #{pointer}, align 4"
+        nil
+      end
+    end
+
     private def llvm_type(type : ScalarValueType) : String
       case type
-      when .int32?                     then "i32"
-      when .frame_status?              then "i32"
-      when .enum_value?                then enum_word_count == 1 ? "i32" : "[#{enum_word_count} x i64]"
-      when .u_int32?                   then "i32"
-      when .u_int64?                   then "i64"
-      when .byte_offset?, .byte_count? then "i64"
-      when .byte_view?                 then "{ ptr, i64 }"
-      when .frame_output?              then "ptr"
-      when .bool?                      then "i1"
-      when .int32_or_bool?             then LOCAL_UNION_TYPE
+      when .int32?                          then "i32"
+      when .frame_status?                   then "i32"
+      when .enum_value?                     then enum_word_count == 1 ? "i32" : "[#{enum_word_count} x i64]"
+      when .u_int32?                        then "i32"
+      when .u_int64?                        then "i64"
+      when .byte_offset?, .byte_count?      then "i64"
+      when .byte_view?                      then "{ ptr, i64 }"
+      when .frame_output?, .borrowed_int32? then "ptr"
+      when .bool?                           then "i1"
+      when .int32_or_bool?                  then LOCAL_UNION_TYPE
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "NoValue has no LLVM storage type")
       end
@@ -1103,7 +1163,7 @@ module AdamasV2
       when .enum_value?                             then enum_word_count == 1 ? 4 : 8
       when .u_int64?                                then 8
       when .byte_offset?, .byte_count?, .byte_view? then 8
-      when .frame_output?                           then 8
+      when .frame_output?, .borrowed_int32?         then 8
       else                                               1
       end
     end
@@ -1124,7 +1184,7 @@ module AdamasV2
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FailureReturn payload differs from the enclosing error type")
       end
       emit_store(failure_type, value, "%error")
-      @lines << "  ret i2 1"
+      emit_typed_failure_exit
       nil
     end
 
@@ -1380,7 +1440,10 @@ module AdamasV2
       truth = condition_value(condition_ref, condition)
       @lines << "  br i1 #{truth}, label %#{body_label}, label %#{exit_label}"
       emit_label(body_label)
+      enclosing_exit = @owned_loop_exit
+      @owned_loop_exit = exit_label if @owned
       emit_value(body_ref)
+      @owned_loop_exit = enclosing_exit
       @lines << "  br label %#{condition_label}" unless @tree.terminates?(body_ref)
       emit_label(exit_label)
       nil
@@ -1427,6 +1490,14 @@ module AdamasV2
       call_arguments << "ptr %result"
       @lines << "define #{llvm_type(result_type)} @#{export.name}(#{arguments.join(", ")}) {"
       @lines << "entry:"
+      if export.kind.borrowed_int32?
+        @lines << "  %missing.slot = icmp eq ptr %arg0, null"
+        @lines << "  br i1 %missing.slot, label %export.invalid, label %export.invoke"
+        emit_label("export.invalid")
+        @lines << "  call void @llvm.trap()"
+        @lines << "  unreachable"
+        emit_label("export.invoke")
+      end
       @lines << "  %result = alloca #{llvm_type(result_type)}, align #{llvm_alignment(result_type)}"
       if export.kind.borrowed_bytes?
         borrowed = temp
@@ -1469,6 +1540,8 @@ module AdamasV2
         case access
         when ScalarCExportABI::BorrowAccess::ReadOnly
           arguments << "ptr %arg#{index}_data" << "i64 %arg#{index}_extent"
+        when ScalarCExportABI::BorrowAccess::ExclusiveInt32
+          arguments << "ptr %arg#{index}"
         when ScalarCExportABI::BorrowAccess::StagedOutput
           arguments << "ptr %arg#{index}_output"
         else
@@ -1622,7 +1695,7 @@ module AdamasV2
 
       export = program.export || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project has no validated scalar export")
       header_path = File.join(staging, "scalar_export.h")
-      header = ScalarCExportHeader.new(export.name, export.abi)
+      header = ScalarCExportHeader.new(export.name, export.abi, descriptor: plan.callable_entries.any?(&.body.descriptor))
       File.write(header_path, header.declaration)
       ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, staging, export.span)
 

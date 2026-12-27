@@ -40,6 +40,7 @@ module AdamasV2
     @local_names : Array(String)
     @arena_id : ArenaId
     @control_depth : Int32
+    @owns_cursor = false
     @taken_views : Set(Int32)
     @loop_statements : Set(NodeRef)
     @call_resolver : ScalarCallResolver?
@@ -63,6 +64,7 @@ module AdamasV2
       @failure_type : ScalarValueType? = nil,
       @failure_domain : DeclaredFailureDomain? = nil,
       @status_map : ScalarStatusMap? = nil,
+      @scope_result : ScalarValueType? = nil,
       @allows_local_union : Bool = false,
       @match_context : ScalarMatchContext? = nil,
     )
@@ -119,6 +121,7 @@ module AdamasV2
         return failure(NativeDiagnosticCode::InvalidScalarTree, "syntax tree belongs to another source revision")
       end
 
+      @owns_cursor = false
       @stack_objects.clear
       @stack_bytes = 0
       @match_bindings.clear
@@ -196,9 +199,16 @@ module AdamasV2
       end
       executable = prefix > 0 ? roots.skip(prefix) : roots
       @mapped_export_statement = @status_map && executable.size == 1 ? executable.first : nil
+      registered = false
       lowered_statements = executable.map_with_index do |ref, index|
         statement = syntax_tree.resolve(ref)
-        if call = ScalarExportSyntax.byte_take_call(syntax_tree, statement, @export_kind)
+        if ScalarScopeSyntax.obligation?(syntax_tree, statement)
+          if registered
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only one defer or owned cursor is supported per function", statement.span)
+          end
+          registered = true
+          ScalarScopeSyntax.ownership?(syntax_tree, statement) ? lower_owned(syntax_tree, statement) : lower_defer(syntax_tree, statement)
+        elsif call = ScalarExportSyntax.byte_take_call(syntax_tree, statement, @export_kind)
           lower_byte_take(syntax_tree, statement, call, result: index == executable.size - 1)
         else
           lower_node(syntax_tree, ref)
@@ -373,6 +383,18 @@ module AdamasV2
           lower_boolean_not(syntax_tree, syntax_node)
         when .try_propagation?
           lower_try(syntax_tree, syntax_node)
+        when .return?
+          unless syntax_tree.language_profile.experimental_adamas?
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", syntax_node.span)
+          end
+          unless @scope_result && ScalarScopeSyntax.return_value?(syntax_tree, syntax_node)
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "return requires a separate same-line value in a concrete Adamas function statement", syntax_node.span)
+          end
+          value = lower_node(syntax_tree, syntax_node.children.first)
+          unless type_of(value) == @scope_result
+            fail_lowering(NativeDiagnosticCode::InvalidType, "return value differs from the declared result type", syntax_node.span)
+          end
+          append(ScalarNodeKind::SuccessReturn, syntax_node.span, nil, nil, nil, [value])
         when .failure_return?
           lower_failure_return(syntax_tree, syntax_node)
         when .if?
@@ -384,6 +406,9 @@ module AdamasV2
         when .until?
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "until loops are outside the native scalar slice", syntax_node.span)
         when .break?, .next?
+          if @owns_cursor && ScalarScopeSyntax.loop_break?(syntax_tree, syntax_node)
+            return append(ScalarNodeKind::CursorBreak, syntax_node.span, nil, nil, nil, [] of NodeRef)
+          end
           keyword = syntax_node.kind.break? ? "Break" : "Next"
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{keyword} control transfer is outside the scalar lowering slice", syntax_node.span)
         else
@@ -542,6 +567,9 @@ module AdamasV2
       # their old slot available while the RHS is evaluated.
       value = lower_node(syntax_tree, syntax_children.last)
       value_type = type_of(value)
+      if value_type.borrowed_int32?
+        fail_lowering(NativeDiagnosticCode::InvalidType, "BorrowedInt32 cannot be assigned or aliased", syntax_node.span)
+      end
       if value_type.no_value?
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "assigning a NoValue expression is outside this slice", syntax_node.span)
       end
@@ -696,6 +724,14 @@ module AdamasV2
         fail_lowering(NativeDiagnosticCode::InvalidType, "take_u16_be returns a value and a remainder. Write 'value, rest = try ...'", node.span)
       end
       operand = syntax_tree.resolve(node.children.first)
+      if @export_kind.borrowed_int32? && (kind = ScalarDescriptorPlan.kind?(syntax_tree, node))
+        @budget.try(&.consume!(operand.span, operand.child_count))
+        receiver = lower_node(syntax_tree, operand.children.first)
+        unless @match_context && @failure_domain && kind.export_operand?(0, type_of(receiver))
+          fail_lowering(NativeDiagnosticCode::InvalidType, "a descriptor adapter requires a typed failure and the exact slot or Int32 receiver", operand.span)
+        end
+        return append(kind, node.span, nil, nil, nil, [receiver])
+      end
       while operand.kind.expressions_paren?
         @budget.try(&.consume!(operand.span))
         unless operand.child_count == 1
@@ -755,7 +791,41 @@ module AdamasV2
       append(ScalarNodeKind::FailureReturn, node.span, nil, nil, nil, [value])
     end
 
+    private def lower_owned(tree : SyntaxTree, statement : SyntaxNode) : NodeRef
+      parts = statement.children
+      unless @scope_result && @failure_type.try(&.enum_value?) && @match_context &&
+             statement.call_form == CallForm::ParenthesizedDirect && parts.size == 4 &&
+             tree.resolve(parts.first).kind.var? && tree.resolve(parts.last).kind.path? &&
+             parts[1, 2].all? { |ref| tree.resolve(ref).kind.try_propagation? }
+        raise ScalarMatchError.new(statement.span, "own expects a fresh handle, two try calls and a combined failure variant")
+      end
+      calls = parts[1, 2].map { |ref| lower_node(tree, ref) }
+      unless calls.all? { |ref| @nodes[ref.index.to_i32].kind.try_call? }
+        raise ScalarMatchError.new(statement.span, "own requires direct fallible read and close functions")
+      end
+      @owns_cursor = true
+      append(ScalarNodeKind::OwnCursor, statement.span, nil, nil, nil, calls)
+    end
+
+    private def lower_defer(tree : SyntaxTree, statement : SyntaxNode) : NodeRef
+      target = tree.resolve(statement.children.first) if statement.child_count == 1
+      unless @scope_result && statement.call_form == CallForm::ParenthesizedDirect && target &&
+             target.kind.call? && target.call_form == CallForm::ParenthesizedDirect
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "defer requires one direct cleanup call in a concrete function", statement.span)
+      end
+      call = lower_node(tree, target.ref)
+      node = @nodes[call.index.to_i32]
+      unless node.kind.function_call? && node.function_ref &&
+             node.children.all? { |ref| @nodes[ref.index.to_i32].kind.cleanup_capture?(type_of(ref)) }
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "defer captures only locals and literal values for a concrete function", target.span)
+      end
+      append(ScalarNodeKind::DeferCall, statement.span, nil, nil, nil, [call])
+    end
+
     private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode, *, propagation_span : SourceSpan? = nil, wrapper : SyntaxNode? = nil) : NodeRef
+      if ScalarScopeSyntax.obligation?(syntax_tree, syntax_node)
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{syntax_node.name} belongs directly in the function body", syntax_node.span)
+      end
       if ScalarContractSyntax.directive?(syntax_tree, syntax_node)
         fail_lowering(NativeDiagnosticCode::InvalidContract, ScalarContractSyntax.misplaced(syntax_node), syntax_node.span)
       end
@@ -1315,10 +1385,11 @@ module AdamasV2
       end
       unless children.each_with_index.all? { |child, index| kind.export_operand?(index, type_of(child)) }
         message = case kind
-                  when .byte_count_from_u_int64? then "ByteCount.new requires UInt64"
-                  when .u_int32_to_u_int64?      then "to_u64 requires a UInt32 receiver in a borrowed export"
-                  when .frame_stage_output?      then "stage requires a FrameOutput receiver and two UInt32 fields"
-                  else                                "#{node.name} requires a BorrowedBytes receiver"
+                  when .byte_count_from_u_int64?                     then "ByteCount.new requires UInt64"
+                  when .u_int32_to_u_int64?                          then "to_u64 requires a UInt32 receiver in a borrowed export"
+                  when .borrowed_int32_load?, .borrowed_int32_store? then "#{node.name} requires BorrowedInt32 and store requires Int32"
+                  when .frame_stage_output?                          then "stage requires a FrameOutput receiver and two UInt32 fields"
+                  else                                                    "#{node.name} requires a BorrowedBytes receiver"
                   end
         fail_lowering(NativeDiagnosticCode::InvalidType, message, node.span)
       end
@@ -1526,7 +1597,7 @@ module AdamasV2
       @nodes << ScalarNode.new(ref, kind, span, value, local_slot, name, children, bool_value,
         comparison_operators, comparison_middle_policies, function_ref, call_result_type,
         function_name_span, function_syntax_ref, call_target, local_op_assignment_operator, operator_span, handler, match_plan)
-      if @failure_type
+      if @failure_type || @scope_result
         @terminating_nodes << ScalarFailureFlow.terminates?(kind, children, match_plan) { |child| terminates?(child) }
         if terminates?(ref)
           @node_types << ScalarValueType::NoValue
@@ -1577,7 +1648,7 @@ module AdamasV2
         else
           ScalarValueType::NoValue
         end
-      when .while?, .failure_return?
+      when .while?, .failure_return?, .success_return?, .defer_call?, .own_cursor?, .cursor_break?
         ScalarValueType::NoValue
       else
         fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "unknown scalar node kind", span)
@@ -1592,7 +1663,7 @@ module AdamasV2
     end
 
     private def terminates?(ref : NodeRef) : Bool
-      @failure_type ? @terminating_nodes[ref.index.to_i32] : false
+      (@failure_type || @scope_result) ? @terminating_nodes[ref.index.to_i32] : false
     end
 
     private def fail_lowering(code : NativeDiagnosticCode, message : String, range : SourceSpan | RawByteRange) : NoReturn

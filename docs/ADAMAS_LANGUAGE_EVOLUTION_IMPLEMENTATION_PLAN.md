@@ -1646,19 +1646,22 @@ export whose non-unwinding boundary contract is unproven.
 
 #### Scope cleanup
 
-For cleanup, use a single caller-owned slot that a C test fixture lends
-to Adamas. A preallocated event trace separate from the decoded output
-records acquisition attempts, operand calls, and release. Require exactly
-one release after a successful acquisition followed by either a success
-or a typed failure. A failed acquisition records only its attempt. For
-the checked-trap case, put the trace in shared memory and call the export
-in a child process as in
-[the frame overflow control](../spec/native/fixtures/hosted_native_frame/overflow_after_stage_test.c).
-Observe successful acquisition and the operand's entry, the trap before
-the export returns, and no release. Make the trace fail if a release is
-skipped, repeated, or issued after failed acquisition. Qualify the
-fixture's bounded host calls and the scope cleanup path before claiming
-that the runtime check observes resource lifetime.
+The [first scalar cleanup profile](ADAMAS_SCOPE_CLEANUP_SDD.md) uses
+one direct registration per invocation. Run the [hosted cleanup
+spec](../spec/native/scope_cleanup_hosted_spec.cr) with C and C++ in
+debug and release. The caller lends one writable Int32 slot. Check the
+event trace independently of the return value. A failed acquisition
+records only its attempt. A successful acquisition followed by normal
+completion, early return, or typed failure requires exactly one release.
+Nested functions release the inner resource first.
+
+Keep the trace in shared memory across a child process trap. Checked
+overflow inside the operand leaves the acquisition and operand events.
+A postcondition trap also leaves the release event. Validate the observer
+by skipping or duplicating release, releasing after failed acquisition,
+and repeating acquisition or operand evaluation. The fixture must reject
+each change. Exercise the byte read and take failure edges with identical
+short inputs before and after registering a trapping cleanup.
 
 #### Fallible byte reads and future frame ABI work
 
@@ -1684,22 +1687,32 @@ must restore the previous decoder and both witness fixtures together.
 
 ### Owned cursor cleanup
 
-After that gate, extend to short reads and an exclusively owned
-synchronous cursor with explicit allocator and runtime requirements.
-Use the [owned cursor completion rule](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#failure-on-closing-an-owned-frame-cursor)
-and an independent fault injector for read and close in
-`spec/native/adamas_frame_cleanup_spec.cr`. Run success, read failure alone,
-close failure alone, and both failures in debug and release. Cover both
-natural exhaustion and successful early return followed by a sole close
-failure. In the dual-failure case, observe open, one yielded frame, failed
-read, and failed close in that order. Repeat pull and explicit close where
-the owner still holds the handle, then leave scope. Require no extra reads
-or close attempts, no duplicated cleanup error and the original contents
-of the saved frame. The Adamas result retains the read and close errors in
-their respective fields. The C harness observes the documented primary
-status. Compare explicit successful and failed closes before automatic scope
-exit. Both traces include one close attempt, and only the failed close
-changes a successful scope exit into failure.
+The [scalar cursor profile](ADAMAS_SCOPE_CLEANUP_SDD.md#owned-cursor-and-fallible-close)
+implements the [completion rule](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#failure-on-closing-an-owned-frame-cursor)
+for one synchronous local handle. Run
+[`spec/native/adamas_frame_cleanup_spec.cr`](../spec/native/adamas_frame_cleanup_spec.cr)
+to check the generated object from C11 and C++17 in debug and release.
+The [client](../spec/native/fixtures/hosted_owned_cursor/witness.c)
+selects read and close faults independently and observes the event trace
+separately from the primary status. The [Adamas code](../spec/native/fixtures/hosted_owned_cursor/cursor.adm)
+checks both payloads, the saved item and the terminal pull and close
+outcomes. Cover acquisition failure, exhaustion, early return, `break`,
+short input and processing failure before and after explicit close.
+Keep the four work and close combinations and reject duplicate effects.
+
+The [descriptor stream](ADAMAS_SCOPE_CLEANUP_SDD.md#owned-descriptor-streams)
+uses the same cleanup rule for a transferred file descriptor on hosted
+ARM64 macOS. Run the [descriptor spec](../spec/native/adamas_descriptor_stream_spec.cr)
+for real pipe, socket and regular-file input. It also checks interruption,
+descriptor reuse, invalid ownership and effect claims. The
+[decoder](../spec/native/fixtures/hosted_owned_fd/frames.adm) reads an
+arbitrary sequence of frames with two big-endian header words and a
+variable payload. The cursor owns the descriptor and copies byte values
+out of a bounded stack buffer. There is no persistent borrowed view.
+A nonblocking source that would block ends this synchronous cursor with
+a typed failure. A resumable nonblocking stream would require a distinct
+pending state that retains the prefix without starting cleanup.
+The existing hosted decoder and its fixed C layout remain separate controls.
 
 The experimental scalar profile checks `no alloc` and
 [`no raise`](ADAMAS_NO_RAISE_SDD.md) independently. Keep the

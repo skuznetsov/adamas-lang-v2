@@ -110,6 +110,22 @@ C exports trap on checked overflow. A violated
 output untouched on failure. The C caller and harness lie outside the
 promised body.
 
+A [deferred call](ADAMAS_SCOPE_CLEANUP_SDD.md) contributes an ordinary
+callee edge to both effect checks. An
+[owned cursor](ADAMAS_SCOPE_CLEANUP_SDD.md#owned-cursor-and-fallible-close)
+contributes acquisition, pull and close edges, including implicit close
+on exit. Captured arguments, staged results and the two recorded
+outcomes use local storage. Combining typed failures requires no unwinding.
+A trap does not trigger an unwind through the registration.
+
+The [descriptor stream](ADAMAS_SCOPE_CLEANUP_SDD.md#owned-descriptor-streams)
+transfers the slot with local instructions. Its read and close adapters
+call Darwin `read`, `close` and the thread-local errno accessor. Neither
+effect has been established for these external edges. A promise on an
+adapter or any caller reaching it fails at the unproven operation. The
+[descriptor tests](../spec/native/adamas_descriptor_stream_spec.cr)
+check both refusals and inspect the object imports independently.
+
 The current profile has no general exception runtime. The proof depends
 on the operation semantics above. Before introducing a raising overflow
 helper, cleanup, callback or other runtime edge, require evidence that

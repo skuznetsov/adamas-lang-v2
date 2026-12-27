@@ -1,0 +1,321 @@
+# Mode encodes the scenario in hundreds, read fault in tens, and close fault
+# in units. The slot records open (1), yield (2), second read (3), close (4).
+enum ReadError
+  Open(code : Int32)
+  Fault(code : Int32)
+  Process(code : Int32)
+  Short(available : Int32)
+  Mismatch(code : Int32)
+end
+
+enum CloseError
+  Fault(code : Int32)
+end
+
+enum Combined
+  Both(primary : ReadError, cleanup : CloseError)
+end
+
+enum Step
+  Item(value : Int32, tag : Int32)
+  End
+end
+
+def scenario_of(mode : Int32) : Int32
+  if mode >= 600
+    return 6
+  end
+  if mode >= 500
+    return 5
+  end
+  if mode >= 400
+    return 4
+  end
+  if mode >= 300
+    return 3
+  end
+  if mode >= 200
+    return 2
+  end
+  if mode >= 100
+    return 1
+  end
+  0
+end
+
+def read_kind(mode : Int32) : Int32
+  flags = mode - scenario_of(mode) * 100
+  if flags >= 20
+    return 2
+  end
+  if flags >= 10
+    return 1
+  end
+  0
+end
+
+def close_fault(mode : Int32) : Int32
+  flags = mode - scenario_of(mode) * 100
+  if flags == 1 || flags == 11 || flags == 21
+    1
+  else
+    0
+  end
+end
+
+def acquire(slot : BorrowedInt32, mode : Int32) : Int32 fails ReadError
+  observed = if slot.load() == 77
+    1
+  else
+    -777
+  end
+  slot.store(observed)
+  if scenario_of(mode) == 5
+    fail => ReadError::Open(101)
+  end
+  mode
+end
+
+def read_frame(slot : BorrowedInt32, h : Int32) : Step fails ReadError | CloseError | Combined
+  if slot.load() == 1
+    slot.store(12)
+    return Step::Item(17, 29)
+  end
+  if slot.load() == 12 && scenario_of(h) == 6
+    slot.store(123)
+    return Step::Item(37, 43)
+  end
+  if slot.load() != 12
+    slot.store(-777)
+    fail => ReadError::Mismatch(900)
+  end
+  slot.store(123)
+  read_fault = read_kind(h)
+  if read_fault == 1
+    fail => ReadError::Fault(202)
+  end
+  available = if read_fault == 2
+    1
+  else
+    2
+  end
+  if available < 2
+    fail => ReadError::Short(available)
+  end
+  Step::End
+end
+
+def close_frame(slot : BorrowedInt32, h : Int32) : Int32 fails CloseError
+  slot.store(slot.load() * 10 + 4)
+  if close_fault(h) == 1
+    fail => CloseError::Fault(303)
+  end
+  91
+end
+
+def saved(frame : Step) : Int32
+  match frame
+  when Step::Item(value, tag) then if value == 17 && tag == 29
+    1
+  else
+    0
+  end
+  when Step::End then 0
+  end
+end
+
+def explicit_work(slot : BorrowedInt32, mode : Int32) : Int32 fails ReadError | CloseError | Combined
+  ensures(mode != 201)
+  h = try acquire(slot, mode)
+  own(h, try read_frame(slot, h), try close_frame(slot, h), Combined::Both)
+  first = try read_frame(slot, h)
+  if saved(first) != 1
+    fail => ReadError::Mismatch(900)
+  end
+
+  # Explicit close is replayed, as is the terminal pull. Processing can
+  # still fail after an explicit close.
+  closed = match close_frame(slot, h)
+  when ok(n) then n
+  when CloseError::Fault(n) then n
+  end
+  closed_again = match close_frame(slot, h)
+  when ok(n) then n
+  when CloseError::Fault(n) then n
+  end
+  terminal = match read_frame(slot, h)
+  when ok(Step::End) then 0
+  when ok(Step::Item(_, _)) then -900
+  when CloseError::Fault(n) then n
+  else -900
+  end
+  expected_close = if close_fault(mode) == 1
+    303
+  else
+    91
+  end
+  expected_terminal = if expected_close == 303
+    303
+  else
+    0
+  end
+  if closed != expected_close || closed_again != expected_close || terminal != expected_terminal || saved(first) != 1
+    fail => ReadError::Mismatch(900)
+  end
+  if scenario_of(mode) == 4
+    fail => ReadError::Process(404)
+  end
+  return 42
+end
+
+def work(slot : BorrowedInt32, mode : Int32) : Int32 fails ReadError | CloseError | Combined
+  ensures(mode != 101 && mode != 601)
+  scenario = scenario_of(mode)
+  if scenario == 2 || scenario == 4
+    return try explicit_work(slot, mode)
+  end
+  h = try acquire(slot, mode)
+  own(h, try read_frame(slot, h), try close_frame(slot, h), Combined::Both)
+  turns = 0
+  if scenario == 6
+    while true
+      match try read_frame(slot, h)
+      when Step::Item(p, q)
+        if turns == 1
+          if p != 37 || q != 43
+            fail => ReadError::Mismatch(900)
+          end
+          break
+        end
+        if p != 17 || q != 29
+          fail => ReadError::Mismatch(900)
+        end
+        0
+      when Step::End then fail => ReadError::Mismatch(900)
+      end
+      turns += 1
+    end
+    if turns != 1 || slot.load() != 1234
+      fail => ReadError::Mismatch(900)
+    end
+    match read_frame(slot, h)
+    when ok(Step::End) then return 42
+    when ok(Step::Item(_, _)) then fail => ReadError::Mismatch(900)
+    else fail => ReadError::Mismatch(900)
+    end
+  end
+  first = try read_frame(slot, h)
+  if saved(first) != 1
+    fail => ReadError::Mismatch(900)
+  end
+
+  # Early return closes the cursor before reporting success.
+  if scenario == 1
+    return 42
+  end
+  # Processing may fail while the cursor is still active.
+  if scenario == 3
+    fail => ReadError::Process(404)
+  end
+
+  # Natural exhaustion or failure closes the cursor. Check both recorded
+  # outcomes, then propagate the replayed pull to the caller.
+  terminal = match read_frame(slot, h)
+  when ok(Step::End) then 0
+  when ok(Step::Item(_, _)) then -900
+  when ReadError::Fault(n) then n
+  when ReadError::Short(n) then 200 + n
+  when CloseError::Fault(n) then n
+  when Combined::Both(ReadError::Fault(p), CloseError::Fault(c)) then if p == 202 && c == 303
+    505
+  else
+    -900
+  end
+  when Combined::Both(ReadError::Short(n), CloseError::Fault(c)) then if n == 1 && c == 303
+    606
+  else
+    -900
+  end
+  else -900
+  end
+  # Keep the expected result separate from the adapter's mode decoder.
+  expected = match mode
+  when 0 then 0
+  when 1 then 303
+  when 10 then 202
+  when 11 then 505
+  when 20 then 201
+  when 21 then 606
+  else -901
+  end
+  closed = match close_frame(slot, h)
+  when ok(n) then n
+  when CloseError::Fault(n) then n
+  end
+  expected_close = if close_fault(mode) == 1
+    303
+  else
+    91
+  end
+  if terminal != expected || closed != expected_close || saved(first) != 1
+    fail => ReadError::Mismatch(900)
+  end
+  replay = try read_frame(slot, h)
+  match replay
+  when Step::End then 42
+  when Step::Item(_, _) then -900
+  end
+end
+
+# Check the complete outcome for the requested mode before projecting its
+# primary status. A missing or duplicated cleanup failure is a mismatch.
+fun exported(slot : BorrowedInt32, mode : Int32) : Int32 no alloc no raise
+  match work(slot, mode)
+  when ok(n) then if n == 42 && (mode == 0 || mode == 100 || mode == 200 || mode == 600)
+    42
+  else
+    -900
+  end
+  when ReadError::Open(n) then if n == 101 && (mode == 500 || mode == 501)
+    -101
+  else
+    -900
+  end
+  when ReadError::Fault(n) then if n == 202 && mode == 10
+    -202
+  else
+    -900
+  end
+  when ReadError::Short(n) then if n == 1 && mode == 20
+    -205
+  else
+    -900
+  end
+  when ReadError::Process(n) then if n == 404 && (mode == 300 || mode == 400)
+    -404
+  else
+    -900
+  end
+  when CloseError::Fault(n) then if n == 303 && (mode == 1 || mode == 101 || mode == 201 || mode == 601)
+    -303
+  else
+    -900
+  end
+  when Combined::Both(ReadError::Fault(p), CloseError::Fault(c)) then if p == 202 && c == 303 && mode == 11
+    -202
+  else
+    -900
+  end
+  when Combined::Both(ReadError::Short(p), CloseError::Fault(c)) then if p == 1 && c == 303 && mode == 21
+    -205
+  else
+    -900
+  end
+  when Combined::Both(ReadError::Process(p), CloseError::Fault(c)) then if p == 404 && c == 303 && (mode == 301 || mode == 401)
+    -404
+  else
+    -900
+  end
+  else -900
+  end
+end

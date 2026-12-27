@@ -111,6 +111,8 @@ module AdamasV2
       unless candidate.supported? && abi
         message = if result_type.try(&.frame_type?) || parameters.any?(&.frame_type?)
                     "hosted frame C export requires BorrowedBytes and FrameOutput parameters, in that order, and a FrameStatus result"
+                  elsif result_type.try(&.borrowed_int32?) || parameters.any?(&.borrowed_int32?)
+                    "borrowed Int32 C export requires a first BorrowedInt32 parameter, scalar integer remainder, and an Int32 result"
                   elsif result_type.try(&.borrowed_byte_type?) || parameters.any?(&.borrowed_byte_type?)
                     "borrowed C export requires a single first BorrowedBytes parameter, scalar integer remainder, and a UInt32 result"
                   else

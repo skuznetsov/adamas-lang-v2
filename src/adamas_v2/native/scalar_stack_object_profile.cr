@@ -170,7 +170,7 @@ module AdamasV2
           name = simple_path(name_path)
           return false unless name && !OwnerContextProfile.collides_with_root?(name) && !@classes.has_key?(name)
           # These source types belong to the hosted ABI, outside the Crystal catalog.
-          return false if name.in?("BorrowedBytes", "ByteCount", "ByteOffset", "ByteRemainder", "FrameStatus", "FrameOutput")
+          return false if name.in?("BorrowedBytes", "BorrowedInt32", "ByteCount", "ByteOffset", "ByteRemainder", "FrameStatus", "FrameOutput")
           shape = capture_shape(name, @tree.resolve(klass.children.last))
           return false unless shape
           @classes[name] = shape

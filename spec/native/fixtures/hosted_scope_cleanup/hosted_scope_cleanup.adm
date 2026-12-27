@@ -1,0 +1,88 @@
+# A single deferred release, with observable acquisition and operand effects.
+
+enum ScopeError
+  Open
+  Stop
+end
+
+def acquire(slot : BorrowedInt32, mode : Int32) : Int32 fails ScopeError
+  attempt = if slot.load() == 77
+    1
+  else
+    -777
+  end
+  slot.store(attempt)
+  if mode == 0
+    fail => ScopeError::Open
+  end
+  7
+end
+
+def release(slot : BorrowedInt32, handle_value : Int32) : Int32 no alloc no raise
+  next_value = if handle_value == 7
+    slot.load() * 10 + 3
+  else
+    -999
+  end
+  slot.store(next_value)
+  0
+end
+
+def inner_release(slot : BorrowedInt32) : Int32
+  slot.store(slot.load() * 10 + 4)
+  0
+end
+
+def operand(slot : BorrowedInt32, value : Int32) : Int32 no alloc no raise
+  slot.store(slot.load() * 10 + 2)
+  value
+end
+
+def checked_operand(slot : BorrowedInt32, value : Int32) : Int32
+  _ = operand(slot, value)
+  value + 2147483647
+end
+
+def later_failure(slot : BorrowedInt32, value : Int32) : Int32 fails ScopeError
+  _ = operand(slot, value)
+  fail => ScopeError::Stop
+end
+
+def inner(slot : BorrowedInt32, mode : Int32) : Int32 fails ScopeError
+  defer(inner_release(slot))
+  if mode == 8
+    return try later_failure(slot, mode)
+  end
+  operand(slot, mode)
+end
+
+def work(slot : BorrowedInt32, mode : Int32) : Int32 fails ScopeError
+  ensures(mode != 6)
+  h = try acquire(slot, mode)
+  defer(release(slot, h))
+  h = 8
+  if mode == 2
+    return operand(slot, h)
+  end
+  if mode == 3
+    _ = operand(slot, h)
+    fail => ScopeError::Stop
+  end
+  if mode == 4
+    return try later_failure(slot, h)
+  end
+  if mode == 5
+    return checked_operand(slot, h)
+  end
+  if mode == 7 || mode == 8
+    return try inner(slot, mode)
+  end
+  if mode == 9
+    return handle(later_failure(slot, mode), on(ScopeError::Open, -1), on(ScopeError::Stop, 39)) + 3
+  end
+  operand(slot, h) + 13
+end
+
+fun exported(slot : BorrowedInt32, mode : Int32) : Int32 no alloc no raise
+  handle(work(slot, mode), on(ScopeError::Open, -1), on(ScopeError::Stop, -2))
+end

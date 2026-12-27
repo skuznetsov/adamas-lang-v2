@@ -95,7 +95,7 @@ module AdamasV2
       "Bool", "Int", "UInt", "Int8", "Int16", "Int32", "Int64", "Int128",
       "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "Float32", "Float64",
       "Nil", "String", "Char", "Symbol", "Number", "ByteOffset", "ByteCount",
-      "BorrowedBytes", "FrameStatus", "FrameOutput",
+      "BorrowedBytes", "BorrowedInt32", "FrameStatus", "FrameOutput",
     }
 
     getter tree : SyntaxTree
@@ -115,7 +115,7 @@ module AdamasV2
       @widths = {} of String => Int32
       @payload_words = 0_i32
       @match_enabled = @tree.language_profile.experimental_adamas? &&
-                       @tree.nodes.any? { |node| node.kind.case? && node.value == "match" }
+                       @tree.nodes.any? { |node| (node.kind.case? && node.value == "match") || ScalarScopeSyntax.ownership?(@tree, node) }
       return unless @tree.language_profile.experimental_adamas?
 
       roots = root_nodes

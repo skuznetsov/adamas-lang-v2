@@ -391,7 +391,7 @@ module AdamasV2
         pending << @inventory.resolve(export.reference)
       end
       @inventory.candidates.each do |candidate|
-        next unless candidate.fallible? || ScalarContractSyntax.contracted?(candidate)
+        next unless candidate.fallible? || ScalarContractSyntax.requires_validation?(candidate)
         next unless reachable.add?(candidate.reference)
         budget.consume!(candidate.definition_span)
         pending << candidate
@@ -748,6 +748,7 @@ module AdamasV2
         allows_local_union: !candidate.fallible? && export.try(&.allows_local_union?) == true,
         failure_domain: candidate.failure_domain,
         status_map: export && export.reference == candidate.reference ? export.abi.status_map : nil,
+        scope_result: origin.tree.language_profile.experimental_adamas? ? result_type : nil,
         allow_typed_failure: @inventory.typed_failure_mode?,
         failure_type: candidate.fallible? ? candidate.failure_type : nil,
       ).lower_roots(
@@ -761,7 +762,7 @@ module AdamasV2
         contract_result: result_type,
       )
       tree = body_result.tree || raise_lowering_failure(body_result.diagnostic.not_nil!, origin, resolver.failure)
-      unless tree.result_type == result_type || (candidate.fallible? && tree.terminates?(tree.root))
+      unless tree.result_type == result_type || tree.terminates?(tree.root)
         message, span = if body_roots.empty?
                           callable = export && export.reference != candidate.reference ? "scalar def helper" : "function"
                           {"#{callable} '#{candidate.name}' requires a body that returns #{result_type}", candidate.name_span}
@@ -962,6 +963,9 @@ module AdamasV2
         source_origins.root_origin,
         NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, abort.message.not_nil!, abort.range)
       )
+    rescue error : ScalarMatchError
+      unavailable_for_error(source_origins, source_origins.root_origin,
+        NativeDiagnostic.new(NativeDiagnosticCode::InvalidType, error.message.not_nil!, error.span))
     rescue error : ArgumentError | IndexError | OverflowError
       # Never consult virtual getters on an input subclass during refusal.
       raise error unless source_origins.class == ProjectSourceOrigins

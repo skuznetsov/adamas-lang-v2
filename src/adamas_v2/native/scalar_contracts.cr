@@ -19,19 +19,20 @@ module AdamasV2
       end
     end
 
-    def self.contains?(tree : SyntaxTree, refs : Array(NodeRef)) : Bool
+    def self.contains?(tree : SyntaxTree, refs : Array(NodeRef), *, include_cleanup : Bool = false) : Bool
       return false unless tree.language_profile.experimental_adamas?
       pending = refs.dup
       while ref = pending.pop?
         node = tree.resolve(ref)
-        return true if directive?(tree, node)
+        return true if directive?(tree, node) || (include_cleanup && (ScalarScopeSyntax.obligation?(tree, node) || ScalarDescriptorPlan.kind?(tree, node)))
         pending.concat(node.children)
       end
       false
     end
 
-    def self.contracted?(candidate : ProjectFunctionCandidate) : Bool
-      contains?(candidate.origin.tree, [candidate.definition_ref.node_ref])
+    # Uncalled definitions must still honor their explicit obligations.
+    def self.requires_validation?(candidate : ProjectFunctionCandidate) : Bool
+      contains?(candidate.origin.tree, [candidate.definition_ref.node_ref], include_cleanup: true)
     end
 
     def self.statements(tree : SyntaxTree, refs : Array(NodeRef)) : Array(NodeRef)

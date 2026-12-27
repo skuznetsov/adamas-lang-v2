@@ -336,7 +336,7 @@ module AdamasV2
       pending = [] of FunctionRef
       pending << expected_export.reference if expected_export
       inventory.candidates.each do |candidate|
-        pending << candidate.reference if candidate.fallible? || candidate.no_alloc? || candidate.no_raise? || ScalarContractSyntax.contracted?(candidate)
+        pending << candidate.reference if candidate.fallible? || candidate.no_alloc? || candidate.no_raise? || ScalarContractSyntax.requires_validation?(candidate)
       end
       enqueue_calls(source_origins, inventory, root_origin, main, pending, budget, nominal_method_inventory) if main
 
@@ -361,6 +361,9 @@ module AdamasV2
         enqueue_calls(source_origins, inventory, body.origin, body.tree, pending, budget, nominal_method_inventory,
           candidate.failure_domain, expected_export, reference)
       end
+
+      ScalarOwnedPlan.validate_program!(reachable_bodies, main, budget)
+      ScalarDescriptorPlan.validate_program!(reachable_bodies, expected_export, budget)
 
       # Recheck the exact, source-authenticated bodies at publication and
       # emission. No cached verdict or caller-supplied call list is trusted.
@@ -597,7 +600,14 @@ module AdamasV2
         # The closed predicate language is checked independently against
         # the exact roots and arguments in validate_sequence_tree!.
         return if ScalarContractSyntax.directive?(origin.tree, node)
-        if export_sources && export_sources.stack_getter?(node)
+        if ScalarScopeSyntax.ownership?(origin.tree, node)
+          unless failure_context && children.size == 4
+            raise ArgumentError.new("own is outside a typed cursor owner")
+          end
+          # The handle and combined variant are bound by ScalarOwnedPlan.
+          [children.first, children.last].each { |ref| budget.consume!(origin.tree.resolve(ref).span) }
+          children[1, 2].each { |ref| validate_scalar_source_node!(origin, ref, budget, nominal_method_inventory, export_sources, failure_context) }
+        elsif export_sources && export_sources.stack_getter?(node)
           export_sources.add!(ScalarNodeKind::StackObjectRead, node)
           validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
         elsif form.implicit? && children.empty? && export_sources && export_sources.match_context
@@ -667,7 +677,7 @@ module AdamasV2
         unless children.size == 3
           raise ArgumentError.new("scalar If source requires condition and two value arms")
         end
-        if source_omitted_else_guard?(origin, node, children, failure_context, budget)
+        if source_omitted_else_guard?(origin, node, children, budget)
           validate_scalar_source_node!(origin, children[0], budget, nominal_method_inventory, export_sources, failure_context)
           validate_scalar_source_node!(origin, children[1], budget, nominal_method_inventory, export_sources, failure_context)
           budget.consume!(origin.tree.resolve(children[2]).span)
@@ -678,13 +688,22 @@ module AdamasV2
         unless origin.tree.language_profile.experimental_adamas? && node.end_span && children.size == 3
           raise ArgumentError.new("source node is outside the admitted project scalar statement profile")
         end
-        if source_omitted_else_guard?(origin, node, children, failure_context, budget)
+        if source_omitted_else_guard?(origin, node, children, budget)
           validate_scalar_source_node!(origin, children[0], budget, nominal_method_inventory, export_sources, failure_context)
           validate_scalar_source_node!(origin, children[1], budget, nominal_method_inventory, export_sources, failure_context)
           budget.consume!(origin.tree.resolve(children[2]).span)
         else
           children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory, export_sources, failure_context) }
         end
+      when .break?
+        unless failure_context && origin.tree.language_profile.experimental_adamas? && ScalarScopeSyntax.loop_break?(origin.tree, node)
+          raise ArgumentError.new("break is outside an owned cursor loop")
+        end
+      when .return?
+        unless origin.tree.language_profile.experimental_adamas? && ScalarScopeSyntax.return_value?(origin.tree, node)
+          raise ArgumentError.new("return is outside a concrete function statement")
+        end
+        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory, export_sources, failure_context)
       when .failure_return?
         unless failure_context && origin.tree.language_profile.experimental_adamas? && children.size == 1
           raise ArgumentError.new("FailureReturn is outside an admitted typed failure body")
@@ -697,6 +716,11 @@ module AdamasV2
       when .try_propagation?
         if failure_context && export_sources && export_sources.domain
           operand = origin.tree.resolve(children.first)
+          if export_sources.kind.borrowed_int32? && (kind = ScalarDescriptorPlan.kind?(origin.tree, node))
+            budget.consume!(operand.span, operand.child_count)
+            export_sources.add!(kind, node)
+            return
+          end
           while operand.kind.expressions_paren?
             operand = origin.tree.resolve(operand.children.first)
           end
@@ -724,10 +748,9 @@ module AdamasV2
       origin : ProjectSourceOrigin,
       node : SyntaxNode,
       children : Array(NodeRef),
-      failure_context : Bool,
       budget : ScalarCompileBudget,
     ) : Bool
-      return false unless failure_context && origin.tree.language_profile.experimental_adamas? && children.size == 3
+      return false unless origin.tree.language_profile.experimental_adamas? && children.size == 3
       ending = node.end_span
       return false unless ending
       then_arm = origin.tree.resolve(children[1])
@@ -744,7 +767,7 @@ module AdamasV2
       node = tree.resolve(ref)
       budget.consume!(node.span)
       case node.kind
-      when .failure_return?
+      when .failure_return?, .return?, .break?
         true
       when .case?
         node.value == "match" && node.child_count >= 2 && node.children.skip(1).all? do |ref|
@@ -956,7 +979,7 @@ module AdamasV2
           raise ArgumentError.new("stack object profile differs from the exact project source")
         end
       end
-      export_sources = ExportIntrinsicSources.new(export_kind, candidate.failure_domain, body.tree.match_context, stack_profile) if export_kind.borrows_bytes? || body.tree.uses_local_union? || candidate.failure_domain || inventory.match_domains || stack_profile
+      export_sources = ExportIntrinsicSources.new(export_kind, candidate.failure_domain, body.tree.match_context, stack_profile) if export_kind.borrows_bytes? || export_kind.borrowed_int32? || body.tree.uses_local_union? || candidate.failure_domain || inventory.match_domains || stack_profile
       body_roots.each { |ref| validate_scalar_source_node!(origin, ref, budget, export_sources: export_sources, failure_context: candidate.fallible?) }
       validate_export_intrinsics!(origin, body.tree, export_sources, budget) if export_sources
       validate_sequence_tree!(origins, body.tree, origin, body_roots, budget, candidate)
@@ -974,7 +997,7 @@ module AdamasV2
         end
       end
       unless body.tree.failure_type == candidate.failure_type &&
-             (body.tree.result_type == candidate.result_type || (candidate.fallible? && body.tree.terminates?(body.tree.root)))
+             (body.tree.result_type == candidate.result_type || body.tree.terminates?(body.tree.root))
         raise ArgumentError.new("function body result type differs from its declared result")
       end
     end
@@ -1037,6 +1060,11 @@ module AdamasV2
           children = node.children
           unless children.size == operands.size && children.each_with_index.all? { |ref, index| same_span?(tree.resolve(ref).span, origin.tree.resolve(operands[index]).span, origin.revision) }
             raise ArgumentError.new("stack object operands differ from their exact source")
+          end
+          next
+        elsif kind.descriptor?
+          unless tree.descriptor.try(&.source) == source.ref
+            raise ArgumentError.new("descriptor adapter differs from its source")
           end
           next
         elsif kind.failure_variant?
@@ -1246,6 +1274,7 @@ module AdamasV2
       budget : ScalarCompileBudget,
       candidate : ProjectFunctionCandidate? = nil,
     ) : Nil
+      ScalarScopeSyntax.validate!(origin.tree, source_refs, scalar_tree, candidate.try(&.result_type), budget)
       if contracts = scalar_tree.contracts
         unless contracts.bound_to?(origin.tree, source_refs, candidate.try(&.parameter_count) || 0, candidate.try(&.result_type))
           raise ArgumentError.new("contract guards differ from their exact callable and source")

@@ -7,6 +7,7 @@ module AdamasV2
     enum BorrowAccess
       ReadOnly
       StagedOutput
+      ExclusiveInt32
     end
 
     getter kind : ScalarExportKind
@@ -47,6 +48,7 @@ module AdamasV2
         access = case type
                  when .borrowed_bytes? then BorrowAccess::ReadOnly
                  when .frame_output?   then BorrowAccess::StagedOutput
+                 when .borrowed_int32? then BorrowAccess::ExclusiveInt32
                  end
         yield type, access, index
       end
@@ -54,6 +56,9 @@ module AdamasV2
 
     private def self.classify(parameters : Array(ScalarValueType), result : ScalarValueType) : ScalarExportKind?
       return ScalarExportKind::Scalar if result.integer? && parameters.all?(&.integer?)
+      if parameters.first?.try(&.borrowed_int32?) && result.int32? && parameters.skip(1).all?(&.integer?)
+        return ScalarExportKind::BorrowedInt32
+      end
       return unless parameters.first?.try(&.borrowed_bytes?)
 
       if result.frame_status? && parameters.size == 2 && parameters.last.frame_output?

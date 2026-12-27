@@ -171,8 +171,12 @@ module AdamasV2
     end
 
     def export_scope_error(export_kind : ScalarExportKind) : String?
+      if @parameter_types.count(&.borrowed_int32?) > 1
+        return "a scalar helper may receive at most one BorrowedInt32 slot"
+      end
       if @result_type.try { |type| !type.scoped_to?(export_kind) } ||
          @parameter_types.any? { |type| !type.scoped_to?(export_kind) }
+        return "BorrowedInt32 requires a root BorrowedInt32 C export" if @result_type.try(&.borrowed_int32?) || @parameter_types.any?(&.borrowed_int32?)
         return "frame types require a root hosted frame C export" if @result_type.try(&.frame_type?) || @parameter_types.any?(&.frame_type?)
         return "borrowed byte types require a root BorrowedBytes C export"
       end
@@ -682,7 +686,7 @@ module AdamasV2
         ScalarValueType::Bool
       when "UInt64"
         ScalarValueType::UInt64 if tree.language_profile.experimental_adamas?
-      when "UInt32", "ByteOffset", "ByteCount", "BorrowedBytes", "FrameStatus", "FrameOutput"
+      when "UInt32", "ByteOffset", "ByteCount", "BorrowedBytes", "BorrowedInt32", "FrameStatus", "FrameOutput"
         ScalarValueType.parse(spelling.not_nil!) if tree.language_profile.experimental_adamas?
       else
         if spelling && domains && domains.match_enabled? && domains.tree.same?(tree) && domains.declaration_for(spelling)

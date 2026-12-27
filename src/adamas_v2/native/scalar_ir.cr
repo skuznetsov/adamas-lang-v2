@@ -5,6 +5,9 @@ require "./scalar_call_target"
 require "./scalar_local_op_assignment_plan"
 require "./scalar_stack_object_profile"
 require "./scalar_contracts"
+require "./scalar_scope"
+require "./scalar_owned"
+require "./scalar_descriptor"
 require "./hosted_frame_abi"
 
 module AdamasV2
@@ -12,9 +15,10 @@ module AdamasV2
     Scalar
     BorrowedBytes
     HostedFrame
+    BorrowedInt32
 
     def borrows_bytes? : Bool
-      !scalar?
+      borrowed_bytes? || hosted_frame?
     end
   end
 
@@ -33,6 +37,7 @@ module AdamasV2
     # The unread part of a view. It has no source spelling.
     ByteRemainder
     EnumValue
+    BorrowedInt32
 
     def integer? : ::Bool
       int32? || u_int64?
@@ -63,13 +68,14 @@ module AdamasV2
     end
 
     def scoped_to?(export_kind : ScalarExportKind) : ::Bool
+      return export_kind.borrowed_int32? if borrowed_int32?
       return export_kind.hosted_frame? if frame_type?
       return export_kind.borrows_bytes? if borrowed_byte_type?
       true
     end
 
     def call_scoped_handle? : ::Bool
-      byte_view? || frame_output?
+      byte_view? || frame_output? || borrowed_int32?
     end
 
     def typed_failure_payload? : ::Bool
@@ -129,6 +135,19 @@ module AdamasV2
     Match
     MatchCall
     StackMethodCall
+    BorrowedInt32Load
+    BorrowedInt32Store
+    TakeFd
+    ReadBytes
+    CloseFd
+    DeferCall
+    OwnCursor
+    CursorBreak
+    SuccessReturn
+
+    def cleanup_capture?(type : ScalarValueType) : ::Bool
+      (local_read? || integer_literal? || bool?) && (!type.call_scoped_handle? || type.borrowed_int32?)
+    end
 
     def union_test? : ::Bool
       !union_test_type.nil?
@@ -156,6 +175,10 @@ module AdamasV2
       nil
     end
 
+    def descriptor? : ::Bool
+      take_fd? || read_bytes? || close_fd?
+    end
+
     def export_call_result : ScalarValueType?
       case self
       when .byte_count_from_u_int64?, .borrowed_bytes_size? then ScalarValueType::ByteCount
@@ -163,18 +186,23 @@ module AdamasV2
       when .borrowed_bytes_null?                            then ScalarValueType::Bool
       when .try_read_u16_be?, .take_u16_be?                 then ScalarValueType::UInt32
       when .u_int32_to_u_int64?                             then ScalarValueType::UInt64
-      when .frame_stage_output?                             then ScalarValueType::NoValue
+      when .borrowed_int32_load?, .take_fd?, .close_fd?     then ScalarValueType::Int32
+      when .read_bytes?                                     then ScalarValueType::EnumValue
+      when .frame_stage_output?, .borrowed_int32_store?     then ScalarValueType::NoValue
       end
     end
 
     def export_call_operands : Tuple(ScalarValueType) | Tuple(ScalarValueType, ScalarValueType) | Tuple(ScalarValueType, ScalarValueType, ScalarValueType)
       case self
-      when .byte_count_from_u_int64? then {ScalarValueType::UInt64}
-      when .try_read_u16_be?         then {ScalarValueType::BorrowedBytes, ScalarValueType::ByteOffset, ScalarValueType::Int32}
-      when .take_u16_be?             then {ScalarValueType::BorrowedBytes, ScalarValueType::Int32}
-      when .u_int32_to_u_int64?      then {ScalarValueType::UInt32}
-      when .frame_stage_output?      then {ScalarValueType::FrameOutput, ScalarValueType::UInt32, ScalarValueType::UInt32}
-      else                                {ScalarValueType::BorrowedBytes}
+      when .borrowed_int32_load?, .take_fd? then {ScalarValueType::BorrowedInt32}
+      when .read_bytes?, .close_fd?         then {ScalarValueType::Int32}
+      when .borrowed_int32_store?           then {ScalarValueType::BorrowedInt32, ScalarValueType::Int32}
+      when .byte_count_from_u_int64?        then {ScalarValueType::UInt64}
+      when .try_read_u16_be?                then {ScalarValueType::BorrowedBytes, ScalarValueType::ByteOffset, ScalarValueType::Int32}
+      when .take_u16_be?                    then {ScalarValueType::BorrowedBytes, ScalarValueType::Int32}
+      when .u_int32_to_u_int64?             then {ScalarValueType::UInt32}
+      when .frame_stage_output?             then {ScalarValueType::FrameOutput, ScalarValueType::UInt32, ScalarValueType::UInt32}
+      else                                       {ScalarValueType::BorrowedBytes}
       end
     end
 
@@ -201,17 +229,17 @@ module AdamasV2
     end
   end
 
-  # A branch that exits with a typed failure does not contribute a value
+  # An early return or typed failure does not contribute a value
   # to its continuation. A loop and a short-circuit RHS can both be skipped.
   private module ScalarFailureFlow
     def self.terminates?(kind : ScalarNodeKind, children : Array(NodeRef), plan : ScalarMatchPlan? = nil, &terminates : NodeRef -> Bool) : Bool
       case kind
-      when .match?, .match_call? then plan.not_nil!.arm_refs(children).all? { |ref| yield ref }
-      when .failure_return?      then true
-      when .sequence?            then children.any? { |child| yield child }
-      when .group?               then yield children.first
-      when .if?, .unless?        then children.size == 3 && yield(children[1]) && yield(children[2])
-      else                            false
+      when .match?, .match_call?                              then plan.not_nil!.arm_refs(children).all? { |ref| yield ref }
+      when .failure_return?, .success_return?, .cursor_break? then true
+      when .sequence?                                         then children.any? { |child| yield child }
+      when .group?                                            then yield children.first
+      when .if?, .unless?                                     then children.size == 3 && yield(children[1]) && yield(children[2])
+      else                                                         false
       end
     end
 
@@ -361,6 +389,9 @@ module AdamasV2
     getter match_context : ScalarMatchContext?
     getter stack_object_profile : ScalarStackObjectProfile?
     getter contracts : ScalarContracts?
+    getter? has_cleanup = false
+    getter owned_cursor : ScalarOwnedPlan?
+    getter descriptor : ScalarDescriptorPlan?
 
     # Validated private field storage for one invocation before LLVM
     # promotion. Ordinary locals and nested call frames are excluded.
@@ -437,7 +468,7 @@ module AdamasV2
 
     def terminates?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
-      @failure_type ? @terminating_nodes[ref.index.to_i32] : false
+      @language_profile.experimental_adamas? ? @terminating_nodes[ref.index.to_i32] : false
     end
 
     def resolve(ref : NodeRef) : ScalarNode
@@ -474,7 +505,7 @@ module AdamasV2
       if !@language_profile.experimental_adamas? && @local_types.any?(&.u_int64?)
         raise ArgumentError.new("UInt64 scalar locals require the ExperimentalAdamas source profile")
       end
-      if @export_kind.borrows_bytes? && !@language_profile.experimental_adamas?
+      if (@export_kind.borrows_bytes? || @export_kind.borrowed_int32?) && !@language_profile.experimental_adamas?
         raise ArgumentError.new("borrowed and frame export scopes require the ExperimentalAdamas source profile")
       end
       unless @local_types.all? { |type| type.scoped_to?(@export_kind) || (type.u_int32? && !@stack_object_profile.nil?) }
@@ -499,7 +530,14 @@ module AdamasV2
       stack_bindings = {} of String => Tuple(ScalarStackObjectProfile::Shape, Int32)
       stack_bytes = 0
       source = @revision.bytes
+      registration = nil
+      adapter = nil
       @nodes.each_with_index do |node, index|
+        adapter = node if node.kind.descriptor?
+        if node.kind.defer_call? || node.kind.own_cursor?
+          raise ArgumentError.new("only one function-scope cleanup is supported") if registration
+          registration = node.ref
+        end
         node.ref.validate_for!(@arena_id, @nodes.size.to_i64)
         node.span.validate_for!(@revision)
         raise ArgumentError.new("scalar node ref index must match its arena slot") unless node.ref.index == index.to_i64
@@ -589,7 +627,7 @@ module AdamasV2
         if plan = node.match_plan
           flow.not_nil!.validate_plan!(node, plan, children, @node_types)
         end
-        if @failure_type
+        if @language_profile.experimental_adamas?
           @terminating_nodes << ScalarFailureFlow.terminates?(node.kind, node.children, node.match_plan) { |child| terminates?(child) }
         end
         @node_types << inferred_type(node)
@@ -623,6 +661,17 @@ module AdamasV2
       end
       raise ArgumentError.new("scalar tree contains unreachable nodes") unless reachable.all?
       raise ArgumentError.new("scalar tree root must be a Sequence") unless resolve(@root).kind.sequence?
+      if registration && !resolve(@root).children.includes?(registration)
+        raise ArgumentError.new("only one direct function-scope cleanup is supported")
+      end
+      @descriptor = adapter.try { |operation| ScalarDescriptorPlan.new(self, operation) }
+      @has_cleanup = !registration.nil?
+      @owned_cursor = if registration && (marker = resolve(registration)).kind.own_cursor?
+                        ScalarOwnedPlan.new(self, marker)
+                      end
+      if !@owned_cursor && @nodes.any?(&.kind.cursor_break?)
+        raise ArgumentError.new("cursor break requires a registered cursor")
+      end
       flow.try(&.validate_scopes!(@nodes, @root))
       validate_byte_takes!
       @stack_object_bytes = stack_bytes
@@ -795,12 +844,12 @@ module AdamasV2
           raise ArgumentError.new("take_u16_be requires a matching remainder local")
         end
       when .byte_count_from_u_int64?, .borrowed_bytes_start?, .borrowed_bytes_size?, .borrowed_bytes_null?,
-           .try_read_u16_be?, .u_int32_to_u_int64?, .frame_stage_output?
+           .try_read_u16_be?, .u_int32_to_u_int64?, .frame_stage_output?, .borrowed_int32_load?, .borrowed_int32_store?, .descriptor?
         expected = node.kind.export_call_operands
         if node.kind.try_read_u16_be? && (!@failure_type || !children.last?.try(&.kind.failure_variant?))
           raise ArgumentError.new("a fallible read requires a declared failure operand")
         end
-        unless @export_kind.borrows_bytes? && expected.all?(&.scoped_to?(@export_kind)) &&
+        unless (@export_kind.borrows_bytes? || @export_kind.borrowed_int32?) && expected.all?(&.scoped_to?(@export_kind)) &&
                no_payload?(node) && children.size == expected.size &&
                children.each_with_index.all? { |child, index| node.kind.export_operand?(index, type_for(child)) }
           raise ArgumentError.new("export intrinsic requires its exact operand types in its .adm export scope")
@@ -844,7 +893,7 @@ module AdamasV2
         slot = node.local_slot
         name = node.name
         unless node.value.nil? && node.bool_value.nil? && slot && slot >= 0 && slot < @local_count && name && !name.empty? && name != "_" &&
-               children.size == 1 && !type_for(children.first).no_value? && type_for(children.first) == @local_types[slot]
+               children.size == 1 && !type_for(children.first).no_value? && !type_for(children.first).borrowed_int32? && type_for(children.first) == @local_types[slot]
           raise ArgumentError.new("Assign requires a valid slot/name and one exactly typed value child")
         end
         unless node.span.start_byte + name.bytesize <= children.first.span.start_byte
@@ -1063,6 +1112,35 @@ module AdamasV2
         if children.empty? && node.span.end_byte <= name_span.end_byte + 1
           raise ArgumentError.new("zero-argument FunctionCall span must include parentheses")
         end
+      when .cursor_break?
+        unless @language_profile.experimental_adamas? && @failure_type.try(&.enum_value?) && no_payload?(node) && children.empty? &&
+               node.span.end_byte == node.span.start_byte + 5 &&
+               scalar_source_layout.keyword_token_at?(node.span.start_byte, node.span.end_byte, "break")
+          raise ArgumentError.new("an owned cursor loop accepts a bare break statement")
+        end
+      when .own_cursor?
+        unless @language_profile.experimental_adamas? && no_payload?(node) && @failure_type.try(&.enum_value?) &&
+               @match_context && children.size == 2 && children.all? { |call| call.kind.try_call? && call.function_ref }
+          raise ArgumentError.new("own requires two fallible calls in a typed cursor owner")
+        end
+      when .defer_call?
+        call = children.first?
+        unless @language_profile.experimental_adamas? && no_payload?(node) && children.size == 1 && call &&
+               call.kind.function_call? && call.function_ref &&
+               scalar_source_layout.receiver_free_identifier_token_at?(node.span.start_byte, node.span.start_byte + 5, "defer") &&
+               call.span.start_byte > node.span.start_byte + 5 && call.span.end_byte < node.span.end_byte &&
+               call.children.all? { |ref| resolve(ref).kind.cleanup_capture?(type_for_ref(ref)) }
+          raise ArgumentError.new("defer requires one concrete call with value captures")
+        end
+      when .success_return?
+        operand = children.first?
+        unless @language_profile.experimental_adamas? && no_payload?(node) && children.size == 1 && operand &&
+               !type_for(operand).no_value? && !type_for(operand).call_scoped_handle? &&
+               node.span.end_byte == operand.span.end_byte &&
+               scalar_source_layout.keyword_token_at?(node.span.start_byte, node.span.start_byte + 6, "return") &&
+               scalar_source_layout.skip_horizontal_only(node.span.start_byte + 6, operand.span.start_byte) == operand.span.start_byte
+          raise ArgumentError.new("return requires one same-line result value")
+        end
       when .failure_return?
         validate_failure_return!(node, children)
       when .if?, .unless?
@@ -1182,7 +1260,7 @@ module AdamasV2
     end
 
     private def inferred_type(node : ScalarNode) : ScalarValueType
-      return ScalarValueType::NoValue if @failure_type && terminates?(node.ref)
+      return ScalarValueType::NoValue if terminates?(node.ref)
 
       if type = node.kind.export_call_result
         return type
@@ -1225,7 +1303,7 @@ module AdamasV2
         return ScalarValueType::NoValue unless else_arm = children[2]?
         then_arm = children[1]
         ScalarFailureFlow.arm_type(type_for_ref(then_arm), type_for_ref(else_arm), terminates?(then_arm), terminates?(else_arm)).not_nil!
-      when .while?, .failure_return?
+      when .while?, .failure_return?, .success_return?, .defer_call?, .own_cursor?, .cursor_break?
         ScalarValueType::NoValue
       when .enum_literal?
         ScalarValueType::EnumValue
