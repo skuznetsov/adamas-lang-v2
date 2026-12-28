@@ -546,6 +546,7 @@ describe "Linux scheduler no alloc publication" do
   it "selects a private PC only on span entry, including loop backedges" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-private-span") do |dir|
       source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/quantum.adm"))
+      source = source.sub("sum += 2", "if j < seed\n  sum += 2\nelse\n  sum += 1\n  sum += 1\nend")
       profile, ir = LinuxSchedulerSpec.observe_ir(dir)
       result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: profile)
       result.success?.should be_true, result.diagnostic.try(&.message)
@@ -553,6 +554,11 @@ describe "Linux scheduler no alloc publication" do
       # LLVM forbids predecessors of the entry block. A selector there
       # cannot be revisited by a direct or conditional loop backedge.
       span.scan("switch i32").size.should eq(1)
+      # The parent needs six turns. The child needs two tests, the
+      # longer of two arms (three or four turns), an increment and a
+      # backedge. Charging the shorter arm would overrun the last turn.
+      span.should match(/icmp sge i32 %\d+, 6\b/)
+      span.should match(/icmp sge i32 %\d+, 9\b/)
       span.partition("switch i32").first.lines.any?(&.starts_with?("  br ")).should be_false
       span.should contain("@llvm.sadd.with.overflow.i32(")
       span.should_not contain("indirectbr")

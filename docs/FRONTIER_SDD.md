@@ -28,6 +28,8 @@ scalar classification and work discarded by the scheduler.
 when a peer reaches a visible operation early.
 [Successful quanta](#successful-quanta) share one checkpoint per task
 across up to 256 complete FIFO rounds.
+[Private loops](#private-instruction-cost) can share a budget check
+across local instructions after a taken backedge.
 
 **Status:** PROPOSED architecture; the source-revision/span/node-owner foundation, historical bounded lexer baseline, bounded expression-parser slices, native scalar arithmetic slice, scalar control-flow increments 1–2, primitive comparison-chain increment 3, typed-function increment 4, bounded source-unit syntax, syntax-only nominal declaration profile, one-unit and project-scoped nominal indexes, parser ownership extraction, whole-unit SourceSpan syntax, behavior-neutral SyntaxTree validator extraction, bounded ClassVariable compound-assignment syntax, bounded decimal `_u64` syntax, receiver-qualified nominal method syntax, the receiver-free no-parentheses typed Path-result MethodSignature correction, bounded logical `&&` expression syntax, bounded call-attached `do ... end` block syntax, receiver-qualified instance-variable read syntax, same-line typed parameter defaults, same-line untyped nominal method parameters, parenthesized nominal method-header LF continuations, bounded optional-final-comma nominal method parameter lists, measured multiline typed nominal method parameters composed with same-line defaults and typed @ivar parameters, bounded explicit-receiver NilPredicate syntax, bounded NilableCast syntax, bounded generic type application in direct receiver-free nominal method signatures plus direct nominal stored fields and typed getters, direct nominal constant-assignment syntax, bounded Union/Grouped type syntax, visibility-method IVar assignment syntax, recursively nested Generic restrictions on direct nominal @ivar parameters, postfix index-read syntax, measured multiline parenthesized call-argument syntax, and nominal method-body block-`if` assignment-condition/explicit-`else` syntax are admitted only at their recorded evidence scopes below. The shared Path/nilable type parser is VERIFIED only within its bounded syntax, validated-producer projection, preservation, and fail-closed consumer scope ([packet](../.landmark/evidence/shared-type-parser.json)). Same-line defaults are VERIFIED only in the existing parenthesized nominal typed method/instance-variable parameter slots, with exact captured projection and exercised guards; they add no default evaluation or type checking ([SDD](TYPED_PARAMETER_DEFAULTS_SDD.md), [plan](TYPED_PARAMETER_DEFAULTS_IMPLEMENTATION_PLAN.md), [packet](../.landmark/evidence/typed-parameter-defaults.json)). The explicit-receiver NilPredicate slice is VERIFIED only for its measured postfix grammar, exact eligible fixture projection, malformed-input/schema guards, and fail-closed native consumers ([SDD](NIL_PREDICATE_SDD.md), [plan](NIL_PREDICATE_IMPLEMENTATION_PLAN.md), [packet](../.landmark/evidence/nil-predicate-syntax.json)); it adds neither type semantics nor predicate execution. Source-unit parser syntax covers plain one-line strings and source-ordered top-level `require`; that parser does no resolution or loading. The separate [Compile Session](COMPILE_SESSION_SDD.md) original local-require capture/parse profile remains VERIFIED only at its historical source/API/gate scope ([plan](COMPILE_SESSION_IMPLEMENTATION_PLAN.md), [evidence](../.landmark/evidence/compile-session-source-capture.json)); Slice A require-once cycle behavior is tracked separately at the current frontier below. Compile Session does not resolve general names or types or enable a CLI or S1. The nominal profile covers only enumerated module/class/struct/enum syntax and preserves ordered declaration contributions without semantic resolution. The legacy nominal index inventories one complete captured tree and supports exact direct-namespace queries. The separate project index replays an admitted captured local-require graph in source order and supports exact cross-unit nominal-path queries; misses are scoped to `AbsentWithinCapturedProjectInventory`, while `TypeContext` remains Unknown. Neither is general name/type/method resolution. The parser extraction preserves the admitted profiles and is not complete parser modularity ([parser-modularity evidence](../.landmark/evidence/parser-modularity.json)). The SourceSpan increment matches all 125 normalized pin nodes for one unchanged 1,299-byte unit ([evidence](../.landmark/evidence/source-span-syntax.json)); it does not admit semantic resolution or code generation. The SyntaxTree extraction preserves the public API, validation order, and exercised malformed-tree guards without changing grammar ([evidence](../.landmark/evidence/syntax-tree-validator.json)). The bounded decimal `_u64` syntax increment preserves its distinct UInt64 payload kind and exact pin projection only at its [packet scope](../.landmark/evidence/decimal-uint64-syntax.json). The historical receiver-method slice admits only direct `def self.<identifier> : <Path|self>` nominal methods without parameters or parentheses, at its own [packet scope](../.landmark/evidence/receiver-method-syntax.json); parenthesized receiver-qualified forms are covered by the current [method-header packet](../.landmark/evidence/method-header-syntax.json). Receiver-qualified instance-variable reads admit only the documented postfix grammar, exact AST projection, and fail-closed consumer scope ([SDD](RECEIVER_IVAR_READ_SDD.md), [plan](RECEIVER_IVAR_READ_IMPLEMENTATION_PLAN.md), [evidence](../.landmark/evidence/receiver-ivar-read-syntax.json)). Comparison chains cover primitive Int32/Bool edges on the manifested target; mixed Bool/Int32 chains remain unsupported. Typed functions cover top-level explicitly typed Int32/Bool definitions and parenthesized direct calls in the admitted scalar/control grammar. No general Crystal parser, compiler, or LSP capability is design-sealed here.
 **Current frontier:** B3 project emission is **VERIFIED only** for the internal `ParsedSourceSnapshot` API and measured scalar profile: the exact two-unit increment witness and a separate candidate-only sparse-nested runtime guard passed in the manifested macOS arm64 debug profile. Focused04 passed 26 examples; the final dynamic full06 passed 79 specs / 1,233 examples and format07 passed the exact seven-path check on their recorded stable input closures. Pin accepted the exact expression-only 40/53-byte pair with empty output; a separately owned 56-byte Pin value harness emitted `VALUE 42\n`, so this is not same-source stdout parity. The candidate artifact returned 42, and four same-policy process-launch controls received the expected denial. The [B3 evidence packet](../.landmark/evidence/project-native-emission.json) binds source and fixture bytes, gate receipts, raw observation results, and failure lineage. No multi-unit CLI, release-mode project runtime, general require initialization order, runtime cycle semantics, broad graph execution, full Crystal compatibility, or S1 is established. Next is parser qualification and full normalized AST comparison over the actual product require closure, followed by semantic and runtime closure. The full Crystal 1.21.1 and standard-library `S0 → S1 → S2 → S3` objective remains active; no S1 stage or receipt exists.
@@ -1061,8 +1063,103 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
 
     Next measure whether a short first probe can avoid repeated work
     on uneven inputs without losing the savings on long private spans.
-    Keep the same FIFO, error and allocation guards. A straight-line
-    worker comparison remains open.
+    Keep the same FIFO, error and allocation guards. Step 24 takes
+    the straight-line worker comparison first.
+
+<a id="private-instruction-cost"></a>
+
+24. **Share a budget check across repeated local instructions.**
+    In `b0bf5ca6` the private dispatcher already selected an entry
+    once per span. It still tested the remaining budget before every
+    instruction. The [new lowering](ADAMAS_SCHEDULER_SDD.md#sharing-a-budget-check-across-local-turns)
+    checks the longest forward path on a taken backedge. A short
+    remainder keeps individual checks. Both copies use the same
+    actions, charge actual turns and stop on the first checked error.
+    Queue admission, checkpointing, replay and the 32–256 policy stay
+    unchanged. The regional monitor used a bound of 19 turns and a
+    second copy of 30 of its 75 private cases.
+
+    Compare the two emitted spans and a direct checked C loop in one
+    Apple Clang 21 `-O2` executable on an M2 Max. Each starts at PC 61
+    in a captured regional reader frame with a ten-byte final chunk.
+    The direct loop preserves the turn count, checked arithmetic, buffer
+    access, temporaries and exit state. It only handles complete slices.
+    The generated spans must also support intermediate stops. Each of
+    24 rounds rotated the order of three arms on 16 inputs and repeated
+    them in reverse, with 24 batches of 32 slices per observation.
+    Frame setup, validation, I/O and scheduling were outside the clock.
+
+    | Local worker | Median ns/byte | Paired time vs direct | Median absolute A/A gap, ns/byte |
+    | --- | ---: | ---: | ---: |
+    | Previous span | 6.538 | 3.53× | 0.076 |
+    | Shared check | 4.288 | 2.33× | 0.055 |
+    | Direct C | 1.826 | 1.00× | 0.037 |
+
+    The paired reduction was 34.29% with 383/384 wins. This measures
+    a bounded in-memory loop under a diagnostic compiler. Code layout,
+    control flow and the stronger stopping contract all affect the gap.
+    Do not subtract these costs from production timings.
+
+    Release medians in µs per ordered report, using four ready local
+    socket pairs of 256 bytes each on macOS 26.7.3. Width one also uses
+    `read_into`. Go 1.27.5 used one processor and Rust 1.100.1 used
+    single-thread Tokio 1.55.1. Two series each covered 12 widths and
+    27,648 timed calls. Each arm had four warmups and 24 timed calls
+    per round. Times are medians of 24 balanced round medians. Savings
+    are medians of paired reductions. The repeat reused binaries and
+    inputs. The last column comes from separate untimed copies and
+    counts the fraction of executed private turns using the shared
+    check, including discarded and replayed work.
+
+    | Read bytes | Previous | New | Go | Rust | Saved | Repeat saved | Shared check |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 401.58 | 400.24 | 300.69 | 413.90 | 0.12% | -0.96% | 6.41% |
+    | 2 | 216.38 | 218.11 | 153.97 | 199.52 | -0.88% | -0.95% | 15.97% |
+    | 3 | 155.84 | 157.81 | 105.07 | 142.12 | -0.86% | -0.75% | 19.82% |
+    | 4 | 123.40 | 124.52 | 82.74 | 102.77 | -1.37% | -1.25% | 22.65% |
+    | 8 | 74.60 | 75.47 | 46.76 | 48.10 | -0.45% | -0.25% | 40.94% |
+    | 16 | 50.01 | 49.19 | 29.92 | 29.27 | 0.02% | -0.42% | 62.21% |
+    | 24 | 40.72 | 40.57 | 24.23 | 23.51 | 0.75% | -1.19% | 68.07% |
+    | 32 | 36.08 | 35.01 | 20.83 | 19.91 | 3.03% | 1.81% | 76.86% |
+    | 64 | 28.13 | 27.11 | 16.14 | 15.70 | 5.11% | 1.67% | 83.39% |
+    | 128 | 24.24 | 22.96 | 14.05 | 13.04 | 6.25% | 4.50% | 87.53% |
+    | 255 | 24.09 | 23.09 | 14.17 | 12.98 | 4.73% | 6.13% | 89.32% |
+    | 256 | 22.26 | 21.26 | 12.65 | 11.93 | 7.20% | 5.12% | 90.08% |
+
+    Both series improved at the measured widths from 32 to 256.
+    Widths 2, 3, 4 and 8 regressed in both series. At one byte a
+    taken backedge can lead straight to the end of the chunk. More
+    backedges alone do not predict a speedup. Darwin release `__text`
+    grew by 1,164 bytes at every width, from 21,736 to 22,900 bytes at
+    256. The growth and extra branches are possible costs on short
+    paths. No isolated cause for those regressions was established.
+
+    The direct worker matched both spans on 128 captured frames at
+    four lengths under nine conditions and on every byte in three
+    transition states. With ASan and UBSan, 483,160 full states at
+    budgets 0–256 matched repeated single turns from the previous
+    compiler. A deliberately short guard ran 26 turns at limit 14.
+    The checker rejected it and a changed classification threshold.
+    Ordinary and optimized dispatch agreed on 1,678,959 FIFO turns in
+    2,922 cases covering cancellation, typed failures, checked faults,
+    shortening and restoration. The comparison detected unfair
+    dispatch and broken restoration. All 288 paired monitor profiles
+    matched, including physical counters and site visits.
+
+    Both versions passed the existing [allocation proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#scope-of-no-alloc)
+    and import checks on 240 ordinary and profile objects combined.
+    Heap observers with positive controls detected no allocation or
+    release inside the Adamas exports. All 49 Linux clients passed
+    under x86-64 and AArch64 QEMU in debug and release. The local
+    Darwin manifest matched the installed linker's digest. The proof
+    excludes hosts, diagnostic copies, Go and Rust. Timings cover one
+    shared Darwin host with ready inputs. Recheck after changes to the
+    compiler, scheduler, toolchain, workload or machine.
+
+    Next isolate the cost of updating the resumable frame on local
+    paths. Test delaying a store only where every stopping point,
+    checked failure, trace and rollback observes the original state.
+    Keep short-read latency and code size as counterchecks.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

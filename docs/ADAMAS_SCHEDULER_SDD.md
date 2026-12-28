@@ -1326,28 +1326,52 @@ expression](../src/adamas_v2/native/scheduler/expressions.cr) records
 both possible targets at the point where it emits the condition.
 Await elision already replaces or restores that same edge map.
 
-Every label checks the remaining turn budget and first error, including
-on a loop backedge. The profile records the current site, then the
-original case executes once. Its stored successor is authoritative.
-A direct edge requires both a matching successor and a private target.
-If neither target qualifies, the span ends with the next PC intact.
-This preserves a short-circuit assignment without reevaluating it and
-keeps effects in the ordinary dispatcher.
+At entry each label checks the remaining turn budget and first error.
+The profile records the current site, then the original case executes
+once. Its stored successor is authoritative. A direct edge requires both
+a matching successor and a private target. If neither target qualifies,
+the span ends with the next PC intact. This preserves a short-circuit
+assignment without reevaluating it and keeps effects in the ordinary
+dispatcher.
 
-For a given entering frame and budget, induction over the executed
-turns gives the same frame, trace prefix, error and remaining budget as
-repeating the original selector. An unknown entry returns zero. The
-last permitted turn can install a successor, but the target guard
-prevents executing it. A checked failure counts the failing turn and
-stops before any following operation. The enclosing group still decides
-whether to commit or restore the checkpoint.
+### Sharing a budget check across local turns
+
+A taken edge to an earlier or equal PC can enter a second copy of a
+local path. Compute an upper bound in reverse PC order over the same
+private edges used by the dispatcher. An edge to an earlier or equal
+private PC contributes one turn for its source. A forward edge to a
+positive bound contributes that bound plus one. All other edges
+contribute zero. Take the maximum over both arms. Zero means that the
+path must use ordinary guards. It never grants a free instruction.
+
+On a taken backedge, require a bound above one and at least that many
+turns left. Otherwise enter the ordinary guarded label. Within the
+second copy every forward edge to another copy decreases the bound
+by at least one. A zero-bound destination rechecks the budget, and a
+backedge always makes a fresh decision. This covers branches, inner
+loops and early exits without predicting an iteration count. Seed
+the copied labels from the original backedges, then emit each reachable
+forward destination at most once. The extra code and the bounds are
+compiler output and compiler state respectively. The scheduler stores
+no new flag, frame field or trace entry.
+
+For a given entering frame and budget, induction over executed turns
+gives the same frame, trace prefix, error and remaining budget as
+repeating the original selector. Unknown entries return zero. Both
+copies charge actual turns and check the error before every action.
+The last permitted turn can install a successor without executing it.
+A checked failure counts the failing turn, including a destination
+written by the builtin. The enclosing group still decides whether to
+commit or restore the checkpoint.
 
 The [selector test](../spec/native/adamas_scheduler_linux_spec.cr)
-checks the pre-optimization LLVM entry block, which cannot have an
-incoming edge. The [short-circuit test](../spec/native/adamas_scheduler_local_steps_spec.cr)
+checks the pre-optimization LLVM entry block and guards for a six-turn
+loop and an asymmetric loop whose longer path takes nine turns.
+The [short-circuit test](../spec/native/adamas_scheduler_local_steps_spec.cr)
 places an overflow in both skipped operands and checks logical turns
-across 97 loop bounds. The entire private dispatcher remains inside the
-existing allocation and final-object checks.
+across 129 loop bounds. Both copies remain inside the existing allocation
+and final-object checks. The [measurement](FRONTIER_SDD.md#private-instruction-cost)
+also compares exact stopping states with repeated single turns.
 
 ## Initializing run storage
 
