@@ -187,17 +187,22 @@ describe "task-local read buffers" do
       int main(void) {
         unsigned char bytes[128];
         for (int i = 0; i < 128; ++i) bytes[i] = 128 + i;
-        for (int n = 0; n <= 128; ++n) for (int mode = 0; mode < 3; ++mode) {
+        for (int n = 0; n <= 128; ++n) for (int mode = 0; mode < 5; ++mode) {
           int p[2];
           if (pipe(p) || fcntl(p[0], F_SETFL, O_NONBLOCK) ||
               write(p[1], bytes, n) != n || close(p[1])) return 1;
-          int32_t fd = p[0], start = mode == 2 ? -1 : 0;
+          int32_t fd = p[0], start = mode == 2 || mode == 4 ? -1 : mode == 3 ? 1 : 0;
+          int32_t limit = mode == 4 ? -1 : mode == 3 ? n / 2 : n + (mode == 1);
           struct scan_prefix_profile_result out;
-          int rc = scan_prefix_profile(&fd, start, n + (mode == 1), &out);
+          int rc = scan_prefix_profile(&fd, start, limit, &out);
           if (fd != -1 || out.cleanup) return 2;
           if (!mode) {
             if (rc || out.detail || out.value != 600 + n + n * (255 + n) / 2) return 3;
             if (n >= 96 && out.metrics.max_quantum != 256) return 4;
+          } else if (mode >= 3) {
+            int32_t expected = 600 + n;
+            for (int i = start; i < limit; ++i) expected += bytes[i];
+            if (rc || out.detail || out.value != expected) return 6;
           } else if (rc != SCAN_PREFIX_PROFILE_INVALID || out.value ||
                      out.detail != (mode == 1 ? n : -1)) return 5;
         }

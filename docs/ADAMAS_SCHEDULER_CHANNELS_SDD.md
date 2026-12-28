@@ -442,8 +442,11 @@ Block input checks `ad_buffer_init`, `ad_buffer_get`, `ad_buffer_release`,
 `ad_read_into`, `ad_read_progress` and `ad_replay_read_into`.
 For [private reads](ADAMAS_SCHEDULER_SDD.md#checked-private-buffer-reads)
 the checked load is already inline in `ad_span` before optimization.
-The Linux test injects `malloc` there too and checks that ordinary
-dispatch still calls the validated slot helper.
+A [guarded loop](ADAMAS_SCHEDULER_SDD.md#guarding-a-private-read-loop)
+can also load directly inside that same function. The Linux test
+requires both forms, injects `malloc` into their containing function
+and checks that ordinary dispatch still calls the validated slot
+helper. The range proof grants no exception to the allocation checks.
 [Local turns](ADAMAS_SCHEDULER_SDD.md#continuing-local-turns) add
 `ad_local_allowed`, `ad_local_next` and the profiled `ad_profile_dispatch`.
 Each injected call must prevent publication with `NoAllocUnproven`. For

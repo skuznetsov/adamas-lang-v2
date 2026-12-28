@@ -578,13 +578,60 @@ describe "Linux scheduler no alloc publication" do
       span.should contain("load i8,")
       body = File.read("#{ir}.c")[/^static int ad_span\([^\n]*\) \{\n.*?^\}/m]
       body.should contain("ad_buffer_load(r, t, ")
-      dst = body.match(/ad_buffer_load\(r, t, [^,]+, &ad_v(\d+)\);/).not_nil![1]
+      guard = body.match(/ad_enter(\d+):\n  if \(t->v\[(\d+)\] < 0 \|\| t->v\[(\d+)\] > t->read_count\) goto ad_pc\1;/)
+      guard.should_not be_nil
+      index = guard.not_nil![2]
+      fast = body.partition("ad_loop#{guard.not_nil![1]}:")[2]
+      fast.should_not contain("ad_buffer_load(")
+      dst = fast.match(/ad_v(\d+) = \(\(unsigned char \*\)&r->pool\)\[4 \* t->read_base \+ ad_v#{index}\];/).not_nil![1]
       body.should contain("ad_v#{dst} = t->v[#{dst}];")
       body.partition("ad_flush:")[2].should contain("t->v[#{dst}] = ad_v#{dst};")
       diagnostic = result.diagnostic.not_nil!
       diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
       diagnostic.message.should contain("unverified call malloc in ad_span")
       Dir.children(dir).sort.should eq(%w(main.adm tools))
+    end
+  end
+
+  it "keeps checked prefix reads for unproved bounds, writes and side entries" do
+    source = <<-ADM
+      fun scan(feed : BorrowedInt32, j : Int32) : Int32 no alloc
+        buffer = StaticArray(UInt8, 64).uninitialized
+        n = await feed.read_into(buffer)
+        scope do
+          peer = spawn do
+            1
+          end
+          sum = 0
+          i = 0
+          while i < n
+            byte = buffer[i]
+            sum += byte
+            i += 1
+          end
+          sum + peer.join
+        end
+      end
+      ADM
+    {
+      source.sub("i < n", "i <= n"),
+      source.sub("buffer[i]", "buffer[j]"),
+      source.sub("i += 1", "i -= 1"),
+      source.sub("i += 1", "n += 1\ni += 1"),
+      source.sub("i += 1", "await feed.read_into(buffer)\ni += 1"),
+      source.sub("i += 1", "if byte == 0\n  i = -1\nelse\n  i += 1\nend"),
+      # The previous loop can jump directly to this header inside ad_span.
+      source.sub("while i < n", "while j < 0\n  j += 1\nend\nwhile i < n"),
+    }.each do |program|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-checked-prefix") do |dir|
+        profile, ir = LinuxSchedulerSpec.observe_ir(dir)
+        result = LinuxSchedulerSpec.compile(dir, program, "aarch64", "release", profile: profile)
+        result.success?.should be_true, result.diagnostic.try(&.message)
+        body = File.read("#{ir}.c")[/^static int ad_span\([^\n]*\) \{\n.*?^\}/m]
+        body.should contain("ad_buffer_load(r, t, ")
+        body.should_not contain(" > t->read_count) goto ad_pc"), program
+        body.should_not contain("((unsigned char *)&r->pool)[4 * t->read_base + "), program
+      end
     end
   end
 

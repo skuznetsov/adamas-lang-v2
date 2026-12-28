@@ -1467,8 +1467,8 @@ On a promoted path the same operand denotes the C local. Inlining the
 load exposes both the checked access and the store to the optimizer.
 The pointer is used only for this store and never escapes.
 
-Both forms compare the unsigned index with the current nonnegative
-`read_count` on every access. A negative index or a position at or
+Both checked forms compare the unsigned index with the current
+nonnegative `read_count`. A negative index or a position at or
 beyond that prefix fails even inside the reserved capacity. On success
 the unsigned byte becomes an Int32. On failure the helper records
 `AD_INVALID` with the original signed index and leaves the destination
@@ -1484,6 +1484,45 @@ The [Linux test](../spec/native/adamas_scheduler_linux_spec.cr) checks
 the promoted address, exit publication and pre-optimization IR.
 The [read study](FRONTIER_SDD.md#private-buffer-reads) separates
 inlining, frame traffic and the prefix check on one workload.
+
+### Guarding a private read loop
+
+The [prefix analysis](../src/adamas_v2/native/scheduler/prefix.cr)
+uses typed facts attached to local edges during lowering. It recognizes
+a single strict `while i < bound` comparison of distinct Int32 frame
+slots, followed immediately on the true edge by a read of the current
+task's buffer at `i`. It rejects substituted bindings. A bound may
+come from an argument or a calculation. Its name and origin do not
+establish how many bytes the last read initialized.
+
+The [emitter](../src/adamas_v2/native/scheduler/backend.cr) tests
+`i >= 0 && bound <= read_count` before taking the fast loop snapshot.
+If either test fails it resumes the original header with the same
+budget and frame. An empty loop or a break before a bad index can
+still succeed. A fault at a later byte reaches the checked helper
+on the original turn with its original signed detail.
+
+A direct load needs all of the following conditions.
+
+- The comparison is the only fast predecessor of the read. No other
+  loop can jump into this region past the entry guard. There is no
+  other fast entry inside it.
+- No direct instruction writes the bound. The only permitted index
+  write copies the result of `i += 1` immediately after its checked
+  addition, with no alternate predecessor. Overflow exits before
+  that copy. Thus every return to the header preserves nonnegativity.
+- The true branch gives `0 <= i < bound <= read_count`. The original
+  comparison runs on every iteration. Only this first read may use
+  the direct byte expression. It consumes the same turn, records the
+  same site and writes the same scalar as the checked helper.
+
+Refill, relocation and suspension cannot execute as private steps.
+A short budget or any exit to the ordinary path drops the proof.
+The next fast entry checks the current frame and current prefix again.
+Recheck the [refusal cases](../spec/native/adamas_scheduler_linux_spec.cr)
+when changing local edge definitions, write masks or direct jumps.
+The [study](FRONTIER_SDD.md#loop-prefix-proof) counts guards and
+direct loads and measures report latency on the regional monitor.
 
 ## Initializing run storage
 

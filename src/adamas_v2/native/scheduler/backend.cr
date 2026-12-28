@@ -4,6 +4,7 @@ require "./literals"
 require "./unions"
 require "./expressions"
 require "./read_buffer"
+require "./prefix"
 require "./await_elision"
 require "./typed_await"
 require "./patterns"
@@ -130,16 +131,20 @@ module AdamasV2
         end
       end
       words = loop_words(entries, direct)
+      prefixes = loop_prefixes(entries, direct)
       words.each { |slot| io << "  int32_t ad_v#{slot};\n" }
       entries.each do |pc|
         io << "ad_enter#{pc}:\n"
+        if test = prefixes[pc]?
+          io << "  if (t->v[#{test.index}] < 0 || t->v[#{test.bound}] > t->read_count) goto ad_pc#{pc};\n"
+        end
         words.each { |slot| io << "  ad_v#{slot} = t->v[#{slot}];\n" }
         io << "  goto ad_loop#{pc};\n"
       end
       @cases.each_index do |pc|
         next unless direct.includes?(pc)
         io << "ad_loop#{pc}:\n"
-        private_turn(io, pc, @local_edges[pc], costs, direct, words)
+        private_turn(io, pc, @local_edges[pc], costs, direct, words, prefixes.has_key?(pc - 1))
       end
       unless words.empty?
         io << "ad_flush:\n"
@@ -201,10 +206,13 @@ module AdamasV2
     end
 
     private def private_turn(io : IO, pc : Int32, edge : LocalEdge,
-                             costs : Array(Int32), direct : Set(Int32), words : Array(Int32)? = nil) : Nil
+                             costs : Array(Int32), direct : Set(Int32), words : Array(Int32)? = nil, proven_read = false) : Nil
       # Only literal scalar operands from the sealed lowering are
       # substituted. The closing bracket distinguishes e.g. 1 and 10.
       action = edge.action
+      if proven_read && (read = edge.prefix).is_a?(PrefixRead)
+        action = "pc = #{edge.target}; t->v[#{read.dst}] = ((unsigned char *)&r->pool)[4 * t->read_base + t->v[#{read.index}]];"
+      end
       if words
         words.each { |slot| action = action.gsub("t->v[#{slot}]", "ad_v#{slot}") }
       end

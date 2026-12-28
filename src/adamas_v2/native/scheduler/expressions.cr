@@ -29,9 +29,10 @@ module AdamasV2
       frame_value(dst, kind)
     end
 
-    private def local_output(node : SyntaxNode, & : Int32, Bool -> String) : Value
+    private def local_output(node : SyntaxNode, index_slot : Int32? = nil, & : Int32, Bool -> String) : Value
       dst = allocate(node)
-      emit_local(dst) { |private_step| yield dst, private_step }
+      fact = PrefixRead.new(index_slot, dst) if index_slot
+      emit_local(dst, prefix: fact) { |private_step| yield dst, private_step }
       frame_value(dst, Kind::Int)
     end
 
@@ -128,7 +129,7 @@ module AdamasV2
           if node.name == "[]" && args.size == 2
             if read_buffer?(args.first)
               index = integer(args.last)
-              return local_output(node) do |dst, private_step|
+              return local_output(node, prefix_slot(args.last)) do |dst, private_step|
                 # The allocated word is in range. Expose its literal operand
                 # to the private loop so a promoted destination stays local.
                 if private_step

@@ -43,6 +43,11 @@ module AdamasV2
     getter span : SourceSpan
     getter cases = [] of String
 
+    record PrefixBound, index : Int32, bound : Int32
+    record PrefixRead, index : Int32, dst : Int32
+    record PrefixAdvance, index : Int32
+    alias PrefixFact = PrefixBound | PrefixRead | PrefixAdvance
+
     # These edges are also eligible for speculative execution. They may
     # change only pc, frame words and the first checked error/detail. Reads
     # are confined to the frame and its stable, initialized buffer prefix.
@@ -51,7 +56,7 @@ module AdamasV2
     # await-elision rebuild. Only linear actions can fall through in
     # the ordinary solo dispatcher.
     record LocalEdge, target : Int32, action : String, alternate : Int32? = nil,
-      linear : Bool = false, checked : Bool = true, writes : UInt64 = 0_u64, pinned : UInt64 = 0_u64
+      linear : Bool = false, checked : Bool = true, writes : UInt64 = 0_u64, pinned : UInt64 = 0_u64, prefix : PrefixFact? = nil
 
     protected getter local_edges = {} of Int32 => LocalEdge
     getter? no_alloc : Bool = false
@@ -318,28 +323,28 @@ module AdamasV2
     # A private action cannot read the published PC or suspend. Render
     # both forms from the same expression, including any branch prefix.
     private def local_case(index : Int32, target : Int32, alternate : Int32? = nil,
-                           *, linear = false, checked = true, writes = 0_u64, pinned = 0_u64,
+                           *, linear = false, checked = true, writes = 0_u64, pinned = 0_u64, prefix : PrefixFact? = nil,
                            & : String, Bool -> String) : Nil
       @cases[index] = yield "t->pc", false
-      @local_edges[index] = LocalEdge.new(target, yield("pc", true), alternate, linear, checked, writes, pinned)
+      @local_edges[index] = LocalEdge.new(target, yield("pc", true), alternate, linear, checked, writes, pinned, prefix)
     end
 
     private def jump(index : Int32, target : Int32) : Nil
       local_case(index, target, checked: false) { |pc| "#{pc} = #{target};" }
     end
 
-    private def local_branch(index : Int32, test : String, yes : Int32, no : Int32, prefix = "", writes = 0_u64) : Nil
-      local_case(index, yes, no, checked: false, writes: writes) { |pc| "#{prefix}#{pc} = #{test} ? #{yes} : #{no};" }
+    private def local_branch(index : Int32, test : String, yes : Int32, no : Int32, prefix = "", writes = 0_u64, bound : PrefixBound? = nil) : Nil
+      local_case(index, yes, no, checked: false, writes: writes, prefix: bound) { |pc| "#{prefix}#{pc} = #{test} ? #{yes} : #{no};" }
     end
 
     # Private scalar references always use literal t->v[slot] operands.
     # A range copy bypasses these operands. Keep every word of its
     # destination in the frame, even on an exit from a nested loop.
-    private def emit_local(dst : Int32, *, width = 1, checked = true, & : Bool -> String) : Nil
+    private def emit_local(dst : Int32, *, width = 1, checked = true, prefix : PrefixFact? = nil, & : Bool -> String) : Nil
       index = reserve
       writes = (UInt64::MAX >> (64 - width)) << dst
       pinned = width == 1 ? 0_u64 : writes
-      local_case(index, index + 1, linear: true, checked: checked, writes: writes, pinned: pinned) do |pc, private_step|
+      local_case(index, index + 1, linear: true, checked: checked, writes: writes, pinned: pinned, prefix: prefix) do |pc, private_step|
         "#{pc} = #{index + 1}; #{yield private_step}"
       end
     end
@@ -489,7 +494,8 @@ module AdamasV2
         end
         yes, no = branch + 1, done
         yes, no = no, yes if node.kind.until?
-        local_branch(branch, test, yes, no)
+        bound = prefix_bound(parts[0]) if node.kind.while? && start == branch
+        local_branch(branch, test, yes, no, bound: bound)
         finish("0") if tail
         return
       when .break?, .next?
@@ -535,6 +541,9 @@ module AdamasV2
         if node.kind.op_assign?
           current = local(target)
           value = arithmetic(node, current, expression(rhs))
+          if previous && node.name == "+" && rhs.kind.number_literal? && rhs.integer_literal.try(&.int32_value) == 1
+            advance = PrefixAdvance.new(previous.slot)
+          end
         else
           value = expression(rhs)
           value = coerce(rhs, value, previous.kind) if previous && !previous.kind.alternatives.empty?
@@ -548,7 +557,7 @@ module AdamasV2
         end
         slot = previous.try(&.slot) || allocate(target, value.kind)
         @frame.locals[name] = Local.new(slot, value.kind)
-        emit_local(slot, width: value.kind.width, checked: false) { assign_value(slot, value) }
+        emit_local(slot, width: value.kind.width, checked: false, prefix: advance) { assign_value(slot, value) }
         value = frame_value(slot, value.kind)
       when .nop?
         value = Value.new("0", Kind::Unit)
