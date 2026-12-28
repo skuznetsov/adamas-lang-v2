@@ -559,11 +559,11 @@ completion ahead of a competing cancellation.
 The [compiler](../src/adamas_v2/native/scheduler/await_elision.cr)
 selects direct `await f(...)` sites in named workers, spawn blocks and
 continuations after ordinary lowering has checked the whole unit. A
-private call has no escaping handle or typed failure. Its arguments
+private scalar call has no escaping handle or typed failure. Its arguments
 and single `Int32` expression pass the scalar check above, including
 nested direct awaits, checked arithmetic and an optional lexical scope.
 A stored call of the same function retains the normal entry. The
-parallel transformation leaves calls in the root alone. It keeps the
+scalar transformation here leaves calls in the root alone. It keeps the
 original dispatcher if a combined frame would exceed 64 words or the
 candidate would add more than 64 cases. An expansion must fit the same
 depth and launch bounds as a serial chain.
@@ -592,6 +592,57 @@ completion to the monotonic ticket counter. With cursors a second byte
 per worker records unfinished private calls for atomic cancellation.
 The order among observable completions is unchanged. A full task table,
 exhausted ticket counter or full scope table still produces `LIMIT`.
+
+### Private typed awaits
+
+The [typed example](../spec/native/fixtures/hosted_scheduler/typed_elision.adm)
+starts a sibling, then uses `match await forward(x)`. Inside `forward`,
+`try await leaf(x)` propagates a narrower error into a wider domain.
+Either call can succeed or fail. The sibling waits for a message from
+the selected arm and remains joinable after the private scope closes.
+
+The [compiler](../src/adamas_v2/native/scheduler/typed_await.cr) can
+remove both launches in a root or a parallel worker. This uses the
+same FIFO argument, native effect restrictions, depth bounds and
+dispatcher size limit as private scalar awaits. Each admitted callee
+takes only `Int32` or `Bool` parameters. Its body can use checked
+operations, local bindings, branches, guards, lexical scopes, returns,
+typed failures and further direct private typed awaits. A recursive
+edge, an independent launch, a stored task, a channel operation or
+another suspension in the callee defeats this proof. The same function
+can still have a normal entry for other callers.
+
+Arguments run once from left to right in the caller. A failed `try`
+can therefore skip later arguments and the launch itself. The outcome
+occupies fresh caller words. Child parameters and scratch start above
+that range in the same physical frame. The compiler gives the child
+its own locals, pattern bindings, failure type and lexical scope stack.
+The original [failure lowering](../src/adamas_v2/native/scheduler/failures.cr)
+remaps nominal tags and clears padding when widening an error. A normal
+tail drains the child's scopes one turn at a time. Early return and
+failure abort only its own scopes. Every exit resumes the caller at
+one observation step. Frame overflow discards the candidate.
+
+**Completion and observation.** The [runtime](../src/adamas_v2/native/scheduler/runtime.c)
+reserves the lowest available task ID in creation order. The private
+ID cannot escape. Its inert `AD_DONE` record has zero failure width
+and a cleared observation bit, even after slot reuse. It never joins
+a wait list, increments group liveness or runs on the queue. The owner
+carries its outstanding work and completion ticket as above. Until
+observation the outcome tag word stores this ID. Success writes the
+result in the next word. Failure writes the original payload and width
+in the reserved record.
+
+The next turn executes the ordinary `ad_observe_join`. Only this
+turn marks an error observed. Cancellation before failure leaves no
+error. Cancellation between failure and observation exposes
+`INVALID` with the child's ID at scope release. After observation the
+caller can catch or propagate the error. A propagated error belongs
+to its new producer and can itself be left unobserved. The existing
+creation-order scan still selects the first unobserved failure in a
+group. The original task table, 64-word frame limit and
+[whole-run allocation proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#reproduction)
+apply to the optimized dispatcher.
 
 ## Awaiting a task
 
@@ -1136,6 +1187,11 @@ Run `--case parallel_await` for the paired channel and cancellation
 client. The same specs compare first-success races, completion cursors
 and checked failures against replay. The [limit tests](../spec/native/adamas_scheduler_parallel_limits_spec.cr)
 check saturation, repeated scope reuse and the next visible task ID.
+Run `--case typed_elision` for both paths through a widened failure
+domain and an independent sibling. The [observation tests](../spec/native/adamas_scheduler_typed_observation_spec.cr)
+compare cancellation around error delivery. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
+count the surviving launches, joins and observations, exercise guarded
+matches and inject allocation calls before optimization.
 The [runtime test](../spec/native/fixtures/hosted_scheduler/scope_state.c)
 checks recycled frames and ticket exhaustion during cancellation.
 The [Linux tests](../spec/native/adamas_scheduler_linux_spec.cr) inspect

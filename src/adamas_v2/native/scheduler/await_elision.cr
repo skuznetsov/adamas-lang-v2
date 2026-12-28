@@ -9,6 +9,7 @@ module AdamasV2
       getter bodies = {} of String => SyntaxNode
       property bindings : Hash(String, Value)?
       getter sites = Set(NodeRef).new
+      getter typed = Set(String).new
       getter scoped = Set(String).new
       getter omitted = Set(String).new
       property case_limit = Int32::MAX
@@ -145,7 +146,8 @@ module AdamasV2
           independent = true
         end
       end
-      return unless independent || calls.any? { |ref, _| !awaited.includes?(ref) }
+      parallel = independent || calls.any? { |ref, _| !awaited.includes?(ref) }
+      return unless parallel || @has_failure
 
       # The arena is child first. Propagate worker ownership and the
       # remaining depth from each real call site, including spawn blocks.
@@ -164,16 +166,22 @@ module AdamasV2
           depth[ref.index.to_i] = remaining
           inside << ref if worker
         end
-        next unless worker && remaining > 0 && calls.has_key?(node.ref) && awaited.includes?(node.ref)
+        next unless remaining > 0 && calls.has_key?(node.ref) && awaited.includes?(node.ref)
         trial = AwaitElision.new
-        next unless serial_await?(node, trial, remaining, scalar: true)
-        plan.sites << node.ref
-        plan.bodies.merge!(trial.bodies)
-        plan.scoped.concat(trial.scoped)
+        if @workers[calls[node.ref]].task.failure
+          next unless typed_await?(node, trial, remaining)
+          plan.typed.concat(trial.typed)
+          plan.sites.concat(trial.sites)
+        elsif parallel && worker && serial_await?(node, trial, remaining, scalar: true)
+          plan.sites << node.ref
+          plan.bodies.merge!(trial.bodies)
+          plan.scoped.concat(trial.scoped)
+        end
       end
       return if plan.sites.empty?
       # A stored handle or an unoptimized call still needs its own entry.
       plan.omitted.concat(plan.bodies.keys)
+      plan.omitted.concat(plan.typed)
       calls.each { |ref, name| plan.omitted.delete(name) unless plan.sites.includes?(ref) }
 
       # Rebuild in isolation. Original diagnostics, capability flags and
@@ -197,6 +205,7 @@ module AdamasV2
       raise ElisionFallback.new if @cases.size >= plan.case_limit
       name = call.name.not_nil!
       worker = @workers[name]
+      return inline_typed_await(call, worker) if worker.task.failure
       values = children(call).map { |arg| expression(arg) }
       if plan.parallel?
         emit("ad_hold_await(r, t);")

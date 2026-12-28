@@ -9,7 +9,7 @@ LINUX="$FIXTURES/linux"
 CASES=(heap_probe direct admission cancel deadlines events writing pressure typed_race canary kernel_probe
        messages variants words unions handles pool standalone bounds choice deadlock duplex
        expiry pipeline race timeouts waiters scoped cascade scoped_io interleaved typed_join typed_pipe
-       first_success first_pipe timeline settled continuations completions awaiting listening multiplex regions elision parallel_await)
+       first_success first_pipe timeline settled continuations completions awaiting listening multiplex regions elision parallel_await typed_elision)
 CLI= MANIFEST= TARGET= MODE=debug OUT= CC_COMMAND=cc RUNNER= NM= ACTION=both ONLY= CHECK_OBJECT=
 
 usage() {
@@ -26,7 +26,7 @@ use --cc cc. Cases are heap_probe, direct, admission, cancel, deadlines,
 events, writing, pressure, typed_race, canary, kernel_probe, messages, variants,
 words, unions, handles, pool, standalone, bounds, choice, deadlock, duplex,
 expiry, pipeline, race, timeouts, waiters, scoped, cascade, scoped_io, interleaved,
-typed_join, typed_pipe, first_success, first_pipe, timeline, settled, continuations, completions, awaiting, listening, multiplex, regions, elision, and parallel_await.
+typed_join, typed_pipe, first_success, first_pipe, timeline, settled, continuations, completions, awaiting, listening, multiplex, regions, elision, parallel_await, and typed_elision.
 USAGE
 }
 die() { printf 'test_linux_scheduler: %s\n' "$*" >&2; exit 1; }
@@ -149,7 +149,7 @@ if [[ $ACTION != run ]]; then
         check_object "$obj"
         client="$FIXTURES/$name.c"
         extra=()
-        if [[ $name == timeline || $name == settled || $name == continuations || $name == completions || $name == awaiting || $name == listening || $name == multiplex || $name == regions || $name == elision || $name == parallel_await ]]; then
+        if [[ $name == timeline || $name == settled || $name == continuations || $name == completions || $name == awaiting || $name == listening || $name == multiplex || $name == regions || $name == elision || $name == parallel_await || $name == typed_elision ]]; then
             virtual="$OUT/products/$name-replay"
             if ! "$CLI" --experimental-adamas --scheduler-replay --project-root "$OUT/src" \
                 --source "$OUT/src/$name.adm" --output-dir "$virtual" --toolchain-manifest "$MANIFEST" \
@@ -166,7 +166,7 @@ if [[ $ACTION != run ]]; then
             direct|cancel|deadlines|events) client="$FIXTURES/${name}_noalloc.c" ;;
             typed_race) client="$FIXTURES/race.c"; extra+=(-pthread) ;;
             duplex|race|first_pipe) extra+=(-pthread) ;;
-            heap_probe|timeline|settled|continuations|completions|awaiting|listening|multiplex|regions|elision|parallel_await)
+            heap_probe|timeline|settled|continuations|completions|awaiting|listening|multiplex|regions|elision|parallel_await|typed_elision)
                 if [[ $name == heap_probe ]]; then client="$LINUX/heap_probe.c"; fi
                 extra+=("$LINUX/heap_observe.c")
                 for symbol in malloc calloc realloc free aligned_alloc posix_memalign read write close poll ppoll fcntl clock_gettime; do

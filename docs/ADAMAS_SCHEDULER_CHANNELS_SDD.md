@@ -138,7 +138,11 @@ runtime, the manifested toolchain and the selected kernel ABI.
    dispatcher goes through the same IR and object checks below.
    [Private awaits in parallel workers](ADAMAS_SCHEDULER_SDD.md#private-awaits-in-parallel-workers)
    reserve IDs and track outstanding completions in fixed arrays within
-   the same 65,536-byte run budget. No new host effect is admitted.
+   the same 65,536-byte run budget.
+   [Private typed awaits](ADAMAS_SCHEDULER_SDD.md#private-typed-awaits)
+   keep the ID and observation metadata in the existing task table.
+   Only the caller's bounded frame and the reserved error buffer carry
+   payloads. No new host effect is admitted.
 2. The [runtime](../src/adamas_v2/native/scheduler/runtime.c) keeps queues,
    frames, pending values, descriptor ownership, poll arrays and byte
    buffers in bounded automatic storage. Only the operations present in
@@ -411,8 +415,9 @@ The `timeline`, `settled`, `continuations`,
 [`listening`](../spec/native/fixtures/hosted_scheduler/listening.c),
 [`multiplex`](../spec/native/fixtures/hosted_scheduler/multiplex.c),
 [`regions`](../spec/native/fixtures/hosted_scheduler/regions.c),
-[`elision`](../spec/native/fixtures/hosted_scheduler/elision.c) and
-[`parallel_await`](../spec/native/fixtures/hosted_scheduler/parallel_await.c)
+[`elision`](../spec/native/fixtures/hosted_scheduler/elision.c),
+[`parallel_await`](../spec/native/fixtures/hosted_scheduler/parallel_await.c) and
+[`typed_elision`](../spec/native/fixtures/hosted_scheduler/typed_elision.c)
 clients each link a native export and its replay counterpart. Each
 invocation checks the allocation and release counters. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
 also insert a call to `malloc` inside the unoptimized LLVM bodies of the
@@ -421,6 +426,8 @@ next delivery, wake check, child validation and row copy. For
 [`await`](ADAMAS_SCHEDULER_SDD.md#awaiting-a-task) the tests inject into
 `ad_join`, `ad_observe_join` and `ad_finish_error`. The parallel chain
 adds `ad_hold_await`, `ad_available_id`, `ad_finish_await` and `ad_step`.
+The typed chain checks `ad_hold_typed_await`, `ad_fail_await`,
+`ad_observe_join`, `ad_finish_await` and `ad_step` on its own dispatcher.
 Each injected call must prevent publication with `NoAllocUnproven`. For
 [`listen`](ADAMAS_SCHEDULER_SDD.md#listening-to-channel-events) they cover
 `ad_step`, `ad_recv`, `ad_receive_closed` and `ad_expire`. The mixed case

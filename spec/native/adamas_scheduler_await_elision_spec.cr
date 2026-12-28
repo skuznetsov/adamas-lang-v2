@@ -15,6 +15,13 @@ describe "native scheduler immediate await elision" do
         File.read(File.join(path, "parallel_await.c")), scheduler_selectors: [] of Int32,
         replay: true, compare_native: true, interposer: File.join(path, "heap_observe.c"))
     end
+
+    it "preserves typed success, widened failures and sibling delivery in #{mode}" do
+      path = File.join(__DIR__, "fixtures/hosted_scheduler")
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read(File.join(path, "typed_elision.adm")),
+        File.read(File.join(path, "typed_elision.c")), scheduler_selectors: [] of Int32,
+        replay: true, compare_native: true, interposer: File.join(path, "heap_observe.c"))
+    end
   end
 
   it "agrees with explicit scheduling on both sides of completion and cancellation races" do

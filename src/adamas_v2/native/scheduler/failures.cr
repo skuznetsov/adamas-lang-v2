@@ -32,7 +32,12 @@ module AdamasV2
     # error there for every joiner, without another per-task payload buffer.
     private def fail_worker(error : Value) : Nil
       unwind = @frame.scopes.empty? ? "" : "ad_scope_abort(r, t, #{@frame.scopes.size}); "
-      @cases << "#{pack(error)}#{unwind}ad_finish_error(r, t, buffer, #{error.kind.width});"
+      if target = @frame.await_target
+        target.exits << @cases.size
+        @cases << "#{pack(error)}#{unwind}ad_fail_await(r, t, t->v[#{target.slot}], buffer, #{error.kind.width});"
+      else
+        @cases << "#{pack(error)}#{unwind}ad_finish_error(r, t, buffer, #{error.kind.width});"
+      end
     end
 
     private def outcome_type(error : Kind) : Kind

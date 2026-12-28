@@ -69,6 +69,25 @@ static void ad_step(ad_run *r, ad_task *t)
     assert(!r->held[recycled + 1] && !r->held[recycled + 2]);
     ad_scope_abort(r, t, 1);
     assert(r->ready == 1 && r->queue[r->head] == t->v[0]);
+    /* A typed reservation must clear stale observation metadata without
+       enqueuing a child or making the scope wait for a phantom member. */
+    old->observed = 1;
+    old->failure_width = 1;
+    old->v[5] = 123;
+    ad_scope_enter(r, t);
+    ad_hold_typed_await(r, t, 3);
+    assert(t->v[3] == recycled && !old->observed && !old->failure_width);
+    assert(old->state == AD_DONE && old->group == t->active && !old->parent);
+    assert(old->v[5] == 123 && !r->scopes[t->active].live && r->ready == 1);
+    assert(r->norder == 3 && r->order[2] == recycled && r->pending[0] == 1);
+    ticket = r->ticket;
+    ad_fail_await(r, t, recycled, (int32_t[]){3, 42}, 2);
+    assert(r->ticket == ticket + 1 && !r->pending[0]);
+    assert(old->failure_width == 2 && !old->observed);
+    ad_observe_join(r, t, t->v[3], 3, 2);
+    assert(old->observed && t->v[3] == 1 && t->v[4] == 3 && t->v[5] == 42);
+    ad_scope_leave(r, t);
+    assert(!r->error && old->state == AD_FREE && r->norder == 2);
     ad_finish(r, t, 42);
 }
 

@@ -14,6 +14,7 @@ module AdamasV2
     end
     record Worker, node : SyntaxNode, params : Array(Tuple(String, Kind)), entry : Int32, task : Kind
 
+    private record AwaitTarget, slot : Int32, exits : Array(Int32)
     private record TaskScope, base : Int32, tail : Bool, exits : Array(Int32)
 
     # A spawn copies the parent's scalar slots. Channels and tasks are
@@ -26,6 +27,7 @@ module AdamasV2
       property depth = 0
       property? typed_result = false
       property failure : Kind?
+      property await_target : AwaitTarget?
       property scopes = [] of TaskScope
       property loop_scopes = 0
       property loop_head : Int32? = nil
@@ -300,7 +302,7 @@ module AdamasV2
     # owner's frame remains intact across waits, including temporary words.
     private def finish(value : String) : Nil
       @frame.scopes.size.times { emit("ad_scope_leave(r, t);") }
-      @cases << "ad_finish(r, t, #{value});"
+      complete_worker(value)
     end
 
     private def task_scope(block : SyntaxNode, tail : Bool) : Nil
@@ -432,7 +434,7 @@ module AdamasV2
         reject(node, "a scheduled return requires one Int32") unless parts.size == 1
         result = integer(parts[0])
         unwind = @frame.scopes.empty? ? "" : "ad_scope_abort(r, t, #{@frame.scopes.size}); "
-        @cases << "#{unwind}ad_finish(r, t, #{result});"
+        complete_worker(result, unwind)
         @frame.slots = base
         return
       when .assign?, .op_assign?

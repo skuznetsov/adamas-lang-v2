@@ -190,6 +190,42 @@ static void ad_finish_await(ad_run *r, ad_task *t)
     (void)r;
     (void)t;
 }
+
+#if AD_HAS_FAILURE
+/* Only the immediate await knows this ID. Keep an inert terminal record
+ * in creation order for scope release, without enqueuing a child, copying
+ * the frame or parking a joiner. Until observation its ID occupies the
+ * outcome tag word. A cancelled computation leaves no failure behind
+ * unless it already executed ad_fail_await. */
+static void ad_hold_typed_await(ad_run *r, ad_task *t, int dst)
+{
+    int id = ad_available_id(r);
+    if (id >= AD_MAX_TASKS) {
+        ad_fail(r, AD_LIMIT, 0);
+        return;
+    }
+    if (id == r->count) ++r->count;
+    ad_task *record = &r->tasks[id];
+    record->state = AD_DONE;
+    record->parent = (int)(t - r->tasks);
+    record->group = t->active;
+    record->failure_width = record->observed = 0;
+    r->order[r->norder++] = id;
+    t->v[dst] = id;
+#if AD_HAS_COMPLETIONS
+    ++r->pending[t - r->tasks];
+#endif
+}
+
+static void ad_fail_await(ad_run *r, ad_task *t, int id, const int32_t *payload, int width)
+{
+    ad_finish_await(r, t);
+    if (r->error) return;
+    ad_task *record = &r->tasks[id];
+    ad_copy(record->message, payload, width);
+    record->failure_width = width;
+}
+#endif
 #endif
 
 static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)

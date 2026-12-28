@@ -154,6 +154,171 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  it "removes typed launches under try await and match await but keeps each observation turn" do
+    source = <<-ADM
+      enum Fault
+        Bad(code : Int32)
+      end
+      async def leaf(n : Int32) : Int32 fails Fault no alloc
+        if n < 0
+          fail => Fault::Bad(n)
+        end
+        n + 1
+      end
+      async def forward(n : Int32) : Int32 fails Fault no alloc
+        scope do
+          value = try await leaf(n)
+          value * 2
+        end
+      end
+      fun check(n : Int32) : Int32 no alloc
+        scope do
+          match await forward(n)
+          when ok(value) then value
+          when Fault::Bad(code) then code
+          end
+        end
+      end
+      ADM
+    reference = source.gsub("async def ", "def ").gsub("await ", "await spawn ")
+    {false, true}.each do |replay|
+      step, product, header = LinuxSchedulerSpec.dispatch(source, replay: replay)
+      ordinary, baseline, original_header = LinuxSchedulerSpec.dispatch(reference, replay: replay)
+      header.should eq(original_header)
+      ordinary.scan("@ad_spawn(").size.should eq(2)
+      ordinary.scan("@ad_join(").size.should eq(2)
+      step.scan("@ad_observe_join(").size.should eq(2)
+      if replay
+        step.should eq(ordinary)
+        product.should eq(baseline)
+      else
+        step.should_not contain("@ad_spawn(")
+        step.should_not contain("@ad_join(")
+        step.scan("@ad_hold_typed_await(").size.should eq(2)
+        step.scan("@ad_fail_await(").size.should eq(2)
+        step.should contain("@llvm.smul.with.overflow.i32(")
+        step.should contain("@llvm.sadd.with.overflow.i32(")
+        product.should_not eq(baseline)
+      end
+    end
+  end
+
+  it "isolates nested match bindings and stops evaluating arguments on a typed failure" do
+    source = <<-ADM
+      enum Fault
+        Bad(code : Int32)
+      end
+
+      async def leaf(n : Int32) : Int32 fails Fault no alloc
+        if n < 0
+          fail => Fault::Bad(n)
+        end
+        n - 1
+      end
+
+      async def add(n : Int32, extra : Int32) : Int32 fails Fault no alloc
+        value = n + extra
+        return value
+      end
+
+      async def adjust(n : Int32, limit : Int32) : Int32 fails Fault no alloc
+        scope do
+          match await leaf(n)
+          when ok(value)
+            result = try await add((try await leaf(value)), limit + 1)
+            return result + value
+          when Fault::Bad(code) if code == -1 then return 17
+          when Fault::Bad(code) then return code
+          end
+        end
+      end
+
+      fun guarded(n : Int32, limit : Int32) : Int32 no alloc
+        scope do
+          saved = leaf(-8)
+          match await saved
+          when ok then return -101
+          when Fault::Bad(code) then
+            if code != -8
+              return -102
+            end
+          end
+          answer = 0
+          match await adjust(n, limit)
+          when ok(value) then answer = value
+          when Fault::Bad(code) then answer = code
+          end
+          match await saved
+          when ok then return -103
+          when Fault::Bad(code) then return answer + code
+          end
+        end
+      end
+      ADM
+    step = LinuxSchedulerSpec.dispatch(source).first
+    step.scan("@ad_spawn(").size.should eq(1)
+    step.scan("@ad_join(").size.should eq(2)
+    step.scan("@ad_hold_typed_await(").size.should eq(4)
+    step.scan("@ad_observe_join(").size.should eq(6)
+
+    client = <<-C
+      #include "scalar_export.h"
+      int main(void) {
+          struct guarded_result out;
+          if (guarded(5, 2, &out) || out.value != 2) return 1;
+          if (guarded(-1, 2, &out) || out.value != 9) return 2;
+          if (guarded(-2, 2, &out) || out.value != -10) return 3;
+          /* The first argument fails only for n == 0 here. */
+          if (guarded(0, INT32_MAX, &out) || out.value != -9) return 4;
+          return guarded(1, INT32_MAX, &out) != GUARDED_OVERFLOW || out.detail || out.cleanup;
+      }
+      C
+    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client, scheduler_selectors: [] of Int32)
+
+    dead = source.sub("n - 1", "if false\n opaque()\n end\n n - 1")
+    AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(dead, "opaque", "NoAllocUnproven")
+  end
+
+  it "retains public typed entries and falls back on recursion, effects or an oversized private frame" do
+    worker = <<-ADM
+      async def leaf(n : Int32) : Int32 fails Int32 no alloc
+        if n < 0
+          fail => n
+        end
+        n + 1 + 1 + 1 + 1
+      end
+
+      ADM
+    caller = <<-ADM
+      fun root() : Int32 no alloc
+        scope do
+          match await leaf(4)
+          when ok(value) then value
+          else 0
+          end
+        end
+      end
+      ADM
+    public = caller.sub("match await leaf(4)", "job = leaf(7)\n match await job\n when ok then 1\n else 0\n end\n match await leaf(4)")
+    step = LinuxSchedulerSpec.dispatch(worker + public).first
+    step.scan("@ad_spawn(").size.should eq(1)
+    step.scan("@ad_join(").size.should eq(1)
+    step.scan("@ad_hold_typed_await(").size.should eq(1)
+    step.scan("@ad_observe_join(").size.should eq(2)
+
+    locals = (0...59).map { |i| "v#{i} = 1" }.join("\n")
+    {worker + caller.sub("match await", "#{locals}\n match await"),
+     worker + caller.sub("match await", "sleep_ms(1)\n match await"),
+     worker.sub("if n", "yield_now()\n if n") + caller,
+     worker.sub("if n", "scope do\n other = leaf(n)\n try await other\n end\n if n") + caller,
+     worker.sub("if n", "scope do\n try await leaf(n)\n end\n if n") + caller}.each do |source|
+      ordinary = LinuxSchedulerSpec.dispatch(source).first
+      ordinary.should_not contain("@ad_hold_typed_await(")
+      ordinary.should contain("@ad_spawn(")
+      ordinary.should contain("@ad_join(")
+    end
+  end
+
   it "fuses both private awaits while keeping the two parallel launches and public joins" do
     source = <<-ADM
       async def leaf(x : Int32) : Int32 no alloc
@@ -244,6 +409,23 @@ describe "Linux scheduler no alloc publication" do
         step = LinuxSchedulerSpec.step(ir)
         step.should contain("@ad_hold_await(")
         step.should contain("@ad_spawn(")
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("unverified call malloc in #{helper}")
+        Dir.children(dir).sort.should eq(%w(main.adm tools))
+      end
+    end
+  end
+
+  %w(ad_hold_typed_await ad_fail_await ad_observe_join ad_finish_await ad_step).each do |helper|
+    it "rejects malloc inside #{helper} on the typed await path before publication" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-typed-await-effect") do |dir|
+        path, ir = LinuxSchedulerSpec.observe_ir(dir, helper)
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/typed_elision.adm"))
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path)
+        step = LinuxSchedulerSpec.step(ir)
+        step.should contain("@ad_hold_typed_await(")
+        step.should contain("@ad_observe_join(")
         diagnostic = result.diagnostic.not_nil!
         diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
         diagnostic.message.should contain("unverified call malloc in #{helper}")
