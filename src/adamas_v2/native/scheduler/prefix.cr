@@ -19,8 +19,8 @@ module AdamasV2
     # the true edge of i < bound may reach the first byte load. A failed
     # guard resumes the ordinary test, so even an empty loop cannot fault
     # early. Suspension and refill both end the private span.
-    private def loop_prefixes(entries : Set(Int32), direct : Set(Int32)) : Hash(Int32, PrefixBound)
-      proofs = {} of Int32 => PrefixBound
+    private def loop_prefixes(entries : Set(Int32), direct : Set(Int32)) : Hash(Int32, PrefixFact)
+      proofs = {} of Int32 => PrefixFact
       return proofs unless @has_read_buffer && !entries.empty?
       incoming = Array.new(@cases.size) { [] of Int32 }
       direct.each do |pc|
@@ -41,6 +41,8 @@ module AdamasV2
 
         # A direct edge from another loop bypasses ad_enter. Reject all
         # side entries, including backedge targets inside this loop.
+        advances = 0
+        add_pc = 0
         safe = (head...done).all? do |pc|
           next true unless direct.includes?(pc)
           next false if pc != head && entries.includes?(pc)
@@ -48,13 +50,26 @@ module AdamasV2
           edge = @local_edges[pc]
           next false unless (edge.writes & (1_u64 << test.bound)).zero?
           next true if (edge.writes & (1_u64 << test.index)).zero?
-          # The copy of i += 1 must follow its checked add. Overflow
-          # leaves the span before the new index can be observed.
+          # The copy must consume the immediately preceding i + 1.
+          # A checked overflow exits before that copy can take effect.
           advance = edge.prefix
-          advance.is_a?(PrefixAdvance) && advance.index == test.index &&
-            incoming[pc] == [pc - 1] && @local_edges[pc - 1].checked && @local_edges[pc - 1].linear
+          next false unless advance.is_a?(PrefixAdvance) && advance.index == test.index
+          add_pc = pc - 1
+          next false unless incoming[pc] == [add_pc]
+          add = @local_edges[add_pc]
+          increment = add.prefix
+          advances += 1
+          add.checked && add.linear && increment.is_a?(PrefixIncrement) && increment.index == test.index
         end
-        proofs[head] = test if safe
+        next unless safe
+        proofs[head] = test
+        proofs[read_pc] = read
+        # With one index write and no internal backedge, every fast
+        # path to the add still has i < bound <= Int32::MAX. A second
+        # advance can reuse the load proof but not this strict bound.
+        if advances == 1
+          proofs[add_pc] = @local_edges[add_pc].prefix.not_nil!
+        end
       end
       proofs
     end

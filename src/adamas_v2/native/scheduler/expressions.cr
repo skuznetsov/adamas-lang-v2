@@ -29,9 +29,10 @@ module AdamasV2
       frame_value(dst, kind)
     end
 
-    private def local_output(node : SyntaxNode, index_slot : Int32? = nil, & : Int32, Bool -> String) : Value
+    private def local_output(node : SyntaxNode, index_slot : Int32? = nil, *, advance : PrefixAdvance? = nil, & : Int32, Bool -> String) : Value
       dst = allocate(node)
       fact = PrefixRead.new(index_slot, dst) if index_slot
+      fact = PrefixIncrement.new(advance.index, dst) if advance
       emit_local(dst, prefix: fact) { |private_step| yield dst, private_step }
       frame_value(dst, Kind::Int)
     end
@@ -155,7 +156,7 @@ module AdamasV2
       reject(node, "unsupported scheduled expression '#{node.name || node.kind}'")
     end
 
-    private def arithmetic(node : SyntaxNode, a : Value, b : Value) : Value
+    private def arithmetic(node : SyntaxNode, a : Value, b : Value, advance : PrefixAdvance? = nil) : Value
       op = node.name
       if op.in?("==", "!=") && a.kind != b.kind
         if !a.kind.alternatives.empty?
@@ -177,7 +178,7 @@ module AdamasV2
         Value.new("(#{a.code} #{op} #{b.code})", Kind::Bool)
       when "+", "-", "*"
         builtin = {"+" => "add", "-" => "sub", "*" => "mul"}[op]
-        local_output(node) do |dst|
+        local_output(node, advance: advance) do |dst|
           "if (__builtin_#{builtin}_overflow(#{a.code}, #{b.code}, &t->v[#{dst}])) ad_fail(r, AD_OVERFLOW, 0);"
         end
       else

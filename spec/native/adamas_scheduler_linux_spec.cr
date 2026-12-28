@@ -680,6 +680,17 @@ describe "Linux scheduler no alloc publication" do
       index = guard.not_nil![2]
       fast = body.partition("ad_loop#{guard.not_nil![1]}:")[2]
       fast.should_not contain("ad_buffer_load(")
+      # Only the fast increment has crossed the strict comparison. A
+      # resumed span may begin at the addition with any signed index.
+      trip, _, peer = fast.partition("goto ad_loop#{guard.not_nil![1]};")
+      # Keeping a redundant error test here yields the same release
+      # object as the checked addition on the regional monitor.
+      trip.should match(/ad_v\d+ = ad_v#{index} \+ 1; \}\n  if \(pc == \d+\) goto ad_loop/)
+      trip.should_not contain("__builtin_add_overflow(ad_v#{index}, 1,")
+      trip.should contain("__builtin_add_overflow(") # sum += byte
+      # The peer reuses the frame slot in a different loop.
+      peer.should contain("__builtin_add_overflow(ad_v#{index}, 1,")
+      body.should contain("__builtin_add_overflow(t->v[#{index}], 1,")
       dst = fast.match(/ad_v(\d+) = \(\(unsigned char \*\)&r->pool\)\[4 \* t->read_base \+ ad_v#{index}\];/).not_nil![1]
       body.should contain("ad_v#{dst} = t->v[#{dst}];")
       body.partition("ad_flush:")[2].should contain("t->v[#{dst}] = ad_v#{dst};")
@@ -714,6 +725,8 @@ describe "Linux scheduler no alloc publication" do
       source.sub("i < n", "i <= n"),
       source.sub("buffer[i]", "buffer[j]"),
       source.sub("i += 1", "i -= 1"),
+      source.sub("i += 1", "i += 2"),
+      source.sub("i += 1", "i = 2147483647\ni += 1"),
       source.sub("i += 1", "n += 1\ni += 1"),
       source.sub("i += 1", "await feed.read_into(buffer)\ni += 1"),
       source.sub("i += 1", "if byte == 0\n  i = -1\nelse\n  i += 1\nend"),
@@ -726,9 +739,40 @@ describe "Linux scheduler no alloc publication" do
         result.success?.should be_true, result.diagnostic.try(&.message)
         body = File.read("#{ir}.c")[/^static int ad_span\([^\n]*\) \{\n.*?^\}/m]
         body.should contain("ad_buffer_load(r, t, ")
+        body.should_not match(/(?:ad_v\d+|t->v\[\d+\]) \+ 1;/), program
         body.should_not contain(" > t->read_count) goto ad_pc"), program
         body.should_not contain("((unsigned char *)&r->pool)[4 * t->read_base + "), program
       end
+    end
+  end
+
+  it "keeps the prefix load but checks both advances when the index changes twice" do
+    source = <<-ADM
+      fun scan(feed : BorrowedInt32) : Int32 no alloc
+        buffer = StaticArray(UInt8, 64).uninitialized
+        n = await feed.read_into(buffer)
+        scope do
+          peer = spawn do
+            1
+          end
+          i = 0
+          while i < n
+            byte = buffer[i]
+            i += 1
+            i += 1
+          end
+          i + peer.join
+        end
+      end
+      ADM
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-prefix-twice") do |dir|
+      profile, ir = LinuxSchedulerSpec.observe_ir(dir)
+      result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: profile)
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      body = File.read("#{ir}.c")[/^static int ad_span\([^\n]*\) \{\n.*?^\}/m]
+      fast = body.partition(" > t->read_count) goto ad_pc")[2]
+      fast.should contain("((unsigned char *)&r->pool)")
+      fast.scan(/__builtin_add_overflow\(ad_v\d+, 1,/).size.should eq(2)
     end
   end
 

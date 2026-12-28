@@ -46,7 +46,8 @@ module AdamasV2
     record PrefixBound, index : Int32, bound : Int32
     record PrefixRead, index : Int32, dst : Int32
     record PrefixAdvance, index : Int32
-    alias PrefixFact = PrefixBound | PrefixRead | PrefixAdvance
+    record PrefixIncrement, index : Int32, dst : Int32
+    alias PrefixFact = PrefixBound | PrefixRead | PrefixAdvance | PrefixIncrement
 
     # These edges are also eligible for speculative execution. They may
     # change only pc, frame words and the first checked error/detail. Reads
@@ -542,10 +543,10 @@ module AdamasV2
         end
         if node.kind.op_assign?
           current = local(target)
-          value = arithmetic(node, current, expression(rhs))
-          if previous && node.name == "+" && rhs.kind.number_literal? && rhs.integer_literal.try(&.int32_value) == 1
-            advance = PrefixAdvance.new(previous.slot)
+          if node.name == "+" && rhs.kind.number_literal? && rhs.integer_literal.try(&.int32_value) == 1 && (index = prefix_slot(target))
+            advance = PrefixAdvance.new(index)
           end
+          value = arithmetic(node, current, expression(rhs), advance)
         else
           value = expression(rhs)
           value = coerce(rhs, value, previous.kind) if previous && !previous.kind.alternatives.empty?

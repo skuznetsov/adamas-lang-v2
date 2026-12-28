@@ -1563,10 +1563,10 @@ A direct load needs all of the following conditions.
 - The comparison is the only fast predecessor of the read. No other
   loop can jump into this region past the entry guard. There is no
   other fast entry inside it.
-- No direct instruction writes the bound. The only permitted index
-  write copies the result of `i += 1` immediately after its checked
-  addition, with no alternate predecessor. Overflow exits before
-  that copy. Thus every return to the header preserves nonnegativity.
+- No direct instruction writes the bound. Each index write copies
+  the result of `i += 1` immediately after its addition, with no
+  alternate predecessor. A checked overflow exits before that copy.
+  Thus every return to the header preserves nonnegativity.
 - The true branch gives `0 <= i < bound <= read_count`. The original
   comparison runs on every iteration. Only this first read may use
   the direct byte expression. It consumes the same turn, records the
@@ -1579,6 +1579,36 @@ Recheck the [refusal cases](../spec/native/adamas_scheduler_linux_spec.cr)
 when changing local edge definitions, write masks or direct jumps.
 The [study](FRONTIER_SDD.md#loop-prefix-proof) counts guards and
 direct loads and measures report latency on the regional monitor.
+
+### Proving the index increment
+
+A fast byte load can also justify one addition. The
+[lowering](../src/adamas_v2/native/scheduler/program.cr) marks only
+a literal `i += 1` on an unsubstituted Int32 local. The
+[arithmetic edge](../src/adamas_v2/native/scheduler/expressions.cr)
+records the source and the temporary destination. The next edge
+copies the result to the index. The proof belongs to the addition
+PC in the fast loop, never to the slot alone.
+
+Require exactly one index write in the closed direct region. Internal
+backedge entries are excluded. Every fast path to the add therefore
+passes through the true edge of the strict comparison since entering
+the region or completing the previous iteration. No earlier instruction
+can have changed the index. At the add, `i < bound <= Int32::MAX`
+implies that `i + 1` fits even when the bound is maximal. The span
+starts without an error and every preceding fallible action stops
+on failure. The proven addition cannot set an error, so its own
+post-action test can also be omitted.
+
+Keep both turns, the temporary, the successor and the trace sites.
+A span entered at the addition itself has no such proof. It still
+checks overflow, writes the checked destination and stops before the
+copy on failure. A short retry starts from the saved PC with the
+same rules. Multiple advances may retain the load proof but each
+addition stays checked. Other arithmetic, including counters that
+use the same slot in a peer, keeps its checks. The
+[measurement](FRONTIER_SDD.md#index-increment) separates the add
+from the error test in the actual release object.
 
 ## Initializing run storage
 
