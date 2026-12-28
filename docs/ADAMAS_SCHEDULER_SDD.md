@@ -1281,6 +1281,45 @@ entries and oversized groups. A [competing-error test](../spec/native/adamas_sch
 changes one iteration to swap the first error between an invalid buffer
 index and a checked overflow.
 
+## Direct transitions within a quantum
+
+The [private dispatcher](../src/adamas_v2/native/scheduler/backend.cr)
+selects a label by program counter once at the start of each `ad_span`
+call. Subsequent turns follow ordinary C branches. No address is kept
+in a task frame. A suspended task resumes through its original integer
+program counter.
+
+The [lowering pass](../src/adamas_v2/native/scheduler/program.cr) keeps
+one or two successor indices with each private edge. A linear operation
+retains its fallthrough flag for the solo dispatcher. An unconditional
+jump has one destination. A conditional, loop or [short-circuit
+expression](../src/adamas_v2/native/scheduler/expressions.cr) records
+both possible targets at the point where it emits the condition.
+Await elision already replaces or restores that same edge map.
+
+Every label checks the remaining turn budget and first error, including
+on a loop backedge. The profile records the current site, then the
+original case executes once. Its stored successor is authoritative.
+A direct edge requires both a matching successor and a private target.
+If neither target qualifies, the span ends with the next PC intact.
+This preserves a short-circuit assignment without reevaluating it and
+keeps effects in the ordinary dispatcher.
+
+For a given entering frame and budget, induction over the executed
+turns gives the same frame, trace prefix, error and remaining budget as
+repeating the original selector. An unknown entry returns zero. The
+last permitted turn can install a successor, but the target guard
+prevents executing it. A checked failure counts the failing turn and
+stops before any following operation. The enclosing group still decides
+whether to commit or restore the checkpoint.
+
+The [selector test](../spec/native/adamas_scheduler_linux_spec.cr)
+checks the pre-optimization LLVM entry block, which cannot have an
+incoming edge. The [short-circuit test](../spec/native/adamas_scheduler_local_steps_spec.cr)
+places an overflow in both skipped operands and checks logical turns
+across 97 loop bounds. The entire private dispatcher remains inside the
+existing allocation and final-object checks.
+
 ## Profiling native execution
 
 Compile a single scheduled unit with a named `no alloc` export. For

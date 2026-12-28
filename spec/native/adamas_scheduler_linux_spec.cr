@@ -530,6 +530,22 @@ describe "Linux scheduler no alloc publication" do
     LinuxSchedulerSpec.dispatch(timed).first.should_not contain("@ad_quanta(")
   end
 
+  it "selects a private PC only on span entry, including loop backedges" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-private-span") do |dir|
+      source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/quantum.adm"))
+      profile, ir = LinuxSchedulerSpec.observe_ir(dir)
+      result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: profile)
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      span = File.read(ir)[/^define internal [^\n]*@ad_span\(.*?^\}/m]
+      # LLVM forbids predecessors of the entry block. A selector there
+      # cannot be revisited by a direct or conditional loop backedge.
+      span.scan("switch i32").size.should eq(1)
+      span.partition("switch i32").first.lines.any?(&.starts_with?("  br ")).should be_false
+      span.should contain("@llvm.sadd.with.overflow.i32(")
+      span.should_not contain("indirectbr")
+    end
+  end
+
   it "rejects an allocation injected into the actual elided dispatcher before publication" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-elided-effect") do |dir|
       path, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_step")

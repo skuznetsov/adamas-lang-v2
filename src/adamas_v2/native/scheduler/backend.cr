@@ -109,14 +109,31 @@ module AdamasV2
       io << "    return 1;\n  default: return 0;\n  }\n}\n"
       io << "static int ad_span(ad_run *r, ad_lane *lane, int limit) {\n"
       io << "  ad_task *t = lane->task;\n  int32_t buffer[AD_LOCALS];\n"
-      io << "  int n = 0;\n  while (n < limit && !r->error) {\n"
-      io << "#if AD_PROFILE\n    lane->trace[n] = t->pc;\n#endif\n"
-      io << "    switch (t->pc) {\n"
-      @cases.each_with_index do |action, i|
-        next unless @local_edges.has_key?(i)
-        io << "    case " << i << ": { " << action << " break; }\n"
+      io << "  int n = 0;\n  switch (t->pc) {\n"
+      @local_edges.each_key { |pc| io << "  case #{pc}: goto ad_pc#{pc};\n" }
+      io << "  default: return 0;\n  }\n"
+      @cases.each_with_index do |action, pc|
+        next unless edge = @local_edges[pc]?
+        # All incoming edges, including loop backedges, pass the same
+        # guard. The action records its successor even on the last turn.
+        io << "ad_pc#{pc}:\n  if (n >= limit || r->error) return n;\n"
+        io << "#if AD_PROFILE\n  lane->trace[n] = t->pc;\n#endif\n"
+        io << "  ++n;\n  { " << action << " }\n"
+        private_successor(io, edge.target)
+        if other = edge.alternate
+          private_successor(io, other)
+        end
+        io << "  return n;\n"
       end
-      io << "    default: return n;\n    }\n    ++n;\n  }\n  return n;\n}\n"
+      io << "}\n"
+    end
+
+    # The action already chose its successor, including any short-circuit
+    # assignment. Only a matching, independently marked successor can run.
+    private def private_successor(io : IO, target : Int32) : Nil
+      if @local_edges.has_key?(target)
+        io << "  if (t->pc == #{target}) goto ad_pc#{target};\n"
+      end
     end
 
     private def dispatcher(io : IO, fuse : Bool, quantum : Bool) : Nil
@@ -133,7 +150,7 @@ module AdamasV2
       @cases.each_with_index do |action, i|
         io << "  case " << i << ": { " << action
         if fuse && (edge = @local_edges[i]?)
-          if edge.linear? && i + 1 < @cases.size
+          if edge.linear && i + 1 < @cases.size
             io << " if (!solo || r->error) goto ad_turn; AD_FUSED(); } /* fall through */\n"
           else
             io << " goto ad_turn; }\n"

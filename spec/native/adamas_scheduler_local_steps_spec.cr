@@ -85,6 +85,56 @@ describe "native local scheduler turns" do
     end
   end
 
+  it "keeps short-circuit arms, loop budgets and an explicit yield on their original turns" do
+    source = <<-ADM
+      fun boundary(limit : Int32, seed : Int32) : Int32 no alloc
+        scope do
+          child = spawn do
+            j = 0
+            score = 0
+            until j >= limit
+              if j < limit || seed + 1 == 0
+                score += 2
+              end
+              if j >= limit && seed + 1 == 0
+                score += 50
+              end
+              j += 1
+            end
+            yield_now()
+            score
+          end
+          i = 0
+          while i < limit
+            i += 1
+          end
+          child.join + i
+        end
+      end
+      ADM
+    client = <<-C
+      #include "scalar_export.h"
+      int main(void) {
+        /* Either skipped operand would overflow. The loop bodies cost
+         * 11 worker and 4 parent turns per iteration, plus 15 fixed turns. */
+        for (int n = 0; n <= 96; ++n) {
+          struct boundary_profile_result out;
+          if (boundary_profile(n, INT32_MAX, &out) || out.value != 3 * n || out.detail || out.cleanup) return 1;
+          struct boundary_profile_counters *m = &out.metrics;
+          if (m->dispatches != 15u * (n + 1) || m->root_dispatches != 10u + 4u * n) return 2;
+          if (m->dispatches - m->fused_steps != 7 || m->completed != 2) return 3;
+          if (n >= 15 && m->max_quantum != 32) return 4;
+          uint64_t visits = 0;
+          for (int i = 0; i < BOUNDARY_PROFILE_SITES; ++i) visits += m->site_hits[i];
+          if (visits != m->dispatches) return 5;
+        }
+        return 0;
+      }
+      C
+    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client,
+      scheduler_selectors: [] of Int32, profile: true)
+  end
+
   it "publishes the first FIFO error and discards failed trial counters" do
     source = <<-ADM
       fun precedence(feed : BorrowedInt32, seed : Int32, limit : Int32) : Int32 no alloc

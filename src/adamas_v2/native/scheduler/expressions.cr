@@ -74,9 +74,8 @@ module AdamasV2
         rhs = condition(args.last)
         @frame.depth -= 1
         emit("t->v[#{dst}] = #{rhs};", local_step: true)
-        @local_edges[branch] = LocalEdge::Branch
         test = node.kind.and? ? "t->v[#{dst}]" : "!t->v[#{dst}]"
-        @cases[branch] = "t->v[#{dst}] = #{lhs}; t->pc = #{test} ? #{branch + 1} : #{@cases.size};"
+        local_branch(branch, test, branch + 1, @cases.size, "t->v[#{dst}] = #{lhs}; ")
         return Value.new("t->v[#{dst}]", Kind::Bool)
       when .call_with_block?
         call, block = args

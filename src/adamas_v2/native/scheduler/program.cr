@@ -47,10 +47,10 @@ module AdamasV2
     # change only pc, frame words and the first checked error/detail. Reads
     # are confined to the frame and its stable, initialized buffer prefix.
     # All other cases return to the full scheduler by default.
-    enum LocalEdge
-      Linear
-      Branch
-    end
+    # Keep destinations with the lowered case, including across an
+    # await-elision rebuild. Only linear actions can fall through in
+    # the ordinary solo dispatcher.
+    record LocalEdge, target : Int32, alternate : Int32? = nil, linear : Bool = false
 
     protected getter local_edges = {} of Int32 => LocalEdge
     getter? no_alloc : Bool = false
@@ -315,14 +315,19 @@ module AdamasV2
     end
 
     private def jump(index : Int32, target : Int32) : Nil
-      @local_edges[index] = LocalEdge::Branch
+      @local_edges[index] = LocalEdge.new(target)
       @cases[index] = "t->pc = #{target};"
+    end
+
+    private def local_branch(index : Int32, test : String, yes : Int32, no : Int32, prefix = "") : Nil
+      @local_edges[index] = LocalEdge.new(yes, no)
+      @cases[index] = "#{prefix}t->pc = #{test} ? #{yes} : #{no};"
     end
 
     # Every step installs its successor before calling a helper. A blocked
     # transfer resumes at the successor, never at the operation itself.
     private def emit(action : String, *, local_step = false) : Nil
-      @local_edges[@cases.size] = LocalEdge::Linear if local_step
+      @local_edges[@cases.size] = LocalEdge.new(@cases.size + 1, linear: true) if local_step
       @cases << "t->pc = #{@cases.size + 1}; #{action}"
     end
 
@@ -448,8 +453,7 @@ module AdamasV2
         branch_scope(parts[0], parts[2], node.kind.unless?, tail)
         jump(skip, @cases.size)
         yes, no = no, yes if node.kind.unless?
-        @local_edges[branch] = LocalEdge::Branch
-        @cases[branch] = "t->pc = #{test} ? #{yes} : #{no};"
+        local_branch(branch, test, yes, no)
         return
       when .while?, .until?
         @has_loop = true
@@ -466,8 +470,7 @@ module AdamasV2
         end
         yes, no = branch + 1, done
         yes, no = no, yes if node.kind.until?
-        @local_edges[branch] = LocalEdge::Branch
-        @cases[branch] = "t->pc = #{test} ? #{yes} : #{no};"
+        local_branch(branch, test, yes, no)
         finish("0") if tail
         return
       when .break?, .next?
