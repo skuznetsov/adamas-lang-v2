@@ -515,6 +515,16 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  it "bypasses the outer loop only for native turns without timer or listener arbitration" do
+    dir = File.join(__DIR__, "fixtures/hosted_scheduler")
+    untimed = File.read(File.join(dir, "profile.adm"))
+    LinuxSchedulerSpec.dispatch(untimed).first.should contain("@ad_local_next(")
+    LinuxSchedulerSpec.dispatch(untimed, replay: true).first.should_not contain("@ad_local_next(")
+    LinuxSchedulerSpec.dispatch(LinuxSchedulerSpec::TIMER).first.should_not contain("@ad_local_next(")
+    mux = File.read(File.join(dir, "multiplex.adm"))
+    LinuxSchedulerSpec.dispatch(mux).first.should_not contain("@ad_local_next(")
+  end
+
   it "rejects an allocation injected into the actual elided dispatcher before publication" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-elided-effect") do |dir|
       path, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_step")
@@ -533,6 +543,7 @@ describe "Linux scheduler no alloc publication" do
     ad_spawn ad_scope_enter ad_scope_leave ad_scope_release ad_scope_abort
     ad_join ad_observe_join ad_finish_error ad_step ad_recv ad_receive_closed ad_expire
     ad_mux_arm ad_mux_wait ad_mux_scan ad_mux_schedule ad_watch_io ad_poll
+    ad_local_allowed ad_local_next ad_profile_dispatch
     ad_replay_poll ad_replay_transfer ad_replay_dispatch).each do |helper|
     it "refuses an allocation in #{helper} before publishing the scheduler" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-race-effect") do |dir|
@@ -549,12 +560,15 @@ describe "Linux scheduler no alloc publication" do
                     "listening"
                   when "ad_mux_arm", "ad_mux_wait", "ad_mux_scan", "ad_mux_schedule", "ad_watch_io", "ad_poll"
                     "multiplex"
+                  when "ad_local_allowed", "ad_local_next", "ad_profile_dispatch"
+                    "profile"
                   when "ad_all_settled" then "settled"
                   when "ad_then"        then "continuations"
                   else                       replay ? "first_pipe" : "first_success"
                   end
         source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler", "#{fixture}.adm"))
-        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path, replay: replay)
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path, replay: replay,
+          scheduler_profile: helper == "ad_profile_dispatch")
         diagnostic = result.diagnostic.not_nil!
         diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
         diagnostic.message.should contain("unverified call malloc in #{helper}")

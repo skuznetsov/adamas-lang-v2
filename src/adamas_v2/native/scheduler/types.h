@@ -157,7 +157,11 @@ static int ad_slot_access(int index);
  * LLVM 22 can otherwise share a comparison beyond the ELF proof window. */
 __attribute__((disable_tail_calls))
 #endif
+#if AD_LOCAL_STEPS
+static void ad_step(ad_run *r, ad_task **current);
+#else
 static void ad_step(ad_run *r, ad_task *t);
+#endif
 /* runtime.c. Set deadline to zero for no timeout. A running task is
  * requeued automatically unless a helper parks or finishes it. */
 static void ad_fail(ad_run *r, int error, int detail);

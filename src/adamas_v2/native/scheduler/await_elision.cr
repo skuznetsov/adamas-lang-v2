@@ -42,6 +42,8 @@ module AdamasV2
       # Rebuild only the root. An expanded expression can exceed the
       # caller's 64 words even when both original frames fit separately.
       original = @cases
+      edges = @local_edges
+      @local_edges = {} of Int32 => LocalEdge
       offsets = @profile_offsets
       @profile_offsets = {} of Int32 => Int64 if offsets
       @cases = [] of String
@@ -53,7 +55,10 @@ module AdamasV2
       rescue ElisionFallback
         @cases = original
       ensure
-        @profile_offsets = offsets if @cases.same?(original)
+        if @cases.same?(original)
+          @local_edges = edges
+          @profile_offsets = offsets
+        end
         @elision = nil
       end
     end
@@ -195,6 +200,7 @@ module AdamasV2
       candidate.lower
       return if candidate.cases.size > plan.case_limit
       @cases = candidate.cases
+      @local_edges = candidate.local_edges
       @profile_offsets = candidate.profile_offsets
       @private_await = true
     rescue ElisionFallback

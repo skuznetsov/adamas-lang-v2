@@ -23,9 +23,10 @@ module AdamasV2
       typed_value(node, Kind::Bool).code
     end
 
-    private def output(node : SyntaxNode, kind : Kind = Kind::Int, & : Int32 -> String) : Value
+    private def output(node : SyntaxNode, kind : Kind = Kind::Int, *, local_step = false, & : Int32 -> String) : Value
       dst = allocate(node, kind)
-      emit(yield dst)
+      action = yield dst
+      emit(action, local_step: local_step)
       frame_value(dst, kind)
     end
 
@@ -72,7 +73,8 @@ module AdamasV2
         @frame.depth += 1
         rhs = condition(args.last)
         @frame.depth -= 1
-        emit("t->v[#{dst}] = #{rhs};")
+        emit("t->v[#{dst}] = #{rhs};", local_step: true)
+        @local_edges[branch] = LocalEdge::Branch
         test = node.kind.and? ? "t->v[#{dst}]" : "!t->v[#{dst}]"
         @cases[branch] = "t->v[#{dst}] = #{lhs}; t->pc = #{test} ? #{branch + 1} : #{@cases.size};"
         return Value.new("t->v[#{dst}]", Kind::Bool)
@@ -122,7 +124,7 @@ module AdamasV2
           if node.name == "[]" && args.size == 2
             if read_buffer?(args.first)
               index = integer(args.last)
-              return output(node) { |dst| "ad_buffer_get(r, t, #{index}, #{dst});" }
+              return output(node, local_step: true) { |dst| "ad_buffer_get(r, t, #{index}, #{dst});" }
             end
             value = expression(args.first)
             index = args.last.integer_literal.try(&.int32_value)
@@ -162,7 +164,7 @@ module AdamasV2
         Value.new("(#{a.code} #{op} #{b.code})", Kind::Bool)
       when "+", "-", "*"
         builtin = {"+" => "add", "-" => "sub", "*" => "mul"}[op]
-        output(node) do |dst|
+        output(node, local_step: true) do |dst|
           "if (__builtin_#{builtin}_overflow(#{a.code}, #{b.code}, &t->v[#{dst}])) ad_fail(r, AD_OVERFLOW, 0);"
         end
       else

@@ -781,6 +781,15 @@ A cancellation before or during collection is a `cancelled` row. Other
 tasks keep running. A scheduler error such as a failed close still ends
 the invocation. Collecting observes every typed failure in the batch.
 
+Input order describes the returned rows. It imposes no dependency on
+when a sibling may start. Conversely, collecting in input order does
+not establish that siblings are independent. In the [channel test](../spec/native/adamas_scheduler_local_steps_spec.cr)
+the first task computes before sending and the second sends immediately.
+The result values are `[1, 2]` while the shared channel delivers `[2, 1]`.
+Giving one sender a longer uninterrupted turn can reverse those messages.
+A collector cannot retroactively select a scheduling policy for tasks
+that already started.
+
 The result is a fixed-size, by-value array. Match a successful row with
 `ok(value)`, a failure with its typed pattern or `error(reason)`, and a
 stopped task with `cancelled`. Plain tasks have only success and cancellation.
@@ -1178,6 +1187,44 @@ exercise the boundary between a real wait and an empty watch list.
 The [pipe client](../spec/native/fixtures/hosted_scheduler/profile.c)
 checks ready input, EOF and a blocked reader across repeated calls.
 
+## Continuing local turns
+
+The [lowering pass](../src/adamas_v2/native/scheduler/program.cr)
+marks individual edges for local copies, checked integer arithmetic,
+checked buffer loads, short-circuit expressions and jumps. A local edge
+can update the running frame, its program counter and the first error.
+It cannot change task membership, queue order, a registration or a
+deadline. All unmarked operations return to the outer loop after their
+turn. This includes `yield_now()`, spawn, cancellation, channel and
+descriptor operations, settlement and completion.
+
+The [dispatcher](../src/adamas_v2/native/scheduler/backend.cr) uses
+these edges only in native `no alloc` units without timers or multiplexed
+listeners. Replay keeps each dispatch and its original step limit. An
+active I/O watch forces the full loop so the next readiness sample
+cannot be skipped. A checked error exits before the next case. These
+conditions leave no clock, input sample, trace entry or listener
+decision between adjacent local turns. The current task establishes
+liveness. The preceding dequeue left room to wake it.
+
+* When alone, a wake immediately followed by a pop returns the same
+  task and leaves an empty queue. Linear cases fall through directly.
+  A branch selects the successor by its original program counter.
+* With peers, [`ad_local_next`](../src/adamas_v2/native/scheduler/runtime.c)
+  appends the running task and pops the previous head. The length stays
+  constant. The head runs one turn, even if that turn cancels the task
+  just appended. A stale head or a full ring returns control to the
+  outer loop. The final running task is the one that loop must wake.
+
+The [ring test](../spec/native/fixtures/hosted_scheduler/local_steps.c)
+compares the logical FIFO and every task state with an actual wake and
+pop at all 64 starting positions and 64 permitted lengths. The
+[execution tests](../spec/native/adamas_scheduler_local_steps_spec.cr)
+pin yield counts and a cancellation that becomes overflow after one
+extra parent iteration. [Allocation mutations](../spec/native/adamas_scheduler_linux_spec.cr)
+exercise the new helpers before optimization. The run frame and ordinary
+result ABI stay unchanged.
+
 ## Profiling native execution
 
 Compile a single scheduled unit with a named `no alloc` export. For
@@ -1232,14 +1279,19 @@ same counters available in memory.
 
 | Metric | Interpretation for one invocation |
 |---|---|
-| `dispatches`, `root_dispatches` | Entries to the generated step function, total and root only. |
-| `enqueues`, `peak_ready` | Insertions into the runnable queue and maximum occupancy. Cancellation can leave stale entries. |
+| `dispatches`, `root_dispatches` | Logical task turns, total and root only. Each turn contributes one site visit. |
+| `fused_steps` | Turns continued inside the dispatcher. Subtract this from `dispatches` for entries from the outer scheduling loop. |
+| `enqueues`, `peak_ready` | Logical insertions, including a solo wake followed by an immediate pop, and maximum occupancy. Cancellation can leave stale entries. |
 | `spawned`, `completed`, `cancelled` | Physical children started, task completions including the root and typed failures, and tasks stopped by cancellation. Elided calls do not start tasks. |
 | `read_calls`, `write_calls` | Transfer attempts, including EOF and errors. The corresponding `*_bytes` fields count successful bytes. |
 | `read_retries`, `read_eof`, `closes` | Interrupted or would-block reads, zero-byte reads and close attempts. |
 | `admission_polls`, `poll_calls`, `blocking_polls` | Descriptor validation calls, subsequent scheduler polls and the subset requesting a nonzero timeout. A blocking request can return immediately. |
 | `poll_slots` | Task slots visited while assembling I/O watches. Zero when no task waits for I/O, including timer-only sleeps. |
 | `run_bytes`, `saturated` | Size of the profiled run structure, excluding the result and other stack use, and a sticky flag for a counter clamped at `UINT64_MAX`. |
+
+The profiled result appends one `uint64_t` field after the site counters.
+Recompile the caller with the matching generated header. Schema 1 records
+from older compilers omit `fused_steps` and count every turn as a full entry.
 
 The JSON includes a schema version, export name, SHA-256 of the sealed
 source bytes and a `sites` array indexed by program counter. Each element

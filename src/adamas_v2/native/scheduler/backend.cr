@@ -71,6 +71,8 @@ module AdamasV2
           io << "#define AD_PROFILE 1\n#define AD_METRICS #{@name}_counters\n"
           io << "#define AD_SITES #{@name.not_nil!.underscore.upcase}_SITES\n"
         end
+        fuse = no_alloc? && !replay? && !@has_timer && !@has_mux && !@local_edges.empty?
+        io << "#define AD_LOCAL_STEPS 1\n" if fuse
         io << RUNTIME << "\n"
         if @has_io || replay?
           io << "static int ad_slot_access(int index) {\n"
@@ -82,11 +84,7 @@ module AdamasV2
           end
           io << "  return 0;\n}\n"
         end
-        io << "static void ad_step(ad_run *r, ad_task *t) {\n  int32_t buffer[AD_LOCALS];\n  switch (t->pc) {\n"
-        @cases.each_with_index do |action, i|
-          io << "  case " << i << ": { " << action << " return; }\n"
-        end
-        io << "  default: ad_fail(r, AD_INVALID, t->pc);\n  }\n}\n"
+        dispatcher(io, fuse)
         if name = @name
           wrapper(io, name)
         elsif harness
@@ -97,6 +95,36 @@ module AdamasV2
           io << "int main(void) { ad_run r; ad_zero(&r, sizeof(r)); ad_execute(&r, NULL, 0); return r.error; }\n"
         end
       end
+    end
+
+    private def dispatcher(io : IO, fuse : Bool) : Nil
+      if fuse
+        io << "static void ad_step(ad_run *r, ad_task **current) {\n"
+        io << "  ad_task *t = *current;\n  int solo = !r->ready && ad_local_allowed(r);\n"
+      else
+        io << "static void ad_step(ad_run *r, ad_task *t) {\n"
+      end
+      io << "  int32_t buffer[AD_LOCALS];\n"
+      io << "ad_dispatch:\n" if fuse
+      io << "  switch (t->pc) {\n"
+      @cases.each_with_index do |action, i|
+        io << "  case " << i << ": { " << action
+        if fuse && (edge = @local_edges[i]?)
+          if edge.linear? && i + 1 < @cases.size
+            io << " if (!solo || r->error) goto ad_turn; AD_FUSED(); } /* fall through */\n"
+          else
+            io << " goto ad_turn; }\n"
+          end
+        else
+          io << " return; }\n"
+        end
+      end
+      io << "  default: ad_fail(r, AD_INVALID, t->pc); return;\n  }\n"
+      if fuse
+        io << "ad_turn:\n  t = ad_local_next(r, t);\n  if (!t) return;\n"
+        io << "  *current = t;\n  AD_FUSED();\n  goto ad_dispatch;\n"
+      end
+      io << "}\n"
     end
 
     private def wrapper(io : IO, name : String) : Nil

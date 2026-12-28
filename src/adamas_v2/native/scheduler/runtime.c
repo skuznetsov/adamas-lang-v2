@@ -29,8 +29,16 @@ static void ad_profile_add(ad_run *r, uint64_t *counter, uint64_t amount)
     }
 }
 #define AD_COUNT(field, amount) ad_profile_add(r, &r->metrics->field, (uint64_t)(amount))
+
+static void ad_profile_dispatch(ad_run *r, ad_task *t)
+{
+    AD_COUNT(dispatches, 1);
+    AD_COUNT(root_dispatches, t == r->tasks);
+    if ((unsigned)t->pc < AD_SITES) AD_COUNT(site_hits[t->pc], 1);
+}
 #else
 #define AD_COUNT(field, amount)
+#define ad_profile_dispatch(r, t)
 #endif
 
 static void ad_fail(ad_run *r, int error, int detail)
@@ -90,6 +98,45 @@ static void ad_wake(ad_run *r, ad_task *t)
         r->metrics->peak_ready = (uint64_t)r->ready;
 #endif
 }
+
+#if AD_LOCAL_STEPS
+#if AD_REPLAY || AD_HAS_TIMER || AD_HAS_MUX
+#error "local turns cannot skip a trace, clock or listener arbitration"
+#endif
+/* A local instruction cannot change the watch set or ready ring. A
+ * running task guarantees liveness, and pop left space for its wake.
+ * In the solo case the ring is empty before and after the turn. */
+static int ad_local_allowed(ad_run *r)
+{
+#if AD_HAS_WATCHES
+    return !r->io_waiters;
+#else
+    return 1;
+#endif
+}
+
+static ad_task *ad_local_next(ad_run *r, ad_task *t)
+{
+    if (r->error || !ad_local_allowed(r))
+        return NULL;
+    if (!r->ready)
+        return t;
+    ad_task *next = &r->tasks[r->queue[r->head]];
+    /* Let the outer loop drain cancelled entries and handle limits. */
+    if (next->state != AD_READY || r->ready >= AD_MAX_TASKS)
+        return NULL;
+    /* Append this task, then pop the old head. The length is unchanged.
+     * Both tasks have zero deadlines and neither has a pending watch. */
+    r->queue[(r->head + r->ready) % AD_MAX_TASKS] = (int)(t - r->tasks);
+    r->head = (r->head + 1) % AD_MAX_TASKS;
+    t->state = AD_READY;
+    next->state = AD_RUNNING;
+    return next;
+}
+
+/* Peak occupancy was already observed just before the preceding pop. */
+#define AD_FUSED() do { AD_COUNT(enqueues, 1); AD_COUNT(fused_steps, 1); ad_profile_dispatch(r, t); } while (0)
+#endif
 
 #if AD_HAS_TIMER
 static uint64_t ad_now(ad_run *r)
@@ -1521,15 +1568,15 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
 #if AD_REPLAY
         if (!ad_replay_dispatch(r, id)) break;
 #endif
-#if AD_PROFILE
-        int pc = r->tasks[id].pc;
-        AD_COUNT(dispatches, 1);
-        AD_COUNT(root_dispatches, id == 0);
-        if ((unsigned)pc < AD_SITES) AD_COUNT(site_hits[pc], 1);
+        ad_task *current = &r->tasks[id];
+        ad_profile_dispatch(r, current);
+#if AD_LOCAL_STEPS
+        ad_step(r, &current);
+#else
+        ad_step(r, current);
 #endif
-        ad_step(r, &r->tasks[id]);
-        if (r->tasks[id].state == AD_RUNNING)
-            ad_wake(r, &r->tasks[id]);
+        if (current->state == AD_RUNNING)
+            ad_wake(r, current);
     }
     /* Includes parked, cancelled and completed tasks. Already-released slots
      * are -1, so a descriptor is closed at most once.

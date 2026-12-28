@@ -42,6 +42,15 @@ module AdamasV2
     getter params = [] of Tuple(String, Kind)
     getter span : SourceSpan
     getter cases = [] of String
+
+    # Only the lowering sites that establish a task-local transition may
+    # opt in. All other cases return to the full scheduler by default.
+    enum LocalEdge
+      Linear
+      Branch
+    end
+
+    protected getter local_edges = {} of Int32 => LocalEdge
     getter? no_alloc : Bool = false
     getter? replay : Bool = false
     # Descriptor identities are frame offsets, including multiword arguments.
@@ -302,12 +311,14 @@ module AdamasV2
     end
 
     private def jump(index : Int32, target : Int32) : Nil
+      @local_edges[index] = LocalEdge::Branch
       @cases[index] = "t->pc = #{target};"
     end
 
     # Every step installs its successor before calling a helper. A blocked
     # transfer resumes at the successor, never at the operation itself.
-    private def emit(action : String) : Nil
+    private def emit(action : String, *, local_step = false) : Nil
+      @local_edges[@cases.size] = LocalEdge::Linear if local_step
       @cases << "t->pc = #{@cases.size + 1}; #{action}"
     end
 
@@ -433,6 +444,7 @@ module AdamasV2
         branch_scope(parts[0], parts[2], node.kind.unless?, tail)
         jump(skip, @cases.size)
         yes, no = no, yes if node.kind.unless?
+        @local_edges[branch] = LocalEdge::Branch
         @cases[branch] = "t->pc = #{test} ? #{yes} : #{no};"
         return
       when .while?, .until?
@@ -449,6 +461,7 @@ module AdamasV2
         end
         yes, no = branch + 1, done
         yes, no = no, yes if node.kind.until?
+        @local_edges[branch] = LocalEdge::Branch
         @cases[branch] = "t->pc = #{test} ? #{yes} : #{no};"
         finish("0") if tail
         return
@@ -508,7 +521,7 @@ module AdamasV2
         end
         slot = previous.try(&.slot) || allocate(target, value.kind)
         @frame.locals[name] = Local.new(slot, value.kind)
-        emit(assign_value(slot, value))
+        emit(assign_value(slot, value), local_step: true)
         value = frame_value(slot, value.kind)
       when .nop?
         value = Value.new("0", Kind::Unit)

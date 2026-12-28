@@ -28,6 +28,11 @@ def summarize(source, records):
         if count(report["saturated"]):
             raise ValueError("saturated profile cannot provide exact counts")
         steps = count(report["dispatches"])
+        fused = count(report.get("fused_steps", 0))
+        if fused and fused >= steps:
+            raise ValueError("a fused step requires an initial dispatch")
+        totals["fused_steps"] += fused
+        totals["scheduler_entries"] += steps - fused
         sites = report["sites"]
         if not isinstance(sites, list) or not sites:
             raise ValueError("missing scheduler sites")

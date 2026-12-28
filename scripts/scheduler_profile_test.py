@@ -21,8 +21,13 @@ class SchedulerProfileTest(unittest.TestCase):
         self.assertEqual((totals["runs"], totals["dispatches"], totals["poll_slots"]), (2, 20, 84))
         self.assertEqual(rows, [(2, 18, "call()"), (0, 2, "<synthetic>")])
 
+    def test_counts_initial_entries_and_accepts_legacy_profiles(self):
+        totals, _ = summarize(self.source, [self.record(fused_steps=7), self.record()])
+        self.assertEqual((totals["fused_steps"], totals["scheduler_entries"]), (7, 13))
+
     def test_rejects_stale_incomplete_and_mixed_records(self):
         for changes in (dict(source_sha256="stale"), dict(schema=2), dict(dispatches=11),
+                        dict(fused_steps=10), dict(fused_steps=11), dict(fused_steps=True),
                         dict(saturated=1), dict(sites=[[0, 1], [2, 9]]), dict(export="other"),
                         dict(sites=[[44, 10]]), dict(read_calls=True), dict(read_bytes=-1),
                         dict(sites=[[0, 1], [2, 4], [2, 5.0]]), dict(read_calls=1 << 64)):

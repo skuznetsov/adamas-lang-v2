@@ -86,7 +86,7 @@ describe "scheduler I/O wait tracking" do
 
     it "stops scanning after cancellation and reuses the reader slot in #{mode}" do
       source = <<-ADM
-        fun retire(count : Int32, input : BorrowedInt32) : Int32 no alloc
+        fun retire(count : Int32, before : Int32, input : BorrowedInt32) : Int32 no alloc
           i = 0
           scope do
             started = Channel(Int32).new(1)
@@ -95,6 +95,10 @@ describe "scheduler I/O wait tracking" do
               input.await_bytes(1)
             end
             started.receive
+            j = 0
+            while j < before
+              j += 1
+            end
             parked.cancel
             while i < count
               i += 1
@@ -118,13 +122,13 @@ describe "scheduler I/O wait tracking" do
         #include <fcntl.h>
         #include <unistd.h>
 
-        static int run_case(int count, struct retire_profile_result *out) {
+        static int run_case(int count, int before, struct retire_profile_result *out) {
             int pipe_fds[2];
             if (pipe(pipe_fds) != 0 ||
                 fcntl(pipe_fds[0], F_SETFL, O_NONBLOCK) != 0 ||
                 fcntl(pipe_fds[1], F_SETFL, O_NONBLOCK) != 0) return 1;
             int32_t input = pipe_fds[0];
-            int status = retire_profile(count, &input, out);
+            int status = retire_profile(count, before, &input, out);
             int failed = status != RETIRE_PROFILE_OK || input != -1;
             close(pipe_fds[1]);
             return failed ? 2 : 0;
@@ -133,14 +137,23 @@ describe "scheduler I/O wait tracking" do
         int main(void) {
             alarm(10);
             struct retire_profile_result short_run = {0}, long_run = {0};
-            if (run_case(2, &short_run) || short_run.value != 11 ||
+            if (run_case(2, 0, &short_run) || short_run.value != 11 ||
                 short_run.metrics.cancelled != 1 || short_run.metrics.read_retries != 1 ||
                 !short_run.metrics.poll_calls || short_run.metrics.poll_slots != 2 * short_run.metrics.poll_calls)
                 return 1;
-            if (run_case(40, &long_run) || long_run.value != 49 ||
+            if (run_case(40, 0, &long_run) || long_run.value != 49 ||
                 long_run.metrics.poll_calls != short_run.metrics.poll_calls ||
-                long_run.metrics.poll_slots != short_run.metrics.poll_slots)
+                long_run.metrics.poll_slots != short_run.metrics.poll_slots ||
+                long_run.metrics.fused_steps <= short_run.metrics.fused_steps)
                 return 2;
+            /* While the reader is parked, every added local turn must
+               still sample readiness. Cancellation removes that barrier. */
+            if (run_case(2, 40, &long_run) || long_run.value != 11 ||
+                long_run.metrics.fused_steps != short_run.metrics.fused_steps ||
+                long_run.metrics.poll_calls <= short_run.metrics.poll_calls ||
+                long_run.metrics.poll_calls - short_run.metrics.poll_calls !=
+                long_run.metrics.dispatches - short_run.metrics.dispatches)
+                return 3;
             return 0;
         }
         C
