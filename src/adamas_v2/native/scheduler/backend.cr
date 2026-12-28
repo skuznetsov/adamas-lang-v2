@@ -117,14 +117,33 @@ module AdamasV2
       @cases.each_index do |pc|
         next unless edge = @local_edges[pc]?
         io << "ad_pc#{pc}:\n  if (n >= limit) goto ad_stop;\n"
-        private_turn(io, pc, edge, costs, direct, false)
+        private_turn(io, pc, edge, costs, direct)
       end
-      # The first pass found the loop entries. Only forward edges can
-      # extend this set, so each reachable case needs at most one copy.
+      entries = direct.dup
+      # Only forward edges can extend this set. Discover the whole
+      # region before choosing words, including indirect writes on exits.
+      @cases.each_index do |pc|
+        next unless direct.includes?(pc)
+        edge = @local_edges[pc]
+        {edge.target, edge.alternate}.each do |target|
+          direct << target if target && target > pc && (costs[target]? || 0) > 0
+        end
+      end
+      words = loop_words(entries, direct)
+      words.each { |slot| io << "  int32_t ad_v#{slot};\n" }
+      entries.each do |pc|
+        io << "ad_enter#{pc}:\n"
+        words.each { |slot| io << "  ad_v#{slot} = t->v[#{slot}];\n" }
+        io << "  goto ad_loop#{pc};\n"
+      end
       @cases.each_index do |pc|
         next unless direct.includes?(pc)
         io << "ad_loop#{pc}:\n"
-        private_turn(io, pc, @local_edges[pc], costs, direct, true)
+        private_turn(io, pc, @local_edges[pc], costs, direct, words)
+      end
+      unless words.empty?
+        io << "ad_flush:\n"
+        publish_words(io, words)
       end
       # No observer can see a private successor until this span ends.
       io << "ad_stop:\n  if (n) t->pc = pc;\n  return n;\n}\n"
@@ -149,26 +168,71 @@ module AdamasV2
       costs
     end
 
+    # Prefer words written on every forward path to another fast
+    # backedge. Paths ending early need the entry value too. All fast
+    # copies share one mapping, so nested loops never reload stale words.
+    private def loop_words(entries : Set(Int32), direct : Set(Int32)) : Array(Int32)
+      return [] of Int32 if entries.empty?
+      common = Array(UInt64?).new(@cases.size, nil)
+      pinned = 0_u64
+      (@cases.size - 1).downto(0) do |pc|
+        next unless direct.includes?(pc)
+        edge = @local_edges[pc]
+        pinned |= edge.pinned
+        {edge.target, edge.alternate}.each do |target|
+          next unless target
+          if target <= pc
+            next unless entries.includes?(target)
+            mask = 0_u64
+          else
+            next unless mask = common[target]?
+          end
+          common[pc] = (common[pc] || UInt64::MAX) & (mask | edge.writes)
+        end
+      end
+      candidates = entries.reduce(0_u64) { |bits, pc| bits | (common[pc] || 0_u64) } & ~pinned
+      # Bound the added live state and the cost of a short final trip.
+      return [] of Int32 if candidates.popcount > 8
+      (0...64).select { |slot| candidates.bit(slot) == 1 }
+    end
+
+    private def publish_words(io : IO, words : Array(Int32)) : Nil
+      words.each { |slot| io << "  t->v[#{slot}] = ad_v#{slot};\n" }
+    end
+
     private def private_turn(io : IO, pc : Int32, edge : LocalEdge,
-                             costs : Array(Int32), direct : Set(Int32), in_loop : Bool) : Nil
+                             costs : Array(Int32), direct : Set(Int32), words : Array(Int32)? = nil) : Nil
+      # Only literal scalar operands from the sealed lowering are
+      # substituted. The closing bracket distinguishes e.g. 1 and 10.
+      action = edge.action
+      if words
+        words.each { |slot| action = action.gsub("t->v[#{slot}]", "ad_v#{slot}") }
+      end
+      stop = words && !words.empty? ? "ad_flush" : "ad_stop"
       io << "#if AD_PROFILE\n  lane->trace[n] = pc;\n#endif\n"
-      io << "  ++n;\n  { " << edge.action << " }\n"
-      io << "  if (r->error) goto ad_stop;\n" if edge.checked
+      io << "  ++n;\n  { " << action << " }\n"
+      io << "  if (r->error) goto #{stop};\n" if edge.checked
       # Only the selected successor can run. In particular a short-circuit
       # assignment is never evaluated again to select a branch.
       {edge.target, edge.alternate}.each do |target|
         next unless target && @local_edges.has_key?(target)
         if target <= pc && costs[target] > 1
-          direct << target
-          io << "  if (pc == #{target} && limit - n >= #{costs[target]}) goto ad_loop#{target};\n"
-        elsif in_loop && target > pc && costs[target] > 0
-          direct << target
+          direct << target unless words
+          label = words ? "ad_loop" : "ad_enter"
+          io << "  if (pc == #{target} && limit - n >= #{costs[target]}) goto #{label}#{target};\n"
+        elsif words && target > pc && costs[target] > 0
           io << "  if (pc == #{target}) goto ad_loop#{target};\n"
           next
         end
-        io << "  if (pc == #{target}) goto ad_pc#{target};\n"
+        if words && !words.empty?
+          io << "  if (pc == #{target}) {\n"
+          publish_words(io, words)
+          io << "    goto ad_pc#{target};\n  }\n"
+        else
+          io << "  if (pc == #{target}) goto ad_pc#{target};\n"
+        end
       end
-      io << "  goto ad_stop;\n"
+      io << "  goto #{stop};\n"
     end
 
     private def dispatcher(io : IO, fuse : Bool, quantum : Bool) : Nil

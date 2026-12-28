@@ -1391,15 +1391,70 @@ error immediately afterwards. This includes checked arithmetic and
 buffer reads. On failure the failing turn counts, its successor is
 retained and no further instruction runs, even inside a copied loop.
 
-All nonempty paths publish once at the common exit. Nothing delays a
-write across a budget cut, an effect, an error or a return to the group
-scheduler. Live locals remain in the task frame. The enclosing checkpoint
-therefore sees the same PC, locals, trace prefix and first error on return,
-including a destination written by a failing builtin. It can shorten,
-restore or commit the same FIFO rounds. The ABI and checkpoint layout are
-unchanged. Both dispatchers remain in the scheduled allocation proof.
+Every nonempty path publishes the PC once at the common exit. Nothing
+delays a write across a budget cut, an effect, an error or a return to
+the scheduler. The checkpoint sees the same PC, locals, trace
+prefix and first error on return, including a destination written by a
+failing builtin. It can shorten, restore or commit the same FIFO rounds.
+The ABI and checkpoint layout are unchanged. Both dispatchers remain
+in the scheduled allocation proof.
 The [frame study](FRONTIER_SDD.md#frame-updates) checks the two changes
 separately and compares stopping states with single turns.
+
+### Deferring loop-local writes
+
+The [private loop emitter](../src/adamas_v2/native/scheduler/backend.cr)
+can keep up to eight 32-bit frame words in C locals across successive
+trips. Only the existing copy reached by a taken backedge with enough
+budget can do this. Individually guarded steps and the ordinary dispatcher
+use the frame directly. The eight-word limit bounds the live
+set and exit cost. It is a heuristic, with no register placement guarantee.
+
+The [lowering pass](../src/adamas_v2/native/scheduler/program.cr) records
+a write mask and a mask of words that must stay in the frame on each
+private edge. After cutting backedges, intersect the writes along forward
+paths to another fast backedge, taking the union of the results for all
+entry points. This prefers repeatedly written values. It gives no right
+to skip initialization or to assume a path will complete. Remove every
+word in an indirect or multiword destination across the entire reachable
+copy, including exit paths. A buffer read names its destination by index.
+A tuple assignment snapshots its operands before copying a range. Neither
+may silently update a promoted word through an alias. If more than eight
+candidates remain, keep the whole frame.
+
+At any fast instruction, the logical frame consists of the selected
+locals overlaid on the physical frame. Three rules maintain this invariant.
+
+1. Load all selected words on entry from guarded code. The root clear
+   and full parent copy initialize even words a particular path never
+   uses. All fast entries and nested backedges share the same mapping.
+   A transfer within the copy must never reload an older value.
+2. Render every selected operand, including a branch prefix and the
+   address of a checked arithmetic destination, using its C local.
+   Private operands are compiler-generated literal `t->v[k]` references.
+   The complete token includes the closing bracket. A new spelling,
+   computed access, helper that observes locals or escaping pointer
+   requires revisiting this rule and pinning all affected words first.
+3. Publish all selected words before falling back to a guarded step,
+   leaving the copy or returning after a checked error. A failing
+   arithmetic builtin has already written its destination. Preserve
+   that value, the charged turn and the successor. A short trip may
+   republish unchanged words. No load or publication charges a turn.
+
+Consequently the scheduler sees a complete ordinary frame before it
+commits, shortens or restores a trial. A visible operation, cancellation
+or typed failure cannot observe the private copy. Queue operations,
+first-error selection, trace accounting, ABI and checkpoint layout stay
+unchanged. Masks exist only in the compiler. The generated fixed-size
+scalars add no allocation or runtime support. The existing native proof
+still checks the final program and object.
+
+The [local step tests](../spec/native/adamas_scheduler_local_steps_spec.cr)
+exercise nested loops, overlapping tuple copies and competing failures.
+The [Linux tests](../spec/native/adamas_scheduler_linux_spec.cr) inspect
+the generated entry, tail and error paths. The [measurement](FRONTIER_SDD.md#loop-local-writes)
+compares all stop states in the monitored cases and records the cost of
+short trips.
 
 ## Initializing run storage
 

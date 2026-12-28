@@ -23,11 +23,16 @@ module AdamasV2
       typed_value(node, Kind::Bool).code
     end
 
-    private def output(node : SyntaxNode, kind : Kind = Kind::Int, *, local_step = false, & : Int32 -> String) : Value
+    private def output(node : SyntaxNode, kind : Kind = Kind::Int, & : Int32 -> String) : Value
       dst = allocate(node, kind)
-      action = yield dst
-      local_step ? emit_local(action) : emit(action)
+      emit(yield dst)
       frame_value(dst, kind)
+    end
+
+    private def local_output(node : SyntaxNode, *, indirect = false, & : Int32 -> String) : Value
+      dst = allocate(node)
+      emit_local(yield(dst), dst, indirect: indirect)
+      frame_value(dst, Kind::Int)
     end
 
     private def effect(action : String) : Value
@@ -73,9 +78,9 @@ module AdamasV2
         @frame.depth += 1
         rhs = condition(args.last)
         @frame.depth -= 1
-        emit_local("t->v[#{dst}] = #{rhs};", checked: false)
+        emit_local("t->v[#{dst}] = #{rhs};", dst, checked: false)
         test = node.kind.and? ? "t->v[#{dst}]" : "!t->v[#{dst}]"
-        local_branch(branch, test, branch + 1, @cases.size, "t->v[#{dst}] = #{lhs}; ")
+        local_branch(branch, test, branch + 1, @cases.size, "t->v[#{dst}] = #{lhs}; ", 1_u64 << dst)
         return Value.new("t->v[#{dst}]", Kind::Bool)
       when .call_with_block?
         call, block = args
@@ -123,7 +128,7 @@ module AdamasV2
           if node.name == "[]" && args.size == 2
             if read_buffer?(args.first)
               index = integer(args.last)
-              return output(node, local_step: true) { |dst| "ad_buffer_get(r, t, #{index}, #{dst});" }
+              return local_output(node, indirect: true) { |dst| "ad_buffer_get(r, t, #{index}, #{dst});" }
             end
             value = expression(args.first)
             index = args.last.integer_literal.try(&.int32_value)
@@ -163,7 +168,7 @@ module AdamasV2
         Value.new("(#{a.code} #{op} #{b.code})", Kind::Bool)
       when "+", "-", "*"
         builtin = {"+" => "add", "-" => "sub", "*" => "mul"}[op]
-        output(node, local_step: true) do |dst|
+        local_output(node) do |dst|
           "if (__builtin_#{builtin}_overflow(#{a.code}, #{b.code}, &t->v[#{dst}])) ad_fail(r, AD_OVERFLOW, 0);"
         end
       else

@@ -51,7 +51,7 @@ module AdamasV2
     # await-elision rebuild. Only linear actions can fall through in
     # the ordinary solo dispatcher.
     record LocalEdge, target : Int32, action : String, alternate : Int32? = nil,
-      linear : Bool = false, checked : Bool = true
+      linear : Bool = false, checked : Bool = true, writes : UInt64 = 0_u64, pinned : UInt64 = 0_u64
 
     protected getter local_edges = {} of Int32 => LocalEdge
     getter? no_alloc : Bool = false
@@ -318,22 +318,30 @@ module AdamasV2
     # A private action cannot read the published PC or suspend. Render
     # both forms from the same expression, including any branch prefix.
     private def local_case(index : Int32, target : Int32, alternate : Int32? = nil,
-                           *, linear = false, checked = true, & : String -> String) : Nil
+                           *, linear = false, checked = true, writes = 0_u64, pinned = 0_u64,
+                           & : String -> String) : Nil
       @cases[index] = yield "t->pc"
-      @local_edges[index] = LocalEdge.new(target, yield("pc"), alternate, linear, checked)
+      @local_edges[index] = LocalEdge.new(target, yield("pc"), alternate, linear, checked, writes, pinned)
     end
 
     private def jump(index : Int32, target : Int32) : Nil
       local_case(index, target, checked: false) { |pc| "#{pc} = #{target};" }
     end
 
-    private def local_branch(index : Int32, test : String, yes : Int32, no : Int32, prefix = "") : Nil
-      local_case(index, yes, no, checked: false) { |pc| "#{prefix}#{pc} = #{test} ? #{yes} : #{no};" }
+    private def local_branch(index : Int32, test : String, yes : Int32, no : Int32, prefix = "", writes = 0_u64) : Nil
+      local_case(index, yes, no, checked: false, writes: writes) { |pc| "#{prefix}#{pc} = #{test} ? #{yes} : #{no};" }
     end
 
-    private def emit_local(action : String, *, checked = true) : Nil
+    # Private scalar references always use literal t->v[slot] operands.
+    # A helper that writes through a slot number or a range bypasses
+    # these operands. Keep its entire destination in the real frame.
+    private def emit_local(action : String, dst : Int32, *, width = 1, indirect = false, checked = true) : Nil
       index = reserve
-      local_case(index, index + 1, linear: true, checked: checked) { |pc| "#{pc} = #{index + 1}; #{action}" }
+      writes = (UInt64::MAX >> (64 - width)) << dst
+      pinned = indirect || width != 1 ? writes : 0_u64
+      local_case(index, index + 1, linear: true, checked: checked, writes: writes, pinned: pinned) do |pc|
+        "#{pc} = #{index + 1}; #{action}"
+      end
     end
 
     # Every step installs its successor before calling a helper. A blocked
@@ -540,7 +548,7 @@ module AdamasV2
         end
         slot = previous.try(&.slot) || allocate(target, value.kind)
         @frame.locals[name] = Local.new(slot, value.kind)
-        emit_local(assign_value(slot, value), checked: false)
+        emit_local(assign_value(slot, value), slot, width: value.kind.width, checked: false)
         value = frame_value(slot, value.kind)
       when .nop?
         value = Value.new("0", Kind::Unit)

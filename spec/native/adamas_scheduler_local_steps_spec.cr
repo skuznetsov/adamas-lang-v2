@@ -135,6 +135,52 @@ describe "native local scheduler turns" do
       scheduler_selectors: [] of Int32, profile: true)
   end
 
+  it "keeps overlapping tuple destinations and nested loop transfers coherent across lanes" do
+    source = <<-ADM
+      fun rotate(n : Int32) : Int32 no alloc
+        scope do
+          worker = spawn do
+            pair = {3, 7}
+            i = 0
+            while i < n
+              pair = {pair[1], pair[0]}
+              i += 1
+            end
+            pair[0] * 10 + pair[1]
+          end
+          sum = 0
+          outer = 0
+          while outer < n
+            inner = 0
+            while inner < 3
+              inner += 1
+              if inner == 2
+                next
+              end
+              sum += inner
+            end
+            outer += 1
+          end
+          sum + worker.join
+        end
+      end
+      ADM
+    client = <<-C
+      #include "scalar_export.h"
+      int main(void) {
+        for (int n = 0; n <= 128; ++n) {
+          struct rotate_profile_result out;
+          if (rotate_profile(n, &out) || out.value != 4*n + (n % 2 ? 73 : 37)) return 1;
+          if (out.detail || out.cleanup || out.metrics.completed != 2) return 2;
+          if (n >= 100 && out.metrics.max_quantum != 256) return 3;
+        }
+        return 0;
+      }
+      C
+    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client,
+      scheduler_selectors: [] of Int32, profile: true)
+  end
+
   it "publishes the first FIFO error and discards failed trial counters" do
     source = <<-ADM
       fun precedence(feed : BorrowedInt32, seed : Int32, limit : Int32) : Int32 no alloc

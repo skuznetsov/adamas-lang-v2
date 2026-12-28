@@ -562,7 +562,24 @@ describe "Linux scheduler no alloc publication" do
       body.should contain("if (r->error) return 0;")
       checked = body.scan(/__builtin_\w+_overflow/).size
       checked.should be > 0
-      body.scan("if (r->error) goto ad_stop;").size.should eq(checked)
+      body.scan(/if \(r->error\) goto ad_(?:stop|flush);/).size.should eq(checked)
+      # Both the guarded tail and faults need the latest loop words.
+      # A short span must never enter the scalarized copy by fallthrough.
+      body.should contain("ad_flush:")
+      jump = body.match(/limit - n >= \d+\) goto ad_enter(\d+);/).not_nil![1]
+      entry = body.partition("ad_enter#{jump}:\n")[2].partition("goto ad_loop#{jump};")[0]
+      words = entry.scan(/ad_v(\d+) = t->v\[\1\];/).map(&.[1])
+      words.should_not be_empty
+      loop_body, _, flush = body.partition("ad_flush:")
+      fast = loop_body.partition("ad_loop#{jump}:\n")[2]
+      fast.should contain("goto ad_flush;")
+      fast.should contain("goto ad_pc#{jump};")
+      words.each do |word|
+        store = "t->v[#{word}] = ad_v#{word};"
+        flush.partition("ad_stop:")[0].scan(store).size.should eq(1)
+        fast.should contain(store)
+        fast.gsub(store, "").should_not contain("t->v[#{word}]")
+      end
       generated[/^static void ad_step\([^\n]*\) \{\n.*?^\}/m].should contain("t->pc = ")
       # Only the initial error guard reaches the selector. No direct
       # or conditional loop backedge may re-enter that block.
