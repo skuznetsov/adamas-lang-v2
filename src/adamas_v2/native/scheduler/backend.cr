@@ -141,11 +141,10 @@ module AdamasV2
       io << "  default: return 0;\n  }\n"
       @cases.each_index do |pc|
         next unless edge = @local_edges[pc]?
-        if prefixes[pc]?.is_a?(PrefixBound)
-          # A fresh or resumed header has no live loop locals. Admit it
-          # with the same bound as the backedge, before charging a turn.
-          # Both a short budget and a failed prefix guard reach ad_pc.
+        if (test = prefixes[pc]?).is_a?(PrefixBound)
+          # Reserve the longest path only for the full loop copy.
           io << "ad_first#{pc}:\n  if (limit - n >= #{costs[pc]}) goto ad_enter#{pc};\n"
+          short_read(io, pc, test, prefixes[edge.target].as(PrefixRead))
         end
         io << "ad_pc#{pc}:\n  if (n >= limit) goto ad_stop;\n"
         private_turn(io, pc, edge, costs, entries, prefixes)
@@ -174,6 +173,22 @@ module AdamasV2
       end
       # No observer can see a private successor until this span ends.
       io << "ad_stop:\n  if (n) t->pc = pc;\n  return n;\n}\n"
+    end
+
+    # A proven true header and the following read can retire as a pair.
+    # No loop locals are live here. Publish the byte in the frame and
+    # let the ordinary successor check the budget before its own turn.
+    private def short_read(io : IO, head : Int32, test : PrefixBound, read : PrefixRead) : Nil
+      load = head + 1
+      target = @local_edges[load].target
+      index = "t->v[#{test.index}]"
+      bound = "t->v[#{test.bound}]"
+      io << "  if (limit - n >= 2 && #{index} >= 0 && #{index} < #{bound} && #{bound} <= t->read_count) {\n"
+      io << "#if AD_PROFILE\n    lane->trace[n] = #{head};\n    lane->trace[n + 1] = #{load};\n#endif\n"
+      io << "    n += 2;\n    t->v[#{read.dst}] = ((unsigned char *)&r->pool)[4 * t->read_base + #{index}];\n"
+      io << "    pc = #{target};\n"
+      io << (@local_edges.has_key?(target) ? "    goto ad_pc#{target};\n" : "    goto ad_stop;\n")
+      io << "  }\n"
     end
 
     # Cut every backedge. In the remaining DAG, charge one turn plus

@@ -1401,7 +1401,9 @@ path must use ordinary guards. It never grants a free instruction.
 
 On a taken backedge, require a bound above one and at least that many
 turns left. The same budget test also admits a fresh or resumed visit
-to a proven read header. Otherwise enter the ordinary guarded label.
+to a proven read header. With fewer turns, a fresh or resumed header
+can still qualify for a [two-turn read](#guarding-a-private-read-loop).
+All other visits use ordinary guards.
 Within the second copy every forward edge to another copy decreases the bound
 by at least one. A zero-bound destination rechecks the budget, and a
 backedge always makes a fresh decision. This covers branches, inner
@@ -1563,13 +1565,25 @@ A [first visit](FRONTIER_SDD.md#first-read-iteration) from the span
 selector or an ordinary predecessor can use that same entry. Only a
 header with a prefix proof qualifies. Test the remaining budget against
 the same longest-path bound as the backedge before charging the header.
-If the budget is short, fall through to the original per-turn check.
-If the prefix test fails, jump straight to that check, bypassing the
-admission test. Neither test changes the frame, trace or turn count.
-The header was already a fast entry, so its checkpoint includes every
+If the full entry fails its prefix test, jump to the per-turn check
+without trying the short entry. Neither test changes the frame,
+trace or turn count. The header's checkpoint already includes every
 word that the snapshot may publish. An ordinary resume inside the loop
-starts without a proof. Re-entering at the header after a retry takes
-a fresh snapshot from the restored frame.
+starts without a proof. A retry evaluates the entry conditions again
+using the restored frame.
+
+With less than the full bound, the [short entry](FRONTIER_SDD.md#short-read-entry)
+requires at least two turns left and `0 <= i < bound <= read_count`.
+This proves both the true branch and its immediate read. Record both
+sites in order when profiling, charge two turns and write the byte
+directly to the original destination in the frame. No loop snapshot
+is live. Install the successor and check the budget before executing
+it. If exactly two turns were available, stop there. The same frame
+word was already in the checkpoint for the ordinary read, so a shorter
+retry can undo it. No proof follows the pair into the successor.
+With one turn left the ordinary header can still execute. An empty
+range or failed bound also uses the original checks, preserving the
+first failing turn and its detail.
 
 A direct load needs all of the following conditions.
 
@@ -1603,7 +1617,7 @@ reach the read. The offset lives in an automatic scalar shared
 by disjoint guarded loops. Each such entry sets it before use.
 
 Refill, relocation and suspension cannot execute as private steps.
-A short budget or any exit to the ordinary path drops the proof.
+An exit to the ordinary path drops the proof.
 The next fast entry checks the current frame and current prefix again.
 Recheck the [refusal cases](../spec/native/adamas_scheduler_linux_spec.cr)
 when changing local edge definitions, write masks or direct jumps.

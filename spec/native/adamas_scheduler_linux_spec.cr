@@ -684,7 +684,8 @@ describe "Linux scheduler no alloc publication" do
       head = guard.not_nil![1]
       cost = body.match(/limit - n >= (\d+)\) goto ad_loop#{head};/).not_nil![1]
       body.should contain("case #{head}: goto ad_first#{head};")
-      body.should contain("ad_first#{head}:\n  if (limit - n >= #{cost}) goto ad_enter#{head};\nad_pc#{head}:\n  if (n >= limit) goto ad_stop;")
+      body.should contain("ad_first#{head}:\n  if (limit - n >= #{cost}) goto ad_enter#{head};\n  if (limit - n >= 2 &&")
+      body.should contain("ad_pc#{head}:\n  if (n >= limit) goto ad_stop;")
       body.partition("ad_first#{head}:")[0].should contain("if (pc == #{head}) goto ad_first#{head};")
       read = head.to_i + 1
       body.should contain("case #{read}: goto ad_pc#{read};")
@@ -710,6 +711,13 @@ describe "Linux scheduler no alloc publication" do
       peer.should contain("__builtin_add_overflow(ad_v#{index}, 1,")
       body.should contain("__builtin_add_overflow(t->v[#{index}], 1,")
       dst = load.not_nil![1]
+      # A short entry may retire just the test and read. Neither the
+      # copied locals nor the next action are authorized by this check.
+      short = body.partition("ad_first#{head}:")[2].partition("ad_pc#{head}:")[0]
+      short.should contain("if (limit - n >= 2 && t->v[#{index}] >= 0 && t->v[#{index}] < t->v[#{bound}] && t->v[#{bound}] <= t->read_count) {")
+      short.should contain("lane->trace[n] = #{head};\n    lane->trace[n + 1] = #{read};\n#endif\n    n += 2;")
+      short.should contain("t->v[#{dst}] = ((unsigned char *)&r->pool)[4 * t->read_base + t->v[#{index}]];\n    pc = #{read + 1};\n    goto ad_pc#{read + 1};")
+      body.should contain("ad_pc#{read + 1}:\n  if (n >= limit) goto ad_stop;")
       body.should contain("ad_v#{dst} = t->v[#{dst}];")
       body.partition("ad_flush:")[2].should contain("t->v[#{dst}] = ad_v#{dst};")
       diagnostic = result.diagnostic.not_nil!

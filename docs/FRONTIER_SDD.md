@@ -30,7 +30,8 @@ when a peer reaches a visible operation early.
 across up to 256 complete FIFO rounds.
 [Private loops](#private-instruction-cost) can share a budget check
 after a taken backedge or on the [first iteration](#first-read-iteration)
-of a proven buffer loop.
+of a proven buffer loop. A [short entry](#short-read-entry) can
+share a check over just the header and its first byte.
 [Frame updates](#frame-updates) publish the next instruction when
 a private span stops. [Loop locals](#loop-local-writes) defer selected
 scalar writes until the next guarded turn, handoff or failure.
@@ -2148,6 +2149,125 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     shorter path that checks the budget again after the header and
     load. Reject any change to the stopping state, even one turn.
     Refresh on changes to lowering, runtime, target, layout, workload
+    or host conditions.
+
+    <a id="short-read-entry"></a>
+
+34. **Short private read entry.** Compared with `d551509e`, the
+    [emitter](../src/adamas_v2/native/scheduler/backend.cr) now handles
+    a proven loop header and its first load together when the remaining
+    budget cannot cover a full trip. Require two turns and a true comparison
+    within the initialized prefix. Charge both sites, store the byte in
+    the frame and check the budget before the successor. The
+    [entry rules](ADAMAS_SCHEDULER_SDD.md#guarding-a-private-read-loop)
+    keep the ordinary path for a single remaining turn, failed bounds
+    and an interior resume. The full loop threshold stays at 19 for
+    the regional monitor. No checkpoint, ABI or queue layout changed.
+
+    **Stopping states.** At widths 1 and 256, ASan and UBSan compared
+    each version with single-turn execution at all budgets from 0 to
+    256. Each width and mode covered 550 fixtures, 141,350 budget
+    comparisons and 29,070 retry pairs. A separate profile run with
+    private counters compared 340,367 calls per width, including
+    speculative spans. It checked the trace prefix and untouched
+    suffix. Mutants admitting the load with one turn left or charging
+    only one turn both failed at the header and its predecessor.
+
+    Eight suites matched all 5,610,076 FIFO turns across 18,174 cases,
+    including cancellation, rollback, a failing second read and competing
+    errors. All 82,290 controls agreed with the oracle. Profiles agreed
+    on every field. Both builds passed the no-allocation and import
+    checks on all 240 regular and profiled objects across Darwin arm64
+    release and Linux x86-64 and arm64 debug and release. Darwin heap
+    observers saw no allocation or release inside the Adamas exports.
+    The regression run passed 694 Crystal examples, five profile tests
+    and 49 Linux clients in each of four target and mode combinations.
+
+    **Committed loads.** On 24 inputs at one byte per read, 21,992
+    of 31,732 attempts took the short path. After rollback and replay,
+    it accounted for 20,600 of 24,576 loads. Another 254 used the full
+    loop, 2,832 resumed at the checked read and 890 ran in the dispatcher.
+    The combined direct share rose from 1.03% to 84.86% at one byte,
+    from 28.04% to 69.17% at four and from 91.10% to 92.68% at 256.
+    Counts of full-loop and dispatcher loads stayed identical at every
+    width. Of the short entries, 2,622 exhausted the budget on the load
+    itself at width one.
+
+    **Linked Darwin arm64 code.** With one low byte and no active
+    incident, count from the header through the taken budget branch.
+    At two turns the path to the stop before PC 63 shrank from 27 to
+    23 instructions. At eight turns it fell from 60 to 56 before PC 82.
+    Check the retired turn count in `w19` as well as branch targets.
+    Stopping before the low counter increment would count only five
+    turns. With 14 and 32 turns, arrival at the loop exit took 96
+    and 52 instructions against 98 and 52. Go and Rust have no such
+    turn budget. Their one-byte paths to loop exit took 20 and 15
+    instructions with different starting conditions.
+
+    At width 256, steady low/high, opening and closing paths took
+    28/33/43/32 instructions against 28/31/43/32 previously, 18/16/20/21
+    in Go and 15/15/21/18 in Rust. The high path gained a branch and
+    two instructions. Object text grew by 64 bytes at every width.
+    These are selected static paths, with no cycle or frequency claim.
+
+    **Isolated span.** The one-byte harness reproduced the release
+    objects and verified identical text after exposing both span
+    symbols. Each link order agreed on all 1,028 byte-state and
+    budget combinations. For each budget and link order it timed
+    768 mirrored pairs across four states with equal frame setup.
+    Positive values below mean less time. The absolute median change
+    in same-function controls stayed below 0.01%.
+
+    | Turns left | Previous linked first, saved % | Candidate linked first, saved % |
+    | ---: | ---: | ---: |
+    | 2 | 0.00 | 3.59 |
+    | 8 | 3.16 | 3.16 |
+    | 14 | 1.17 | 2.74 |
+    | 18 | -2.43 | -0.85 |
+    | 19 | 0.00 | 0.00 |
+    | 32 | 0.00 | 0.00 |
+
+    **Whole reports.** Four balanced series timed 110,592 reports
+    on a shared M2 Max while other builds were active. Each report
+    covered four ready socket streams of 256 bytes each. Median times
+    in µs use the median of four series medians. Savings use the median
+    of 96 paired percentage reductions per width. They can differ in
+    sign from a comparison of separate medians. Rounds reuse inputs.
+    Go 1.27.5 used one processor and Rust 1.100.1 used Tokio 1.55.1
+    on one thread. The matched preloaded profiles recorded four
+    admission polls and zero readiness polls per report.
+
+    | Read B | Previous | Adamas | Go | Rust | Saved % | Wins / 96 |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 393.36 | 392.26 | 303.61 | 423.35 | -0.18 | 40 |
+    | 2 | 210.14 | 211.47 | 156.11 | 211.74 | -0.51 | 32 |
+    | 3 | 151.90 | 152.41 | 105.75 | 137.83 | -0.14 | 44 |
+    | 4 | 119.45 | 119.25 | 82.42 | 98.87 | 0.00 | 48 |
+    | 8 | 71.30 | 72.71 | 46.79 | 48.55 | -0.36 | 41 |
+    | 16 | 45.86 | 44.80 | 29.62 | 30.28 | -0.05 | 45 |
+    | 24 | 35.40 | 35.75 | 23.72 | 25.53 | -0.11 | 46 |
+    | 32 | 29.94 | 29.64 | 20.71 | 19.71 | -0.36 | 40 |
+    | 64 | 22.34 | 22.70 | 16.09 | 15.54 | -0.82 | 36 |
+    | 128 | 18.00 | 18.33 | 13.33 | 13.41 | -0.71 | 40 |
+    | 255 | 18.41 | 18.31 | 13.93 | 13.03 | -0.43 | 43 |
+    | 256 | 16.41 | 16.41 | 12.42 | 11.85 | 0.18 | 51 |
+
+    **Decision.** Keep the short entry for its local gain at eight
+    and fourteen turns. At eight turns the isolated median fell from
+    5.41 to 5.22 ns in both link orders. The change at eighteen turns
+    went the other way. Whole reports at one and two bytes lost time
+    in all four series. At one byte, the series medians of paired
+    savings were -0.08%, -0.28%, -0.37% and -0.41%. The middle half
+    of the 96 paired savings spanned -1.16% to +0.72%. Only width 256
+    gained in every series. There is no general latency win.
+
+    The one-byte profile still made 1,024 reads with a median of
+    1,054 outer scheduler entries and 777 quantum batches. On the
+    selected PC 61 route the span prologue and initial dispatch still
+    took 34 instructions before reaching the header. Next count actual
+    span entries by PC, including retries, and measure that selection
+    cost before specializing frequent resumes. Refresh these results
+    after changes to lowering, runtime, toolchain, layout, workload
     or host conditions.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
