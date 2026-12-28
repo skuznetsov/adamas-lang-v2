@@ -319,9 +319,9 @@ module AdamasV2
     # both forms from the same expression, including any branch prefix.
     private def local_case(index : Int32, target : Int32, alternate : Int32? = nil,
                            *, linear = false, checked = true, writes = 0_u64, pinned = 0_u64,
-                           & : String -> String) : Nil
-      @cases[index] = yield "t->pc"
-      @local_edges[index] = LocalEdge.new(target, yield("pc"), alternate, linear, checked, writes, pinned)
+                           & : String, Bool -> String) : Nil
+      @cases[index] = yield "t->pc", false
+      @local_edges[index] = LocalEdge.new(target, yield("pc", true), alternate, linear, checked, writes, pinned)
     end
 
     private def jump(index : Int32, target : Int32) : Nil
@@ -333,14 +333,14 @@ module AdamasV2
     end
 
     # Private scalar references always use literal t->v[slot] operands.
-    # A helper that writes through a slot number or a range bypasses
-    # these operands. Keep its entire destination in the real frame.
-    private def emit_local(action : String, dst : Int32, *, width = 1, indirect = false, checked = true) : Nil
+    # A range copy bypasses these operands. Keep every word of its
+    # destination in the frame, even on an exit from a nested loop.
+    private def emit_local(dst : Int32, *, width = 1, checked = true, & : Bool -> String) : Nil
       index = reserve
       writes = (UInt64::MAX >> (64 - width)) << dst
-      pinned = indirect || width != 1 ? writes : 0_u64
-      local_case(index, index + 1, linear: true, checked: checked, writes: writes, pinned: pinned) do |pc|
-        "#{pc} = #{index + 1}; #{action}"
+      pinned = width == 1 ? 0_u64 : writes
+      local_case(index, index + 1, linear: true, checked: checked, writes: writes, pinned: pinned) do |pc, private_step|
+        "#{pc} = #{index + 1}; #{yield private_step}"
       end
     end
 
@@ -548,7 +548,7 @@ module AdamasV2
         end
         slot = previous.try(&.slot) || allocate(target, value.kind)
         @frame.locals[name] = Local.new(slot, value.kind)
-        emit_local(assign_value(slot, value), slot, width: value.kind.width, checked: false)
+        emit_local(slot, width: value.kind.width, checked: false) { assign_value(slot, value) }
         value = frame_value(slot, value.kind)
       when .nop?
         value = Value.new("0", Kind::Unit)

@@ -278,13 +278,25 @@ static void ad_buffer_release(ad_run *r, ad_task *t)
     t->read_capacity = t->read_count = 0;
 }
 
-static void ad_buffer_get(ad_run *r, ad_task *t, int index, int dst)
+/* A private turn passes a compiler-allocated word or its loop local.
+ * Check the current prefix before touching the byte or the destination.
+ * The destination address never escapes this turn. */
+static inline __attribute__((always_inline)) void ad_buffer_load(ad_run *r, ad_task *t, int index, int32_t *dst)
 {
-    if ((unsigned)index >= (unsigned)t->read_count || !ad_local(dst)) {
+    if ((unsigned)index >= (unsigned)t->read_count) {
         ad_fail(r, AD_INVALID, index);
         return;
     }
-    t->v[dst] = ((unsigned char *)&r->pool)[4 * t->read_base + index];
+    *dst = ((unsigned char *)&r->pool)[4 * t->read_base + index];
+}
+
+static void ad_buffer_get(ad_run *r, ad_task *t, int index, int dst)
+{
+    if (!ad_local(dst)) {
+        ad_fail(r, AD_INVALID, index);
+        return;
+    }
+    ad_buffer_load(r, t, index, &t->v[dst]);
 }
 #endif
 

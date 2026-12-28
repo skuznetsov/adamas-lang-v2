@@ -440,6 +440,10 @@ The typed chain checks `ad_hold_typed_await`, `ad_fail_await`,
 `ad_observe_join`, `ad_finish_await` and `ad_step` on its own dispatcher.
 Block input checks `ad_buffer_init`, `ad_buffer_get`, `ad_buffer_release`,
 `ad_read_into`, `ad_read_progress` and `ad_replay_read_into`.
+For [private reads](ADAMAS_SCHEDULER_SDD.md#checked-private-buffer-reads)
+the checked load is already inline in `ad_span` before optimization.
+The Linux test injects `malloc` there too and checks that ordinary
+dispatch still calls the validated slot helper.
 [Local turns](ADAMAS_SCHEDULER_SDD.md#continuing-local-turns) add
 `ad_local_allowed`, `ad_local_next` and the profiled `ad_profile_dispatch`.
 Each injected call must prevent publication with `NoAllocUnproven`. For

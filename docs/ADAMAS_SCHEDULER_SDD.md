@@ -1416,11 +1416,11 @@ private edge. After cutting backedges, intersect the writes along forward
 paths to another fast backedge, taking the union of the results for all
 entry points. This prefers repeatedly written values. It gives no right
 to skip initialization or to assume a path will complete. Remove every
-word in an indirect or multiword destination across the entire reachable
-copy, including exit paths. A buffer read names its destination by index.
-A tuple assignment snapshots its operands before copying a range. Neither
-may silently update a promoted word through an alias. If more than eight
-candidates remain, keep the whole frame.
+word in a multiword destination across the entire reachable copy,
+including exit paths. A tuple assignment snapshots its operands before
+copying a range by slot number. That copy must never silently update a
+promoted word through an alias. If more than eight candidates remain,
+keep the whole frame.
 
 At any fast instruction, the logical frame consists of the selected
 locals overlaid on the physical frame. Three rules maintain this invariant.
@@ -1455,6 +1455,35 @@ The [Linux tests](../spec/native/adamas_scheduler_linux_spec.cr) inspect
 the generated entry, tail and error paths. The [measurement](FRONTIER_SDD.md#loop-local-writes)
 compares all stop states in the monitored cases and records the cost of
 short trips.
+
+### Checked private buffer reads
+
+The [expression emitter](../src/adamas_v2/native/scheduler/expressions.cr)
+allocates an in-range scalar destination. Ordinary dispatch passes its
+slot number to `ad_buffer_get`, which still validates the slot. A private
+step passes the address of that literal frame operand directly to
+[`ad_buffer_load`](../src/adamas_v2/native/scheduler/runtime.c).
+On a promoted path the same operand denotes the C local. Inlining the
+load exposes both the checked access and the store to the optimizer.
+The pointer is used only for this store and never escapes.
+
+Both forms compare the unsigned index with the current nonnegative
+`read_count` on every access. A negative index or a position at or
+beyond that prefix fails even inside the reserved capacity. On success
+the unsigned byte becomes an Int32. On failure the helper records
+`AD_INVALID` with the original signed index and leaves the destination
+unchanged. This differs from a checked arithmetic builtin that writes
+its result on overflow. The same immediate exit publishes the latest
+value in either case, including an earlier successful load in this
+trial. No turn, queue operation, error check or rollback point moves.
+The allocation proof still traverses both dispatchers.
+
+The [hosted tests](../spec/native/adamas_scheduler_buffer_bounds_spec.cr)
+exercise short prefixes, high bytes and faults with a live peer.
+The [Linux test](../spec/native/adamas_scheduler_linux_spec.cr) checks
+the promoted address, exit publication and pre-optimization IR.
+The [read study](FRONTIER_SDD.md#private-buffer-reads) separates
+inlining, frame traffic and the prefix check on one workload.
 
 ## Initializing run storage
 

@@ -29,9 +29,9 @@ module AdamasV2
       frame_value(dst, kind)
     end
 
-    private def local_output(node : SyntaxNode, *, indirect = false, & : Int32 -> String) : Value
+    private def local_output(node : SyntaxNode, & : Int32, Bool -> String) : Value
       dst = allocate(node)
-      emit_local(yield(dst), dst, indirect: indirect)
+      emit_local(dst) { |private_step| yield dst, private_step }
       frame_value(dst, Kind::Int)
     end
 
@@ -78,7 +78,7 @@ module AdamasV2
         @frame.depth += 1
         rhs = condition(args.last)
         @frame.depth -= 1
-        emit_local("t->v[#{dst}] = #{rhs};", dst, checked: false)
+        emit_local(dst, checked: false) { "t->v[#{dst}] = #{rhs};" }
         test = node.kind.and? ? "t->v[#{dst}]" : "!t->v[#{dst}]"
         local_branch(branch, test, branch + 1, @cases.size, "t->v[#{dst}] = #{lhs}; ", 1_u64 << dst)
         return Value.new("t->v[#{dst}]", Kind::Bool)
@@ -128,7 +128,15 @@ module AdamasV2
           if node.name == "[]" && args.size == 2
             if read_buffer?(args.first)
               index = integer(args.last)
-              return local_output(node, indirect: true) { |dst| "ad_buffer_get(r, t, #{index}, #{dst});" }
+              return local_output(node) do |dst, private_step|
+                # The allocated word is in range. Expose its literal operand
+                # to the private loop so a promoted destination stays local.
+                if private_step
+                  "ad_buffer_load(r, t, #{index}, &t->v[#{dst}]);"
+                else
+                  "ad_buffer_get(r, t, #{index}, #{dst});"
+                end
+              end
             end
             value = expression(args.first)
             index = args.last.integer_literal.try(&.int32_value)

@@ -544,6 +544,50 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  it "inlines a checked prefix read into the private span and proves that body before publication" do
+    source = <<-ADM
+      fun scan(feed : BorrowedInt32, limit : Int32) : Int32 no alloc
+        scope do
+          child = spawn do
+            buffer = StaticArray(UInt8, 64).uninitialized
+            n = await feed.read_into(buffer)
+            i = 0
+            sum = 0
+            while i < n
+              byte = buffer[i]
+              sum += byte
+              i += 1
+            end
+            sum
+          end
+          i = 0
+          while i < limit
+            i += 1
+          end
+          child.join
+        end
+      end
+      ADM
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-private-read") do |dir|
+      path, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_span")
+      result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path)
+      LinuxSchedulerSpec.step(ir).should contain("@ad_buffer_get(")
+      span = File.read(ir)[/^define internal [^\n]*@ad_span\(.*?^\}/m]
+      span.should_not contain("@ad_buffer_get(")
+      span.should_not contain("@ad_buffer_load(")
+      span.should contain("load i8,")
+      body = File.read("#{ir}.c")[/^static int ad_span\([^\n]*\) \{\n.*?^\}/m]
+      body.should contain("ad_buffer_load(r, t, ")
+      dst = body.match(/ad_buffer_load\(r, t, [^,]+, &ad_v(\d+)\);/).not_nil![1]
+      body.should contain("ad_v#{dst} = t->v[#{dst}];")
+      body.partition("ad_flush:")[2].should contain("t->v[#{dst}] = ad_v#{dst};")
+      diagnostic = result.diagnostic.not_nil!
+      diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+      diagnostic.message.should contain("unverified call malloc in ad_span")
+      Dir.children(dir).sort.should eq(%w(main.adm tools))
+    end
+  end
+
   it "selects a private PC only on span entry, including loop backedges" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-private-span") do |dir|
       source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/quantum.adm"))

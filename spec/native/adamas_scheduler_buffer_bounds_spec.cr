@@ -156,6 +156,58 @@ describe "task-local read buffers" do
       scheduler_selectors: [] of Int32, replay: true)
   end
 
+  it "sums high bytes and reports the signed prefix fault with a live peer" do
+    program = <<-ADM
+      fun scan_prefix(feed : BorrowedInt32, start : Int32, limit : Int32) : Int32 no alloc
+        buffer = StaticArray(UInt8, 256).uninitialized
+        count = await feed.read_into(buffer)
+        scope do
+          peer = spawn do
+            j = 0
+            while j < 600
+              j += 1
+            end
+            j
+          end
+          i = start
+          sum = 0
+          while i < limit
+            byte = buffer[i]
+            sum += byte
+            i += 1
+          end
+          sum + count + peer.join
+        end
+      end
+      ADM
+    client = <<-C
+      #include "scalar_export.h"
+      #include <fcntl.h>
+      #include <unistd.h>
+      int main(void) {
+        unsigned char bytes[128];
+        for (int i = 0; i < 128; ++i) bytes[i] = 128 + i;
+        for (int n = 0; n <= 128; ++n) for (int mode = 0; mode < 3; ++mode) {
+          int p[2];
+          if (pipe(p) || fcntl(p[0], F_SETFL, O_NONBLOCK) ||
+              write(p[1], bytes, n) != n || close(p[1])) return 1;
+          int32_t fd = p[0], start = mode == 2 ? -1 : 0;
+          struct scan_prefix_profile_result out;
+          int rc = scan_prefix_profile(&fd, start, n + (mode == 1), &out);
+          if (fd != -1 || out.cleanup) return 2;
+          if (!mode) {
+            if (rc || out.detail || out.value != 600 + n + n * (255 + n) / 2) return 3;
+            if (n >= 96 && out.metrics.max_quantum != 256) return 4;
+          } else if (rc != SCAN_PREFIX_PROFILE_INVALID || out.value ||
+                     out.detail != (mode == 1 ? n : -1)) return 5;
+        }
+        return 0;
+      }
+      C
+    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", program, client,
+      scheduler_selectors: [396, 399, 406, 417], profile: true)
+  end
+
   it "shares the last word with FIFO admission in either reservation order" do
     program = <<-ADM
       fun pool_edge(feed : BorrowedInt32, before : Int32, after : Int32) : Int32 no alloc
