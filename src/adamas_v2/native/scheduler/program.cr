@@ -323,17 +323,19 @@ module AdamasV2
     # A private action cannot read the published PC or suspend. Render
     # both forms from the same expression, including any branch prefix.
     private def local_case(index : Int32, target : Int32, alternate : Int32? = nil,
-                           *, linear = false, checked = true, writes = 0_u64, pinned = 0_u64, prefix : PrefixFact? = nil,
+                           *, writes : UInt64, linear = false, checked = true, pinned = 0_u64, prefix : PrefixFact? = nil,
                            & : String, Bool -> String) : Nil
       @cases[index] = yield "t->pc", false
       @local_edges[index] = LocalEdge.new(target, yield("pc", true), alternate, linear, checked, writes, pinned, prefix)
     end
 
     private def jump(index : Int32, target : Int32) : Nil
-      local_case(index, target, checked: false) { |pc| "#{pc} = #{target};" }
+      local_case(index, target, writes: 0_u64, checked: false) { |pc| "#{pc} = #{target};" }
     end
 
-    private def local_branch(index : Int32, test : String, yes : Int32, no : Int32, prefix = "", writes = 0_u64, bound : PrefixBound? = nil) : Nil
+    private def local_branch(index : Int32, test : String, yes : Int32, no : Int32, store : Tuple(Int32, String)? = nil, bound : PrefixBound? = nil) : Nil
+      prefix = store ? "t->v[#{store[0]}] = #{store[1]}; " : ""
+      writes = store ? 1_u64 << store[0] : 0_u64
       local_case(index, yes, no, checked: false, writes: writes, prefix: bound) { |pc| "#{prefix}#{pc} = #{test} ? #{yes} : #{no};" }
     end
 

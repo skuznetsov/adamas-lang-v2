@@ -81,7 +81,7 @@ module AdamasV2
         @frame.depth -= 1
         emit_local(dst, checked: false) { "t->v[#{dst}] = #{rhs};" }
         test = node.kind.and? ? "t->v[#{dst}]" : "!t->v[#{dst}]"
-        local_branch(branch, test, branch + 1, @cases.size, "t->v[#{dst}] = #{lhs}; ", 1_u64 << dst)
+        local_branch(branch, test, branch + 1, @cases.size, {dst, lhs})
         return Value.new("t->v[#{dst}]", Kind::Bool)
       when .call_with_block?
         call, block = args

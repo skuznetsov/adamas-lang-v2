@@ -9,6 +9,9 @@
 #include "kernel.h"
 #include "runtime.c"
 #include "channels.c"
+/* The synthetic span below writes both ends of the frame. */
+#define AD_CHECKPOINT_FIRST 0
+#define AD_CHECKPOINT_WORDS AD_LOCALS
 #include <quantum.c>
 #include <assert.h>
 

@@ -19,7 +19,7 @@ static void ad_zero(void *data, size_t bytes)
 /* Publish initialized prefixes rather than clearing all 64 task slots
  * and the pool. The wrapper writes plan/metrics before admission. The
  * root needs all its locals even when it takes no arguments, since spawn
- * and the quantum checkpoint copy the entire local array. */
+ * copies the entire local array. */
 static void ad_init(ad_run *r)
 {
     ad_zero(&r->tasks[0], sizeof(r->tasks[0]));

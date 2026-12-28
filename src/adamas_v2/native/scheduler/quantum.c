@@ -1,10 +1,13 @@
 /* Every member of the runnable FIFO must advance by the same number of
  * frame-local turns. No queue or task state changes during a trial. */
 enum { AD_LANES = 4, AD_QUANTUM = 256 };
+_Static_assert(AD_CHECKPOINT_FIRST >= 0 && AD_CHECKPOINT_WORDS >= 0 &&
+               AD_CHECKPOINT_FIRST + AD_CHECKPOINT_WORDS <= AD_LOCALS,
+               "checkpoint must fit the task frame");
 typedef struct {
     ad_task *task;
     int pc;
-    int32_t v[AD_LOCALS];
+    int32_t v[AD_CHECKPOINT_WORDS ? AD_CHECKPOINT_WORDS : 1];
 #if AD_PROFILE
     int trace[AD_QUANTUM];
 #endif
@@ -17,7 +20,7 @@ static void ad_restore_lane(const ad_lane *lane)
 {
     ad_task *t = lane->task;
     t->pc = lane->pc;
-    for (int j = 0; j < AD_LOCALS; ++j) t->v[j] = lane->v[j];
+    for (int j = 0; j < AD_CHECKPOINT_WORDS; ++j) t->v[AD_CHECKPOINT_FIRST + j] = lane->v[j];
 }
 
 static void ad_quanta(ad_run *r, ad_task *current)
@@ -52,7 +55,7 @@ static void ad_quanta(ad_run *r, ad_task *current)
             ad_task *t = lane->task;
             lane->pc = t->pc;
             /* The stack checkpoint and the live frame are disjoint. */
-            for (int j = 0; j < AD_LOCALS; ++j) lane->v[j] = t->v[j];
+            for (int j = 0; j < AD_CHECKPOINT_WORDS; ++j) lane->v[j] = t->v[AD_CHECKPOINT_FIRST + j];
             int steps = ad_span(r, lane, q);
             touched = i + 1;
             if (r->error || steps < 2) goto rollback;

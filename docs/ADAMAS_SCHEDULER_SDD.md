@@ -1273,9 +1273,10 @@ The equivalence argument applies to each committed group separately.
    An effect is executed only by the ordinary dispatcher. The equal
    prefix preserves the logical distance to cancellation and completion.
 3. A trial may write a checked arithmetic destination before detecting
-   overflow. A checkpoint includes all 64 words and the program counter
-   of each touched task. Rollback also restores the first error and its
-   detail. The original FIFO determines which error, if any, escapes.
+   overflow. A checkpoint includes the program counter and the
+   [private write range](#private-checkpoints) of each touched task.
+   Rollback also restores the first error and its detail. The original
+   FIFO determines which error, if any, escapes.
    The original checkpoints survive until commit, including during
    prefix replay. No trial updates the caller's metrics. On commit the
    first dispatch has already been charged, and the running task's
@@ -1295,10 +1296,11 @@ commit at most 256 turns each, so `count * q` is at most 1,024.
 The profiled span writes trace indices below its limit. Only entries
 in `[0, q)` can be read after a commit.
 
-The checkpoint array occupies 1,088 bytes on the supported 64-bit
-targets. Profile builds use 5,184 bytes including the four bounded
-traces, up from 1,600. This temporary stack storage is separate from
-`ad_run` and compiler-generated locals. The ordinary layout is unchanged.
+The checkpoint array occupies at most 1,088 bytes on the supported
+64-bit targets. Profile builds use at most 5,184 bytes including the
+four bounded traces. This temporary stack storage is separate from
+`ad_run` and compiler-generated locals. The task and export layouts
+are unchanged.
 The compiler still checks the whole invocation and final object. The
 [Linux tests](../spec/native/adamas_scheduler_linux_spec.cr) inject a
 forbidden allocation into each helper. The [two-loop client](../spec/native/fixtures/hosted_scheduler/quantum.c)
@@ -1309,6 +1311,38 @@ replay of a 255-turn prefix, failure at each doubling and across successive
 groups at the cap, duplicate entries and oversized groups. A [competing-error test](../spec/native/adamas_scheduler_local_steps_spec.cr)
 changes one iteration to swap the first error between an invalid buffer
 index and a checked overflow.
+
+## Private checkpoints
+
+The [emitter](../src/adamas_v2/native/scheduler/backend.cr) takes the
+union of the 64-bit destination masks of **all** private edges in the
+final program. This includes every task, temporary, side entry and
+checked exit, even an exit after a join. It uses the smallest single
+interval covering that union. Its endpoints are constants. Interior
+holes cost a copy but require no runtime test. A program with no private
+stores needs only a PC. C reserves one unused array element in that
+case and both copy loops have zero iterations.
+
+[Lowering](../src/adamas_v2/native/scheduler/program.cr) requires a
+write mask for each private case. A jump has none. A short-circuit
+store and its mask use the same destination. A multiword copy marks
+every destination, including word 63 if reached. A checked operation
+marks its output even when the operation can fail. Loop locals come
+from these same masks, so every word they publish, including on a
+partial exit, is covered. The set of words written on every backedge
+alone would miss other entries and failing destinations.
+
+For a single private turn every word outside the interval stays
+unchanged. Composition preserves this property up to a stop or
+failure. The [runtime](../src/adamas_v2/native/scheduler/quantum.c)
+uses the same offset and width in both directions and retains the
+original snapshot through shortening and replay. Restoring the
+interval and PC therefore recovers all 64 words and the entry PC,
+including on a second failure. Error and detail still belong to the
+group. The [Linux test](../spec/native/adamas_scheduler_linux_spec.cr)
+checks an empty write set, a nonzero start and an aggregate at the
+upper bound. Any new private store or exit publication must extend
+the masks before it can use this path.
 
 ## Direct transitions within a quantum
 
@@ -1536,7 +1570,7 @@ follows a defining write. Reads include copies, cleanup and error exits.
 
 | Storage | Why the first read is defined |
 |---|---|
-| Root and run controls | Clear the entire root before writing arguments. Spawn and speculative checkpoints copy all 64 locals. Reset queue indices, counts, pool usage, ticket, error, detail and cleanup before admission can fail. |
+| Root and run controls | Clear the entire root before writing arguments. Spawn copies all 64 locals. A checkpoint can cover any subrange, including the entire frame. Reset queue indices, counts, pool usage, ticket, error, detail and cleanup before admission can fail. |
 | Optional state | Reset the full held and pending arrays, buffer usage, I/O waiter mask, replay EOF mask and Darwin timebase when present. The wrapper installs the plan or initializes the caller's metrics before use. |
 | Descriptors | Before the first scheduler step, admission initializes the accepted prefix of descriptors and owners. Rejection never transfers host ownership. Index guards and traversal use `nfds`. |
 | Queue, creation order and scopes | Only the ready ring and the first `norder` entries are traversed. Enqueue and registration write each element first. Scope owners start at −1 for IDs 1 through 64. Entry defines the previous group and live count. Group zero has no scope record to visit. |

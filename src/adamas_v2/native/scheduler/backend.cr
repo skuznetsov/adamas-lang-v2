@@ -104,6 +104,15 @@ module AdamasV2
     # Only emit the same closed set of frame transitions as the ordinary
     # dispatcher. An unknown PC or a visible effect stops before execution.
     private def private_steps(io : IO) : Nil
+      # Any private PC can start a trial. Include checked destinations
+      # even on failure, all aggregate words and every possible flush.
+      # One interval covers the union without a mask walk at runtime.
+      writes = 0_u64
+      @local_edges.each_value { |edge| writes |= edge.writes }
+      first = writes.zero? ? 0 : writes.trailing_zeros_count
+      width = 64 - writes.leading_zeros_count - first
+      io << "#define AD_CHECKPOINT_FIRST #{first}\n"
+      io << "#define AD_CHECKPOINT_WORDS #{width}\n"
       io << {{ read_file("#{__DIR__}/quantum.c") }} << "\n"
       io << "static int ad_private_pc(int pc) {\n  switch (pc) {\n"
       @local_edges.each_key { |pc| io << "  case " << pc << ":\n" }

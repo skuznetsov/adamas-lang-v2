@@ -544,6 +544,53 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  it "bounds private checkpoints across tasks, checked exits and aggregate writes through word 63" do
+    loops = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/quantum.adm"))
+    high = <<-ADM
+      fun high(n : Int32) : Int32 no alloc
+        scope do
+          child = spawn do
+            1
+          end
+          i = 0
+          while i < n
+            i += 1
+            #{Array.new(59) { |j| "a#{j} = #{j}" }.join("\n")}
+            pair = {a0, i}
+          end
+          child.join
+        end
+      end
+      ADM
+    empty = <<-ADM
+      fun empty(n : Int32) : Int32 no alloc
+        scope do
+          spawn do
+            1
+          end
+          while n > 0
+            break
+          end
+          2
+        end
+      end
+      ADM
+    # The checked add after join writes word 6 even on overflow. In
+    # high, only the second word of the aggregate reaches the last slot.
+    [{loops, 2, 5}, {high, 1, 63}, {empty, 0, 0}].each do |source, first, words|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-checkpoint") do |dir|
+        profile, ir = LinuxSchedulerSpec.observe_ir(dir)
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: profile)
+        result.success?.should be_true, result.diagnostic.try(&.message)
+        generated = File.read("#{ir}.c")
+        generated.lines.select(&.starts_with?("#define AD_CHECKPOINT_")).should eq([
+          "#define AD_CHECKPOINT_FIRST #{first}",
+          "#define AD_CHECKPOINT_WORDS #{words}",
+        ])
+      end
+    end
+  end
+
   it "inlines a checked prefix read into the private span and proves that body before publication" do
     source = <<-ADM
       fun scan(feed : BorrowedInt32, limit : Int32) : Int32 no alloc
