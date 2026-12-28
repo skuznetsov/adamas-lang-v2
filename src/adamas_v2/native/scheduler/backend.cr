@@ -134,12 +134,21 @@ module AdamasV2
       io << "static int ad_span(ad_run *r, ad_lane *lane, int limit) {\n"
       io << "  ad_task *t = lane->task;\n  int32_t buffer[AD_LOCALS];\n"
       io << "  int pc = t->pc;\n  int n = 0;\n  if (r->error) return 0;\n  switch (pc) {\n"
-      @local_edges.each_key { |pc| io << "  case #{pc}: goto ad_pc#{pc};\n" }
+      @local_edges.each_key do |pc|
+        label = prefixes[pc]?.is_a?(PrefixBound) ? "ad_first" : "ad_pc"
+        io << "  case #{pc}: goto #{label}#{pc};\n"
+      end
       io << "  default: return 0;\n  }\n"
       @cases.each_index do |pc|
         next unless edge = @local_edges[pc]?
+        if prefixes[pc]?.is_a?(PrefixBound)
+          # A fresh or resumed header has no live loop locals. Admit it
+          # with the same bound as the backedge, before charging a turn.
+          # Both a short budget and a failed prefix guard reach ad_pc.
+          io << "ad_first#{pc}:\n  if (limit - n >= #{costs[pc]}) goto ad_enter#{pc};\n"
+        end
         io << "ad_pc#{pc}:\n  if (n >= limit) goto ad_stop;\n"
-        private_turn(io, pc, edge, costs, entries)
+        private_turn(io, pc, edge, costs, entries, prefixes)
       end
       words.each { |slot| io << "  int32_t ad_v#{slot};\n" }
       io << "  int32_t ad_offset;\n" unless prefixes.empty?
@@ -157,7 +166,7 @@ module AdamasV2
       @cases.each_index do |pc|
         next unless direct.includes?(pc)
         io << "ad_loop#{pc}:\n"
-        private_turn(io, pc, @local_edges[pc], costs, entries, words, prefixes[pc]?)
+        private_turn(io, pc, @local_edges[pc], costs, entries, prefixes, words)
       end
       unless words.empty?
         io << "ad_flush:\n"
@@ -219,7 +228,10 @@ module AdamasV2
     end
 
     private def private_turn(io : IO, pc : Int32, edge : LocalEdge,
-                             costs : Array(Int32), entries : Set(Int32), words : Array(Int32)? = nil, proof : PrefixFact? = nil) : Nil
+                             costs : Array(Int32), entries : Set(Int32), prefixes : Hash(Int32, PrefixFact),
+                             words : Array(Int32)? = nil) : Nil
+      # Only the guarded copy can consume a read or increment proof.
+      proof = words ? prefixes[pc]? : nil
       # A span starts with no error and stops at every failing edge.
       # The two proven replacements cannot set a new error. All other
       # actions keep their original error checks.
@@ -244,7 +256,10 @@ module AdamasV2
       # assignment is never evaluated again to select a branch.
       {edge.target, edge.alternate}.each do |target|
         next unless target && @local_edges.has_key?(target)
-        if target <= pc && entries.includes?(target)
+        if !words && prefixes[target]?.is_a?(PrefixBound)
+          io << "  if (pc == #{target}) goto ad_first#{target};\n"
+          next
+        elsif target <= pc && entries.includes?(target)
           label = words ? "ad_loop" : "ad_enter"
           io << "  if (pc == #{target} && limit - n >= #{costs[target]}) goto #{label}#{target};\n"
         elsif words && target > pc && costs[target] > 0

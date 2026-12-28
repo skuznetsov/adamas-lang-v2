@@ -678,6 +678,17 @@ describe "Linux scheduler no alloc publication" do
       body.should match(/ad_buffer_load\(r, t, [^\n]+; \}\n  if \(r->error\) goto ad_stop;/)
       guard = body.match(/ad_enter(\d+):\n  if \(t->v\[(\d+)\] < 0 \|\| t->v\[(\d+)\] > t->read_count\) goto ad_pc\1;/)
       guard.should_not be_nil
+      # Both a fresh visit from the preheader and a resume at the
+      # header must charge the same bound as a fast backedge. The
+      # checked fallback must not jump back into its own guard.
+      head = guard.not_nil![1]
+      cost = body.match(/limit - n >= (\d+)\) goto ad_loop#{head};/).not_nil![1]
+      body.should contain("case #{head}: goto ad_first#{head};")
+      body.should contain("ad_first#{head}:\n  if (limit - n >= #{cost}) goto ad_enter#{head};\nad_pc#{head}:\n  if (n >= limit) goto ad_stop;")
+      body.partition("ad_first#{head}:")[0].should contain("if (pc == #{head}) goto ad_first#{head};")
+      read = head.to_i + 1
+      body.should contain("case #{read}: goto ad_pc#{read};")
+      body.should_not contain("ad_first#{read}:")
       index = guard.not_nil![2]
       bound = guard.not_nil![3]
       body.should contain("#{guard.not_nil![0]}\n  ad_offset = t->v[#{index}] < t->v[#{bound}] ? 4 * t->read_base : 0;")
@@ -750,6 +761,7 @@ describe "Linux scheduler no alloc publication" do
         body.should_not contain(" > t->read_count) goto ad_pc"), program
         body.should_not contain("((unsigned char *)&r->pool)["), program
         body.should_not contain("ad_offset"), program
+        body.should_not contain("ad_first"), program
       end
     end
   end

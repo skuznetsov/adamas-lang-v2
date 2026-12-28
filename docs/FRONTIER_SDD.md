@@ -29,7 +29,8 @@ when a peer reaches a visible operation early.
 [Successful quanta](#successful-quanta) share one checkpoint per task
 across up to 256 complete FIFO rounds.
 [Private loops](#private-instruction-cost) can share a budget check
-across local instructions after a taken backedge.
+after a taken backedge or on the [first iteration](#first-read-iteration)
+of a proven buffer loop.
 [Frame updates](#frame-updates) publish the next instruction when
 a private span stops. [Loop locals](#loop-local-writes) defer selected
 scalar writes until the next guarded turn, handoff or failure.
@@ -1523,8 +1524,8 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     on 24 inputs per width. Each capture first reproduced the timed
     object. At 256 bytes, 22,425 of 24,787 loads used the proof after
     1,685 entry checks. At one byte, 12,663 entry checks covered zero
-    direct loads. The first iteration still runs on the checked path,
-    and a backedge can reach a loop that is already finished.
+    direct loads. In that build the first iteration ran on the checked
+    path, and a backedge could reach a loop that was already finished.
 
     The [refusal tests](../spec/native/adamas_scheduler_linux_spec.cr)
     cover non-strict comparisons, another index, decrement, mutation
@@ -2058,10 +2059,96 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     Refresh after changes to lowering, layout, workload, target,
     toolchain or host conditions.
 
-    Next measure why short reads spend so many turns on the checked
-    path. At one byte, 30,842 attempts ran in the ordinary span and
-    none reached the fast loop. Separate the first iteration from a
-    resumed or retried read before extending any proof to that path.
+    At one byte, 30,842 attempts ran in the ordinary span and none
+    reached the fast load. The first visit preceded the only edge
+    into the guarded copy. At the backedge the buffer was empty.
+
+    <a id="first-read-iteration"></a>
+
+33. **Guard the first read iteration.** Compared with `47f9d236`, the
+    [emitter](../src/adamas_v2/native/scheduler/backend.cr) can enter
+    the existing fast copy from an ordinary predecessor or on resume
+    at a proven read header. It requires the backedge's longest-path
+    budget and a fresh prefix check. A short budget or bad prefix
+    reaches the per-turn check with the original frame and budget.
+    Resuming at a read still calls the checked helper. The
+    [entry rules](ADAMAS_SCHEDULER_SDD.md#guarding-a-private-read-loop)
+    reuse the existing checkpoint, cancellation and error paths.
+
+    **Stopping states.** At widths 1 and 256, ASan and UBSan runs
+    compared 518 fixtures at every budget from 0 through 256, plus
+    5,808 retry pairs per width. The longest trip needs 19 turns.
+    A mutant admitting 18 consumed 19, reaching the next header
+    instead of stopping at PC 89. The same mutant also failed when
+    entering from the preceding instruction. Eight differential
+    suites matched 5,610,076 FIFO turns in 18,174 cases, including
+    rollback, cancellation and first errors. Both versions matched
+    all profile fields. The 82,290 control reports included early EOF,
+    typed errors and delayed peers. All 240 regular and profiled
+    Adamas objects passed allocation and import checks across Darwin
+    arm64 release and Linux x86-64 and arm64 debug and release.
+    The Darwin observer saw no allocation or release inside the
+    exports. The gate also passed 694 Crystal examples, five profile
+    tests and 49 Linux clients in each target and mode combination.
+
+    **Loads retained after replay.** On 24 preloaded inputs at each
+    width, instrumentation counted each trial separately, then counted
+    only the final successful spans and ordinary dispatches. At one
+    byte, 4,645 of 31,732 attempted loads took the direct path.
+    Only 254 of 24,576 committed loads did. Another 20,600 reached the
+    header with 2 to 18 turns left, 2,832 resumed at the read, and
+    890 ran in the dispatcher. At four bytes, the direct share rose
+    from 16.87% to 28.04%. At 256 bytes it rose from 90.54% to 91.10%.
+    Both versions made four admission polls and zero readiness polls
+    per preloaded report. These inputs do not measure a waiting backend.
+
+    **Darwin arm64.** For one low byte with 32 turns left, the linked
+    path from the header to the loop exit branch inclusive shrank
+    from 94 to 52 instructions. With 14 turns it grew from 94 to 98.
+    In the long loop, ordinary low/high, opening and closing paths
+    took 28/31/43/32 instructions against 29/30/43/32 previously,
+    18/16/20/21 in Go and 15/15/21/18 in Rust. These are selected
+    branch paths. They do not count cycles. Object text grew by four
+    bytes at every width.
+
+    A separate one-byte test exposed the two release span functions
+    after reproducing both objects and checking identical text before
+    relocation. It timed header resumes with equal frame setup, four
+    byte/state cases and both link orders. Across 768 mirrored pairs
+    per budget and order, the median saving at 19 turns was 19.98%
+    and 20.60%. At 14 turns it was -2.70% and -2.72%. The absolute
+    median changes for same-function controls stayed below 0.1%.
+
+    **Whole reports.** Four balanced series on a shared M2 Max timed
+    110,592 reports, each reading four ready 256-byte socket streams.
+    Times in µs are medians of the four series medians. Savings use
+    the median of 96 paired percentage reductions, so their sign can
+    differ from the change between separate medians. Rounds reuse
+    inputs. Go 1.27.5 used one processor and Rust 1.100.1 used the
+    current-thread runtime of Tokio 1.55.1.
+
+    | Read B | Previous | Adamas | Go | Rust | Saved % | Wins / 96 |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 382.72 | 384.07 | 298.24 | 404.13 | -0.48 | 30 |
+    | 2 | 207.10 | 207.31 | 153.23 | 207.28 | -0.15 | 40 |
+    | 3 | 149.22 | 150.15 | 106.05 | 138.03 | -0.42 | 23 |
+    | 4 | 118.35 | 118.38 | 80.19 | 100.36 | 0.11 | 53 |
+    | 8 | 72.88 | 72.76 | 45.42 | 51.54 | -0.04 | 44 |
+    | 16 | 48.14 | 47.92 | 28.28 | 34.17 | 0.28 | 57 |
+    | 24 | 39.65 | 39.61 | 22.28 | 27.45 | 0.21 | 55 |
+    | 32 | 33.65 | 33.76 | 19.22 | 23.09 | -0.15 | 43 |
+    | 64 | 25.07 | 25.07 | 14.54 | 16.33 | 0.08 | 53 |
+    | 128 | 19.07 | 18.93 | 12.48 | 14.20 | 0.22 | 51 |
+    | 255 | 18.77 | 18.59 | 12.33 | 14.20 | 0.38 | 54 |
+    | 256 | 16.79 | 17.12 | 11.05 | 12.61 | 0.41 | 50 |
+
+    At widths 1 and 3 every series lost time. No width gained in
+    all four series. Keep the proven first entry for its measured
+    local gain. Whole-report latency remains open. Next test a
+    shorter path that checks the budget again after the header and
+    load. Reject any change to the stopping state, even one turn.
+    Refresh on changes to lowering, runtime, target, layout, workload
+    or host conditions.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

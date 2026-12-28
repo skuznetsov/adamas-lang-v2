@@ -1400,8 +1400,9 @@ contribute zero. Take the maximum over both arms. Zero means that the
 path must use ordinary guards. It never grants a free instruction.
 
 On a taken backedge, require a bound above one and at least that many
-turns left. Otherwise enter the ordinary guarded label. Within the
-second copy every forward edge to another copy decreases the bound
+turns left. The same budget test also admits a fresh or resumed visit
+to a proven read header. Otherwise enter the ordinary guarded label.
+Within the second copy every forward edge to another copy decreases the bound
 by at least one. A zero-bound destination rechecks the budget, and a
 backedge always makes a fresh decision. This covers branches, inner
 loops and early exits without predicting an iteration count. Seed
@@ -1461,9 +1462,9 @@ separately and compares stopping states with single turns.
 
 The [private loop emitter](../src/adamas_v2/native/scheduler/backend.cr)
 can keep up to eight 32-bit frame words in C locals across successive
-trips. Only the existing copy reached by a taken backedge with enough
-budget can do this. Individually guarded steps and the ordinary dispatcher
-use the frame directly. The eight-word limit bounds the live
+trips. Only the copy entered with enough budget at a backedge or a
+proven read header can do this. Individually guarded steps and the
+ordinary dispatcher use the frame directly. The eight-word limit bounds the live
 set and exit cost. It is a heuristic, with no register placement guarantee.
 
 The [lowering pass](../src/adamas_v2/native/scheduler/program.cr) records
@@ -1557,6 +1558,18 @@ If either test fails it resumes the original header with the same
 budget and frame. An empty loop or a break before a bad index can
 still succeed. A fault at a later byte reaches the checked helper
 on the original turn with its original signed detail.
+
+A [first visit](FRONTIER_SDD.md#first-read-iteration) from the span
+selector or an ordinary predecessor can use that same entry. Only a
+header with a prefix proof qualifies. Test the remaining budget against
+the same longest-path bound as the backedge before charging the header.
+If the budget is short, fall through to the original per-turn check.
+If the prefix test fails, jump straight to that check, bypassing the
+admission test. Neither test changes the frame, trace or turn count.
+The header was already a fast entry, so its checkpoint includes every
+word that the snapshot may publish. An ordinary resume inside the loop
+starts without a proof. Re-entering at the header after a retry takes
+a fresh snapshot from the restored frame.
 
 A direct load needs all of the following conditions.
 
