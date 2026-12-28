@@ -37,6 +37,19 @@ class SchedulerProfileTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize(self.source, [self.record(quantum_steps=0)])
 
+    def test_accepts_long_and_legacy_quanta_but_rejects_an_oversized_group(self):
+        for largest in (32, 64, 127, 128, 255, 256, 257):
+            turns = 2 * largest
+            record = self.record(dispatches=turns + 1, sites=[[1, turns + 1]],
+                                 fused_steps=turns, quantum_steps=turns,
+                                 quantum_batches=1, max_quantum=largest)
+            if largest == 257:
+                with self.assertRaises(ValueError):
+                    summarize(self.source, [record])
+            else:
+                totals, _ = summarize(self.source, [record])
+                self.assertEqual(totals["max_quantum"], largest)
+
     def test_rejects_stale_incomplete_and_mixed_records(self):
         for changes in (dict(source_sha256="stale"), dict(schema=2), dict(dispatches=11),
                         dict(fused_steps=10), dict(fused_steps=11), dict(fused_steps=True),

@@ -117,13 +117,13 @@ describe "native local scheduler turns" do
       int main(void) {
         /* Either skipped operand would overflow. The loop bodies cost
          * 11 worker and 4 parent turns per iteration, plus 15 fixed turns. */
-        for (int n = 0; n <= 96; ++n) {
+        for (int n = 0; n <= 128; ++n) {
           struct boundary_profile_result out;
           if (boundary_profile(n, INT32_MAX, &out) || out.value != 3 * n || out.detail || out.cleanup) return 1;
           struct boundary_profile_counters *m = &out.metrics;
           if (m->dispatches != 15u * (n + 1) || m->root_dispatches != 10u + 4u * n) return 2;
           if (m->dispatches - m->fused_steps != 7 || m->completed != 2) return 3;
-          if (n >= 15 && m->max_quantum != 32) return 4;
+          if (n >= 121 && m->max_quantum != 256) return 4;
           uint64_t visits = 0;
           for (int i = 0; i < BOUNDARY_PROFILE_SITES; ++i) visits += m->site_hits[i];
           if (visits != m->dispatches) return 5;

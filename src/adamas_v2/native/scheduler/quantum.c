@@ -1,6 +1,6 @@
 /* Every member of the runnable FIFO must advance by the same number of
  * frame-local turns. No queue or task state changes during a trial. */
-enum { AD_LANES = 4, AD_QUANTUM = 32 };
+enum { AD_LANES = 4, AD_QUANTUM = 256 };
 typedef struct {
     ad_task *task;
     int pc;
@@ -40,7 +40,9 @@ static void ad_quanta(ad_run *r, ad_task *current)
         lanes[i].task = peer;
     }
 
-    int limit = 8;
+    /* Share a checkpoint across 32 turns initially. Only complete
+     * rounds justify a larger probe. A short group ends this streak. */
+    int limit = 32;
     for (;;) {
         int detail = r->detail;
         int q = limit;

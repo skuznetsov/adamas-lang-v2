@@ -37,7 +37,7 @@ def summarize(source, records):
                 raise ValueError("incomplete quantum counters")
             turns, batches, largest = (count(report[key]) for key in fields)
             if turns or batches or largest:
-                if not (2 <= largest <= 32 and 0 < batches and
+                if not (2 <= largest <= 256 and 0 < batches and
                         2 * largest + 4 * (batches - 1) <= turns <= min(fused, 4 * largest * batches)):
                     raise ValueError("inconsistent quantum counters")
             totals["quantum_steps"] += turns

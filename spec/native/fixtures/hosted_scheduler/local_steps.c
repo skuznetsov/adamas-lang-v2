@@ -18,7 +18,8 @@ static void ad_step(ad_run *r, ad_task **t) { (void)r; (void)t; }
 /* A controlled private span, including a checked failure after a write.
  * Use both ends of the physical frame to catch incomplete restoration. */
 static int span_calls, fail_call;
-static int ad_private_pc(int pc) { return pc < 71; }
+static int effect_pc = 71;
+static int ad_private_pc(int pc) { return pc < effect_pc; }
 static int ad_span(ad_run *r, ad_lane *lane, int limit)
 {
     ad_task *t = lane->task;
@@ -79,13 +80,30 @@ int main(void)
             r.detail = 17;
             trial(&r, n && n < AD_LANES ? 71 : 0);
             if (n && n < AD_LANES) {
-                /* Fail in the last lane after one completed group. */
-                r.tasks[n].v[1] = 12;
-                trial(&r, 8);
+                /* A failing last lane must roll back only its group.
+                 * Cross every doubling and a second group at the cap. */
+                effect_pc = 800;
+                int committed[] = {0, 32, 96, 224, 480, 736};
+                for (int j = 0; j < 6; ++j) {
+                    r.tasks[n].v[1] = committed[j] + 1;
+                    trial(&r, committed[j]);
+                    assert(span_calls == (j + 1) * r.count);
+                }
                 r.tasks[n].v[1] = 0;
+                /* The last peer shortens a 256-turn group by one.
+                 * A fault during the final replay must undo all 255
+                 * turns without touching the preceding 32 + 64 + 128. */
+                r.tasks[n].pc = effect_pc - (224 + 255);
+                trial(&r, 224 + 255);
+                fail_call = span_calls;
+                trial(&r, 224);
+                assert(span_calls == fail_call);
+                fail_call = 0;
+                r.tasks[n].pc = 0;
+                effect_pc = 71;
                 /* A shorter peer limits the entire group. Even a second
                  * shrink must replay from the original checkpoint. */
-                for (int q = 1; q < 8; ++q) {
+                for (int q = 1; q < 32; ++q) {
                     r.tasks[n].pc = 71 - q;
                     trial(&r, q == 1 ? 0 : q);
                 }
@@ -109,8 +127,8 @@ int main(void)
                     for (int i = 1; i <= n; ++i) r.tasks[i].pc = 0;
                 }
                 /* A peer stops four turns into the second group. */
-                r.tasks[n].pc = 59;
-                trial(&r, 12);
+                r.tasks[n].pc = 35;
+                trial(&r, 36);
                 r.tasks[n].pc = 0;
                 r.tasks[n].state = AD_STOPPED;
                 trial(&r, 0);

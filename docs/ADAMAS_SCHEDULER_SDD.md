@@ -1242,10 +1242,10 @@ task still ready. A larger queue, a cancelled entry, a pending error
 or an active I/O watch takes the existing path. The compiler excludes
 replay, timers and multiplexed listeners before generating the switch.
 
-The first task tries up to eight local turns. Each subsequent task
+The first task tries up to 32 local turns. Each subsequent task
 tries at most the shortest span seen so far. A local span stops before
 an effect. The runtime records the last lane that reduced the limit.
-For example, if four probes complete 8, 6, 4 and 4 turns, the common
+For example, if four probes complete 32, 6, 4 and 4 turns, the common
 prefix is four turns. Only the first two lanes restore their checkpoints
 and run again. Both start from their original frames. The other two
 lanes already hold the correct state.
@@ -1256,7 +1256,9 @@ failure or a replay that misses the requested prefix length restores
 every touched frame and the incoming error detail. The ordinary FIFO
 then decides which effect or error occurs first. A short successful
 group also hands control back to the ordinary dispatcher. Only full
-groups double the limit to 16 and then 32.
+groups double the limit from 32 to 64, 128 and finally 256. Further
+full groups keep that cap. Each new admission starts at 32. No hint
+survives an effect, cancellation, error or change to the ready ring.
 
 The equivalence argument applies to each committed group separately.
 
@@ -1286,17 +1288,25 @@ The equivalence argument applies to each committed group separately.
    transitions over unchanged inputs makes the shorter execution a
    prefix of the first one. No state prediction passes between groups.
 
+Induction over committed groups preserves the same FIFO boundary at
+the start of every trial, including consecutive groups at the cap.
+A failed group leaves earlier commits intact. At most four lanes
+commit at most 256 turns each, so `count * q` is at most 1,024.
+The profiled span writes trace indices below its limit. Only entries
+in `[0, q)` can be read after a commit.
+
 The checkpoint array occupies 1,088 bytes on the supported 64-bit
-targets and 1,600 with the bounded profile trace. This is temporary
-stack storage in addition to the run and compiler-generated locals.
+targets. Profile builds use 5,184 bytes including the four bounded
+traces, up from 1,600. This temporary stack storage is separate from
+`ad_run` and compiler-generated locals. The ordinary layout is unchanged.
 The compiler still checks the whole invocation and final object. The
 [Linux tests](../spec/native/adamas_scheduler_linux_spec.cr) inject a
 forbidden allocation into each helper. The [two-loop client](../spec/native/fixtures/hosted_scheduler/quantum.c)
 checks the range of quanta and observes heap calls. The
 [ring test](../spec/native/fixtures/hosted_scheduler/local_steps.c)
-covers consecutive reductions, a one-turn peer, failure on the last
-prefix replay, failure after a committed group, duplicate entries and
-oversized groups. A [competing-error test](../spec/native/adamas_scheduler_local_steps_spec.cr)
+covers consecutive reductions, a one-turn peer, failure on the final
+replay of a 255-turn prefix, failure at each doubling and across successive
+groups at the cap, duplicate entries and oversized groups. A [competing-error test](../spec/native/adamas_scheduler_local_steps_spec.cr)
 changes one iteration to swap the first error between an invalid buffer
 index and a checked overflow.
 
@@ -1444,7 +1454,10 @@ The profiled result appends three `uint64_t` fields after `fused_steps`.
 Recompile the caller with the matching generated header. The report
 reader accepts older schema 1 records without these fields or without
 `fused_steps`. It sums committed counts and takes the largest quantum
-across calls. Subtract only `fused_steps` to count outer entries.
+across calls. Use the [updated reader](../scripts/scheduler_profile.py)
+for new reports. Older readers reject values above 32. The schema and
+field layout are unchanged by the increase to 256. Subtract only
+`fused_steps` to count outer entries.
 
 The JSON includes a schema version, export name, SHA-256 of the sealed
 source bytes and a `sites` array indexed by program counter. Each element
