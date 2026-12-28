@@ -29,6 +29,7 @@ module AdamasV2
     Bool       = SchedulerValueType.new("Bool")
     Task       = SchedulerValueType.new("Task")
     Descriptor = SchedulerValueType.new("BorrowedInt32")
+    ReadBuffer = SchedulerValueType.new("<read buffer>", 0) # Task metadata and pool storage only.
     Unit       = SchedulerValueType.new("Unit")
 
     def int? : ::Bool

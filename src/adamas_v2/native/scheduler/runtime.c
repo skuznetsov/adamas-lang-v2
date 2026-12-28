@@ -117,12 +117,67 @@ static int ad_deadline(ad_run *r, ad_task *t, int32_t ms)
 #endif
 }
 
-#if AD_HAS_IO
-/* Remove ownership before close. A failed close must never be retried since
- * the descriptor number may already have been reused by the operating system.
- */
+#if AD_HAS_READ_BUFFER
+/* FIFOs grow from the low end. One private byte buffer per task grows
+ * the high end downward. No pointer into the pool survives a dispatch. */
+static void ad_buffer_init(ad_run *r, ad_task *t, int capacity)
+{
+    int words;
+    if (capacity < 1 || capacity > 4096) {
+        ad_fail(r, AD_INVALID, capacity);
+        return;
+    }
+    t->read_count = 0;
+    /* Re-entering the same declaration invalidates the prior prefix. */
+    if (t->read_capacity == capacity) return;
+    words = (capacity + 3) / 4;
+    if (t->read_capacity || words > AD_POOL_WORDS - r->pool_used - r->read_words) {
+        ad_fail(r, AD_LIMIT, words);
+        return;
+    }
+    r->read_words += words;
+    t->read_base = AD_POOL_WORDS - r->read_words;
+    t->read_capacity = capacity;
+}
+
+static void ad_buffer_release(ad_run *r, ad_task *t)
+{
+    int start, words, i;
+    if (!t->read_capacity) return;
+    start = AD_POOL_WORDS - r->read_words;
+    words = (t->read_capacity + 3) / 4;
+    /* Move younger buffers up, including those of parked readers. */
+    if (start < t->read_base) {
+        ad_copy(&r->pool[start + words], &r->pool[start], t->read_base - start);
+        for (i = 0; i < r->count; ++i) {
+            ad_task *other = &r->tasks[i];
+            if (other->read_capacity && other->read_base < t->read_base)
+                other->read_base += words;
+        }
+    }
+    r->read_words -= words;
+    t->read_capacity = t->read_count = 0;
+}
+
+static void ad_buffer_get(ad_run *r, ad_task *t, int index, int dst)
+{
+    if ((unsigned)index >= (unsigned)t->read_count || !ad_local(dst)) {
+        ad_fail(r, AD_INVALID, index);
+        return;
+    }
+    t->v[dst] = ((unsigned char *)&r->pool)[4 * t->read_base + index];
+}
+#endif
+
+/* Release task storage even in a unit without descriptors. Remove ownership
+ * before close. A failed close must never be retried since the descriptor
+ * number may already have been reused by the operating system. */
 static void ad_drop_fd(ad_run *r, ad_task *t)
 {
+#if AD_HAS_READ_BUFFER
+    ad_buffer_release(r, t);
+#endif
+#if AD_HAS_IO
     int i, id = (int)(t - r->tasks);
     t->io_id = -1;
     for (i = 0; i < r->nfds; ++i) {
@@ -144,10 +199,10 @@ static void ad_drop_fd(ad_run *r, ad_task *t)
         }
 #endif
     }
-}
 #else
-static void ad_drop_fd(ad_run *r, ad_task *t) { (void)r; (void)t; }
+    (void)r; (void)t;
 #endif
+}
 
 #if AD_PRIVATE_AWAIT
 #if !AD_NO_ALLOC || !AD_HAS_SCOPE || AD_REPLAY || AD_HAS_IO || AD_HAS_TIMER || AD_HAS_MUX
@@ -859,7 +914,25 @@ static void ad_read_progress(ad_run *r, ad_task *t)
     int i, id = t->io_id;
     if (!ad_io_owned(r, t, id))
         return;
+#if AD_HAS_READ_BUFFER
+    /* Width zero is internal to read_into. Scalar reads retain widths 1..3. */
+    unsigned char *data = bytes;
+    int limit = t->width - t->have;
+    if (!t->width) {
+        limit = t->read_capacity;
+        if (limit < 1 || limit > 4096 || t->read_base < AD_POOL_WORDS - r->read_words ||
+            t->read_base > AD_POOL_WORDS - (limit + 3) / 4) {
+            ad_fail(r, AD_INVALID, id);
+            return;
+        }
+        data = (unsigned char *)&r->pool + 4 * t->read_base;
+    }
 #if AD_REPLAY
+    n = t->width ? ad_replay_transfer(r, id, data, NULL) : ad_replay_read_into(r, id, data, limit);
+#else
+    n = ad_sys_read(r->fds[id], data, (size_t)limit);
+#endif
+#elif AD_REPLAY
     n = ad_replay_transfer(r, id, bytes, NULL);
 #else
     n = ad_sys_read(r->fds[id], bytes, (size_t)(t->width - t->have));
@@ -874,6 +947,18 @@ static void ad_read_progress(ad_run *r, ad_task *t)
             ad_fail(r, AD_IO, e);
         return;
     }
+#if AD_HAS_READ_BUFFER
+    if (!t->width) {
+        if (n > limit) {
+            ad_fail(r, AD_IO, EIO);
+            return;
+        }
+        t->v[t->dst] = t->read_count = (int)n;
+        t->io_id = -1;
+        ad_wake(r, t);
+        return;
+    }
+#endif
     if (n == 0) {
         if (t->have) {
             ad_fail(r, AD_SHORT, t->have);
@@ -898,6 +983,22 @@ static void ad_read_progress(ad_run *r, ad_task *t)
         ad_wake(r, t);
     }
 }
+
+#if AD_HAS_READ_BUFFER
+static void ad_read_into(ad_run *r, ad_task *t, int id, int dst)
+{
+    if (!ad_io_owned(r, t, id)) return;
+    if (!(ad_slot_access(id) & 1) || !ad_local(dst)) {
+        ad_fail(r, AD_INVALID, id);
+        return;
+    }
+    t->io_id = id;
+    t->dst = dst;
+    t->width = t->have = t->read_count = 0;
+    t->state = AD_READ;
+    ad_read_progress(r, t);
+}
+#endif
 
 static void ad_read(ad_run *r, ad_task *t, int id, int width, int dst)
 {

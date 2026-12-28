@@ -228,7 +228,7 @@ watch, so the byte wins.
 | `on after_ms(n) do` | Fire once, relative to the first wait. |
 | `on every_ms(n) do` | Keep the original phase. Coalesce any missed periods into one delivery and schedule the next future tick. |
 | `on idle_ms(n) do` | Restart the interval on each wait. Run only when no other source is ready. At most one idle arm is allowed and it requires another source. |
-| `on readable(fd) do`, `on writable(fd) do` | Watch an owned descriptor for level-triggered readiness, including hangup and error. Transfer bytes explicitly with `await_bytes` or `await_write`. |
+| `on readable(fd) do`, `on writable(fd) do` | Watch an owned descriptor for level-triggered readiness, including hangup and error. Transfer bytes explicitly with `await_bytes`, [`await fd.read_into(buffer)`](#reading-a-block) or `await_write`. |
 
 A listener accepts one to eight arms including idle. The compiler checks
 parameter types and arity and evaluates source operands once, left to right.
@@ -685,7 +685,7 @@ fun recovered(x : Int32) : Int32 no alloc
 end
 ```
 
-- `await` accepts one task handle. Its operand is evaluated once, even
+- For task waits, `await` accepts one handle. Its operand is evaluated once, even
   when both receiving a handle and waiting for it suspend the caller.
   For example, `match await handles.receive` consumes one message.
   The operand can also launch a child or register a continuation.
@@ -704,6 +704,8 @@ end
   Awaiting adds no task, callback, queue, or ABI field. The
   [whole-invocation proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#scope-of-no-alloc)
   checks the operand, the worker and every recovery arm.
+- [Block input](#reading-a-block) is a separate operand form. It suspends
+  the current reader directly and creates no task handle.
 
 ## First successful result
 
@@ -986,6 +988,49 @@ The caller owns SIGPIPE policy. To receive IO with EPIPE on a broken
 pipe the host must prevent the default signal termination. The scheduler
 never changes process signal dispositions. See the [duplex example](../spec/native/fixtures/hosted_scheduler/writing.adm).
 
+### Reading a block
+
+```crystal
+fun sum_block(socket : BorrowedInt32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 4096).uninitialized
+  n = await socket.read_into(buffer)
+  total = 0
+  i = 0
+  while i < n
+    total += buffer[i]
+    i += 1
+  end
+  total
+end
+```
+
+Use a nonblocking stream socket or pipe. The [compiler](../src/adamas_v2/native/scheduler/read_buffer.cr)
+checks read access and moves the descriptor into its worker under the
+usual ownership rules. Each attempt issues at most one read. EAGAIN,
+EWOULDBLOCK or EINTR leaves the task parked. A positive count completes
+the wait immediately, even for a single byte. Zero means EOF. Read errors,
+lost descriptors and cancellation use the ordinary scheduler paths. The
+operation can consume up to the whole capacity. On a framed stream keep
+any excess bytes for the next record. Use `await_bytes` for an exact
+1–3 byte word.
+
+A task can declare one such buffer in a fresh local. The literal capacity
+is 1–4096 bytes. The binding occupies no scalar frame words. The read
+result occupies one. The buffer cannot be copied, captured, returned or
+sent. A child may declare its own buffer. The binding is lexical. The
+reservation lasts until the task finishes or is cancelled. Re-entering
+the declaration in a loop reuses the storage and invalidates the previous
+contents. An ordinary by-value static array retains its own typing and
+indexing rules.
+
+`n` is an Int32. `buffer[i]` takes an Int32 index and yields a byte
+widened to Int32 (0–255). Only indices in `0...n` are readable after
+the latest block read. Reads before input, after EOF or beyond a shorter
+replacement prefix fail with INVALID and the offending index in detail.
+Other tasks can run during processing. The [pool](ADAMAS_SCHEDULER_CHANNELS_SDD.md#transfer-invariant-and-bounds)
+may move a live buffer between steps. A parked read holds only its
+descriptor ID and task state.
+
 ### Forward one word with a read timeout
 
 ```crystal
@@ -1055,8 +1100,9 @@ clock counts time asleep.
 Each invocation starts with fresh queues, channels, timers and ownership
 tables. A completed or failed invocation leaves no scheduler state for the
 next call. Each run has fixed stack storage for 64 task identities including the root,
-64 channel identities, 64 descriptors, a 4096-word FIFO pool and
-64 32-bit local words per task including temporaries. Each task also has
+64 channel identities, 64 descriptors, a shared 4096-word pool for FIFO
+messages and read buffers, and 64 32-bit local words per task including
+temporaries. Each task also has
 64 words for a suspended message. Up to 64 scopes can be open across
 the run. Unscoped identities last until the run ends. Within a scope
 even joined and stopped tasks occupy their slots until scope exit.
@@ -1135,6 +1181,9 @@ int status = timeline_replay(0, &plan, &result);
 - The caller owns disjoint aligned plan and result storage for the call.
   Supply 0–64 events in nondecreasing nonnegative milliseconds. Descriptor
   slots start at zero in declaration order. Each READ supplies one byte.
+  A block read consumes the ready READ prefix for that slot up to capacity.
+  A future byte waits for the virtual clock. EOF following data stays
+  pending until the next read, even at the same timestamp.
   WRITE checks one byte against the expected output. EOF takes zero and
   persists for later reads. No further input may follow EOF on that slot.
   A malformed script fails before dispatch. A wrong output byte fails
@@ -1192,6 +1241,10 @@ domain and an independent sibling. The [observation tests](../spec/native/adamas
 compare cancellation around error delivery. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
 count the surviving launches, joins and observations, exercise guarded
 matches and inject allocation calls before optimization.
+Run `--case read_into` for [native and replay block input](../spec/native/fixtures/hosted_scheduler/read_into.adm).
+The [bounds tests](../spec/native/adamas_scheduler_buffer_bounds_spec.cr)
+exercise the shared pool in both reservation orders, invalid indices,
+cancellation during a parked read, buffer relocation and repeated scopes.
 The [runtime test](../spec/native/fixtures/hosted_scheduler/scope_state.c)
 checks recycled frames and ticket exhaustion during cancellation.
 The [Linux tests](../spec/native/adamas_scheduler_linux_spec.cr) inspect

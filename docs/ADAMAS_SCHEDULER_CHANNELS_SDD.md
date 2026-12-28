@@ -101,11 +101,17 @@ arm. A timeout or drained `receive_or(nil)` leaves `Channel.selected` at -1.
   the typed error or cancels the waiting task. A skipped block still
   releases its captured descriptors. The compiler checks all block bodies,
   including those behind an already stopped source.
-- The 64 channel identities share 4096 FIFO words. Each creation reserves
-  `capacity * width` until its [owning scope](ADAMAS_SCHEDULER_SDD.md#structured-task-scopes)
-  or the run ends. Rendezvous costs zero
-  FIFO words. Overflow reports LIMIT before publishing a handle. There is
-  no dynamic fallback. The run structure has a 65536-byte compile-time
+- The 64 channel identities and [read buffers](ADAMAS_SCHEDULER_SDD.md#reading-a-block)
+  share 4096 words. Each FIFO reserves `capacity * width` words at the
+  low end until its [owning scope](ADAMAS_SCHEDULER_SDD.md#structured-task-scopes)
+  or the run ends. Rendezvous costs zero words. Each active buffer reserves
+  `ceil(capacity / 4)` words at the high end. Four 4096-byte buffers fit
+  alongside rendezvous channels. Both allocation orders check the gap and
+  report LIMIT on overflow. Task exit and cancellation release the buffer.
+  The [runtime](../src/adamas_v2/native/scheduler/runtime.c) moves younger
+  buffers up in reverse word order, rebases their task offsets and leaves
+  low-end FIFO compaction independent. No pool pointer survives suspension.
+  There is no heap fallback. The run structure has a 65536-byte compile-time
   upper bound. This excludes helper frames, the step's 64-word packing
   buffer and the caller's own stack usage.
 
@@ -149,7 +155,10 @@ runtime, the manifested toolchain and the selected kernel ABI.
    the lowered program enable host code. The compiler propagates read and
    write requirements from named workers back to the corresponding
    argument slots until stable. Anonymous tasks inherit frame offsets.
-   The runtime validates the whole batch before transfer.
+   The runtime validates the whole batch before transfer. Block input
+   uses the existing read direction, admission checks, poll and close
+   paths. Only `ad_read_progress` issues the read. No new kernel helper
+   or external symbol is needed.
    [Mixed listeners](ADAMAS_SCHEDULER_SDD.md#listening-to-multiple-sources)
    use up to two poll entries per descriptor, one per direction. Only one
    task can own each of the 64 descriptors. Each readiness bit belongs to
@@ -416,8 +425,9 @@ The `timeline`, `settled`, `continuations`,
 [`multiplex`](../spec/native/fixtures/hosted_scheduler/multiplex.c),
 [`regions`](../spec/native/fixtures/hosted_scheduler/regions.c),
 [`elision`](../spec/native/fixtures/hosted_scheduler/elision.c),
-[`parallel_await`](../spec/native/fixtures/hosted_scheduler/parallel_await.c) and
-[`typed_elision`](../spec/native/fixtures/hosted_scheduler/typed_elision.c)
+[`parallel_await`](../spec/native/fixtures/hosted_scheduler/parallel_await.c),
+[`typed_elision`](../spec/native/fixtures/hosted_scheduler/typed_elision.c) and
+[`read_into`](../spec/native/fixtures/hosted_scheduler/read_into.c)
 clients each link a native export and its replay counterpart. Each
 invocation checks the allocation and release counters. The [publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
 also insert a call to `malloc` inside the unoptimized LLVM bodies of the
@@ -428,6 +438,8 @@ next delivery, wake check, child validation and row copy. For
 adds `ad_hold_await`, `ad_available_id`, `ad_finish_await` and `ad_step`.
 The typed chain checks `ad_hold_typed_await`, `ad_fail_await`,
 `ad_observe_join`, `ad_finish_await` and `ad_step` on its own dispatcher.
+Block input checks `ad_buffer_init`, `ad_buffer_get`, `ad_buffer_release`,
+`ad_read_into`, `ad_read_progress` and `ad_replay_read_into`.
 Each injected call must prevent publication with `NoAllocUnproven`. For
 [`listen`](ADAMAS_SCHEDULER_SDD.md#listening-to-channel-events) they cover
 `ad_step`, `ad_recv`, `ad_receive_closed` and `ad_expire`. The mixed case

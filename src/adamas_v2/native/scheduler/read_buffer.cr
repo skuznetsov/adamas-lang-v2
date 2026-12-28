@@ -1,0 +1,39 @@
+module AdamasV2
+  private class SchedulerProgram
+    # A read buffer is a noncopyable task binding. Ordinary StaticArray
+    # values keep their normal by-value layout and constant indexing rules.
+    private def read_buffer_capacity(node : SyntaxNode) : Int32?
+      return unless node.kind.call? && node.name == "uninitialized" && node.child_count == 1 &&
+                    node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
+      type = children(node).first
+      return unless type.kind.generic_application? && type.child_count == 3
+      base, element, size = children(type)
+      return unless path?(base, "StaticArray") && path?(element, "UInt8")
+      capacity = size.integer_literal.try(&.int32_value)
+      reject(size, "a read buffer requires a literal capacity of 1..4096 bytes") unless capacity && capacity.in?(1..4096)
+      capacity
+    end
+
+    def self.read_into_call?(node : SyntaxNode) : Bool
+      node.kind.call? && node.name == "read_into" &&
+        node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
+    end
+
+    private def read_buffer?(node : SyntaxNode) : Bool
+      return false unless node.kind.var? && @frame.locals[node.name]?.try(&.kind) == Kind::ReadBuffer
+      reject(node, "a task-local read buffer cannot be captured") unless @frame.read_buffer == node.name
+      true
+    end
+
+    private def read_into(node : SyntaxNode) : Value
+      args = children(node)
+      reject(node, "await read_into requires one task-local byte buffer") unless args.size == 2 && read_buffer?(args.last)
+      receiver = args.first
+      object = expression(receiver)
+      reject(receiver, "await read_into requires a descriptor") unless object.kind.descriptor?
+      descriptor_access(receiver, object.descriptor_slot.not_nil!, false)
+      @has_read = true
+      output(node) { |dst| "ad_read_into(r, t, #{object.code}, #{dst});" }
+    end
+  end
+end

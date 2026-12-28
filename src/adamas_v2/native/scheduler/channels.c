@@ -165,8 +165,12 @@ static void ad_channel_new(ad_run *r, ad_task *t, int capacity, int tag, int wid
         return;
     }
     words = capacity * width;
-    if (r->pool_used < 0 || r->pool_used > AD_POOL_WORDS ||
-        words > AD_POOL_WORDS - r->pool_used) {
+#if AD_HAS_READ_BUFFER
+    const int limit = AD_POOL_WORDS - r->read_words;
+#else
+    enum { limit = AD_POOL_WORDS };
+#endif
+    if (r->pool_used < 0 || r->pool_used > limit || words > limit - r->pool_used) {
         ad_fail(r, AD_LIMIT, words);
         return;
     }

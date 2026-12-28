@@ -1,0 +1,31 @@
+fun read_into(source : BorrowedInt32, mode : Int32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 4096).uninitialized
+  if mode == 1
+    return await source.read_into(buffer)
+  end
+
+  first_count = await source.read_into(buffer)
+  if first_count != 5
+    return -10
+  end
+  if buffer[0] != 128 || buffer[1] != 255 || buffer[2] != 127 ||
+     buffer[3] != 129 || buffer[4] != 66
+    return -11
+  end
+  first_sum = buffer[0] + buffer[1] * 2 + buffer[2] * 3 + buffer[3] * 4 + buffer[4] * 5
+
+  second_count = await source.read_into(buffer)
+  if second_count != 2
+    return -20
+  end
+  if buffer[0] != 254 || buffer[1] != 128
+    return -21
+  end
+  second_sum = buffer[0] + buffer[1] * 2
+
+  eof_count = await source.read_into(buffer)
+  if eof_count != 0
+    return -30
+  end
+  first_count * 100000 + first_sum + second_count * 1000 + second_sum + eof_count
+end

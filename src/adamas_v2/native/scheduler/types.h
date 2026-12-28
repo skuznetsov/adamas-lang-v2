@@ -56,6 +56,9 @@ typedef struct {
     int parent, group, active;
 #endif
     int io_id, width, have;
+#if AD_HAS_READ_BUFFER
+    int read_base, read_capacity, read_count;
+#endif
     uint32_t prefix;
     uint64_t deadline, ticket;
     int ids[AD_ARMS], arms, selected, rotation, receive_mode, message_width;
@@ -84,6 +87,9 @@ typedef struct {
 #endif
     ad_channel channels[AD_MAX_CHANNELS];
     int32_t pool[AD_POOL_WORDS];
+#if AD_HAS_READ_BUFFER
+    int read_words;
+#endif
     int fds[AD_MAX_FDS], owners[AD_MAX_FDS];
     int queue[AD_MAX_TASKS], head, ready, count, nchan, nfds, pool_used;
     int error, detail, cleanup;

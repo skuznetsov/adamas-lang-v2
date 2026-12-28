@@ -3,6 +3,7 @@ require "./payloads"
 require "./literals"
 require "./unions"
 require "./expressions"
+require "./read_buffer"
 require "./await_elision"
 require "./typed_await"
 require "./patterns"
@@ -55,6 +56,7 @@ module AdamasV2
         io << "#define AD_HAS_MUX_IO " << (@has_mux_io ? 1 : 0) << "\n"
         io << "#define AD_HAS_TIMER " << (@has_timer ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ " << (@has_read ? 1 : 0) << "\n"
+        io << "#define AD_HAS_READ_BUFFER 1\n" if @has_read_buffer
         io << "#define AD_HAS_WRITE " << (@has_write ? 1 : 0) << "\n"
         io << "#define AD_REPLAY " << (replay? ? 1 : 0) << "\n"
         if replay?

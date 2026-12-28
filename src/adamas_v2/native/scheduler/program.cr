@@ -26,6 +26,7 @@ module AdamasV2
       property moved = Set(Int32).new
       property depth = 0
       property? typed_result = false
+      property read_buffer : String?
       property failure : Kind?
       property await_target : AwaitTarget?
       property scopes = [] of TaskScope
@@ -60,6 +61,7 @@ module AdamasV2
     @has_mux = false
     @has_mux_io = false
     @has_read = false
+    @has_read_buffer = false
     @has_write = false
     @workers = {} of String => Worker
     @frame = Frame.new
@@ -97,6 +99,10 @@ module AdamasV2
         when "spawn", "yield_now", "sleep_ms"
           node.call_form.in?(CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect) &&
             !declared.includes?(node.name)
+        when "await"
+          next false unless node.child_count == 1 && !declared.includes?("await") && !tree.root_c_exports.empty? &&
+                            node.call_form.in?(CallForm::ImplicitArguments, CallForm::ParenthesizedDirect)
+          read_into_call?(tree.resolve(node.children.first))
         when "await_bytes", "await_write"
           node.child_count == (node.name == "await_bytes" ? 2 : 3) && node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&
             !tree.root_c_exports.empty? && !declared.includes?(node.name)
@@ -443,6 +449,16 @@ module AdamasV2
         reject_pattern_write(target)
         name = target.name.not_nil!
         previous = @frame.locals[name]?
+        if node.kind.assign? && (capacity = read_buffer_capacity(rhs))
+          reject(target, "a read buffer requires a fresh local") if previous
+          reject(target, "a task may declare one read buffer") if @frame.read_buffer
+          reject(node, "a read buffer cannot be a task result") if tail
+          @frame.read_buffer = name
+          @frame.locals[name] = Local.new(allocate(target, Kind::ReadBuffer), Kind::ReadBuffer)
+          @has_read_buffer = true
+          emit("ad_buffer_init(r, t, #{capacity});")
+          return
+        end
         if node.kind.op_assign?
           current = local(target)
           value = arithmetic(node, current, expression(rhs))

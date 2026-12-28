@@ -85,6 +85,29 @@ static ssize_t ad_replay_transfer(ad_run *r, int slot, unsigned char *in, const 
     return 1;
 }
 
+#if AD_HAS_READ_BUFFER
+/* One host read may consume the ready prefix only. Leave trailing EOF
+ * observable on the next attempt, even when it shares the last timestamp. */
+static ssize_t ad_replay_read_into(ad_run *r, int slot, unsigned char *data, int limit)
+{
+    struct AD_PLAN *p = r->plan;
+    int n = 0, i;
+    if (r->eof & (UINT64_C(1) << slot)) return 0;
+    for (i = 0; i < p->count && n < limit; ++i) {
+        const struct AD_EVENT *e = &p->events[i];
+        if ((uint64_t)e->at_ms > p->elapsed_ms) break;
+        if (e->slot != slot || e->op == AD_REPLAY_WRITE || (p->consumed & (UINT64_C(1) << i))) continue;
+        if (e->op == AD_REPLAY_EOF) {
+            if (n) break;
+            return ad_replay_transfer(r, slot, data, NULL);
+        }
+        data[n++] = (unsigned char)e->byte;
+        p->consumed |= UINT64_C(1) << i;
+    }
+    return n ? n : -EAGAIN;
+}
+#endif
+
 static int ad_replay_poll(ad_run *r, struct pollfd *watches, int count, int ms)
 {
     struct AD_PLAN *p = r->plan;

@@ -434,6 +434,25 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  %w(ad_buffer_init ad_buffer_release ad_buffer_get ad_read_into ad_read_progress ad_replay_read_into).each do |helper|
+    it "rejects malloc inside #{helper} on the bounded read_into path before publication" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-read-into-effect") do |dir|
+        path, ir = LinuxSchedulerSpec.observe_ir(dir, helper)
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/read_into.adm"))
+        replay = helper == "ad_replay_read_into"
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path, replay: replay)
+        step = LinuxSchedulerSpec.step(ir)
+        step.should contain("@ad_buffer_init(")
+        step.should contain("@ad_buffer_get(")
+        step.should contain("@ad_read_into(")
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("unverified call malloc in #{helper}")
+        Dir.children(dir).sort.should eq(%w(main.adm tools))
+      end
+    end
+  end
+
   it "keeps the scheduler when suspension, handles, recursion or retained slots are possible" do
     worker = "async def one() : Int32 no alloc\n 1\nend\n"
     caller = "fun entry() : Int32 no alloc\n scope do\n await one()\n end\nend\n"
@@ -541,6 +560,17 @@ describe "Linux scheduler no alloc publication" do
           Dir.children(File.join(dir, "out")).sort.should eq(%w(scalar_export.h scalar_export.o))
           paths = result.export_paths.not_nil!
           File.read(paths[:header_path]).should contain("struct heap_probe_result")
+          LinuxSchedulerSpec.check_elf(paths[:object_path], arch, 1)
+        end
+      end
+
+      it "publishes the bounded read_into buffer object and public header in #{mode}" do
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-read-into") do |dir|
+          source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/read_into.adm"))
+          result = LinuxSchedulerSpec.compile(dir, source, arch, mode)
+          result.success?.should be_true, result.diagnostic.try(&.message)
+          paths = result.export_paths.not_nil!
+          File.read(paths[:header_path]).should contain("struct read_into_result")
           LinuxSchedulerSpec.check_elf(paths[:object_path], arch, 1)
         end
       end

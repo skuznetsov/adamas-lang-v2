@@ -3,6 +3,7 @@ module AdamasV2
     private def local(node : SyntaxNode) : Value
       binding = @frame.locals[node.name]?
       reject(node, "unknown or uninitialized scheduled local '#{node.name}'") unless binding
+      reject(node, "a task-local read buffer cannot be copied or captured") if binding.kind == Kind::ReadBuffer
       slot = binding.slot if binding.kind.descriptor?
       if slot && @frame.moved.includes?(slot)
         reject(node, "a moved descriptor cannot be used again")
@@ -106,6 +107,7 @@ module AdamasV2
           # never silently turn an ordinary call into a scheduler operation.
           if node.name == "await" && @name != "await" && !@workers.has_key?("await")
             reject(node, "await requires exactly one task") unless args.size == 1
+            return read_into(args.first) if self.class.read_into_call?(args.first)
             if plan = @elision
               return inline_await(args.first, plan) if !plan.parallel? || plan.bindings || plan.sites.includes?(args.first.ref)
             end
@@ -118,6 +120,10 @@ module AdamasV2
           return effect("") if node.name == "yield_now" && args.empty?
         when CallForm::IndexRead
           if node.name == "[]" && args.size == 2
+            if read_buffer?(args.first)
+              index = integer(args.last)
+              return output(node) { |dst| "ad_buffer_get(r, t, #{index}, #{dst});" }
+            end
             value = expression(args.first)
             index = args.last.integer_literal.try(&.int32_value)
             if !index && settlement_array?(value.kind)
