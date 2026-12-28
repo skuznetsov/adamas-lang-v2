@@ -322,7 +322,8 @@ cascade. This bounded walk needs no recursive calls. It clears the whole
 victim set before checking surviving joiners. Scope release removes dead
 ready entries and retains the order of runnable siblings. It also compacts
 surviving FIFOs in buffer order. No task retains a pool pointer across a
-step. Reused task slots are zeroed before the parent snapshot is installed.
+step. A spawned task in a fresh or reused slot gets all parent locals and a
+[reset of all remaining fields](#initializing-run-storage) before it can run.
 
 ## Typed worker failures
 
@@ -1319,6 +1320,42 @@ incoming edge. The [short-circuit test](../spec/native/adamas_scheduler_local_st
 places an overflow in both skipped operands and checks logical turns
 across 97 loop bounds. The entire private dispatcher remains inside the
 existing allocation and final-object checks.
+
+## Initializing run storage
+
+The [wrapper](../src/adamas_v2/native/scheduler/backend.cr), standalone
+entry and test harness call [`ad_init`](../src/adamas_v2/native/scheduler/runtime.c)
+once per invocation. The stack budget and layout of `ad_run` are unchanged.
+The old `no alloc` path wrote each byte of the entire frame through a
+volatile pointer, including unused task slots and the shared word pool.
+The new rule for omitting a clear is that every possible first read
+follows a defining write. Reads include copies, cleanup and error exits.
+
+| Storage | Why the first read is defined |
+|---|---|
+| Root and run controls | Clear the entire root before writing arguments. Spawn and speculative checkpoints copy all 64 locals. Reset queue indices, counts, pool usage, ticket, error, detail and cleanup before admission can fail. |
+| Optional state | Reset the full held and pending arrays, buffer usage, I/O waiter mask, replay EOF mask and Darwin timebase when present. The wrapper installs the plan or initializes the caller's metrics before use. |
+| Descriptors | Before the first scheduler step, admission initializes the accepted prefix of descriptors and owners. Rejection never transfers host ownership. Index guards and traversal use `nfds`. |
+| Queue, creation order and scopes | Only the ready ring and the first `norder` entries are traversed. Enqueue and registration write each element first. Scope owners start at −1 for IDs 1 through 64. Entry defines the previous group and live count. Group zero has no scope record to visit. |
+| Spawn | The parent's locals overwrite the entire first field. A static assertion pins its offset. Clear the rest of each fresh or recycled task before registering it. |
+| Private awaits | A fresh reservation initializes a whole inert record before growing `count`. Even an inert record can be visited by buffer cleanup. A reused slot is already free of resources. A typed reservation also resets its failure and observation state. |
+| Channels | [Channel creation](../src/adamas_v2/native/scheduler/channels.c) sets every metadata field. Without scopes, a push fills a complete element before a receive can see it. With scopes, release may move the entire ring, so clear its full reservation at creation. |
+| Read buffers | Release can move whole words beyond the returned byte prefix. Clear each new reservation through the final rounded word. Reentering an existing buffer resets its readable length. |
+
+This reasoning applies to the current consumers of each field. A new
+scan, checkpoint, bulk copy or cleanup path must reestablish the write
+before its first read or restore the corresponding clear. Frequent
+reservations of large scoped channels or buffers can pay that cost
+repeatedly. The optimization makes no promise of a smaller stack frame.
+
+The [dirty-frame fixture](../spec/native/fixtures/hosted_scheduler/scope_state.c)
+uses three nonzero patterns, checks untouched capacity and exercises
+partial ring and buffer moves, private IDs, rejection and reuse. The
+[Linux tests](../spec/native/adamas_scheduler_linux_spec.cr) inspect the
+entry before optimization and inject allocation calls into initialization
+and reservation helpers. The existing IR and final-object checks still
+cover the generated invocation. Neither the fixture nor the allocation
+verifier by itself proves initialization for arbitrary future code.
 
 ## Profiling native execution
 

@@ -9,6 +9,7 @@
 #define AD_HAS_IO 0
 #define AD_HAS_TIMER 0
 #define AD_HAS_READ 0
+#define AD_HAS_READ_BUFFER 1
 #define AD_HAS_WRITE 0
 #include "types.h"
 #include "runtime.c"
@@ -91,10 +92,75 @@ static void ad_step(ad_run *r, ad_task *t)
     ad_finish(r, t, 42);
 }
 
+/* A zero-filled stack would hide both missing initialization and
+ * unnecessary clearing of unpublished capacity. */
+static void dirty_run(ad_run *r, unsigned char pattern)
+{
+    memset(r, pattern, sizeof(*r));
+    ad_init(r);
+    assert(!r->count && !r->head && !r->ready && !r->norder && !r->nfds);
+    assert(!r->nchan && !r->pool_used && !r->read_words && !r->ticket);
+    assert(!r->error && !r->detail && !r->cleanup);
+    for (int i = 0; i < AD_MAX_TASKS; ++i) assert(!r->held[i] && !r->pending[i]);
+    for (int i = 0; i < AD_LOCALS; ++i) assert(!r->tasks[0].v[i]);
+    assert(*(unsigned char *)&r->tasks[1] == pattern);
+    assert(*(unsigned char *)&r->channels[0] == pattern);
+    assert(*(unsigned char *)&r->queue[0] == pattern);
+    for (size_t i = 0; i < sizeof(r->pool); ++i)
+        assert(((unsigned char *)&r->pool)[i] == pattern);
+}
+
+static void first_use(ad_run *r)
+{
+    ad_task *root = r->tasks;
+    r->count = 1;
+    root->state = AD_RUNNING;
+    root->active = 1;
+    r->scopes[1].live = 0;
+    ad_hold_await(r, root);
+    ad_hold_typed_await(r, root, 0);
+    assert(r->count == 3 && r->tasks[1].state == AD_FREE && r->tasks[2].state == AD_DONE);
+    assert(!r->tasks[1].read_capacity && !r->tasks[2].read_capacity);
+    root->v[AD_LOCALS - 1] = 42;
+    ad_spawn(r, root, 1, 1, 0);
+    ad_task *child = &r->tasks[3];
+    assert(!r->error && r->count == 4 && child->v[AD_LOCALS - 1] == 42);
+    assert(!child->failure_width && !child->observed && !child->read_capacity && !child->rotation);
+
+    /* A partial FIFO and a five-byte buffer both move by whole words.
+     * Their untouched tails must be initialized before the first move. */
+    ad_channel_new(r, root, 1, 1, 1, 2);
+    child->active = 2;
+    ad_channel_new(r, child, 3, 1, 1, 2);
+    ad_channel_push(r, &r->channels[1], (int32_t[]){17});
+    assert(r->pool[1] == 17 && !r->pool[2] && !r->pool[3]);
+    ad_release_channels(r, 1);
+    assert(r->pool_used == 3 && r->pool[0] == 17 && !r->pool[1] && !r->pool[2]);
+    ad_buffer_init(r, root, 4);
+    ad_buffer_init(r, child, 5);
+    assert(!r->error && r->read_words == 3);
+    unsigned char *bytes = (unsigned char *)&r->pool;
+    bytes[4 * child->read_base] = 31;
+    child->read_count = 1;
+    for (int i = 1; i < 8; ++i) assert(!bytes[4 * child->read_base + i]);
+    ad_buffer_release(r, root);
+    assert(child->read_base == AD_POOL_WORDS - 2 && r->read_words == 2);
+    ad_buffer_get(r, child, 0, 4);
+    assert(!r->error && child->v[4] == 31);
+    assert(!r->pool[AD_POOL_WORDS - 1]);
+    ad_buffer_get(r, child, 1, 4);
+    assert(r->error == AD_INVALID && r->detail == 1);
+}
+
 int main(void)
 {
     ad_run r;
-    ad_zero(&r, sizeof(r));
+    dirty_run(&r, 0xa5);
+    first_use(&r);
+    dirty_run(&r, 0xff);
+    ad_execute(&r, NULL, 1);
+    assert(r.error == AD_INVALID && !r.count && !r.cleanup && !r.tasks[0].result);
+    dirty_run(&r, 0x5a);
     ad_execute(&r, NULL, 0);
     assert(!r.error && r.tasks[0].result == 42 && r.tasks[1].state == AD_DONE);
 

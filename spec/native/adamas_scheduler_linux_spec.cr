@@ -400,7 +400,7 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
-  %w(ad_hold_await ad_available_id ad_finish_await ad_step).each do |helper|
+  %w(ad_hold_await ad_reserve_await ad_available_id ad_finish_await ad_step).each do |helper|
     it "rejects malloc inside #{helper} on the parallel await path before publication" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-private-effect") do |dir|
         path, ir = LinuxSchedulerSpec.observe_ir(dir, helper)
@@ -530,6 +530,19 @@ describe "Linux scheduler no alloc publication" do
     LinuxSchedulerSpec.dispatch(timed).first.should_not contain("@ad_quanta(")
   end
 
+  it "initializes only published scheduler storage before admission" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-run-init") do |dir|
+      source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/multiplex.adm"))
+      profile, ir = LinuxSchedulerSpec.observe_ir(dir)
+      result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: profile)
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      wrapper = File.read(ir)[/^define [^\n]*@multiplex\(.*?^\}/m]
+      wrapper.should_not contain("@ad_zero(")
+      wrapper.scan("@ad_init(").size.should eq(1)
+      wrapper.partition("@ad_execute(").first.should contain("@ad_init(")
+    end
+  end
+
   it "selects a private PC only on span entry, including loop backedges" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-private-span") do |dir|
       source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/quantum.adm"))
@@ -559,7 +572,7 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
-  %w(ad_first_success ad_race_decide ad_issue_ticket ad_all_settled ad_then
+  %w(ad_init ad_zero ad_channel_new ad_first_success ad_race_decide ad_issue_ticket ad_all_settled ad_then
     ad_as_completed ad_next_completed ad_notify_completed ad_settlement_child ad_settlement_row
     ad_spawn ad_scope_enter ad_scope_leave ad_scope_release ad_scope_abort
     ad_join ad_observe_join ad_finish_error ad_step ad_recv ad_receive_closed ad_expire
@@ -579,7 +592,7 @@ describe "Linux scheduler no alloc publication" do
                     "awaiting"
                   when "ad_step", "ad_recv", "ad_receive_closed", "ad_expire"
                     "listening"
-                  when "ad_mux_arm", "ad_mux_wait", "ad_mux_scan", "ad_mux_schedule", "ad_watch_io", "ad_poll"
+                  when "ad_channel_new", "ad_mux_arm", "ad_mux_wait", "ad_mux_scan", "ad_mux_schedule", "ad_watch_io", "ad_poll"
                     "multiplex"
                   when "ad_local_allowed", "ad_local_next", "ad_profile_dispatch"
                     "profile"

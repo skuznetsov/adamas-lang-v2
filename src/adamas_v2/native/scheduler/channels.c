@@ -174,9 +174,11 @@ static void ad_channel_new(ad_run *r, ad_task *t, int capacity, int tag, int wid
         ad_fail(r, AD_LIMIT, words);
         return;
     }
-    if (id == r->nchan) ++r->nchan;
     c = &r->channels[id];
 #if AD_HAS_SCOPE
+    /* Compaction copies whole rings, including unused slots. Without
+     * scopes, a push writes every word before a receive can read it. */
+    if (words) ad_zero(&r->pool[r->pool_used], (size_t)words * sizeof(r->pool[0]));
     c->group = t->active;
 #endif
     c->capacity = capacity;
@@ -185,6 +187,7 @@ static void ad_channel_new(ad_run *r, ad_task *t, int capacity, int tag, int wid
     c->width = width;
     c->offset = r->pool_used;
     r->pool_used += words;
+    if (id == r->nchan) ++r->nchan;
     t->v[dst] = id;
 }
 

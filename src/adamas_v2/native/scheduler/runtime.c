@@ -16,6 +16,39 @@ static void ad_zero(void *data, size_t bytes)
 #endif
 }
 
+/* Publish initialized prefixes rather than clearing all 64 task slots
+ * and the pool. The wrapper writes plan/metrics before admission. The
+ * root needs all its locals even when it takes no arguments, since spawn
+ * and the quantum checkpoint copy the entire local array. */
+static void ad_init(ad_run *r)
+{
+    ad_zero(&r->tasks[0], sizeof(r->tasks[0]));
+    r->head = r->ready = r->count = r->nchan = r->nfds = r->pool_used = 0;
+    r->error = r->detail = r->cleanup = 0;
+    r->ticket = 0;
+#if AD_HAS_SCOPE
+    r->norder = 0;
+#if AD_PRIVATE_AWAIT
+    ad_zero(r->held, sizeof(r->held));
+#if AD_HAS_COMPLETIONS
+    ad_zero(r->pending, sizeof(r->pending));
+#endif
+#endif
+#endif
+#if AD_HAS_READ_BUFFER
+    r->read_words = 0;
+#endif
+#if AD_HAS_WATCHES
+    r->io_waiters = 0;
+#endif
+#if AD_REPLAY
+    r->eof = 0;
+#endif
+#if AD_NO_ALLOC && AD_HAS_TIMER && !defined(__linux__)
+    r->timebase[0] = r->timebase[1] = 0;
+#endif
+}
+
 #if AD_PROFILE
 /* No timers, callbacks, globals or event log. Storage belongs to the
  * caller and is cleared once after output/descriptor alias checks. */
@@ -218,8 +251,11 @@ static void ad_buffer_init(ad_run *r, ad_task *t, int capacity)
         ad_fail(r, AD_LIMIT, words);
         return;
     }
+    /* Release can move the entire reservation, including a short
+     * read's unused tail and the padding of the last word. */
+    t->read_base = AD_POOL_WORDS - r->read_words - words;
+    ad_zero(&r->pool[t->read_base], (size_t)words * sizeof(r->pool[0]));
     r->read_words += words;
-    t->read_base = AD_POOL_WORDS - r->read_words;
     t->read_capacity = capacity;
 }
 
@@ -306,14 +342,27 @@ static int ad_available_id(ad_run *r)
     return id;
 }
 
-static void ad_hold_await(ad_run *r, ad_task *t)
+/* Cleanup visits even inert records. A new ID needs defined metadata.
+ * A reused ID has already released its resources and keeps its payload. */
+static int ad_reserve_await(ad_run *r)
 {
     int id = ad_available_id(r);
     if (id >= AD_MAX_TASKS) {
         ad_fail(r, AD_LIMIT, 0);
-        return;
+        return -1;
     }
-    if (id == r->count) r->tasks[r->count++].state = AD_FREE;
+    if (id == r->count) {
+        ad_zero(&r->tasks[id], sizeof(r->tasks[id]));
+        r->tasks[id].state = AD_FREE;
+        ++r->count;
+    }
+    return id;
+}
+
+static void ad_hold_await(ad_run *r, ad_task *t)
+{
+    int id = ad_reserve_await(r);
+    if (id < 0) return;
     r->held[id] = (uint8_t)t->active;
 #if AD_HAS_COMPLETIONS
     ++r->pending[t - r->tasks];
@@ -342,12 +391,8 @@ static void ad_finish_await(ad_run *r, ad_task *t)
  * unless it already executed ad_fail_await. */
 static void ad_hold_typed_await(ad_run *r, ad_task *t, int dst)
 {
-    int id = ad_available_id(r);
-    if (id >= AD_MAX_TASKS) {
-        ad_fail(r, AD_LIMIT, 0);
-        return;
-    }
-    if (id == r->count) ++r->count;
+    int id = ad_reserve_await(r);
+    if (id < 0) return;
     ad_task *record = &r->tasks[id];
     record->state = AD_DONE;
     record->parent = (int)(t - r->tasks);
@@ -398,15 +443,18 @@ static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)
         return;
     }
     child = &r->tasks[id];
+    /* Fresh and recycled slots have the same initialization contract.
+     * The parent supplies every local. Clear only the rest of the task. */
+    _Static_assert(__builtin_offsetof(ad_task, v) == 0, "task locals must be first");
+    ad_copy(child->v, t->v, AD_LOCALS);
+    ad_zero((unsigned char *)child + sizeof(child->v), sizeof(*child) - sizeof(child->v));
     if (id == r->count) ++r->count;
 #if AD_HAS_SCOPE
-    else ad_zero(child, sizeof(*child));
     child->parent = owner;
     child->group = child->active = t->active;
     if (child->group) ++r->scopes[child->group].live;
     r->order[r->norder++] = id;
 #endif
-    ad_copy(child->v, t->v, AD_LOCALS);
     child->pc = pc;
     child->io_id = -1;
     child->selected = -1;
@@ -1399,10 +1447,6 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
         ad_fail(r, AD_INVALID, nslots);
         return;
     }
-    for (i = 0; i < AD_MAX_FDS; ++i) {
-        r->fds[i] = -1;
-        r->owners[i] = -1;
-    }
     for (i = 0; i < nslots; ++i) {
         int32_t *slot = slots[i];
         int fd, flags, mode, access, rc;
@@ -1475,12 +1519,12 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
         checked_slots[i] = slot;
         checked_fds[i] = fd;
     }
-    r->nfds = nslots;
     for (i = 0; i < nslots; ++i) {
         r->fds[i] = checked_fds[i];
         r->owners[i] = 0;
         *checked_slots[i] = -1;
     }
+    r->nfds = nslots;
 #else
     if (slots || nslots) {
         ad_fail(r, AD_INVALID, nslots);

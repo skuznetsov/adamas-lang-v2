@@ -92,10 +92,10 @@ module AdamasV2
           wrapper(io, name)
         elsif harness
           # Test printing lives outside the scheduler object and its proof.
-          io << "int ad_schedule(int32_t *out) { ad_run r; ad_zero(&r, sizeof(r)); ad_execute(&r, NULL, 0);\n"
+          io << "int ad_schedule(int32_t *out) { ad_run r; ad_init(&r); ad_execute(&r, NULL, 0);\n"
           io << "*out = r.tasks[0].result; return r.error; }\n"
         else
-          io << "int main(void) { ad_run r; ad_zero(&r, sizeof(r)); ad_execute(&r, NULL, 0); return r.error; }\n"
+          io << "int main(void) { ad_run r; ad_init(&r); ad_execute(&r, NULL, 0); return r.error; }\n"
         end
       end
     end
@@ -185,7 +185,7 @@ module AdamasV2
         io << "  if (!plan || (uintptr_t)plan % _Alignof(struct #{name}_plan) ||\n"
         io << "      ad_overlap((uintptr_t)plan, sizeof(*plan), (uintptr_t)out, sizeof(*out))) return AD_INVALID;\n"
       end
-      io << "  ad_run r; ad_zero(&r, sizeof(r));\n"
+      io << "  ad_run r; ad_init(&r);\n"
       io << "  r.plan = plan;\n" if replay?
       slots = [] of String
       @params.each_with_index do |(_, kind), i|

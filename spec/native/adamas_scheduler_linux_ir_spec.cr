@@ -35,7 +35,7 @@ private def linux_scheduler_ir(directory : String, target : String, io : Bool, t
     s << File.read(File.join(root, "multiplex.c")) << "\n"
     s << "static int ad_slot_access(int index) { (void)index; return 3; }\n" if io
     s << "static void ad_step(ad_run *r, ad_task *t) { ad_finish(r, t, 42); }\n"
-    s << "int probe(void) { ad_run r; ad_zero(&r, sizeof(r)); ad_execute(&r, NULL, 0); return r.error; }\n"
+    s << "int probe(void) { ad_run r; ad_init(&r); ad_execute(&r, NULL, 0); return r.error; }\n"
   end
   path = File.join(directory, "probe.c")
   ir = File.join(directory, "probe.ll")
