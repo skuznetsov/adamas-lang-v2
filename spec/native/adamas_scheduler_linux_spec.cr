@@ -523,6 +523,11 @@ describe "Linux scheduler no alloc publication" do
     LinuxSchedulerSpec.dispatch(LinuxSchedulerSpec::TIMER).first.should_not contain("@ad_local_next(")
     mux = File.read(File.join(dir, "multiplex.adm"))
     LinuxSchedulerSpec.dispatch(mux).first.should_not contain("@ad_local_next(")
+    loops = File.read(File.join(dir, "quantum.adm"))
+    LinuxSchedulerSpec.dispatch(loops).first.should contain("@ad_quanta(")
+    LinuxSchedulerSpec.dispatch(loops, replay: true).first.should_not contain("@ad_quanta(")
+    timed = loops.sub("total = 0", "sleep_ms(1)\n    total = 0")
+    LinuxSchedulerSpec.dispatch(timed).first.should_not contain("@ad_quanta(")
   end
 
   it "rejects an allocation injected into the actual elided dispatcher before publication" do
@@ -543,7 +548,7 @@ describe "Linux scheduler no alloc publication" do
     ad_spawn ad_scope_enter ad_scope_leave ad_scope_release ad_scope_abort
     ad_join ad_observe_join ad_finish_error ad_step ad_recv ad_receive_closed ad_expire
     ad_mux_arm ad_mux_wait ad_mux_scan ad_mux_schedule ad_watch_io ad_poll
-    ad_local_allowed ad_local_next ad_profile_dispatch
+    ad_private_pc ad_span ad_quanta ad_local_allowed ad_local_next ad_profile_dispatch
     ad_replay_poll ad_replay_transfer ad_replay_dispatch).each do |helper|
     it "refuses an allocation in #{helper} before publishing the scheduler" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-race-effect") do |dir|
@@ -562,6 +567,8 @@ describe "Linux scheduler no alloc publication" do
                     "multiplex"
                   when "ad_local_allowed", "ad_local_next", "ad_profile_dispatch"
                     "profile"
+                  when "ad_private_pc", "ad_span", "ad_quanta"
+                    "quantum"
                   when "ad_all_settled" then "settled"
                   when "ad_then"        then "continuations"
                   else                       replay ? "first_pipe" : "first_success"

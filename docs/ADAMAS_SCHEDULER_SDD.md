@@ -1210,7 +1210,7 @@ liveness. The preceding dequeue left room to wake it.
 * When alone, a wake immediately followed by a pop returns the same
   task and leaves an empty queue. Linear cases fall through directly.
   A branch selects the successor by its original program counter.
-* With peers, [`ad_local_next`](../src/adamas_v2/native/scheduler/runtime.c)
+* For a single turn with peers, [`ad_local_next`](../src/adamas_v2/native/scheduler/runtime.c)
   appends the running task and pops the previous head. The length stays
   constant. The head runs one turn, even if that turn cancels the task
   just appended. A stale head or a full ring returns control to the
@@ -1224,6 +1224,62 @@ pin yield counts and a cancellation that becomes overflow after one
 extra parent iteration. [Allocation mutations](../spec/native/adamas_scheduler_linux_spec.cr)
 exercise the new helpers before optimization. The run frame and ordinary
 result ABI stay unchanged.
+
+## Adaptive execution quantum
+
+A group of tasks can be independent for part of a computation even
+when their next actions contend for the same channel or descriptor.
+The compiler uses the local edges above to generate a second switch
+containing only those operations. It emits this switch for eligible
+programs with a launch and a loop. Collecting the handles with
+`Task.all_settled` provides no evidence of independence.
+
+At dispatcher entry the [runtime](../src/adamas_v2/native/scheduler/quantum.c)
+checks the running task and the entire ready ring. It accepts two to
+four distinct tasks, all at marked program counters, with every queued
+task still ready. A larger queue, a cancelled entry, a pending error
+or an active I/O watch takes the existing path. The compiler excludes
+replay, timers and multiplexed listeners before generating the switch.
+
+The first task tries up to eight local turns. An earlier effect shortens
+the proposed quantum to the number of completed turns. Each remaining
+task tries exactly that many turns. After a full group the limit doubles
+to 16 and then 32. A short successful group ends the attempt. A quantum
+below two, a shorter peer or a checked failure restores all touched
+frames and resumes ordinary FIFO execution. The dispatcher takes a
+real turn before it can try again.
+
+The equivalence argument applies to each committed group separately.
+
+1. Each successful transition writes only its own program counter and
+   scalar frame. A checked buffer load can read only its initialized
+   prefix. No operation here can move a buffer, write the pool, change
+   task membership, issue a ticket, sample I/O or observe another task.
+   Distinct tasks' successful transitions therefore commute.
+2. Running each of `n` tasks for `q` turns reaches the state of `q`
+   complete FIFO rounds. The same task is next and every peer has its
+   original relative position. The physical ring can stay unchanged.
+   An effect is executed only by the ordinary dispatcher. The equal
+   prefix preserves the logical distance to cancellation and completion.
+3. A trial may write a checked arithmetic destination before detecting
+   overflow. A checkpoint includes all 64 words and the program counter
+   of each touched task. Rollback also restores the first error and its
+   detail. The original FIFO determines which error, if any, escapes.
+   No trial updates the caller's metrics. On commit the first dispatch
+   has already been charged, and the running task's successor replaces
+   it in the additional site counts.
+
+The checkpoint array occupies 1,088 bytes on the supported 64-bit
+targets and 1,600 with the bounded profile trace. This is temporary
+stack storage in addition to the run and compiler-generated locals.
+The compiler still checks the whole invocation and final object. The
+[Linux tests](../spec/native/adamas_scheduler_linux_spec.cr) inject a
+forbidden allocation into each helper. The [two-loop client](../spec/native/fixtures/hosted_scheduler/quantum.c)
+checks the range of quanta and observes heap calls. The ring test also
+covers a late failure after a committed group, a shorter peer, duplicate
+entries and oversized groups. A [competing-error test](../spec/native/adamas_scheduler_local_steps_spec.cr)
+changes one iteration to swap the first error between an invalid buffer
+index and a checked overflow.
 
 ## Profiling native execution
 
@@ -1281,6 +1337,7 @@ same counters available in memory.
 |---|---|
 | `dispatches`, `root_dispatches` | Logical task turns, total and root only. Each turn contributes one site visit. |
 | `fused_steps` | Turns continued inside the dispatcher. Subtract this from `dispatches` for entries from the outer scheduling loop. |
+| `quantum_steps`, `quantum_batches`, `max_quantum` | Subset of fused turns committed in groups, number of groups and largest per-task quantum. All three are zero without a committed group. |
 | `enqueues`, `peak_ready` | Logical insertions, including a solo wake followed by an immediate pop, and maximum occupancy. Cancellation can leave stale entries. |
 | `spawned`, `completed`, `cancelled` | Physical children started, task completions including the root and typed failures, and tasks stopped by cancellation. Elided calls do not start tasks. |
 | `read_calls`, `write_calls` | Transfer attempts, including EOF and errors. The corresponding `*_bytes` fields count successful bytes. |
@@ -1289,9 +1346,11 @@ same counters available in memory.
 | `poll_slots` | Task slots visited while assembling I/O watches. Zero when no task waits for I/O, including timer-only sleeps. |
 | `run_bytes`, `saturated` | Size of the profiled run structure, excluding the result and other stack use, and a sticky flag for a counter clamped at `UINT64_MAX`. |
 
-The profiled result appends one `uint64_t` field after the site counters.
-Recompile the caller with the matching generated header. Schema 1 records
-from older compilers omit `fused_steps` and count every turn as a full entry.
+The profiled result appends three `uint64_t` fields after `fused_steps`.
+Recompile the caller with the matching generated header. The report
+reader accepts older schema 1 records without these fields or without
+`fused_steps`. It sums committed counts and takes the largest quantum
+across calls. Subtract only `fused_steps` to count outer entries.
 
 The JSON includes a schema version, export name, SHA-256 of the sealed
 source bytes and a `sites` array indexed by program counter. Each element

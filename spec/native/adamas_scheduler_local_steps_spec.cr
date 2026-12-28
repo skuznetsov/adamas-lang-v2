@@ -2,6 +2,14 @@ require "../support/hosted_cleanup"
 
 describe "native local scheduler turns" do
   {"debug", "release"}.each do |mode|
+    it "adapts the quantum across two private loops without losing turns in #{mode}" do
+      dir = File.join(__DIR__, "fixtures/hosted_scheduler")
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c",
+        File.read(File.join(dir, "quantum.adm")), File.read(File.join(dir, "quantum.c")),
+        scheduler_selectors: [] of Int32, profile: true,
+        interposer: File.join(dir, "heap_observe.c"))
+    end
+
     it "retains explicit yields and stops before the next assignment on overflow in #{mode}" do
       source = <<-ADM
         fun turns(value : Int32, limit : Int32) : Int32 no alloc
@@ -75,6 +83,59 @@ describe "native local scheduler turns" do
       AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client,
         scheduler_selectors: [] of Int32, profile: true)
     end
+  end
+
+  it "publishes the first FIFO error and discards failed trial counters" do
+    source = <<-ADM
+      fun precedence(feed : BorrowedInt32, seed : Int32, limit : Int32) : Int32 no alloc
+        buffer = StaticArray(UInt8, 8).uninitialized
+        count = await feed.read_into(buffer)
+        scope do
+          child = spawn do
+            j = 0
+            while j < 12
+              j += 1
+            end
+            seed + j
+          end
+          i = 0
+          while i < limit
+            i += 1
+          end
+          bad = buffer[count]
+          bad + child.join
+        end
+      end
+      ADM
+    client = <<-C
+      #include "scalar_export.h"
+      #include <fcntl.h>
+      #include <unistd.h>
+      int main(void) {
+        for (int n = 11; n <= 12; ++n) {
+          int p[2];
+          if (pipe(p) || fcntl(p[0], F_SETFL, O_NONBLOCK) ||
+              write(p[1], "hi", 2) != 2 || close(p[1])) return 1;
+          int32_t source = p[0];
+          struct precedence_profile_result out;
+          int status = precedence_profile(&source, INT32_MAX - 11, n, &out);
+          if (source != -1 || out.value || out.cleanup || !out.metrics.quantum_batches) return 2;
+          /* The first lane reaches overflow during a trial in both runs.
+           * Only the second run reaches it before the parent's bad index. */
+          if (n == 11) {
+            if (status != PRECEDENCE_PROFILE_INVALID || out.detail != 2 ||
+                out.metrics.dispatches != 102 || out.metrics.root_dispatches != 54) return 3;
+          } else if (status != PRECEDENCE_PROFILE_OVERFLOW || out.detail ||
+                     out.metrics.dispatches != 107 || out.metrics.root_dispatches != 56) return 4;
+          uint64_t visits = 0;
+          for (int i = 0; i < PRECEDENCE_PROFILE_SITES; ++i) visits += out.metrics.site_hits[i];
+          if (visits != out.metrics.dispatches || out.metrics.enqueues != visits + 2) return 5;
+        }
+        return 0;
+      }
+      C
+    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client,
+      scheduler_selectors: [396, 399, 406, 417], profile: true)
   end
 
   it "keeps channel sends in FIFO turn order even when settlement uses input order" do

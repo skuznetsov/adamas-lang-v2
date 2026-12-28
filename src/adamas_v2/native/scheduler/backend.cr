@@ -84,7 +84,10 @@ module AdamasV2
           end
           io << "  return 0;\n}\n"
         end
-        dispatcher(io, fuse)
+        # Avoid duplicating the local switch in straight-line or solo code.
+        quantum = fuse && @has_spawn && @has_loop
+        private_steps(io) if quantum
+        dispatcher(io, fuse, quantum)
         if name = @name
           wrapper(io, name)
         elsif harness
@@ -97,10 +100,30 @@ module AdamasV2
       end
     end
 
-    private def dispatcher(io : IO, fuse : Bool) : Nil
+    # Only emit the same closed set of frame transitions as the ordinary
+    # dispatcher. An unknown PC or a visible effect stops before execution.
+    private def private_steps(io : IO) : Nil
+      io << {{ read_file("#{__DIR__}/quantum.c") }} << "\n"
+      io << "static int ad_private_pc(int pc) {\n  switch (pc) {\n"
+      @local_edges.each_key { |pc| io << "  case " << pc << ":\n" }
+      io << "    return 1;\n  default: return 0;\n  }\n}\n"
+      io << "static int ad_span(ad_run *r, ad_lane *lane, int limit) {\n"
+      io << "  ad_task *t = lane->task;\n  int32_t buffer[AD_LOCALS];\n"
+      io << "  int n = 0;\n  while (n < limit && !r->error) {\n"
+      io << "#if AD_PROFILE\n    lane->trace[n] = t->pc;\n#endif\n"
+      io << "    switch (t->pc) {\n"
+      @cases.each_with_index do |action, i|
+        next unless @local_edges.has_key?(i)
+        io << "    case " << i << ": { " << action << " break; }\n"
+      end
+      io << "    default: return n;\n    }\n    ++n;\n  }\n  return n;\n}\n"
+    end
+
+    private def dispatcher(io : IO, fuse : Bool, quantum : Bool) : Nil
       if fuse
         io << "static void ad_step(ad_run *r, ad_task **current) {\n"
         io << "  ad_task *t = *current;\n  int solo = !r->ready && ad_local_allowed(r);\n"
+        io << "  if (r->ready) ad_quanta(r, t);\n" if quantum
       else
         io << "static void ad_step(ad_run *r, ad_task *t) {\n"
       end

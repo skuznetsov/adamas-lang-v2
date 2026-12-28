@@ -25,6 +25,18 @@ class SchedulerProfileTest(unittest.TestCase):
         totals, _ = summarize(self.source, [self.record(fused_steps=7), self.record()])
         self.assertEqual((totals["fused_steps"], totals["scheduler_entries"]), (7, 13))
 
+    def test_quanta_are_a_subset_of_fused_turns(self):
+        parts = dict(fused_steps=9, quantum_steps=8, quantum_batches=1, max_quantum=4)
+        totals, _ = summarize(self.source, [self.record(**parts), self.record(**parts), self.record()])
+        self.assertEqual((totals["quantum_steps"], totals["quantum_batches"], totals["max_quantum"],
+                          totals["scheduler_entries"]), (16, 2, 4, 12))
+        for changes in (dict(quantum_steps=10), dict(quantum_batches=0), dict(max_quantum=1),
+                        dict(quantum_steps=7), dict(max_quantum=5), dict(quantum_batches=True)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                summarize(self.source, [self.record(**{**parts, **changes})])
+        with self.assertRaises(ValueError):
+            summarize(self.source, [self.record(quantum_steps=0)])
+
     def test_rejects_stale_incomplete_and_mixed_records(self):
         for changes in (dict(source_sha256="stale"), dict(schema=2), dict(dispatches=11),
                         dict(fused_steps=10), dict(fused_steps=11), dict(fused_steps=True),

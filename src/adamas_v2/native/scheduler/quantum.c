@@ -1,0 +1,80 @@
+/* Every member of the runnable FIFO must advance by the same number of
+ * frame-local turns. No queue or task state changes during a trial. */
+enum { AD_LANES = 4, AD_QUANTUM = 32 };
+typedef struct {
+    ad_task *task;
+    int pc;
+    int32_t v[AD_LOCALS];
+#if AD_PROFILE
+    int trace[AD_QUANTUM];
+#endif
+} ad_lane;
+
+static int ad_span(ad_run *r, ad_lane *lane, int limit);
+static int ad_private_pc(int pc);
+
+static void ad_quanta(ad_run *r, ad_task *current)
+{
+    if (!r->ready || r->ready >= AD_LANES || r->error || !ad_local_allowed(r) ||
+        !ad_private_pc(current->pc))
+        return;
+    ad_lane lanes[AD_LANES];
+    int count = r->ready + 1;
+    lanes[0].task = current;
+    uint64_t seen = UINT64_C(1) << (current - r->tasks);
+    for (int i = 1; i < count; ++i) {
+        int id = r->queue[(r->head + i - 1) % AD_MAX_TASKS];
+        if ((unsigned)id >= AD_MAX_TASKS || id >= r->count || (seen & (UINT64_C(1) << id)))
+            return;
+        ad_task *peer = &r->tasks[id];
+        if (peer->state != AD_READY || !ad_private_pc(peer->pc))
+            return;
+        seen |= UINT64_C(1) << id;
+        lanes[i].task = peer;
+    }
+
+    int limit = 8;
+    for (;;) {
+        int detail = r->detail;
+        int q = limit;
+        for (int i = 0; i < count; ++i) {
+            ad_lane *lane = &lanes[i];
+            ad_task *t = lane->task;
+            lane->pc = t->pc;
+            /* The stack checkpoint and the live frame are disjoint. */
+            for (int j = 0; j < AD_LOCALS; ++j) lane->v[j] = t->v[j];
+            int steps = ad_span(r, lane, q);
+            if (!i) q = steps;
+            if (r->error || steps != q || q < 2) {
+                /* A later lane may cancel this task or fail first. Restore
+                 * even the destination written by a failing builtin, then
+                 * let the ordinary FIFO discover the first visible event. */
+                for (int j = 0; j <= i; ++j) {
+                    ad_task *saved = lanes[j].task;
+                    saved->pc = lanes[j].pc;
+                    for (int k = 0; k < AD_LOCALS; ++k) saved->v[k] = lanes[j].v[k];
+                }
+                r->error = AD_OK;
+                r->detail = detail;
+                return;
+            }
+        }
+        /* q complete rounds return to the same running task and logical
+         * FIFO. The entry dispatch was counted before the first round. */
+#if AD_PROFILE
+        AD_COUNT(quantum_batches, 1);
+        AD_COUNT(quantum_steps, count * q);
+        if ((uint64_t)q > r->metrics->max_quantum) r->metrics->max_quantum = (uint64_t)q;
+        AD_COUNT(enqueues, count * q);
+        AD_COUNT(fused_steps, count * q);
+        AD_COUNT(dispatches, count * q);
+        if (seen & 1) AD_COUNT(root_dispatches, q);
+        for (int i = 0; i < count; ++i)
+            for (int j = (i == 0); j < q; ++j)
+                AD_COUNT(site_hits[lanes[i].trace[j]], 1);
+        if ((unsigned)current->pc < AD_SITES) AD_COUNT(site_hits[current->pc], 1);
+#endif
+        if (q < limit) return;
+        if (limit < AD_QUANTUM) limit *= 2;
+    }
+}

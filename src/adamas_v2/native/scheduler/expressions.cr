@@ -319,6 +319,7 @@ module AdamasV2
     end
 
     private def spawn_block(block : SyntaxNode, source : Value? = nil) : Value
+      @has_spawn = true
       parent = @frame
       entry = reserve
       @frame = Frame.new(parent.locals.dup, parent.slots)
@@ -349,6 +350,7 @@ module AdamasV2
       elsif @tree.adamas_async_worker?(call.name)
         reject(call, "an async call already starts a task, remove spawn")
       end
+      @has_spawn = true
       worker = @workers[call.name]?
       unless call.kind.call? && call.call_form == CallForm::ParenthesizedDirect && worker && call.child_count == worker.params.size
         reject(call, "an async call requires parentheses and matching arguments") if direct

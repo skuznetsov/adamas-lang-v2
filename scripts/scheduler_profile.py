@@ -31,6 +31,18 @@ def summarize(source, records):
         fused = count(report.get("fused_steps", 0))
         if fused and fused >= steps:
             raise ValueError("a fused step requires an initial dispatch")
+        fields = ("quantum_steps", "quantum_batches", "max_quantum")
+        if any(key in report for key in fields):
+            if not all(key in report for key in fields):
+                raise ValueError("incomplete quantum counters")
+            turns, batches, largest = (count(report[key]) for key in fields)
+            if turns or batches or largest:
+                if not (2 <= largest <= 32 and 0 < batches and
+                        2 * largest + 4 * (batches - 1) <= turns <= min(fused, 4 * largest * batches)):
+                    raise ValueError("inconsistent quantum counters")
+            totals["quantum_steps"] += turns
+            totals["quantum_batches"] += batches
+            totals["max_quantum"] = max(totals["max_quantum"], largest)
         totals["fused_steps"] += fused
         totals["scheduler_entries"] += steps - fused
         sites = report["sites"]

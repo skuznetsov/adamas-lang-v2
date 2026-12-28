@@ -196,13 +196,14 @@ module AdamasV2
             sites = "#{@name.underscore.upcase}_SITES"
             io << "/* Counts since entry. Site lines are 1-based, with 0 for synthetic steps.\n"
             io << " * dispatches counts logical turns. Subtract fused_steps for scheduler entries.\n"
+            io << " * quantum_steps counts fused turns in complete batches. max_quantum is per task.\n"
             io << " * Counters saturate at UINT64_MAX and set saturated. Use this header with\n"
             io << " * its matching object. The caller owns the entire result. */\n"
             io << "static const int32_t #{@name}_lines[#{sites}] = {\n"
             profile[:lines].each_slice(16) { |slice| io << "  " << slice.join(", ") << ",\n" }
             io << "};\nstruct #{@name}_counters {\n"
             PROFILE_COUNTERS.each { |field| io << "  uint64_t #{field};\n" }
-            io << "  uint64_t peak_ready, run_bytes, saturated, site_hits[#{sites}];\n  uint64_t fused_steps;\n};\n"
+            io << "  uint64_t peak_ready, run_bytes, saturated, site_hits[#{sites}];\n  uint64_t fused_steps, quantum_steps, quantum_batches, max_quantum;\n};\n"
             io << "struct #{@name}_result { int32_t value, detail, cleanup; struct #{@name}_counters metrics; };\n"
             profile_writer(io, sites, profile[:sha256])
           else
@@ -257,7 +258,7 @@ module AdamasV2
         if (!stream || !out || fputs(#{start.inspect}, stream) < 0) return -1;
 
       C
-      (PROFILE_COUNTERS + %w(peak_ready run_bytes saturated fused_steps)).each do |field|
+      (PROFILE_COUNTERS + %w(peak_ready run_bytes saturated fused_steps quantum_steps quantum_batches max_quantum)).each do |field|
         format = %(,"#{field}":%llu)
         io << "  if (fprintf(stream, #{format.inspect}, (unsigned long long)out->metrics.#{field}) < 0) return -1;\n"
       end
@@ -297,7 +298,7 @@ module AdamasV2
       names << "out" unless @statuses.empty?
       names.concat(["#{@name}_result", "value", "detail", "cleanup"]) if @scheduled
       if @profile_map
-        names.concat(["#{@name}_write_json", "#{@name}_lines", "#{@name}_counters", "metrics", "peak_ready", "run_bytes", "saturated", "site_hits", "fused_steps"])
+        names.concat(["#{@name}_write_json", "#{@name}_lines", "#{@name}_counters", "metrics", "peak_ready", "run_bytes", "saturated", "site_hits", "fused_steps", "quantum_steps", "quantum_batches", "max_quantum"])
         names.concat(PROFILE_COUNTERS)
       end
       if @replay

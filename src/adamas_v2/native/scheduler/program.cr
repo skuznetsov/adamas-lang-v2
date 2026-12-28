@@ -43,8 +43,10 @@ module AdamasV2
     getter span : SourceSpan
     getter cases = [] of String
 
-    # Only the lowering sites that establish a task-local transition may
-    # opt in. All other cases return to the full scheduler by default.
+    # These edges are also eligible for speculative execution. They may
+    # change only pc, frame words and the first checked error/detail. Reads
+    # are confined to the frame and its stable, initialized buffer prefix.
+    # All other cases return to the full scheduler by default.
     enum LocalEdge
       Linear
       Branch
@@ -60,6 +62,8 @@ module AdamasV2
     @access = {} of Descriptor => Int32
     @sources = Hash(Descriptor, Array(Descriptor)).new { |h, k| h[k] = [] of Descriptor }
     @has_scope = false
+    @has_spawn = false
+    @has_loop = false
     @has_failure = false
     @has_race = false
     @has_settlement = false
@@ -448,6 +452,7 @@ module AdamasV2
         @cases[branch] = "t->pc = #{test} ? #{yes} : #{no};"
         return
       when .while?, .until?
+        @has_loop = true
         reject(node, "scheduled functions must produce Int32") if tail && @frame.typed_result?
         start = @cases.size
         @frame.depth += 1

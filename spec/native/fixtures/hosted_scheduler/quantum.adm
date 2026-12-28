@@ -1,0 +1,20 @@
+fun lanes(limit : Int32, seed : Int32) : Int32 no alloc
+  scope do
+    child = spawn do
+      j = 0
+      sum = seed
+      while j < limit
+        sum += 2
+        j += 1
+      end
+      sum
+    end
+    i = 0
+    total = 0
+    while i < limit
+      total += 3
+      i += 1
+    end
+    total + child.join
+  end
+end
