@@ -43,8 +43,13 @@ struct timespec { long tv_sec, tv_nsec; };
 #include "scalar_export.h"
 #endif
 
+#define AD_HAS_WATCHES (AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO)
+
 enum { AD_MAX_TASKS = 64, AD_MAX_CHANNELS = 64, AD_MAX_FDS = 64, AD_CAPACITY = 64,
        AD_LOCALS = 64, AD_ARMS = 8, AD_POOL_WORDS = 4096 };
+#if AD_HAS_WATCHES
+_Static_assert(AD_MAX_TASKS <= 64, "one I/O waiter bit per task");
+#endif
 enum { AD_OK, AD_DEADLOCK, AD_CLOSED, AD_CANCELLED, AD_LIMIT, AD_INVALID,
        AD_IO, AD_SHORT, AD_OVERFLOW, AD_CLOCK, AD_CLOSE, AD_LOST };
 enum { AD_RECV_STRICT, AD_RECV_OR, AD_RECV_LISTEN, AD_RECV_DRAINED, AD_RECV_MUX };
@@ -101,6 +106,9 @@ typedef struct {
     int queue[AD_MAX_TASKS], head, ready, count, nchan, nfds, pool_used;
     int error, detail, cleanup;
     uint64_t ticket;
+#if AD_HAS_WATCHES
+    uint64_t io_waiters;
+#endif
 #if AD_REPLAY
     struct AD_PLAN *plan;
     uint64_t eof;

@@ -98,6 +98,9 @@ static void ad_mux_wait(ad_run *r, ad_task *t, int arms, int turn, int dst)
     if (!ad_issue_ticket(r, t)) return;
     t->receive_mode = AD_RECV_MUX;
     t->state = AD_RECV;
+#if AD_HAS_MUX_IO
+    if (t->have) ad_watch_io(r, t);
+#endif
 }
 
 #if AD_HAS_COMPLETIONS

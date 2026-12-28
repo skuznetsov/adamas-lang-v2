@@ -35,7 +35,7 @@ int main(void)
         CHECK(m->spawned == 1 && m->completed == 2 && !m->cancelled && m->peak_ready == 2);
         CHECK(m->read_calls == 2 && m->read_bytes == 1 && m->read_retries == 1 && !m->read_eof);
         CHECK(m->write_calls == 1 && m->write_bytes == 1 && m->closes == 2);
-        CHECK(m->admission_polls == 2 && m->poll_calls && m->poll_slots > m->poll_calls);
+        CHECK(m->admission_polls == 2 && m->poll_calls && m->poll_slots == 2 * m->poll_calls);
         CHECK(m->dispatches == m->enqueues && m->root_dispatches && m->root_dispatches < m->dispatches);
         CHECK(m->run_bytes && m->run_bytes <= 65536 && !m->saturated);
         uint64_t visits = 0, reads = 0;
@@ -45,6 +45,20 @@ int main(void)
         }
         CHECK(visits == m->dispatches && reads);
     }
+    /* An immediately completed transfer never needs a watch list. */
+    int ready[2];
+    CHECK(!pipe(ready));
+    CHECK(!fcntl(ready[0], F_SETFL, O_NONBLOCK) && !fcntl(ready[1], F_SETFL, O_NONBLOCK));
+    CHECK(write(ready[1], "A", 1) == 1);
+    int32_t source = ready[0], dest = ready[1];
+    /* The worker closes its input before the write, so keep a reader alive. */
+    int held = dup(source);
+    CHECK(held >= 0);
+    CHECK(meter_profile(&source, &dest, &out) == METER_PROFILE_OK && out.value == 66);
+    CHECK(m->read_calls == 1 && m->read_bytes == 1 && !m->read_retries && m->write_calls == 1);
+    CHECK(!m->poll_slots && !m->poll_calls && m->admission_polls == 2 && m->closes == 2);
+    CHECK(!close(held));
+
     /* A ready EOF completes without a retry. Use separate pipes so that
        writing a byte cannot make input readable. */
     int empty[2], sink[2];
@@ -53,7 +67,7 @@ int main(void)
     int32_t input = empty[0], output = sink[1];
     CHECK(meter_profile(&input, &output, &out) == METER_PROFILE_OK && out.value == 0);
     CHECK(m->read_eof == 1 && m->read_calls == 1 && !m->read_retries && !m->read_bytes);
-    CHECK(!m->poll_calls && m->poll_slots && m->admission_polls == 2 && m->closes == 2);
+    CHECK(!m->poll_calls && !m->poll_slots && m->admission_polls == 2 && m->closes == 2);
     CHECK(!close(sink[0]));
     CHECK(meter_profile_write_json(NULL, &out) < 0);
     return 0;

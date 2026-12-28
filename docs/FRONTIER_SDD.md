@@ -514,12 +514,48 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     refusals bracketing the ordinary 61,248-byte run clear differed by
     18.65 µs including pointer checks. These controls overlap.
 
-    First test skipping watch construction when no I/O can be pending.
-    Then investigate fewer transitions for local computation. Preserve
-    event ordering, fairness, cancellation, checked failures and the
-    [whole-run proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#reproduction).
-    Recheck counts, code identity and timings after changes to lowering,
-    runtime layout, effects, workload, hardware or toolchain.
+16. **Skip empty I/O scans.** A [64-bit mask](ADAMAS_SCHEDULER_SDD.md#skipping-empty-io-watch-lists)
+    records the tasks parked on transfers or descriptor readiness.
+    When the mask is empty the scheduler skips the watch-list scan.
+    It still sleeps for a pending timer if nothing is ready. With any
+    waiter it preserves the original task and arm order. The [tests](../spec/native/adamas_scheduler_poll_skip_spec.cr)
+    cover timer-only waits, listener rotation, cancellation, slot reuse,
+    a surviving reader and a partial read in slot 63. The compiler
+    refused an allocation injected into `ad_watch_io`. All 48 Linux
+    clients passed under QEMU on x86-64 and AArch64 in debug and release.
+    Darwin arm64 used a local manifest with the installed linker digest.
+
+    Compared with `c8b1e48b`, the same four ready 256-byte streams of
+    value 10 now cause zero watch-list visits in both modes, down from
+    72,181 and 67,261. The run frame grew by eight bytes. Every other
+    profile counter and source-site count matched at lengths 1, 16, 64
+    and 256. In 1,024 replays with simultaneous and delayed input, early
+    EOF and invalid samples, all 427,687 dispatches matched by task,
+    program counter and virtual time. The observed native calls had
+    no heap traffic with or without profiling.
+
+    The fresh comparison used the same shared M2 Max and mixed inputs
+    as step 15. Each round included both ordinary Adamas versions, Go
+    and Rust/Tokio at both read widths in balanced order. All eight
+    variants matched the oracle on 1,152 measured inputs. The following
+    medians are in µs per four-region report for 256 bytes per stream.
+    The last column is the median of the 24 within-round changes from
+    the earlier Adamas build. Both modes improved in all 24 rounds.
+
+    | Read width | Adamas before | Adamas after | Go | Rust/Tokio | Paired change |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | Byte | 626.04 | 543.44 | 300.35 | 420.29 | −12.85% |
+    | Block | 347.11 | 274.65 | 12.48 | 12.14 | −21.19% |
+
+    In the fixed classifier control, the paired cost of including an
+    unused read branch fell from 56.95 to 6.07 µs. Code layout can
+    also affect this difference. The block reader still makes 13,461
+    dispatches for four reads on the fixed streams. Next measure the
+    cost of transitions between local computations. Reduce those
+    transitions only where event order, fairness, cancellation, checked
+    failures and the [whole-run proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#reproduction)
+    survive. Recheck after changes to lowering, runtime layout, effects,
+    workload, hardware or toolchain.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

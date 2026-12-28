@@ -1153,6 +1153,31 @@ macros in `<unistd.h>`. Use a different export name in such cases.
 | OVERFLOW | Checked integer arithmetic overflow |
 | LOST | A descriptor was reported invalid |
 
+## Skipping empty I/O watch lists
+
+A scheduled unit with reads, writes or descriptor readiness arms uses
+one 64-bit mask in the run frame. Bit `i` means that task `i` is parked
+on at least one I/O operation. A transfer first tries one nonblocking
+operation. Only a transfer that stays parked needs a bit. A partial
+word or retry retains it. A listener publishes one bit after validating
+all its arms, even if several directions are watched. Wakeup clears
+the bit for any winner, including a channel, completion or timer.
+Teardown clears it on cancellation before the slot can be reused.
+
+With a zero mask, runnable work or a locally ready listener proceeds
+without building a watch list. A pending deadline with no runnable
+work still waits with zero descriptors. With no deadline or possible
+progress the scheduler reports `DEADLOCK`. A nonzero mask retains
+the full scan in task and arm order, including a zero-time sample
+when local work is ready. Replay uses the same decision. The mask
+does not change descriptor admission, dispatch order or the checks
+for live tasks, deadlines and local listener sources.
+
+The [poll tests](../spec/native/adamas_scheduler_poll_skip_spec.cr)
+exercise the boundary between a real wait and an empty watch list.
+The [pipe client](../spec/native/fixtures/hosted_scheduler/profile.c)
+checks ready input, EOF and a blocked reader across repeated calls.
+
 ## Profiling native execution
 
 Compile a single scheduled unit with a named `no alloc` export. For
@@ -1213,7 +1238,7 @@ same counters available in memory.
 | `read_calls`, `write_calls` | Transfer attempts, including EOF and errors. The corresponding `*_bytes` fields count successful bytes. |
 | `read_retries`, `read_eof`, `closes` | Interrupted or would-block reads, zero-byte reads and close attempts. |
 | `admission_polls`, `poll_calls`, `blocking_polls` | Descriptor validation calls, subsequent scheduler polls and the subset requesting a nonzero timeout. A blocking request can return immediately. |
-| `poll_slots` | Task slots visited while assembling I/O watches, even when no kernel poll follows. |
+| `poll_slots` | Task slots visited while assembling I/O watches. Zero when no task waits for I/O, including timer-only sleeps. |
 | `run_bytes`, `saturated` | Size of the profiled run structure, excluding the result and other stack use, and a sticky flag for a counter clamped at `UINT64_MAX`. |
 
 The JSON includes a schema version, export name, SHA-256 of the sealed

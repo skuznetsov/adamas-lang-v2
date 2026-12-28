@@ -443,13 +443,18 @@ Block input checks `ad_buffer_init`, `ad_buffer_get`, `ad_buffer_release`,
 Each injected call must prevent publication with `NoAllocUnproven`. For
 [`listen`](ADAMAS_SCHEDULER_SDD.md#listening-to-channel-events) they cover
 `ad_step`, `ad_recv`, `ad_receive_closed` and `ad_expire`. The mixed case
-adds `ad_mux_arm`, `ad_mux_wait`, `ad_mux_scan`, `ad_mux_schedule` and
-`ad_poll`. The [watch-only test](../spec/native/adamas_scheduler_multiplex_spec.cr)
+adds `ad_mux_arm`, `ad_mux_wait`, `ad_mux_scan`, `ad_mux_schedule`,
+`ad_watch_io` and `ad_poll`. The [watch-only test](../spec/native/adamas_scheduler_multiplex_spec.cr)
 also checks the three Darwin selectors for admission, polling and cleanup
 and reads back the untouched byte from a duplicate descriptor. The
 [Linux IR checks](../spec/native/adamas_scheduler_linux_ir_spec.cr)
 reject a descriptor poll without a declared watch or transfer, and
 reject swapping the descriptor and timer-only argument shapes.
+The [profile client](../spec/native/fixtures/hosted_scheduler/profile.c)
+exercises the instrumented native export. It checks that the two slots
+are visited on each scheduler poll while the reader is parked, and that
+ready input and EOF need only descriptor admission. Run it separately
+with `--case profile` or as part of the full Linux suite.
 For the async collector, allocation mutations cover `ad_spawn`,
 `ad_scope_enter`, `ad_scope_leave`, `ad_scope_release` and `ad_scope_abort`.
 Each allocation mutation must report `NoAllocUnproven` for the affected

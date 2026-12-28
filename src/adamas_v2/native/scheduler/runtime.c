@@ -58,6 +58,16 @@ static int ad_local(int dst)
     return dst >= 0 && dst < AD_LOCALS;
 }
 
+#if AD_HAS_WATCHES
+/* One bit per task, even when a listener watches several directions.
+ * Only a wake or teardown can retire a registration. A partial transfer
+ * or a retry keeps its bit across dispatches. */
+static void ad_watch_io(ad_run *r, ad_task *t)
+{
+    r->io_waiters |= UINT64_C(1) << (t - r->tasks);
+}
+#endif
+
 static void ad_wake(ad_run *r, ad_task *t)
 {
     if (t->state == AD_READY || t->state == AD_DONE || t->state == AD_STOPPED)
@@ -66,6 +76,10 @@ static void ad_wake(ad_run *r, ad_task *t)
         ad_fail(r, AD_LIMIT, 0);
         return;
     }
+#if AD_HAS_WATCHES
+    if (r->io_waiters)
+        r->io_waiters &= ~(UINT64_C(1) << (t - r->tasks));
+#endif
     t->state = AD_READY;
     t->deadline = 0;
     r->queue[(r->head + r->ready) % AD_MAX_TASKS] = (int)(t - r->tasks);
@@ -201,6 +215,10 @@ static void ad_drop_fd(ad_run *r, ad_task *t)
 #endif
 #if AD_HAS_IO
     int i, id = (int)(t - r->tasks);
+#if AD_HAS_WATCHES
+    /* Cancellation can stop a parked task without waking it. */
+    r->io_waiters &= ~(UINT64_C(1) << id);
+#endif
     t->io_id = -1;
     for (i = 0; i < r->nfds; ++i) {
         int fd;
@@ -910,7 +928,7 @@ static void ad_sleep(ad_run *r, ad_task *t, int32_t ms)
         t->state = AD_SLEEP;
 }
 
-#if AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
+#if AD_HAS_WATCHES
 /* A number reported lost may already have been reused. Never close it. */
 static void ad_lost_fd(ad_run *r, int id)
 {
@@ -1028,6 +1046,7 @@ static void ad_read_into(ad_run *r, ad_task *t, int id, int dst)
     t->width = t->have = t->read_count = 0;
     t->state = AD_READ;
     ad_read_progress(r, t);
+    if (t->state == AD_READ) ad_watch_io(r, t);
 }
 #endif
 
@@ -1046,6 +1065,7 @@ static void ad_read(ad_run *r, ad_task *t, int id, int width, int dst)
     t->prefix = 0;
     t->state = AD_READ;
     ad_read_progress(r, t);
+    if (t->state == AD_READ) ad_watch_io(r, t);
 }
 #endif
 
@@ -1105,6 +1125,7 @@ static void ad_write(ad_run *r, ad_task *t, int id, int32_t value, int width, in
     t->prefix = (uint32_t)value;
     t->state = AD_WRITE;
     ad_write_progress(r, t);
+    if (t->state == AD_WRITE) ad_watch_io(r, t);
 }
 #endif
 
@@ -1153,7 +1174,7 @@ static uint64_t ad_expire(ad_run *r)
 static uint64_t ad_expire(ad_run *r) { (void)r; return 0; }
 #endif
 
-#if AD_HAS_TIMER || AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
+#if AD_HAS_TIMER || AD_HAS_WATCHES
 /* Poll with zero timeout while tasks are runnable. Only an empty ready
  * queue permits a blocking poll. The scheduler can also request an
  * immediate poll when a listener has local work to arbitrate. EINTR returns
@@ -1163,7 +1184,7 @@ static uint64_t ad_expire(ad_run *r) { (void)r; return 0; }
 static void ad_poll(ad_run *r, uint64_t next, int immediate)
 {
     int n = 0, ms = 0, rc;
-#if AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
+#if AD_HAS_WATCHES
     /* A slot has a single owner. A listener can watch each direction
      * once, while a transfer always waits on exactly one direction. */
     enum { capacity = AD_HAS_MUX_IO ? 2 * AD_MAX_FDS : AD_MAX_TASKS };
@@ -1172,8 +1193,9 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
 #if AD_HAS_MUX_IO
     int fdids[capacity], arms[capacity];
 #endif
-    int i;
-    for (i = 0; i < r->count; ++i) {
+    /* A timer can still require a blocking poll with no descriptors. */
+    int i, slots = r->io_waiters ? r->count : 0;
+    for (i = 0; i < slots; ++i) {
         ad_task *t = &r->tasks[i];
         AD_COUNT(poll_slots, 1);
         int count = 1;
@@ -1244,12 +1266,12 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
     AD_COUNT(poll_calls, 1);
     AD_COUNT(blocking_polls, ms != 0);
 #if AD_REPLAY
-#if AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
+#if AD_HAS_WATCHES
     rc = ad_replay_poll(r, watches, n, ms);
 #else
     rc = ad_replay_poll(r, NULL, 0, ms);
 #endif
-#elif AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
+#elif AD_HAS_WATCHES
     rc = ad_poll_wait(n ? watches : NULL, (nfds_t)n, ms);
 #else
     rc = ad_poll_wait(NULL, 0, ms);
@@ -1261,7 +1283,7 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
     }
     if (!rc)
         return;
-#if AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
+#if AD_HAS_WATCHES
     /* Invalidate every lost number before any other event can fail.
      * Cleanup must never close a number shown to have been lost.
      */
@@ -1450,7 +1472,7 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
             r->head = (r->head + 1) % AD_MAX_TASKS;
             --r->ready;
         }
-        int urgent = 0, watches = 0;
+        int urgent = 0;
 #if AD_HAS_MUX
         /* Check local sources before deciding whether poll may sleep.
          * Include a zero-time readiness sample in the same arbitration. */
@@ -1458,20 +1480,22 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
             ad_task *t = &r->tasks[i];
             if (!ad_mux_parked(t)) continue;
             t->prefix = 0;
-            watches += t->have;
             urgent |= ad_mux_scan(r, t, &next, 0);
         }
         if (r->error) break;
 #endif
-        if (!r->ready && !next && !urgent) {
-            for (i = 0; i < r->count; ++i)
-                watches += r->tasks[i].state == AD_READ || r->tasks[i].state == AD_WRITE;
-            if (!watches) {
-                ad_fail(r, AD_DEADLOCK, 0);
-                break;
-            }
+        int immediate = r->ready || urgent;
+#if AD_HAS_WATCHES
+        int watching = r->io_waiters != 0;
+#else
+        int watching = 0;
+#endif
+        if (!immediate && !next && !watching) {
+            ad_fail(r, AD_DEADLOCK, 0);
+            break;
         }
-        ad_poll(r, next, r->ready || urgent);
+        if (watching || !immediate)
+            ad_poll(r, next, immediate);
 #if AD_HAS_MUX
         for (i = 0; i < r->count && !r->error; ++i) {
             ad_task *t = &r->tasks[i];
