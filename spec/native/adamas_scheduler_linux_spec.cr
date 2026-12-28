@@ -674,10 +674,13 @@ describe "Linux scheduler no alloc publication" do
       span.should_not contain("@ad_buffer_load(")
       span.should contain("load i8,")
       body = File.read("#{ir}.c")[/^static int ad_span\([^\n]*\) \{\n.*?^\}/m]
-      body.should contain("ad_buffer_load(r, t, ")
+      # A resumed span may reach the read without crossing the loop guard.
+      body.should match(/ad_buffer_load\(r, t, [^\n]+; \}\n  if \(r->error\) goto ad_stop;/)
       guard = body.match(/ad_enter(\d+):\n  if \(t->v\[(\d+)\] < 0 \|\| t->v\[(\d+)\] > t->read_count\) goto ad_pc\1;/)
       guard.should_not be_nil
       index = guard.not_nil![2]
+      bound = guard.not_nil![3]
+      body.should contain("#{guard.not_nil![0]}\n  ad_offset = t->v[#{index}] < t->v[#{bound}] ? 4 * t->read_base : 0;")
       fast = body.partition("ad_loop#{guard.not_nil![1]}:")[2]
       fast.should_not contain("ad_buffer_load(")
       # Only the fast increment has crossed the strict comparison. A
@@ -687,11 +690,15 @@ describe "Linux scheduler no alloc publication" do
       # object as the checked addition on the regional monitor.
       trip.should match(/ad_v\d+ = ad_v#{index} \+ 1; \}\n  if \(pc == \d+\) goto ad_loop/)
       trip.should_not contain("__builtin_add_overflow(ad_v#{index}, 1,")
-      trip.should contain("__builtin_add_overflow(") # sum += byte
+      trip.should_not contain("t->read_base")
+      # The direct byte load cannot fail. The sum still can.
+      load = trip.match(/ad_v(\d+) = \(\(unsigned char \*\)&r->pool\)\[ad_offset \+ ad_v#{index}\]; \}\n  if \(pc == \d+\) goto ad_loop/)
+      load.should_not be_nil
+      trip.should match(/__builtin_add_overflow\([^\n]+; \}\n  if \(r->error\) goto ad_flush;/)
       # The peer reuses the frame slot in a different loop.
       peer.should contain("__builtin_add_overflow(ad_v#{index}, 1,")
       body.should contain("__builtin_add_overflow(t->v[#{index}], 1,")
-      dst = fast.match(/ad_v(\d+) = \(\(unsigned char \*\)&r->pool\)\[4 \* t->read_base \+ ad_v#{index}\];/).not_nil![1]
+      dst = load.not_nil![1]
       body.should contain("ad_v#{dst} = t->v[#{dst}];")
       body.partition("ad_flush:")[2].should contain("t->v[#{dst}] = ad_v#{dst};")
       diagnostic = result.diagnostic.not_nil!
@@ -738,15 +745,16 @@ describe "Linux scheduler no alloc publication" do
         result = LinuxSchedulerSpec.compile(dir, program, "aarch64", "release", profile: profile)
         result.success?.should be_true, result.diagnostic.try(&.message)
         body = File.read("#{ir}.c")[/^static int ad_span\([^\n]*\) \{\n.*?^\}/m]
-        body.should contain("ad_buffer_load(r, t, ")
+        body.should match(/ad_buffer_load\(r, t, [^\n]+; \}\n  if \(r->error\) goto ad_stop;/), program
         body.should_not match(/(?:ad_v\d+|t->v\[\d+\]) \+ 1;/), program
         body.should_not contain(" > t->read_count) goto ad_pc"), program
-        body.should_not contain("((unsigned char *)&r->pool)[4 * t->read_base + "), program
+        body.should_not contain("((unsigned char *)&r->pool)["), program
+        body.should_not contain("ad_offset"), program
       end
     end
   end
 
-  it "keeps the prefix load but checks both advances when the index changes twice" do
+  it "checks the second read and both advances after a proven prefix load" do
     source = <<-ADM
       fun scan(feed : BorrowedInt32) : Int32 no alloc
         buffer = StaticArray(UInt8, 64).uninitialized
@@ -758,6 +766,7 @@ describe "Linux scheduler no alloc publication" do
           i = 0
           while i < n
             byte = buffer[i]
+            other = buffer[n]
             i += 1
             i += 1
           end
@@ -771,7 +780,10 @@ describe "Linux scheduler no alloc publication" do
       result.success?.should be_true, result.diagnostic.try(&.message)
       body = File.read("#{ir}.c")[/^static int ad_span\([^\n]*\) \{\n.*?^\}/m]
       fast = body.partition(" > t->read_count) goto ad_pc")[2]
-      fast.should contain("((unsigned char *)&r->pool)")
+      fast.should match(/\(\(unsigned char \*\)&r->pool\)\[ad_offset \+ [^\n]+; \}\n  if \(pc == \d+\) goto ad_loop/)
+      # The next byte is outside the initialized prefix. It must still
+      # stop and publish loop locals on the failing turn.
+      fast.should match(/ad_buffer_load\(r, t, [^\n]+; \}\n  if \(r->error\) goto ad_flush;/)
       fast.scan(/__builtin_add_overflow\(ad_v\d+, 1,/).size.should eq(2)
     end
   end

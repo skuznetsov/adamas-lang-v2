@@ -142,10 +142,14 @@ module AdamasV2
         private_turn(io, pc, edge, costs, entries)
       end
       words.each { |slot| io << "  int32_t ad_v#{slot};\n" }
+      io << "  int32_t ad_offset;\n" unless prefixes.empty?
       entries.each do |pc|
         io << "ad_enter#{pc}:\n"
         if (test = prefixes[pc]?).is_a?(PrefixBound)
           io << "  if (t->v[#{test.index}] < 0 || t->v[#{test.bound}] > t->read_count) goto ad_pc#{pc};\n"
+          # Only a nonempty prefix needs a buffer. A private loop cannot
+          # suspend, refill or relocate it. Every re-entry takes a new base.
+          io << "  ad_offset = t->v[#{test.index}] < t->v[#{test.bound}] ? 4 * t->read_base : 0;\n"
         end
         words.each { |slot| io << "  ad_v#{slot} = t->v[#{slot}];\n" }
         io << "  goto ad_loop#{pc};\n"
@@ -216,22 +220,26 @@ module AdamasV2
 
     private def private_turn(io : IO, pc : Int32, edge : LocalEdge,
                              costs : Array(Int32), entries : Set(Int32), words : Array(Int32)? = nil, proof : PrefixFact? = nil) : Nil
+      # A span starts with no error and stops at every failing edge.
+      # The two proven replacements cannot set a new error. All other
+      # actions keep their original error checks.
+      action, checked = case proof
+                        when PrefixRead
+                          {"pc = #{edge.target}; t->v[#{proof.dst}] = ((unsigned char *)&r->pool)[ad_offset + t->v[#{proof.index}]];", false}
+                        when PrefixIncrement
+                          {"pc = #{edge.target}; t->v[#{proof.dst}] = t->v[#{proof.index}] + 1;", false}
+                        else
+                          {edge.action, edge.checked}
+                        end
       # Only literal scalar operands from the sealed lowering are
       # substituted. The closing bracket distinguishes e.g. 1 and 10.
-      action = edge.action
-      case proof
-      when PrefixRead
-        action = "pc = #{edge.target}; t->v[#{proof.dst}] = ((unsigned char *)&r->pool)[4 * t->read_base + t->v[#{proof.index}]];"
-      when PrefixIncrement
-        action = "pc = #{edge.target}; t->v[#{proof.dst}] = t->v[#{proof.index}] + 1;"
-      end
       if words
         words.each { |slot| action = action.gsub("t->v[#{slot}]", "ad_v#{slot}") }
       end
       stop = words && !words.empty? ? "ad_flush" : "ad_stop"
       io << "#if AD_PROFILE\n  lane->trace[n] = pc;\n#endif\n"
       io << "  ++n;\n  { " << action << " }\n"
-      io << "  if (r->error) goto #{stop};\n" if edge.checked && !proof.is_a?(PrefixIncrement)
+      io << "  if (r->error) goto #{stop};\n" if checked
       # Only the selected successor can run. In particular a short-circuit
       # assignment is never evaluated again to select a branch.
       {edge.target, edge.alternate}.each do |target|

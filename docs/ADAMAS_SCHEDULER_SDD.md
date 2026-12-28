@@ -1572,6 +1572,23 @@ A direct load needs all of the following conditions.
   the direct byte expression. It consumes the same turn, records the
   same site and writes the same scalar as the checked helper.
 
+The span rejects a pending error on entry. Every preceding fallible
+action stops on failure. The direct byte expression cannot set an
+error, so the [post-load test](FRONTIER_SDD.md#proven-load-poll)
+can be omitted at this one proven read. Keep the test after a second
+unproven read even in the same fast loop. It must flush locals on its
+own failing turn. A span resumed directly at the original read still
+calls the helper and stops immediately on failure.
+
+For a nonempty prefix the same entry can compute `4 * read_base`
+once. The [runtime](../src/adamas_v2/native/scheduler/runtime.c)
+reserves the full buffer in a 4,096-word pool. A positive prefix
+implies a live reservation, so its byte offset plus the proven
+index fits in Int32 and lies within the pool. For an empty loop,
+select zero without evaluating the base. The false edge cannot
+reach the read. The offset lives in an automatic scalar shared
+by disjoint guarded loops. Each such entry sets it before use.
+
 Refill, relocation and suspension cannot execute as private steps.
 A short budget or any exit to the ordinary path drops the proof.
 The next fast entry checks the current frame and current prefix again.
