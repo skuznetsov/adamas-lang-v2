@@ -13,6 +13,13 @@ typedef struct {
 static int ad_span(ad_run *r, ad_lane *lane, int limit);
 static int ad_private_pc(int pc);
 
+static void ad_restore_lane(const ad_lane *lane)
+{
+    ad_task *t = lane->task;
+    t->pc = lane->pc;
+    for (int j = 0; j < AD_LOCALS; ++j) t->v[j] = lane->v[j];
+}
+
 static void ad_quanta(ad_run *r, ad_task *current)
 {
     if (!r->ready || r->ready >= AD_LANES || r->error || !ad_local_allowed(r) ||
@@ -37,6 +44,7 @@ static void ad_quanta(ad_run *r, ad_task *current)
     for (;;) {
         int detail = r->detail;
         int q = limit;
+        int longer = 0, touched = 0;
         for (int i = 0; i < count; ++i) {
             ad_lane *lane = &lanes[i];
             ad_task *t = lane->task;
@@ -44,20 +52,18 @@ static void ad_quanta(ad_run *r, ad_task *current)
             /* The stack checkpoint and the live frame are disjoint. */
             for (int j = 0; j < AD_LOCALS; ++j) lane->v[j] = t->v[j];
             int steps = ad_span(r, lane, q);
-            if (!i) q = steps;
-            if (r->error || steps != q || q < 2) {
-                /* A later lane may cancel this task or fail first. Restore
-                 * even the destination written by a failing builtin, then
-                 * let the ordinary FIFO discover the first visible event. */
-                for (int j = 0; j <= i; ++j) {
-                    ad_task *saved = lanes[j].task;
-                    saved->pc = lanes[j].pc;
-                    for (int k = 0; k < AD_LOCALS; ++k) saved->v[k] = lanes[j].v[k];
-                }
-                r->error = AD_OK;
-                r->detail = detail;
-                return;
+            touched = i + 1;
+            if (r->error || steps < 2) goto rollback;
+            if (steps < q) {
+                q = steps;
+                longer = i;
             }
+        }
+        /* Only lanes before the last decrease advanced past q. Wait for
+         * the final minimum so each longer lane runs at most twice. */
+        for (int i = 0; i < longer; ++i) {
+            ad_restore_lane(&lanes[i]);
+            if (ad_span(r, &lanes[i], q) != q || r->error) goto rollback;
         }
         /* q complete rounds return to the same running task and logical
          * FIFO. The entry dispatch was counted before the first round. */
@@ -76,5 +82,15 @@ static void ad_quanta(ad_run *r, ad_task *current)
 #endif
         if (q < limit) return;
         if (limit < AD_QUANTUM) limit *= 2;
+        continue;
+
+rollback:
+        /* A later lane may cancel this task or fail first. Restore even
+         * a destination written by a failing builtin. The ordinary FIFO
+         * must discover the first visible event. */
+        for (int i = 0; i < touched; ++i) ad_restore_lane(&lanes[i]);
+        r->error = AD_OK;
+        r->detail = detail;
+        return;
     }
 }

@@ -24,6 +24,8 @@ select the starting instruction once per private span.
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
 scalar classification and work discarded by the scheduler.
+[Shorter quanta](#quantum-rollback) retain equal successful prefixes
+when a peer reaches a visible operation early.
 
 **Status:** PROPOSED architecture; the source-revision/span/node-owner foundation, historical bounded lexer baseline, bounded expression-parser slices, native scalar arithmetic slice, scalar control-flow increments 1–2, primitive comparison-chain increment 3, typed-function increment 4, bounded source-unit syntax, syntax-only nominal declaration profile, one-unit and project-scoped nominal indexes, parser ownership extraction, whole-unit SourceSpan syntax, behavior-neutral SyntaxTree validator extraction, bounded ClassVariable compound-assignment syntax, bounded decimal `_u64` syntax, receiver-qualified nominal method syntax, the receiver-free no-parentheses typed Path-result MethodSignature correction, bounded logical `&&` expression syntax, bounded call-attached `do ... end` block syntax, receiver-qualified instance-variable read syntax, same-line typed parameter defaults, same-line untyped nominal method parameters, parenthesized nominal method-header LF continuations, bounded optional-final-comma nominal method parameter lists, measured multiline typed nominal method parameters composed with same-line defaults and typed @ivar parameters, bounded explicit-receiver NilPredicate syntax, bounded NilableCast syntax, bounded generic type application in direct receiver-free nominal method signatures plus direct nominal stored fields and typed getters, direct nominal constant-assignment syntax, bounded Union/Grouped type syntax, visibility-method IVar assignment syntax, recursively nested Generic restrictions on direct nominal @ivar parameters, postfix index-read syntax, measured multiline parenthesized call-argument syntax, and nominal method-body block-`if` assignment-condition/explicit-`else` syntax are admitted only at their recorded evidence scopes below. The shared Path/nilable type parser is VERIFIED only within its bounded syntax, validated-producer projection, preservation, and fail-closed consumer scope ([packet](../.landmark/evidence/shared-type-parser.json)). Same-line defaults are VERIFIED only in the existing parenthesized nominal typed method/instance-variable parameter slots, with exact captured projection and exercised guards; they add no default evaluation or type checking ([SDD](TYPED_PARAMETER_DEFAULTS_SDD.md), [plan](TYPED_PARAMETER_DEFAULTS_IMPLEMENTATION_PLAN.md), [packet](../.landmark/evidence/typed-parameter-defaults.json)). The explicit-receiver NilPredicate slice is VERIFIED only for its measured postfix grammar, exact eligible fixture projection, malformed-input/schema guards, and fail-closed native consumers ([SDD](NIL_PREDICATE_SDD.md), [plan](NIL_PREDICATE_IMPLEMENTATION_PLAN.md), [packet](../.landmark/evidence/nil-predicate-syntax.json)); it adds neither type semantics nor predicate execution. Source-unit parser syntax covers plain one-line strings and source-ordered top-level `require`; that parser does no resolution or loading. The separate [Compile Session](COMPILE_SESSION_SDD.md) original local-require capture/parse profile remains VERIFIED only at its historical source/API/gate scope ([plan](COMPILE_SESSION_IMPLEMENTATION_PLAN.md), [evidence](../.landmark/evidence/compile-session-source-capture.json)); Slice A require-once cycle behavior is tracked separately at the current frontier below. Compile Session does not resolve general names or types or enable a CLI or S1. The nominal profile covers only enumerated module/class/struct/enum syntax and preserves ordered declaration contributions without semantic resolution. The legacy nominal index inventories one complete captured tree and supports exact direct-namespace queries. The separate project index replays an admitted captured local-require graph in source order and supports exact cross-unit nominal-path queries; misses are scoped to `AbsentWithinCapturedProjectInventory`, while `TypeContext` remains Unknown. Neither is general name/type/method resolution. The parser extraction preserves the admitted profiles and is not complete parser modularity ([parser-modularity evidence](../.landmark/evidence/parser-modularity.json)). The SourceSpan increment matches all 125 normalized pin nodes for one unchanged 1,299-byte unit ([evidence](../.landmark/evidence/source-span-syntax.json)); it does not admit semantic resolution or code generation. The SyntaxTree extraction preserves the public API, validation order, and exercised malformed-tree guards without changing grammar ([evidence](../.landmark/evidence/syntax-tree-validator.json)). The bounded decimal `_u64` syntax increment preserves its distinct UInt64 payload kind and exact pin projection only at its [packet scope](../.landmark/evidence/decimal-uint64-syntax.json). The historical receiver-method slice admits only direct `def self.<identifier> : <Path|self>` nominal methods without parameters or parentheses, at its own [packet scope](../.landmark/evidence/receiver-method-syntax.json); parenthesized receiver-qualified forms are covered by the current [method-header packet](../.landmark/evidence/method-header-syntax.json). Receiver-qualified instance-variable reads admit only the documented postfix grammar, exact AST projection, and fail-closed consumer scope ([SDD](RECEIVER_IVAR_READ_SDD.md), [plan](RECEIVER_IVAR_READ_IMPLEMENTATION_PLAN.md), [evidence](../.landmark/evidence/receiver-ivar-read-syntax.json)). Comparison chains cover primitive Int32/Bool edges on the manifested target; mixed Bool/Int32 chains remain unsupported. Typed functions cover top-level explicitly typed Int32/Bool definitions and parenthesized direct calls in the admitted scalar/control grammar. No general Crystal parser, compiler, or LSP capability is design-sealed here.
 **Current frontier:** B3 project emission is **VERIFIED only** for the internal `ParsedSourceSnapshot` API and measured scalar profile: the exact two-unit increment witness and a separate candidate-only sparse-nested runtime guard passed in the manifested macOS arm64 debug profile. Focused04 passed 26 examples; the final dynamic full06 passed 79 specs / 1,233 examples and format07 passed the exact seven-path check on their recorded stable input closures. Pin accepted the exact expression-only 40/53-byte pair with empty output; a separately owned 56-byte Pin value harness emitted `VALUE 42\n`, so this is not same-source stdout parity. The candidate artifact returned 42, and four same-policy process-launch controls received the expected denial. The [B3 evidence packet](../.landmark/evidence/project-native-emission.json) binds source and fixture bytes, gate receipts, raw observation results, and failure lineage. No multi-unit CLI, release-mode project runtime, general require initialization order, runtime cycle semantics, broad graph execution, full Crystal compatibility, or S1 is established. Next is parser qualification and full normalized AST comparison over the actual product require closure, followed by semantic and runtime closure. The full Crystal 1.21.1 and standard-library `S0 → S1 → S2 → S3` objective remains active; no S1 stage or receipt exists.
@@ -648,9 +650,11 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     The dispatcher checks the entire ready set, including the running
     task. Two to four distinct runnable tasks can each take the same
     number of local turns. A full group permits the limit to grow
-    from 8 to 16 and then 32. An effect in the first task can shorten
-    a group. A shorter peer or checked failure restores the touched
-    frames and error state before FIFO execution resumes. Replay,
+    from 8 to 16 and then 32. In this original implementation only
+    the first task could shorten a group. A shorter peer or checked
+    failure restored the touched frames and error state before FIFO
+    execution resumed. [Step 22](#quantum-rollback) revises the
+    shorter-peer case. Replay,
     timers, multiplexed listeners and active I/O watches retain the
     previous policy.
 
@@ -891,6 +895,101 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     a rollback, and how much checkpoint traffic is necessary. Preserve
     FIFO order, the first visible failure, cancellation and the complete
     allocation proof before changing release execution.
+
+<a id="quantum-rollback"></a>
+
+22. **Keep the common private prefix.** At `686d94eb` a shorter peer
+    discarded the whole trial, even if all tasks had completed several
+    independent turns. The [quantum loop](../src/adamas_v2/native/scheduler/quantum.c)
+    now lowers the limit as it visits the ring. It restores and reruns
+    only the lanes preceding the last reduction, once each, from their
+    original checkpoints. A prefix shorter than two turns, a checked
+    failure or a failed rerun restores every touched frame and the
+    incoming error detail. The [equivalence argument](ADAMAS_SCHEDULER_SDD.md#adaptive-execution-quantum)
+    still requires a complete ready ring and excludes observable effects
+    from every speculative span. The 8 → 16 → 32 growth rule, stack
+    array and public profile schema are unchanged.
+
+    The step 21 monitor, toolchains, host and timing protocol were reused.
+    Both Adamas releases ran afresh with Go and Rust in balanced positions
+    on the same inputs. Times are µs per 1,024-byte report. **Saved** is
+    the median of 24 paired round reductions in elapsed time. **Wins**
+    counts faster candidate rounds. **Toggle** measures the same rule
+    switched off and on inside a separate executable per width. **Skip**
+    estimates the cost in µs of all failed trials in the original
+    scheduler in another diagnostic.
+
+    | Bytes | Before | Adamas | Go | Rust/Tokio | Saved | Wins | Toggle | Skip µs |
+    |---:|---:|---:|---:|---:|---:|---:|---:|---:|
+    | 1 | 504.86 | 413.06 | 302.83 | 399.55 | 18.29% | 24/24 | 13.85% | 20.53 |
+    | 2 | 302.08 | 232.33 | 152.90 | 200.29 | 23.59% | 24/24 | 17.71% | 14.14 |
+    | 3 | 232.98 | 168.00 | 105.81 | 136.24 | 27.99% | 24/24 | 20.70% | 10.97 |
+    | 4 | 197.27 | 134.04 | 81.20 | 97.66 | 31.45% | 24/24 | 24.79% | 9.17 |
+    | 8 | 121.64 | 83.23 | 46.32 | 47.55 | 32.20% | 24/24 | 24.87% | 4.94 |
+    | 16 | 74.76 | 56.01 | 29.30 | 30.45 | 24.62% | 24/24 | 18.99% | 2.54 |
+    | 24 | 61.15 | 48.14 | 23.93 | 23.52 | 21.02% | 24/24 | 15.32% | 1.81 |
+    | 32 | 52.23 | 43.70 | 20.12 | 19.78 | 16.47% | 24/24 | 12.19% | 1.42 |
+    | 64 | 40.63 | 35.89 | 15.81 | 14.84 | 11.36% | 24/24 | 8.14% | 0.39 |
+    | 128 | 34.24 | 32.07 | 13.89 | 12.49 | 7.14% | 22/24 | 4.87% | 0.44 |
+    | 255 | 34.23 | 32.34 | 14.04 | 13.35 | 4.67% | 23/24 | 2.83% | 0.22 |
+    | 256 | 30.98 | 30.21 | 11.92 | 11.58 | 2.01% | 16/24 | 2.45% | 0.18 |
+
+    * **Rollback cost.** An untimed capture identified failing attempts
+      for each input. Two paths in one instrumented binary consumed the
+      decision stream. One performed every trial, the other skipped only
+      the failed ones. Successful groups, reports, socket suffixes, FIFO
+      events and trial entry states agreed in the audit. At one byte the
+      median paired saving was 20.53 µs per report. Summed differences
+      divided by failed trials gave 31.8 ns per failure (95% seed
+      bootstrap interval 30.6–33.1 ns). The estimate includes speculation,
+      restoration, checks and branch effects. Calibration against plain
+      C shifted time by −22.06 µs even after warmup. These deltas cannot
+      be subtracted from release times. At 256 bytes the A/A difference
+      exceeded the skip effect and the added-work control was negative.
+    * **Work.** On the first timed input of each round at width 1,
+      median full rollbacks fell from 645.5 to 217.5. Surplus span steps
+      fell from 8,475 to 6,789 including repeated prefixes. Logical turns
+      outside quanta fell from 10,061 to 2,797.5. The tradeoff is more
+      checkpoint copying, from 319,552 to 343,680 Int32 words per report
+      at source level. Median outer scheduler entries stayed at 1,054.
+      These counters came from separate untimed runs. The toggle audit
+      reproduced all eleven counters for both policies on 288 inputs.
+    * **Scope.** Switching only the shorter-peer branch reduced time in
+      every paired round at widths 1 and 8. The separate release binaries
+      showed larger reductions. Code generation and layout can contribute
+      to that difference. At width 256 the median report had only five
+      full rollbacks before the change. The middle half of release savings
+      spanned −0.77% to +4.70%. This preloaded workload says little about
+      network wait time.
+
+    A fresh rebuild and second 24-round run reproduced all monitor objects,
+    profiles, work counts and FIFO traces. Release savings were 18.15%
+    at width 1, 30.91% at 8 and 3.61% at 256. The width 1 skip estimate
+    was 21.09 µs per report. Go led Adamas at all widths in both runs.
+    Rust led at widths 2–256. At width 1 the ordering reversed on repeat
+    (Adamas 402.30 µs, Rust 437.06 µs), so neither led consistently.
+
+    All 27,648 timed release reports per run matched the oracle. Profiles agreed
+    on logical dispatches, enqueues, sites and I/O. Instrumented copies
+    agreed with ordinary FIFO on 493,713 turns over 2,256 cases, including
+    cancellation before overflow, competing failures and typed results.
+    Skipping restoration deliberately broke that comparison. The
+    [ring fixture](../spec/native/fixtures/hosted_scheduler/local_steps.c)
+    also forces a write followed by failure on the final rerun.
+
+    All 240 ordinary and profiled objects passed the compiler checks
+    and import audits across both revisions. Darwin heap observers with
+    a positive control saw no allocation or release in the exports.
+    The [Linux guard](../spec/native/adamas_scheduler_linux_spec.cr)
+    rejected injected allocation in the restore helper. All 49 scheduler
+    clients passed under x86-64 and AArch64 Linux QEMU in debug and
+    release. The allocation guarantee excludes diagnostics, host code
+    and other languages. Linux timings were not measured.
+
+    Recheck with changes to span lowering, scheduling, toolchain, input
+    or host. At wide reads most steps already commit. Next compare the
+    cost of successful spans with equivalent straight-line worker code,
+    holding FIFO boundaries, checked operations and buffer bounds fixed.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

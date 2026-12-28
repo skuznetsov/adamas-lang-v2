@@ -1242,13 +1242,21 @@ task still ready. A larger queue, a cancelled entry, a pending error
 or an active I/O watch takes the existing path. The compiler excludes
 replay, timers and multiplexed listeners before generating the switch.
 
-The first task tries up to eight local turns. An earlier effect shortens
-the proposed quantum to the number of completed turns. Each remaining
-task tries exactly that many turns. After a full group the limit doubles
-to 16 and then 32. A short successful group ends the attempt. A quantum
-below two, a shorter peer or a checked failure restores all touched
-frames and resumes ordinary FIFO execution. The dispatcher takes a
-real turn before it can try again.
+The first task tries up to eight local turns. Each subsequent task
+tries at most the shortest span seen so far. A local span stops before
+an effect. The runtime records the last lane that reduced the limit.
+For example, if four probes complete 8, 6, 4 and 4 turns, the common
+prefix is four turns. Only the first two lanes restore their checkpoints
+and run again. Both start from their original frames. The other two
+lanes already hold the correct state.
+
+A group commits only after every lane has completed the same prefix
+of at least two successful turns. A span of zero or one turn, a checked
+failure or a replay that misses the requested prefix length restores
+every touched frame and the incoming error detail. The ordinary FIFO
+then decides which effect or error occurs first. A short successful
+group also hands control back to the ordinary dispatcher. Only full
+groups double the limit to 16 and then 32.
 
 The equivalence argument applies to each committed group separately.
 
@@ -1266,9 +1274,17 @@ The equivalence argument applies to each committed group separately.
    overflow. A checkpoint includes all 64 words and the program counter
    of each touched task. Rollback also restores the first error and its
    detail. The original FIFO determines which error, if any, escapes.
-   No trial updates the caller's metrics. On commit the first dispatch
-   has already been charged, and the running task's successor replaces
-   it in the additional site counts.
+   The original checkpoints survive until commit, including during
+   prefix replay. No trial updates the caller's metrics. On commit the
+   first dispatch has already been charged, and the running task's
+   successor replaces it in the additional site counts. Only the final
+   prefix of each lane's trace contributes to the profile.
+4. Each reduction strictly decreases the common limit. All lanes before
+   the last reduction ran longer than the final prefix. All later lanes
+   ran exactly that prefix. By delaying restoration until the last probe,
+   each lane executes at most twice per group. Determinism of the local
+   transitions over unchanged inputs makes the shorter execution a
+   prefix of the first one. No state prediction passes between groups.
 
 The checkpoint array occupies 1,088 bytes on the supported 64-bit
 targets and 1,600 with the bounded profile trace. This is temporary
@@ -1276,9 +1292,11 @@ stack storage in addition to the run and compiler-generated locals.
 The compiler still checks the whole invocation and final object. The
 [Linux tests](../spec/native/adamas_scheduler_linux_spec.cr) inject a
 forbidden allocation into each helper. The [two-loop client](../spec/native/fixtures/hosted_scheduler/quantum.c)
-checks the range of quanta and observes heap calls. The ring test also
-covers a late failure after a committed group, a shorter peer, duplicate
-entries and oversized groups. A [competing-error test](../spec/native/adamas_scheduler_local_steps_spec.cr)
+checks the range of quanta and observes heap calls. The
+[ring test](../spec/native/fixtures/hosted_scheduler/local_steps.c)
+covers consecutive reductions, a one-turn peer, failure on the last
+prefix replay, failure after a committed group, duplicate entries and
+oversized groups. A [competing-error test](../spec/native/adamas_scheduler_local_steps_spec.cr)
 changes one iteration to swap the first error between an invalid buffer
 index and a checked overflow.
 

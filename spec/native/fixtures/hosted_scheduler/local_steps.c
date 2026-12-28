@@ -17,17 +17,19 @@ static void ad_step(ad_run *r, ad_task **t) { (void)r; (void)t; }
 
 /* A controlled private span, including a checked failure after a write.
  * Use both ends of the physical frame to catch incomplete restoration. */
+static int span_calls, fail_call;
 static int ad_private_pc(int pc) { return pc < 71; }
 static int ad_span(ad_run *r, ad_lane *lane, int limit)
 {
     ad_task *t = lane->task;
     int steps = 0;
+    ++span_calls;
     while (steps < limit && ad_private_pc(t->pc)) {
         ++t->pc;
         ++steps;
         ++t->v[0];
         --t->v[AD_LOCALS - 1];
-        if (t->pc == t->v[1]) {
+        if (t->pc == t->v[1] || span_calls == fail_call) {
             ad_fail(r, AD_INVALID, 99);
             break;
         }
@@ -39,6 +41,7 @@ static void trial(ad_run *r, int progress)
 {
     ad_run before;
     memcpy(&before, r, sizeof(before));
+    span_calls = 0;
     ad_quanta(r, r->tasks);
     for (int i = 0; i < r->count; ++i) {
         before.tasks[i].pc += progress;
@@ -80,8 +83,34 @@ int main(void)
                 r.tasks[n].v[1] = 12;
                 trial(&r, 8);
                 r.tasks[n].v[1] = 0;
-                r.tasks[n].pc = 67;
-                trial(&r, 0);
+                /* A shorter peer limits the entire group. Even a second
+                 * shrink must replay from the original checkpoint. */
+                for (int q = 1; q < 8; ++q) {
+                    r.tasks[n].pc = 71 - q;
+                    trial(&r, q == 1 ? 0 : q);
+                }
+                r.tasks[n].pc = 0;
+                if (n >= 2) {
+                    r.tasks[1].pc = 65;
+                    if (n == 3) r.tasks[2].pc = 67;
+                    r.tasks[n].pc = 69;
+                    trial(&r, 2);
+                    assert(span_calls == r.count + n);
+                    /* Force the last prefix replay to fail after a write.
+                     * Every frame must still have its original checkpoint. */
+                    fail_call = span_calls;
+                    trial(&r, 0);
+                    assert(span_calls == fail_call);
+                    fail_call = 0;
+                    /* A later failure cancels even the common prefix. */
+                    r.tasks[n].v[1] = 71;
+                    trial(&r, 0);
+                    r.tasks[n].v[1] = 0;
+                    for (int i = 1; i <= n; ++i) r.tasks[i].pc = 0;
+                }
+                /* A peer stops four turns into the second group. */
+                r.tasks[n].pc = 59;
+                trial(&r, 12);
                 r.tasks[n].pc = 0;
                 r.tasks[n].state = AD_STOPPED;
                 trial(&r, 0);
