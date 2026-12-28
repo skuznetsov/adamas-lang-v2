@@ -5,6 +5,7 @@ require "./unions"
 require "./expressions"
 require "./read_buffer"
 require "./prefix"
+require "./checkpoints"
 require "./await_elision"
 require "./typed_await"
 require "./patterns"
@@ -104,32 +105,15 @@ module AdamasV2
     # Only emit the same closed set of frame transitions as the ordinary
     # dispatcher. An unknown PC or a visible effect stops before execution.
     private def private_steps(io : IO) : Nil
-      # Any private PC can start a trial. Include checked destinations
-      # even on failure, all aggregate words and every possible flush.
-      # One interval covers the union without a mask walk at runtime.
-      writes = 0_u64
-      @local_edges.each_value { |edge| writes |= edge.writes }
-      first = writes.zero? ? 0 : writes.trailing_zeros_count
-      width = 64 - writes.leading_zeros_count - first
-      io << "#define AD_CHECKPOINT_FIRST #{first}\n"
-      io << "#define AD_CHECKPOINT_WORDS #{width}\n"
-      io << {{ read_file("#{__DIR__}/quantum.c") }} << "\n"
-      io << "static int ad_private_pc(int pc) {\n  switch (pc) {\n"
-      @local_edges.each_key { |pc| io << "  case " << pc << ":\n" }
-      io << "    return 1;\n  default: return 0;\n  }\n}\n"
-      io << "static int ad_span(ad_run *r, ad_lane *lane, int limit) {\n"
-      io << "  ad_task *t = lane->task;\n  int32_t buffer[AD_LOCALS];\n"
-      io << "  int pc = t->pc;\n  int n = 0;\n  if (r->error) return 0;\n  switch (pc) {\n"
-      @local_edges.each_key { |pc| io << "  case #{pc}: goto ad_pc#{pc};\n" }
-      io << "  default: return 0;\n  }\n"
       costs = loop_costs
-      direct = Set(Int32).new
+      entries = Set(Int32).new
       @cases.each_index do |pc|
         next unless edge = @local_edges[pc]?
-        io << "ad_pc#{pc}:\n  if (n >= limit) goto ad_stop;\n"
-        private_turn(io, pc, edge, costs, direct)
+        {edge.target, edge.alternate}.each do |target|
+          entries << target if target && target <= pc && costs[target] > 1
+        end
       end
-      entries = direct.dup
+      direct = entries.dup
       # Only forward edges can extend this set. Discover the whole
       # region before choosing words, including indirect writes on exits.
       @cases.each_index do |pc|
@@ -141,6 +125,22 @@ module AdamasV2
       end
       words = loop_words(entries, direct)
       prefixes = loop_prefixes(entries, direct)
+
+      checkpoint_bounds(io, entries, words)
+      io << {{ read_file("#{__DIR__}/quantum.c") }} << "\n"
+      io << "static int ad_private_pc(int pc) {\n  switch (pc) {\n"
+      @local_edges.each_key { |pc| io << "  case " << pc << ":\n" }
+      io << "    return 1;\n  default: return 0;\n  }\n}\n"
+      io << "static int ad_span(ad_run *r, ad_lane *lane, int limit) {\n"
+      io << "  ad_task *t = lane->task;\n  int32_t buffer[AD_LOCALS];\n"
+      io << "  int pc = t->pc;\n  int n = 0;\n  if (r->error) return 0;\n  switch (pc) {\n"
+      @local_edges.each_key { |pc| io << "  case #{pc}: goto ad_pc#{pc};\n" }
+      io << "  default: return 0;\n  }\n"
+      @cases.each_index do |pc|
+        next unless edge = @local_edges[pc]?
+        io << "ad_pc#{pc}:\n  if (n >= limit) goto ad_stop;\n"
+        private_turn(io, pc, edge, costs, entries)
+      end
       words.each { |slot| io << "  int32_t ad_v#{slot};\n" }
       entries.each do |pc|
         io << "ad_enter#{pc}:\n"
@@ -153,7 +153,7 @@ module AdamasV2
       @cases.each_index do |pc|
         next unless direct.includes?(pc)
         io << "ad_loop#{pc}:\n"
-        private_turn(io, pc, @local_edges[pc], costs, direct, words, prefixes.has_key?(pc - 1))
+        private_turn(io, pc, @local_edges[pc], costs, entries, words, prefixes.has_key?(pc - 1))
       end
       unless words.empty?
         io << "ad_flush:\n"
@@ -215,7 +215,7 @@ module AdamasV2
     end
 
     private def private_turn(io : IO, pc : Int32, edge : LocalEdge,
-                             costs : Array(Int32), direct : Set(Int32), words : Array(Int32)? = nil, proven_read = false) : Nil
+                             costs : Array(Int32), entries : Set(Int32), words : Array(Int32)? = nil, proven_read = false) : Nil
       # Only literal scalar operands from the sealed lowering are
       # substituted. The closing bracket distinguishes e.g. 1 and 10.
       action = edge.action
@@ -233,8 +233,7 @@ module AdamasV2
       # assignment is never evaluated again to select a branch.
       {edge.target, edge.alternate}.each do |target|
         next unless target && @local_edges.has_key?(target)
-        if target <= pc && costs[target] > 1
-          direct << target unless words
+        if target <= pc && entries.includes?(target)
           label = words ? "ad_loop" : "ad_enter"
           io << "  if (pc == #{target} && limit - n >= #{costs[target]}) goto #{label}#{target};\n"
         elsif words && target > pc && costs[target] > 0

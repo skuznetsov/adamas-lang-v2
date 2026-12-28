@@ -4,10 +4,20 @@ enum { AD_LANES = 4, AD_QUANTUM = 256 };
 _Static_assert(AD_CHECKPOINT_FIRST >= 0 && AD_CHECKPOINT_WORDS >= 0 &&
                AD_CHECKPOINT_FIRST + AD_CHECKPOINT_WORDS <= AD_LOCALS,
                "checkpoint must fit the task frame");
+#ifdef AD_REGION_PC
+_Static_assert(AD_LOW_FIRST >= AD_CHECKPOINT_FIRST && AD_HIGH_FIRST >= AD_CHECKPOINT_FIRST &&
+               AD_LOW_FIRST + AD_LOW_WORDS <= AD_CHECKPOINT_FIRST + AD_CHECKPOINT_WORDS &&
+               AD_HIGH_FIRST + AD_HIGH_WORDS <= AD_CHECKPOINT_FIRST + AD_CHECKPOINT_WORDS &&
+               AD_LOW_WORDS > 0 && AD_HIGH_WORDS > 0,
+               "private ranges must fit the program checkpoint");
+enum { AD_SAVED_WORDS = AD_LOW_WORDS > AD_HIGH_WORDS ? AD_LOW_WORDS : AD_HIGH_WORDS };
+#else
+enum { AD_SAVED_WORDS = AD_CHECKPOINT_WORDS ? AD_CHECKPOINT_WORDS : 1 };
+#endif
 typedef struct {
     ad_task *task;
     int pc;
-    int32_t v[AD_CHECKPOINT_WORDS ? AD_CHECKPOINT_WORDS : 1];
+    int32_t v[AD_SAVED_WORDS];
 #if AD_PROFILE
     int trace[AD_QUANTUM];
 #endif
@@ -20,7 +30,15 @@ static void ad_restore_lane(const ad_lane *lane)
 {
     ad_task *t = lane->task;
     t->pc = lane->pc;
+#ifdef AD_REGION_PC
+    if (lane->pc >= AD_REGION_PC) {
+        for (int j = 0; j < AD_HIGH_WORDS; ++j) t->v[AD_HIGH_FIRST + j] = lane->v[j];
+    } else {
+        for (int j = 0; j < AD_LOW_WORDS; ++j) t->v[AD_LOW_FIRST + j] = lane->v[j];
+    }
+#else
     for (int j = 0; j < AD_CHECKPOINT_WORDS; ++j) t->v[AD_CHECKPOINT_FIRST + j] = lane->v[j];
+#endif
 }
 
 static void ad_quanta(ad_run *r, ad_task *current)
@@ -55,7 +73,17 @@ static void ad_quanta(ad_run *r, ad_task *current)
             ad_task *t = lane->task;
             lane->pc = t->pc;
             /* The stack checkpoint and the live frame are disjoint. */
+#ifdef AD_REGION_PC
+            if (lane->pc >= AD_REGION_PC) {
+                for (int j = 0; j < AD_HIGH_WORDS; ++j) lane->v[j] = t->v[AD_HIGH_FIRST + j];
+            } else {
+                /* Opposite directions keep LLVM from merging the two
+                 * constant tails into an indexed copy on arm64. */
+                for (int j = AD_LOW_WORDS - 1; j >= 0; --j) lane->v[j] = t->v[AD_LOW_FIRST + j];
+            }
+#else
             for (int j = 0; j < AD_CHECKPOINT_WORDS; ++j) lane->v[j] = t->v[AD_CHECKPOINT_FIRST + j];
+#endif
             int steps = ad_span(r, lane, q);
             touched = i + 1;
             if (r->error || steps < 2) goto rollback;

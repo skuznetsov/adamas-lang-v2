@@ -591,6 +591,56 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  it "splits at a visible boundary but keeps any crossing private jump in one checkpoint" do
+    split = <<-ADM
+      async def worker(n : Int32) : Int32 no alloc
+        yield_now()
+        i = 0
+        while i < n
+          i += 1
+        end
+        i
+      end
+
+      fun split(n : Int32, x0 : Int32, x1 : Int32, x2 : Int32) : Int32 no alloc
+        scope do
+          a = worker(n)
+          b = worker(n)
+          pair = {a.join, b.join}
+          x = x0
+          y = x1
+          x + y
+        end
+      end
+      ADM
+    # Without the yield the worker entry jumps straight into its first
+    # private assignment from below the proposed cut. Both loop slots
+    # must then be covered from that entry as well.
+    # A second loop preserves the visible boundary, but now both
+    # entries flush the shared locals at slots 1 and 10.
+    shared = split.sub("x + y", "while x < x2\n      x += 1\n    end\n    x + y")
+    [split, split.sub("yield_now()", ""), shared].each_with_index do |source, i|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-region") do |dir|
+        profile, ir = LinuxSchedulerSpec.observe_ir(dir)
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: profile)
+        result.success?.should be_true, result.diagnostic.try(&.message)
+        generated = File.read("#{ir}.c")
+        generated.should contain("#define AD_CHECKPOINT_FIRST 1\n#define AD_CHECKPOINT_WORDS 10\n")
+        if i == 0
+          generated.should contain("#define AD_REGION_PC 16\n")
+          generated.should contain("#define AD_LOW_FIRST 4\n#define AD_LOW_WORDS 7\n")
+          generated.should contain("#define AD_HIGH_FIRST 1\n#define AD_HIGH_WORDS 2\n")
+        else
+          generated.should_not contain("#define AD_REGION_PC ")
+          if i == 2
+            generated.should contain("ad_flush:\n  t->v[1] = ad_v1;")
+            generated.should contain("t->v[10] = ad_v10;\nad_stop:")
+          end
+        end
+      end
+    end
+  end
+
   it "inlines a checked prefix read into the private span and proves that body before publication" do
     source = <<-ADM
       fun scan(feed : BorrowedInt32, limit : Int32) : Int32 no alloc

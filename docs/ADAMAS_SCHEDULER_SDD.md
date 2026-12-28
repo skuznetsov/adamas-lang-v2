@@ -1314,14 +1314,32 @@ index and a checked overflow.
 
 ## Private checkpoints
 
-The [emitter](../src/adamas_v2/native/scheduler/backend.cr) takes the
-union of the 64-bit destination masks of **all** private edges in the
-final program. This includes every task, temporary, side entry and
-checked exit, even an exit after a join. It uses the smallest single
-interval covering that union. Its endpoints are constants. Interior
-holes cost a copy but require no runtime test. A program with no private
-stores needs only a PC. C reserves one unused array element in that
-case and both copy loops have zero iterations.
+The [checkpoint analysis](../src/adamas_v2/native/scheduler/checkpoints.cr)
+starts with the smallest interval covering the 64-bit destination masks
+of **all** private edges in the final program. This includes every task,
+temporary, side entry and checked exit, even an exit after a join.
+Interior holes cost a copy but require no runtime test. A program with
+no private stores needs only a PC. C reserves one unused array element
+in that case and both copy loops have zero iterations.
+
+A trial can start at any private PC. A split at PC `p` is legal only when
+every private-to-private edge has both endpoints below `p` or both
+at or above it. This includes alternate branches and backedges.
+A visible successor ends execution of the span before that operation.
+A trial starting at a visible PC returns zero without writing a local.
+Neither case needs a checkpoint covering the other side.
+
+For each private edge record the larger endpoint at the smaller one,
+keeping the maximum. At a prospective cut, the largest endpoint seen
+strictly to its left must be smaller than the cut. This excludes
+crossings in either direction, including cycles. Prefix and suffix
+unions give the two constant intervals in a linear scan. At each fast
+loop entry include **all** words the shared loop exit can flush, even
+words promoted for a different loop. The emitter and analysis use the
+same entry set and promoted words. Among legal cuts choose the first
+minimizing the larger interval. Keep the original interval unless both
+sides have stores and both shrink. This bounds stack storage without
+assuming which task will run most often.
 
 [Lowering](../src/adamas_v2/native/scheduler/program.cr) requires a
 write mask for each private case. A jump has none. A short-circuit
@@ -1335,14 +1353,18 @@ alone would miss other entries and failing destinations.
 For a single private turn every word outside the interval stays
 unchanged. Composition preserves this property up to a stop or
 failure. The [runtime](../src/adamas_v2/native/scheduler/quantum.c)
-uses the same offset and width in both directions and retains the
-original snapshot through shortening and replay. Restoring the
+selects both copies using the **saved entry PC**, including after a
+span has advanced to a visible PC on the other side. The fixed array
+holds the larger interval. Its unused tail is never read. The original
+snapshot survives shortening and replay. Restoring the
 interval and PC therefore recovers all 64 words and the entry PC,
 including on a second failure. Error and detail still belong to the
 group. The [Linux test](../spec/native/adamas_scheduler_linux_spec.cr)
 checks an empty write set, a nonzero start and an aggregate at the
-upper bound. Any new private store or exit publication must extend
-the masks before it can use this path.
+upper bound. It also distinguishes an eligible cut from a crossing
+private jump and from loops sharing a full-width flush. Any new
+private store or exit publication must extend the masks before it can
+use this path.
 
 ## Direct transitions within a quantum
 
