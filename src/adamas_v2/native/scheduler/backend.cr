@@ -109,24 +109,25 @@ module AdamasV2
       io << "    return 1;\n  default: return 0;\n  }\n}\n"
       io << "static int ad_span(ad_run *r, ad_lane *lane, int limit) {\n"
       io << "  ad_task *t = lane->task;\n  int32_t buffer[AD_LOCALS];\n"
-      io << "  int n = 0;\n  switch (t->pc) {\n"
+      io << "  int pc = t->pc;\n  int n = 0;\n  if (r->error) return 0;\n  switch (pc) {\n"
       @local_edges.each_key { |pc| io << "  case #{pc}: goto ad_pc#{pc};\n" }
       io << "  default: return 0;\n  }\n"
       costs = loop_costs
       direct = Set(Int32).new
-      @cases.each_with_index do |action, pc|
+      @cases.each_index do |pc|
         next unless edge = @local_edges[pc]?
-        io << "ad_pc#{pc}:\n  if (n >= limit || r->error) return n;\n"
-        private_turn(io, action, pc, edge, costs, direct, false)
+        io << "ad_pc#{pc}:\n  if (n >= limit) goto ad_stop;\n"
+        private_turn(io, pc, edge, costs, direct, false)
       end
       # The first pass found the loop entries. Only forward edges can
       # extend this set, so each reachable case needs at most one copy.
-      @cases.each_with_index do |action, pc|
+      @cases.each_index do |pc|
         next unless direct.includes?(pc)
-        io << "ad_loop#{pc}:\n  if (r->error) return n;\n"
-        private_turn(io, action, pc, @local_edges[pc], costs, direct, true)
+        io << "ad_loop#{pc}:\n"
+        private_turn(io, pc, @local_edges[pc], costs, direct, true)
       end
-      io << "}\n"
+      # No observer can see a private successor until this span ends.
+      io << "ad_stop:\n  if (n) t->pc = pc;\n  return n;\n}\n"
     end
 
     # Cut every backedge. In the remaining DAG, charge one turn plus
@@ -148,25 +149,26 @@ module AdamasV2
       costs
     end
 
-    private def private_turn(io : IO, action : String, pc : Int32, edge : LocalEdge,
+    private def private_turn(io : IO, pc : Int32, edge : LocalEdge,
                              costs : Array(Int32), direct : Set(Int32), in_loop : Bool) : Nil
-      io << "#if AD_PROFILE\n  lane->trace[n] = t->pc;\n#endif\n"
-      io << "  ++n;\n  { " << action << " }\n"
-      # Only the stored successor can run. In particular a short-circuit
+      io << "#if AD_PROFILE\n  lane->trace[n] = pc;\n#endif\n"
+      io << "  ++n;\n  { " << edge.action << " }\n"
+      io << "  if (r->error) goto ad_stop;\n" if edge.checked
+      # Only the selected successor can run. In particular a short-circuit
       # assignment is never evaluated again to select a branch.
       {edge.target, edge.alternate}.each do |target|
         next unless target && @local_edges.has_key?(target)
         if target <= pc && costs[target] > 1
           direct << target
-          io << "  if (t->pc == #{target} && limit - n >= #{costs[target]}) goto ad_loop#{target};\n"
+          io << "  if (pc == #{target} && limit - n >= #{costs[target]}) goto ad_loop#{target};\n"
         elsif in_loop && target > pc && costs[target] > 0
           direct << target
-          io << "  if (t->pc == #{target}) goto ad_loop#{target};\n"
+          io << "  if (pc == #{target}) goto ad_loop#{target};\n"
           next
         end
-        io << "  if (t->pc == #{target}) goto ad_pc#{target};\n"
+        io << "  if (pc == #{target}) goto ad_pc#{target};\n"
       end
-      io << "  return n;\n"
+      io << "  goto ad_stop;\n"
     end
 
     private def dispatcher(io : IO, fuse : Bool, quantum : Bool) : Nil

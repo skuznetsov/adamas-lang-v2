@@ -43,6 +43,7 @@ private module LinuxSchedulerSpec
       case "$output" in
         */build/scheduled.ll)
           cp "$output" "#{ir}"
+          cp "${output%.ll}.c" "#{ir}.c"
           if [ -n "#{helper}" ]; then
             awk '{print} /^define internal .*@#{helper}[(]/ { print "  %unexpected = call ptr @malloc(i64 16)" }
               END { print "declare ptr @malloc(i64)" }' "$output" > "$output.tmp"
@@ -551,15 +552,29 @@ describe "Linux scheduler no alloc publication" do
       result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: profile)
       result.success?.should be_true, result.diagnostic.try(&.message)
       span = File.read(ir)[/^define internal [^\n]*@ad_span\(.*?^\}/m]
-      # LLVM forbids predecessors of the entry block. A selector there
-      # cannot be revisited by a direct or conditional loop backedge.
+      # Only a nonempty span publishes its successor. The ordinary
+      # dispatcher still publishes before helpers that can suspend.
+      generated = File.read("#{ir}.c")
+      body = generated[/^static int ad_span\([^\n]*\) \{\n.*?^\}/m]
+      body.scan("t->pc = ").size.should eq(1)
+      body.should contain("if (n) t->pc = pc;")
+      body.should contain("lane->trace[n] = pc;")
+      body.should contain("if (r->error) return 0;")
+      checked = body.scan(/__builtin_\w+_overflow/).size
+      checked.should be > 0
+      body.scan("if (r->error) goto ad_stop;").size.should eq(checked)
+      generated[/^static void ad_step\([^\n]*\) \{\n.*?^\}/m].should contain("t->pc = ")
+      # Only the initial error guard reaches the selector. No direct
+      # or conditional loop backedge may re-enter that block.
+      selector = span.partition("switch i32").first.scan(/^(\d+):/m).last[1]
+      span.scan(/label %#{selector}\b/).size.should eq(1)
       span.scan("switch i32").size.should eq(1)
       # The parent needs six turns. The child needs two tests, the
       # longer of two arms (three or four turns), an increment and a
       # backedge. Charging the shorter arm would overrun the last turn.
       span.should match(/icmp sge i32 %\d+, 6\b/)
       span.should match(/icmp sge i32 %\d+, 9\b/)
-      span.partition("switch i32").first.lines.any?(&.starts_with?("  br ")).should be_false
+      span.partition("switch i32").first.scan(/^  br i1 /m).size.should eq(1)
       span.should contain("@llvm.sadd.with.overflow.i32(")
       span.should_not contain("indirectbr")
     end

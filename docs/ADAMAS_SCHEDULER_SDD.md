@@ -1326,13 +1326,12 @@ expression](../src/adamas_v2/native/scheduler/expressions.cr) records
 both possible targets at the point where it emits the condition.
 Await elision already replaces or restores that same edge map.
 
-At entry each label checks the remaining turn budget and first error.
-The profile records the current site, then the original case executes
-once. Its stored successor is authoritative. A direct edge requires both
-a matching successor and a private target. If neither target qualifies,
-the span ends with the next PC intact. This preserves a short-circuit
-assignment without reevaluating it and keeps effects in the ordinary
-dispatcher.
+A guarded label checks the remaining turn budget. The profile records
+the current site, then the case executes once. A direct edge requires
+both a matching successor and a private target. If neither target
+qualifies, the span ends with the next PC intact. This preserves a
+short-circuit assignment without reevaluating it and keeps effects in
+the ordinary dispatcher.
 
 ### Sharing a budget check across local turns
 
@@ -1358,7 +1357,7 @@ no new flag, frame field or trace entry.
 For a given entering frame and budget, induction over executed turns
 gives the same frame, trace prefix, error and remaining budget as
 repeating the original selector. Unknown entries return zero. Both
-copies charge actual turns and check the error before every action.
+copies charge actual turns and stop on the first checked failure.
 The last permitted turn can install a successor without executing it.
 A checked failure counts the failing turn, including a destination
 written by the builtin. The enclosing group still decides whether to
@@ -1372,6 +1371,35 @@ places an overflow in both skipped operands and checks logical turns
 across 129 loop bounds. Both copies remain inside the existing allocation
 and final-object checks. The [measurement](FRONTIER_SDD.md#private-instruction-cost)
 also compares exact stopping states with repeated single turns.
+
+### Publishing the resume point
+
+The ordinary dispatcher installs its successor in the frame before
+calling a helper that could suspend. The private dispatcher holds one
+integer PC locally. The lowering pass renders both actions from one
+expression with different PC destinations. The private action set cannot
+suspend, observe the published PC, invoke a callback or transfer control
+to a peer. Adding such an action invalidates this transformation.
+
+On entry a pending error, unknown PC or exhausted budget consumes no
+turn and writes no PC. Before each executed turn, the local PC is the
+ordinary dispatcher's next instruction and the error is clear. Record
+that PC in the trace, charge the turn, then compute the same successor
+and frame words. Jumps, branches and copies of already evaluated values
+cannot set an error. Other private actions default to checking for an
+error immediately afterwards. This includes checked arithmetic and
+buffer reads. On failure the failing turn counts, its successor is
+retained and no further instruction runs, even inside a copied loop.
+
+All nonempty paths publish once at the common exit. Nothing delays a
+write across a budget cut, an effect, an error or a return to the group
+scheduler. Live locals remain in the task frame. The enclosing checkpoint
+therefore sees the same PC, locals, trace prefix and first error on return,
+including a destination written by a failing builtin. It can shorten,
+restore or commit the same FIFO rounds. The ABI and checkpoint layout are
+unchanged. Both dispatchers remain in the scheduled allocation proof.
+The [frame study](FRONTIER_SDD.md#frame-updates) checks the two changes
+separately and compares stopping states with single turns.
 
 ## Initializing run storage
 

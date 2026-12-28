@@ -50,7 +50,8 @@ module AdamasV2
     # Keep destinations with the lowered case, including across an
     # await-elision rebuild. Only linear actions can fall through in
     # the ordinary solo dispatcher.
-    record LocalEdge, target : Int32, alternate : Int32? = nil, linear : Bool = false
+    record LocalEdge, target : Int32, action : String, alternate : Int32? = nil,
+      linear : Bool = false, checked : Bool = true
 
     protected getter local_edges = {} of Int32 => LocalEdge
     getter? no_alloc : Bool = false
@@ -314,20 +315,30 @@ module AdamasV2
       index
     end
 
+    # A private action cannot read the published PC or suspend. Render
+    # both forms from the same expression, including any branch prefix.
+    private def local_case(index : Int32, target : Int32, alternate : Int32? = nil,
+                           *, linear = false, checked = true, & : String -> String) : Nil
+      @cases[index] = yield "t->pc"
+      @local_edges[index] = LocalEdge.new(target, yield("pc"), alternate, linear, checked)
+    end
+
     private def jump(index : Int32, target : Int32) : Nil
-      @local_edges[index] = LocalEdge.new(target)
-      @cases[index] = "t->pc = #{target};"
+      local_case(index, target, checked: false) { |pc| "#{pc} = #{target};" }
     end
 
     private def local_branch(index : Int32, test : String, yes : Int32, no : Int32, prefix = "") : Nil
-      @local_edges[index] = LocalEdge.new(yes, no)
-      @cases[index] = "#{prefix}t->pc = #{test} ? #{yes} : #{no};"
+      local_case(index, yes, no, checked: false) { |pc| "#{prefix}#{pc} = #{test} ? #{yes} : #{no};" }
+    end
+
+    private def emit_local(action : String, *, checked = true) : Nil
+      index = reserve
+      local_case(index, index + 1, linear: true, checked: checked) { |pc| "#{pc} = #{index + 1}; #{action}" }
     end
 
     # Every step installs its successor before calling a helper. A blocked
     # transfer resumes at the successor, never at the operation itself.
-    private def emit(action : String, *, local_step = false) : Nil
-      @local_edges[@cases.size] = LocalEdge.new(@cases.size + 1, linear: true) if local_step
+    private def emit(action : String) : Nil
       @cases << "t->pc = #{@cases.size + 1}; #{action}"
     end
 
@@ -529,7 +540,7 @@ module AdamasV2
         end
         slot = previous.try(&.slot) || allocate(target, value.kind)
         @frame.locals[name] = Local.new(slot, value.kind)
-        emit(assign_value(slot, value), local_step: true)
+        emit_local(assign_value(slot, value), checked: false)
         value = frame_value(slot, value.kind)
       when .nop?
         value = Value.new("0", Kind::Unit)

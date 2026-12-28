@@ -26,7 +26,7 @@ module AdamasV2
     private def output(node : SyntaxNode, kind : Kind = Kind::Int, *, local_step = false, & : Int32 -> String) : Value
       dst = allocate(node, kind)
       action = yield dst
-      emit(action, local_step: local_step)
+      local_step ? emit_local(action) : emit(action)
       frame_value(dst, kind)
     end
 
@@ -73,7 +73,7 @@ module AdamasV2
         @frame.depth += 1
         rhs = condition(args.last)
         @frame.depth -= 1
-        emit("t->v[#{dst}] = #{rhs};", local_step: true)
+        emit_local("t->v[#{dst}] = #{rhs};", checked: false)
         test = node.kind.and? ? "t->v[#{dst}]" : "!t->v[#{dst}]"
         local_branch(branch, test, branch + 1, @cases.size, "t->v[#{dst}] = #{lhs}; ")
         return Value.new("t->v[#{dst}]", Kind::Bool)
