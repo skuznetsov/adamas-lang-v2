@@ -67,6 +67,10 @@ module AdamasV2
             io << "#define AD_REPLAY_#{label} #{name.underscore.upcase}_#{label}\n"
           end
         end
+        if @profile_offsets
+          io << "#define AD_PROFILE 1\n#define AD_METRICS #{@name}_counters\n"
+          io << "#define AD_SITES #{@name.not_nil!.underscore.upcase}_SITES\n"
+        end
         io << RUNTIME << "\n"
         if @has_io || replay?
           io << "static int ad_slot_access(int index) {\n"
@@ -126,6 +130,12 @@ module AdamasV2
         end
       end
       pointers = replay? || slots.empty? ? "NULL" : "(int32_t *[]){#{slots.join(", ")}}"
+      if @profile_offsets
+        # Never write the larger output before checking every slot for
+        # aliasing with it. The remaining admission checks run in ad_execute.
+        io << "  r.metrics = &out->metrics; ad_zero(r.metrics, sizeof(*r.metrics));\n"
+        io << "  r.metrics->run_bytes = sizeof(r);\n"
+      end
       io << "  ad_execute(&r, #{pointers}, #{slots.size});\n"
       io << "  out->value = r.error ? 0 : r.tasks[0].result;\n"
       io << "  out->detail = r.detail; out->cleanup = r.cleanup; return r.error;\n}\n"
@@ -138,7 +148,7 @@ module AdamasV2
         return compile_linux_scheduler(program, stage, destination, mode, harness)
       end
       if name = program.name
-        header = ScalarCExportHeader.new(name, scheduled_slots: program.scheduled_slots, replay: program.replay?)
+        header = ScalarCExportHeader.new(name, scheduled_slots: program.scheduled_slots, replay: program.replay?, profile_map: program.profile_map)
         File.write(File.join(stage, "scalar_export.h"), header.declaration)
         ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, stage, program.span)
       end

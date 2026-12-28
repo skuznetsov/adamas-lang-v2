@@ -456,6 +456,71 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     the whole-run allocation proof. Remeasure if the workload, hardware,
     toolchain or generated code changes.
 
+15. **Native execution counters.** The [compiler option](ADAMAS_SCHEDULER_SDD.md#profiling-native-execution)
+    `--experimental-adamas --scheduler-profile` produces a separate
+    native export with caller-owned, saturating counters. A bounded
+    histogram maps dispatches to source lines after await lowering.
+    Counts include task lifecycle, queue traffic, transfers and polls.
+    The optional JSON writer runs in the host after the export returns.
+    The whole-run allocation proof covers the instrumented export
+    and ends before formatting. [Admission tests](../spec/native/adamas_scheduler_profile_admission_spec.cr)
+    require a named scheduled `no alloc` export and refuse replay.
+    [Native tests](../spec/native/adamas_scheduler_profile_spec.cr)
+    check partial results, cancellation, elision, source mapping and
+    heap activity. The [pipe client](../spec/native/fixtures/hosted_scheduler/profile.c)
+    exercises ready EOF, retry, repeated calls and alias rejection.
+    [Publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
+    refused an injected allocation in the counter helper. All 48 clients
+    passed in Linux QEMU on x86-64 and AArch64 in debug and release.
+    With profiling off, 72 pairs of objects and headers matched
+    `3c399fba` byte for byte across both Linux targets and Darwin arm64,
+    both modes, native and replay. Darwin used a local manifest differing
+    only in the installed linker digest.
+
+    In the four-region monitor, four ready 256-byte streams of value 10
+    caused 1,024 reads, 14,445 dispatches and 72,181 task-slot visits
+    during I/O watch construction. The four admission polls were the only
+    kernel polls. Each additional byte took 14 dispatches across tested
+    sizes of 1, 16, 64 and 256 bytes per region. The line containing
+    `Task.all_settled` accounted for six dispatches. Block reads reduced
+    read calls to four while leaving 13,461 dispatches. These are
+    frequencies on a fixed input. Measure latency separately.
+
+    On a shared M2 Max, ordinary release builds reading four prefilled
+    256-byte Unix streams of mixed samples took 621.69 µs per report in
+    Adamas, 300.21 µs in Go with one logical processor and 435.41 µs
+    in current-thread Rust/Tokio. With block reads the medians were
+    347.43, 12.18 and 12.98 µs respectively. Each figure is the median
+    of 24 round medians with 24 measured calls per round. The Adamas
+    counters added 23% in byte mode and 32% in block mode by median
+    paired ratio, excluding formatting. The two Adamas builds in each
+    mode and the other readers matched the oracle on 1,152 measured
+    inputs across both sizes, including the earlier 960.
+
+    In a separate test, group four 256-byte streams A through D as
+    AAAA, BBBB, CCCC, DDDD or as ABCD, BCDA, CDAB, DABC. Each reader
+    processes each stream once across four calls. On identical binaries
+    the mixed grouping cost Adamas an extra 170.79 µs per byte-mode
+    report and 163.65 µs per block-mode report by median paired
+    difference, slower in all 24 rounds. In the first profiled quartet
+    every worker site had identical aggregate hits. Only the parent
+    settlement site differed, with eight fewer hits for mixed streams.
+    This isolates sensitivity to the interleaved paths. A hardware
+    branch prediction explanation remains untested.
+
+    Separate constant-input classifiers took 13,425 steps each. Keeping
+    an unused read path enabled 67,081 slot visits and added a paired
+    57.95 µs. Code layout can contribute to this difference. Two early
+    refusals bracketing the ordinary 61,248-byte run clear differed by
+    18.65 µs including pointer checks. These controls overlap.
+
+    First test skipping watch construction when no I/O can be pending.
+    Then investigate fewer transitions for local computation. Preserve
+    event ordering, fairness, cancellation, checked failures and the
+    [whole-run proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#reproduction).
+    Recheck counts, code identity and timings after changes to lowering,
+    runtime layout, effects, workload, hardware or toolchain.
+
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
 collecting their results lets their I/O overlap. A continuation can start

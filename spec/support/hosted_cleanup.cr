@@ -50,7 +50,7 @@ module AdamasV2::SpecSupport::HostedCleanup
       .sub("high * 256 + low", sum)
   end
 
-  def self.check(mode : String, extension : String, source : String, client : String, *, trap : Bool = false, descriptor : Bool = false, pending : Bool = false, scheduler_selectors : Array(Int32)? = nil, interposer : String? = nil, replay : Bool = false, compare_native : Bool = false) : Nil
+  def self.check(mode : String, extension : String, source : String, client : String, *, trap : Bool = false, descriptor : Bool = false, pending : Bool = false, scheduler_selectors : Array(Int32)? = nil, interposer : String? = nil, replay : Bool = false, compare_native : Bool = false, profile : Bool = false) : Nil
     manifest_path = AdamasV2::SpecSupport.toolchain_manifest_path
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scope-cleanup") do |directory|
       root = File.join(directory, "main.adm")
@@ -59,7 +59,7 @@ module AdamasV2::SpecSupport::HostedCleanup
       witness = File.join(directory, "witness.c")
       File.write(witness, client)
       product = AdamasV2::ProductCompiler.new(
-        session: session(directory), native_compiler: AdamasV2::NativeSliceCompiler.new(manifest_path, scheduler_replay: replay),
+        session: session(directory), native_compiler: AdamasV2::NativeSliceCompiler.new(manifest_path, scheduler_replay: replay, scheduler_profile: profile),
       ).compile(root_path: root, output_directory: output, target: AdamasV2::PinnedCrystalProfileLock::TARGET, mode: mode)
       product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message) ||
                                         product.snapshot.diagnostics.first?.try(&.message)

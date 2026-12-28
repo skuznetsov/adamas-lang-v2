@@ -16,6 +16,23 @@ static void ad_zero(void *data, size_t bytes)
 #endif
 }
 
+#if AD_PROFILE
+/* No timers, callbacks, globals or event log. Storage belongs to the
+ * caller and is cleared once after output/descriptor alias checks. */
+static void ad_profile_add(ad_run *r, uint64_t *counter, uint64_t amount)
+{
+    if (amount > UINT64_MAX - *counter) {
+        *counter = UINT64_MAX;
+        r->metrics->saturated = 1;
+    } else {
+        *counter += amount;
+    }
+}
+#define AD_COUNT(field, amount) ad_profile_add(r, &r->metrics->field, (uint64_t)(amount))
+#else
+#define AD_COUNT(field, amount)
+#endif
+
 static void ad_fail(ad_run *r, int error, int detail)
 {
     if (r->error == AD_OK) {
@@ -53,6 +70,11 @@ static void ad_wake(ad_run *r, ad_task *t)
     t->deadline = 0;
     r->queue[(r->head + r->ready) % AD_MAX_TASKS] = (int)(t - r->tasks);
     ++r->ready;
+    AD_COUNT(enqueues, 1);
+#if AD_PROFILE
+    if ((uint64_t)r->ready > r->metrics->peak_ready)
+        r->metrics->peak_ready = (uint64_t)r->ready;
+#endif
 }
 
 #if AD_HAS_TIMER
@@ -190,6 +212,7 @@ static void ad_drop_fd(ad_run *r, ad_task *t)
 #if AD_REPLAY
         if (fd >= 0) r->plan->closed |= UINT64_C(1) << i;
 #else
+        AD_COUNT(closes, fd >= 0);
         int rc = fd >= 0 ? ad_sys_close(fd) : 0;
         if (rc < 0) {
             int e = AD_ERROR(rc);
@@ -327,6 +350,7 @@ static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)
             r->owners[i] = id;
     child->state = AD_RUNNING;
     t->v[dst] = id;
+    AD_COUNT(spawned, 1);
     ad_wake(r, child);
 }
 
@@ -455,6 +479,7 @@ static void ad_cancel_tree(ad_run *r, uint64_t victims)
         while (r->pending[id]) ad_finish_await(r, task);
 #endif
 #endif
+        AD_COUNT(cancelled, 1);
         task->state = AD_STOPPED;
         task->deadline = 0;
         ad_drop_fd(r, task);
@@ -517,6 +542,7 @@ static void ad_finish(ad_run *r, ad_task *t, int32_t result)
 #if AD_HAS_RACE || AD_HAS_COMPLETIONS
     if (!ad_issue_ticket(r, t)) return;
 #endif
+    AD_COUNT(completed, 1);
     t->result = result;
     t->state = AD_DONE;
     t->deadline = 0;
@@ -858,6 +884,7 @@ static void ad_cancel(ad_run *r, ad_task *t, int id)
     ad_task *target = &r->tasks[id];
     if (target->state == AD_DONE || target->state == AD_STOPPED)
         return;
+    AD_COUNT(cancelled, 1);
     target->state = AD_STOPPED;
     target->deadline = 0;
     ad_drop_fd(r, target);
@@ -937,6 +964,10 @@ static void ad_read_progress(ad_run *r, ad_task *t)
 #else
     n = ad_sys_read(r->fds[id], bytes, (size_t)(t->width - t->have));
 #endif
+    AD_COUNT(read_calls, 1);
+    AD_COUNT(read_bytes, n > 0 ? n : 0);
+    AD_COUNT(read_eof, n == 0);
+    AD_COUNT(read_retries, n == -EAGAIN || n == -EWOULDBLOCK || n == -EINTR);
     if (n < 0) {
         int e = AD_ERROR(n);
         if (e == EINTR || e == EAGAIN || e == EWOULDBLOCK)
@@ -1034,6 +1065,8 @@ static void ad_write_progress(ad_run *r, ad_task *t)
 #else
     n = ad_sys_write(r->fds[id], bytes, (size_t)remaining);
 #endif
+    AD_COUNT(write_calls, 1);
+    AD_COUNT(write_bytes, n > 0 ? n : 0);
     if (n < 0) {
         int e = AD_ERROR(n);
         if (e == EINTR || e == EAGAIN || e == EWOULDBLOCK)
@@ -1142,6 +1175,7 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
     int i;
     for (i = 0; i < r->count; ++i) {
         ad_task *t = &r->tasks[i];
+        AD_COUNT(poll_slots, 1);
         int count = 1;
         short transfer = 0;
 #if AD_HAS_READ
@@ -1207,6 +1241,8 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
 #endif
     if (!n && ms == 0)
         return;
+    AD_COUNT(poll_calls, 1);
+    AD_COUNT(blocking_polls, ms != 0);
 #if AD_REPLAY
 #if AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
     rc = ad_replay_poll(r, watches, n, ms);
@@ -1356,6 +1392,7 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
             watch.events = ((access & 1) ? POLLIN : 0) |
                            ((access & 2) ? POLLOUT : 0);
             watch.revents = 0;
+            AD_COUNT(admission_polls, 1);
             rc = ad_poll_wait(&watch, 1, 0);
         } while (rc < 0 && AD_ERROR(rc) == EINTR);
         if (rc < 0) {
@@ -1459,6 +1496,12 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
         r->tasks[id].state = AD_RUNNING;
 #if AD_REPLAY
         if (!ad_replay_dispatch(r, id)) break;
+#endif
+#if AD_PROFILE
+        int pc = r->tasks[id].pc;
+        AD_COUNT(dispatches, 1);
+        AD_COUNT(root_dispatches, id == 0);
+        if ((unsigned)pc < AD_SITES) AD_COUNT(site_hits[pc], 1);
 #endif
         ad_step(r, &r->tasks[id]);
         if (r->tasks[id].state == AD_RUNNING)

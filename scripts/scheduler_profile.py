@@ -1,0 +1,77 @@
+"""Rank source statements by native scheduler dispatch count in JSON Lines profiles."""
+
+import argparse
+from collections import Counter
+from hashlib import sha256
+import json
+from pathlib import Path
+
+
+def count(value):
+    if type(value) is not int or not 0 <= value < 1 << 64:
+        raise ValueError("expected a uint64 counter")
+    return value
+
+
+def summarize(source, records):
+    digest = sha256(source).hexdigest()
+    lines = ["<synthetic>"] + source.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    totals = Counter()
+    visits = Counter()
+    layout = None
+    for raw in records:
+        report = json.loads(raw)
+        if not isinstance(report, dict) or report.get("schema") != 1:
+            raise ValueError("expected a scheduler profile with schema 1")
+        if report.get("source_sha256") != digest:
+            raise ValueError("profile does not match the source bytes")
+        if count(report["saturated"]):
+            raise ValueError("saturated profile cannot provide exact counts")
+        steps = count(report["dispatches"])
+        sites = report["sites"]
+        if not isinstance(sites, list) or not sites:
+            raise ValueError("missing scheduler sites")
+        observed = 0
+        mapping = []
+        for site in sites:
+            if not isinstance(site, list) or len(site) != 2:
+                raise ValueError("expected a line and a count per site")
+            line, hits = map(count, site)
+            if line >= len(lines):
+                raise ValueError("site outside source")
+            mapping.append(line)
+            visits[line] += hits
+            observed += hits
+        if observed != steps:
+            raise ValueError("site counts do not sum to dispatches")
+        current = (report["export"], mapping)
+        if layout is not None and current != layout:
+            raise ValueError("mixed exports or dispatcher layouts")
+        layout = current
+        totals["runs"] += 1
+        for key in ("dispatches", "read_calls", "read_bytes", "read_retries", "write_calls",
+                    "write_bytes", "poll_slots", "admission_polls", "poll_calls", "blocking_polls"):
+            totals[key] += count(report[key])
+    if not layout:
+        raise ValueError("empty scheduler profile")
+    return totals, [(line, hits, lines[line].strip()) for line, hits in visits.most_common() if hits]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="original .adm source")
+    parser.add_argument("profile", type=Path, help="one JSON record per invocation")
+    args = parser.parse_args()
+    try:
+        with args.profile.open(encoding="utf-8") as records:
+            totals, rows = summarize(args.source.read_bytes(), records)
+    except (OSError, KeyError, ValueError) as exc:
+        parser.error(str(exc))
+    print("  ".join(f"{key}={value}" for key, value in totals.items()))
+    print("  Dispatches    Share    Line   Statement")
+    for line, hits, statement in rows:
+        print(f"{hits:12}   {hits / totals['dispatches']:6.1%}  {line:6}   {statement}")
+
+
+if __name__ == "__main__":
+    main()

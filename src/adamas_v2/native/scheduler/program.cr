@@ -66,11 +66,11 @@ module AdamasV2
     @workers = {} of String => Worker
     @frame = Frame.new
 
-    def self.lower?(origins : ProjectSourceOrigins, *, replay : Bool = false) : self?
+    def self.lower?(origins : ProjectSourceOrigins, *, replay : Bool = false, profile : Bool = false) : self?
       tree = origins.root_origin.tree
       return unless tree.language_profile.experimental_adamas?
       return unless scheduled?(tree)
-      program = new(tree, replay)
+      program = new(tree, replay, profile: profile)
       if origins.origin_count != 1 || origins.require_edge_count != 0
         raise NativeBackendAbort.new(NativeDiagnosticCode::UnsupportedSyntax,
           "scheduled tasks require a single Adamas source unit", program.span)
@@ -125,7 +125,10 @@ module AdamasV2
       node.kind.path? && !node.path_is_absolute && node.child_count == 1 && tree.resolve(node.children.first).name == name
     end
 
-    protected def initialize(@tree : SyntaxTree, @replay : Bool, @elision : AwaitElision? = nil)
+    protected getter profile_offsets : Hash(Int32, Int64)?
+
+    protected def initialize(@tree : SyntaxTree, @replay : Bool, @elision : AwaitElision? = nil, *, profile = false)
+      @profile_offsets = {} of Int32 => Int64 if profile
       @span = @tree.resolve(@tree.root).span
     end
 
@@ -183,6 +186,8 @@ module AdamasV2
       if replay?
         reject(root, "scheduler replay requires a named no alloc export") unless export && no_alloc?
         @name = "#{@name}_replay"
+      elsif @profile_offsets && export && no_alloc?
+        @name = "#{@name}_profile"
       end
     end
 
@@ -214,6 +219,8 @@ module AdamasV2
         items.pop
       elsif exported && replay?
         reject(node, "scheduler replay requires a named no alloc export")
+      elsif exported && @profile_offsets
+        reject(node, "scheduler profile requires a named no alloc export")
       end
       task = Kind::Task
       if fallible
@@ -333,8 +340,34 @@ module AdamasV2
         finish("0")
       end
       nodes.each_with_index do |node, i|
+        first = @cases.size
         statement(node, tail && i == nodes.size - 1)
+        # Nested statements claim their own steps first. A loop owns its
+        # test and back edge, while its body keeps the inner locations.
+        if offsets = @profile_offsets
+          (first...@cases.size).each { |pc| offsets[pc] ||= node.span.start_byte }
+        end
       end
+    end
+
+    # PC order differs from source order. Walk the sealed revision once.
+    # Line zero is reserved for synthetic dispatches such as entry jumps.
+    def profile_map : NamedTuple(lines: Array(Int32), sha256: String)?
+      return unless offsets = @profile_offsets
+      lines = Array.new(@cases.size, 0)
+      cursor = 0_i64
+      line = 1
+      offsets.to_a.sort_by(&.[1]).each do |pc, offset|
+        while cursor < offset
+          byte = @tree.revision.byte_at(cursor)
+          cursor += 1
+          if byte == 10 || (byte == 13 && (cursor == @tree.revision.byte_size || @tree.revision.byte_at(cursor) != 10))
+            line += 1
+          end
+        end
+        lines[pc] = line
+      end
+      {lines: lines, sha256: Digest::SHA256.hexdigest(@tree.revision.bytes)}
     end
 
     private def scoped(node : SyntaxNode, tail : Bool = false) : Nil

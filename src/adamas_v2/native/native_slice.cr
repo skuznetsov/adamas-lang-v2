@@ -44,6 +44,7 @@ module AdamasV2
       @scalar_optimization : ScalarOptimizationMode = ScalarOptimizationMode::Direct,
       @instance_optimization : NativeInstanceOptimizationMode = NativeInstanceOptimizationMode::Direct,
       @scheduler_replay : Bool = false,
+      @scheduler_profile : Bool = false,
     )
     end
 
@@ -58,6 +59,9 @@ module AdamasV2
       harness : Bool = false,
     ) : NativeCompileResult
       staging = nil.as(String?)
+      if @scheduler_profile && @scheduler_replay
+        return failure(NativeDiagnosticCode::UnsupportedSyntax, "scheduler profile cannot be combined with scheduler replay")
+      end
       return failure(NativeDiagnosticCode::InvalidScalarTree, "project snapshot must be an exact ParsedSourceSnapshot") unless parsed.class == ParsedSourceSnapshot
 
       return failure(NativeDiagnosticCode::BackendFailure, "mode must be debug or release") unless mode.in?("debug", "release")
@@ -89,7 +93,11 @@ module AdamasV2
       restrictions = ScalarRestrictionNativePreflight.new(origins)
       # Only a fully lowered, sealed scheduler program may vouch for its
       # passive declaration nodes. Other project routes get no exemptions.
-      scheduled = SchedulerProgram.lower?(origins, replay: @scheduler_replay) if restrictions.scheduler_eligible?
+      scheduled = SchedulerProgram.lower?(origins, replay: @scheduler_replay, profile: @scheduler_profile) if restrictions.scheduler_eligible?
+      if @scheduler_profile && (!scheduled || scheduled.name.nil? || !scheduled.no_alloc?)
+        return failure(NativeDiagnosticCode::UnsupportedSyntax,
+          "scheduler profile requires a scheduled no alloc Adamas export")
+      end
       # An async declaration must never reach a synchronous lowering path,
       # even in a required unit or alongside an incompatible contract.
       if !scheduled && (worker = restrictions.async_worker)
@@ -281,6 +289,13 @@ module AdamasV2
       harness : Bool = false,
     ) : NativeCompileResult
       staging = nil.as(String?)
+      if @scheduler_profile && @scheduler_replay
+        return failure(NativeDiagnosticCode::UnsupportedSyntax, "scheduler profile cannot be combined with scheduler replay")
+      end
+      if @scheduler_profile
+        return failure(NativeDiagnosticCode::UnsupportedSyntax,
+          "scheduler profile requires a sealed Adamas scheduler export")
+      end
       if @scheduler_replay
         return failure(NativeDiagnosticCode::UnsupportedSyntax,
           "scheduler replay requires a sealed Adamas scheduler export")

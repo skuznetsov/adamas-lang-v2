@@ -1,0 +1,15 @@
+fun meter(input : BorrowedInt32, output : BorrowedInt32) : Int32 no alloc
+  worker = spawn do
+    buffer = StaticArray(UInt8, 8).uninitialized
+    n = await input.read_into(buffer)
+    if n != 1
+      return -1
+    end
+    buffer[0]
+  end
+  yield_now()
+  yield_now()
+  yield_now()
+  sent = output.await_write(242, 1)
+  worker.join + sent
+end

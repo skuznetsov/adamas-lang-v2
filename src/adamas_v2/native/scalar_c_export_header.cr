@@ -21,10 +21,14 @@ module AdamasV2
     getter? scheduled : Bool = false
     @scheduled_write = false
     @replay = false
+    @profile_map : NamedTuple(lines: Array(Int32), sha256: String)?
+    PROFILE_COUNTERS = %w(dispatches root_dispatches enqueues spawned completed cancelled
+      read_calls read_bytes read_retries read_eof write_calls write_bytes
+      admission_polls poll_calls blocking_polls poll_slots closes)
 
     SCHEDULER_STATUSES = %w(OK DEADLOCK CLOSED CANCELLED LIMIT INVALID IO SHORT OVERFLOW CLOCK CLOSE LOST)
 
-    def initialize(@name : String, *, scheduled_slots : Array(Int32), @replay : Bool = false)
+    def initialize(@name : String, *, scheduled_slots : Array(Int32), @replay : Bool = false, @profile_map : NamedTuple(lines: Array(Int32), sha256: String)? = nil)
       @scheduled = true
       @kind = ScalarExportKind::Scalar
       @descriptor = false
@@ -39,6 +43,9 @@ module AdamasV2
         @parameters = (scheduled_slots.select(&.zero?).map { "int32_t" } +
                        ["struct #{@name}_plan *plan", "struct #{@name}_result *out"]).join(", ")
         return
+      end
+      if profile = @profile_map
+        @statuses << {"#{prefix}_SITES", profile[:lines].size}
       end
       @scheduled_write = scheduled_slots.any? { |access| access & 2 != 0 }
       parameters = scheduled_slots.map do |access|
@@ -95,7 +102,7 @@ module AdamasV2
       <<-C
       #pragma once
       #include <stdint.h>
-
+      #{@profile_map ? "#ifdef ADAMAS_PROFILE_STDIO\n#include <stdio.h>\n#endif\n" : ""}
       #if defined(__cplusplus)
       extern "C" {
       #endif
@@ -185,7 +192,21 @@ module AdamasV2
           if @scheduled_write
             io << "/* The host owns SIGPIPE policy. A cancelled or failed write can have sent a prefix. */\n"
           end
-          io << "struct #{@name}_result { int32_t value, detail, cleanup; };\n"
+          if profile = @profile_map
+            sites = "#{@name.underscore.upcase}_SITES"
+            io << "/* Counts since entry. Site lines are 1-based, with 0 for synthetic steps.\n"
+            io << " * Counters saturate at UINT64_MAX and set saturated. Use this header with\n"
+            io << " * its matching object. The caller owns the entire result. */\n"
+            io << "static const int32_t #{@name}_lines[#{sites}] = {\n"
+            profile[:lines].each_slice(16) { |slice| io << "  " << slice.join(", ") << ",\n" }
+            io << "};\nstruct #{@name}_counters {\n"
+            PROFILE_COUNTERS.each { |field| io << "  uint64_t #{field};\n" }
+            io << "  uint64_t peak_ready, run_bytes, saturated, site_hits[#{sites}];\n};\n"
+            io << "struct #{@name}_result { int32_t value, detail, cleanup; struct #{@name}_counters metrics; };\n"
+            profile_writer(io, sites, profile[:sha256])
+          else
+            io << "struct #{@name}_result { int32_t value, detail, cleanup; };\n"
+          end
         elsif pending = @pending
           io << "/* Zero once. Keep this opaque state exclusive at a stable address until terminal.\n"
           io << " * START takes an exclusive descriptor slot with O_NONBLOCK set, replacing fd with -1.\n"
@@ -224,6 +245,34 @@ module AdamasV2
       end
     end
 
+    # The optional formatter runs in the client, outside the certified
+    # scheduler object. It never sees a descriptor or a source file path.
+    private def profile_writer(io : IO, sites : String, sha256 : String) : Nil
+      start = %({"schema":1,"export":"#{@name}","source_sha256":"#{sha256}")
+      io << <<-C
+      #ifdef ADAMAS_PROFILE_STDIO
+      /* Call after the export. Each site is [source line, dispatch count] in PC order. */
+      static inline int #{@name}_write_json(FILE *stream, const struct #{@name}_result *out) {
+        if (!stream || !out || fputs(#{start.inspect}, stream) < 0) return -1;
+
+      C
+      (PROFILE_COUNTERS + %w(peak_ready run_bytes saturated)).each do |field|
+        format = %(,"#{field}":%llu)
+        io << "  if (fprintf(stream, #{format.inspect}, (unsigned long long)out->metrics.#{field}) < 0) return -1;\n"
+      end
+      io << <<-C
+        if (fputs(",\\"sites\\":[", stream) < 0) return -1;
+        for (int i = 0; i < #{sites}; ++i) {
+          if (fprintf(stream, "%s[%d,%llu]", i ? "," : "", (int)#{@name}_lines[i],
+                      (unsigned long long)out->metrics.site_hits[i]) < 0) return -1;
+        }
+        return fputs("]}\\n", stream) < 0 ? -1 : 0;
+      }
+      #endif
+
+      C
+    end
+
     private def hosted_frame_declarations : String
       kind_field, payload_size_field = HostedFrameABI::FIELDS
       statuses = HostedFrameStatus.values.map do |status|
@@ -246,6 +295,10 @@ module AdamasV2
       @statuses.each { |status| names << status[0] }
       names << "out" unless @statuses.empty?
       names.concat(["#{@name}_result", "value", "detail", "cleanup"]) if @scheduled
+      if @profile_map
+        names.concat(["#{@name}_write_json", "#{@name}_lines", "#{@name}_counters", "metrics", "peak_ready", "run_bytes", "saturated", "site_hits"])
+        names.concat(PROFILE_COUNTERS)
+      end
       if @replay
         names.concat(["#{@name}_event", "#{@name}_step", "#{@name}_plan"])
         names.concat(%w(plan at_ms slot op byte task pc count events elapsed_ms consumed closed steps trace))
@@ -264,6 +317,7 @@ module AdamasV2
 
     private def ordinary_identifiers : Array(String)
       names = symbols
+      names.concat(["#{@name}_lines", "#{@name}_write_json"]) if @profile_map
       @statuses.each { |status| names << status[0] }
       if @kind.hosted_frame?
         HostedFrameStatus.values.each { |status| names << status.c_name }

@@ -39,6 +39,10 @@ struct timespec { long tv_sec, tv_nsec; };
 #include <unistd.h>
 #endif
 
+#if AD_PROFILE
+#include "scalar_export.h"
+#endif
+
 enum { AD_MAX_TASKS = 64, AD_MAX_CHANNELS = 64, AD_MAX_FDS = 64, AD_CAPACITY = 64,
        AD_LOCALS = 64, AD_ARMS = 8, AD_POOL_WORDS = 4096 };
 enum { AD_OK, AD_DEADLOCK, AD_CLOSED, AD_CANCELLED, AD_LIMIT, AD_INVALID,
@@ -72,6 +76,9 @@ typedef struct {
 } ad_channel;
 typedef struct {
     ad_task tasks[AD_MAX_TASKS];
+#if AD_PROFILE
+    struct AD_METRICS *metrics;
+#endif
 #if AD_HAS_SCOPE
     /* Group zero lasts for the run. An open lexical scope has one owner. */
     struct { int owner, previous, live; } scopes[AD_MAX_TASKS + 1];

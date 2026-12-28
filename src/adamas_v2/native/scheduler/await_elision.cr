@@ -42,6 +42,8 @@ module AdamasV2
       # Rebuild only the root. An expanded expression can exceed the
       # caller's 64 words even when both original frames fit separately.
       original = @cases
+      offsets = @profile_offsets
+      @profile_offsets = {} of Int32 => Int64 if offsets
       @cases = [] of String
       @elision = plan
       begin
@@ -51,6 +53,7 @@ module AdamasV2
       rescue ElisionFallback
         @cases = original
       ensure
+        @profile_offsets = offsets if @cases.same?(original)
         @elision = nil
       end
     end
@@ -188,10 +191,11 @@ module AdamasV2
       # all dispatcher cases survive a failed attempt, including a full
       # caller frame or excessive duplication at shared call sites.
       plan.case_limit = @cases.size + 64
-      candidate = SchedulerProgram.new(@tree, false, plan)
+      candidate = SchedulerProgram.new(@tree, false, plan, profile: !@profile_offsets.nil?)
       candidate.lower
       return if candidate.cases.size > plan.case_limit
       @cases = candidate.cases
+      @profile_offsets = candidate.profile_offsets
       @private_await = true
     rescue ElisionFallback
       return

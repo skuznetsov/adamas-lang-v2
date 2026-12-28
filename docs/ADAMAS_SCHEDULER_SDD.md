@@ -1153,6 +1153,93 @@ macros in `<unistd.h>`. Use a different export name in such cases.
 | OVERFLOW | Checked integer arithmetic overflow |
 | LOST | A descriptor was reported invalid |
 
+## Profiling native execution
+
+Compile a single scheduled unit with a named `no alloc` export. For
+example, the [pipe example](../spec/native/fixtures/hosted_scheduler/profile.adm)
+exports `meter`. Its [C client](../spec/native/fixtures/hosted_scheduler/profile.c)
+exercises a read that initially blocks and a separate ready EOF.
+
+```sh
+fixtures="$PWD/spec/native/fixtures/hosted_scheduler"
+"$CLI" --experimental-adamas --scheduler-profile \
+  --project-root "$fixtures" --source "$fixtures/profile.adm" \
+  --target "$TARGET" --toolchain-manifest "$MANIFEST" \
+  --mode release --output-dir "$BUILD"
+```
+
+The profile build retains the source parameters. The generated symbol,
+statuses and result type use the `_profile` suffix. Compile the client
+against the exact matching header. Each invocation needs its own aligned
+result, disjoint from all descriptor slots. Its size depends on the
+number of generated dispatch sites. The ordinary build keeps its ABI
+and contains no counter updates. Combining profiling and replay is
+refused. Native profiling retains eligible await optimizations.
+
+```c
+#define ADAMAS_PROFILE_STDIO 1
+#include "scalar_export.h"
+#include <fcntl.h>
+#include <unistd.h>
+
+int main(void) {
+    int p[2];
+    if (pipe(p) || fcntl(p[0], F_SETFL, O_NONBLOCK) ||
+        fcntl(p[1], F_SETFL, O_NONBLOCK)) return 1;
+    int32_t input = p[0], output = p[1];
+    struct meter_profile_result out = {0};
+    int status = meter_profile(&input, &output, &out);
+    if (meter_profile_write_json(stdout, &out) < 0) return 2;
+    return status;
+}
+```
+
+The wrapper rejects a missing or misaligned result, a null slot pointer
+or an overlap with the result before writing it. For valid storage the
+runtime clears counters once, including on descriptor admission failure.
+After return, `out.metrics` contains the work up to success or failure.
+Inspect the status separately. As for the ordinary export, inspect
+`out.value` only on success. The optional formatter writes one JSON line
+from the client **after** the measured call. It can use libc and allocate.
+The compiled scheduler collects counts without stdio, a heap, a global
+log, callbacks or extra clock reads. Skipping the formatter leaves the
+same counters available in memory.
+
+| Metric | Interpretation for one invocation |
+|---|---|
+| `dispatches`, `root_dispatches` | Entries to the generated step function, total and root only. |
+| `enqueues`, `peak_ready` | Insertions into the runnable queue and maximum occupancy. Cancellation can leave stale entries. |
+| `spawned`, `completed`, `cancelled` | Physical children started, task completions including the root and typed failures, and tasks stopped by cancellation. Elided calls do not start tasks. |
+| `read_calls`, `write_calls` | Transfer attempts, including EOF and errors. The corresponding `*_bytes` fields count successful bytes. |
+| `read_retries`, `read_eof`, `closes` | Interrupted or would-block reads, zero-byte reads and close attempts. |
+| `admission_polls`, `poll_calls`, `blocking_polls` | Descriptor validation calls, subsequent scheduler polls and the subset requesting a nonzero timeout. A blocking request can return immediately. |
+| `poll_slots` | Task slots visited while assembling I/O watches, even when no kernel poll follows. |
+| `run_bytes`, `saturated` | Size of the profiled run structure, excluding the result and other stack use, and a sticky flag for a counter clamped at `UINT64_MAX`. |
+
+The JSON includes a schema version, export name, SHA-256 of the sealed
+source bytes and a `sites` array indexed by program counter. Each element
+is `[line, dispatches]`. The line is the start of the enclosing lowered
+statement, numbered from one. Synthesized entries use zero. Multiple
+steps can belong to one line. A fused expression may be charged to the
+caller. Storage grows with the generated program, independently of the
+number of events. The histogram stores no input bytes or descriptor values.
+
+Save the example as `meter.c`. On a matching Darwin host run
+
+```sh
+cc -std=c11 -I"$BUILD" meter.c "$BUILD/scalar_export.o" -o meter
+./meter > runs.jsonl
+python3 -B scripts/scheduler_profile.py "$fixtures/profile.adm" runs.jsonl
+python3 -B scripts/scheduler_profile_test.py
+```
+
+The [report reader](../scripts/scheduler_profile.py) aggregates runs
+from one source and layout, rejects saturated or inconsistent counts,
+and ranks lines by share of dispatches. A hot line can be cheap. Use
+ordinary binaries for latency measurements and matched controls for
+attribution. Counter updates can change which external events are ready
+at a deadline. Use replay for a fixed input schedule.
+
 ## Repeatable schedules
 
 Compile a named scheduled `fun` marked `no alloc` with

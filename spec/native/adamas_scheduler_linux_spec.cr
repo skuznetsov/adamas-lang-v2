@@ -19,13 +19,13 @@ private module LinuxSchedulerSpec
   end
 
   def self.compile(directory : String, source : String, arch : String, mode = "debug",
-                   *, harness = false, profile = manifest(arch), replay = false) : AdamasV2::NativeCompileResult
+                   *, harness = false, profile = manifest(arch), replay = false, scheduler_profile = false) : AdamasV2::NativeCompileResult
     target = "#{arch}-unknown-linux-gnu"
     root = File.join(directory, "main.adm")
     File.write(root, source)
     snapshot = AdamasV2::SpecSupport::HostedCleanup.session(directory).run(root_path: root, target: target)
     snapshot.readiness.ready_for_semantic_phase?.should be_true, snapshot.diagnostics.first?.try(&.message)
-    AdamasV2::NativeSliceCompiler.new(profile, scheduler_replay: replay).compile(snapshot, File.join(directory, "out"), target, mode, harness: harness)
+    AdamasV2::NativeSliceCompiler.new(profile, scheduler_replay: replay, scheduler_profile: scheduler_profile).compile(snapshot, File.join(directory, "out"), target, mode, harness: harness)
   end
 
   # Keep a copy of the actual pre-O2 module inside the scratch profile.
@@ -434,6 +434,19 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  it "rejects an injected allocation in a profile counter before publication" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-profile-effect") do |dir|
+      path, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_profile_add")
+      source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/profile.adm"))
+      result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path, scheduler_profile: true)
+      File.read(ir).should contain("call void @ad_profile_add(")
+      diagnostic = result.diagnostic.not_nil!
+      diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+      diagnostic.message.should contain("unverified call malloc in ad_profile_add")
+      Dir.children(dir).sort.should eq(%w(main.adm tools))
+    end
+  end
+
   %w(ad_buffer_init ad_buffer_release ad_buffer_get ad_read_into ad_read_progress ad_replay_read_into).each do |helper|
     it "rejects malloc inside #{helper} on the bounded read_into path before publication" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-read-into-effect") do |dir|
@@ -570,7 +583,10 @@ describe "Linux scheduler no alloc publication" do
           result = LinuxSchedulerSpec.compile(dir, source, arch, mode)
           result.success?.should be_true, result.diagnostic.try(&.message)
           paths = result.export_paths.not_nil!
-          File.read(paths[:header_path]).should contain("struct read_into_result")
+          header = File.read(paths[:header_path])
+          header.should contain("struct read_into_result")
+          header.should_not contain("site_hits")
+          header.should_not contain("ADAMAS_PROFILE_STDIO")
           LinuxSchedulerSpec.check_elf(paths[:object_path], arch, 1)
         end
       end
