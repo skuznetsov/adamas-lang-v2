@@ -1253,6 +1253,27 @@ A short-circuit branch that first stores its temporary has no such
 entry predicate. If a private continuation is possible and the choice
 is unknown, the trial still runs.
 
+The [generated classifier](FRONTIER_SDD.md#compact-pc) packs each
+block of 64 final PCs into two disjoint masks. A bit in the first
+admits the trial without inspecting operands. A bit in the second
+selects the original pure branch test. All other bits and omitted
+blocks reject. The unsigned range check rejects negative and unknown
+PCs before selecting a block. Only the low six bits select a bit
+within it. No program-specific PC or width is built into this rule.
+
+The masks are integer constants. Neither the task nor the run needs
+storage for them. The three call sites request inlining of the
+classifier while keeping both it and any mixed predicate helper
+available to the pre-optimization allocation check. Inlining affects
+cost only. The proof still checks the optimized object and its
+imports before publication.
+
+On Darwin, debug scheduler exports with `no alloc` disable LLVM
+machine instruction scheduling. With the pinned toolchain the new
+leaf predicate could reuse the entry canary at exit. The Mach-O
+proof requires two distinct guard loads and a failure edge in each
+protected function. Keep that check even if the toolchain changes.
+
 One lane with fewer than two possible turns rules out a common prefix
 of two. The guard reads each lane before any checkpoint or speculative
 action. On rejection the ordinary dispatcher runs the current turn.

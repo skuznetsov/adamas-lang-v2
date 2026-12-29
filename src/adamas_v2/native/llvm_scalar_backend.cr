@@ -1790,7 +1790,7 @@ module AdamasV2
       executable_path
     end
 
-    private def compile_object(stem : String, ir : String, mode : String, *, keep_intermediates : Bool = true) : String
+    private def compile_object(stem : String, ir : String, mode : String, *, keep_intermediates : Bool = true, scheduler_no_alloc : Bool = false) : String
       ir_path = "#{stem}.ll"
       bitcode_path = "#{stem}.bc"
       optimized_path = "#{stem}.opt.bc"
@@ -1801,7 +1801,11 @@ module AdamasV2
       cpu = NativeTargetCPU.tool_arguments(@toolchain.target)
       # opt can use the processor only when the module names its target.
       run!("opt", cpu + ["-passes=#{passes}", bitcode_path, "-o", optimized_path])
-      run!("llc", cpu + ["-mtriple=#{@toolchain.target}", "-filetype=obj", optimized_path, "-o", object_path])
+      # In unoptimized Darwin scheduler IR, LLVM can reuse the entry
+      # canary in a leaf predicate. Keep a distinct exit load as required
+      # by the object proof. Release and ordinary scalar code are unchanged.
+      machine = scheduler_no_alloc && mode == "debug" ? %w(-enable-misched=false) : [] of String
+      run!("llc", cpu + machine + ["-mtriple=#{@toolchain.target}", "-filetype=obj", optimized_path, "-o", object_path])
       unless keep_intermediates
         [ir_path, bitcode_path, optimized_path].each { |path| File.delete(path) }
       end

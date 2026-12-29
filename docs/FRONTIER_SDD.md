@@ -24,6 +24,8 @@ The [span entry study](#span-entry-cost) measures saved registers and
 stack space against the observed mix of PCs, budgets and rollbacks.
 [Short trial admission](#short-fifo) returns to FIFO before checkpointing
 when any lane has fewer than two possible private turns.
+[Compact PC classification](#compact-pc) separates unconditional
+decisions from mixed exits that need a frame predicate.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -2765,6 +2767,211 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     for unconditional entries and a separate branch for mixed exits.
     Require the same rejected groups, FIFO trace and allocation proof.
     Keep the byte-reader gain only if the wider cases also hold up.
+
+<a id="compact-pc"></a>
+
+38. **Classify quantum admission by PC.** The compiler at `d3e08b93`
+    emitted one switch over every eligible PC. Even an unconditional
+    success could call a protected helper for the current task, each
+    ready peer and every recheck at a quantum limit. The new classifier
+    packs 64 final PCs per block into two disjoint integer masks.
+    It checks unsigned bounds first and shifts only by the low six bits.
+    A direct bit admits a trial. A mixed bit selects the unchanged
+    frame predicate. Remaining PCs reject. A pending short-circuit
+    store is never evaluated early. No task field, counter, extra
+    scheduler turn or rollback policy changes.
+
+    Request inlining at the three call sites only. Both helpers remain
+    visible to the effect checker before optimization. A byte table
+    was refused as an unexpected global reference on Darwin and Linux.
+    The immediate masks need no new proof rule. In Darwin debug builds
+    of `scoped` and `typed_join`, LLVM 22 reused the entry canary in
+    the new leaf predicate. The object check refused both. Disable
+    machine instruction scheduling for Darwin debug scheduler objects
+    with `no alloc` to retain separate entry and exit loads. Keep the
+    existing object checks and the release pipeline.
+
+    **Observed decisions.** An untimed copy recorded 5,880,790 calls
+    in 6,912 reports per compiler. The current task accounts for
+    1,475,356 calls, peers for 3,760,886 and rechecks for 644,548.
+    Direct admission accounts for 5,178,846 calls (88.1%). Mixed
+    predicates accepted 389,854 and rejected 124,922. The remaining
+    187,168 rejected statically. Each input matched on the count and
+    SHA-256 of ordered decisions, histogram, report and committed work.
+    Separate probes agreed on attempted and retained loads at all widths.
+
+    Both versions committed 109,630,337 turns in 1,329,930 groups.
+    Of those groups, 592,600 repeated no tasks, 377,395 repeated one,
+    358,595 repeated two and 1,340 repeated three. Thus 737,330 groups
+    (55.4%) repeated at least one earlier task, for 1,098,605 repeated
+    tasks in total. Dividing the latter by the group count gives the
+    mean of 0.826 repeated tasks per group.
+
+    The width matters. For 576 reports, one-byte reads required
+    2,076,880 admission decisions. Of 450,685 groups, 282,968 replayed
+    at least one task (62.8%). With 256-byte reads only 56,973
+    decisions were needed, including 37,299 budget rechecks. Of
+    12,703 groups, 995 replayed a task (7.8%). The potential saving
+    from a faster classifier is correspondingly smaller per report.
+
+    **Linked ARM64.** At width one the three call
+    sites to `ad_may_span` have disappeared. The inlined test uses
+    an unsigned comparison, immediate masks, a variable shift and
+    a bit test. Only mixed cases call `ad_mixed_span`. The
+    `ad_quanta` stack frame remains 592 bytes. The Darwin object
+    text grew by 108 bytes at every width, from 21,948 to 22,056
+    at one byte and 21,960 to 22,068 at 256 bytes.
+
+    Start at `ad_quanta` with one ready peer, no pending error and
+    local execution allowed. Count the call to `ad_local_allowed`
+    but omit its identical body. Include the complete admission
+    predicate in call order. For PC 56 after a read and PC 93 before
+    final arithmetic the current-task check takes 56 instructions
+    before and 38 after. Stop before examining the peer. At PC 54
+    with unread input the check rejects. Counting through return
+    to FIFO it takes 71 before and 93 after. The mixed test pays
+    for both masks and a protected call. The direct test avoids
+    that call. These paths exclude the cost of executing a group.
+
+    At 256 bytes the number of instructions between consecutive
+    byte loads stays at 26/29/38/29 in both Adamas builds for low,
+    high, opening and closing an incident. Go takes 18/16/20/21
+    and Rust 15/15/21/18. Each path includes the first load and
+    excludes the next one. No syscall or scheduler admission lies
+    inside these paths. These are instruction counts on selected
+    feasible paths. They give neither cycles nor path frequencies.
+
+    **Isolated entry costs.** Expose the one-byte release
+    `ad_quanta` by renaming its symbol and checking the reassembled
+    text. Include identical four-task setup in each arm. Use both link
+    orders, two byte classes, 24 rounds and four mirrored blocks per
+    round and class. Each order gives 192 pairs per state. Two labels
+    per implementation give an A/A control. The absolute median A/A
+    differences were below 0.08%. Compare the entire state of all 12
+    inputs before timing. These calls include the trial and commit
+    whenever they occur. The synthetic repeated states have different
+    frequencies and branch histories from complete reports.
+
+    | Four-task state | Before ns | After ns | Saved % | Reverse link saved % |
+    | --- | ---: | ---: | ---: | ---: |
+    | Visible read on current task | 6.26 | 5.89 | +5.71 | +5.65 |
+    | Mixed reject on current task | 6.29 | 6.42 | -1.97 | -1.87 |
+    | Mixed reject on last peer | 12.32 | 10.49 | +14.81 | +14.93 |
+    | Successful byte processing | 42.30 | 39.04 | +7.81 | +7.87 |
+    | Three turns from mixed PC 54 | 30.32 | 33.43 | -10.00 | -9.98 |
+    | Two turns from direct PC 93 | 28.69 | 25.43 | +11.46 | +11.46 |
+
+    **Complete reports.** Four ready local sockets supply 256 bytes
+    each on an Apple M2 Max running Darwin arm64. Go 1.27.5 uses
+    `go build`, four goroutines and a buffered channel under
+    `GOMAXPROCS=1`. Rust 1.100.1 uses a normal release build and
+    Tokio 1.55.1 with four futures in one `join!` on one thread.
+    Both receive the width at runtime. Adamas specializes it at
+    compile time. All three use the same classification rules.
+    Only Adamas has the FIFO reference and allocation obligations here.
+
+    Each of four series contains 24 balanced rounds at each width.
+    After four warm calls per arm take the median of 24 timed calls.
+    All 110,592 timed reports matched the oracle. Times in µs are
+    medians of the four series medians. Savings and quartiles are
+    computed over 96 paired round changes relative to the old time.
+    A win means a positive paired saving.
+
+    | Read B | Before | Adamas | Go | Rust | Saved % | P25 % | P75 % | Wins |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 382.53 | 383.74 | 301.19 | 415.45 | -0.21 | -1.47 | +0.82 | 42 |
+    | 2 | 206.32 | 206.35 | 153.80 | 199.74 | -0.10 | -1.18 | +1.59 | 46 |
+    | 3 | 147.79 | 148.88 | 105.15 | 137.15 | -0.21 | -1.46 | +1.33 | 41 |
+    | 4 | 117.07 | 116.59 | 81.45 | 98.69 | +0.30 | -1.16 | +1.63 | 59 |
+    | 8 | 70.54 | 70.39 | 46.26 | 48.58 | +0.31 | -1.34 | +2.94 | 52 |
+    | 16 | 44.33 | 43.86 | 29.52 | 30.40 | +0.23 | -2.55 | +3.97 | 54 |
+    | 24 | 35.41 | 35.94 | 23.32 | 23.50 | +0.44 | -3.32 | +2.04 | 56 |
+    | 32 | 30.31 | 30.49 | 20.17 | 20.86 | -0.14 | -3.04 | +2.22 | 44 |
+    | 64 | 21.95 | 22.26 | 15.43 | 15.74 | +0.01 | -4.94 | +5.55 | 48 |
+    | 128 | 17.41 | 17.50 | 13.90 | 13.15 | +0.12 | -3.26 | +2.59 | 49 |
+    | 255 | 17.59 | 17.89 | 13.88 | 13.76 | -0.34 | -5.59 | +2.45 | 45 |
+    | 256 | 16.27 | 16.21 | 12.37 | 12.13 | +1.30 | -4.58 | +4.74 | 56 |
+
+    **Reach outside the reader.** Compare the Linux release objects
+    from the guest suite on x86-64 and arm64. The same 11 of 47
+    function exports changed on both targets, including `cascade`,
+    `parallel_await`, `pipeline`, `quantum` and `typed_join`.
+    The remaining 36 and all 12 additional replay exports were
+    byte-identical. Export headers matched throughout. The other two
+    clients are the C kernel probe and the standalone program. Object
+    equality measures code generation. Timings require separate runs.
+
+    Three arithmetic programs without sockets all returned
+    `11 + 5 * n`. For each shape and n in 1, 16, 128 and 1,024,
+    alternate ABBA and BAAB over 48 paired blocks. Check each complete
+    export and measure scheduler counts on separate profile builds.
+    At 1,024 iterations the single-task binaries were identical and
+    used no groups. The two private loops committed 27 groups. Two
+    loops yielding on every iteration committed 1,024 groups.
+    Counts and results matched on both sides.
+
+    | 1,024 iterations | Before ns | After ns | Saved % | Middle half % | Wins / 48 |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | Solo control | 7275.7 | 7273.7 | -0.02 | -0.13 to +0.20 | 23 |
+    | Two loops | 2010.4 | 1991.8 | +0.97 | +0.59 to +1.36 | 46 |
+    | Two yielding loops | 38028.6 | 35362.6 | +7.04 | +6.63 to +7.43 | 48 |
+
+    The yielding pair saved 1.67%, 4.80%, 6.76% and 7.04% as n
+    increased. This demonstrates transfer to another admission-heavy
+    loop on this machine. It gives no general application speedup.
+
+    **Checks.** The one-turn reference matched 18,174 cases and
+    5,610,076 FIFO turns including cancellation, competing failures,
+    observed errors and cleanup. All public counters agreed. The
+    2,032 precedence cases retained all 741 shortenings, 1,694
+    speculative errors and 10 short returns. Unfair scheduling and
+    damaged rollback were detected. ASan and UBSan covered widths
+    1 and 256 with profiling off and on. Each configuration matched
+    2,355 decisions, including invalid PCs and mixed branch boundaries,
+    249 paired states and all 72 span calls. An incorrect PC 57 decision
+    and a preflight write each failed the differential check.
+
+    All 699 Crystal examples, five profile tests and 196 Linux QEMU
+    clients passed. QEMU ran 49 clients per architecture and mode
+    (x86-64 and arm64, debug and release). The Darwin suite used the
+    local manifest for the installed linker. The publication and
+    import checks covered 240 ordinary and profiled objects. Injecting
+    an allocation into either admission helper failed publication.
+    The Darwin heap observer saw zero allocations and releases inside
+    the Adamas exports. All 82,290 controls and 288 profile pairs
+    matched. This allocation contract covers the Adamas exports only.
+
+    **Decision.** Keep the classifier for frequent direct admissions.
+    The two independent arithmetic loops and the isolated direct
+    commits benefited. A successful mixed exit at PC 54 became more
+    expensive in both link orders. The socket workload has no clear
+    overall gain. At one byte the four paired medians were -0.10%,
+    -0.03%, -0.69% and -0.21%. At 256 bytes they were +1.36%,
+    +1.29%, +0.72% and +1.80%. Every width's middle half includes
+    zero. Recheck after changes to code generation, toolchain,
+    machine, layout or workload. Revert the masks, inlining requests
+    and Darwin debug adjustment together to restore the old path.
+
+    **Next experiments, in order.** First isolate the four zero-time
+    descriptor admission polls in `ad_execute`. Test one poll of the
+    validated set. On a later validation failure, an earlier
+    `POLLNVAL` or poll error must retain precedence. Check the
+    validated prefix on that cold path. Both Darwin and Linux effect
+    checks currently require one descriptor and a literal zero
+    timeout. Prove the bounded count and retain a negative timeout
+    test. Preserve all-or-none ownership, `EINTR` retries, error
+    detail and actual syscall counters. Reject a change that alters
+    the first observable error.
+
+    Next test the byte loop on its own. Branch directly on checked
+    arithmetic failure, promote read-only frame words or hoist a budget
+    check only for proven prefixes. Preserve identity turns and compare
+    low and high bytes plus both incident transitions. Measure the
+    ready `read_into` path separately. Finally consider executing
+    private work ahead and publishing at the original FIFO turn only
+    with a proof covering cancellation, slot reuse, intervening I/O,
+    profiles and first failure. A high replay count alone cannot
+    justify moving a visible boundary.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

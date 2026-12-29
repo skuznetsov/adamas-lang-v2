@@ -186,21 +186,46 @@ module AdamasV2
     # exit without executing the first action, including checked writes.
     # For a mixed branch, only its pure pre-turn test can rule it out.
     private def span_admission(io : IO) : Nil
-      io << "static int ad_may_span(const ad_task *t) {\n  switch (t->pc) {\n"
-      possible = [] of Int32
+      # Encode each block as two disjoint immediate masks. A C table
+      # would require a new global reference in the pre-O2 effect proof.
+      allow = Array.new((@cases.size + 63) // 64, 0_u64)
+      test_mask = Array.new(allow.size, 0_u64)
+      mixed = {} of Int32 => String
       @local_edges.each do |pc, edge|
         yes = @local_edges.has_key?(edge.target)
         no = (other = edge.alternate) ? @local_edges.has_key?(other) : yes
         next unless yes || no
         if yes != no && (test = edge.entry_test)
-          io << "  case #{pc}: return " << (yes ? test : "!(#{test})") << ";\n"
+          test_mask[pc // 64] |= 1_u64 << (pc % 64)
+          mixed[pc] = yes ? test : "!(#{test})"
         else
-          possible << pc
+          allow[pc // 64] |= 1_u64 << (pc % 64)
         end
       end
-      possible.each { |pc| io << "  case " << pc << ":\n" }
-      io << "    return 1;\n" unless possible.empty?
-      io << "  default: return 0;\n  }\n}\n"
+      unless mixed.empty?
+        io << "static int ad_mixed_span(const ad_task *t) {\n  switch (t->pc) {\n"
+        mixed.each { |pc, test| io << "  case #{pc}: return #{test};\n" }
+        io << "  default: return 0;\n  }\n}\n"
+      end
+      io << "static int ad_may_span(const ad_task *t) {\n"
+      io << "  unsigned pc = (unsigned)t->pc;\n  if (pc >= #{@cases.size}) return 0;\n"
+      io << (mixed.empty? ? "  uint64_t allow;\n" : "  uint64_t allow, mixed;\n")
+      io << "  switch (pc >> 6) {\n"
+      allow.each_with_index do |bits, block|
+        next if bits == 0 && test_mask[block] == 0
+        io << "  case #{block}: allow = UINT64_C(#{bits});"
+        io << " mixed = UINT64_C(#{test_mask[block]});" unless mixed.empty?
+        io << " break;\n"
+      end
+      io << "  default: return 0;\n  }\n"
+      io << "  uint64_t bit = UINT64_C(1) << (pc & 63);\n"
+      io << "  if (allow & bit) return 1;\n"
+      if mixed.empty?
+        io << "  return 0;\n"
+      else
+        io << "  if (!(mixed & bit)) return 0;\n  return ad_mixed_span(t);\n"
+      end
+      io << "}\n"
     end
 
     # A proven true header and the following read can retire as a pair.
@@ -424,7 +449,7 @@ module AdamasV2
         traps = program.host_effects.verify!(module_ir, program.span, @toolchain.target)
         module_ir += SchedulerKernel::STACK_FAILURE
       end
-      object = compile_object(stem, module_ir, mode, keep_intermediates: false)
+      object = compile_object(stem, module_ir, mode, keep_intermediates: false, scheduler_no_alloc: program.no_alloc?)
       File.delete(path)
       File.delete(ir)
       validate_relocatable_mach_o!(object)
