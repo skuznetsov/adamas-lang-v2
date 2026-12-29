@@ -31,10 +31,12 @@ module AdamasV2
       case target
       when LINUX_X86_64
         {"ad_sys_read" => 0, "ad_sys_write" => 1, "ad_sys_close" => 3,
-         "ad_sys_flags" => 72, "ad_sys_poll" => 271, "ad_sys_clock" => 228}
+         "ad_sys_flags" => 72, "ad_sys_poll" => 271, "ad_sys_clock" => 228,
+         "ad_sys_epoll_create" => 291, "ad_sys_epoll_ctl" => 233, "ad_sys_epoll_wait" => 281}
       when LINUX_AARCH64
         {"ad_sys_read" => 63, "ad_sys_write" => 64, "ad_sys_close" => 57,
-         "ad_sys_flags" => 25, "ad_sys_poll" => 73, "ad_sys_clock" => 113}
+         "ad_sys_flags" => 25, "ad_sys_poll" => 73, "ad_sys_clock" => 113,
+         "ad_sys_epoll_create" => 20, "ad_sys_epoll_ctl" => 21, "ad_sys_epoll_wait" => 22}
       else
         raise ArgumentError.new("unsupported Linux scheduler ABI")
       end
@@ -46,6 +48,8 @@ module AdamasV2
       "ad_sys_close"    => 399,
       "ad_sys_flags"    => 406,
       "ad_sys_poll"     => 417,
+      "ad_sys_kqueue"   => 362,
+      "ad_sys_kevent"   => 363,
       "ad_sys_ticks"    => -4,
       "ad_sys_timebase" => -89,
     }

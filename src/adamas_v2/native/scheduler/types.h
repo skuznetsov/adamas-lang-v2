@@ -47,6 +47,23 @@ struct timespec { long tv_sec, tv_nsec; };
 
 enum { AD_MAX_TASKS = 64, AD_MAX_CHANNELS = 64, AD_MAX_FDS = 64, AD_CAPACITY = 64,
        AD_LOCALS = 64, AD_ARMS = 8, AD_POOL_WORDS = 4096 };
+#if AD_HAS_WATCHES && !AD_REPLAY && (defined(__APPLE__) || defined(__linux__))
+#define AD_REACTOR 1
+#if defined(__APPLE__)
+#include <sys/event.h>
+#elif !AD_NO_ALLOC
+#include <sys/epoll.h>
+#endif
+/* The run owns the queue. Only active subscriptions have a valid tag.
+ * Descriptor indices, unlike task slots, are never recycled within a run. */
+typedef struct {
+    int fd;
+    uint64_t reading, writing, serial;
+    uint64_t tags[AD_ADMISSION_FDS];
+} ad_reactor;
+#else
+#define AD_REACTOR 0
+#endif
 #if AD_HAS_WATCHES
 _Static_assert(AD_MAX_TASKS <= 64, "one I/O waiter bit per task");
 #endif
@@ -108,6 +125,9 @@ typedef struct {
     uint64_t ticket;
 #if AD_HAS_WATCHES
     uint64_t io_waiters;
+#endif
+#if AD_REACTOR
+    ad_reactor reactor;
 #endif
 #if AD_REPLAY
     struct AD_PLAN *plan;

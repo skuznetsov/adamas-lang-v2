@@ -11,6 +11,22 @@ _Static_assert(sizeof(long) == 8 && sizeof(struct pollfd) == 8 &&
                sizeof(struct timespec) == 16 && F_GETFL == 3 &&
                CLOCK_BOOTTIME == 7, "Linux kernel argument layout");
 
+#if AD_HAS_WATCHES
+/* Linux UAPI packs only the x86-64 event structure. Keep the user buffer
+ * byte-for-byte compatible with the kernel ABI on both supported targets. */
+#if defined(__x86_64__)
+struct ad_ep_event { uint32_t events; uint64_t data; } __attribute__((packed));
+_Static_assert(sizeof(struct ad_ep_event) == 12 &&
+               __builtin_offsetof(struct ad_ep_event, data) == 4,
+               "x86-64 epoll event layout");
+#else
+struct ad_ep_event { uint32_t events; uint64_t data; };
+_Static_assert(sizeof(struct ad_ep_event) == 16 &&
+               __builtin_offsetof(struct ad_ep_event, data) == 8,
+               "AArch64 epoll event layout");
+#endif
+#endif
+
 #define AD_KERNEL_ENTRY __attribute__((noinline, optnone))
 #define AD_LINUX_STR_INNER(n) #n
 #define AD_LINUX_STR(n) AD_LINUX_STR_INNER(n)
@@ -22,6 +38,10 @@ _Static_assert(sizeof(long) == 8 && sizeof(struct pollfd) == 8 &&
 #define AD_NR_FLAGS 72
 #define AD_NR_POLL 271
 #define AD_NR_CLOCK 228
+#define AD_NR_EPOLL_CREATE 291
+#define AD_NR_EPOLL_CTL 233
+#define AD_NR_EPOLL_WAIT 281
+#define AD_EPOLL_CLOEXEC 524288
 #define AD_TRANSITION(n) "movl $" AD_LINUX_STR(n) ", %%eax\n\tsyscall"
 #define AD_CLOBBERS "rcx", "r11", "cc", "memory"
 
@@ -42,12 +62,43 @@ static AD_KERNEL_ENTRY int ad_sys_flags(int fd)
                      : "=a"(result) : "D"((long)fd) : "rsi", "rdx", AD_CLOBBERS);
     return (int)result;
 }
+#endif
 
+#if AD_HAS_IO || AD_HAS_WATCHES
 static AD_KERNEL_ENTRY int ad_sys_close(int fd)
 {
     long result;
     __asm__ volatile(AD_TRANSITION(AD_NR_CLOSE) : "=a"(result)
                      : "D"((long)fd) : AD_CLOBBERS);
+    return (int)result;
+}
+#endif
+#if AD_HAS_WATCHES
+static AD_KERNEL_ENTRY int ad_sys_epoll_create(void)
+{
+    long result;
+    __asm__ volatile("movl $" AD_LINUX_STR(AD_EPOLL_CLOEXEC) ", %%edi\n\t" AD_TRANSITION(AD_NR_EPOLL_CREATE)
+                     : "=a"(result) : : "rdi", AD_CLOBBERS);
+    return (int)result;
+}
+
+static AD_KERNEL_ENTRY int ad_sys_epoll_ctl(int epfd, int op, int fd, struct ad_ep_event *event)
+{
+    long result;
+    register long r10 __asm__("r10") = (long)event;
+    __asm__ volatile(AD_TRANSITION(AD_NR_EPOLL_CTL) : "=a"(result)
+                     : "D"((long)epfd), "S"((long)op), "d"((long)fd), "r"(r10) : AD_CLOBBERS);
+    return (int)result;
+}
+
+static AD_KERNEL_ENTRY int ad_sys_epoll_wait(int epfd, struct ad_ep_event *events, int count, int ms)
+{
+    long result;
+    register long r10 __asm__("r10") = (long)ms;
+    __asm__ volatile("xorl %%r8d, %%r8d\n\tmovl $8, %%r9d\n\t" AD_TRANSITION(AD_NR_EPOLL_WAIT)
+                     : "=a"(result)
+                     : "D"((long)epfd), "S"((long)events), "d"((long)count), "r"(r10)
+                     : "r8", "r9", AD_CLOBBERS);
     return (int)result;
 }
 #endif
@@ -79,6 +130,10 @@ static AD_KERNEL_ENTRY int ad_sys_clock(struct timespec *ts)
 #define AD_NR_FLAGS 25
 #define AD_NR_POLL 73
 #define AD_NR_CLOCK 113
+#define AD_NR_EPOLL_CREATE 20
+#define AD_NR_EPOLL_CTL 21
+#define AD_NR_EPOLL_WAIT 22
+#define AD_EPOLL_CLOEXEC 524288
 #define AD_TRANSITION(n) "mov x8, #" AD_LINUX_STR(n) "\n\tsvc #0"
 #define AD_CLOBBERS "x8", "cc", "memory"
 
@@ -100,11 +155,44 @@ static AD_KERNEL_ENTRY int ad_sys_flags(int fd)
                      : "+r"(x0) : : "x1", "x2", AD_CLOBBERS);
     return (int)x0;
 }
+#endif
 
+#if AD_HAS_IO || AD_HAS_WATCHES
 static AD_KERNEL_ENTRY int ad_sys_close(int fd)
 {
     register long x0 __asm__("x0") = fd;
     __asm__ volatile(AD_TRANSITION(AD_NR_CLOSE) : "+r"(x0) : : AD_CLOBBERS);
+    return (int)x0;
+}
+#endif
+#if AD_HAS_WATCHES
+static AD_KERNEL_ENTRY int ad_sys_epoll_create(void)
+{
+    register long x0 __asm__("x0");
+    __asm__ volatile("mov x0, #" AD_LINUX_STR(AD_EPOLL_CLOEXEC) "\n\t" AD_TRANSITION(AD_NR_EPOLL_CREATE)
+                     : "=r"(x0) : : AD_CLOBBERS);
+    return (int)x0;
+}
+
+static AD_KERNEL_ENTRY int ad_sys_epoll_ctl(int epfd, int op, int fd, struct ad_ep_event *event)
+{
+    register long x0 __asm__("x0") = epfd;
+    register long x1 __asm__("x1") = op;
+    register long x2 __asm__("x2") = fd;
+    register long x3 __asm__("x3") = (long)event;
+    __asm__ volatile(AD_TRANSITION(AD_NR_EPOLL_CTL) : "+r"(x0)
+                     : "r"(x1), "r"(x2), "r"(x3) : AD_CLOBBERS);
+    return (int)x0;
+}
+
+static AD_KERNEL_ENTRY int ad_sys_epoll_wait(int epfd, struct ad_ep_event *events, int count, int ms)
+{
+    register long x0 __asm__("x0") = epfd;
+    register long x1 __asm__("x1") = (long)events;
+    register long x2 __asm__("x2") = count;
+    register long x3 __asm__("x3") = ms;
+    __asm__ volatile("mov x4, #0\n\tmov x5, #8\n\t" AD_TRANSITION(AD_NR_EPOLL_WAIT)
+                     : "+r"(x0) : "r"(x1), "r"(x2), "r"(x3) : "x4", "x5", AD_CLOBBERS);
     return (int)x0;
 }
 #endif

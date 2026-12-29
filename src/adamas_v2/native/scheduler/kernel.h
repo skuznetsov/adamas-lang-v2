@@ -15,7 +15,7 @@
 #else
 #define AD_ERROR(result) ((int)-(result))
 
-#if AD_HAS_IO || AD_HAS_TIMER
+#if AD_HAS_IO || AD_HAS_TIMER || AD_HAS_WATCHES
 #if !defined(__APPLE__) || !defined(__arm64__)
 #error Unsupported scheduler kernel ABI
 #endif
@@ -59,6 +59,43 @@ static AD_KERNEL_ENTRY int ad_sys_close(int fd)
 {
     register long x0 __asm__("x0") = fd;
     __asm__ volatile(AD_BSD(399) : "+r"(x0) : : "x1", AD_CLOBBERS);
+    return (int)x0;
+}
+#endif
+
+#if AD_HAS_WATCHES
+/* XNU's public kevent ABI is packed to 4-byte alignment even on arm64. */
+_Static_assert(sizeof(struct kevent) == 32 && _Alignof(struct kevent) == 4 &&
+               __builtin_offsetof(struct kevent, ident) == 0 &&
+               __builtin_offsetof(struct kevent, filter) == 8 &&
+               __builtin_offsetof(struct kevent, flags) == 10 &&
+               __builtin_offsetof(struct kevent, fflags) == 12 &&
+               __builtin_offsetof(struct kevent, data) == 16 &&
+               __builtin_offsetof(struct kevent, udata) == 24,
+               "Darwin kevent argument layout");
+_Static_assert(sizeof(struct timespec) == 16 &&
+               __builtin_offsetof(struct timespec, tv_nsec) == 8,
+               "Darwin kevent timeout layout");
+
+static AD_KERNEL_ENTRY int ad_sys_kqueue(void)
+{
+    register long x0 __asm__("x0");
+    __asm__ volatile(AD_BSD(362) : "=r"(x0) : : "x1", AD_CLOBBERS);
+    return (int)x0;
+}
+
+static AD_KERNEL_ENTRY int ad_sys_kevent(int kq, const struct kevent *changes,
+                                         int nc, struct kevent *events, int ne,
+                                         const struct timespec *timeout)
+{
+    register long x0 __asm__("x0") = (long)kq;
+    register long x1 __asm__("x1") = (long)changes;
+    register long x2 __asm__("x2") = (long)nc;
+    register long x3 __asm__("x3") = (long)events;
+    register long x4 __asm__("x4") = (long)ne;
+    register long x5 __asm__("x5") = (long)timeout;
+    __asm__ volatile(AD_BSD(363) : "+r"(x0), "+r"(x1), "+r"(x2),
+                     "+r"(x3), "+r"(x4), "+r"(x5) : : AD_CLOBBERS);
     return (int)x0;
 }
 #endif

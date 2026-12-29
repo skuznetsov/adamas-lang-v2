@@ -41,6 +41,10 @@ static void ad_init(ad_run *r)
 #if AD_HAS_WATCHES
     r->io_waiters = 0;
 #endif
+#if AD_REACTOR
+    r->reactor.fd = -1;
+    r->reactor.reading = r->reactor.writing = r->reactor.serial = 0;
+#endif
 #if AD_REPLAY
     r->eof = 0;
 #endif
@@ -81,6 +85,8 @@ static void ad_fail(ad_run *r, int error, int detail)
         r->detail = detail;
     }
 }
+
+#include "reactor.c"
 
 /* Channel waits and task completions are disjoint. The same monotonic
  * sequence orders both, including successes before race registration. */
@@ -319,6 +325,9 @@ static void ad_drop_fd(ad_run *r, ad_task *t)
         int fd;
         if (r->owners[i] != id)
             continue;
+#if AD_REACTOR
+        ad_reactor_forget(r, i);
+#endif
         fd = r->fds[i];
         r->owners[i] = -1;
         r->fds[i] = -1;
@@ -444,6 +453,14 @@ static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)
             return;
         }
     }
+#if AD_REACTOR
+    /* A moved descriptor must not carry its former owner's registration. */
+    if (move_mask & (r->reactor.reading | r->reactor.writing)) {
+        for (i = 0; i < r->nfds; ++i)
+            if (move_mask & (UINT64_C(1) << i)) ad_reactor_forget(r, i);
+        if (r->error) return;
+    }
+#endif
     id = r->count;
 #if AD_PRIVATE_AWAIT
     id = ad_available_id(r);
@@ -1297,8 +1314,14 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
     enum { capacity = AD_HAS_MUX_IO ? 2 * AD_MAX_FDS : AD_MAX_TASKS };
     struct pollfd watches[capacity];
     int ids[capacity];
+#if AD_HAS_MUX_IO || AD_REACTOR
+    int fdids[capacity];
+#endif
+#if AD_REACTOR
+    uint64_t reading = 0, writing = 0;
+#endif
 #if AD_HAS_MUX_IO
-    int fdids[capacity], arms[capacity];
+    int arms[capacity];
 #endif
     /* A timer can still require a blocking poll with no descriptors. */
     int i, slots = r->io_waiters ? r->count : 0;
@@ -1341,13 +1364,24 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
             watches[n].events = events;
             watches[n].revents = 0;
             ids[n] = i;
-#if AD_HAS_MUX_IO
+#if AD_HAS_MUX_IO || AD_REACTOR
             fdids[n] = id;
+#endif
+#if AD_REACTOR
+            if (events == POLLIN) reading |= UINT64_C(1) << id;
+            else writing |= UINT64_C(1) << id;
+#endif
+#if AD_HAS_MUX_IO
             arms[n] = transfer ? -1 : arm;
 #endif
             ++n;
         }
     }
+#endif
+#if AD_REACTOR
+    /* Reconcile subscriptions before sampling the remaining timer budget. */
+    int reactor = n ? ad_reactor_prepare(r, reading, writing, immediate) : 0;
+    if (reactor < 0) return;
 #endif
     if (!immediate) {
 #if AD_HAS_TIMER
@@ -1379,7 +1413,14 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
     rc = ad_replay_poll(r, NULL, 0, ms);
 #endif
 #elif AD_HAS_WATCHES
-    rc = ad_poll_wait(n ? watches : NULL, (nfds_t)n, ms);
+#if AD_REACTOR
+    if (reactor) {
+        rc = ad_reactor_wait(r, watches, fdids, n, ms);
+    } else
+#endif
+    {
+        rc = ad_poll_wait(n ? watches : NULL, (nfds_t)n, ms);
+    }
 #else
     rc = ad_poll_wait(NULL, 0, ms);
 #endif
@@ -1673,6 +1714,10 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
         if (current->state == AD_RUNNING)
             ad_wake(r, current);
     }
+#if AD_REACTOR
+    /* No more waits. Retire remaining filters with the queue as a unit. */
+    r->reactor.reading = r->reactor.writing = 0;
+#endif
     /* Includes parked, cancelled and completed tasks. Already-released slots
      * are -1, so a descriptor is closed at most once.
      */
@@ -1686,5 +1731,9 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
         t->deadline = 0;
         ad_drop_fd(r, t);
     }
+#if AD_REACTOR
+    /* Preserve task failure and user-descriptor cleanup precedence. */
+    ad_reactor_close(r);
+#endif
     r->ready = 0;
 }

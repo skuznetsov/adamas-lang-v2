@@ -1000,6 +1000,58 @@ leaves all slots and descriptors with the caller. The root starts
 only after the entire transfer succeeds. No readiness observed during
 admission enqueues a task or changes the order of later waits.
 
+### Persistent readiness queues
+
+The [reactor](../src/adamas_v2/native/scheduler/reactor.c) belongs to
+one scheduler invocation. Admission is unchanged. The first parked
+descriptor creates a queue. Immediate transfers, timer-only waits and
+scripted replay need no queue. There is no global registry or polling
+thread. A long-lived service keeps the invocation alive across requests.
+
+* Linux uses level-triggered [epoll](https://man7.org/linux/man-pages/man7/epoll.7.html).
+  One registration per descriptor combines the current read and write
+  directions. Darwin uses one [kevent filter](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/kqueue.2.html)
+  per direction without `EV_CLEAR`. A direction change retags the set.
+* Gather parked transfers and listener arms in task-slot and arm order.
+  Reconcile changed subscriptions before reading the remaining timer
+  budget. During zero-time checks an inactive descriptor can stay
+  registered. Before sleeping on the queue remove dormant directions.
+  Every result buffer holds all possible registrations, including dormant
+  ones. A timer with no current I/O watches uses the existing null poll.
+* Fold one kernel batch into two bit sets. A hangup, error readiness or
+  end-of-stream hint permits a transfer attempt, including reads of bytes
+  buffered before EOF. Only the original ordered watch pass may advance
+  transfers or mark listener arms. A repeated readiness event cannot
+  enqueue a task twice. The existing listener cursor arbitrates simultaneous
+  sources. Actual arrival times can change which events share a batch.
+* Each registration carries a 58-bit increasing serial and a six-bit
+  descriptor index. Exhaustion reports `AD_LIMIT`. Compare against a
+  currently registered tag before using it. A transfer of ownership or
+  cancellation retires the registration before handing off or closing
+  the descriptor, even if a host duplicate holds the file description
+  open. No event identifies a recyclable task slot. The final sweep
+  closes the remaining queue once after checking task observations and
+  user descriptor cleanup. Never retry a failed close.
+* A failed change can leave a partially updated set. Close that queue.
+  An interruption returns to the scheduler to recompute readiness and
+  deadlines. An interrupted wait can reuse the unchanged queue.
+  On unsupported registration (`EPERM` from Linux or `ENOTSUP` from
+  Darwin), use the ordered poll path for the rest of this invocation.
+  An invalid owned number is lost. Other creation or I/O errors, including
+  resource exhaustion, are observable through `AD_IO` and `detail`.
+  Queue close errors follow the existing first-error and `cleanup` rule.
+
+The run holds two masks, a serial, a queue number and one tag per
+descriptor in the signature (32 + 8 × count bytes on the checked ABIs).
+Only the tags of active registrations are initialized. The 65,536-byte
+run cap still applies. Event buffers use separate bounded automatic
+storage. The queue consumes a kernel descriptor and kernel memory.
+The closed `no alloc` contract concerns user-space execution of the
+generated export. See the [ABI checks](ADAMAS_SCHEDULER_CHANNELS_SDD.md#darwin-kernel-calls-and-trust-boundary)
+and the [socket and adversarial tests](../spec/native/adamas_scheduler_reactor_spec.cr).
+
+### Byte transfers
+
 A task can call `slot.await_bytes(width)` repeatedly. Width is 1–3 bytes,
 decoded as an unsigned big-endian Int32. Clean EOF returns -1. Truncation
 reports SHORT with the number of bytes already consumed. EAGAIN parks the
@@ -1119,14 +1171,14 @@ per ready turn. A single task state and registration ticket cover every
 arm of a [channel choice](../src/adamas_v2/native/scheduler/channels.c)
 or a [mixed listener](#listening-to-multiple-sources).
 Changing state removes all losing waits, including on cancellation.
-Blocking poll requires both an empty runnable queue and no immediately
+A blocking wait requires both an empty runnable queue and no immediately
 dispatchable listener. Interrupted waits
 recompute the remaining absolute deadline. Due timers expire before the next
-task can commit a send, including when poll returns readiness at the deadline.
+task can commit a send, including when a wait returns readiness at the deadline.
 Ordinary waits due in one expiry pass enter the ready queue in task
 creation order. Mixed listeners arbitrate their own timers alongside the
-other ready sources after poll.
-A relative poll can finish late after system sleep even though the protected
+other ready sources after the readiness sample.
+A relative wait can finish late after system sleep even though the protected
 clock counts time asleep.
 
 Each invocation starts with fresh queues, channels, timers and ownership
@@ -1854,15 +1906,18 @@ same counters available in memory.
 | `enqueues`, `peak_ready` | Logical insertions, including a solo wake followed by an immediate pop, and maximum occupancy. Cancellation can leave stale entries. |
 | `spawned`, `completed`, `cancelled` | Physical children started, task completions including the root and typed failures, and tasks stopped by cancellation. Elided calls do not start tasks. |
 | `read_calls`, `write_calls` | Transfer attempts, including EOF and errors. The corresponding `*_bytes` fields count successful bytes. |
-| `read_retries`, `read_eof`, `closes` | Interrupted or would-block reads, zero-byte reads and close attempts. |
-| `admission_polls`, `poll_calls`, `blocking_polls` | Actual admission poll attempts (including retries and rejected-prefix probes), subsequent scheduler polls and the subset requesting a nonzero timeout. A blocking request can return immediately. |
+| `read_retries`, `read_eof`, `closes` | Interrupted or would-block reads, zero-byte reads and user descriptor close attempts. |
+| `admission_polls`, `poll_calls`, `blocking_polls` | Actual admission poll attempts (including retries and rejected-prefix probes), subsequent scheduler wait calls across all backends and the subset requesting a nonzero timeout. A blocking request can return immediately. |
+| `reactor_creates`, `reactor_closes` | Attempts to create and close the private queue. A failed creation has no matching close. |
+| `reactor_updates`, `reactor_waits`, `reactor_events` | Registration syscall attempts, queue wait attempts and returned kernel records before filtering or deduplication. Each queue wait also contributes to `poll_calls`. |
+| `reactor_fallbacks` | Switches to ordinary polling after an unsupported registration, at most once per run. |
 | `poll_slots` | Task slots visited while assembling I/O watches. Zero when no task waits for I/O, including timer-only sleeps. |
 | `run_bytes`, `saturated` | Size of the profiled run structure, excluding the result and other stack use, and a sticky flag for a counter clamped at `UINT64_MAX`. |
 
-The profiled result appends three `uint64_t` fields after `fused_steps`.
+The profiled result appends six `uint64_t` reactor fields after `max_quantum`.
 Recompile the caller with the matching generated header. The report
-reader accepts older schema 1 records without these fields or without
-`fused_steps`. It sums committed counts and takes the largest quantum
+reader accepts older schema 1 records without these fields, quantum
+counts or `fused_steps`. It rejects partial reactor groups. It sums committed counts and takes the largest quantum
 across calls. Use the [updated reader](../scripts/scheduler_profile.py)
 for new reports. Older readers reject values above 32. The schema and
 field layout are unchanged by the increase to 256. Subtract only

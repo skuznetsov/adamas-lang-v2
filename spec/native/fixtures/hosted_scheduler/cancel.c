@@ -1,5 +1,7 @@
 #define _DARWIN_C_SOURCE
 #include "scalar_export.h"
+#include <dlfcn.h>
+#include <sys/event.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -9,8 +11,21 @@
 
 #define CHECK(e) do { if (!(e)) { fprintf(stderr, "cancel:%d: %s\n", __LINE__, #e); _exit(1); } } while (0)
 static int victim = -1, spare = -1, calls;
+static int queue = -1;
+int kqueue(void)
+{
+    int (*create)(void) = dlsym(RTLD_NEXT, "kqueue");
+    CHECK(create && queue < 0);
+    return queue = create();
+}
 int close(int fd)
 {
+    if (queue >= 0 && fd == queue) {
+        int (*release)(int) = dlsym(RTLD_NEXT, "close");
+        CHECK(release);
+        queue = -1;
+        return release(fd);
+    }
     if (fd != victim || ++calls != 1 || dup2(spare, fd) != fd) _exit(90);
     return 0;
 }
@@ -29,7 +44,7 @@ int main(void)
         int32_t slot = p[0];
         struct flow_result out = {0};
         int status = flow(&slot, i ? -1 : 42, &out);
-        CHECK(slot == -1 && calls == 1 && fcntl(victim, F_GETFD) >= 0);
+        CHECK(queue == -1 && slot == -1 && calls == 1 && fcntl(victim, F_GETFD) >= 0);
         CHECK(ioctl(monitor, FIONREAD, &remaining) == 0 && remaining == 0);
         CHECK(out.cleanup == 0);
         if (i) CHECK(status == FLOW_CANCELLED && out.value == 0);

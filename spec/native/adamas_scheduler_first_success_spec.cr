@@ -2,7 +2,7 @@ require "../support/hosted_cleanup"
 
 describe "first successful scheduled task" do
   {"debug", "release"}.each do |mode|
-    {"first_success" => [] of Int32, "first_pipe" => [396, 399, 406, 417]}.each do |fixture, selectors|
+    {"first_success" => [] of Int32, "first_pipe" => [362, 363, 396, 399, 406, 417]}.each do |fixture, selectors|
       it "runs #{fixture} with the whole-run no alloc checks in #{mode}" do
         path = File.join(__DIR__, "fixtures/hosted_scheduler", fixture)
         AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read("#{path}.adm"),
@@ -94,9 +94,22 @@ describe "first successful scheduled task" do
       #include "scalar_export.h"
       #include <errno.h>
       #include <fcntl.h>
+      #include <dlfcn.h>
+      #include <sys/event.h>
       #include <unistd.h>
-      static int victim, spare, calls;
+      static int victim, spare, calls, queue = -1;
+      int kqueue(void) {
+        int (*create)(void) = dlsym(RTLD_NEXT, "kqueue");
+        if (!create || queue >= 0) _exit(91);
+        return queue = create();
+      }
       int close(int fd) {
+        if (queue >= 0 && fd == queue) {
+          int (*release)(int) = dlsym(RTLD_NEXT, "close");
+          if (!release) _exit(92);
+          queue = -1;
+          return release(fd);
+        }
         if (fd != victim || ++calls != 1 || dup2(spare, fd) != fd) _exit(90);
         errno = EIO;
         return -1;
@@ -111,7 +124,7 @@ describe "first successful scheduled task" do
         struct cleanup_result out;
         if (cleanup(&slot, &out) != CLEANUP_CLOSE || out.value ||
             out.detail != EIO || out.cleanup != EIO) return 2;
-        return slot != -1 || calls != 1 || fcntl(victim, F_GETFD) < 0;
+        return queue != -1 || slot != -1 || calls != 1 || fcntl(victim, F_GETFD) < 0;
       }
       C
     AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client)

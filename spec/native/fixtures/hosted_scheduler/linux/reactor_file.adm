@@ -1,0 +1,12 @@
+fun reactor_file(fd : BorrowedInt32) : Int32 no alloc
+  n = 0
+  while n < 3
+    listen do
+      on readable(fd) do
+        n += 1
+        break
+      end
+    end
+  end
+  n
+end

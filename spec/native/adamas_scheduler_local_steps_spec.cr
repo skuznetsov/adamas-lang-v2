@@ -231,7 +231,7 @@ describe "native local scheduler turns" do
       }
       C
     AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client,
-      scheduler_selectors: [396, 399, 406, 417], profile: true)
+      scheduler_selectors: [362, 363, 396, 399, 406, 417], profile: true)
   end
 
   it "keeps channel sends in FIFO turn order even when settlement uses input order" do

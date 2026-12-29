@@ -31,7 +31,9 @@ private def linux_scheduler_ir(directory : String, target : String, io : Bool, t
     end
     s << File.read(File.join(root, "types.h")) << "\n"
     s << File.read(File.join(root, "kernel.h")).sub(%(#include "linux_kernel.h"), File.read(File.join(root, "linux_kernel.h"))) << "\n"
-    s << File.read(File.join(root, "runtime.c")) << "\n" << File.read(File.join(root, "channels.c")) << "\n"
+    runtime = File.read(File.join(root, "runtime.c"))
+    reactor = File.read(File.join(root, "reactor.c"))
+    s << runtime.sub(%q(#include "reactor.c"), reactor) << "\n" << File.read(File.join(root, "channels.c")) << "\n"
     s << File.read(File.join(root, "multiplex.c")) << "\n"
     s << "static int ad_slot_access(int index) { (void)index; return 3; }\n" if io
     s << "static void ad_step(ad_run *r, ad_task *t) { ad_finish(r, t, 42); }\n"
@@ -56,7 +58,7 @@ describe "Linux scheduler IR boundary" do
         profile = AdamasV2::LinuxSchedulerHostEffects.new(true, false, false, false, target, watch: true, admission_fds: 4)
         traps = Set(String).new
         profile.failure(ir, traps).should be_nil
-        traps.should eq(%w(ad_sys_flags ad_sys_close ad_sys_poll).to_set)
+        traps.should eq(%w(ad_sys_flags ad_sys_close ad_sys_poll ad_sys_epoll_create ad_sys_epoll_ctl ad_sys_epoll_wait).to_set)
         ir.should contain("@ad_mux_scan(")
         {"1", "5", "0", "-1", "%7"}.each do |count|
           changed = ir.sub("i64 noundef 4, i32 noundef 0)", "i64 noundef #{count}, i32 noundef 0)")
@@ -69,19 +71,59 @@ describe "Linux scheduler IR boundary" do
         prefix = ir.sub("i64 noundef 1, i32 noundef 0)", "i64 noundef 4, i32 noundef 0)")
         profile.failure(prefix).should eq("unverified poll call in ad_reject_prefix")
         unwatched = AdamasV2::LinuxSchedulerHostEffects.new(true, false, false, false, target, admission_fds: 4)
-        unwatched.failure(ir).should eq("unverified poll call in ad_poll")
+        unwatched.failure(ir).should eq("unexpected kernel helper ad_sys_epoll_create")
         no_watches = ir.sub(/call i32 @ad_poll_wait\(ptr noundef %\d+, i64 noundef %\d+,/, "call i32 @ad_poll_wait(ptr noundef null, i64 noundef 0,")
         profile.failure(no_watches).should eq("unverified poll call in ad_poll")
+        ir.gsub("@ad_reactor_open(", "@ad_reactor_open_wrong(").tap do |changed|
+          profile.failure(changed).should_not be_nil
+        end
+        ir.gsub("@ad_reactor_update(", "@ad_reactor_update_wrong(").tap do |changed|
+          profile.failure(changed).should_not be_nil
+        end
+        ir.gsub("@ad_reactor_wait(", "@ad_reactor_wait_wrong(").tap do |changed|
+          profile.failure(changed).should_not be_nil
+        end
+        ir.gsub("@ad_reactor_close(", "@ad_reactor_close_wrong(").tap do |changed|
+          profile.failure(changed).should_not be_nil
+        end
+        bad_count = ir.sub(/call i32 @ad_sys_epoll_wait\((i32 noundef %\d+, ptr noundef %\d+, )i32 noundef %\d+/, "call i32 @ad_sys_epoll_wait(\\1i32 noundef 1")
+        bad_count.should_not eq(ir)
+        profile.failure(bad_count).should eq("unverified kernel call ad_sys_epoll_wait in ad_reactor_wait")
+        transitions = if target == AdamasV2::SchedulerKernel::LINUX_X86_64
+                        {"movl $$524288, %edi" => "movl $$524287, %edi",
+                         "movl $$291, %eax"    => "movl $$292, %eax",
+                         "movl $$233, %eax"    => "movl $$234, %eax",
+                         "movl $$281, %eax"    => "movl $$282, %eax",
+                         "xorl %r8d, %r8d"     => "xorl %r8d, %r9d",
+                         "movl $$8, %r9d"      => "movl $$7, %r9d"}
+                      else
+                        {"mov x0, #524288" => "mov x0, #524287",
+                         "mov x8, #20"     => "mov x8, #19",
+                         "mov x8, #21"     => "mov x8, #20",
+                         "mov x8, #22"     => "mov x8, #23",
+                         "mov x4, #0"      => "mov x4, #1",
+                         "mov x5, #8"      => "mov x5, #7"}
+                      end
+        transitions.each do |before, after|
+          ir.should contain(before)
+          profile.failure(ir.sub(before, after)).should_not be_nil
+        end
+        if target == AdamasV2::SchedulerKernel::LINUX_X86_64
+          create_template = ir.lines.find { |line| line.includes?("movl $$524288, %edi") }.not_nil!
+          create_template.should contain("~{rdi}")
+          bad_clobber = create_template.sub("~{rdi}", "~{rsi}")
+          profile.failure(ir.sub(create_template, bad_clobber)).should_not be_nil
+        end
       end
     end
 
     it "checks actual Clang IR and rejects altered kernel transitions on #{target}" do
       with_linux_scheduler_scratch do |directory|
         {
-          {true, true, true, true}     => %w(ad_sys_flags ad_sys_close ad_sys_read ad_sys_write ad_sys_poll ad_sys_clock),
+          {true, true, true, true}     => %w(ad_sys_flags ad_sys_close ad_sys_read ad_sys_write ad_sys_poll ad_sys_clock ad_sys_epoll_create ad_sys_epoll_ctl ad_sys_epoll_wait),
           {false, true, false, false}  => %w(ad_sys_poll ad_sys_clock),
-          {true, false, true, false}   => %w(ad_sys_flags ad_sys_close ad_sys_read ad_sys_poll),
-          {true, false, false, true}   => %w(ad_sys_flags ad_sys_close ad_sys_write ad_sys_poll),
+          {true, false, true, false}   => %w(ad_sys_flags ad_sys_close ad_sys_read ad_sys_poll ad_sys_epoll_create ad_sys_epoll_ctl ad_sys_epoll_wait),
+          {true, false, false, true}   => %w(ad_sys_flags ad_sys_close ad_sys_write ad_sys_poll ad_sys_epoll_create ad_sys_epoll_ctl ad_sys_epoll_wait),
           {false, false, false, false} => [] of String,
         }.each do |flags, expected|
           ir = linux_scheduler_ir(directory, target, *flags)

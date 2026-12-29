@@ -25,6 +25,18 @@ class SchedulerProfileTest(unittest.TestCase):
         totals, _ = summarize(self.source, [self.record(fused_steps=7), self.record()])
         self.assertEqual((totals["fused_steps"], totals["scheduler_entries"]), (7, 13))
 
+    def test_reactor_counts_can_be_merged_with_legacy_profiles(self):
+        parts = dict(reactor_creates=1, reactor_closes=1, reactor_updates=2, reactor_waits=1,
+                     reactor_events=2, reactor_fallbacks=0)
+        totals, _ = summarize(self.source, [self.record(**parts), self.record(), self.record(**parts)])
+        self.assertEqual([totals[key] for key in parts], [2, 2, 4, 2, 4, 0])
+        for changes in (dict(reactor_creates=0), dict(reactor_waits=2), dict(reactor_events=129),
+                        dict(reactor_updates=0), dict(reactor_fallbacks=2), dict(reactor_events=False)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                summarize(self.source, [self.record(**{**parts, **changes})])
+        with self.assertRaises(ValueError):
+            summarize(self.source, [self.record(reactor_waits=1)])
+
     def test_quanta_are_a_subset_of_fused_turns(self):
         parts = dict(fused_steps=9, quantum_steps=8, quantum_batches=1, max_quantum=4)
         totals, _ = summarize(self.source, [self.record(**parts), self.record(**parts), self.record()])

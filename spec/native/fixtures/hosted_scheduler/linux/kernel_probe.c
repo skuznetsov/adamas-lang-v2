@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #define AD_HAS_IO 1
+#define AD_HAS_WATCHES 1
 #define AD_HAS_READ 1
 #define AD_HAS_WRITE 1
 #define AD_HAS_TIMER 1
@@ -122,6 +123,25 @@ int main(void)
     CHECK(ad_sys_write(p[1], edge, 1) == 1 && errno == EDOM);
     struct pollfd watch = {p[0], POLLIN, 0};
     CHECK(ad_poll_wait(&watch, 1, 0) == 1 && (watch.revents & POLLIN) && errno == EDOM);
+    /* The last complete event ends exactly at PROT_NONE on both ABIs. */
+    struct ad_ep_event *event = (struct ad_ep_event *)(mem + page - sizeof(*event));
+    event->events = 1;
+    event->data = UINT64_C(0x12345678abcdef01);
+    int queue = ad_sys_epoll_create();
+    CHECK(queue >= 0 && errno == EDOM);
+    CHECK(ad_sys_epoll_ctl(queue, 1, p[0], event) == 0 && errno == EDOM);
+    CHECK(ad_sys_epoll_ctl(queue, 1, p[0], event) == -EEXIST && errno == EDOM);
+    CHECK(ad_sys_epoll_wait(queue, event, 0, 0) == -EINVAL && errno == EDOM);
+    event->data = 0;
+    CHECK(ad_sys_epoll_wait(queue, event, 1, 0) == 1 && errno == EDOM);
+    CHECK((event->events & 1) && event->data == UINT64_C(0x12345678abcdef01));
+    event->events = 1;
+    event->data = 17;
+    CHECK(ad_sys_epoll_ctl(queue, 3, p[0], event) == 0 && errno == EDOM);
+    CHECK(ad_sys_epoll_wait(queue, event, 1, 0) == 1 && event->data == 17);
+    CHECK(ad_sys_epoll_ctl(queue, 2, p[0], event) == 0 && errno == EDOM);
+    CHECK(ad_sys_epoll_wait(queue, event, 1, 0) == 0 && errno == EDOM);
+    CHECK(ad_sys_close(queue) == 0 && errno == EDOM);
     *edge = 0;
     CHECK(ad_sys_read(p[0], edge, 1) == 1 && *edge == 42 && errno == EDOM);
     CHECK(ad_sys_write(p[1], mem + page, 1) == -EFAULT && errno == EDOM);

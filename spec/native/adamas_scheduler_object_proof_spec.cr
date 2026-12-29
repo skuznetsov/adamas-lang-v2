@@ -69,21 +69,46 @@ private def scheduler_kernel_source : String
     "ad_sys_close"    => 399,
     "ad_sys_flags"    => 406,
     "ad_sys_poll"     => 417,
+    "ad_sys_kqueue"   => 362,
+    "ad_sys_kevent"   => 363,
     "ad_sys_ticks"    => -4,
     "ad_sys_timebase" => -89,
   }
   String.build do |source|
     selectors.each do |name, selector|
-      prefix = name == "ad_sys_flags" ? "mov x1, #3\\n\\tmov x2, #0\\n\\t" : ""
-      suffix = selector >= 0 ? "\\n\\tcneg x0, x0, cs" : ""
-      clobbers = name == "ad_sys_flags" ? "\"x1\", \"x2\", " : ""
-      source << "static __attribute__((noinline)) long #{name}(long x) { "
-      source << "register long result __asm__(\"x0\") = x; "
-      source << "__asm__ volatile(\"#{prefix}mov x16, ##{selector}\\n\\tsvc #0x80#{suffix}\" "
-      source << ": \"+r\"(result) : : #{clobbers}\"x16\", \"cc\", \"memory\"); return result; }\n"
+      if name == "ad_sys_kqueue"
+        source << "static __attribute__((noinline)) long ad_sys_kqueue(void) { "
+        source << "register long result __asm__(\"x0\"); "
+        source << "__asm__ volatile(\"mov x16, ##{selector}\\n\\tsvc #0x80\\n\\tcneg x0, x0, cs\" "
+        source << ": \"=r\"(result) : : \"x16\", \"x17\", \"cc\", \"memory\"); return result; }\n"
+      elsif name == "ad_sys_kevent"
+        source << "static __attribute__((noinline)) long ad_sys_kevent(long kq, void *changes, long nc, void *events, long ne, void *timeout) { "
+        6.times do |index|
+          source << "register long x#{index} __asm__(\"x#{index}\") = #{index == 0 ? "kq" : index == 1 ? "(long)changes" : index == 2 ? "nc" : index == 3 ? "(long)events" : index == 4 ? "ne" : "(long)timeout"}; "
+        end
+        source << "__asm__ volatile(\"mov x16, ##{selector}\\n\\tsvc #0x80\\n\\tcneg x0, x0, cs\" "
+        source << ": \"+r\"(x0), \"+r\"(x1), \"+r\"(x2), \"+r\"(x3), \"+r\"(x4), \"+r\"(x5) : : \"x16\", \"x17\", \"cc\", \"memory\"); return x0; }\n"
+      else
+        prefix = name == "ad_sys_flags" ? "mov x1, #3\\n\\tmov x2, #0\\n\\t" : ""
+        suffix = selector >= 0 ? "\\n\\tcneg x0, x0, cs" : ""
+        clobbers = name == "ad_sys_flags" ? "\"x1\", \"x2\", " : ""
+        source << "static __attribute__((noinline)) long #{name}(long x) { "
+        source << "register long result __asm__(\"x0\") = x; "
+        source << "__asm__ volatile(\"#{prefix}mov x16, ##{selector}\\n\\tsvc #0x80#{suffix}\" "
+        source << ": \"+r\"(result) : : #{clobbers}\"x16\", \"cc\", \"memory\"); return result; }\n"
+      end
     end
     source << "long schedule(long x) { return "
-    source << selectors.keys.map { |name| "#{name}(x)" }.join(" + ")
+    source << selectors.keys.map do |name|
+      case name
+      when "ad_sys_kqueue"
+        "#{name}()"
+      when "ad_sys_kevent"
+        "#{name}(x, (void *)x, x, (void *)x, x, (void *)x)"
+      else
+        "#{name}(x)"
+      end
+    end.join(" + ")
     source << "; }\n"
   end
 end

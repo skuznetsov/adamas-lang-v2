@@ -231,7 +231,7 @@ describe "listen readiness and retirement" do
           return close(reader) || close(p[1]);
       }
       C
-    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client, scheduler_selectors: [399, 406, 417])
+    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client, scheduler_selectors: [362, 363, 399, 406, 417])
   end
 
   it "parks 126 directions in 16 listeners with a full root frame" do
@@ -275,6 +275,54 @@ describe "listen readiness and retirement" do
       C
     AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client,
       scheduler_selectors: [] of Int32, replay: true)
+    # Keep both directions blocked on every socket until the peer writes.
+    # This exercises the maximum registration and event-buffer shape on Darwin.
+    native = <<-C
+      #define _DARWIN_C_SOURCE
+      #include "scalar_export.h"
+      #include <errno.h>
+      #include <fcntl.h>
+      #include <pthread.h>
+      #include <sys/socket.h>
+      #include <unistd.h>
+      static int pair[63][2];
+      static void *wake(void *unused) {
+          (void)unused;
+          usleep(100000);
+          /* Wake one arm per listener. Its other slots may close immediately. */
+          for (int i = 0; i < 63; i += 4) {
+              if (write(pair[i][1], "x", 1) != 1) _exit(6);
+          }
+          return NULL;
+      }
+      int main(void) {
+          int32_t slots[63];
+          int size = 4096;
+          char fill[8192] = {0};
+          pthread_t peer;
+          alarm(10);
+          for (int i = 0; i < 63; ++i) {
+              if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair[i])) return 1;
+              slots[i] = pair[i][0];
+              if (fcntl(slots[i], F_SETFL, O_NONBLOCK) ||
+                  setsockopt(slots[i], SOL_SOCKET, SO_SNDBUF, &size, sizeof size)) return 2;
+              while (write(slots[i], fill, sizeof fill) > 0) {}
+              if (errno != EAGAIN) return 3;
+          }
+          if (pthread_create(&peer, NULL, wake, NULL)) return 4;
+          struct watch_many_profile_result out;
+          int rc = watch_many_profile(#{names.each_index.map { |i| "&slots[#{i}]" }.join(", ")}, &out);
+          if (pthread_join(peer, NULL) || rc || out.cleanup || out.value != 42) return 5;
+          if (out.metrics.reactor_creates != 1 || out.metrics.reactor_closes != 1 ||
+              out.metrics.reactor_updates != 252 || out.metrics.reactor_fallbacks ||
+              !out.metrics.reactor_waits || out.metrics.reactor_events < 16) return 7;
+          for (int i = 0; i < 63; ++i)
+              if (slots[i] != -1 || close(pair[i][1])) return 8;
+          return 0;
+      }
+      C
+    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, native,
+      scheduler_selectors: [362, 363, 399, 406, 417], profile: true)
     over = source.sub("fun watch_many(", "fun watch_many(extra : Int32, ")
     AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(over, "64 scalar frame slots")
   end

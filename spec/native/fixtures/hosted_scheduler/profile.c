@@ -36,6 +36,8 @@ int main(void)
         CHECK(m->read_calls == 2 && m->read_bytes == 1 && m->read_retries == 1 && !m->read_eof);
         CHECK(m->write_calls == 1 && m->write_bytes == 1 && m->closes == 2);
         CHECK(m->admission_polls == 1 && m->poll_calls && m->poll_slots == 2 * m->poll_calls);
+        CHECK(m->reactor_creates == 1 && m->reactor_closes == 1 && !m->reactor_fallbacks);
+        CHECK(m->reactor_updates == 2 && m->reactor_waits == m->poll_calls && m->reactor_events == 1);
         CHECK(m->dispatches == m->enqueues && m->root_dispatches && m->root_dispatches < m->dispatches);
         CHECK(m->run_bytes && m->run_bytes <= 65536 && !m->saturated);
         uint64_t visits = 0, reads = 0;
@@ -57,6 +59,7 @@ int main(void)
     CHECK(meter_profile(&source, &dest, &out) == METER_PROFILE_OK && out.value == 66);
     CHECK(m->read_calls == 1 && m->read_bytes == 1 && !m->read_retries && m->write_calls == 1);
     CHECK(!m->poll_slots && !m->poll_calls && m->admission_polls == 1 && m->closes == 2);
+    CHECK(!m->reactor_creates && !m->reactor_waits && !m->reactor_closes);
     CHECK(!close(held));
 
     /* A ready EOF completes without a retry. Use separate pipes so that

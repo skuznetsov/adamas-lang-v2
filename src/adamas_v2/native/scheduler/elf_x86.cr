@@ -36,6 +36,19 @@ module AdamasV2
             a = list[n - 2]
             fail!("invalid clock arguments") unless a.size == 5 && bytes_at?(f.section, a.offset, [0xbf, 7, 0, 0, 0])
             first = n - 2
+          when "ad_sys_epoll_create"
+            fail!("invalid epoll create arguments") if n < 2
+            a = list[n - 2]
+            fail!("invalid epoll create arguments") unless a.size == 5 &&
+                                                           bytes_at?(f.section, a.offset, [0xbf, 0, 0, 8, 0])
+            first = n - 2
+          when "ad_sys_epoll_wait"
+            fail!("invalid epoll wait arguments") if n < 3
+            a, b = list[n - 3], list[n - 2]
+            fail!("invalid epoll wait arguments") unless a.size == 3 &&
+                                                         bytes_at?(f.section, a.offset, [0x45, 0x31, 0xc0]) &&
+                                                         b.size == 6 && bytes_at?(f.section, b.offset, [0x41, 0xb9, 8, 0, 0, 0])
+            first = n - 3
           end
           (first..n).each { |index| @templates << {f.section, list[index].offset} }
           @traps << {f.section, site.offset}

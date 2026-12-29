@@ -43,6 +43,18 @@ def summarize(source, records):
             totals["quantum_steps"] += turns
             totals["quantum_batches"] += batches
             totals["max_quantum"] = max(totals["max_quantum"], largest)
+        reactor = ("reactor_creates", "reactor_closes", "reactor_updates", "reactor_waits",
+                   "reactor_events", "reactor_fallbacks")
+        if any(key in report for key in reactor):
+            if not all(key in report for key in reactor):
+                raise ValueError("incomplete reactor counters")
+            values = [count(report[key]) for key in reactor]
+            creates, closes, updates, waits, events, fallbacks = values
+            if (closes > creates or waits > count(report["poll_calls"]) or events > 128 * waits or
+                    fallbacks > min(1, closes) or ((waits or fallbacks) and not updates) or
+                    (updates and not creates)):
+                raise ValueError("inconsistent reactor counters")
+            totals.update(dict(zip(reactor, values)))
         totals["fused_steps"] += fused
         totals["scheduler_entries"] += steps - fused
         sites = report["sites"]

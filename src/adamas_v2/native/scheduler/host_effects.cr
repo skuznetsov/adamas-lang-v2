@@ -87,6 +87,7 @@ module AdamasV2
       when "ad_sys_read"                     then @io && @read
       when "ad_sys_write"                    then @io && @write
       when "ad_sys_close", "ad_sys_flags"    then @io
+      when "ad_sys_kqueue", "ad_sys_kevent"  then @read || @write || @watch
       when "ad_sys_ticks", "ad_sys_timebase" then @timer
       when "ad_sys_poll"                     then @io || @timer
       else                                        false
@@ -105,12 +106,15 @@ module AdamasV2
       sequence << "cneg x0, x0, cs" if number > 0
       return false unless block[2] == sequence.join(%q(\0A\09))
       result, registers, inputs = case name
-                                  when "ad_sys_ticks"
+                                  when "ad_sys_ticks", "ad_sys_kqueue"
                                     {"i64", "={x0},~{x1}", 0}
                                   when "ad_sys_close", "ad_sys_timebase"
                                     {"i64", "={x0},{x0},~{x1}", 1}
                                   when "ad_sys_flags"
                                     {"i64", "={x0},{x0},~{x1},~{x2}", 1}
+                                  when "ad_sys_kevent"
+                                    {"{ i64, i64, i64, i64, i64, i64 }",
+                                     "={x0},={x1},={x2},={x3},={x4},={x5},{x0},{x1},{x2},{x3},{x4},{x5}", 6}
                                   else
                                     {"{ i64, i64, i64 }", "={x0},={x1},={x2},{x0},{x1},{x2}", 3}
                                   end
@@ -128,8 +132,20 @@ module AdamasV2
         caller == (name == "ad_sys_read" ? "ad_read_progress" : "ad_write_progress") && result == "i64" &&
           args.matches?(/\Ai32 noundef %\d+, ptr noundef %\d+, i64 noundef %\d+\z/)
       when "ad_sys_flags", "ad_sys_close"
-        caller == (name == "ad_sys_flags" ? "ad_execute" : "ad_drop_fd") &&
-          result == "i32" && args.matches?(/\Ai32 noundef %\d+\z/)
+        (caller == (name == "ad_sys_flags" ? "ad_execute" : "ad_drop_fd") ||
+          name == "ad_sys_close" && (@read || @write || @watch) && caller == "ad_reactor_close") && result == "i32" &&
+          args.matches?(/\Ai32 noundef %\d+\z/)
+      when "ad_sys_kqueue"
+        caller == "ad_reactor_open" && result == "i32" && args.empty?
+      when "ad_sys_kevent"
+        return false unless result == "i32"
+        if caller == "ad_reactor_update"
+          args.matches?(/\Ai32 noundef %\d+, ptr noundef %\d+, i32 noundef 1, ptr noundef null, i32 noundef 0, ptr noundef null\z/)
+        elsif caller == "ad_reactor_wait"
+          args.matches?(/\Ai32 noundef %\d+, ptr noundef null, i32 noundef 0, ptr noundef %\d+, i32 noundef %\d+, ptr noundef %\d+\z/)
+        else
+          false
+        end
       when "ad_sys_poll"
         return false unless result == "i32"
         if caller != "ad_poll"

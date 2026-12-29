@@ -160,7 +160,7 @@ runtime, the manifested toolchain and the selected kernel ABI.
    paths. Only `ad_read_progress` issues the read. No new kernel helper
    or external symbol is needed.
    [Mixed listeners](ADAMAS_SCHEDULER_SDD.md#listening-to-multiple-sources)
-   use up to two poll entries per descriptor, one per direction. Only one
+   use up to two ordered watches per descriptor, one per direction. Only one
    task can own each of the 64 descriptors. Each readiness bit belongs to
    a parked arm and sampling it does not perform a byte transfer. The
    source descriptions reuse each task's pending-message storage. The
@@ -168,7 +168,11 @@ runtime, the manifested toolchain and the selected kernel ABI.
    bounded automatic storage. A readiness-only program must declare
    which descriptor directions it watches. On both Linux and Darwin the
    IR check distinguishes a poll with a descriptor list from a timer-only
-   wait with a null pointer and zero count.
+   wait with a null pointer and zero count. The [persistent reactor](ADAMAS_SCHEDULER_SDD.md#persistent-readiness-queues)
+   adds bounded registration tags and automatic event arrays. Only a
+   transfer or descriptor listener admits the queue helpers. Creation,
+   changes, waits and cleanup have separate caller checks. Kernel
+   resource allocation falls outside the user-space heap contract.
 3. The [backend](../src/adamas_v2/native/scheduler/backend.cr) requests
    `-fstack-protector-all`, disables builtin substitution and jump tables,
    and checks the generated LLVM IR before optimization. The
@@ -224,16 +228,21 @@ The [private runtime](../src/adamas_v2/native/scheduler/kernel.h) targets
 the ABI. It cannot attest the kernel version of a future host.
 These are XNU implementation interfaces. A deployment must match this
 kernel ABI. There is no runtime OS-version check or libc fallback.
-Ordinary scheduled programs keep their existing libc calls.
+Ordinary scheduled programs use libc for the corresponding calls.
 
 | Lowered operation | Allowed selectors in x16 |
 | --- | --- |
 | Channels, joins, yields, literal zero timeouts | None on their own |
 | Nonzero or dynamic durations | Continuous time −4, timebase −89, poll 417 |
-| Descriptor admission, readiness and cleanup | F_GETFL 406, poll 417, close 399 |
+| Descriptor admission, fallback and cleanup | F_GETFL 406, poll 417, close 399 |
+| Descriptor waits | kqueue 362, kevent 363 |
 | Byte transfer | Read 396 and/or write 397 as used |
 
-The [BSD entries](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/syscalls.master#L590-L626)
+The kqueue path pins the 32-byte Darwin event, its four-byte alignment,
+field offsets and the 16-byte timeout. Changes pass one input and no
+output buffer. Waits pass no changes, a bounded output array and a
+nullable timeout. The six arguments occupy x0 through x5.
+The [read, write, poll, flags and close entries](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/syscalls.master#L590-L626)
 are the non-cancelling variants. The flags query fixes x1 to F_GETFL (3)
 and x2 to zero. On a [BSD error](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/dev/arm/systemcalls.c#L496-L529)
 the kernel sets carry and returns a positive error number in x0. An
@@ -298,7 +307,16 @@ in each helper. No kernel entries are needed for untimed channel traffic.
 | close | 3 | 57 |
 | fcntl with F_GETFL | 72 | 25 |
 | ppoll with a null signal mask | 271 | 73 |
+| epoll_create1 with EPOLL_CLOEXEC | 291 | 20 |
+| epoll_ctl | 233 | 21 |
+| epoll_pwait with null mask and 8-byte signal set size | 281 | 22 |
 | clock_gettime with CLOCK_BOOTTIME | 228 | 113 |
+
+The private epoll event uses the Linux UAPI layout. The x86-64
+structure is packed to 12 bytes with the tag at offset 4. The arm64
+structure occupies 16 bytes with the tag at offset 8. The guest kernel
+probe places the final complete record against a protected page and
+checks registration, tag replacement, readiness and removal.
 
 Kernel errors arrive as negative values. The runtime converts them into
 positive Linux errno values in the result without consulting thread-local
@@ -454,7 +472,7 @@ Each injected call must prevent publication with `NoAllocUnproven`. For
 `ad_step`, `ad_recv`, `ad_receive_closed` and `ad_expire`. The mixed case
 adds `ad_mux_arm`, `ad_mux_wait`, `ad_mux_scan`, `ad_mux_schedule`,
 `ad_watch_io` and `ad_poll`. The [watch-only test](../spec/native/adamas_scheduler_multiplex_spec.cr)
-also checks the three Darwin selectors for admission, polling and cleanup
+also checks the five Darwin selectors for admission, readiness and cleanup
 and reads back the untouched byte from a duplicate descriptor. The
 [Linux IR checks](../spec/native/adamas_scheduler_linux_ir_spec.cr)
 reject a descriptor poll without a declared watch or transfer, and

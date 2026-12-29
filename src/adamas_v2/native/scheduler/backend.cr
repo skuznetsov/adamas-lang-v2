@@ -27,7 +27,7 @@ module AdamasV2
     RUNTIME = {{ read_file("#{__DIR__}/types.h") }} + "\n" +
               "\n#if AD_REPLAY\n" + {{ read_file("#{__DIR__}/replay.h") }} +
               "\n#else\n" + KERNEL + "\n#endif\n" +
-              {{ read_file("#{__DIR__}/runtime.c") }} + "\n" +
+              {{ read_file("#{__DIR__}/runtime.c") }}.sub(%q(#include "reactor.c"), {{ read_file("#{__DIR__}/reactor.c") }}) + "\n" +
               {{ read_file("#{__DIR__}/channels.c") }} + "\n" +
               {{ read_file("#{__DIR__}/multiplex.c") }}
 

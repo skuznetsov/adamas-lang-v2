@@ -9,7 +9,7 @@ LINUX="$FIXTURES/linux"
 CASES=(heap_probe direct admission cancel deadlines events writing pressure typed_race canary kernel_probe
        messages variants words unions handles pool standalone bounds choice deadlock duplex
        expiry pipeline race timeouts waiters scoped cascade scoped_io interleaved typed_join typed_pipe
-       first_success first_pipe timeline settled continuations completions awaiting listening multiplex regions elision parallel_await typed_elision read_into quantum profile)
+       first_success first_pipe timeline settled continuations completions awaiting listening multiplex regions elision parallel_await typed_elision read_into quantum profile reactor reactor_file)
 CLI= MANIFEST= TARGET= MODE=debug OUT= CC_COMMAND=cc RUNNER= NM= ACTION=both ONLY= CHECK_OBJECT=
 
 usage() {
@@ -26,7 +26,7 @@ use --cc cc. Cases are heap_probe, direct, admission, cancel, deadlines,
 events, writing, pressure, typed_race, canary, kernel_probe, messages, variants,
 words, unions, handles, pool, standalone, bounds, choice, deadlock, duplex,
 expiry, pipeline, race, timeouts, waiters, scoped, cascade, scoped_io, interleaved,
-typed_join, typed_pipe, first_success, first_pipe, timeline, settled, continuations, completions, awaiting, listening, multiplex, regions, elision, parallel_await, typed_elision, read_into, quantum, and profile.
+typed_join, typed_pipe, first_success, first_pipe, timeline, settled, continuations, completions, awaiting, listening, multiplex, regions, elision, parallel_await, typed_elision, read_into, quantum, profile, reactor, and reactor_file.
 USAGE
 }
 die() { printf 'test_linux_scheduler: %s\n' "$*" >&2; exit 1; }
@@ -117,7 +117,7 @@ if [[ $ACTION != run ]]; then
             printf '%s\n' "$name" >> "$OUT/witnesses.txt"
             continue
         fi
-        if [[ $name == canary || $name == standalone ]]; then
+        if [[ $name == canary || $name == standalone || $name == reactor_file ]]; then
             cp "$LINUX/$name.adm" "$OUT/src/$name.adm"
         else
             # Match the existing no-allocation scheduler spec, which annotates
@@ -130,7 +130,7 @@ if [[ $ACTION != run ]]; then
                  {print} END {if (!done) exit 1}' "$FIXTURES/$name.adm" > "$OUT/src/$name.adm"
         fi
         profile_args=()
-        if [[ $name == profile || $name == quantum ]]; then profile_args+=(--scheduler-profile); fi
+        if [[ $name == profile || $name == quantum || $name == reactor || $name == reactor_file ]]; then profile_args+=(--scheduler-profile); fi
         if ! "$CLI" --experimental-adamas ${profile_args[@]+"${profile_args[@]}"} --project-root "$OUT/src" --source "$OUT/src/$name.adm" \
             --output-dir "$OUT/products/$name" --toolchain-manifest "$MANIFEST" \
             --target "$TARGET" --mode "$MODE" > "$OUT/logs/$name.json" 2> "$OUT/logs/$name.stderr"; then
@@ -168,8 +168,8 @@ if [[ $ACTION != run ]]; then
             direct|cancel|deadlines|events) client="$FIXTURES/${name}_noalloc.c" ;;
             typed_race) client="$FIXTURES/race.c"; extra+=(-pthread) ;;
             duplex|race|first_pipe) extra+=(-pthread) ;;
-            heap_probe|timeline|settled|continuations|completions|awaiting|listening|multiplex|regions|elision|parallel_await|typed_elision|read_into|quantum|profile)
-                if [[ $name == heap_probe ]]; then client="$LINUX/heap_probe.c"; fi
+            heap_probe|timeline|settled|continuations|completions|awaiting|listening|multiplex|regions|elision|parallel_await|typed_elision|read_into|quantum|profile|reactor|reactor_file)
+                if [[ $name == heap_probe || $name == reactor_file ]]; then client="$LINUX/$name.c"; fi
                 extra+=("$LINUX/heap_observe.c")
                 for symbol in malloc calloc realloc free aligned_alloc posix_memalign read write close poll ppoll fcntl clock_gettime; do
                     extra+=("-Wl,--wrap=$symbol")

@@ -36,7 +36,7 @@ describe "await on scheduled tasks" do
     source = File.read("#{path}.adm").sub("match job.join", "match await job")
     source.should contain("match await job")
     AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, File.read("#{path}.c"),
-      scheduler_selectors: [396, 397, 399, 406, 417])
+      scheduler_selectors: [362, 363, 396, 397, 399, 406, 417])
   end
 
   it "receives the handle once even when observing it requires another suspension" do

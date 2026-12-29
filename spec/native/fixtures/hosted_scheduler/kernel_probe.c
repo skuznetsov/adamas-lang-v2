@@ -6,6 +6,7 @@
 #define AD_HAS_TIMER 1
 #define AD_HAS_READ 1
 #define AD_HAS_WRITE 1
+#define AD_HAS_WATCHES 1
 #include <errno.h>
 #include <fcntl.h>
 #include <mach/mach_time.h>
@@ -14,6 +15,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/mman.h>
+#include <sys/event.h>
 #include <sys/time.h>
 #include <unistd.h>
 #include "kernel.h"
@@ -69,6 +71,19 @@ int main(void)
     CHECK(write(p[1], "ab", 2) == 2);
     CHECK(ad_sys_read(p[0], edge, 2) == -EFAULT);
     CHECK(ad_sys_poll((struct pollfd *)(mem + page), 1, 0) == -EFAULT);
+    int kq = ad_sys_kqueue();
+    CHECK(kq >= 0);
+    struct kevent change, events[1];
+    EV_SET(&change, p[0], EVFILT_READ, EV_ADD | EV_CLEAR, 0, 0,
+           (void *)(uintptr_t)0x1234);
+    CHECK(ad_sys_kevent(kq, &change, 1, NULL, 0, NULL) == 0);
+    struct timespec timeout = {0, 0};
+    errno = EDOM;
+    CHECK(ad_sys_kevent(-1, NULL, 0, events, 1, &timeout) == -EBADF && errno == EDOM);
+    CHECK(ad_sys_kevent(kq, NULL, 0, events, 1, &timeout) == 1);
+    CHECK(events[0].ident == (uintptr_t)p[0] && events[0].filter == EVFILT_READ &&
+          events[0].udata == (void *)(uintptr_t)0x1234);
+    CHECK(!ad_sys_close(kq));
     CHECK(!ad_sys_close(p[0]) && !ad_sys_close(p[1]));
     CHECK(!munmap(mem, 2 * page));
 

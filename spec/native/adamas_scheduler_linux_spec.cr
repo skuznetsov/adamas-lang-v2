@@ -448,6 +448,22 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  %w(ad_reactor_close ad_reactor_open ad_reactor_update ad_reactor_change
+    ad_reactor_forget ad_reactor_prepare ad_reactor_wait).each do |helper|
+    it "rejects malloc inside #{helper} on the Linux readiness path before publication" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-reactor-effect") do |dir|
+        path, ir = LinuxSchedulerSpec.observe_ir(dir, helper)
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/profile.adm"))
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path, scheduler_profile: true)
+        File.read(ir).should match(/^define internal .*@#{helper}\(/m)
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("unverified call malloc in #{helper}")
+        Dir.children(dir).sort.should eq(%w(main.adm tools))
+      end
+    end
+  end
+
   %w(ad_buffer_init ad_buffer_release ad_buffer_get ad_read_into ad_read_progress ad_replay_read_into).each do |helper|
     it "rejects malloc inside #{helper} on the bounded read_into path before publication" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-read-into-effect") do |dir|

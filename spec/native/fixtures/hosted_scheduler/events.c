@@ -1,10 +1,11 @@
-/* Script only the clock and poll. The file descriptors and read calls are real. */
+/* Exercise the unsupported-filter fallback with a scripted clock and poll. */
 #define _DARWIN_C_SOURCE
 #include "scalar_export.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
+#include <sys/event.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -12,6 +13,15 @@
 
 static int mode, blocked, spare, writer;
 static uint64_t now;
+static int rejected;
+
+int kevent(int queue, const struct kevent *changes, int n, struct kevent *events,
+           int capacity, const struct timespec *timeout) {
+    CHECK(queue >= 0 && changes && n == 1 && !events && !capacity && !timeout);
+    CHECK(!rejected++);
+    errno = ENOTSUP;
+    return -1;
+}
 
 uint64_t clock_gettime_nsec_np(clockid_t clock_id) {
     CHECK(clock_id == CLOCK_MONOTONIC);
@@ -65,10 +75,11 @@ int main(void) {
         int32_t left = a[0], right = b[0];
         struct events_result out = {0};
         now = 1000000000;
-        blocked = 0;
+        blocked = rejected = 0;
         writer = a[1];
         CHECK(events(&left, &right, mode, &out) == statuses[mode]);
         CHECK(blocked == (mode == 3 || mode == 5 ? 0 : 2));
+        CHECK(!blocked || rejected == 1);
         CHECK(left == -1 && right == -1 && !out.cleanup && out.detail == details[mode]);
         CHECK(out.value == (mode == 0 ? 42 : mode == 4 ? 'x' : 0));
         if (mode == 1) {

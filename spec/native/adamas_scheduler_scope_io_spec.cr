@@ -8,7 +8,7 @@ describe "structured no alloc scheduler scope cancellation" do
       path = File.join(SCHEDULER_SCOPE_IO_FIXTURES, "scoped_io")
       AdamasV2::SpecSupport::HostedCleanup.check(mode, "c",
         File.read("#{path}.adm"), File.read("#{path}.c"),
-        scheduler_selectors: [396, 399, 406, 417, -4, -89])
+        scheduler_selectors: [362, 363, 396, 399, 406, 417, -4, -89])
     end
   end
 end

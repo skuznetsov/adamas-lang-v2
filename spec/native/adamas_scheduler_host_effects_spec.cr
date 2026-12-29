@@ -14,14 +14,14 @@ describe "protected no alloc scheduler calls on Darwin" do
 
   {"debug", "release"}.each do |mode|
     timer = [-4, -89, 417] # continuous clock, timebase and poll
-    read = [396, 399, 406, 417]
+    read = [396, 399, 406, 417, 362, 363]
     timed_read = read + [-4, -89]
     {
       "expiry" => timer, "timeouts" => timer, "deadlines" => timer,
       "direct" => read, "admission" => read, "typed_race" => timed_read,
       "events" => timed_read, "cancel" => timed_read,
       "writing" => read + [397], "heap_probe" => timed_read + [397],
-      "pressure" => timer + [399, 406, 397],
+      "pressure" => timer + [399, 406, 397, 362, 363],
     }.each do |name, selectors|
       it "limits syscall selectors and runs #{name} in #{mode}" do
         source = File.read(File.join(HOST_FIXTURES, "#{name}.adm"))
@@ -156,7 +156,7 @@ describe "protected no alloc scheduler calls on Darwin" do
             return read(p[0], &b, 1) != 1 || b != 42 || read(p[0], &b, 1) || close(p[0]);
         }
         C
-      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: [397, 399, 406, 417])
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: [397, 399, 406, 417, 362, 363])
     end
   end
 
@@ -244,6 +244,118 @@ describe AdamasV2::SchedulerHostEffects do
     profile.failure(ir + "\n@escaped = global ptr @ad_sys_ticks\n").should_not be_nil
     %w(read write poll close fcntl clock_gettime_nsec_np __error __stack_chk_fail memcpy memset malloc).each do |name|
       profile.failure(ir + "\ndeclare i64 @#{name}()\n").should_not be_nil, name
+    end
+  end
+
+  it "pins kqueue and kevent selectors, callers and exact update/wait arguments" do
+    profile = AdamasV2::SchedulerHostEffects.new(true, false, true, false, watch: true)
+    ir = <<-'IR'
+      define internal void @ad_reactor_open() #0 {
+        %1 = call i32 @ad_sys_kqueue() #1
+      }
+      define internal i32 @ad_reactor_update(i32 noundef %0, ptr noundef %1) #0 {
+        %2 = call i32 @ad_sys_kevent(i32 noundef %0, ptr noundef %1, i32 noundef 1, ptr noundef null, i32 noundef 0, ptr noundef null) #1
+      }
+      define internal i32 @ad_reactor_wait(i32 noundef %0, ptr noundef %1, i32 noundef %2, ptr noundef %3, i32 noundef %4, ptr noundef %5) #0 {
+        %6 = call i32 @ad_sys_kevent(i32 noundef %0, ptr noundef null, i32 noundef 0, ptr noundef %3, i32 noundef %4, ptr noundef %5) #1
+      }
+      define internal i32 @ad_reactor_close(i32 noundef %0) #0 {
+        %9 = call i32 @ad_sys_close(i32 noundef %0) #1
+      }
+      define internal i32 @ad_sys_kqueue() #0 {
+        %7 = call i64 asm sideeffect "mov x16, #362\0A\09svc #0x80\0A\09cneg x0, x0, cs", "={x0},~{x1},~{x16},~{x17},~{cc},~{memory}"() #2, !srcloc !7
+      }
+      define internal i32 @ad_sys_kevent(i32 noundef %0, ptr noundef %1, i32 noundef %2, ptr noundef %3, i32 noundef %4, ptr noundef %5) #0 {
+        %8 = call { i64, i64, i64, i64, i64, i64 } asm sideeffect "mov x16, #363\0A\09svc #0x80\0A\09cneg x0, x0, cs", "={x0},={x1},={x2},={x3},={x4},={x5},{x0},{x1},{x2},{x3},{x4},{x5},~{x16},~{x17},~{cc},~{memory}"(i64 %6, i64 %7, i64 %9, i64 %10, i64 %11, i64 %12) #2, !srcloc !8
+      }
+      define internal i32 @ad_sys_close(i32 noundef %0) #0 {
+        %10 = call i64 asm sideeffect "mov x16, #399\0A\09svc #0x80\0A\09cneg x0, x0, cs", "={x0},{x0},~{x1},~{x16},~{x17},~{cc},~{memory}"(i64 %13) #2, !srcloc !10
+      }
+      attributes #0 = { noinline nounwind sspreq }
+      IR
+
+    traps = Set(String).new
+    profile.failure(ir, traps).should be_nil
+    traps.should eq(%w(ad_sys_close ad_sys_kqueue ad_sys_kevent).to_set)
+    AdamasV2::SchedulerHostEffects.new(false, false, false, false).failure(ir).should_not be_nil
+    {
+      {"#362", "#361"}, {"#363", "#362"}, {"={x0},~{x1},~{x16}", "={x0},~{x16}"},
+      {"ad_reactor_open", "ad_execute"}, {"ad_reactor_close", "ad_execute"},
+      {"i32 noundef 1, ptr noundef null", "i32 noundef 2, ptr noundef null"},
+      {"i32 noundef 0, ptr noundef %3", "i32 noundef 1, ptr noundef %3"},
+      {"ptr noundef null, i32 noundef 0, ptr noundef %3", "ptr noundef %1, i32 noundef 0, ptr noundef %3"},
+      {"ptr noundef %3, i32 noundef %4, ptr noundef %5) #1", "ptr noundef %3, i32 noundef 0, ptr noundef %5) #1"},
+      {"ptr noundef %5) #1", "ptr noundef null) #1"},
+      {"={x5},{x0}", "={x4},{x0}"}, {"cneg x0, x0, cs", "cneg x0, x0, cc"},
+    }.each do |from, to|
+      profile.failure(ir.sub(from, to)).should_not be_nil, to
+    end
+    injected = ir.sub(
+      "%6 = call i32 @ad_sys_kevent(i32 noundef %0, ptr noundef null, i32 noundef 0, ptr noundef %3, i32 noundef %4, ptr noundef %5) #1",
+      "%13 = call ptr @malloc(i64 noundef 64)\n        %6 = call i32 @ad_sys_kevent(i32 noundef %0, ptr noundef null, i32 noundef 0, ptr noundef %3, i32 noundef %4, ptr noundef %5) #1"
+    )
+    profile.failure(injected).should_not be_nil
+  end
+
+  it "allows reactor close only with watches, while retaining descriptor close" do
+    ir = <<-'IR'
+      define internal i32 @ad_reactor_close(i32 noundef %0) #0 {
+        %1 = call i32 @ad_sys_close(i32 noundef %0) #1
+      }
+      define internal i32 @ad_sys_close(i32 noundef %0) #0 {
+        %2 = call i64 asm sideeffect "mov x16, #399\0A\09svc #0x80\0A\09cneg x0, x0, cs", "={x0},{x0},~{x1},~{x16},~{x17},~{cc},~{memory}"(i64 %3) #2, !srcloc !4
+      }
+      attributes #0 = { noinline nounwind sspreq }
+      IR
+    AdamasV2::SchedulerHostEffects.new(true, false, false, false).failure(ir).should_not be_nil
+    AdamasV2::SchedulerHostEffects.new(true, false, false, false, watch: true).failure(ir).should be_nil
+  end
+
+  it "rejects an allocation in every Darwin reactor helper and separates flags from cleanup" do
+    manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("darwin-reactor-ir") do |dir|
+      root = File.expand_path("../../src/adamas_v2/native/scheduler", __DIR__)
+      source = File.join(dir, "reactor.c")
+      output = File.join(dir, "reactor.ll")
+      File.write(source, <<-C)
+        #define AD_NO_ALLOC 1
+        #define AD_HAS_IO 1
+        #define AD_HAS_READ 1
+        #define AD_HAS_WRITE 1
+        #define AD_HAS_MUX_IO 0
+        #define AD_ADMISSION_FDS 2
+        #include "types.h"
+        #include "kernel.h"
+        #include "runtime.c"
+        #include "channels.c"
+        static int ad_slot_access(int index) { (void)index; return 3; }
+        static void ad_step(ad_run *r, ad_task *t) { ad_finish(r, t, 42); }
+        int probe(int32_t **slots) {
+            ad_run r;
+            ad_init(&r);
+            ad_execute(&r, slots, 2);
+            return r.error;
+        }
+        C
+      args = manifest["link_arguments"].as_a.map(&.as_s).reject(&.starts_with?("-fuse-ld="))
+      args += %w(-fno-builtin -fstack-protector-all -fno-jump-tables -std=c11 -S -emit-llvm -Xclang -disable-O0-optnone)
+      log = IO::Memory.new
+      args += ["-I", root, source, "-o", output]
+      Process.run(manifest["tools"]["clang"]["path"].as_s, args, output: log, error: log).success?.should be_true, log.to_s
+      ir = File.read(output)
+      profile = AdamasV2::SchedulerHostEffects.new(true, false, true, true, admission_fds: 2)
+      profile.failure(ir).should be_nil
+      %w(open close update change forget prepare wait).each do |part|
+        helper = "ad_reactor_#{part}"
+        start = ir.each_line.find { |line| line.starts_with?("define internal ") && line.includes?("@#{helper}(") }.not_nil!
+        changed = ir.sub(start, start + "\n  %unexpected = call ptr @malloc(i64 16)")
+        changed.should_not eq(ir)
+        profile.failure(changed).should eq("unverified call malloc in #{helper}")
+      end
+      cleanup = ir.match(/define internal void @ad_reactor_close\(.*?\n\}/m).not_nil![0]
+      changed = ir.sub(cleanup, cleanup.sub("@ad_sys_close(", "@ad_sys_flags("))
+      changed.should_not eq(ir)
+      profile.failure(changed).should eq("unverified kernel call ad_sys_flags in ad_reactor_close")
     end
   end
 end

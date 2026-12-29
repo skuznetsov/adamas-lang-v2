@@ -25,6 +25,7 @@ module AdamasV2
     PROFILE_COUNTERS = %w(dispatches root_dispatches enqueues spawned completed cancelled
       read_calls read_bytes read_retries read_eof write_calls write_bytes
       admission_polls poll_calls blocking_polls poll_slots closes)
+    REACTOR_COUNTERS = %w(reactor_creates reactor_updates reactor_waits reactor_events reactor_fallbacks reactor_closes)
 
     SCHEDULER_STATUSES = %w(OK DEADLOCK CLOSED CANCELLED LIMIT INVALID IO SHORT OVERFLOW CLOCK CLOSE LOST)
 
@@ -203,7 +204,9 @@ module AdamasV2
             profile[:lines].each_slice(16) { |slice| io << "  " << slice.join(", ") << ",\n" }
             io << "};\nstruct #{@name}_counters {\n"
             PROFILE_COUNTERS.each { |field| io << "  uint64_t #{field};\n" }
-            io << "  uint64_t peak_ready, run_bytes, saturated, site_hits[#{sites}];\n  uint64_t fused_steps, quantum_steps, quantum_batches, max_quantum;\n};\n"
+            io << "  uint64_t peak_ready, run_bytes, saturated, site_hits[#{sites}];\n  uint64_t fused_steps, quantum_steps, quantum_batches, max_quantum;\n"
+            REACTOR_COUNTERS.each { |field| io << "  uint64_t #{field};\n" }
+            io << "};\n"
             io << "struct #{@name}_result { int32_t value, detail, cleanup; struct #{@name}_counters metrics; };\n"
             profile_writer(io, sites, profile[:sha256])
           else
@@ -258,7 +261,7 @@ module AdamasV2
         if (!stream || !out || fputs(#{start.inspect}, stream) < 0) return -1;
 
       C
-      (PROFILE_COUNTERS + %w(peak_ready run_bytes saturated fused_steps quantum_steps quantum_batches max_quantum)).each do |field|
+      (PROFILE_COUNTERS + %w(peak_ready run_bytes saturated fused_steps quantum_steps quantum_batches max_quantum) + REACTOR_COUNTERS).each do |field|
         format = %(,"#{field}":%llu)
         io << "  if (fprintf(stream, #{format.inspect}, (unsigned long long)out->metrics.#{field}) < 0) return -1;\n"
       end
@@ -300,6 +303,7 @@ module AdamasV2
       if @profile_map
         names.concat(["#{@name}_write_json", "#{@name}_lines", "#{@name}_counters", "metrics", "peak_ready", "run_bytes", "saturated", "site_hits", "fused_steps", "quantum_steps", "quantum_batches", "max_quantum"])
         names.concat(PROFILE_COUNTERS)
+        names.concat(REACTOR_COUNTERS)
       end
       if @replay
         names.concat(["#{@name}_event", "#{@name}_step", "#{@name}_plan"])

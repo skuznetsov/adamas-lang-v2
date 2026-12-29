@@ -1,0 +1,28 @@
+fun reactor(input : BorrowedInt32, output : BorrowedInt32, count : Int32) : Int32 no alloc
+  ack = Channel(Int32).new
+  reader = spawn do
+    i = 0
+    total = 0
+    while i < count
+      byte = input.await_bytes(1)
+      total += byte
+      ack.send(byte)
+      i += 1
+    end
+    total
+  end
+  n = 0
+  while n < count
+    yield_now()
+    yield_now()
+    yield_now()
+    yield_now()
+    sent = output.await_write(42, 1)
+    reply = ack.receive
+    if reply != 42
+      return -1
+    end
+    n += sent
+  end
+  reader.join
+end

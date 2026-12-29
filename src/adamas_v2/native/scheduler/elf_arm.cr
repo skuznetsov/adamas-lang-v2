@@ -25,6 +25,15 @@ module AdamasV2
           when "ad_sys_clock"
             fail!("invalid clock arguments") if n < 2 || @r.word(f.section, list[n - 2].offset) != 0xd28000e0
             first = n - 2
+          when "ad_sys_epoll_create"
+            fail!("invalid epoll create arguments") if n < 2 ||
+                                                       @r.word(f.section, list[n - 2].offset) != 0xd2a00100
+            first = n - 2
+          when "ad_sys_epoll_wait"
+            fail!("invalid epoll wait arguments") if n < 3 ||
+                                                     @r.word(f.section, list[n - 3].offset) != 0xd2800004 ||
+                                                     @r.word(f.section, list[n - 2].offset) != 0xd2800105
+            first = n - 3
           end
           (first..n).each { |index| @templates << {f.section, list[index].offset} }
           @traps << {f.section, site.offset}

@@ -28,6 +28,8 @@ when any lane has fewer than two possible private turns.
 decisions from mixed exits that need a frame predicate.
 [Batch admission](#batch-poll) checks every descriptor in a valid
 export with one zero-time poll before ownership changes.
+A [persistent reactor](#persistent-reactor) reuses kernel subscriptions
+across waits within the same export.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -3091,6 +3093,128 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     with a proof covering cancellation, slot reuse, intervening I/O,
     profiles and first failure. A high replay count alone cannot
     justify moving a visible boundary.
+
+<a id="persistent-reactor"></a>
+
+40. **Reuse readiness subscriptions across waits.** At `fc1016f0` the
+    runtime handed the current watch set to poll on every scheduler
+    sample. The ready-input monitor in step 39 never exercised that
+    path. The [reactor contract](ADAMAS_SCHEDULER_SDD.md#persistent-readiness-queues)
+    addresses repeated parks in a single live export. It keeps batched
+    admission and creates the queue only on demand. Linux uses epoll
+    and Darwin uses kqueue. A timer without watches, a replay and
+    an immediate transfer need no queue.
+
+    **Risk and falsifier.** Kernel order can disagree with FIFO order.
+    A delayed event can target a descriptor whose owner has changed.
+    Fold tagged events into direction masks and consult the original
+    task and arm order. Retire a watch before cancellation or transfer.
+    Stale tags must leave the replacement asleep. A duplicated event
+    must never cause two transfers. Preserve the first failure and
+    report cleanup separately even if closing the queue fails. The
+    [fault probe](../spec/native/fixtures/hosted_scheduler/reactor_state.c)
+    runs these cases on the real scheduler with a scripted Darwin
+    boundary. Reversing dispatch, accepting stale tags and skipping
+    retirement each break a distinct assertion under ASan and UBSan.
+
+    **Effect boundary.** The generated export has fixed-size storage.
+    A watch-bearing run gains 32 bytes and eight per descriptor, within
+    the existing 65,536-byte cap. Kernel memory and one queue descriptor
+    are additional resources. Exhaustion remains observable. Require
+    matching header and object for profiles. The six queue counters
+    follow the old fields. See the [ABI checks](ADAMAS_SCHEDULER_CHANNELS_SDD.md#darwin-kernel-calls-and-trust-boundary)
+    and [profile contract](ADAMAS_SCHEDULER_SDD.md#profiling-native-execution).
+    Check syscall selectors, arguments and callers in compiler-owned IR
+    and verify the machine entry templates in Mach-O and ELF. Keep the
+    short AArch64 Linux readiness scatter scalar for `no alloc` so the
+    proof needs no new SIMD instruction classes.
+
+    **Correctness.** Across four groups, 43 spec files covering the scheduler,
+    allocation checks and CLI passed 715 examples in total. A focused
+    rerun after the Darwin ABI and caller checks passed 108 examples,
+    including a new rejection test for an injected allocation in each
+    of seven reactor helpers. Six collector tests passed. Linux x86-64 and
+    AArch64 each ran 51 clients in debug and release under QEMU
+    (204 passes). The [kernel probe](../spec/native/fixtures/hosted_scheduler/linux/kernel_probe.c)
+    exercises ADD, MOD, DEL and an event buffer against a protected
+    page. A regular-file client checks fallback. The [native listener test](../spec/native/adamas_scheduler_multiplex_spec.cr)
+    parks 126 directions on 63 socketpairs, with one queue, 252 filter
+    changes and no fallback. The [socket handoff](../spec/native/fixtures/hosted_scheduler/reactor.c)
+    needs two registration changes for up to 128 successive parks
+    while a duplicate descriptor stays open.
+
+    The eight step 39 differential suites matched 18,174 cases and
+    5,610,076 task, PC and FIFO turns against `fc1016f0`. Compare
+    common counters after checking the 40-byte run-size increase
+    in one-descriptor fixtures. Broken FIFO and checkpoint restore
+    controls still fail. These preloaded fixtures check scheduler
+    semantics. Live kernel ordering is covered separately by scripted
+    batches, socketpairs, failure and cancellation clients.
+
+    **Long-lived connections.** On an Apple M2 Max running macOS
+    26.7.3, one invocation served 128 one-byte request/reply exchanges
+    per Unix socketpair. The peer varied each request and checked every
+    response, aggregate and EOF. Sparse traffic drains one connection
+    before driving the next. The other workload sends one request on
+    every connection before collecting the replies for that round.
+    The timed interval starts after host startup and socket creation.
+    It includes work inside the call, including waits and cleanup.
+    Go 1.27.5 used GOMAXPROCS=1. Rust 1.100.1 used Tokio 1.55.1 on
+    its current-thread runtime. Adamas used the same local Darwin
+    manifest with Clang 22.1.8 for both builds. The 12 ordinary and
+    profiled Adamas objects imported only the stack guard. The host
+    observed no allocator activity inside the exports.
+
+    Three blocks per shape covered every permutation of the four
+    programs once per block. The 1,440 timed calls checked 1,511,424
+    responses. Values are whole-call medians in ms over 72 trials.
+    The last column compares the new median with the previous one.
+
+    | Sockets and traffic | Old poll | Reactor | Go | Rust / Tokio | Change |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 1.221 | 1.138 | 1.116 | 1.150 | −6.8% |
+    | 4 sparse | 62.213 | 55.595 | 4.429 | 4.480 | −10.6% |
+    | 4 all | 2.037 | 2.204 | 1.786 | 1.211 | +8.2% |
+    | 16 sparse | 344.788 | 230.606 | 18.055 | 17.781 | −33.1% |
+    | 16 all | 14.464 | 15.874 | 4.499 | 4.210 | +9.8% |
+
+    At 16 sparse sockets the reactor won 72 of 72 pairs. The three
+    block changes were −33.4%, −33.3% and −32.3%. Its p95 was 236.601
+    ms versus 366.016 ms for poll. At 16 sockets driven together it
+    won 3 pairs and regressed in every block. The single-socket result
+    changed sign between blocks. Treat it as inconclusive. The shared
+    host, local sockets and message size limit transfer. QEMU provides
+    Linux correctness evidence only.
+
+    **Why the gap survives.** In three separate 16-socket sparse
+    profiles the median run made 30 filter changes, 33,295 queue
+    waits and 565,337 task-slot inspections. Only 127 waits permitted
+    sleeping. The old build made 33,296 polls and inspected 565,354
+    slots. Both executed 35,443 dispatches and retried 142 reads.
+    Keeping subscriptions reduces kernel registration work while the
+    scheduler continues sampling between local steps. These counters
+    identify frequency. They do not attribute elapsed time to a
+    particular instruction or syscall.
+
+    In the linked 16-socket Darwin executables, `ad_poll` grew from
+    165 to 189 instructions. The new `ad_reactor_wait` spans 266,
+    with a 52-instruction `kevent` wrapper versus 37 for `poll`.
+    Static lengths include guards and failure paths. The Adamas
+    wrappers issue `svc #0x80`. Go registers two changes together
+    in `netpollopen`, then waits separately via its libSystem
+    trampolines. Tokio uses Mio's separate registration, poll and
+    wake paths. Both Linux release objects contain the three epoll
+    transitions listed in the ABI contract.
+
+    **Decision.** Keep the persistent backend for repeated waits.
+    Retain the mixed result as a regression target. Next isolate
+    zero-time sample frequency from the cost of gathering watches
+    and applying a batch. Demand the same task and arm order, first
+    failure and cancellation boundaries under interleaved arrivals
+    before skipping a sample. Repeat sparse and full traffic together.
+    Remeasure after scheduler, toolchain, host or workload changes.
+    Roll back the queue, compiler checks, counters and matching headers
+    together to recover the step 39 poll path.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

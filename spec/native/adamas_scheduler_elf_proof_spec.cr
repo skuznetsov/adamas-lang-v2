@@ -68,6 +68,8 @@ private def elf_reject(path : String, target : String, helpers : Set(String), ob
              when "poll argument"                    then "invalid poll arguments"
              when "flags argument"                   then "invalid flags arguments"
              when "clock argument"                   then "invalid clock arguments"
+             when "epoll create arguments"           then "invalid epoll create arguments"
+             when "epoll wait arguments"             then "invalid epoll wait arguments"
              when "call relocation"                  then "invalid code relocation"
              when "stack guard load"                 then target.starts_with?("x86_64") ? "special register" : "stack guard page"
              when "stack failure instruction"        then "invalid local stack handler"
@@ -99,6 +101,8 @@ end
 private def elf_kernel_source : String
   <<-'C'
   typedef unsigned long size_t;
+  typedef unsigned int uint32_t;
+  typedef unsigned long uint64_t;
   typedef long ssize_t;
   typedef unsigned long nfds_t;
   struct pollfd { int fd; short events, revents; };
@@ -110,6 +114,7 @@ private def elf_kernel_source : String
   #define AD_HAS_TIMER 1
   #define AD_HAS_READ 1
   #define AD_HAS_WRITE 1
+  #define AD_HAS_WATCHES 1
   C
 end
 
@@ -120,7 +125,9 @@ private def elf_source : String
   long schedule(long x) {
     return ad_sys_read(1, (void *)x, 2) + ad_sys_write(1, (void *)x, 2) +
       ad_sys_close(1) + ad_sys_flags(1) + ad_sys_poll((void *)x, 1, (void *)x) +
-      ad_sys_clock((void *)x);
+      ad_sys_clock((void *)x) + ad_sys_epoll_create() +
+      ad_sys_epoll_ctl(1, 2, 3, (struct ad_ep_event *)x) +
+      ad_sys_epoll_wait(1, (struct ad_ep_event *)x, 4, 5);
   }
   C
 end
@@ -130,7 +137,8 @@ describe AdamasV2::SchedulerElfProof do
     directory = File.tempname("scheduler-elf-proof")
     Dir.mkdir(directory, 0o700)
     begin
-      helpers = %w(ad_sys_read ad_sys_write ad_sys_close ad_sys_flags ad_sys_poll ad_sys_clock).to_set
+      helpers = %w(ad_sys_read ad_sys_write ad_sys_close ad_sys_flags ad_sys_poll ad_sys_clock
+        ad_sys_epoll_create ad_sys_epoll_ctl ad_sys_epoll_wait).to_set
       %w(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu).each do |target|
         _, _, _, objdump = elf_tools(target)
         source = elf_source
@@ -195,6 +203,36 @@ describe AdamasV2::SchedulerElfProof do
               bytes[at + 1] ^= 1_u8
             else
               elf_put(bytes, at, reader.word(arg.section, arg.offset) ^ 0x20, 4)
+            end
+          end
+        end
+        %w(ad_sys_epoll_create ad_sys_epoll_ctl ad_sys_epoll_wait).each do |name|
+          body = elf_instructions(reader, name)
+          n = body.index { |i| i.op == (x86 ? "syscall" : "svc") }.not_nil!
+          selector_insn = body[n - 1]
+          elf_reject(path, target, helpers, objdump, "kernel selector") do |bytes|
+            at = base.call(selector_insn.section, selector_insn.offset)
+            if x86
+              bytes[at + 1] ^= 1_u8
+            else
+              elf_put(bytes, at, reader.word(selector_insn.section, selector_insn.offset) ^ 0x20, 4)
+            end
+          end
+        end
+        {
+          {"ad_sys_epoll_create", "epoll create arguments", 2},
+          {"ad_sys_epoll_wait", "epoll wait arguments", 3}, # null signal mask
+          {"ad_sys_epoll_wait", "epoll wait arguments", 2}, # signal mask size
+        }.each do |name, label, distance|
+          body = elf_instructions(reader, name)
+          n = body.index { |i| i.op == (x86 ? "syscall" : "svc") }.not_nil!
+          argument = body[n - distance]
+          elf_reject(path, target, helpers, objdump, label) do |bytes|
+            at = base.call(argument.section, argument.offset)
+            if x86
+              bytes[at + 1] ^= 1_u8
+            else
+              elf_put(bytes, at, reader.word(argument.section, argument.offset) ^ 0x20, 4)
             end
           end
         end

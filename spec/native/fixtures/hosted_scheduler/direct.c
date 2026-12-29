@@ -1,5 +1,7 @@
 #define _DARWIN_C_SOURCE
 #include "scalar_export.h"
+#include <dlfcn.h>
+#include <sys/event.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -8,9 +10,22 @@
 
 #define CHECK(e) do { if (!(e)) { fprintf(stderr, "direct:%d: %s\n", __LINE__, #e); _exit(1); } } while (0)
 static int victim = -1, spare = -1, calls, close_errno;
-/* Atomically replace the consumed descriptor number to catch a second close. */
+static int queue = -1;
+int kqueue(void)
+{
+    int (*create)(void) = dlsym(RTLD_NEXT, "kqueue");
+    CHECK(create && queue < 0);
+    return queue = create();
+}
 int close(int fd)
 {
+    if (queue >= 0 && fd == queue) {
+        int (*release)(int) = dlsym(RTLD_NEXT, "close");
+        CHECK(release);
+        queue = -1;
+        return release(fd);
+    }
+    /* Replace the consumed number atomically to catch a second close. */
     if (fd != victim || ++calls != 1 || dup2(spare, fd) != fd) _exit(90);
     if (close_errno) { errno = close_errno; return -1; }
     return 0;
@@ -45,7 +60,7 @@ int main(void)
         slot = p[0];
         out.value = out.detail = out.cleanup = -99;
         int status = flow(&slot, 10, &out);
-        CHECK(slot == -1 && calls == 1 && fcntl(victim, F_GETFD) >= 0);
+        CHECK(queue == -1 && slot == -1 && calls == 1 && fcntl(victim, F_GETFD) >= 0);
         if (n == 0) CHECK(status == FLOW_OK && out.value == -1 && out.detail == 0 && out.cleanup == 0);
         if (n == 1) CHECK(status == FLOW_SHORT && out.value == 0 && out.detail == 1 && out.cleanup == 0);
         if (n == 2) CHECK(status == FLOW_SHORT && out.value == 0 && out.detail == 2 && out.cleanup == EINTR);
@@ -56,6 +71,6 @@ int main(void)
     CHECK(fcntl(p[0], F_SETFL, O_NONBLOCK) == 0 && write(p[1], bytes, 3) == 3);
     victim = p[0]; calls = 0; close_errno = EIO; slot = p[0];
     CHECK(flow(&slot, 0, &out) == FLOW_CLOSE && slot == -1 && calls == 1);
-    CHECK(out.value == 0 && out.cleanup == EIO && fcntl(victim, F_GETFD) >= 0);
+    CHECK(queue == -1 && out.value == 0 && out.cleanup == EIO && fcntl(victim, F_GETFD) >= 0);
     return 0;
 }

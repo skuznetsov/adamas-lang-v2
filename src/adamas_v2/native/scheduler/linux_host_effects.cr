@@ -15,12 +15,16 @@ module AdamasV2
       helpers = Set(String).new
       expected = Set(String).new
       if @io
-        expected << "ad_sys_flags" << "ad_sys_close"
+        expected << "ad_sys_flags"
         expected << "ad_sys_read" if @read
         expected << "ad_sys_write" if @write
       end
+      expected << "ad_sys_close" if @io || watches?
       expected << "ad_sys_poll" if @io || @timer
       expected << "ad_sys_clock" if @timer
+      if watches?
+        expected << "ad_sys_epoll_create" << "ad_sys_epoll_ctl" << "ad_sys_epoll_wait"
+      end
       ir.each_line do |line|
         if group = line.match(/\Aattributes (#\d+) = \{ .*?\bsspreq\b/)
           protected_groups << group[1]
@@ -30,6 +34,7 @@ module AdamasV2
           name = definition[1]
           if name.starts_with?("ad_sys_")
             return "unexpected kernel helper #{name}" unless line.starts_with?("define internal ") && expected.includes?(name)
+            return "invalid epoll helper signature in #{name}" unless epoll_signature?(name, line)
             helpers << name
           end
         end
@@ -80,6 +85,23 @@ module AdamasV2
       name.matches?(/\Allvm\.s(add|sub|mul)\.with\.overflow\.i32\z/)
     end
 
+    private def watches? : Bool
+      @read || @write || @watch
+    end
+
+    private def epoll_signature?(name : String, line : String) : Bool
+      case name
+      when "ad_sys_epoll_create"
+        !watches? || line.matches?(/\Adefine internal i32 @ad_sys_epoll_create\(\) #\d+ \{\z/)
+      when "ad_sys_epoll_ctl"
+        !watches? || line.matches?(/\Adefine internal i32 @ad_sys_epoll_ctl\(i32 noundef %\d+, i32 noundef %\d+, i32 noundef %\d+, ptr noundef %\d+\) #\d+ \{\z/)
+      when "ad_sys_epoll_wait"
+        !watches? || line.matches?(/\Adefine internal i32 @ad_sys_epoll_wait\(i32 noundef %\d+, ptr noundef %\d+, i32 noundef %\d+, i32 noundef %\d+\) #\d+ \{\z/)
+      else
+        true
+      end
+    end
+
     private def template?(name : String, line : String) : Bool
       block = line.match(/\A  %\d+ = call i64 asm sideeffect "([^"]+)", "([^"]+)"\(([^()]*)\) #\d+, !srcloc !\d+\z/)
       return false unless block
@@ -97,6 +119,14 @@ module AdamasV2
         when "ad_sys_clock"
           sequence << "movl $$7, %edi"
           registers, count = "={ax},{si},~{rdi}", 1
+        when "ad_sys_epoll_create"
+          sequence << "movl $$524288, %edi"
+          registers, count = "={ax},~{rdi}", 0
+        when "ad_sys_epoll_ctl"
+          registers, count = "={ax},{di},{si},{dx},{r10}", 4
+        when "ad_sys_epoll_wait"
+          sequence.concat(["xorl %r8d, %r8d", "movl $$8, %r9d"])
+          registers, count = "={ax},{di},{si},{dx},{r10},~{r8},~{r9}", 4
         when "ad_sys_close"
           registers, count = "={ax},{di}", 1
         else
@@ -115,6 +145,14 @@ module AdamasV2
         when "ad_sys_clock"
           sequence << "mov x0, #7"
           registers, count = "={x0},{x1}", 1
+        when "ad_sys_epoll_create"
+          sequence << "mov x0, #524288"
+          registers, count = "={x0}", 0
+        when "ad_sys_epoll_ctl"
+          registers, count = "={x0},{x1},{x2},{x3},{x0}", 4
+        when "ad_sys_epoll_wait"
+          sequence.concat(["mov x4, #0", "mov x5, #8"])
+          registers, count = "={x0},{x1},{x2},{x3},{x0},~{x4},~{x5}", 4
         when "ad_sys_close"
           registers, count = "={x0},{x0}", 1
         else
@@ -138,8 +176,17 @@ module AdamasV2
         caller == (name == "ad_sys_read" ? "ad_read_progress" : "ad_write_progress") && result == "i64" &&
           args.matches?(/\Ai32 noundef %\d+, ptr noundef %\d+, i64 noundef %\d+\z/)
       when "ad_sys_flags", "ad_sys_close"
-        caller == (name == "ad_sys_flags" ? "ad_execute" : "ad_drop_fd") && result == "i32" &&
+        (caller == (name == "ad_sys_flags" ? "ad_execute" : "ad_drop_fd") ||
+          name == "ad_sys_close" && watches? && caller == "ad_reactor_close") && result == "i32" &&
           args.matches?(/\Ai32 noundef %\d+\z/)
+      when "ad_sys_epoll_create"
+        watches? && caller == "ad_reactor_open" && result == "i32" && args.empty?
+      when "ad_sys_epoll_ctl"
+        watches? && caller == "ad_reactor_update" && result == "i32" &&
+          args.matches?(/\Ai32 noundef %\d+, i32 noundef %\d+, i32 noundef %\d+, ptr noundef %\d+\z/)
+      when "ad_sys_epoll_wait"
+        watches? && caller == "ad_reactor_wait" && result == "i32" &&
+          args.matches?(/\Ai32 noundef %\d+, ptr noundef %\d+, i32 noundef %\d+, i32 noundef %\d+\z/)
       else
         false
       end
