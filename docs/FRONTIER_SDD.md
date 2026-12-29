@@ -63,6 +63,8 @@ with sends scheduled independently of preceding replies.
 worker deadlines at fixed CPU credit and request times.
 [Worker completion and poll](#io-wake-finish) shows why ordering
 wait returns cannot establish that the first group has finished.
+[First returns with and without traffic](#io-wake-grid) tests
+the spacing of two worker groups in 10 µs steps.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -5645,6 +5647,169 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     transition in 10 µs steps and compare with the same workers
     without socket traffic. Check whether first-return spacing
     still changes abruptly before attributing it to the reactor.
+
+<a id="io-wake-grid"></a>
+
+58. **Probe the 500–550 µs interval with and without socket
+    traffic.** The first capture did not reproduce the large Step
+    57 change. The second had at most one joint match per contrast
+    against 500 µs. The location of a threshold and the role of
+    traffic remain unresolved.
+
+    **Control.** Keep Step 57's twelve workers, CPU credit,
+    qualified waits and finish observations. Change only the
+    worker's accepted offsets to 500 through 550 µs by 10 µs.
+    On the same shared Darwin arm64 host, run two schedules
+    (580029 and 580731), each with three randomized six-row
+    Williams squares. In each row keep slot order and starting
+    jitter fixed. Pair each traffic window with an adjacent
+    window using a fresh worker process and no workload sockets,
+    client or server. Run the control first in nine of eighteen
+    rows per schedule. Its controller uses pipes and sleeps.
+    Only traffic windows run the four long-lived Unix streams.
+    Worker CPU is the matching target. Total CPU can differ.
+
+    In each 120 ms slot, use the A period containing the first
+    scheduled send or the corresponding control anchor. For
+    control, add the row jitter to the first A deadline at
+    least 8 ms after the opening mark. Require all twelve
+    qualified returns and their next credit observations to
+    complete a cycle. Return timestamps do not identify the
+    kernel wake instant. Use the traced Step 43 job and its
+    corresponding control position as the primary comparison.
+
+    The pre-row host screen passed 17 of 18 times in the
+    first capture. Its 240 s allowance expired before the
+    last row. All eighteen rows of capture 2 started with
+    competing Crystal compiler activity. In capture 2, 102
+    traffic and 98 control windows out of 108 each missed
+    6,000 qualified returns/s by more than 120/s. Two
+    traffic windows had no wait attempts. Keep their service
+    results in assigned counts only. Median anchor offsets
+    from opening marks were 10.5 and 9.1 ms with traffic
+    and without in capture 1, then 19.2 and 9.0 ms in
+    capture 2. Slot position does not ensure equal timing.
+
+    **Observed levels.** For each group take the first return
+    relative to its own deadline. Spacing measures first A
+    return to first B return within each cycle. Times below
+    are medians of available row medians in µs before matching.
+    T and C denote traffic and control. Each has 360 scheduled
+    cycles per cell.
+
+    | Capture | Offset µs | Traffic A / B late | Spacing | Control A / B late | Spacing | Cycles T / C |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 500 | 273.9 / 292.5 | 512.5 | 292.6 / 300.3 | 505.2 | 326 / 318 |
+    | 1 | 510 | 268.0 / 288.1 | 515.6 | 287.6 / 295.1 | 515.8 | 309 / 317 |
+    | 1 | 520 | 276.1 / 293.2 | 524.9 | 295.9 / 295.3 | 521.3 | 298 / 311 |
+    | 1 | 530 | 243.5 / 275.4 | 548.9 | 271.5 / 277.3 | 535.7 | 301 / 334 |
+    | 1 | 540 | 264.2 / 261.4 | 547.2 | 292.3 / 297.1 | 544.6 | 277 / 320 |
+    | 1 | 550 | 269.5 / 288.4 | 553.4 | 287.4 / 292.8 | 555.1 | 293 / 287 |
+    | 2 | 500 | 189.0 / 312.9 | 616.6 | 224.5 / 275.8 | 527.3 | 65 / 171 |
+    | 2 | 510 | 172.6 / 308.4 | 671.2 | 174.4 / 274.6 | 561.3 | 66 / 121 |
+    | 2 | 520 | 226.1 / 269.4 | 559.1 | 186.9 / 225.5 | 588.1 | 98 / 137 |
+    | 2 | 530 | 130.1 / 234.8 | 610.1 | 195.4 / 260.2 | 570.9 | 64 / 116 |
+    | 2 | 540 | 175.9 / 215.4 | 602.8 | 176.7 / 226.8 | 554.4 | 80 / 116 |
+    | 2 | 550 | 170.8 / 264.2 | 652.9 | 233.7 / 280.1 | 568.8 | 71 / 116 |
+
+    **Paired changes.** Subtract the scheduled offset from
+    observed spacing within each cycle. Take each slot median
+    and subtract its 500 µs counterpart within the same row.
+    Report median changes in µs. The difference column uses
+    within-row changes. Keep both arms on identical rows.
+    Require Step 57's worker CPU, rate, duration and count
+    limits jointly over the four windows and slots, plus at
+    least 19 of 20 complete cycles in every slot. Show all
+    available changes and the matched comparison omitting
+    the first two cycles as separate sensitivity checks.
+
+    | Capture | Offset µs | Rows | Traffic Δ | Control Δ | Paired ΔT−ΔC | All ΔT / ΔC | Skip two ΔT / ΔC |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 510 | 6 | -3.9 | -2.5 | -2.2 | -1.3 / -1.3 | -8.2 / -2.3 |
+    | 1 | 520 | 9 | -8.2 | -2.8 | -13.0 | -3.6 / -3.9 | -7.5 / -3.1 |
+    | 1 | 530 | 2 | -39.9 | -1.4 | -38.5 | -2.0 / -1.1 | -35.0 / -1.3 |
+    | 1 | 540 | 9 | -7.2 | 0.6 | -4.5 | -2.4 / -0.9 | -9.0 / 0.1 |
+    | 1 | 550 | 5 | -9.7 | -0.2 | -12.8 | -5.7 / 0.1 | -9.7 / -2.0 |
+    | 2 | 510 | 0 | – | – | – | 52.3 / 65.5 | – / – |
+    | 2 | 520 | 0 | – | – | – | -10.0 / 1.5 | – / – |
+    | 2 | 530 | 1 | 49.2 | 9.0 | 40.2 | 64.6 / 9.0 | 69.1 / 6.8 |
+    | 2 | 540 | 0 | – | – | – | -31.1 / 3.6 | – / – |
+    | 2 | 550 | 0 | – | – | – | 76.4 / 2.6 | – / – |
+
+    A large shift requires eight rows, a median change of at
+    least +200 µs and at least 75% above +100 µs. Both offset
+    orders, both traffic orders, every single-row omission
+    and all available assignments must have positive medians.
+    Require both captures at this and all higher tested
+    offsets. These are practical criteria for the Step 57
+    observation. They do not establish equivalence or a
+    threshold outside this range.
+
+    In capture 1 no matched row exceeded +100 µs in either arm for
+    any comparison against 500. For 500 → 550, all six B pre-call
+    timestamps were at least 100 µs early in all 400 complete
+    cycles on the five joint rows. A finished by first B return in
+    0 → 34 of 100 traffic cycles and 0 → 49 of 100 control cycles.
+    Using Step 57's traffic-only admission and pooled cycle
+    medians on eight rows, B was already 299 µs late at 500, then
+    288 µs late at 550. Previously it was 20 → 484 and 29 → 472
+    µs. The starting condition itself did not recur.
+
+    **Service.** Compare 500 → 550 µs on the intersection
+    of passing repetitions across four servers and on all
+    assigned rows. Use two traffic windows per comparison with
+    all 112 scheduled groups including overlaps. Counts are
+    strictly above 100 µs from fourth send return to first
+    server write return in traced jobs or from due time to
+    validation of all four replies in ordinary jobs.
+
+    | Capture | Endpoint | Rows | Groups each | Adamas 43 | Go | Rust / Tokio | Adamas 42 |
+    | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | 1 | write | Common | 896 | 113 → 70 | 63 → 74 | 95 → 80 | 57 → 36 |
+    | 1 | write | Assigned | 2016 | 412 → 494 | 318 → 473 | 390 → 375 | 474 → 322 |
+    | 1 | validation | Common | 672 | 106 → 32 | 98 → 61 | 78 → 71 | 115 → 37 |
+    | 1 | validation | Assigned | 2016 | 550 → 549 | 737 → 586 | 704 → 735 | 620 → 498 |
+    | 2 | write | Common | 0 | – | – | – | – |
+    | 2 | write | Assigned | 2016 | 663 → 673 | 497 → 583 | 621 → 555 | 790 → 623 |
+    | 2 | validation | Common | 112 | 10 → 12 | 70 → 55 | 22 → 12 | 6 → 18 |
+    | 2 | validation | Assigned | 2016 | 875 → 939 | 1025 → 1034 | 1141 → 933 | 1045 → 909 |
+
+    In capture 1 the change in Adamas slow writes reversed with
+    the population, from 113 → 70 on common rows to 412 → 494 over
+    all assignments. No offset passed the Step 57 reduction rule
+    for either endpoint across both captures. The second capture
+    shared no write rows and one validation row. These counts
+    cannot rank the languages.
+
+    **Checks.** Linked ARM64 shows Step 43's direct
+    `kevent64` (`x16 = 369`, `svc #0x80`) and Step 42's
+    `kevent` (363). Go 1.27.5 with one P calls
+    `runtime.kevent.abi0`. Rust 1.100.1 with single-thread
+    Tokio 1.55.1 uses Mio and `kevent`. All offsets used the
+    same executables. The 313-instruction worker body retained
+    its 8,192-step loop and `mach_wait_until`. Static paths
+    establish neither timer delivery nor instruction cost.
+
+    Separate decoders checked 216 traffic and 216 control
+    windows, 1,728 jobs, 1,728 control slots and 193,536
+    measured timelines. Native checks covered 884,736 replies
+    including warmups and 6,912 EOFs. The pinned compilers
+    reproduced twelve `no alloc` objects and headers with only
+    stack guard data unresolved. Heap observer controls and
+    24 measured calls passed. Controlled cases matched
+    1,840,445 FIFO turns, including input tests with 96
+    cancellations, 1,123 short reads and 553 overflows.
+    Error precedence, sanitizers and rejection of twelve
+    runtime mutations held. This evidence excludes host
+    setup, foreign runtimes, kernel allocations and untested
+    interleavings. No compiler or scheduler changes.
+
+    Refresh after changes to the binaries, clocks, machine,
+    OS, toolchain or protocol. Next, isolate the starting
+    condition. On a quiet host repeat 500 and 550 µs with fixed
+    launch phase and vary the period while retaining the CPU
+    fraction. Check both groups' first-return lateness before
+    attributing the spacing to the reactor.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
