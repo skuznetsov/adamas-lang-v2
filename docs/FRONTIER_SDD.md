@@ -51,6 +51,8 @@ streams and early reads of replies under a common deadline.
 before the first receive poll and check the effect of client sleep.
 [Background CPU load](#io-load) compares server wake-up and validation
 at matched delays before poll, including recovery after unloading.
+[Matched CPU budgets](#io-cpu-match) compare nine and twelve workers
+at equal rates and in separate fixed-duration accounting intervals.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -4632,6 +4634,206 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     Keep the two zero controls and the common write sample.
     Refresh on compiler, runtime, instrumentation, traffic, OS
     or hardware changes. This run used macOS 26.7.3 on one host.
+
+<a id="io-cpu-match"></a>
+
+52. **Compare nine and twelve workers at matched CPU budgets.**
+    At six CPU on this M2 Max, twelve workers did not give a
+    consistent improvement in Adamas wait exit. The sign changed
+    with the refill period. Keep the runtime unchanged. The
+    near-saturation comparison needs more matched repetitions.
+
+    **Separate the rate from the number of workers.** Reuse
+    step 51's linked servers and client, four Unix streams, a
+    128 µs pause, 16 priming and 112 measured groups. Alternate
+    a 12 µs spin before poll with immediate poll. Use separate
+    runs for wait and write stamps, ordinary validation and
+    client CPU. In four sets of four repetitions, bracket four
+    adjacent 9/12 pairs with zero added workers. Balance policy
+    positions, transitions and worker order. Keep the shuffled
+    job list identical within each repetition.
+
+    One CPU means a second of summed worker thread CPU per wall
+    second. Stagger absolute refill boundaries and carry credit
+    across stalls. Match both rates within 0.05 CPU of target
+    and of each other. Require agreement with the process clock
+    within 0.05 and start/stop edges below 2% of wall time.
+    Keep all assigned results separately. Match the same ordinal
+    within 42 ns of actual pre-poll delay. Apply step 47's
+    earliest full-return rule on both sides. Keep negative
+    offsets. Both primary median delays were 12 µs.
+
+    Times are µs. The first column gives target CPU and period
+    in ms. A and B mean nine and twelve workers, or opening
+    and closing zero. CPU and exit levels are medians. Exit
+    starts at the last send return. Δ is the median across
+    repetitions of within-repetition median paired changes,
+    B minus A. Earlier counts negative repetitions. From first
+    moves the origin of Δ to the first send entry.
+
+    | CPU / ms | Reps | CPU A | CPU B | Pairs | Exit A | Exit B | Δ | Earlier | From first |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 6 / 0.5 | 15 | 5.999 | 5.998 | 1,617 | 8.708 | 9.667 | +2.334 | 6/15 | +1.542 |
+    | 6 / 2 | 14 | 5.997 | 5.995 | 1,493 | 9.125 | 8.083 | −0.646 | 7/14 | −0.500 |
+    | 7.5 / 0.5 | 6 | 7.496 | 7.498 | 641 | 16.167 | 3.250 | −9.709 | 5/6 | −7.958 |
+    | Free | 16 | 7.991 | 8.170 | 1,612 | 2.792 | 1.334 | −0.250 | 11/16 | −0.385 |
+    | Zero | 16 | 0.000 | 0.000 | 1,763 | 5.208 | 5.292 | +0.271 | 7/16 | +0.125 |
+
+    **Test the direction.** The primary rate gap had a median
+    of 0.00078 CPU and a maximum of 0.01306. The thread sum
+    and process rate differed by less than 0.001 CPU. Exit
+    changed by −2.833, +0.625, +2.791 and +3.313 µs across the
+    four sets. The 13 repetitions shared by both six-CPU
+    policies gave +0.166 and −1.458 µs. With 2 ms refills
+    the two worker orders disagreed, +0.167 and −1.543 µs.
+
+    The following checks use the primary 0.5 ms period at
+    six CPU. Invocation additionally requires the process rate
+    during each complete client call to be within 0.25 CPU of
+    target and of its counterpart. Assigned keeps every window.
+    Immediate poll removes the spin and the delay filter.
+
+    | Check | Reps | Pairs | Exit A | Exit B | Δ | 9 first Δ | 12 first Δ |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | CPU gap ≤ 0.01 | 14 | 1,508 | 8.667 | 9.708 | +2.396 | +5.208 | +2.334 |
+    | Invocation | 14 | 1,509 | 8.583 | 10.125 | +2.396 | +5.208 | +2.334 |
+    | Exact delay | 15 | 1,610 | 8.708 | 9.688 | +2.459 | +2.708 | +2.459 |
+    | Any delay | 15 | 1,654 | 8.708 | 9.667 | +2.333 | +2.917 | +2.333 |
+    | All assigned | 16 | 1,721 | 8.833 | 9.459 | +1.250 | +2.687 | +0.625 |
+    | Immediate poll | 15 | 1,645 | 8.333 | 6.834 | +0.291 | −0.896 | +0.291 |
+
+    Unregulated workers had a median absolute gap of 0.504 CPU.
+    Only one pair matched within 0.10 CPU. The large difference
+    between step 51's unregulated medians did not repeat here.
+    At 7.5 CPU just six pairs qualified, two with nine first.
+    The apparent gain is exploratory. Including all sixteen
+    assigned pairs gave −3.042 µs at this setting.
+
+    **Compare the same ordinals across servers.** At six CPU
+    with 0.5 ms refills, the selected wait samples retained
+    1,617 Adamas, 1,382 Go, 1,435 Tokio and 894 step 42 pairs.
+    For the cross-server comparison require all eight actual
+    delays to fit within 42 ns without a wait filter. W is the
+    first server write return from final send return in 1,527
+    shared trace pairs. V is ordinary validation from first
+    send entry in 1,510 shared pairs. Levels are p50 unless
+    marked. Go 1.27.5 uses one P. Rust 1.100.1 uses Tokio
+    1.55.1 on one thread.
+
+    | Server | W9 | W12 | W Δ | V9 | V12 | V Δ | V9 p95 | V12 p95 |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Adamas | 22.417 | 22.625 | +2.896 | 43.417 | 35.459 | −2.521 | 133.500 | 125.458 |
+    | Go | 22.417 | 21.500 | −0.145 | 47.792 | 53.042 | +5.771 | 87.792 | 174.292 |
+    | Rust / Tokio | 16.917 | 19.375 | +3.250 | 40.437 | 32.542 | −1.792 | 134.083 | 89.208 |
+    | Step 42 | 21.417 | 20.375 | −1.416 | 36.688 | 33.750 | −1.584 | 98.167 | 119.875 |
+
+    Adamas wrote later in 11 of 15 repetitions and finished
+    validation earlier in 12. Subtracting times from these
+    distinct executions would not isolate client cost.
+    At 2 ms the validation p95 rose on all four servers.
+    Adamas went from 189.417 to 531.000 µs. Its wait exit p95
+    went from 55.334 to 95.916 µs at 0.5 ms and from 148.166
+    to 296.250 µs at 2 ms. Median host busy was 11.31–11.48
+    of twelve CPUs across the four paced six-CPU settings.
+    Median worker wait requests per second rose from 17,073
+    to 23,147 at 0.5 ms and from 4,431 to 5,878 at 2 ms.
+    These counts do not measure actual context switches.
+
+    **Match absolute CPU time as well.** Only four of fifteen
+    primary pairs agreed within 2% on total background process
+    CPU per unpadded Adamas trace invocation. Matching on
+    duration can select on the outcome. Run three new sets of
+    four balanced repetitions at six CPU. Give each
+    call 90 ms, retaining worker pressure after validation
+    until the next boundary. Measure all 112 groups even on
+    overrun. Exclude the pad from latency. Keep the original
+    window and active invocation rate checks. Require each
+    interval within 2% of 90 ms, process CPU within 2% of
+    540 ms per slot and summed thread CPU within 2% of 4.32 s
+    per eight-call window. For both CPU amounts the larger
+    side may exceed the smaller by at most 2%.
+
+    These are selected wait exits by server and refill period
+    in ms. Samples with fewer than eight repetitions or just
+    one worker order are exploratory. The event populations
+    differ. Compare each server to itself across counts.
+
+    | Period | Server | Reps | Pairs | Exit 9 | Exit 12 | Δ | 9 p95 | 12 p95 |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 0.5 | Adamas | 10 | 1,086 | 8.896 | 8.708 | −1.021 | 57.750 | 70.500 |
+    | 0.5 | Go | 8 | 760 | 8.230 | 7.542 | −1.437 | 28.709 | 29.291 |
+    | 0.5 | Rust / Tokio | 10 | 1,050 | 7.541 | 7.417 | −0.709 | 24.334 | 27.000 |
+    | 0.5 | Step 42 | 10 | 846 | 7.229 | 7.500 | +0.177 | 18.875 | 31.750 |
+    | 2 | Adamas | 7 | 755 | 7.958 | 8.083 | +0.146 | 18.959 | 44.250 |
+    | 2 | Go | 7 | 533 | 6.917 | 7.250 | +0.021 | 22.750 | 29.542 |
+    | 2 | Rust / Tokio | 6 | 601 | 6.292 | 6.750 | +0.146 | 16.833 | 25.209 |
+    | 2 | Step 42 | 8 | 652 | 6.230 | 6.583 | +0.167 | 17.333 | 17.209 |
+
+    At 0.5 ms, the ten retained Adamas pairs split evenly
+    by order. Median slot CPU was 541.417 and 541.610 ms,
+    maximum pair gap 1.562%. Median active rates were 6.0005
+    and 6.0003 CPU. Seven exits moved earlier by repetition.
+    Both orders gave negative medians. Including all twelve
+    gave −0.813 µs. Median host busy fell to 10.60 and 10.70
+    CPUs. The padding also changes the spacing between jobs.
+    The reversal cannot be attributed to charge matching alone.
+
+    The first write also changed sign, −2.198 µs in 824
+    shared pairs over eight repetitions. Ordinary validation
+    gave +0.041 µs in 737 pairs over just seven repetitions.
+    At 2 ms only four shared write and three validation
+    repetitions survived. The broad validation tail increase
+    from the main run remains unconfirmed. The Adamas wait
+    p95 rose in both 0.5 ms runs, despite opposite median
+    changes. Worker wait requests rose from 17,915 to 23,918
+    per second in the fixed 0.5 ms comparison.
+
+    **Challenge the pooled tail.** In a follow-up, remove each
+    repetition in turn. The pooled 0.5 ms Adamas wait p95
+    difference stayed positive in the main run, but ranged
+    from −17.292 to +45.833 µs in the fixed run. Only five
+    of ten fixed repetitions had a higher p95. The common
+    first-write p95 increased on all four servers in the fixed
+    run. For Adamas it moved from 44.917 to 92.375 µs with
+    8 versus 36 writes past 100 µs out of 824. Its pooled
+    increase survived every single omission, yet only four
+    of eight repetitions had a higher p95. A few bursts can
+    move the pooled result without a typical slowdown.
+
+    **Linked arm64.** Both sides execute the same binaries.
+    Adamas loads 369 into `x16` at `0x100003ee4` and enters
+    `kevent64` with `svc #0x80`. Step 42 loads 363. Normalized
+    read, read-progress, write syscall and wake bodies match
+    across the two Adamas versions. The complete reactor wait
+    differs. Go branches to `runtime.kevent.abi0` and Tokio
+    reaches `kevent` via Mio. The client reaches the same poll
+    at `0x1000020d4`. Only the pressure process adds the CPU
+    clock check after 8,192 dependent `madd` and `eor` steps
+    and the conditional `mach_wait_until` at `0x100000c8c`.
+    The wait timestamp follows the call in user space. It
+    cannot isolate wake-up in the kernel or name a core class.
+
+    **Safety and replay.** Across both captures, all 4,224
+    calls checked 2,162,688 replies and 16,896 EOFs. The pinned
+    compilers reproduced twelve release objects and headers
+    byte for byte. Both functions keep `no alloc`. The only
+    unresolved import was stack guard data. Observed Adamas
+    exports kept allocation and release counters flat. Heap
+    controls and 24 probe calls passed. Controlled comparisons
+    matched 1,840,445 FIFO turns including 96 cancellations,
+    1,123 short and 553 overflow outcomes. Twelve runtime
+    mutants were rejected. Sixteen client cases passed at O0,
+    O2 and under ASan/UBSan. These checks exclude host setup,
+    diagnostic heap use, kernel allocation, other runtimes and
+    untested interleavings.
+
+    Separate parsers reproduced 443 main and 32 fixed-duration
+    cells from raw clocks, including budget decisions, ordinal
+    support, paired medians and tails. Next hold the rate and
+    duration fixed while varying the timing of worker wake-ups
+    and measuring the tail by repetition. Refresh on changes to
+    the compiler, runtime, client, probes, traffic, OS or host.
+    This evidence covers macOS 26.7.3 on a shared M2 Max.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
