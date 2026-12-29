@@ -45,6 +45,8 @@ retry for the same byte and measure how often each path occurs.
 writes and client observations for the same group of ready sockets.
 [Client receive policy](#io-client) measures how bounded reads change
 client CPU, reply latency and the timing of an unchanged server.
+[Client time budgets](#io-budget) compare clock spin, probes on idle
+streams and early reads of replies under a common deadline.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -4204,6 +4206,144 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     Refresh after changes to traffic, instrumentation, compiler,
     scheduler, OS or hardware. Timings cover macOS 26.7.3 on an
     M2 Max. Linux remains open.
+
+<a id="io-budget"></a>
+
+49. **Give the client a common deadline.** In the step 48
+    workload, spinning on the clock alone reproduced the large
+    shift in server wait exit. Neither a receive syscall nor a
+    shared descriptor was necessary. Keeping the client runnable
+    and delaying its first blocking poll still move together.
+    Keep immediate poll as the reference. No server path changed.
+
+    **Fix the comparison.** Use the same linked client, a fixed
+    executable per server and fresh Unix streams per call. After
+    the last send returns, either spin, probe one unrelated empty
+    stream, rotate over N unrelated empty streams or read the real
+    replies. Create all N extra pairs in every policy and require
+    EAGAIN before and after the run. Use one-byte nonblocking
+    receives. Retire each successful socket. Stop launching probes
+    when the clock reaches 500 ns before the deadline. Spin out
+    the balance, then poll unresolved sockets. If all replies arrive
+    directly, stamp validation before padding and charge the full
+    window separately. Keep overruns and every fallback.
+
+    The primary case uses four streams, consecutive sends, a
+    128 µs pause and an 8 µs budget. Poll now is a separate
+    zero-budget reference. Rotate all five policies through all
+    positions twice in each of two shuffled series. Prime 16 of
+    128 exchanges. Times below are medians of 20 call means in µs
+    from first send through reply validation. CPU uses separate
+    client-thread runs from the writable check through validation
+    and padding. Both exclude the pause.
+
+    | Server | Poll now | Spin | Idle × 1 | Idle × N | Replies | Poll CPU | Replies CPU |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Step 42 | 11.771 | 13.863 | 14.101 | 13.996 | 14.266 | 7.384 | 15.057 |
+    | Adamas | 13.085 | 14.057 | 14.034 | 14.085 | 13.909 | 7.513 | 15.101 |
+    | Go 1.27.5, one P | 16.694 | 16.809 | 16.809 | 16.745 | 17.552 | 11.395 | 17.974 |
+    | Rust 1.100.1, Tokio 1.55.1, current thread | 15.628 | 14.911 | 14.974 | 14.866 | 14.667 | 10.937 | 15.678 |
+
+    With Adamas, active reads took 0.865 µs longer than immediate
+    poll by paired median, losing 16 of 20 pairs. Against spin,
+    the change was −0.123 µs with 11 wins. Its sign reversed
+    between series (−0.203 and +0.096 µs). Against one idle
+    stream it was −0.077 µs. All 122 fully direct exchanges came
+    in the second series, 82 in one call. The other 2,118 needed
+    poll, including 187 after partial success. CPU for spin and
+    the two idle controls was 15.029, 15.105 and 15.055 µs.
+    Reading replies used more CPU than poll in all 20 pairs on
+    each server. Equal deadlines do not imply equal CPU work.
+
+    **Locate the shift.** Apply the step 47 first-return rule in
+    separate traces at the same series, repetition and ordinal.
+    Require all four reads pending and exactly those four events
+    on the first positive return across all 20 combinations.
+    Never replace a split with a later full return. Of 2,240 groups,
+    2,151 matched. The table gives median µs from the return of
+    the last send to the server wait exit stamp. The last two
+    columns use the same origin for the final write stamp.
+
+    | Server | Poll now | Spin | Idle × 1 | Idle × N | Replies | Last write, poll | Last write, replies |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Step 42 | 1.958 | 5.083 | 5.083 | 5.083 | 5.042 | 5.583 | 9.667 |
+    | Adamas | 1.958 | 5.125 | 5.167 | 5.125 | 5.125 | 5.584 | 9.834 |
+    | Go | 2.250 | 5.125 | 5.125 | 5.125 | 5.083 | 9.625 | 12.875 |
+    | Rust / Tokio | 2.250 | 5.083 | 5.125 | 5.083 | 5.125 | 8.292 | 11.375 |
+
+    With Adamas, wait exit moved later than immediate poll in
+    19 of 20 pairs with spin and all 20 with active reads. The
+    median within-call shifts were +3.073 and +3.146 µs. All five
+    Adamas exit medians held in 2,101 groups with sends completed
+    by exit and every window within 125 ns of its target. In 809
+    matches every probing client saw only EAGAIN. At 4 µs this
+    stricter miss test retained 2,018 groups. Adamas wait exit
+    measured 2.000 µs with poll and 5.208, 5.208, 5.209 and
+    5.208 µs with the four active policies. A small residual
+    difference between policies remains possible. Group matching
+    favors coalesced events. The step 47 clock boundaries and
+    distinction between read watches and application reads apply.
+
+    **Check for a proportional delay.** As a sensitivity check,
+    hold the same 1,903 ordinals across all five budgets and
+    all 20 server and client combinations. With pure spin for
+    2, 4, 8, 12 and 16 µs, Adamas exit after sends measured
+    5.584, 5.209, 5.125, 5.208 and 5.167 µs. At 16 µs the
+    server exited before the client deadline in 1,902 cases.
+    The server need not wait for the client to enter poll.
+    In the primary matches the interval from wait exit to final
+    write also grew from 3.583 µs with poll to 4.541 with spin
+    and 4.666 with active reads.
+
+    **Change the budget and traffic.** On four streams, Adamas
+    still polled in all 2,240 exchanges at both 2 and 4 µs.
+    At 12 µs only 46 needed poll. Validation took 12.567 µs vs
+    13.081 with poll, winning 17 pairs. The harness added a
+    median 1.625 µs of artificial spin after validation across
+    rounds. With that padding the client remained occupied for
+    14.194 µs and lost 17 pairs. CPU was 15.462 vs 7.585 µs.
+    At 16 µs, validation took 12.250 µs and padded time reached
+    18.139 µs. A shorter time to the last byte need not increase
+    throughput under a fixed budget.
+
+    At an 8 µs budget and 32 µs pause, one Adamas stream took
+    7.055 µs with poll and 9.391 with active reads. On 16 streams
+    those times were 36.791 and 31.802 µs despite zero direct
+    bytes in both series. Spin alone took 32.046 µs. Go took
+    38.194 and 36.334 µs with poll and active reads, Tokio
+    34.176 and 32.346 µs. With four split sends Go led at
+    43.673 and 41.633 µs vs 57.340 and 57.113 for Adamas.
+
+    **Linked arm64 and checks.** Two conditional selects feed
+    one `recv` call at `0x1000021f0` with `w3 = 0x80`. After
+    `poll` the same stub takes zero flags. The spin loop reads
+    Mach time and scales ticks via `___udivti3`. A separate LLDB
+    sample reached a counter read with selector 3. The kernel
+    fallback exists. Adamas uses selector 369 for `kevent64`
+    vs 363 in step 42. Go brackets `runtime.kevent` with clock
+    calls. Tokio's Mio path includes return handling. These
+    instructions cannot establish a kernel scheduling decision.
+
+    Across 3,600 ordinary, 2,000 traced and 1,200 client CPU calls,
+    the harness checked 3,942,400 replies and 30,800 EOFs.
+    Nineteen client cases passed at O0, O2 and under ASan/UBSan.
+    Both Adamas functions retain `no alloc`. The pinned CLIs
+    reproduced 12 objects and headers byte for byte. Only stack
+    guard data was imported. Export allocation and release counts
+    stayed flat, with a separate 24-call check and positive controls.
+    Controlled runs matched 1,840,445 FIFO turns with 96 cancelled,
+    1,123 short and 553 overflow outcomes in the arrival tests.
+    All 12 runtime mutations were rejected. Coverage is limited to
+    the tested exports and logical boundaries. Client, host setup,
+    kernel memory, other runtimes and untested races are outside it.
+
+    Next compare spin with a timed blocking wait unrelated to
+    the sockets before the same receive poll. Match actual elapsed
+    windows and report oversleep and CPU. This can test whether
+    staying runnable matters when poll entry is equally delayed.
+    Refresh after changes to compiler, scheduler, instrumentation,
+    traffic, OS or hardware. Timings cover one shared M2 Max on
+    macOS 26.7.3. Linux remains open.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
