@@ -35,6 +35,8 @@ The [I/O cost study](#io-cost) separates raw readiness from useful
 progress and measures watch gathering and kernel waits.
 [Immediate Darwin sampling](#io-immediate) uses `kevent64` and isolates
 the effect of request timing on a four-socket workload.
+[Last-reader parking](#io-parking) separates a failed read, kernel
+waiting, the first dispatch and the last enqueue in a group.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -3595,6 +3597,129 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     policy. Recheck on compiler, SDK, kernel, workload or hardware
     changes. Revert the Darwin entry, verifier and fixtures together
     to roll back. Linux performance remains unmeasured.
+
+<a id="io-parking"></a>
+
+44. **Measure the last reader and the first wake batch.** This study
+    keeps `83e2c27d` and its FIFO policy unchanged. On an Apple M2 Max
+    with macOS 26.7.3, a failed final read through entry to an
+    indefinite wait took about 0.25–0.29 µs for four sockets. Most of
+    that interval was the read. The much larger interval inside the
+    wait includes time when the sender has yet to issue a request.
+
+    **Workload.** Reuse the step 43 binaries with 1, 4 or 16 persistent
+    Unix stream socket pairs. Prime the first round. After receiving
+    every reply, the peer spins for a target interval and sends one
+    byte per socket in order. Measure from the end of the actual pause,
+    before the first writable check, to the last verified reply. This
+    includes peer work and socket I/O. Each call contributes the mean
+    of 127 such exchanges after priming. Each cell below is the median
+    of 24 normal calls, one per permutation of the four hosts. The
+    confirmation series C used the same binaries as A and B. All
+    5,472 calls across 19 scenarios checked 4,902,912 replies, the
+    returned sums, wire transcripts and 38,304 EOFs.
+
+    | Sockets | Pause µs | Step 42 | Step 43 | Go | Rust / Tokio |
+    | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 32 | 8.63 | 8.93 | 12.15 | 10.74 |
+    | 4 | 0 | 17.30 | 19.64 | 15.99 | 11.01 |
+    | 4 | 2 | 17.71 | 19.40 | 18.52 | 16.86 |
+    | 4 | 8 | 15.68 | 21.22 | 20.16 | 23.08 |
+    | 4 | 32 | 15.74 | 19.70 | 25.82 | 22.49 |
+    | 4 | 128 | 19.84 | 21.43 | 27.35 | 23.83 |
+    | 16 | 32 | 100.83 | 48.13 | 53.89 | 39.79 |
+
+    Times are µs per exchange in C. Go 1.27.5 used one P, Rust
+    1.100.1 used Tokio 1.55.1 on the current thread. The peer clock
+    omits setup. Whole-call timings include descriptor setup in Go
+    and Tokio. Adamas sets nonblocking mode before its timer. Host
+    load varied substantially. At four sockets and zero delay the
+    step 43, Go and Tokio times were 22.07, 16.39 and 11.10 µs in A,
+    then 38.33, 44.34 and 41.30 µs in B. At 32 µs the step 43 median
+    paired time change against step 42 was +26%, +15% and +21% in
+    A, B and C. With four sparse sockets the corresponding changes
+    in whole-call time were −69%, −63% and −70%. Live pacing matters.
+
+    **Phase boundaries.** Capture each unprofiled C translation and
+    reproduce its exact release object before inserting clocks in
+    separate diagnostics. Time the last failed read with the ready
+    queue empty, publication of its waiter bit, entry to and return
+    from [the indefinite call](../src/adamas_v2/native/scheduler/reactor.c),
+    each successful read enqueue and the first subsequent FIFO pop.
+    Match the first wait with all readers parked for the same round
+    by completed byte counts and per-socket timestamps. Exclude later
+    partial waits from the first batch. Record their effect on the
+    last enqueue. Each duration is the median of 12 within-run medians
+    in µs. A row has at most 1,524 eligible waits.
+
+    | Readers | Pause µs | Read through entry | Inside wait | Return to first dispatch | Return to last enqueue | Whole first batch |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 32 | 0.27 | 38.27 | 0.46 | 0.46 | 1,524/1,524 |
+    | 4 | 0 | 0.27 | 13.04 | 1.69 | 1.71 | 1,374/1,521 |
+    | 4 | 2 | 0.27 | 13.94 | 1.63 | 1.67 | 1,262/1,519 |
+    | 4 | 8 | 0.29 | 22.00 | 1.92 | 2.12 | 1,286/1,523 |
+    | 4 | 32 | 0.25 | 43.71 | 1.56 | 1.60 | 1,188/1,524 |
+    | 4 | 128 | 0.25 | 141.75 | 1.69 | 1.79 | 1,173/1,524 |
+    | 16 | 32 | 0.29 | 46.01 | 3.63 | 11.52 | 42/1,522 |
+
+    The four-reader interval from EAGAIN to kernel entry measured
+    about one clock tick (42 ns). Its components are unresolved.
+    In all 1,524 four-reader samples at 32 µs, entry preceded the
+    first send. Bracketing that send with the shared monotonic clock
+    put the median interval from within the send to wait return
+    between 5.08 and 6.08 µs. This includes kernel and scheduling
+    work. A blocking-capable call alone cannot establish sleep.
+    Removing the per-read clocks changed the complete-batch share
+    from 78% to 91% here. Both probes measured 1.56 µs to first
+    dispatch. Live batch percentages are diagnostic observations.
+
+    **Controls.** After the 32 µs pause, delaying sockets 2–4 by
+    another 32 µs made 1,515 of 1,522 first batches singletons.
+    The first dispatch took 0.85 µs after return, the last enqueue
+    35.46 µs. The lighter probe saw 1,516 singletons in 1,522 waits.
+    In a separate control, hold kernel entry back by 128 µs and
+    accept only complete batches whose final send had already
+    returned. From wait return to first dispatch the lighter probe
+    measured 0.79, 3.02 and 9.90 µs at 1, 4 and 16 readers. These
+    include decoding, reads and enqueues. The deliberate hold changes
+    execution conditions and is outside that interval. Preloading
+    all requests produced zero waits. Of 190 separate profiles, the
+    four-reader zero-delay medians showed 0 and 127 blocking calls
+    for steps 42 and 43 respectively. At 128 µs they were 124 and 127.
+    Parking frequency alone does not explain the time difference.
+
+    **Linked arm64 and correctness.** Adamas selects the immediate
+    flag with `cset w5, eq`. For this indefinite wait x5 and x6 are
+    zero at `svc #0x80` with selector 369. The failed read reaches
+    `ad_watch_io`, which publishes the waiter bit with `orr`. A
+    completed read reaches `ad_wake`, clears the bit with `bic` and
+    appends the task to the bounded ring. Go reaches `gopark` from
+    `netpollblock` and uses `netpollready` and `injectglist`.
+    Tokio's current-thread driver reaches Mio's
+    `kevent` and dispatches registered wakers. Static call paths
+    identify different handoffs. Only the common exchange is timed
+    across languages.
+
+    The installed linker digest was the only local manifest change.
+    All twelve normal and profiled exports retained the `no alloc`
+    contract and imported only stack guard data. Heap observers
+    recorded no allocation or release during exports. The separate
+    heap probe passed its positive controls and 24 calls. The claim
+    excludes host code, kernel memory and diagnostic builds. Three
+    matched suites agreed on 1,840,445 FIFO turns, including 2,368
+    controlled arrivals with 1,123 short reads, 553 overflows and
+    96 cancellations. Reusing a previous sample before an effect
+    changed 32 result tuples, including a partial EOF reported as
+    success. The sanitizer probe rejected twelve faulty variants.
+    Three direct probes passed at both O0 and O2, as did 13
+    profile-reader tests.
+
+    Retain each observation boundary and ordered wake pass. Next
+    separate the cost of re-reading a ready descriptor from event
+    decoding and queue publication at fixed batch size. Hold time
+    outside the kernel constant and retain split, sparse, preloaded
+    and partial-EOF controls. Refresh after a change to the compiler,
+    SDK, kernel, hardware or traffic. Linux timings remain open.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
