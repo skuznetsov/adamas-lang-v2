@@ -69,6 +69,8 @@ the spacing of two worker groups in 10 µs steps.
 3 ms with and without traffic while screening for competing builds.
 [Direct work inside coroutines](#region-straight) compares the full
 regional monitor with C, Go and Rust/Tokio.
+[Four successful reads](#region-volume) separates fixed report cost
+from the cost of increasing each feed from 1 to 256 bytes.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -6173,6 +6175,136 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     one 256 B read per feed and verify the actual read counts.
     Reopen private-loop work only if it explains a material
     share of the full-report gap.
+
+<a id="region-volume"></a>
+
+61. **Four successful reads at every length from 1 to 256 B.**
+    Keep the five linked Step 60 executables at width 256.
+    Vary the number of valid samples `n` in each of four ready
+    Unix streams. On the M2 Max with macOS 26.7.3 the current
+    Adamas median grew by 3.5425 µs over 1,020 additional bytes.
+    Its small-report latency was below Go and Tokio. Both
+    finished ahead at the largest size. C led at every size.
+
+    **What stays fixed.** Time a full report inside the running
+    process, including admission, task or feed setup, reads,
+    incident tracking, ordered collection and descriptor closes.
+    Exclude launch, preload, printing and the parent's final
+    release of the receive sockets. Each feed has exactly `n`
+    bytes and a closed writer. Adamas requests 256 B throughout.
+    C, Go and Rust request `n`. Rust uses `recv`. Go runs with
+    one P and Tokio with a single runtime thread. C processes
+    the four feeds in a loop and has no task scheduler.
+
+    Check every result against an independent run-length oracle
+    and every stream for complete drain. Calibrate Darwin
+    `ru_msgrcv` across five hosts, three lengths and three read
+    widths. At 256 B per feed, 28 reports charged 112, 448 and
+    28,672 receives at widths 256, 64 and 1. In each accepted
+    child, four nonempty streams per report and exactly 272
+    charges for 68 reports require one success per stream.
+    EOF and EAGAIN can go uncharged. In separate checks of all
+    lengths, C, Go and Rust each made one imported read or recv
+    per feed. Each Adamas profile recorded four reads, one
+    admission poll and no retry, EOF or reactor wait on each
+    of 1,024 reports. Release timing alone cannot count retries.
+
+    **Design.** Two randomized schedules of 20 paired rounds
+    balance the five hosts. In each of four passes, partition
+    the lengths into eight panels of 16 complementary pairs.
+    Run each panel forward and backward on different prefix
+    families. This keeps both endpoints in the same process.
+    Across 6,400 accepted children, retain 409,600 measurements
+    after 25,600 warmups, with 320 observations per host and
+    length. Repeat one entire round after detecting a Crystal
+    build. The 656 accepted process snapshots were at most
+    126.583 ms apart. Brief interference can escape the screen.
+
+    **Fixed and incremental costs.** Report pooled endpoint
+    medians in µs. Fit `T = a + b × 4n` to even-length medians
+    by least squares. The last column divides the observed
+    endpoint difference by 1,020 B. Both rates use ns per byte
+    across all four feeds.
+
+    | Host | 1 B/feed | 256 B/feed | a µs | b ns/B | Endpoint ns/B |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | Current | 6.7915 | 10.3340 | 6.8107 | 2.9966 | 3.4730 |
+    | Direct | 6.7080 | 10.2290 | 6.8066 | 2.9269 | 3.4520 |
+    | C | 1.8750 | 4.6875 | 1.9221 | 2.6890 | 2.7574 |
+    | Go | 8.1045 | 10.0835 | 7.9718 | 1.9253 | 1.9402 |
+    | Rust/Tokio | 7.2080 | 8.9160 | 7.1690 | 1.4394 | 1.6745 |
+
+    The intercept estimates the whole fixed part by extrapolation.
+    A zero-length request changes the work. Each rate includes
+    copies, control flow and scheduling. On 128 held-out odd
+    lengths, all hosts passed the preselected 5% median and 10%
+    p95 absolute percentage error limits in each schedule. The
+    worst values were 2.07% and 6.58%. Current pooled errors
+    were 1.34% and 2.72%. Its slope over even lengths 128–256
+    rose to 3.45 ns/B and its separate intercepts were 7.64 and
+    6.45 µs. Keep the approximation local to this experiment.
+
+    **Paired comparisons.** Take medians within each round,
+    subtract the alternative from Current, then summarize the
+    40 paired differences. Growth is the change in that gap.
+    Summarize each column separately. Positive values favor the
+    alternative. Savings and wins use 256 B per feed.
+
+    | Alternative | Gap 1 µs | Gap 256 µs | Growth µs | Saved % | Wins |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | Direct | 0.010 | 0.219 | 0.198 | 2.22 | 28 |
+    | C | 4.781 | 5.521 | 0.605 | 54.43 | 40 |
+    | Go | -0.979 | 0.417 | 1.489 | 4.42 | 27 |
+    | Rust/Tokio | -0.396 | 1.438 | 1.813 | 14.71 | 39 |
+
+    Across 4,000 resamples of paired rounds the descriptive 95%
+    savings intervals were 0.56–3.90% for Direct, 53.64–54.87%
+    for C, 1.19–6.23% for Go and 13.16–16.90% for Tokio. Go's
+    first schedule crossed zero. The gap to Tokio grew in all
+    40 rounds. Most of the C gap was present at four bytes.
+    Direct saved 2.40% and 2.05% separately. Both miss the 5%
+    threshold for changing the compiler.
+
+    **Linked ARM64.** Recheck all 20 Step 60 byte paths against
+    the same binaries. The current low, high, open and close
+    paths take 26, 29, 38 and 29 instructions. Direct takes 22,
+    26, 30 and 26. At 256 B the median committed fast path
+    covers 928 of 1,024 bytes, up from zero at 1 B. Median
+    committed groups grow from 4 to 21.5. The entry calls
+    `ad_init`, which clears 656 B for the root. Four overlap
+    checks precede `ad_execute`. It checks descriptor flags
+    per feed and polls the group before ownership transfer.
+    C omits that admission contract. Instruction counts alone
+    cannot assign cycles to these differences.
+
+    **Checks and limits.** Both variants matched a one-turn
+    reference on 3,115,903 task, PC and FIFO turns in 936
+    reports. An unfair dispatcher diverged. Both diagnostic
+    exports passed 292 cases each, including ordered EOF and
+    invalid-data pairs and delayed feeds. Separate scheduler
+    fixtures matched 1,840,445 FIFO turns, 96 cancellations and
+    stored-error priority. Twelve faulty mutations failed. The
+    monitor itself never requests cancellation. Ordinary and
+    profile objects and headers reproduced byte for byte for
+    both variants. Injecting malloc failed both compiler checks
+    before publication. Positive heap controls fired and 3,760
+    observed exports showed no allocation or release. This
+    scope excludes host setup, the kernel and foreign runtimes.
+
+    **Sensitivity and decision.** Replaying the older 4 + 24
+    layout on the unchanged current executable yielded 13.625 µs
+    versus the historical 39.3125 µs. In a separate 4 + 64
+    control, the same full-size calls at matched positions took
+    8.7915 µs among full reports and 9.7915 µs among mixed
+    lengths. Conditions and input layout matter. Draw no speedup
+    claim across experiments. The external `region-volume.zip`
+    contains the schedules, ordered observations, controls,
+    linked ASM and replay scripts. Refresh on host, toolchain,
+    runtime, workload or panel changes. Keep production unchanged.
+    Next vary incident transitions at fixed lengths and reads
+    to test how much of the growing gap to Tokio and Go depends
+    on input predictability. Test the fixed gap to C separately
+    by adding equivalent admission checks to the C control.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
