@@ -27,6 +27,10 @@ module AdamasV2
       admission_polls poll_calls blocking_polls poll_slots closes)
     REACTOR_COUNTERS = %w(reactor_creates reactor_updates reactor_waits reactor_events reactor_fallbacks reactor_closes)
 
+    SAMPLE_COUNTERS = %w(nonblocking_signals nonblocking_dormant nonblocking_active nonblocking_progress
+      nonblocking_errors nonblocking_useful nonblocking_interrupts nonblocking_slots
+      nonblocking_validations nonblocking_commits nonblocking_committed_steps nonblocking_validation_useful)
+
     SCHEDULER_STATUSES = %w(OK DEADLOCK CLOSED CANCELLED LIMIT INVALID IO SHORT OVERFLOW CLOCK CLOSE LOST)
 
     def initialize(@name : String, *, scheduled_slots : Array(Int32), @replay : Bool = false, @profile_map : NamedTuple(lines: Array(Int32), sha256: String)? = nil)
@@ -198,6 +202,9 @@ module AdamasV2
             io << "/* Counts since entry. Site lines are 1-based, with 0 for synthetic steps.\n"
             io << " * dispatches counts logical turns. Subtract fused_steps for scheduler entries.\n"
             io << " * quantum_steps counts fused turns in complete batches. max_quantum is per task.\n"
+            io << " * Nonblocking samples = poll_calls - blocking_polls. Each sample counts once\n"
+            io << " * per outcome. Useful includes progress or failure. Dormant signals can\n"
+            io << " * validate a private prefix without advancing any I/O.\n"
             io << " * Counters saturate at UINT64_MAX and set saturated. Use this header with\n"
             io << " * its matching object. The caller owns the entire result. */\n"
             io << "static const int32_t #{@name}_lines[#{sites}] = {\n"
@@ -205,7 +212,7 @@ module AdamasV2
             io << "};\nstruct #{@name}_counters {\n"
             PROFILE_COUNTERS.each { |field| io << "  uint64_t #{field};\n" }
             io << "  uint64_t peak_ready, run_bytes, saturated, site_hits[#{sites}];\n  uint64_t fused_steps, quantum_steps, quantum_batches, max_quantum;\n"
-            REACTOR_COUNTERS.each { |field| io << "  uint64_t #{field};\n" }
+            (REACTOR_COUNTERS + SAMPLE_COUNTERS).each { |field| io << "  uint64_t #{field};\n" }
             io << "};\n"
             io << "struct #{@name}_result { int32_t value, detail, cleanup; struct #{@name}_counters metrics; };\n"
             profile_writer(io, sites, profile[:sha256])
@@ -261,7 +268,7 @@ module AdamasV2
         if (!stream || !out || fputs(#{start.inspect}, stream) < 0) return -1;
 
       C
-      (PROFILE_COUNTERS + %w(peak_ready run_bytes saturated fused_steps quantum_steps quantum_batches max_quantum) + REACTOR_COUNTERS).each do |field|
+      (PROFILE_COUNTERS + %w(peak_ready run_bytes saturated fused_steps quantum_steps quantum_batches max_quantum) + REACTOR_COUNTERS + SAMPLE_COUNTERS).each do |field|
         format = %(,"#{field}":%llu)
         io << "  if (fprintf(stream, #{format.inspect}, (unsigned long long)out->metrics.#{field}) < 0) return -1;\n"
       end
@@ -304,6 +311,7 @@ module AdamasV2
         names.concat(["#{@name}_write_json", "#{@name}_lines", "#{@name}_counters", "metrics", "peak_ready", "run_bytes", "saturated", "site_hits", "fused_steps", "quantum_steps", "quantum_batches", "max_quantum"])
         names.concat(PROFILE_COUNTERS)
         names.concat(REACTOR_COUNTERS)
+        names.concat(SAMPLE_COUNTERS)
       end
       if @replay
         names.concat(["#{@name}_event", "#{@name}_step", "#{@name}_plan"])

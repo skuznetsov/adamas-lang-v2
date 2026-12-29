@@ -182,6 +182,8 @@ static int ad_reactor_wait(ad_run *r, struct pollfd *watches, const int *ids, in
     int rc = ad_sys_kevent(q->fd, NULL, 0, events, capacity, limit);
 #endif
     if (rc <= 0) return rc;
+    /* Count batches before filtering, independently of event cardinality. */
+    AD_COUNT(nonblocking_signals, ms == 0);
     if (rc > capacity) {
         ad_fail(r, AD_IO, EIO);
         return 0;
@@ -251,6 +253,7 @@ static int ad_reactor_wait(ad_run *r, struct pollfd *watches, const int *ids, in
             active = 1;
         }
     }
+    AD_COUNT(nonblocking_dormant, ms == 0 && decoded == rc && !active);
     return decoded == rc && !active ? 0 : rc;
 }
 #endif

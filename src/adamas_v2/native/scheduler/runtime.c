@@ -1299,6 +1299,22 @@ static uint64_t ad_expire(ad_run *r) { (void)r; return 0; }
 #endif
 
 #if AD_HAS_TIMER || AD_HAS_WATCHES
+#if AD_PROFILE
+/* One observation may advance several tasks, or transfer a prefix before
+ * a later descriptor fails. Count the union once, including wait errors
+ * that have no corresponding readiness bit. */
+static void ad_profile_sample(ad_run *r, int ms, int active, int progress)
+{
+    if (ms) return;
+    AD_COUNT(nonblocking_active, active);
+    AD_COUNT(nonblocking_progress, progress);
+    AD_COUNT(nonblocking_errors, r->error != AD_OK);
+    AD_COUNT(nonblocking_useful, progress || r->error != AD_OK);
+}
+#else
+#define ad_profile_sample(r, ms, active, progress)
+#endif
+
 /* Poll with zero timeout while tasks are runnable. Only an empty ready
  * queue permits a blocking poll. The scheduler can also request an
  * immediate poll when a listener has local work to arbitrate. EINTR returns
@@ -1406,6 +1422,12 @@ static int ad_poll(ad_run *r, uint64_t next, int immediate)
         return 0;
     AD_COUNT(poll_calls, 1);
     AD_COUNT(blocking_polls, ms != 0);
+#if AD_PROFILE
+    int active = 0, progress = 0;
+#if AD_HAS_WATCHES
+    AD_COUNT(nonblocking_slots, ms == 0 ? slots : 0);
+#endif
+#endif
 #if AD_REPLAY
 #if AD_HAS_WATCHES
     rc = ad_replay_poll(r, watches, n, ms);
@@ -1424,12 +1446,25 @@ static int ad_poll(ad_run *r, uint64_t next, int immediate)
 #else
     rc = ad_poll_wait(NULL, 0, ms);
 #endif
+#if AD_PROFILE
+    /* The reactor counts its raw result before filtering inactive tags. */
+#if AD_REACTOR
+    if (!reactor)
+#endif
+        AD_COUNT(nonblocking_signals, ms == 0 && rc > 0);
+#endif
     if (rc < 0) {
         if (AD_ERROR(rc) != EINTR)
             ad_fail(r, AD_IO, AD_ERROR(rc));
+#if AD_PROFILE
+        else
+            AD_COUNT(nonblocking_interrupts, ms == 0);
+#endif
+        ad_profile_sample(r, ms, 0, 0);
         return 0;
     }
     if (!rc) {
+        ad_profile_sample(r, ms, 0, 0);
 #if AD_REACTOR
         return reactor && !r->error;
 #else
@@ -1453,10 +1488,20 @@ static int ad_poll(ad_run *r, uint64_t next, int immediate)
 #if AD_HAS_MUX_IO
         if (arms[i] >= 0) {
             if (ad_mux_parked(t) &&
-                (watches[i].revents & (watches[i].events | POLLHUP | POLLERR)))
+                (watches[i].revents & (watches[i].events | POLLHUP | POLLERR))) {
                 t->prefix |= UINT32_C(1) << arms[i];
+#if AD_PROFILE
+                active = progress = 1;
+#endif
+            }
             continue;
         }
+#endif
+#if AD_PROFILE
+        /* Only parked transfers reach this point. Partial words advance
+         * have without waking, while EOF can wake without moving a byte. */
+        int have = t->have;
+        if (watches[i].revents & (watches[i].events | POLLHUP | POLLERR)) active = 1;
 #endif
 #if AD_HAS_READ
         if (t->state == AD_READ && (watches[i].revents & (POLLIN | POLLHUP | POLLERR)))
@@ -1466,10 +1511,14 @@ static int ad_poll(ad_run *r, uint64_t next, int immediate)
         if (t->state == AD_WRITE && (watches[i].revents & (POLLOUT | POLLHUP | POLLERR)))
             ad_write_progress(r, t);
 #endif
+#if AD_PROFILE
+        if (t->have != have || t->state == AD_READY) progress = 1;
+#endif
     }
 #else
     (void)n;
 #endif
+    ad_profile_sample(r, ms, active, progress);
     return 0;
 }
 #else

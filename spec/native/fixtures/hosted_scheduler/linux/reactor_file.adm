@@ -1,4 +1,12 @@
 fun reactor_file(fd : BorrowedInt32) : Int32 no alloc
+  companion = spawn do
+    i = 0
+    while i < 24
+      yield_now()
+      i += 1
+    end
+    0
+  end
   n = 0
   while n < 3
     listen do
@@ -8,5 +16,5 @@ fun reactor_file(fd : BorrowedInt32) : Int32 no alloc
       end
     end
   end
-  n
+  n + companion.join
 end

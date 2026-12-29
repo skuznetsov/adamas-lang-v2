@@ -7,10 +7,59 @@ import json
 from pathlib import Path
 
 
+NONBLOCKING_FIELDS = (
+    "nonblocking_signals", "nonblocking_active", "nonblocking_progress", "nonblocking_errors",
+    "nonblocking_useful", "nonblocking_interrupts", "nonblocking_slots", "nonblocking_dormant",
+    "nonblocking_validations", "nonblocking_commits", "nonblocking_committed_steps",
+    "nonblocking_validation_useful",
+)
+
+
 def count(value):
     if type(value) is not int or not 0 <= value < 1 << 64:
         raise ValueError("expected a uint64 counter")
     return value
+
+
+def nonblocking_counters(report):
+    present = [key for key in NONBLOCKING_FIELDS if key in report]
+    if not present:
+        return None
+    if len(present) != len(NONBLOCKING_FIELDS):
+        raise ValueError("incomplete nonblocking counters")
+
+    values = {key: count(report[key]) for key in NONBLOCKING_FIELDS}
+    signals = values["nonblocking_signals"]
+    active = values["nonblocking_active"]
+    progress = values["nonblocking_progress"]
+    errors = values["nonblocking_errors"]
+    useful = values["nonblocking_useful"]
+    interrupts = values["nonblocking_interrupts"]
+    slots = values["nonblocking_slots"]
+    dormant = values["nonblocking_dormant"]
+    validations = values["nonblocking_validations"]
+    commits = values["nonblocking_commits"]
+    committed_steps = values["nonblocking_committed_steps"]
+    validation_useful = values["nonblocking_validation_useful"]
+
+    poll_calls = count(report["poll_calls"])
+    blocking_polls = count(report["blocking_polls"])
+    poll_slots = count(report["poll_slots"])
+    if blocking_polls > poll_calls:
+        raise ValueError("blocking polls exceed poll calls")
+    denominator = poll_calls - blocking_polls
+    if (progress > active or active > signals or signals > denominator or
+            signals + interrupts > denominator or
+            not max(progress, errors) <= useful <= min(progress + errors, denominator - interrupts) or
+            dormant + active > signals or dormant + useful > denominator - interrupts or
+            slots > poll_slots or (not denominator and slots) or
+            commits + validation_useful > validations or validations > denominator or
+            validation_useful > useful or
+            useful - validation_useful > denominator - validations or
+            (commits == 0 and committed_steps != 0) or
+            (commits > 0 and not 2 * commits <= committed_steps <= 16 * commits)):
+        raise ValueError("inconsistent nonblocking counters")
+    return values, denominator
 
 
 def summarize(source, records):
@@ -19,6 +68,8 @@ def summarize(source, records):
     totals = Counter()
     visits = Counter()
     layout = None
+    nonblocking_profile_runs = 0
+    nonblocking_profiled_denominator = 0
     for raw in records:
         report = json.loads(raw)
         if not isinstance(report, dict) or report.get("schema") != 1:
@@ -55,6 +106,13 @@ def summarize(source, records):
                     (updates and not creates)):
                 raise ValueError("inconsistent reactor counters")
             totals.update(dict(zip(reactor, values)))
+        nonblocking = nonblocking_counters(report)
+        if nonblocking is not None:
+            values, denominator = nonblocking
+            nonblocking_profile_runs += 1
+            nonblocking_profiled_denominator += denominator
+            for key, value in values.items():
+                totals[key] += value
         totals["fused_steps"] += fused
         totals["scheduler_entries"] += steps - fused
         sites = report["sites"]
@@ -83,6 +141,10 @@ def summarize(source, records):
             totals[key] += count(report[key])
     if not layout:
         raise ValueError("empty scheduler profile")
+    if nonblocking_profile_runs:
+        totals["nonblocking_profile_runs"] = nonblocking_profile_runs
+        totals["nonblocking_unprofiled_runs"] = totals["runs"] - nonblocking_profile_runs
+        totals["nonblocking_profiled_denominator"] = nonblocking_profiled_denominator
     return totals, [(line, hits, lines[line].strip()) for line, hits in visits.most_common() if hits]
 
 
@@ -97,6 +159,42 @@ def main():
     except (OSError, KeyError, ValueError) as exc:
         parser.error(str(exc))
     print("  ".join(f"{key}={value}" for key, value in totals.items()))
+    if "nonblocking_profile_runs" in totals:
+        denominator = totals["nonblocking_profiled_denominator"]
+        validations = totals["nonblocking_validations"]
+        validation_useful = totals["nonblocking_validation_useful"]
+        ordinary_denominator = denominator - validations
+        ordinary_useful = totals["nonblocking_useful"] - validation_useful
+
+        def share(value, base):
+            return "n/a" if not base else f"{value / base:.1%}"
+
+        print(f"  Nonblocking (profiled runs {totals['nonblocking_profile_runs']}/{totals['runs']}; "
+              f"denominator={denominator})")
+        print("    " + "  ".join((
+            f"signals={totals['nonblocking_signals']}/{denominator} "
+            f"({share(totals['nonblocking_signals'], denominator)})",
+            f"active={totals['nonblocking_active']}/{denominator} "
+            f"({share(totals['nonblocking_active'], denominator)})",
+            f"progress={totals['nonblocking_progress']}/{denominator} "
+            f"({share(totals['nonblocking_progress'], denominator)})",
+            f"errors={totals['nonblocking_errors']}/{denominator} "
+            f"({share(totals['nonblocking_errors'], denominator)})",
+            f"useful={totals['nonblocking_useful']}/{denominator} "
+            f"({share(totals['nonblocking_useful'], denominator)})",
+            f"interrupts={totals['nonblocking_interrupts']}/{denominator} "
+            f"({share(totals['nonblocking_interrupts'], denominator)})",
+            f"dormant={totals['nonblocking_dormant']}/{denominator} "
+            f"({share(totals['nonblocking_dormant'], denominator)})",
+            f"validations={validations}/{denominator} ({share(validations, denominator)})",
+            f"commits={totals['nonblocking_commits']}",
+            f"committed_steps={totals['nonblocking_committed_steps']}",
+            f"validation_useful={validation_useful}/{validations} "
+            f"({share(validation_useful, validations)})",
+            f"ordinary_useful={ordinary_useful}/{ordinary_denominator} "
+            f"({share(ordinary_useful, ordinary_denominator)})",
+            f"slots={totals['nonblocking_slots']}",
+        )))
     print("  Dispatches    Share    Line   Statement")
     for line, hits, statement in rows:
         print(f"{hits:12}   {hits / totals['dispatches']:6.1%}  {line:6}   {statement}")

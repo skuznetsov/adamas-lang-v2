@@ -15,7 +15,11 @@
 #include <errno.h>
 #include <string.h>
 
-static int opened, closed, changes, waits, reads;
+#if AD_PROFILE
+static struct AD_METRICS counters;
+#endif
+
+static int opened, closed, changes, waits, reads, expect_blocking;
 static int wait_result, event_count, read_result[AD_ADMISSION_FDS];
 static struct kevent events[4];
 
@@ -61,8 +65,9 @@ static int mock_event(int fd, const struct kevent *change, int n,
         ++changes;
         return 0;
     }
-    assert(!change && out && capacity >= 2 && timeout);
-    assert(timeout->tv_sec == 0 && timeout->tv_nsec == 0);
+    assert(!change && out && capacity >= 2);
+    assert((timeout == NULL) == expect_blocking);
+    if (timeout) assert(timeout->tv_sec == 0 && timeout->tv_nsec == 0);
     ++waits;
     if (wait_result) return wait_result;
     assert(event_count <= capacity);
@@ -107,6 +112,9 @@ static int ad_span(ad_run *r, ad_lane *lane, int limit)
     int steps = 0;
     ++span_calls;
     while (steps < limit && t->pc < span_end) {
+#if AD_PROFILE
+        lane->trace[steps] = 0;
+#endif
         ++t->pc;
         ++t->v[0];
         --t->v[AD_LOCALS - 1];
@@ -135,7 +143,7 @@ static int ad_slot_access(int index)
 static void reset_host(void)
 {
     opened = closed = changes = waits = reads = 0;
-    wait_result = event_count = 0;
+    wait_result = event_count = expect_blocking = 0;
     for (int i = 0; i < AD_ADMISSION_FDS; ++i) read_result[i] = 1;
     memset(events, 0, sizeof(events));
     span_calls = span_fail_after = span_blocked = 0;
@@ -157,6 +165,10 @@ static void setup(ad_run *r, int active_waiters, int dormant)
 {
     reset_host();
     memset(r, 0, sizeof(*r));
+#if AD_PROFILE
+    memset(&counters, 0, sizeof(counters));
+    r->metrics = &counters;
+#endif
     r->count = 1 + active_waiters;
     r->nfds = active_waiters + dormant;
     r->head = AD_MAX_TASKS - 1;
@@ -419,8 +431,89 @@ static void requires_an_existing_reactor_for_a_private_commit(void)
     assert(span_calls == 0 && opened == 1 && changes == 1 && waits == 1);
 }
 
+#if AD_PROFILE
+/* Each assertion classifies a whole kernel observation, even if the
+ * scheduler processes several descriptors or reports an error partway. */
+static void checks_sample_accounting(void)
+{
+    ad_run r;
+    const struct AD_METRICS *m = &counters;
+    setup(&r, 1, 1);
+    event_count = 1;
+    add_event(0, 1, tag_for(1), EV_EOF, 0);
+    assert(ad_io_turns(&r) == 1);
+    assert(m->nonblocking_signals == 1 && m->nonblocking_dormant == 1);
+    assert(!m->nonblocking_active && !m->nonblocking_useful && !m->nonblocking_progress);
+    assert(m->nonblocking_validations == 1 && m->nonblocking_commits == 1 &&
+           m->nonblocking_committed_steps == 16 && m->nonblocking_slots == 2);
+    add_event(0, 0, tag_for(0) + 64, EV_EOF, 0);
+    assert(!ad_io_turns(&r));
+    assert(m->nonblocking_signals == 2 && m->nonblocking_dormant == 1 &&
+           m->nonblocking_validations == 2 && m->nonblocking_commits == 1);
+    add_event(0, 0, tag_for(0), 0, 0);
+    read_result[0] = -EAGAIN;
+    assert(!ad_io_turns(&r));
+    assert(m->nonblocking_active == 1 && !m->nonblocking_progress && !m->nonblocking_useful);
+    r.tasks[1].width = 2;
+    read_result[0] = 1;
+    assert(!ad_io_turns(&r));
+    assert(m->nonblocking_progress == 1 && m->nonblocking_useful == 1 &&
+           m->nonblocking_validation_useful == 1 && r.ready == 1);
+    span_blocked = 1;
+    read_result[0] = 0;
+    assert(!ad_io_turns(&r));
+    assert(r.error == AD_SHORT && r.detail == 1 && m->nonblocking_active == 3 &&
+           m->nonblocking_errors == 1 && m->nonblocking_progress == 1 &&
+           m->nonblocking_useful == 2 && m->nonblocking_validation_useful == 1);
+
+    setup(&r, 2, 0);
+    event_count = 2;
+    add_event(0, 1, tag_for(1), 0, 0);
+    add_event(1, 0, tag_for(0), 0, 0);
+    read_result[1] = -EIO;
+    assert(!ad_io_turns(&r));
+    assert(reads == 2 && r.error == AD_IO && r.ready == 2);
+    assert(m->nonblocking_signals == 1 && m->reactor_events == 2 &&
+           m->nonblocking_active == 1 && m->nonblocking_errors == 1 &&
+           m->nonblocking_progress == 1 && m->nonblocking_useful == 1 &&
+           m->nonblocking_validation_useful == 1 && m->nonblocking_slots == 3);
+
+    setup(&r, 1, 0);
+    wait_result = -EINTR;
+    assert(!ad_io_turns(&r));
+    assert(m->nonblocking_interrupts == 1 && !m->nonblocking_useful);
+    wait_result = -EIO;
+    assert(!ad_io_turns(&r));
+    assert(!m->nonblocking_signals && m->nonblocking_errors == 1 &&
+           m->nonblocking_useful == 1 && m->nonblocking_validation_useful == 1);
+
+    setup(&r, 1, 0);
+    event_count = 1;
+    add_event(0, 0, tag_for(0), EV_EOF, 0);
+    read_result[0] = 0;
+    r.ready = 0;
+    expect_blocking = 1;
+    assert(!ad_poll(&r, 0, 0));
+    assert(m->blocking_polls == 1 && m->poll_slots == 2 && r.ready == 1 &&
+           !m->nonblocking_slots && !m->nonblocking_signals &&
+           !m->nonblocking_active && !m->nonblocking_useful);
+
+    setup(&r, 1, 0);
+    event_count = 1;
+    add_event(0, 0, tag_for(0), EV_EOF, 0);
+    read_result[0] = 0;
+    counters.nonblocking_useful = UINT64_MAX;
+    assert(!ad_io_turns(&r));
+    assert(m->saturated && m->nonblocking_useful == UINT64_MAX &&
+           m->nonblocking_progress == 1 && r.ready == 2);
+}
+#endif
+
 int main(void)
 {
+#if AD_PROFILE
+    checks_sample_accounting();
+#endif
     samples_again_before_a_visible_exit();
     commits_only_after_empty_or_dormant_sample();
     rolls_back_on_readiness_and_preserves_fifo_effects();

@@ -83,12 +83,21 @@ static int ad_io_turns(ad_run *r)
         ad_poll(r, 0, 1);
         return 0;
     }
+#if AD_PROFILE
+    uint64_t calls = r->metrics->poll_calls, useful = r->metrics->nonblocking_useful;
+#endif
     if (!ad_poll(r, 0, 1)) {
+        /* Preparation can fail before the kernel is asked to wait. */
+        AD_COUNT(nonblocking_validations, r->metrics->poll_calls != calls);
+        AD_COUNT(nonblocking_validation_useful, r->metrics->nonblocking_useful != useful);
         /* Keep the sample, including partial transfers and first failure. */
         ad_restore_lane(&lane);
         return 0;
     }
 #if AD_PROFILE
+    AD_COUNT(nonblocking_validations, 1);
+    AD_COUNT(nonblocking_commits, 1);
+    AD_COUNT(nonblocking_committed_steps, steps);
     AD_COUNT(enqueues, steps);
     AD_COUNT(dispatches, steps);
     AD_COUNT(fused_steps, steps - 1);

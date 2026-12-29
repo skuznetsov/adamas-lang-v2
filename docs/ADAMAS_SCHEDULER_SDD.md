@@ -1963,14 +1963,44 @@ same counters available in memory.
 | `poll_slots` | Task slots visited while assembling I/O watches. Zero when no task waits for I/O, including timer-only sleeps. |
 | `run_bytes`, `saturated` | Size of the profiled run structure, excluding the result and other stack use, and a sticky flag for a counter clamped at `UINT64_MAX`. |
 
-The profiled result appends six `uint64_t` reactor fields after `max_quantum`.
-Recompile the caller with the matching generated header. The report
-reader accepts older schema 1 records without these fields, quantum
-counts or `fused_steps`. It rejects partial reactor groups. It sums committed counts and takes the largest quantum
-across calls. Use the [updated reader](../scripts/scheduler_profile.py)
-for new reports. Older readers reject values above 32. The schema and
-field layout are unchanged by the increase to 256. Subtract only
-`fused_steps` to count outer entries.
+### Classifying a nonblocking I/O sample
+
+Use `D = poll_calls - blocking_polls` for the number of zero-time scheduler
+waits. Admission probes, registration updates, failed preparations and
+early returns without a wait are outside D. Count one batch per wait,
+including an interrupted attempt. A timer deadline already reached when
+computing the wait timeout uses this same classification. Replay measures simulated samples.
+Each counter below uses the `nonblocking_` prefix.
+
+| Suffix | Unit and observation |
+|---|---|
+| `signals` | Batches with a positive backend return before filtering, regardless of record count. |
+| `dormant` | Positive reactor batches fully decoded against current registrations with no matching current watch. Stale or unrecognized batches cannot certify dormancy. |
+| `active` | Samples that lead to a transfer attempt or mark a parked listener arm ready. An attempt can still return would-block. |
+| `progress` | Samples that advance a partial transfer, wake a transfer task (including EOF), or mark a listener arm ready for arbitration. Another arm can still win. |
+| `errors` | Samples that report a scheduler failure during the wait or its processing, even with no readiness record. |
+| `useful` | Union of progress and errors. A partial read and a later failure in one sample count once. |
+| `interrupts` | Waits interrupted by EINTR. Transfer retries have separate counters. |
+| `slots` | Task slots inspected while assembling the watches for these waits. Includes every visited slot, even when it supplied no watch. |
+| `validations`, `validation_useful` | Samples taken after a private prefix of at least two turns, and the useful subset that forces restoration. |
+| `commits`, `committed_steps` | Validations that certified a prefix, and the sum of its logical turns (2–16 each). A dormant batch can certify a prefix. |
+
+Compute the useful fraction as `useful / D`. For ordinary waits use
+`(useful - validation_useful) / (D - validations)`. A zero denominator
+has no fraction. The [reader](../scripts/scheduler_profile.py) sums
+counts over records that contain the group and prints coverage when
+older records are mixed in. No fraction alone authorizes skipping a
+sample. An empty observation can certify a prefix, detect the absence
+of other work before a visible effect, or preserve error precedence.
+
+The profiled result appends six `uint64_t` reactor counters after
+`max_quantum`, followed by twelve sample counters (96 more bytes of
+caller-owned storage). Recompile the caller with the matching generated
+header. The ordinary ABI is unchanged. Schema 1 records may omit whole
+reactor or sample groups, quantum counts or `fused_steps`. Partial groups
+are rejected. The reader sums committed counts and takes the largest
+quantum across calls. Older readers reject quantum lengths above 32.
+Subtract only `fused_steps` to count outer entries.
 
 The JSON includes a schema version, export name, SHA-256 of the sealed
 source bytes and a `sites` array indexed by program counter. Each element

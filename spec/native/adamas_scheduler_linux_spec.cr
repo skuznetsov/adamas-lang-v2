@@ -1067,7 +1067,7 @@ describe "Linux scheduler no alloc publication" do
     ad_spawn ad_scope_enter ad_scope_leave ad_scope_release ad_scope_abort
     ad_join ad_observe_join ad_finish_error ad_step ad_recv ad_receive_closed ad_expire
     ad_mux_arm ad_mux_wait ad_mux_scan ad_mux_schedule ad_watch_io ad_poll ad_execute ad_reject_prefix
-    ad_may_span ad_mixed_span ad_span ad_quanta ad_save_lane ad_restore_lane ad_io_turns ad_local_allowed ad_local_next ad_profile_dispatch
+    ad_may_span ad_mixed_span ad_span ad_quanta ad_save_lane ad_restore_lane ad_io_turns ad_local_allowed ad_local_next ad_profile_dispatch ad_profile_sample
     ad_replay_poll ad_replay_transfer ad_replay_dispatch).each do |helper|
     it "refuses an allocation in #{helper} before publishing the scheduler" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-race-effect") do |dir|
@@ -1084,7 +1084,7 @@ describe "Linux scheduler no alloc publication" do
                     "listening"
                   when "ad_channel_new", "ad_mux_arm", "ad_mux_wait", "ad_mux_scan", "ad_mux_schedule", "ad_watch_io", "ad_poll"
                     "multiplex"
-                  when "ad_local_allowed", "ad_local_next", "ad_profile_dispatch", "ad_execute", "ad_reject_prefix"
+                  when "ad_local_allowed", "ad_local_next", "ad_profile_dispatch", "ad_profile_sample", "ad_execute", "ad_reject_prefix"
                     "profile"
                   when "ad_io_turns"
                     "reactor"
@@ -1096,7 +1096,7 @@ describe "Linux scheduler no alloc publication" do
                   end
         source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler", "#{fixture}.adm"))
         result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path, replay: replay,
-          scheduler_profile: helper == "ad_profile_dispatch")
+          scheduler_profile: helper.in?("ad_profile_dispatch", "ad_profile_sample"))
         diagnostic = result.diagnostic.not_nil!
         diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
         diagnostic.message.should contain("unverified call malloc in #{helper}")

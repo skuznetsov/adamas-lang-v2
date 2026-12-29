@@ -31,6 +31,8 @@ export with one zero-time poll before ownership changes.
 A [persistent reactor](#persistent-reactor) reuses kernel subscriptions
 across waits within the same export. A [validated private prefix](#io-sampling)
 can share one nonblocking sample while a single task is runnable.
+The [I/O cost study](#io-cost) separates raw readiness from useful
+progress and measures watch gathering and kernel waits.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -3314,6 +3316,142 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     as a guard. Remeasure after changes to scheduler, code generation,
     toolchain, host or traffic. Omitting `AD_IO_SPAN` recovers per-turn
     sampling. Revert the feature together to restore the step 40 backend.
+
+<a id="io-cost"></a>
+
+42. **Measure which I/O samples advance work.** At `9ffbf05c` a raw
+    kernel event could belong to a retained registration with no waiter.
+    Counting records as progress would also conflate a multi-event batch
+    with multiple samples. The [profile extension](ADAMAS_SCHEDULER_SDD.md#classifying-a-nonblocking-io-sample)
+    counts each zero-time scheduler wait once per outcome. Useful means
+    a partial transfer, a wake, listener readiness for arbitration, or a
+    failure during that wait. Progress and failure in one call count once.
+    An active transfer that returns would-block is not progress. A stale
+    record cannot certify an inactive batch. Count prefix validation
+    separately because an empty sample can certify private work.
+
+    **Measured utility.** Five profiled calls per case, each with 128
+    one-byte exchanges per Unix socketpair. Pool numerators and matching
+    denominators. Exclude registration changes, admission and blocking
+    requests. No interrupts or errors occurred in these successful calls.
+
+    | Traffic | Zero-time waits | Positive batches | Dormant only | Useful | Useful ordinary / ordinary | Prefix commits / validations |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 0 | 0 | 0 | n/a | 0 / 0 | 0 / 0 |
+    | 4 sparse | 7,905 | 2,583 | 2,568 | 15 (0.19%) | 0 / 4,080 | 3,810 / 3,825 |
+    | 4 all | 725 | 650 | 0 | 650 (89.66%) | 645 / 715 | 5 / 10 |
+    | 16 sparse | 40,160 | 18,153 | 18,078 | 75 (0.19%) | 0 / 21,045 | 19,040 / 19,115 |
+    | 16 all | 9,224 | 4,413 | 1,746 | 2,667 (28.91%) | 2,667 / 9,224 | 0 / 0 |
+
+    With sixteen sparse connections, 45.2% of samples returned records.
+    Only 75 advanced I/O, all during prefix validation. Successful
+    validations committed 144,719 logical turns. Each ordinary boundary
+    still has to preserve the step 41 partial-EOF witness. The sparse
+    peer drives one socket to completion at a time. Driving all sockets
+    each round changes the conclusion even at the same connection count.
+
+    **Cost on Darwin arm64.** A separate diagnostic captured emitted C,
+    checked the original object against the unprofiled release and
+    bracketed the watch loop and zero-time wait separately. Subtract
+    adjacent timestamp cost within each run and take the median of nine
+    run means. On sixteen sparse sockets the loop visited 16.92 slots
+    per sample and took about 16 ns. The raw wait took 13.80 μs on empty
+    returns and 5.37 μs on positive returns. At sixteen active sockets
+    the corresponding estimates were 20 ns, 13.82 μs and 2.35 μs.
+    These intervals include descheduling. The loop excludes registration
+    and the wait excludes event processing. Small loop estimates approach
+    clock resolution. Avoid adding them to uninstrumented medians.
+
+    A second probe extracted the gathering loop with the actual task
+    layout and both direction masks. Across 20 paired batches of 8,192
+    calls, subtracting a noinline call control gave 11.6 ns for 17 slots
+    with one watch and 24.6 ns with 15 watches. The isolated Darwin
+    wrapper with 15 registered pipes took 12.34 μs with no data and
+    0.79 μs with all 15 readable. Idle pipes here return zero records.
+    Dormant positive batches in the profile instead come from retained
+    registrations that have data but no corresponding current waiter.
+
+    **Timeout control.** Apple's [kqueue manual](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/kqueue.2)
+    specifies two ways to request an immediate poll. With sixteen socket
+    registrations, no data and 12 balanced trials of 1,024 calls, the
+    median elapsed cost per call was 12,113 ns for `kevent` with a zero
+    timespec, 12,110 ns for `kevent64` with the same timespec and 179 ns
+    for `kevent64` with `KEVENT_FLAG_IMMEDIATE`. With one socket readable
+    throughout, the measurements were 246, 245 and 229 ns. Changing the
+    record format alone did not reproduce the difference.
+
+    A separate diagnostic port of the captured C used the same executable,
+    conversions and libSystem `kevent64` calls on both arms. Only zero
+    waits selected a different timeout form. In 36 alternating pairs,
+    then 36 with reversed order, median paired time changed by −72.9%
+    and −72.2% on sixteen sparse sockets, −63.5% and −64.8% on sixteen
+    driven together, and −70.8% and −70.9% on four sparse sockets.
+    Four driven together regressed by 9.7% and 5.3%. All six 12-pair
+    blocks in that case regressed. The one-socket control has no
+    zero-time waits. The two diagnostic series passed 755,712 byte and
+    5,904 EOF checks. This port is outside the sealed compiler path.
+    A faster return can change when readiness becomes visible.
+
+    **Whole calls.** Two complete series on an Apple M2 Max, macOS
+    26.7.3. Each cell gives the first and second medians in milliseconds.
+    Each series used 72 unprofiled calls per cell in three balanced
+    24-order blocks. The same peer checked 3,022,848 responses, aggregate
+    sums, traces and 23,616 EOFs across the 2,880 timed calls. As in
+    step 41, Go used one P and Tokio one current-thread runtime. Go wraps
+    descriptors and Tokio sets their mode inside the timed region.
+    Adamas sets their mode beforehand. Both Adamas compilers used one
+    local Darwin manifest differing only in the installed linker hash.
+
+    | Traffic | Step 41 | Step 42 | Go 1.27.5 | Rust 1.100.1 / Tokio 1.55.1 |
+    | --- | ---: | ---: | ---: | ---: |
+    | 1 | 1.629 / 1.175 | 1.739 / 1.166 | 1.842 / 1.190 | 1.532 / 1.153 |
+    | 4 sparse | 19.318 / 16.680 | 18.636 / 16.745 | 6.162 / 4.542 | 5.851 / 4.570 |
+    | 4 all | 2.732 / 2.140 | 2.663 / 2.194 | 3.119 / 1.949 | 2.161 / 1.257 |
+    | 16 sparse | 83.960 / 71.825 | 84.290 / 72.351 | 23.228 / 18.058 | 21.218 / 17.858 |
+    | 16 all | 19.447 / 16.217 | 19.444 / 16.344 | 8.206 / 4.974 | 7.241 / 4.417 |
+
+    Background load varied. The two Adamas arms had byte-identical
+    unprofiled objects and linked hosts at all three widths. Their
+    differences measure variation. In a separate nine-run observer
+    study at sixteen sparse sockets, Go requested a median 2,047
+    zero-time `kevent` waits and Tokio 16. With all sixteen driven
+    together they requested 793 and 2. Adamas recorded 8,032 and 1,880.
+    The Go and Tokio counts include runtime housekeeping across the
+    whole process. The Adamas counts cover one export. A positive kernel
+    result alone cannot identify task progress in another runtime.
+
+    **Assembly.** In the linked 16-socket Darwin executable, the
+    186-instruction `ad_poll` checks the waiter mask, then walks task
+    states with a 632-byte stride. The 280-instruction `ad_reactor_wait`
+    zeroes the timespec with `stp xzr, xzr` and passes its address for
+    immediate samples. The 52-instruction `ad_sys_kevent` selects 363
+    and executes `svc #0x80`. Go's `runtime.netpoll` (232 instructions)
+    reaches libSystem through the kevent trampoline. Tokio uses Mio's
+    `Poll::poll` (52) and separate registration (84). These lengths
+    include cold paths and measure different units of work. The Linux
+    release objects still contain epoll create, control and wait.
+
+    **Checks and decision.** The ordinary schedule, capabilities and ABI
+    stay unchanged. The extra 96 bytes belong to the caller's profiled
+    result. The compiler profile adds no clock reads or allocator imports.
+    Darwin and Linux LLVM guards rejected injected allocation in the
+    sample helper. The 44 scheduler spec files passed 720 examples and
+    the reader passed 13 tests. QEMU passed 51 clients in debug and
+    release on each of x86-64 and AArch64. The strengthened Linux
+    listener also passed all four modes with a required nonzero count
+    of immediate fallback polls. Eight differential programs matched
+    18,174 cases and 5,610,076 FIFO turns. A further 61 empty schedules
+    and 2,368 controlled arrivals matched, including 1,123 short reads,
+    553 overflows and 96 cancellations. The ASan/UBSan state probe
+    rejected ten faulty variants. These checks cover user-space work,
+    excluding kernel memory, external diagnostics and host formatting.
+
+    Keep the current observation boundaries. Next test a sealed Darwin
+    immediate wait with explicit ABI, effect and object checks. Require
+    the partial-EOF witness, stale registrations, first-error precedence
+    and four active sockets as controls before adopting it. Recheck on
+    changes to backend, host, toolchain or traffic. Linux timing remains
+    open. Revert the profile group and reader together to roll back.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

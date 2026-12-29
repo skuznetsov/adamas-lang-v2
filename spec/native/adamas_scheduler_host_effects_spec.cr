@@ -1,4 +1,4 @@
-require "../support/hosted_cleanup"
+require "../support/scheduler_probe_profile"
 require "../../src/adamas_v2/native/scheduler/host_effects"
 
 private HOST_FIXTURES = File.join(__DIR__, "fixtures/hosted_scheduler")
@@ -341,9 +341,11 @@ describe AdamasV2::SchedulerHostEffects do
         }
         static int ad_slot_access(int index) { (void)index; return 3; }
         static void ad_step(ad_run *r, ad_task **t) { ad_finish(r, *t, 42); }
-        int probe(int32_t **slots) {
+        int probe(int32_t **slots, struct AD_METRICS *metrics) {
             ad_run r;
             ad_init(&r);
+            r.metrics = metrics;
+            ad_zero(metrics, sizeof(*metrics));
             ad_execute(&r, slots, 2);
             return r.error;
         }
@@ -351,13 +353,14 @@ describe AdamasV2::SchedulerHostEffects do
       args = manifest["link_arguments"].as_a.map(&.as_s).reject(&.starts_with?("-fuse-ld="))
       args += %w(-fno-builtin -fstack-protector-all -fno-jump-tables -std=c11 -S -emit-llvm -Xclang -disable-O0-optnone)
       log = IO::Memory.new
+      args += AdamasV2::SpecSupport.scheduler_probe_profile(dir)
       args += ["-I", root, source, "-o", output]
       Process.run(manifest["tools"]["clang"]["path"].as_s, args, output: log, error: log).success?.should be_true, log.to_s
       ir = File.read(output)
       profile = AdamasV2::SchedulerHostEffects.new(true, false, true, true, admission_fds: 2)
       profile.failure(ir).should be_nil
       helpers = %w(open close update change forget prepare wait).map { |part| "ad_reactor_#{part}" }
-      helpers.concat(%w(ad_io_turns ad_save_lane ad_restore_lane))
+      helpers.concat(%w(ad_io_turns ad_save_lane ad_restore_lane ad_profile_sample))
       helpers.each do |helper|
         start = ir.each_line.find { |line| line.starts_with?("define internal ") && line.includes?("@#{helper}(") }.not_nil!
         changed = ir.sub(start, start + "\n  %unexpected = call ptr @malloc(i64 16)")

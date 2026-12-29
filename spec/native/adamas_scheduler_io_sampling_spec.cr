@@ -1,4 +1,4 @@
-require "../support/hosted_cleanup"
+require "../support/scheduler_probe_profile"
 
 describe "native scheduler I/O sampling turns" do
   it "checks controlled reactor samples and rollback at the real scheduler boundary" do
@@ -9,10 +9,13 @@ describe "native scheduler I/O sampling turns" do
       args += %w(-std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function)
       args += ["-I", File.expand_path("../../src/adamas_v2/native/scheduler", __DIR__),
                File.join(__DIR__, "fixtures/hosted_scheduler/io_sampling_state.c"), "-o", executable]
-      log = IO::Memory.new
-      Process.run(manifest["tools"]["clang"]["path"].as_s, args,
-        output: log, error: log).success?.should be_true, log.to_s
-      Process.run(executable, output: log, error: log).success?.should be_true, log.to_s
+      profiles = [Array(String).new, AdamasV2::SpecSupport.scheduler_probe_profile(directory)]
+      profiles.each do |flags|
+        log = IO::Memory.new
+        Process.run(manifest["tools"]["clang"]["path"].as_s, flags + args,
+          output: log, error: log).success?.should be_true, log.to_s
+        Process.run(executable, output: log, error: log).success?.should be_true, log.to_s
+      end
     end
   end
 end

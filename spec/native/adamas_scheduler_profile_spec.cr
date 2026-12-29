@@ -62,6 +62,10 @@ describe "native scheduler execution profile" do
         report["completed"].as_i.should eq(1 + spawned - cancelled)
         report["saturated"].as_i.should eq(0)
         report["poll_calls"].as_i.should eq(0)
+        %w(signals dormant active progress errors useful interrupts slots validations
+          commits committed_steps validation_useful).each do |key|
+          report["nonblocking_#{key}"].as_i.should eq(0)
+        end
         sites = report["sites"].as_a
         sites.sum { |site| site[1].as_i64 }.should eq(report["dispatches"].as_i64)
         sites.select { |site| site[0].as_i == visited }.sum { |site| site[1].as_i64 }.should be > 0

@@ -37,6 +37,13 @@ int main(void)
          * sampling gap and the number of calls in the private loop. */
         CHECK(!m->blocking_polls && m->reactor_waits >= 10u * count && m->reactor_waits <= 32u * count);
         CHECK(m->reactor_events == (unsigned)count && m->read_retries == (unsigned)count);
+        CHECK(m->nonblocking_signals == (unsigned)count && !m->nonblocking_dormant);
+        CHECK(m->nonblocking_active == (unsigned)count && m->nonblocking_progress == (unsigned)count);
+        CHECK(m->nonblocking_useful == (unsigned)count && !m->nonblocking_errors && !m->nonblocking_interrupts);
+        CHECK(m->nonblocking_slots == m->poll_slots && m->nonblocking_commits >= 10u * count);
+        CHECK(m->nonblocking_commits <= m->nonblocking_validations &&
+              m->nonblocking_committed_steps >= 2 * m->nonblocking_commits &&
+              m->nonblocking_committed_steps <= 16 * m->nonblocking_commits);
         CHECK(m->reactor_updates == (count ? 2u : 0u) && !m->reactor_fallbacks);
         CHECK(m->read_bytes == (unsigned)count && m->write_bytes == (unsigned)count);
         CHECK(m->admission_polls == 1 && m->closes == 2 && !m->saturated);

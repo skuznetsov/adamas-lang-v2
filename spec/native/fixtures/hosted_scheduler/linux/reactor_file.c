@@ -25,5 +25,10 @@ int main(void)
     if (m->reactor_creates != 1 || m->reactor_updates != 1 || m->reactor_closes != 1 ||
         m->reactor_fallbacks != 1 || m->reactor_waits || m->reactor_events) return 4;
     if (m->poll_calls != 3 || m->admission_polls != 1 || m->closes != 1) return 5;
+    uint64_t immediate = m->poll_calls - m->blocking_polls;
+    /* Keep the listener's immediate fallback path non-vacuous. */
+    if (!immediate || !m->nonblocking_slots || m->nonblocking_signals != immediate || m->nonblocking_active != immediate ||
+        m->nonblocking_progress != immediate || m->nonblocking_useful != immediate ||
+        m->nonblocking_dormant || m->nonblocking_errors || m->nonblocking_interrupts) return 6;
     return fcntl(fd, F_GETFD) != -1 || errno != EBADF;
 }
