@@ -47,6 +47,8 @@ writes and client observations for the same group of ready sockets.
 client CPU, reply latency and the timing of an unchanged server.
 [Client time budgets](#io-budget) compare clock spin, probes on idle
 streams and early reads of replies under a common deadline.
+[Spin and independent timers](#io-timer) match the actual delay
+before the first receive poll and check the effect of client sleep.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -4344,6 +4346,144 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     Refresh after changes to compiler, scheduler, instrumentation,
     traffic, OS or hardware. Timings cover one shared M2 Max on
     macOS 26.7.3. Linux remains open.
+
+<a id="io-timer"></a>
+
+50. **Match the actual delay before poll.** On this Darwin host,
+    an independent client timer reproduced an earlier server
+    wait return without touching the reply sockets. The effect
+    varied with the run. Most of the difference fell inside the
+    client's waiting interval. Keep immediate poll as the default
+    comparison. No compiler, scheduler or server change follows.
+
+    **Measure elapsed time.** Keep the step 49
+    linked servers and traffic. From the final send return, wait
+    on an absolute `mach_wait_until` deadline or spin until the
+    recorded elapsed interval expires. The deadline uses ceiling
+    conversion at 125/3 ns per tick. Check time after an abort
+    or early wake. Both clients take the same last clock sample
+    before their first receive poll. This estimates user-space
+    delay up to the final conversion and branch.
+
+    In each shuffled cell run timer, replay spin, prior spin,
+    fresh timer. Both spins consume the first timer's entire
+    112-round delay vector. Alternate immediate poll before and
+    after that quartet. Prime 16 of 128 exchanges on fresh Unix
+    stream pairs per call. Match the same server, workload,
+    repetition and ordinal within 42 ns. Keep overruns. Trace
+    pairs also require the earliest positive return on each side
+    to satisfy step 47's full-set rule. Never replace a split
+    with a later full return. Keep trace, ordinary and thread
+    CPU runs separate. Report medians over matched rounds.
+    Compute Δ as the median of per-call median paired changes,
+    timer minus spin. Marginal medians need not subtract to Δ.
+
+    **The first two series disagreed.** At four streams, a
+    128 µs pause and an 8 µs request, Adamas wait exit relative
+    to the last send shifted by +0.218 µs in the first series
+    (5/10 calls earlier) and −3.646 in the second (9/10).
+    One-minute load samples during tracing were 17.1–18.7 and
+    9.5–10.1 respectively. Concurrent builds were visible in
+    the first series. Unfiltered ordinary timer p50/p95 reached
+    14.958/251.250 and 11.875/16.916 µs respectively. Preserve
+    both series. Their difference alone cannot establish cause.
+
+    Pooled Adamas results use both original series. Times are
+    in µs. Delay and validation come from ordinary calls. Exit
+    uses the instrumented server, measured from the final send
+    return. CPU covers the writable check through validation and
+    excludes the pause. Reverse compares the prior spin against
+    a fresh timer, with much lower same-ordinal support. At
+    8 µs only 79 reverse trace pairs survived.
+
+    | Target | Delay T | Delay S | Exit pairs | Exit Δ | Reverse Δ | Validation Δ | CPU T | CPU S |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 2 | 5.458 | 5.458 | 2,046 | −3.271 | −3.458 | −6.708 | 11.375 | 16.791 |
+    | 4 | 8.709 | 8.709 | 2,036 | −2.031 | −3.833 | −1.041 | 8.417 | 18.458 |
+    | 8 | 12.334 | 12.375 | 2,031 | −1.239 | −3.885 | −0.396 | 8.208 | 22.000 |
+    | 12 | 17.167 | 17.208 | 2,034 | −3.562 | −3.458 | −0.323 | 8.041 | 27.875 |
+    | 16 | 22.209 | 22.209 | 2,075 | −3.708 | −3.625 | −0.115 | 8.333 | 33.000 |
+
+    **Replicate separately.** At 8 µs, keep the first timer and
+    its replay spin. Add an independent trio of immediate poll,
+    a spin driven by frozen second-series timer vectors, and a
+    new timer. Cycle ten vectors over twelve repetitions. Run
+    each of the six trio orders twice per server.
+    Alternate the fresh pair before and after the trio. This
+    follow-up ran at sampled loads of 7.7–8.2. Its 720 calls
+    remain separate from the original 7,600.
+
+    The tables show the fresh pair in the follow-up. T denotes
+    timer and S denotes spin. Validation starts at the first
+    send. Poll now is a separate immediate reference. Go 1.27.5
+    uses one P. Rust 1.100.1 uses Tokio 1.55.1 on one thread.
+
+    | Server | Exit pairs | Exit T | Exit S | Exit Δ | Poll now | Validation T | Validation S | Validation Δ |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Step 42 | 1,320 | 1.500 | 5.625 | −4.062 | 12.458 | 17.250 | 17.875 | −0.479 |
+    | Adamas | 1,332 | 1.542 | 5.583 | −4.021 | 14.458 | 17.166 | 17.625 | −0.354 |
+    | Go | 1,330 | 1.625 | 5.542 | −4.000 | 17.292 | 17.708 | 18.958 | −1.083 |
+    | Rust / Tokio | 1,308 | 1.541 | 5.459 | −3.688 | 17.666 | 17.542 | 18.209 | −0.605 |
+
+    | Server | Client CPU T | Client CPU S | CPU Δ |
+    | --- | ---: | ---: | ---: |
+    | Step 42 | 7.583 | 18.875 | −11.250 |
+    | Adamas | 7.500 | 18.833 | −11.302 |
+    | Go | 8.375 | 20.250 | −11.771 |
+    | Rust / Tokio | 8.083 | 19.333 | −11.260 |
+
+    Adamas ordinary delays were both 11.875 µs. In the trace
+    runs they were 11.834 and 11.875. In 1,325 of 1,332 pairs
+    both servers exited before the shorter delay elapsed.
+    Even the 950 exact-nanosecond matches gave 1.541 and 5.584 µs
+    at exit. The client's later poll cannot explain an earlier
+    exit on these rounds. Independent spin retained only 78 pairs
+    at the same ordinal, with 10/11 nonempty calls favoring the
+    timer. Matching sorted delays within calls without reuse
+    sacrificed ordinal identity but kept 719 pairs. All 12 call
+    medians favored the timer, with −3.907 µs when the timer ran
+    first and −3.604 when it ran last. Conditioning on realized
+    delay and a full return can select favorable schedules.
+
+    In the replication, immediate poll gave a later unpaired
+    Adamas exit stamp (2.250 µs) but earlier validation than
+    the timer. In the second original series, all four server
+    writes preceded or coincided with poll entry in 93.7% of
+    timer rounds and 88.0% of spin rounds in the matched trace.
+    The fixed delay can hide a substantial server-side shift.
+
+    **Linked arm64 and correctness.** The client calls the Mach
+    timer at `0x10000207c`. A separate debugger sample showed
+    `x16 = -90` and `svc #0x80`. The clock loop at `0x1000020a0`
+    scales ticks through `___udivti3`. Both paths reach the same
+    `poll` at `0x1000020d4`. Adamas uses `kevent64` selector 369
+    vs 363 for step 42. Go reaches `runtime.kevent` from netpoll.
+    Tokio reaches `kevent` through Mio. Socket-free calibration
+    at 8 µs charged 1.006 µs of thread CPU for 12.196 µs elapsed
+    per timer wait. Even expired deadlines showed switches.
+    Neither this control nor assembly proves any individual
+    deschedule, a particular kernel policy or a general speedup.
+
+    The 8,320 calls checked 4,720,640 replies and 36,880 EOFs.
+    Both Adamas workload functions retain `no alloc`. Pinned
+    compilers reproduced 12 release objects and headers byte for
+    byte with only stack guard data imported. Export allocation
+    and release counters stayed flat, including the separate
+    24-call probe with positive controls. Controlled execution
+    matched 1,840,445 FIFO turns, including arrival tests with
+    96 cancellations, 1,123 short and 553 overflow outcomes.
+    All 12 runtime mutations were rejected. Sixteen client
+    cases passed at O0, O2 and under ASan/UBSan. This covers the
+    tested exports and logical boundaries. Host setup, client,
+    other runtimes, kernel memory and untested races remain out
+    of scope.
+
+    Next vary background CPU contention under controlled load
+    while matching actual delay and holding the server fixed.
+    Track the immediate-poll gap between steps 42 and 43
+    separately from the timer effect. Refresh on any change to
+    compiler, runtime, instrumentation, traffic, OS or hardware.
+    These timings cover one shared M2 Max on macOS 26.7.3.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
