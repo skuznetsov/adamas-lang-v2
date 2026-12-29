@@ -641,6 +641,52 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  it "proves a short group from either pure exit but never tests a pending short-circuit store" do
+    source = <<-ADM
+      fun lanes(limit : Int32) : Int32 no alloc
+        peer = spawn do
+          1
+        end
+        i = 0
+        while i < limit
+          yield_now()
+          i += 1
+        end
+        if i == limit
+          i += 1
+        else
+          yield_now()
+        end
+        if i > 0 && peer.join > 0
+          i += 2
+        end
+        i + 3
+      end
+      ADM
+    {false, true}.each do |profile|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-span-admission") do |dir|
+        path, ir = LinuxSchedulerSpec.observe_ir(dir)
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path, scheduler_profile: profile)
+        result.success?.should be_true, result.diagnostic.try(&.message)
+        generated = File.read("#{ir}.c")
+        gate = generated[/^static int ad_may_span\([^\n]*\) \{\n.*?^\}/m]
+        step = generated[/^static void ad_step\([^\n]*\) \{\n.*?^\}/m]
+        # The loop yields on true. The second branch yields on false.
+        branches = step.scan(/case (\d+): \{ t->pc = (.+?) \? \d+ : \d+;/)
+        branches.size.should eq(3)
+        gate.should contain("case #{branches[0][1]}: return !(#{branches[0][2]});")
+        gate.should contain("case #{branches[1][1]}: return #{branches[1][2]};")
+        # The && edge must write its temporary before testing it, and
+        # the final checked sum must keep its ordinary overflow check.
+        store = step.match(/case (\d+): \{ t->v\[\d+\] = .*?; t->pc = .*? \?/).not_nil!
+        gate.should contain("case #{store[1]}:\n")
+        sum = step.match(/case (\d+): \{ t->pc = \d+; if \(__builtin_add_overflow\(t->v\[\d+\], 3,/).not_nil!
+        gate.should_not contain("case #{sum[1]}:")
+        gate.should_not contain("ad_fail(")
+      end
+    end
+  end
+
   it "keeps the turn for a private identity copy and snapshots overlapping permutations" do
     source = <<-ADM
       fun swap(x : Int32, y : Int32) : Int32 no alloc
@@ -960,7 +1006,7 @@ describe "Linux scheduler no alloc publication" do
     ad_spawn ad_scope_enter ad_scope_leave ad_scope_release ad_scope_abort
     ad_join ad_observe_join ad_finish_error ad_step ad_recv ad_receive_closed ad_expire
     ad_mux_arm ad_mux_wait ad_mux_scan ad_mux_schedule ad_watch_io ad_poll
-    ad_private_pc ad_span ad_quanta ad_restore_lane ad_local_allowed ad_local_next ad_profile_dispatch
+    ad_may_span ad_span ad_quanta ad_restore_lane ad_local_allowed ad_local_next ad_profile_dispatch
     ad_replay_poll ad_replay_transfer ad_replay_dispatch).each do |helper|
     it "refuses an allocation in #{helper} before publishing the scheduler" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-race-effect") do |dir|
@@ -979,7 +1025,7 @@ describe "Linux scheduler no alloc publication" do
                     "multiplex"
                   when "ad_local_allowed", "ad_local_next", "ad_profile_dispatch"
                     "profile"
-                  when "ad_private_pc", "ad_span", "ad_quanta", "ad_restore_lane"
+                  when "ad_may_span", "ad_span", "ad_quanta", "ad_restore_lane"
                     "quantum"
                   when "ad_all_settled" then "settled"
                   when "ad_then"        then "continuations"

@@ -24,7 +24,7 @@ typedef struct {
 } ad_lane;
 
 static int ad_span(ad_run *r, ad_lane *lane, int limit);
-static int ad_private_pc(int pc);
+static int ad_may_span(const ad_task *t);
 
 static void ad_restore_lane(const ad_lane *lane)
 {
@@ -44,7 +44,7 @@ static void ad_restore_lane(const ad_lane *lane)
 static void ad_quanta(ad_run *r, ad_task *current)
 {
     if (!r->ready || r->ready >= AD_LANES || r->error || !ad_local_allowed(r) ||
-        !ad_private_pc(current->pc))
+        !ad_may_span(current))
         return;
     ad_lane lanes[AD_LANES];
     int count = r->ready + 1;
@@ -55,7 +55,7 @@ static void ad_quanta(ad_run *r, ad_task *current)
         if ((unsigned)id >= AD_MAX_TASKS || id >= r->count || (seen & (UINT64_C(1) << id)))
             return;
         ad_task *peer = &r->tasks[id];
-        if (peer->state != AD_READY || !ad_private_pc(peer->pc))
+        if (peer->state != AD_READY || !ad_may_span(peer))
             return;
         seen |= UINT64_C(1) << id;
         lanes[i].task = peer;
@@ -114,6 +114,10 @@ static void ad_quanta(ad_run *r, ad_task *current)
         if ((unsigned)current->pc < AD_SITES) AD_COUNT(site_hits[current->pc], 1);
 #endif
         if (q < limit) return;
+        /* The FIFO is unchanged, but each lane now has a new PC and
+         * frame. Reject a short next group before any new checkpoint. */
+        for (int i = 0; i < count; ++i)
+            if (!ad_may_span(lanes[i].task)) return;
         if (limit < AD_QUANTUM) limit *= 2;
         continue;
 

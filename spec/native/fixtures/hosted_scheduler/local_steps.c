@@ -22,13 +22,13 @@ static void ad_step(ad_run *r, ad_task **t) { (void)r; (void)t; }
  * Use both ends of the physical frame to catch incomplete restoration. */
 static int span_calls, fail_call;
 static int effect_pc = 71;
-static int ad_private_pc(int pc) { return pc < effect_pc; }
+static int ad_may_span(const ad_task *t) { return t->pc < effect_pc - 1; }
 static int ad_span(ad_run *r, ad_lane *lane, int limit)
 {
     ad_task *t = lane->task;
     int steps = 0;
     ++span_calls;
-    while (steps < limit && ad_private_pc(t->pc)) {
+    while (steps < limit && t->pc < effect_pc) {
         ++t->pc;
         ++steps;
         ++t->v[0];
@@ -83,6 +83,22 @@ int main(void)
             r.detail = 17;
             trial(&r, n && n < AD_LANES ? 71 : 0);
             if (n && n < AD_LANES) {
+                /* A single short lane disqualifies the entire group before
+                 * anyone runs, even after a previous full commit. */
+                for (int lane = 0; lane <= n; ++lane) {
+                    for (int left = 0; left <= 1; ++left) {
+                        r.tasks[lane].pc = effect_pc - left;
+                        trial(&r, 0);
+                        assert(span_calls == 0);
+                        r.tasks[lane].pc -= 32;
+                        trial(&r, 32);
+                        assert(span_calls == r.count);
+                    }
+                    r.tasks[lane].pc = effect_pc - 2;
+                    trial(&r, 2);
+                    assert(span_calls == r.count + lane);
+                    r.tasks[lane].pc = 0;
+                }
                 /* A failing last lane must roll back only its group.
                  * Cross every doubling and a second group at the cap. */
                 effect_pc = 800;

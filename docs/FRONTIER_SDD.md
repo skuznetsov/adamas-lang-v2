@@ -22,6 +22,8 @@ group independent turns across two to four runnable tasks.
 select the starting instruction once per private span.
 The [span entry study](#span-entry-cost) measures saved registers and
 stack space against the observed mix of PCs, budgets and rollbacks.
+[Short trial admission](#short-fifo) returns to FIFO before checkpointing
+when any lane has fewer than two possible private turns.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -2608,6 +2610,161 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     than two turns. Count avoided checkpoints and discarded peer
     work against the added checks on successful groups. Preserve the
     original FIFO fallback and error order without predicting I/O.
+
+<a id="short-fifo"></a>
+
+37. **Bypass provably short trials.** Against `4ff1b746`, the
+    [compiler](../src/adamas_v2/native/scheduler/backend.cr) derives
+    eligibility from the final private edge map. A visible PC has zero
+    private turns. A private action with no private successor can take
+    at most one. If only one branch is private, a pure predicate can
+    select it from the current frame. A pending short-circuit store
+    makes that predicate unavailable. Uncertain cases keep the trial.
+
+    The [runtime](../src/adamas_v2/native/scheduler/quantum.c) checks
+    the running task and every eligible peer before the first checkpoint.
+    A single rejection leaves the FIFO to execute the current turn.
+    Recheck all lanes after a full commit, including a repeated group
+    at the cap. The first version checked only on entry and the
+    [wrapped-ring test](../spec/native/fixtures/hosted_scheduler/local_steps.c)
+    caught another trial immediately after 32 committed rounds.
+    The test also requires a real trial with exactly two turns left.
+    The [equivalence argument](ADAMAS_SCHEDULER_SDD.md#adaptive-execution-quantum)
+    covers cancellation, checked failures and accounting at this boundary.
+
+    **Work removed.** Replay all 6,912 region inputs per build in
+    separate untimed processes. Record each attempted lane with its
+    entry PC, limit, position, return, error and final disposition.
+    Count a failed group once, at the first failing lane. Charge every
+    previously touched lane to that rollback. Group by initial versus
+    subsequent trial before combining counts across budget doublings.
+
+    For this workload, 147,408 groups rolled back before the change
+    and none afterwards. Of these, 137,577 were initial trials and
+    9,831 followed a full commit. A single turn at PC 54 before a
+    read accounted for 120,520 rejections, 40,907 in the current
+    task and 79,613 in a peer. The ordinary dispatcher still executes
+    that turn. A general program can still roll back on a checked
+    error or an unresolved exit.
+
+    | Region reader, all widths | Before | After |
+    | --- | ---: | ---: |
+    | Saved lane checkpoints | 5,588,115 | 5,295,080 |
+    | Restored lane checkpoints | 1,391,640 | 1,098,605 |
+    | Frame words saved | 50,604,075 | 47,655,720 |
+    | Frame words restored | 12,835,800 | 9,887,445 |
+    | Turns in failed groups | 2,066,472 | 0 |
+    | Replays at a shorter limit | 1,098,605 | 1,098,605 |
+    | Committed groups | 1,329,930 | 1,329,930 |
+    | Committed private turns | 109,630,337 | 109,630,337 |
+
+    The ordered retained and replayed call signatures and outcomes
+    match per input. At one byte the guard avoids 67,645 rollbacks
+    and 779,022 speculative turns. At 256 bytes it avoids only 1,807
+    and 11,239 respectively. A separate sample of 24 reports per
+    width has identical committed byte paths. The one-byte sample
+    avoids 676 speculative loads and the 256-byte sample avoids one.
+
+    **Cost of admission.** Reassemble the one-byte release objects
+    with a public label for `ad_quanta`. Check the original object hash
+    and identical instruction bytes before relocation. Call both
+    versions in two link orders, with mirrored permutations including
+    two labels per function. Each row uses 192 paired blocks per order
+    over four synthetic hot tasks and includes identical setup stores.
+    Times below use the baseline linked first. Positive percentages
+    mean less time with the new guard.
+
+    | Four-task entry | Before ns | After ns | Saved % | Reverse order saved % |
+    | --- | ---: | ---: | ---: | ---: |
+    | Visible read in current task | 6.35 | 6.36 | -0.44 | -0.56 |
+    | Current task one step from read | 18.71 | 6.47 | +65.02 | +65.04 |
+    | Last peer one step from read | 46.16 | 13.50 | +70.37 | +72.89 |
+    | All process one byte | 41.63 | 41.72 | -0.39 | -0.33 |
+    | All exit the read loop in three turns | 29.90 | 30.32 | -2.00 | -0.99 |
+    | All have exactly two turns | 27.77 | 28.66 | -3.23 | -3.25 |
+
+    The largest absolute median shift between labels for the same
+    function was under 0.08%. Short rejection saves work, especially
+    when the last peer would invalidate the earlier lanes. Successful
+    groups pay for the test. These isolated cases do not model the
+    actual mix of admissions, cache state or system calls.
+
+    **Linked Darwin arm64.** With one ready peer, both tasks at PC 54
+    and the current index below the input length, the old one-byte
+    caller takes 133 instructions. Add two private-PC checks of 29,
+    one span of 54 and a restore of 44 for 289. The new caller takes
+    40 plus 31 in the predicate for 71. Both include the call to
+    `ad_local_allowed` and exclude its common body. The predicate
+    uses two frame loads, `cmp` and `cset ge` to reject this case.
+    It remains out of line with a stack canary. The caller reserves
+    496 bytes after its 96-byte register save, up from 480.
+    Release `__text` grows by 232 bytes at every width.
+
+    With a 256-byte read, follow one byte load up to but excluding
+    the next. For a low byte, high byte, opening and closing an
+    incident the two Adamas builds take 26/29/38/29 instructions.
+    Go takes 18/16/20/21 and Rust 15/15/21/18. The admission change
+    leaves this inner work intact. Static path lengths do not measure
+    cycles or explain the entire latency difference.
+
+    **Complete reports.** Apple M2 Max, Darwin arm64, four ready local
+    sockets with 256 bytes each. Go 1.27.5 uses `GOMAXPROCS=1` and
+    Rust 1.100.1 uses Tokio 1.55.1 on one thread. Each of four series
+    contains 24 balanced rounds per width. After four warm calls per
+    arm, each round contributes the median of 24 reports. Times in µs
+    are medians of the four series medians. Savings use the median
+    of 96 paired relative changes. Wins count positive pairs. All
+    110,592 timed results matched the oracle.
+
+    | Read B | Before | Adamas | Go | Rust | Saved % | Middle half % | Wins |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 387.99 | 382.69 | 300.32 | 431.72 | +1.27 | -0.44 to +2.30 | 70 |
+    | 2 | 207.85 | 206.47 | 153.33 | 214.17 | +0.91 | -0.36 to +1.91 | 66 |
+    | 3 | 150.18 | 149.39 | 106.64 | 142.74 | +0.56 | -0.96 to +1.71 | 60 |
+    | 4 | 120.14 | 119.26 | 83.52 | 106.25 | +0.76 | -1.16 to +2.32 | 59 |
+    | 8 | 72.13 | 72.13 | 47.20 | 49.37 | -0.08 | -2.61 to +2.02 | 47 |
+    | 16 | 46.06 | 46.81 | 29.71 | 31.74 | -0.48 | -6.44 to +2.33 | 45 |
+    | 24 | 38.52 | 38.32 | 25.75 | 26.31 | -0.96 | -4.37 to +2.02 | 36 |
+    | 32 | 31.79 | 32.46 | 20.50 | 22.70 | -0.51 | -4.97 to +2.61 | 40 |
+    | 64 | 23.16 | 23.41 | 15.92 | 16.27 | -1.22 | -6.07 to +3.63 | 37 |
+    | 128 | 18.62 | 18.59 | 13.91 | 14.43 | -2.01 | -8.54 to +3.57 | 35 |
+    | 255 | 18.45 | 18.60 | 14.24 | 13.92 | -0.32 | -5.25 to +4.66 | 44 |
+    | 256 | 16.17 | 16.51 | 12.73 | 12.32 | -1.10 | -7.75 to +5.52 | 37 |
+
+    **Checks.** All 697 Crystal examples, five profile tests and 196
+    Linux QEMU clients passed. The latter cover 49 clients in debug
+    and release on x86-64 and arm64. The publication and import checks
+    covered 240 ordinary and profiled objects including Linux allocation
+    certificates. An injected allocation in `ad_may_span` was rejected.
+    The Darwin heap observer saw no allocations or releases in the
+    Adamas exports. All 82,290 controls and 288 profile pairs matched.
+    The allocation contract applies only to Adamas.
+
+    Across 18,174 cases and 5,610,076 FIFO turns the one-turn reference
+    agreed with both builds, including first error, cancellation,
+    detail and cleanup. All exported metrics matched between like
+    builds. In 2,032 precedence cases the probes inside discarded
+    trials saw 2,401 speculative failures fall to 1,694 and 1,439 short
+    returns fall to 10. Shortenings stayed at 741. An unfair FIFO and
+    a broken restore were both detected. ASan and UBSan covered
+    both endpoint widths with profiling off and on. Each configuration
+    checked 5,820 predicate cases and 249 paired states. Flipping a
+    guard, writing during admission or breaking rollback detail caused
+    rejection.
+
+    **Decision.** Keep the proven bypass. At one byte the four paired
+    series saved 1.94%, 1.21%, 1.16% and 0.98%. At 256 bytes they lost
+    0.65%, 1.05%, 0.72% and 3.60%. The middle halves span zero for
+    every width. The saved work is repeatable on these inputs. The
+    net effect on latency depends on width and shared host load.
+    Recheck after changes to lowering, runtime, linked layout, toolchain,
+    machine or workload. Revert the guard and its edge metadata together.
+
+    Next measure the cost of classifying lanes on successful groups.
+    Compare the out-of-line test with a compact generated classification
+    for unconditional entries and a separate branch for mixed exits.
+    Require the same rejected groups, FIFO trace and allocation proof.
+    Keep the byte-reader gain only if the wider cases also hold up.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

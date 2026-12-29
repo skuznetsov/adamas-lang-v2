@@ -1242,6 +1242,27 @@ task still ready. A larger queue, a cancelled entry, a pending error
 or an active I/O watch takes the existing path. The compiler excludes
 replay, timers and multiplexed listeners before generating the switch.
 
+[Admission](../src/adamas_v2/native/scheduler/backend.cr) uses the
+final private edge map. A visible PC has zero private turns. An edge
+whose successors are all visible has at most one, even if its checked
+action could fail. For a branch with only one private successor, the
+compiler can test the selected edge when the condition is a pure
+expression of constants and current frame words. Effects and checked
+computations that supply those words have their own earlier PCs.
+A short-circuit branch that first stores its temporary has no such
+entry predicate. If a private continuation is possible and the choice
+is unknown, the trial still runs.
+
+One lane with fewer than two possible turns rules out a common prefix
+of two. The guard reads each lane before any checkpoint or speculative
+action. On rejection the ordinary dispatcher runs the current turn.
+No trial error has to be recreated. A peer may still cancel the task
+or fail before that checked action reaches the head of the FIFO.
+After each full group the metrics and frames already reflect its
+commit. Retest the new PCs and operands before attempting another
+group, including at the 256-turn cap. A rejection there leaves all
+earlier groups committed. The guard needs no additional task storage.
+
 The first task tries up to 32 local turns. Each subsequent task
 tries at most the shortest span seen so far. A local span stops before
 an effect. The runtime records the last lane that reduced the limit.
@@ -1322,7 +1343,8 @@ Interior holes cost a copy but require no runtime test. A program with
 no private stores needs only a PC. C reserves one unused array element
 in that case and both copy loops have zero iterations.
 
-A trial can start at any private PC. A split at PC `p` is legal only when
+Checkpoint analysis conservatively includes every private PC as a
+possible trial entry. A split at PC `p` is legal only when
 every private-to-private edge has both endpoints below `p` or both
 at or above it. This includes alternate branches and backedges.
 A visible successor ends execution of the span before that operation.

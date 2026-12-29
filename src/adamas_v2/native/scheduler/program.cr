@@ -57,7 +57,8 @@ module AdamasV2
     # await-elision rebuild. Only linear actions can fall through in
     # the ordinary solo dispatcher.
     record LocalEdge, target : Int32, action : String, alternate : Int32? = nil,
-      linear : Bool = false, checked : Bool = true, writes : UInt64 = 0_u64, pinned : UInt64 = 0_u64, prefix : PrefixFact? = nil
+      linear : Bool = false, checked : Bool = true, writes : UInt64 = 0_u64, pinned : UInt64 = 0_u64, prefix : PrefixFact? = nil,
+      entry_test : String? = nil
 
     protected getter local_edges = {} of Int32 => LocalEdge
     getter? no_alloc : Bool = false
@@ -325,9 +326,10 @@ module AdamasV2
     # both forms from the same expression, including any branch prefix.
     private def local_case(index : Int32, target : Int32, alternate : Int32? = nil,
                            *, writes : UInt64, linear = false, checked = true, pinned = 0_u64, prefix : PrefixFact? = nil,
+                           entry_test : String? = nil,
                            & : String, Bool -> String) : Nil
       @cases[index] = yield "t->pc", false
-      @local_edges[index] = LocalEdge.new(target, yield("pc", true), alternate, linear, checked, writes, pinned, prefix)
+      @local_edges[index] = LocalEdge.new(target, yield("pc", true), alternate, linear, checked, writes, pinned, prefix, entry_test)
     end
 
     private def jump(index : Int32, target : Int32) : Nil
@@ -337,7 +339,12 @@ module AdamasV2
     private def local_branch(index : Int32, test : String, yes : Int32, no : Int32, store : Tuple(Int32, String)? = nil, bound : PrefixBound? = nil) : Nil
       prefix = store ? "t->v[#{store[0]}] = #{store[1]}; " : ""
       writes = store ? 1_u64 << store[0] : 0_u64
-      local_case(index, yes, no, checked: false, writes: writes, prefix: bound) { |pc| "#{prefix}#{pc} = #{test} ? #{yes} : #{no};" }
+      # A lowered condition is a pure expression of constants and frame
+      # words. Short-circuit branches first write the word they test, so
+      # their predicate is unavailable at entry.
+      local_case(index, yes, no, checked: false, writes: writes, prefix: bound, entry_test: store ? nil : test) do |pc|
+        "#{prefix}#{pc} = #{test} ? #{yes} : #{no};"
+      end
     end
 
     # Private scalar references always use literal t->v[slot] operands.

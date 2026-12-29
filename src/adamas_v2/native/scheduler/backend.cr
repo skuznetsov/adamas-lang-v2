@@ -128,9 +128,7 @@ module AdamasV2
 
       checkpoint_bounds(io, entries, words)
       io << {{ read_file("#{__DIR__}/quantum.c") }} << "\n"
-      io << "static int ad_private_pc(int pc) {\n  switch (pc) {\n"
-      @local_edges.each_key { |pc| io << "  case " << pc << ":\n" }
-      io << "    return 1;\n  default: return 0;\n  }\n}\n"
+      span_admission(io)
       io << "static int ad_span(ad_run *r, ad_lane *lane, int limit) {\n"
       io << "  ad_task *t = lane->task;\n  int32_t buffer[AD_LOCALS];\n"
       io << "  int pc = t->pc;\n  int n = 0;\n  if (r->error) return 0;\n"
@@ -182,6 +180,27 @@ module AdamasV2
       end
       # No observer can see a private successor until this span ends.
       io << "ad_stop:\n  if (n) t->pc = pc;\n  return n;\n}\n"
+    end
+
+    # A trial needs two private turns in every lane. Reject a known
+    # exit without executing the first action, including checked writes.
+    # For a mixed branch, only its pure pre-turn test can rule it out.
+    private def span_admission(io : IO) : Nil
+      io << "static int ad_may_span(const ad_task *t) {\n  switch (t->pc) {\n"
+      possible = [] of Int32
+      @local_edges.each do |pc, edge|
+        yes = @local_edges.has_key?(edge.target)
+        no = (other = edge.alternate) ? @local_edges.has_key?(other) : yes
+        next unless yes || no
+        if yes != no && (test = edge.entry_test)
+          io << "  case #{pc}: return " << (yes ? test : "!(#{test})") << ";\n"
+        else
+          possible << pc
+        end
+      end
+      possible.each { |pc| io << "  case " << pc << ":\n" }
+      io << "    return 1;\n" unless possible.empty?
+      io << "  default: return 0;\n  }\n}\n"
     end
 
     # A proven true header and the following read can retire as a pair.
