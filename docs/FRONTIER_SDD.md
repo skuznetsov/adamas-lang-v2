@@ -53,6 +53,8 @@ before the first receive poll and check the effect of client sleep.
 at matched delays before poll, including recovery after unloading.
 [Matched CPU budgets](#io-cpu-match) compare nine and twelve workers
 at equal rates and in separate fixed-duration accounting intervals.
+[Worker wake frequency](#io-wake-rate) tests when long replies cross
+100 µs at matched background CPU rates and amounts.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -4834,6 +4836,163 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     and measuring the tail by repetition. Refresh on changes to
     the compiler, runtime, client, probes, traffic, OS or host.
     This evidence covers macOS 26.7.3 on a shared M2 Max.
+
+<a id="io-wake-rate"></a>
+
+53. **Locate long replies while changing the period of background work.**
+    With twelve workers, 112 of 123 long Adamas writes in the
+    first capture and 103 of 113 in the confirmation had
+    already crossed 100 µs at the full wait return. The
+    direction of the difference between refill periods reversed
+    in both worker counts. Keep the runtime unchanged.
+
+    **Intervention.** On the same shared M2 Max, hold the worker
+    count at twelve, then check nine separately. Use staggered
+    0.5, 1 and 2 ms refill periods and six CPU of summed worker
+    time. In each of four sets, shuffle all six period orders
+    once per worker count. Balance which count starts. Hold the
+    shuffled eight-job order fixed within a repetition. Use the
+    same four linked servers and separate trace and ordinary
+    jobs. Prime 16 groups, measure 112 on four persistent Unix
+    streams, pause 128 µs between groups and spin 12 µs before
+    receive poll. Keep overruns. Pad each slot to 120 ms after
+    validation. Run one separate confirmation with a new order
+    seed after sparse support in the first capture. Keep both.
+
+    Require the window rates within 0.05 CPU of six and each
+    other, process agreement within 0.05 and edges below 2%.
+    Match summed thread CPU to 5.76 s per window and process
+    CPU to 720 ms per slot within 2% of target and a maximum
+    ratio of 1.02 across periods. Bound slot duration within 2%
+    and pre-padding invocation rates within 0.25 CPU of six
+    and each other. Match the same group ordinal within 42 ns
+    of actual client delay. Other builds competed for CPU.
+    Selection can depend on the outcome. Retain the assigned
+    groups separately, including windows below six CPU.
+
+    **Count timed returns.** A worker records a successful
+    `mach_wait_until` entered before its deadline and returning
+    at or after it, with at least 20 µs more wall than thread
+    CPU time inside the clock bracket. Check 50 µs separately.
+    An expired deadline can still produce a context switch.
+    Neither switch counts nor calls alone measure timer wakes.
+    The period changes burst length as well as wake frequency.
+
+    **Adamas first write.** Each pair below gives 0.5 / 2 ms.
+    Returns/s is the median qualifying rate during the 112
+    measured groups. CPU ms is median background process charge
+    per slot. Count first write returns strictly above the given
+    threshold from the last send return, regardless of wait
+    shape. At exit counts the long writes already past 100 µs
+    at the first full blocking return. Keep signed offsets.
+    Fewer than eight repetitions or one order is sparse.
+
+    | Run | Workers | Reps | Pairs | Returns/s | CPU ms | >100 µs | >250 µs | At exit |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 12 | 7 | 765 | 23,742 / 5,957 | 721.743 / 721.524 | 71 / 52 | 9 / 19 | 65 / 47 |
+    | 1 | 9 | 10 | 1,083 | 17,855 / 4,437 | 721.524 / 721.197 | 59 / 90 | 21 / 38 | 52 / 82 |
+    | 2 | 12 | 6 | 653 | 22,053 / 5,953 | 722.045 / 720.696 | 45 / 68 | 9 / 39 | 37 / 66 |
+    | 2 | 9 | 5 | 547 | 17,917 / 4,493 | 721.509 / 721.996 | 31 / 8 | 11 / 2 | 28 / 7 |
+
+    At twelve workers the higher frequency had 19 more
+    long writes in the first capture and 23 fewer in the
+    second. Across single omissions the difference per 1,000
+    ranged from +9.09 to +50.38 and from −66.18 to +29.41. In
+    the confirmation one 2 ms repetition supplied 44 of 68 long
+    writes, including 14 in a row. Removing it left 40 versus
+    24. It also supplied 35 of 39 over 250 µs. At that
+    threshold each capture could change direction on one
+    omission.
+
+    All 123 and 113 long writes at twelve workers followed a
+    full first return. Among them the interval from wait exit
+    to first write itself exceeded 100 µs zero times and once.
+    Its medians were 6.291 / 6.604 µs and 6.750 / 8.271 µs. At
+    nine workers 134 of 149 and 35 of 39 long writes were
+    already over threshold at exit.
+
+    The middle period changes admission. Across common triples
+    at twelve workers, median returns/s during measured groups
+    were 23,938 / 11,943 / 5,954 then 21,487 / 11,963 / 5,961.
+    Long writes numbered 21 / 35 / 35 in 328 triples then 36 /
+    57 / 58 in 543. Only three and five repetitions survived.
+    The higher 50 µs pause threshold also separated
+    whole-window rates. On all assigned groups the second
+    capture gave fewer measured returns at 0.5 than 1 ms. A
+    worker behind on credit can skip a sleep.
+
+    **Selection can reverse the result.** Without CPU or client
+    delay filters, each period has 2,688 groups in 24 repetitions.
+    At 0.5 / 1 / 2 ms the twelve-worker counts above 100 µs were
+    260 / 290 / 344, then 158 / 405 / 293. At nine workers they
+    were 483 / 465 / 483, then 237 / 213 / 257. In the first
+    twelve-worker capture, omitting any one repetition left
+    fewer long writes at 0.5 ms than at 2 ms before filtering
+    and more after filtering. The unfiltered comparison includes
+    unequal CPU budgets.
+
+    **Before the send.** As an exploratory check, count worker
+    returns in the preceding 100 µs of the pause. Within each
+    repetition with both outcomes, subtract the mean before
+    other writes from the mean before long writes. At twelve
+    workers the median differences were +0.10 / −0.29 returns,
+    then −0.10 / −0.19. A consistent surge did not precede the
+    long replies in this interval. The count cannot identify
+    runnable threads or concurrent work after the send.
+
+    **Shared first-write sample.** Intersect CPU and delay
+    limits across all four servers at both endpoint periods.
+    Each cell counts writes over 100 µs at 0.5 / 2 ms with the
+    same denominator in that row.
+
+    | Run | Workers | Reps | Pairs | Adamas | Go | Rust / Tokio | Step 42 |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 12 | 3 | 303 | 16 / 6 | 15 / 20 | 8 / 9 | 29 / 1 |
+    | 1 | 9 | 3 | 301 | 9 / 26 | 2 / 27 | 3 / 18 | 2 / 40 |
+    | 2 | 12 | 5 | 507 | 33 / 55 | 45 / 32 | 15 / 33 | 55 / 10 |
+    | 2 | 9 | 2 | 205 | 7 / 0 | 25 / 3 | 0 / 42 | 0 / 8 |
+
+    The shared sample is sparse throughout. In the second run
+    at twelve workers, 51 of 55 long Step 42 writes at 0.5 ms
+    followed an immediate check. Go and Tokio also more often
+    lack a full first event. Restricting comparisons to full
+    returns selects different work. In separate ordinary Adamas
+    jobs at twelve workers, validation from first send crossed
+    100 µs in 126 / 173 of 867 pairs then 105 / 58 of 550.
+    Client-visible delays also changed direction. No stable
+    server ranking follows.
+
+    **Linked arm64.** The server binaries are identical across
+    periods. Adamas loads 369 into `x16` at `0x100003ee4` and
+    enters `kevent64` with `svc #0x80`. Step 42 uses 363 for
+    `kevent`. Go calls `runtime.kevent.abi0` from netpoll and
+    Rust/Tokio reaches `kevent` via Mio. The client calls poll
+    at `0x1000020d4`. The pressure loop uses 8,192 dependent
+    `madd` and `eor` steps per batch and conditionally calls
+    `mach_wait_until` at `0x100000dd4` between clock reads.
+    The user-space exit stamp includes any time waiting to
+    resume before the stamp. It cannot isolate kernel latency.
+
+    **Safety and scope.** In 288 windows, 2,304 calls checked
+    1,179,648 replies and 9,216 EOFs. Both Adamas functions
+    keep `no alloc`. Pinned compilers reproduced twelve release
+    objects and headers byte for byte with only stack guard
+    data unresolved. Around observed exports the heap counters
+    stayed flat. Interposition controls and 24 probe calls
+    passed. Controlled tests matched 1,840,445 FIFO turns,
+    including 96 cancellations, 1,123 short and 553 overflow
+    outcomes. Twelve runtime mutants were rejected. These
+    checks exclude host setup, diagnostics, foreign runtimes,
+    kernel memory and untested interleavings.
+
+    Two parsers checked the raw clocks, CPU selection,
+    quantiles, counts, runs and all single omissions across 168
+    views per capture. The experiment covers a shared M2 Max on
+    macOS 26.7.3. Refresh for compiler, runtime, client, probe,
+    workload, OS or hardware changes. Next hold period, worker
+    count and CPU fixed on an isolated host. Compare aligned
+    with staggered deadlines and measure how often workers
+    return together before each send.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
