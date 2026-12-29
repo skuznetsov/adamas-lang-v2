@@ -37,6 +37,8 @@ progress and measures watch gathering and kernel waits.
 the effect of request timing on a four-socket workload.
 [Last-reader parking](#io-parking) separates a failed read, kernel
 waiting, the first dispatch and the last enqueue in a group.
+[Fixed wake batches](#io-wake) separate successful reads, event
+decoding and FIFO publication after kernel return.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -3720,6 +3722,142 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     outside the kernel constant and retain split, sparse, preloaded
     and partial-EOF controls. Refresh after a change to the compiler,
     SDK, kernel, hardware or traffic. Linux timings remain open.
+
+<a id="io-wake"></a>
+
+45. **Separate reads, event decoding and FIFO publication.** On the
+    step 43 scheduler at `06462396`, successful one-byte reads account
+    for about 90–92% of the measured pass from the return of
+    `kevent64` through the last enqueue of a complete batch. This is
+    a phase measurement on a shared Apple M2 Max running macOS 26.7.3.
+    The full request also includes sending, waiting, dispatch, reply
+    computation, writing and peer validation.
+
+    **Fix the returned group.** Use the same persistent Unix stream
+    pairs as step 44. The diagnostic delays entry to the indefinite
+    wait by 128 µs. Exclude the delay and the wait. Match the first
+    common wait to a peer round by completed transfers. Require the
+    last send to finish by kernel entry, the FIFO to start empty, N
+    watched readers, N raw events, N successful one-byte reads with
+    the expected bytes and N ordered publications with all waiter bits
+    cleared. Check the first pop. The detailed probe retained 2,027,
+    2,024 and 1,978 batches at widths 1, 4 and 16 out of 2,032 possible
+    rounds per width. Preloading every request produced zero waits.
+    Splitting four sends after socket one by 32 µs produced 2,022
+    singleton first batches in 2,031 common waits.
+
+    | Readers | Reads µs | Decode ns | Publish ns | Reads as % of pass | Outer clocks only µs |
+    | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 0.761 | 8 | 3 | 89.7 | 0.740 |
+    | 4 | 2.698 | 17 | 12 | 91.9 | 2.730 |
+    | 16 | 9.570 | 42 | 28 | 92.4 | 9.985 |
+
+    Times are per group. For each phase, subtract the matching
+    empty-clock mean from the live mean within each of 16 run pairs,
+    then take the median. The share divides the adjusted read sum
+    by the corresponding detailed pass before aggregation. That pass
+    includes traversal, result handling, instrumentation and other
+    bookkeeping. Its medians were 0.851, 2.937 and 10.390 µs.
+    The outer-only column comes from separate calls. These estimates
+    cannot be summed to recover an uninstrumented release latency.
+
+    [Decode](../src/adamas_v2/native/scheduler/reactor.c) includes
+    tag, descriptor, direction and error checks and scattering the
+    ready masks. Its live interval also includes diagnostic stores.
+    The [read](../src/adamas_v2/native/scheduler/runtime.c) bracket
+    covers the successful retry with argument setup and wrapper.
+    Publication covers `ad_wake`, including the state check, waiter bit,
+    deadline, ring write and ready count. The clock step is about
+    42 ns. Some individual paired differences for small groups were
+    negative. Use two controls for the scale of the short operations.
+
+    | Readers | Read at one position per round, 128 / 256 µs hold, µs per group | Repeated decode ns | Repeated publish ns |
+    | ---: | ---: | ---: | ---: |
+    | 1 | 0.69 / 0.72 | 4.9 | 1.8 |
+    | 4 | 2.92 / 2.49 | 10.8 | 5.3 |
+    | 16 | 9.99 / 9.90 | 35.0 | 19.9 |
+
+    Rotate one bracket across positions and sum paired position means
+    per run. A 64 µs pilot left just 29 qualifying groups in one
+    16-reader run, below the existing minimum of 50. Restart the
+    complete sensitivity series at 128 and 256 µs. For sub-tick work,
+    copy the first qualifying event records, watches, tags, ring head,
+    slots and waiter mask. After the export, replay the generated
+    decoder suffix and `ad_wake` on private state with matched reset
+    and empty-call loops. At 8,192 iterations the table reports
+    median per-group differences. At 1,024 the four-reader estimates
+    were 11.9 and 5.5 ns. Warm copies bound the interpretation to
+    repeated work. They do not reproduce live cache or kernel behavior.
+
+    **Release comparison.** Each cell is the median of 48 call means
+    over 127 exchanges after priming, in µs. Two series each used all
+    24 permutations. Go 1.27.5 used one P. Rust 1.100.1 used Tokio
+    1.55.1 on the current thread. The one-minute load ranged from
+    9.16 to 14.55. The ordinary peer waits 32 µs, starts timing before
+    the first writable check and ends after validating every response.
+    In the resume control the peer confirms its own child is stopped,
+    sends all bytes and times from issuing `SIGCONT` through the last
+    verified reply. This includes rescheduling and excludes the sends.
+
+    | Peer interval | Readers | Step 42 | Adamas | Go | Rust / Tokio |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | Ordinary | 1 | 8.88 | 8.97 | 12.26 | 11.00 |
+    | Ordinary | 4 | 15.63 | 20.34 | 25.35 | 22.90 |
+    | Ordinary | 16 | 99.92 | 48.72 | 55.41 | 40.26 |
+    | Resume | 1 | 9.48 | 9.35 | 11.35 | 10.35 |
+    | Resume | 4 | 15.70 | 17.51 | 22.03 | 18.77 |
+    | Resume | 16 | 97.47 | 39.87 | 48.53 | 33.36 |
+
+    Controlling submissions cannot force a kernel batch. At 16
+    readers the light diagnostic saw 49 complete first returns in
+    2,032 common waits under the resume control, and 31 in 2,031
+    with ordinary traffic. Neither comparison attributes internal
+    Go or Tokio costs. At four readers with zero pause the current
+    Adamas, Go and Tokio times were 19.93, 15.84 and 10.57 µs. With
+    a second 32 µs gap after socket one they were 61.97, 52.60 and
+    53.10 µs including that gap. Ranking depends on arrival shape.
+
+    **Linked arm64 and guards.** Adamas checks the low six tag bits
+    and generation, writes ready flags with `strh`, walks slots and
+    calls `ad_sys_read` (selector 396). The success path reaches
+    `ad_wake`, clears a bit with `bic` and updates the bounded ring.
+    At four readers, remove instruction addresses and number local
+    branch targets in the linked disassembly. The step 42 and step 43
+    bodies of `ad_sys_read`, `ad_read_progress`, `ad_wake` and
+    `ad_poll` match. The body of `ad_reactor_wait` differs. Matching
+    instructions can still execute with different frequencies.
+    Go separates netpoll readiness from the descriptor read loop.
+    Tokio dispatches readiness through registered wakers and reaches
+    a Mio read from the polled stream. The 18 diagnostic binaries
+    retained the relevant operations, including both work and empty
+    calls in the repetition loops.
+
+    All 2,112 release calls checked 1,818,624 replies, sums, wire
+    transcripts and 14,208 EOFs. Separate runs covered 176 profiles,
+    416 phase calls and 192 rotating probes. The validator rejected
+    19 malformed records and excluded a full group when its last
+    send crossed the entry boundary. All twelve release and profile
+    objects and headers reproduced byte for byte with only the
+    installed linker digest updated locally. The worker and root
+    retained `no alloc`. Only stack guard data was imported. Export
+    heap counters stayed flat and a separate 24-call heap probe
+    passed its positive controls. This excludes hosts, diagnostic
+    builds, kernel memory and other runtimes.
+
+    The three controlled suites matched 1,840,445 FIFO turns,
+    including 1,123 short reads, 553 overflows and 96 cancellations
+    in the arrival suite. Reusing a sample across an effect changed
+    32 outcomes, including a partial EOF becoming success. The
+    sanitizer harness rejected twelve faulty variants.
+
+    Keep the ordered pass and every observation boundary. Successful
+    reads are required to obtain the bytes. This study does not
+    explain the entire four-reader regression. A useful next test
+    separates the first failed read from the successful transfer at
+    equal byte counts and varies bytes per ready socket under the
+    same arrival controls. Keep partial EOF, cancellation and competing
+    errors in that comparison. Refresh after changes to the scheduler,
+    compiler, SDK, kernel, machine or traffic.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
