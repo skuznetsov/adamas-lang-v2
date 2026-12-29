@@ -71,6 +71,8 @@ the spacing of two worker groups in 10 µs steps.
 regional monitor with C, Go and Rust/Tokio.
 [Four successful reads](#region-volume) separates fixed report cost
 from the cost of increasing each feed from 1 to 256 bytes.
+[Report order and branch predictability](#region-branches) compares
+repetition and rotation with the same inputs at every call position.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -6305,6 +6307,139 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     to test how much of the growing gap to Tokio and Go depends
     on input predictability. Test the fixed gap to C separately
     by adding equivalent admission checks to the C control.
+
+<a id="region-branches"></a>
+
+62. **Report order and branch predictability at four reads.**
+    At 5daf0edb, reuse all five Step 61 release images on the
+    Apple M2 Max with macOS 26.7.3. Keep four ready Unix streams,
+    each with 256 valid bytes. Rotating reports in place of
+    repeating one added 3.00 µs to Current in paired rounds.
+    Its extra cost relative to both Go and Tokio was about
+    1.71 µs. This measures sensitivity to input history. No
+    hardware branch-miss counter was collected.
+
+    **Match the data.** In each of two schedules, build a bank
+    of 60 reports. For each stream repeat high runs of lengths
+    1, 1, 2, 3 interleaved with low runs of lengths 2, 2, 2, 3
+    sixteen times. Shuffle the lists separately per lane while
+    keeping the final 3, 3 pair. Every stream has 112 bytes of
+    value 200, 144 of value 199, 64 runs of each class, 16
+    incident opens and 16 closes. Use a second bank per schedule
+    with the original nine valid values and unrestricted runs.
+
+    Each child repeats one report or rotates through the bank.
+    Across 60 rounds, a randomized cyclic assignment gives both
+    modes exactly the same 60 inputs at every call position,
+    including the eight warmups. Balance host position and
+    directed adjacency in blocks of ten rounds. Balance the
+    eight conditions per host in blocks of eight across the
+    full run. The four additional conditions are constant 199,
+    constant 200, the regular motif and its rotation by zero
+    to three complete run pairs across the four streams.
+
+    **Clock and controls.** Keep Step 61's in-process clock,
+    including reads, incident tracking, ordered collection and
+    closes. Exclude preparation, launch, output and final parent
+    release. Check every result and drain. Across 4,800 children,
+    288,000 measured calls and 38,400 warmups charged 1,305,600
+    successful receives. All 45 Darwin calibrations matched
+    before and after. No build appeared in 623 process samples.
+    Sampling can miss other activity. EOF and EAGAIN can go
+    uncharged. Separate traces of the 244 unique reports gave
+    976 reads each for C and Go and 976 receives for Tokio.
+    Both Adamas profiles had four reads and one admission poll
+    per report with no retry, EOF or reactor wait.
+
+    **Paired results.** Times are µs per full report. Repeat
+    and rotate are pooled p50 values over 7,200 calls each.
+    Within a round subtract the repeated child median from
+    the rotating child median. Take medians of the differences
+    and of the percentages relative to each repeated median
+    separately. Count strictly positive differences out of 120.
+
+    | Matched runs | Repeat | Rotate | Paired | Change % | Slower |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | Current | 8.708 | 11.584 | 3.0005 | 35.54 | 119 |
+    | Direct | 8.583 | 11.417 | 2.9273 | 34.90 | 119 |
+    | C | 4.583 | 4.667 | 0.0413 | 0.93 | 68 |
+    | Go | 9.125 | 10.292 | 1.2505 | 14.69 | 109 |
+    | Rust/Tokio | 8.125 | 9.417 | 1.2910 | 16.11 | 115 |
+
+    | Nine values | Repeat | Rotate | Paired | Change % | Slower |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | Current | 8.833 | 13.541 | 4.7608 | 56.19 | 120 |
+    | Direct | 8.583 | 13.333 | 4.7078 | 56.35 | 120 |
+    | C | 4.625 | 5.459 | 0.8120 | 17.31 | 109 |
+    | Go | 9.041 | 11.583 | 2.4375 | 28.24 | 119 |
+    | Rust/Tokio | 8.209 | 10.542 | 2.4170 | 30.99 | 118 |
+
+    For matched runs, Current rose 35.66% and 35.26% by
+    schedule. Its descriptive 95% interval from 4,000 paired
+    round resamples was 2.917–3.083 µs. Matching by report ID
+    gave 2.958 µs. Splitting by condition order gave 2.948 and
+    3.073 µs. Shifting the regular motif between lanes gave
+    a paired median of zero. All except C cleared 5% in both
+    schedules with a positive pooled interval on matched runs.
+    All five cleared it on the nine-value bank. Adjacent rounds
+    can share load.
+
+    Take Current's penalty minus each peer's within each round.
+    On matched runs the 95% intervals were 1.594–1.813 µs for
+    Go and 1.584–1.833 µs for Tokio. With nine values the
+    corresponding median excesses were 2.312 and 2.334 µs.
+    Both directions held separately. Direct's advantage was
+    inconclusive on both banks. In separate Adamas profiles
+    even the per-site counts agreed across the structured
+    reports, with 14,869 dispatches, 20 groups and 80 spans.
+    Fast coverage varied from 926 to 945 of 1,024 bytes among
+    shuffled reports. The exact bank match balances this too.
+
+    **Linked ARM64 and C control.** All five images branch at
+    200. Four use `b.lo` and Tokio uses `b.ls` against 199.
+    Current and Go branch on state and run length. Tokio uses
+    `ccmp` and `b.ne`. C and Direct use selects on the low
+    path. Direct cuts a continuing high path from 29 to 26
+    instructions while retaining most of the order cost.
+
+    In a separate 120-round crossover, Clang kept the threshold
+    branch after replacing the C state branches with selects.
+    Computing the class as `(value + 56u) >> 8` and multiplying
+    run counts by predicates left only the invalid-byte and
+    loop branches. Recheck all three C builds on 924 reports
+    and four delayed cases. Repeat two rounds hit by builds.
+    In 86,400 measured calls, nine-value penalties were 0.782,
+    0.323 and -0.010 µs for original, selects and arithmetic.
+    The paired reduction from original to arithmetic was
+    0.855 µs (0.666–1.041). Arithmetic cost an extra 0.729 µs
+    on repeats. Its rotating advantage interval touched zero.
+    On matched runs the reduction interval crossed zero. This
+    substitution changes dependencies and layout as well as
+    branches. It cannot isolate a miss cost or predict a gain
+    in Adamas.
+
+    **Safety and decision.** Both Adamas variants matched
+    4,815,720 one-turn reference task, PC and FIFO records on
+    924 reports. An unfair dispatcher diverged. Each diagnostic
+    export passed 292 cases including typed invalid bytes,
+    ordered EOF pairs, cleanup and delayed feeds. Separate
+    scheduler fixtures matched 1,840,445 FIFO turns, including
+    96 cancellations and stored-error priority. Twelve faulty
+    mutations failed. The application never requests cancellation.
+    Both ordinary and profiled objects and headers reproduced
+    byte for byte. Injecting malloc blocked publication in both
+    modes. Positive observer controls fired and 3,712 monitored
+    exports showed zero allocations or releases. The proof scope
+    excludes host setup, foreign runtimes and the kernel.
+
+    Keep production unchanged. The external `region-branches.zip`
+    includes both designs, all attempts, results, linked ASM
+    and replay checks. Refresh on changes to host, toolchain,
+    binary, panel order or input distribution. Next isolate
+    conditional state updates inside the private Adamas loop
+    with exact logical turns, checked arithmetic and error
+    boundaries. Measure repeat and rotation together. Reject a
+    trade that simply moves the cost onto predictable inputs.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
