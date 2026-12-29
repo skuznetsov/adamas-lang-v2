@@ -43,6 +43,8 @@ decoding and FIFO publication after kernel return.
 retry for the same byte and measure how often each path occurs.
 [Send to reply](#io-latency) compares the first wait return, reply
 writes and client observations for the same group of ready sockets.
+[Client receive policy](#io-client) measures how bounded reads change
+client CPU, reply latency and the timing of an unchanged server.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -4084,6 +4086,124 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     Next hold the server fixed and compare client poll with
     bounded nonblocking receives. Refresh after compiler, scheduler,
     OS, hardware, probe or traffic changes. Linux timing remains open.
+
+<a id="io-client"></a>
+
+48. **Change only the client's receive policy.** Four persistent
+    Unix streams, a 128 µs pause and consecutive sends reproduced
+    the step 47 gap. With the same Adamas binary, bounded reads
+    moved the client's first receive earlier and the server's last
+    write later. Keep `poll` as the reference client. These data
+    do not justify a scheduler change or a universal spin limit.
+
+    **Fix the server.** Pin each step 47 executable by hash and
+    start fresh socket pairs per call. One linked client either
+    polls before reading or makes up to 1, 4, 16 or 64 sweeps.
+    Each sweep tries `recv(MSG_DONTWAIT)` once per unread socket
+    in index order. A success retires that socket for the round.
+    An interrupt spends a probe. EOF and hard errors fail the
+    exchange. Poll the remainder after the cap. A sixth policy
+    switches to poll after the first success or 64 sweeps.
+
+    Prime 16 of 128 one-byte exchanges per stream. Rotate the six
+    clients through every position twice per series in two shuffled
+    series. Include all fallbacks. The primary comparison below
+    uses medians of 24 call means in µs from the first send to all
+    four replies checked. Δ is the median of paired differences,
+    capped minus poll. Wins count faster pairs. CPU uses separate
+    runs of the same servers and measures the client thread from
+    the writable check through validation, excluding the pause.
+
+    | Server | Poll | Cap 64 | Δ | Wins | Poll CPU | Cap 64 CPU |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Step 42 | 12.474 | 12.431 | +0.173 | 10 | 7.623 | 13.642 |
+    | Adamas | 13.832 | 12.826 | −0.898 | 18 | 7.876 | 13.885 |
+    | Go 1.27.5, one P | 17.190 | 15.939 | −1.370 | 21 | 11.577 | 17.235 |
+    | Rust 1.100.1, Tokio 1.55.1, current thread | 16.872 | 14.695 | −2.092 | 22 | 10.914 | 15.304 |
+
+    **Test the cap.** Adamas improved in both series by paired
+    medians of 1.204 and 0.741 µs. The client spent more CPU in
+    all 24 pairs. It averaged 28.164 unsuccessful probes per
+    exchange and reached poll in 6 of 2,688 exchanges. The median
+    was eight sweeps. Round p95 went from 20.208 to 20.625 µs.
+    A cap of four took 19.622 µs. It still needed poll before
+    the first byte in 2,487 exchanges and to finish one more.
+    Sixteen took 12.697 µs. Probing only until the first byte
+    took 14.176 µs and lost 20 of 24 pairs.
+
+    **Inspect the interaction.** In separate traces apply the
+    step 47 first-return rule to both clients and all four servers
+    at the same exchange ordinal. Of 2,688 groups, 2,630 matched.
+    In every match all sends had returned by wait exit. The table
+    gives median µs from first send. Gap is first receive minus
+    last successful write stamp within each exchange.
+
+    | Server | Client | Wait exit | First write | Last write | First receive | Gap |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | Adamas | Poll | 4.209 | 6.584 | 7.875 | 12.209 | +4.292 |
+    | Adamas | Cap 64 | 7.333 | 10.292 | 11.750 | 11.000 | −0.709 |
+    | Go | Poll | 4.500 | 7.625 | 12.083 | 13.625 | +1.583 |
+    | Go | Cap 64 | 7.333 | 10.250 | 15.209 | 10.875 | −4.333 |
+    | Rust / Tokio | Poll | 4.625 | 6.500 | 10.792 | 15.209 | +4.584 |
+    | Rust / Tokio | Cap 64 | 7.333 | 9.167 | 13.916 | 9.833 | −3.917 |
+
+    For Adamas the first receive preceded the last write stamp
+    in 2,628 matches with probes and none with poll. The byte
+    can be visible before its write is stamped. Wait exit and last
+    write moved later in all 24 paired calls. Starting at the end
+    of the sends, wait exit still moved from 2.083 to 5.208 µs.
+    The gap medians held in 2,619 matches without fallback and
+    in 2,629 where both Adamas clients read the same socket first.
+
+    Across 2,571 groups matched for all six clients and four
+    servers, Adamas wait exit was already at 7.708 µs with four
+    sweeps vs 4.209 for poll and 7.333 for 64 sweeps. The small
+    budget combines later server progress with frequent fallback.
+
+    In 2,625 separate matches, compare the zero-timespec control
+    with one extra diagnostic binary spinning 0, 100 or 2,000 ns
+    before the next infinite wait. With poll, gaps were +2.708,
+    +4.292, +4.459 and +7.000 µs. With probes they were −0.666,
+    −0.667, −0.667 and −0.708 µs. The client changes the observed
+    server timing. These differences cannot price a poll wakeup
+    in isolation or establish a Darwin scheduling mechanism.
+
+    **Change the traffic.** With a 32 µs pause and one socket,
+    Adamas took 6.528 µs with poll and 8.585 with cap 64, losing
+    21 pairs with probes. On 16 sockets the same policies took
+    37.022 and 28.723 µs for Adamas, 36.415 and 34.090 for Go,
+    34.214 and 30.891 for Tokio. With four split sends after
+    128 µs, Go led at 45.050 and 42.896 µs vs 57.925 and 51.150
+    for Adamas. The extra 32 µs between sends counts here.
+
+    **Linked arm64 and checks.** The same `recv` stub takes
+    `w3 = 0x80` during probes and zero after `poll`. The loop
+    checks errno 35, skips retired sockets and tests the cap.
+    Adamas retains Darwin selectors 369 for `kevent64` and
+    396/397 for reads and writes. Go reaches `kevent` through
+    the runtime bridge and writes via `FD.Write`. Tokio uses
+    Mio's `kevent` and Unix stream `send`. Clock boundaries and
+    the pending-read distinction from step 47 still apply.
+
+    The 4,608 ordinary calls across seven scenarios including
+    controls checked 3,907,584 replies and 30,528 EOFs. Thirteen
+    client cases passed at O0, O2 and under ASan/UBSan. Twelve
+    generated objects and headers reproduced byte for byte with
+    the pinned CLIs. Root and worker retain `no alloc`. Only the
+    stack guard was imported. Export heap counters stayed flat,
+    including a separate 24-call check with positive controls.
+    Controlled tests matched 1,840,445 FIFO turns, 96 cancellations,
+    1,123 short reads and 553 overflows. All 12 deliberate runtime
+    mutations were rejected. This covers the tested Adamas exports
+    and logical boundaries. It excludes client and host setup,
+    kernel memory, other runtimes and untested wall-clock races.
+
+    Next compare the same client time budget spent waiting in
+    user space, probing an unrelated idle socket or reading the
+    actual replies. Check server wait exit and client CPU again.
+    Refresh after changes to traffic, instrumentation, compiler,
+    scheduler, OS or hardware. Timings cover macOS 26.7.3 on an
+    M2 Max. Linux remains open.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
