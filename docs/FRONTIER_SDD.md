@@ -67,6 +67,8 @@ wait returns cannot establish that the first group has finished.
 the spacing of two worker groups in 10 µs steps.
 [Worker period at equal CPU share](#io-wake-period) compares 1, 2 and
 3 ms with and without traffic while screening for competing builds.
+[Direct work inside coroutines](#region-straight) compares the full
+regional monitor with C, Go and Rust/Tokio.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -6029,6 +6031,148 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     otherwise idle host. Check whether complete-cycle coverage
     recovers and the shift in B survives before changing the
     reactor.
+
+<a id="region-straight"></a>
+
+60. **Measure direct computation inside the regional monitor.**
+    **Keep the current compiler.** A hand-written private scan
+    saved 3.02% of full-report time in the first schedule and
+    cost 0.71% in the second at 256-byte reads. The decision
+    rule required at least 15% savings twice, the same direction
+    by order and transfer to another width. Both results fell
+    below the 5% stopping threshold. No production changes.
+
+    **Application.** At `32a06d13`, four concurrent workers each
+    receive 256 bytes on a fresh nonblocking Unix stream. Three
+    consecutive readings at or above 200 open an incident. Two
+    below 200 close it. Values above 251 and premature EOF yield
+    distinct failures. Collect all four outcomes in input order
+    with `Task.all_settled` and fold them into a report. Use one
+    unchanged Adamas program for both builds at each width.
+    Replace just the private loop starting at PC 61 in a scratch
+    compiler before its LLVM effect and object checks. Carry the
+    incident count and open flag locally, publish on every exit,
+    preserve checked arithmetic, emit the original profile PCs
+    and fall back below the 19-turn budget for one full byte.
+
+    C uses stack state, one nonblocking read per pending feed
+    per sweep and poll only after no progress. Go uses four
+    goroutines and one P. Rust uses four futures and Tokio
+    join on the current thread. All timed calls include setup
+    inside the running application, reads, incident processing,
+    result collection and closes. Exclude host startup, socket
+    creation, preloading and printing. The C host has no general
+    scheduler contract. The comparison covers valid ready input,
+    with delayed and failed feeds checked separately.
+
+    **Matched runs.** Apple M2 Max, macOS 26.7.3, Apple Clang
+    21.0.0, Go 1.27.5 and Rust 1.100.1. Two independent schedules
+    each run 20 paired rounds per width. Each ten rounds balance
+    positions and ordered adjacent hosts twice. The five hosts
+    receive identical inputs for four warmups and 24 measured
+    reports per round. Retain all 19,200 measured calls. No
+    build names appeared in 353 process snapshots, maximum gap
+    150.914 ms. Brief builds and other load can escape this check.
+
+    Pooled median µs per 1 KiB report, 960 calls per cell.
+    The last two columns show direct-loop savings in each
+    schedule. Compute the percentage from paired round medians
+    before taking the median across rounds.
+
+    | Read B | Current | Direct | C | Go | Rust/Tokio | Run 1 | Run 2 |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 1090.46 | 1102.58 | 724.65 | 844.96 | 1056.19 | −0.89% | −0.95% |
+    | 16 | 119.08 | 119.71 | 57.67 | 81.00 | 81.46 | +0.06% | +0.11% |
+    | 64 | 55.92 | 55.63 | 24.46 | 43.06 | 41.17 | −0.89% | +0.18% |
+    | 256 | 39.31 | 38.73 | 16.33 | 33.63 | 30.88 | +3.02% | −0.71% |
+
+    At 256 B the direct loop won 15/20 and 10/20 rounds. When
+    current ran first versus second, run 1 saved 2.51% versus
+    3.32% and run 2 saved −2.57% versus 2.13%. Against current
+    Adamas, C saved 57.68%, Go 13.37% and Rust 20.90% across
+    paired rounds. None of these gaps isolates scheduler cost.
+
+    The following columns use 256 B. Use nearest ranks for tails
+    and divide all measured bytes by all measured time. Report
+    median process CPU ms and peak RSS MiB from wait4 separately.
+    Each process includes startup, parsing, output and all 28
+    calls. Linked code sizes include different runtime libraries.
+
+    | Host | p95 µs | p99 µs | MiB/s | CPU ms | RSS MiB | __text B |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Current | 46.08 | 91.33 | 24.16 | 6.562 | 1.406 | 26,840 |
+    | Direct | 42.96 | 129.83 | 24.22 | 6.611 | 1.406 | 27,092 |
+    | C | 18.79 | 37.71 | 50.79 | 5.844 | 1.359 | 1,364 |
+    | Go | 42.25 | 110.83 | 26.72 | 9.977 | 4.242 | 679,156 |
+    | Rust/Tokio | 36.29 | 70.54 | 29.35 | 6.880 | 1.797 | 318,120 |
+
+    **Reach and machine code.** Separate diagnostic builds
+    counted only fast loads retained at a complete FIFO commit.
+    Both versions matched on 3,840 reports. Median committed
+    bytes out of 1,024 were 8, 684, 878 and 932 at 1, 16, 64
+    and 256 B. At 256 B the median was 939 attempted loads,
+    22 committed groups and 88 private spans. The primary
+    result cannot be explained by rare entry. The 1 B control
+    barely exercises this loop.
+
+    The linked ARM64 scheduler calls `ad_span` from `ad_quanta`.
+    Its separate 16-turn I/O probe cannot enter a 19-turn loop.
+    The ready path goes from `ad_read_into` to `ad_read_progress`
+    and the Darwin read wrapper. The existing fast loop loads
+    by index. The direct build uses a post-increment byte load.
+    The C program calls read via a stub, Go calls os.File.Read
+    and the Rust future calls Tokio UnixStream poll_read.
+
+    Count instructions along four continuing paths from the
+    byte load up to, but excluding, the next byte load. Low and
+    high keep an incident closed. Open is the third high byte.
+    Close is the second low byte while active. Exclude the last
+    byte, invalid data, overflow, reads, entry and exit. These
+    static paths measure neither cycles nor branch frequency.
+
+    | Linked host, 256 B | Low | High | Open | Close |
+    | --- | ---: | ---: | ---: | ---: |
+    | Current | 26 | 29 | 38 | 29 |
+    | Direct | 22 | 26 | 30 | 26 |
+    | C | 15 | 13 | 18 | 15 |
+    | Go | 18 | 18 | 20 | 21 |
+    | Rust/Tokio | 15 | 15 | 21 | 18 |
+
+    **Safety and replay.** Both builds at widths 1, 3, 16, 64,
+    255 and 256 passed the ordinary and profile compiler checks.
+    All 24 objects and headers reproduced byte for byte with
+    source capture. The generated programs differed only in the
+    private loop. Each object imported only stack guard data.
+    An injected malloc in that loop failed the LLVM effect check
+    before publication in both modes. Heap observer controls
+    detected intentional allocation and release outside the
+    export and saw neither across 17,028 observed calls. These
+    bounds exclude kernel memory, host setup, instrumented test
+    copies, foreign runtimes and untested paths.
+
+    Across 11 host variants, 46,563 preloaded and 264 delayed
+    reports matched an independent run-length model. Each delay
+    withheld one feed until the other three closed. All four
+    profile variants matched per input. For 4,233 preloaded
+    cases, diagnostic copies matched the single-turn dispatcher
+    on 10,612,469 task, PC and FIFO records. An unfair dispatcher
+    diverged. Under ASan and UBSan, 630,784 private trials at
+    budgets 1 through 256 matched the full run state and restored
+    frames, including overflow and invalid-input exits. All seven
+    faulty variants were detected. Separate scheduler fixtures
+    retained 1,840,445 FIFO turns, 96 cancellations, stored-error
+    priority and rejection of twelve mutations. The application
+    itself does not request cancellation.
+
+    The external `region-straight.zip` packet includes the source
+    substitution, controls, raw ordered calls, ARM64 excerpts
+    and two analysis readers. Refresh on compiler, target,
+    toolchain, workload or scheduling changes. Before another
+    rewrite, separate fixed per-report cost from per-byte work
+    at a fixed read count. Vary the valid input length within
+    one 256 B read per feed and verify the actual read counts.
+    Reopen private-loop work only if it explains a material
+    share of the full-report gap.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
