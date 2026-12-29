@@ -61,6 +61,8 @@ deadlines at matched CPU use and measured timed-return rates.
 with sends scheduled independently of preceding replies.
 [Spacing two groups of six](#io-wake-offset) tests offsets between
 worker deadlines at fixed CPU credit and request times.
+[Worker completion and poll](#io-wake-finish) shows why ordering
+wait returns cannot establish that the first group has finished.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -5488,6 +5490,161 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     the gap between 500 and 750 µs. Record when each group
     finishes its CPU work as well as when it returns, and
     separate delay before client poll from time in poll.
+
+<a id="io-wake-finish"></a>
+
+57. **Distinguish wait returns, completed CPU work and client poll.**
+    A 750 µs offset separated the two groups' return times in
+    every complete matched Adamas trace cycle against 500 µs.
+    The first group finished its work before the second returned
+    in only 65% and 63% of those cycles. No tested offset passed
+    both captures for sustained separation, fewer slow writes
+    or fewer slow validations. Keep the scheduler unchanged.
+
+    **Experiment.** On a shared 12-core M2 Max running macOS
+    26.7.3, keep Step 56's four persistent streams, 375 µs
+    send grid, 12 µs client poll target and two groups of six
+    workers. Each worker accrues 500 µs CPU per 2 ms period.
+    Change only B's phase within a row. Use three randomized
+    six-row Williams squares per capture, seeds 570029 and
+    570731. Keep the job order and starting phase fixed within
+    each row. Exclude the pilot. Count all 112 scheduled groups
+    per job, including late sends and outstanding replies.
+
+    Log the existing clock observation after each CPU credit
+    check that leads to a wait. Store it after the wait, including
+    unqualified attempts. Pair a qualified return at deadline d
+    with the next recorded credit completion targeting exactly
+    d + 2 ms. Start twenty cycles with the period containing
+    the first scheduled send. Require both observations from
+    all twelve workers. A span can include time off CPU.
+
+    **Admission.** Retain Step 56's window, slot, active CPU
+    and qualified return gates. The 240 s preflight allowance
+    expired before the second row. Only one of 36 rows passed
+    the two-sample host screen. Keep every assignment. In
+    captures 1 and 2, 14 and 56 of 108 windows individually
+    missed 6,000 qualified returns/s by more than 120/s.
+    Only two traced Adamas rows per capture matched across
+    all six offsets. Match each pair and endpoint separately.
+
+    Below, compare 500 µs with each listed offset. Count
+    durations strictly over 100 µs from fourth send return
+    to first server write return in traced jobs and from due
+    time to complete validation in ordinary jobs. Improved
+    rows refer to writes. The cycle column counts last A
+    finish by first B return, complete cycles and all cycles
+    at the listed offset on the paired trace rows.
+
+    | Capture | Offset µs | Traced writes | Improved rows | A done / complete / all | Ordinary validations |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 550 | 155 → 92 / 1120 | 8 / 10 | 69 / 200 / 200 | 247 → 150 / 1456 |
+    | 1 | 600 | 85 → 19 / 896 | 8 / 8 | 105 / 160 / 160 | 190 → 95 / 1120 |
+    | 1 | 650 | 190 → 123 / 1456 | 10 / 13 | 145 / 255 / 260 | 247 → 120 / 1456 |
+    | 1 | 700 | 153 → 44 / 1232 | 9 / 11 | 164 / 220 / 220 | 248 → 117 / 1456 |
+    | 1 | 750 | 154 → 107 / 1344 | 8 / 12 | 154 / 238 / 240 | 196 → 146 / 1120 |
+    | 2 | 550 | 80 → 26 / 672 | 6 / 6 | 35 / 120 / 120 | 150 → 152 / 896 |
+    | 2 | 600 | 37 → 20 / 336 | 3 / 3 | 30 / 60 / 60 | 102 → 72 / 672 |
+    | 2 | 650 | 68 → 28 / 560 | 5 / 5 | 74 / 100 / 100 | 103 → 67 / 672 |
+    | 2 | 700 | 58 → 20 / 448 | 4 / 4 | 56 / 80 / 80 | 103 → 72 / 672 |
+    | 2 | 750 | 68 → 44 / 560 | 3 / 5 | 63 / 100 / 100 | 76 → 42 / 560 |
+
+    A reduction requires eight or more rows, at least 75%
+    improved and at least ten fewer crossings per 1,000 groups.
+    Both launch orders, every single-row omission and the full
+    assignment must improve. Separation requires eight rows,
+    at least 95% complete cycles and at least 95% clear among
+    them. Require both captures and every higher tested offset.
+    At 750 µs just 8 of 12 and 3 of 5 rows improved on writes.
+    Median write latency rose from 11.4 to 18.4 and 12.2 to
+    21.9 µs while p95 fell from 282 to 167 and 279 to 155 µs.
+    In the first capture even the two six-way rows reversed
+    the paired count direction at 500 → 750, from 14 to 16.
+
+    **Where the spacing changed.** In the 500 → 550 pairs,
+    median lateness of the first B return rose from 20 to 484
+    and 29 to 472 µs. The row median rose in all 10 and all 6
+    matched repetitions. Every B pre-call timestamp preceded
+    its deadline by at least 100 µs in the complete cycles.
+    The first A return was already late by 412 and 376 µs
+    at 500, then by 475 µs in both captures at 550. Median
+    first-to-first spacing within a cycle therefore moved
+    from 145 to 559 and 201 to 551 µs. This exploratory
+    observation cannot separate timer delivery, preemption
+    and dispatch delay.
+
+    At 750 µs, all A workers returned by the first B return
+    in 238/238 and 100/100 complete cycles. In none of them
+    had all A workers finished by B's scheduled deadline.
+    First B returned a median 456 and 452 µs late. The median
+    interval from last A finish to first B return was +90 and
+    +97 µs, but p05 was −347 and −381 µs. Counting both
+    missing cycles against separation gives 154/240 and 63/100.
+
+    **Four-server intersection.** Require the same rows for all
+    four servers within each endpoint at 500 → 750 µs. The jobs
+    ran separately. The second capture has four shared rows per
+    endpoint. These counts cannot establish a language ranking.
+
+    | Capture | Endpoint | Groups each | Adamas 43 | Go | Rust / Tokio | Adamas 42 |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | 1 | write | 1120 | 109 → 79 | 62 → 33 | 112 → 15 | 45 → 40 |
+    | 1 | validation | 1008 | 182 → 133 | 115 → 29 | 154 → 42 | 88 → 42 |
+    | 2 | write | 448 | 46 → 41 | 16 → 8 | 37 → 22 | 31 → 12 |
+    | 2 | validation | 448 | 54 → 15 | 48 → 20 | 56 → 16 | 35 → 7 |
+
+    **Client timeline.** On the ordinary Adamas rows matched
+    at 500 → 750, assign each slow validation once to the first
+    observation past 100 µs from the scheduled send. Remainder
+    includes further polls, reads and validation.
+
+    | Capture | Offset µs | First send | Fourth return | Poll entry | Poll return | Remainder | Total |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 500 | 0 | 0 | 33 | 161 | 2 | 196 |
+    | 1 | 750 | 1 | 0 | 27 | 113 | 5 | 146 |
+    | 2 | 500 | 0 | 0 | 8 | 67 | 1 | 76 |
+    | 2 | 750 | 1 | 0 | 4 | 36 | 1 | 42 |
+
+    In capture 1 the first poll's p95 fell from 355 to 190 µs
+    and pre-poll delay p95 from 17.9 to 12.4 µs. Yet one launch
+    order added 12.5 slow validations per 1,000. In the worst
+    matched row, 18 → 54 validations were slow, 1 → 24 by poll
+    entry. In capture 2 ordinary validation improved on matched
+    rows, all in one order. Across all assignments it worsened
+    from 609 to 802 of 2,016, including 315 → 522 already slow
+    by poll entry. Even the first five rows with no busy compiler
+    in their preflight sample had 66 → 108 slow validations.
+    Of those, 3 → 101 were already slow by poll entry while
+    63 → 7 first crossed during the poll. Those five rows
+    differ from the five admitted rows. A preflight sample
+    cannot account for activity throughout a job.
+
+    **Linked code and checks.** Same Step 43 Darwin arm64
+    `kevent64` path (`x16 = 369`, `svc #0x80`) and Step 42
+    `kevent` control (363). Go 1.27.5 used one P and
+    `runtime.kevent.abi0`. Rust 1.100.1 with single-thread
+    Tokio 1.55.1 used Mio's `kevent`. The pressure worker
+    kept the 8,192-step loop and `mach_wait_until`. Linked
+    assembly verified the clock and log order. No instruction
+    cost follows from these static checks.
+
+    Two decoders checked 216 windows, 1,728 jobs, 193,536
+    measured timelines and both endpoint populations. Native
+    jobs validated 884,736 replies including warmups and 6,912
+    EOFs. Pinned compilers reproduced twelve `no alloc` objects
+    and headers with only stack guard data unresolved. Heap
+    observer controls and 24 measured calls passed. Controlled
+    runs matched 1,840,445 FIFO turns with 96 cancellations,
+    1,123 short and 553 overflow outcomes. Error precedence,
+    sanitizer checks and rejection of twelve runtime mutations
+    held. Coverage excludes host setup, kernel allocation,
+    foreign runtimes and untested interleavings.
+
+    Recheck after changes to binaries, workload, clocks,
+    toolchain, machine or OS. Next, resolve the 500 to 550 µs
+    transition in 10 µs steps and compare with the same workers
+    without socket traffic. Check whether first-return spacing
+    still changes abruptly before attributing it to the reactor.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
