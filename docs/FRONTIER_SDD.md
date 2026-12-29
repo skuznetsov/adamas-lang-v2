@@ -65,6 +65,8 @@ worker deadlines at fixed CPU credit and request times.
 wait returns cannot establish that the first group has finished.
 [First returns with and without traffic](#io-wake-grid) tests
 the spacing of two worker groups in 10 µs steps.
+[Worker period at equal CPU share](#io-wake-period) compares 1, 2 and
+3 ms with and without traffic while screening for competing builds.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -5810,6 +5812,223 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     launch phase and vary the period while retaining the CPU
     fraction. Check both groups' first-return lateness before
     attributing the spacing to the reactor.
+
+<a id="io-wake-period"></a>
+
+59. **Vary the worker period at fixed CPU share, excluding
+    observed builds.** At about three cores of worker CPU, the
+    second group returned later at 3 ms than at 1 ms in both
+    schedules, including without socket traffic. This is an
+    exploratory result. Too few complete cycles survived the
+    primary test. No server showed a reproducible change in the
+    rate of responses over 100 µs under the stated rule.
+
+    **Design.** Keep the Step 58 pressure loop, twelve threads
+    in two groups of six and 25% cumulative CPU credit per
+    thread. Set the period to 1, 2 or 3 ms and the A-to-B
+    deadline spacing to 500 or 550 µs. This changes the CPU
+    budget per cycle to 250, 500 or 750 µs. At 1 ms and
+    550 µs the interval from B to the next A is only 450 µs.
+    At 3 ms the A budget exceeds both spacings. Equal CPU
+    share cannot separate frequency, burst length and overlap.
+
+    On the same Darwin arm64 host, run two randomized schedules
+    (590029, 590731), each containing two balanced six-row
+    Williams squares. Within a row run all six combinations
+    once. Keep the order of the eight server and instrumentation
+    positions fixed within a row. Each combination has adjacent
+    traffic (T) and silent (S) launches with fresh workers.
+    S goes first in six of twelve rows per schedule. It has
+    no workload sockets, client or server. Its positions use
+    timers and controller pipes. Each launch has eight 120 ms
+    slots, including padding.
+
+    T uses four persistent Unix streams per job, 16 warmups,
+    then 112 groups at 375 µs intervals with 12 µs before poll.
+    Align the first measured send to the next 6 ms boundary
+    relative to the worker epoch. S takes the first such boundary
+    at least 8 ms after its opening mark. The 42 ms interval
+    contains 42, 21 or 14 A deadlines and the same number of B
+    deadlines. All four servers use the same client. Planned
+    sends visit 8, 16 or 8 phases respectively. Epoch residues
+    modulo the period and 1 ms are recorded. Absolute host
+    clock phase and actual send times can still vary.
+
+    **Build exclusion.** Coordinate a build pause with Neon.
+    Require two clean process snapshots before starting a row
+    and check throughout, including after the last launch.
+    Blocked 110 starts. Replaced nine whole rows after detecting
+    builds and one after a sampling gap over 200 ms. Reused each
+    original assignment. Across the 24 accepted rows, 4,146
+    snapshots found no matching build. The longest gap was
+    168.701 ms. Short or unrecognized builds could escape
+    detection. Median total CPU use across conditions was 11.08
+    to 11.97 of 12 cores on this shared host, including the
+    workers. Their own medians were 2.996 to 2.999 cores.
+
+    **Worker measurements.** Retain Step 58's successful waits
+    entered before their deadline, returning no earlier than due
+    with wall minus thread CPU time of at least 20 µs. Compare
+    observed rates with 12,000, 6,000 or 4,000 returns/s. Do
+    not require equal rates across different periods. A complete
+    cycle requires all twelve returns and each first subsequent
+    CPU credit check targeting exactly the next deadline.
+    Full percentages pool the eight observation intervals per
+    launch. Other columns are medians across twelve launches.
+
+    | Run | Gap µs | Period ms | Cores T / S | Qualified/s T / S | Timely % T / S | First A / B µs T | First A / B µs S | Full % T / S |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 500 | 1 | 2.999 / 2.999 | 10675 / 11454 | 7.9 / 8.7 | 109.3 / 111.2 | 107.6 / 107.7 | 61.1 / 85.3 |
+    | 1 | 500 | 2 | 2.998 / 2.998 | 5344 / 5655 | 1.7 / 1.8 | 203.5 / 309.5 | 205.5 / 273.4 | 47.9 / 80.9 |
+    | 1 | 500 | 3 | 2.997 / 2.997 | 3256 / 3885 | 2.2 / 1.8 | 284.7 / 783.9 | 281.4 / 577.1 | 42.6 / 72.4 |
+    | 1 | 550 | 1 | 2.998 / 2.999 | 10081 / 11264 | 7.6 / 7.4 | 120.8 / 110.9 | 114.2 / 110.5 | 45.5 / 76.3 |
+    | 1 | 550 | 2 | 2.997 / 2.998 | 5078 / 5721 | 2.1 / 1.6 | 216.9 / 283.7 | 206.0 / 244.4 | 33.3 / 76.1 |
+    | 1 | 550 | 3 | 2.998 / 2.998 | 3701 / 3900 | 2.5 / 1.2 | 277.8 / 610.3 | 300.9 / 555.8 | 52.9 / 80.9 |
+    | 2 | 500 | 1 | 2.998 / 2.998 | 7941 / 9930 | 3.9 / 6.4 | 167.8 / 172.0 | 114.5 / 116.2 | 27.4 / 59.8 |
+    | 2 | 500 | 2 | 2.998 / 2.997 | 4444 / 5407 | 1.5 / 1.9 | 226.4 / 498.5 | 201.3 / 303.3 | 27.7 / 62.2 |
+    | 2 | 500 | 3 | 2.997 / 2.998 | 3430 / 3655 | 2.0 / 2.2 | 286.3 / 747.6 | 284.3 / 611.7 | 27.5 / 57.0 |
+    | 2 | 550 | 1 | 2.998 / 2.998 | 9747 / 10361 | 6.1 / 7.2 | 148.0 / 137.2 | 128.3 / 113.8 | 38.2 / 58.9 |
+    | 2 | 550 | 2 | 2.998 / 2.997 | 5226 / 5534 | 1.8 / 2.0 | 202.3 / 296.0 | 201.0 / 288.2 | 39.3 / 61.9 |
+    | 2 | 550 | 3 | 2.997 / 2.996 | 3535 / 3488 | 2.0 / 1.4 | 305.7 / 631.6 | 287.8 / 716.3 | 35.3 / 54.0 |
+
+    **Primary test.** Compare two periods within the same row
+    using the traced Step 43 position and its silent counterpart.
+    For each cycle subtract A first-return lateness from B
+    first-return lateness, each measured from its own deadline.
+    Take slot medians and then median paired changes. Also
+    compare each group's lateness separately. Require at least
+    90% complete cycles per slot with all four launches and
+    slots passing the CPU gates together.
+
+    For every comparison, require 2.88 s of total thread CPU
+    within 2% and max/min ≤1.02. The range of worker rates
+    including three cores must be ≤0.05, each process rate
+    within 0.05 of its workers and launch edges below 2%.
+    For slot comparisons require durations within 2% of 120 ms
+    and process CPU within 2% of 360 ms, max/min charge ≤1.02
+    and active rate range including three cores ≤0.25.
+
+    A large change requires at least eight matched rows and
+    an absolute median of 50 µs or more in each schedule.
+    Require at least 75% of rows in that direction, concordant
+    signs for both period orders, both control orders, every
+    single-row omission, the assigned result and both schedules.
+    These are practical thresholds. Only 0–1 rows in the first
+    schedule and 1–2 in the second met the joint rule for each
+    period comparison. Neither the relative spacing of the
+    groups nor its stability can be inferred from these samples.
+
+    **Exploratory coverage.** Early logs showed fewer qualified
+    returns under load. In a separate analysis count every
+    scheduled worker deadline between the first opening and
+    final closing marks, including padding. Timely means a
+    qualified return within 100 µs. A missed or unqualified
+    return contributes zero. The first A and B columns above
+    use the earliest observed return per group, conditional
+    on at least one such return, with medians within launches
+    first. Match the two launches by the window CPU gates
+    separately for T and S. Report median paired changes in
+    percentage points (pp) and µs. Keep all assignments visible.
+
+    | Run | Gap µs | Period ms | Primary n | CPU n T / S | Timely Δ pp T / S | All Δ pp T / S | First B Δ µs T / S |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 500 | 2 → 1 | 0 | 8 / 10 | +5.7 / +6.5 | +5.7 / +6.8 | -195.2 / -164.7 |
+    | 1 | 500 | 2 → 3 | 0 | 7 / 8 | +1.2 / +0.5 | +0.5 / +0.5 | +287.1 / +328.6 |
+    | 1 | 500 | 1 → 3 | 0 | 9 / 10 | -5.4 / -6.5 | -5.3 / -6.5 | +621.4 / +459.1 |
+    | 1 | 550 | 2 → 1 | 0 | 9 / 11 | +5.8 / +5.4 | +5.6 / +5.4 | -149.1 / -130.2 |
+    | 1 | 550 | 2 → 3 | 0 | 9 / 10 | +0.8 / -0.4 | +0.7 / -0.4 | +306.5 / +285.8 |
+    | 1 | 550 | 1 → 3 | 1 | 11 / 10 | -5.1 / -5.5 | -5.0 / -5.9 | +488.9 / +421.1 |
+    | 2 | 500 | 2 → 1 | 1 | 9 / 6 | +2.8 / +4.7 | +2.4 / +4.3 | -166.2 / -169.5 |
+    | 2 | 500 | 2 → 3 | 1 | 9 / 8 | +0.3 / +0.1 | +0.2 / -0.5 | +298.0 / +262.9 |
+    | 2 | 500 | 1 → 3 | 1 | 11 / 6 | -2.3 / -4.4 | -2.3 / -4.1 | +507.3 / +508.4 |
+    | 2 | 550 | 2 → 1 | 2 | 11 / 9 | +4.1 / +5.3 | +4.2 / +5.3 | -140.2 / -149.2 |
+    | 2 | 550 | 2 → 3 | 1 | 9 / 8 | +0.1 / -0.5 | -0.2 / -0.5 | +293.8 / +377.1 |
+    | 2 | 550 | 1 → 3 | 1 | 10 / 8 | -3.9 / -6.2 | -4.1 / -5.4 | +479.7 / +527.9 |
+
+    For 1 → 3 ms, first B lateness rose in all 41 matched
+    traffic comparisons and all 34 silent comparisons. These
+    counts reuse rows. Median paired increases were 479.7–621.4
+    µs with traffic and 421.1–527.9 µs without. First A moved by
+    125.8–178.3 and 160.0–188.7 µs respectively. One of the 48
+    assigned traffic comparisons for B did not increase. The
+    timely share fell in all eight matched summaries.
+
+    In a post-hoc sensitivity check, give every entirely missing
+    B group infinite lateness at 1 ms and zero at 3 ms. The
+    smallest median paired increase was still 420.8 µs for CPU
+    matches and 404.9 µs for all assignments. This only bounds
+    the influence of absent groups. It cannot recover an earlier
+    unqualified return in a partly observed group. These are
+    user-space wait returns. They do not identify when the
+    kernel made a thread runnable.
+
+    **Service.** Use separate two-launch, two-slot CPU matches
+    for each server without a cycle completeness gate. Shared
+    rows are the four-way intersection. Count groups strictly
+    over 100 µs for 1 → 3 ms, with 112 groups per row per
+    endpoint and period. Write measures signed time from the
+    fourth send return to the first traced server write return.
+    Validation runs ordinary binaries and measures planned send
+    to completion of all four response checks. Keep overlaps
+    and negative write deltas. A dash means no rows.
+
+    | Run | Gap µs | Endpoint | Rows | Adamas 43 | Go | Rust / Tokio | Adamas 42 |
+    | --- | ---: | --- | --- | ---: | ---: | ---: | ---: |
+    | 1 | 500 | write | shared 5 | 272 → 166 | 252 → 135 | 253 → 219 | 265 → 255 |
+    | 1 | 500 | write | all 12 | 621 → 420 | 684 → 395 | 535 → 524 | 531 → 429 |
+    | 1 | 500 | validation | shared 2 | 168 → 118 | 95 → 100 | 61 → 124 | 80 → 88 |
+    | 1 | 500 | validation | all 12 | 747 → 609 | 610 → 743 | 691 → 787 | 774 → 675 |
+    | 1 | 550 | write | shared 6 | 262 → 339 | 63 → 239 | 83 → 267 | 196 → 306 |
+    | 1 | 550 | write | all 12 | 532 → 626 | 319 → 596 | 206 → 635 | 316 → 591 |
+    | 1 | 550 | validation | shared 8 | 521 → 569 | 374 → 458 | 553 → 537 | 342 → 496 |
+    | 1 | 550 | validation | all 12 | 678 → 800 | 660 → 716 | 683 → 773 | 530 → 689 |
+    | 2 | 500 | write | shared 3 | 2 → 38 | 10 → 9 | 14 → 63 | 79 → 62 |
+    | 2 | 500 | write | all 12 | 215 → 446 | 285 → 357 | 325 → 396 | 390 → 306 |
+    | 2 | 500 | validation | shared 2 | 56 → 21 | 6 → 32 | 10 → 125 | 17 → 11 |
+    | 2 | 500 | validation | all 12 | 547 → 545 | 440 → 545 | 480 → 624 | 437 → 272 |
+    | 2 | 550 | write | shared 5 | 88 → 188 | 180 → 44 | 69 → 102 | 184 → 172 |
+    | 2 | 550 | write | all 12 | 346 → 412 | 487 → 320 | 330 → 198 | 356 → 517 |
+    | 2 | 550 | validation | shared 6 | 304 → 119 | 208 → 49 | 196 → 215 | 189 → 188 |
+    | 2 | 550 | validation | all 12 | 667 → 355 | 453 → 281 | 388 → 322 | 366 → 316 |
+
+    Apply the same direction and replication tests to the median
+    paired change in counts per 1,000 groups, using a magnitude
+    threshold of 10 per 1,000 and per-server CPU matches. None
+    of the nine contrasts passed for either endpoint on any
+    server. At 550 µs, shared validation counts for Adamas 43
+    and Go rose in the first schedule and fell in the second.
+    Rust moved in the opposite direction in each. Pooling the
+    schedules would hide this reversal. No ranking or reactor
+    policy follows.
+
+    **Code and checks.** Linked ARM64 paths in the supplied
+    servers retain Step 43's direct `kevent64` (x16 = 369,
+    `svc #0x80`), Step 42's `kevent` (363), Go's
+    `runtime.kevent.abi0` and Rust/Tokio's Mio `kevent`.
+    After normalizing addresses the pressure worker retains
+    all 313 Step 58 instructions, its 8,192-step arithmetic
+    loop and `mach_wait_until`. The client's common-grid
+    division changes. Static code cannot establish wake cost.
+
+    The two decoders checked 144 traffic and 144 silent windows,
+    1,152 server jobs and 129,024 measured groups. Native
+    controls checked 589,824 responses including warmups and
+    4,608 EOFs. Twelve pinned Adamas objects and headers rebuilt
+    identically with only stack guard data unresolved. Heap
+    controls and 24 observed calls passed. Matched 1,840,445
+    FIFO turns, including input cases with 96 cancellations,
+    1,123 short reads and 553 overflows. Error precedence,
+    sanitizers and rejection of twelve mutations held. The
+    `no alloc` claim remains scoped to the checked Adamas
+    exports and paths. It excludes host setup, foreign runtimes,
+    kernel memory and other interleavings. No compiler or
+    scheduler changes.
+
+    Refresh on changes to host, OS, clocks, binaries, workload,
+    toolchain or matching rules. Repeat the same schedules on an
+    otherwise idle host. Check whether complete-cycle coverage
+    recovers and the shift in B survives before changing the
+    reactor.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
