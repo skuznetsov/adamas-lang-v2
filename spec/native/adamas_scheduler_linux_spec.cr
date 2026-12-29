@@ -641,6 +641,50 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  it "peels only a unique private read_into continuation from the span selector" do
+    source = <<-ADM
+      fun scan(feed : BorrowedInt32) : Int32 no alloc
+        buffer = StaticArray(UInt8, 64).uninitialized
+        n = await feed.read_into(buffer)
+        scope do
+          peer = spawn do
+            1
+          end
+          i = 0
+          sum = 0
+          while i < n
+            byte = buffer[i]
+            sum += byte
+            i += 1
+          end
+          sum + peer.join
+        end
+      end
+      ADM
+    twice = source.sub("n = await", "await feed.read_into(buffer)\nn = await")
+    before_scope = source.sub("n = await", "n = 0\nawait")
+    unproved = source.sub("i < n", "i <= n")
+    { {source, false}, {source, true}, {twice, false}, {before_scope, false}, {unproved, false} }.each do |program, profile|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-read-resume") do |dir|
+        path, ir = LinuxSchedulerSpec.observe_ir(dir)
+        result = LinuxSchedulerSpec.compile(dir, program, "aarch64", "release", profile: path, scheduler_profile: profile)
+        result.success?.should be_true, result.diagnostic.try(&.message)
+        generated = File.read("#{ir}.c")
+        span = generated[/^static int ad_span\([^\n]*\) \{\n.*?^\}/m]
+        span.should contain("ad_first") unless program == unproved
+        if program == source
+          resume = generated[/t->pc = (\d+); ad_read_into\(r, t,/, 1]
+          span.should contain("if (r->error) return 0;\n  if (pc == #{resume}) goto ad_pc#{resume};\n  switch (pc) {")
+          span.should_not contain("case #{resume}:")
+          span.should contain("ad_pc#{resume}:\n  if (n >= limit) goto ad_stop;")
+        else
+          span.should contain("if (r->error) return 0;\n  switch (pc) {")
+        end
+        span.should contain("default: return 0;")
+      end
+    end
+  end
+
   it "inlines a checked prefix read into the private span and proves that body before publication" do
     source = <<-ADM
       fun scan(feed : BorrowedInt32, limit : Int32) : Int32 no alloc

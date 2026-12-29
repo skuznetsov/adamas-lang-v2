@@ -133,8 +133,17 @@ module AdamasV2
       io << "    return 1;\n  default: return 0;\n  }\n}\n"
       io << "static int ad_span(ad_run *r, ad_lane *lane, int limit) {\n"
       io << "  ad_task *t = lane->task;\n  int32_t buffer[AD_LOCALS];\n"
-      io << "  int pc = t->pc;\n  int n = 0;\n  if (r->error) return 0;\n  switch (pc) {\n"
+      io << "  int pc = t->pc;\n  int n = 0;\n  if (r->error) return 0;\n"
+      # Short reads repeatedly restart a scan at the read continuation.
+      # Only peel a unique linear case. It keeps its original budget
+      # check, and a loop header must still enter through ad_first.
+      if !prefixes.empty? && @read_resumes.size == 1 && @local_edges[@read_resumes.first]?.try(&.linear)
+        resume = @read_resumes.first
+        io << "  if (pc == #{resume}) goto ad_pc#{resume};\n"
+      end
+      io << "  switch (pc) {\n"
       @local_edges.each_key do |pc|
+        next if pc == resume
         label = prefixes[pc]?.is_a?(PrefixBound) ? "ad_first" : "ad_pc"
         io << "  case #{pc}: goto #{label}#{pc};\n"
       end

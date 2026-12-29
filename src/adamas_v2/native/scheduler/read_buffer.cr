@@ -1,5 +1,9 @@
 module AdamasV2
   private class SchedulerProgram
+    # Scheduling hint only. Descriptor I/O excludes await elision.
+    # Recheck the successor against the final private edges at emission.
+    @read_resumes = [] of Int32
+
     # A read buffer is a noncopyable task binding. Ordinary StaticArray
     # values keep their normal by-value layout and constant indexing rules.
     private def read_buffer_capacity(node : SyntaxNode) : Int32?
@@ -33,7 +37,9 @@ module AdamasV2
       reject(receiver, "await read_into requires a descriptor") unless object.kind.descriptor?
       descriptor_access(receiver, object.descriptor_slot.not_nil!, false)
       @has_read = true
-      output(node) { |dst| "ad_read_into(r, t, #{object.code}, #{dst});" }
+      value = output(node) { |dst| "ad_read_into(r, t, #{object.code}, #{dst});" }
+      @read_resumes << @cases.size
+      value
     end
   end
 end

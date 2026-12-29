@@ -2270,6 +2270,175 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     after changes to lowering, runtime, toolchain, layout, workload
     or host conditions.
 
+35. **Select the read continuation before the private switch.**
+    Count calls to `ad_span` by entry PC. Keep primary attempts,
+    shortened retries and retained calls separate. A failed group
+    still paid for selection. A full round can even probe a visible
+    PC and take the default. A site hit inside the span does not
+    constitute another entry.
+
+    Compared with `c9ce3875`, change only the integer selection
+    described in the [scheduler design](ADAMAS_SCHEDULER_SDD.md#direct-transitions-within-a-quantum).
+    Reject the change if it alters a budget stop, individual FIFO
+    turn, rollback, cancellation, error, profile or allocation proof.
+    Check the linked compare tree against actual entry frequencies.
+    Charge the added miss path and report whole-workload time
+    separately. The original switch is the rollback.
+
+    **Frequency.** Instrumented copies of both release sources counted
+    every call in the same 576 ready reports per width. They checked
+    the actual entry PC against the saved PC, classified the call at
+    its caller and retained only the last attempt for each committed
+    lane. Per-input vectors matched across all 6,912 pairs. The first
+    24 reports per width (one per round) also matched the production
+    profile's batch and step counts. No counters entered the timed
+    binaries or the profile ABI.
+
+    Of 6,686,720 entries, 5,588,115 were initial attempts and 1,098,605
+    were retries. Only 5,295,080 calls contributed to committed rounds.
+    The 5,088 visible defaults took zero turns. PC 56, the continuation
+    after the read, received 1,328,909 calls. At width one it received
+    547,490, including 30,192 retries. The loop header at PC 61 received
+    164,846. At width 256 the leading PC was the byte load at PC 62
+    with 4,172 calls. PC 56 received 2,304. These integers identify
+    this workload only. The compiler uses a typed lowering fact.
+
+    **Linked ARM64.** The one-byte entry for PC 56 changed from
+    20 prologue and 14 selection instructions to 18 and 2. A plain
+    equality branch sufficed. Hinting the switch with
+    `__builtin_expect` in a separate LLVM 22.1.8 probe reproduced the
+    original object. Each measured binary matched the complete linked
+    span bytes of its arm at width 1 or 256. Walk the no-error path
+    through each integer comparison until the first selected operation
+    or default, counting the additional work on misses. Weight those
+    instructions by entry frequency. The figures below include the
+    prologue and exclude the selected operation.
+
+    | Read B | Entries | Retries | PC 56 share | Previous | Candidate |
+    | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 2,351,622 | 417,971 | 23.28% | 33.50 | 30.85 |
+    | 2 | 1,281,895 | 237,927 | 21.94% | 33.60 | 31.07 |
+    | 3 | 940,323 | 166,201 | 20.17% | 33.64 | 31.35 |
+    | 4 | 762,455 | 125,461 | 18.56% | 33.66 | 31.60 |
+    | 8 | 454,805 | 64,021 | 15.62% | 33.68 | 32.05 |
+    | 16 | 259,434 | 32,036 | 13.72% | 33.69 | 32.33 |
+    | 24 | 202,784 | 22,334 | 12.05% | 33.69 | 32.58 |
+    | 32 | 150,693 | 16,146 | 11.83% | 33.68 | 32.61 |
+    | 64 | 97,074 | 7,967 | 9.25% | 33.67 | 32.99 |
+    | 128 | 69,521 | 3,717 | 6.53% | 33.65 | 33.38 |
+    | 255 | 61,899 | 3,277 | 6.95% | 33.63 | 33.31 |
+    | 256 | 54,215 | 1,547 | 4.25% | 33.63 | 33.72 |
+
+    The pilot used 279,803 entries to choose the continuation. On the
+    remaining 6,406,917 entries the mean moved from 33.59 to 31.38.
+    Across all inputs the selector alone moved from 13.59 to 13.38.
+    Most of the combined reduction came from the shorter prologue.
+    The selector alone cost more from width eight onward. At width
+    256 the extra selection cost exceeded the prologue saving.
+    Object text grew by 252 bytes at every width.
+
+    With a 32-turn budget and one inactive low byte, starting at PC
+    56 took 106 then 90 instructions to arrive at PC 90. Three turns
+    precede the loop, leaving 16 at the backedge and forcing the
+    ordinary exit. Starting at PC 61 left 19 and took 86 then 84
+    instructions including entry. The comparable byte-loop excerpts
+    in Go and Rust took 20 and 15 instructions, excluding task entry.
+    At width 256, from a byte load up to the next load, the selected
+    paths were as follows. Their lengths do not measure cycles.
+
+    | State | Previous | Candidate | Go | Rust |
+    | --- | ---: | ---: | ---: | ---: |
+    | Low | 28 | 27 | 18 | 15 |
+    | High | 33 | 32 | 16 | 15 |
+    | Opens | 43 | 40 | 20 | 21 |
+    | Closes | 32 | 31 | 21 | 18 |
+
+    **Isolated entry.** Expose both release spans with identical
+    object text to their respective originals. Resume at PC 56 with
+    one available byte. Both link orders agreed on 1,028 combinations
+    of four byte states and budgets 0 through 256. Each cell below
+    uses 768 mirrored pairs, rotating all 24 permutations of two
+    calls to each version. Each timed block includes equal setup
+    stores and 4,096 resumes. Absolute median changes in same-version
+    controls stayed below 0.08%. Positive savings mean less time.
+
+    | Turns left | Previous linked first, saved % | Candidate linked first, saved % |
+    | ---: | ---: | ---: |
+    | 1 | -0.41 | -0.61 |
+    | 3 | 6.75 | 10.33 |
+    | 5 | 14.07 | 12.48 |
+    | 11 | 13.71 | 13.68 |
+    | 17 | 11.04 | 10.22 |
+    | 32 | 10.49 | 10.42 |
+
+    At 32 turns the medians fell from 7.36 to 6.58 ns and from 7.37
+    to 6.60 ns. A one-turn stop did slightly worse in both orders.
+    These calls include the body and return, have predictable entry
+    and exclude I/O. The results cannot price a mixed stream of PCs.
+
+    **Whole reports.** Four balanced series timed 110,592 reports
+    on a shared M2 Max under background load. Each program processed
+    four ready sockets of 256 bytes each. Each width and program used
+    24 rounds per series, with four warmups and 24 timed calls per
+    round. Series reused inputs. The clock includes launch through
+    settlement and cleanup. Go 1.27.5 used one processor and Rust
+    1.100.1 used Tokio 1.55.1 on one thread. The matched preloaded
+    profiles recorded four admission polls and zero readiness polls.
+
+    Times in µs are medians of four series medians of round medians.
+    Savings are the median of the 96 paired percentage reductions
+    in round medians per width. These estimators need not agree.
+
+    | Read B | Previous | Adamas | Go | Rust | Saved % | Wins / 96 |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 388.27 | 390.13 | 300.41 | 422.23 | -0.10 | 43 |
+    | 2 | 208.98 | 209.31 | 153.48 | 200.61 | -0.16 | 44 |
+    | 3 | 150.77 | 151.00 | 105.58 | 138.88 | -0.01 | 48 |
+    | 4 | 118.98 | 119.34 | 80.31 | 101.64 | -0.48 | 40 |
+    | 8 | 73.30 | 73.30 | 45.41 | 51.86 | 0.26 | 58 |
+    | 16 | 48.28 | 47.90 | 28.68 | 34.35 | 0.58 | 62 |
+    | 24 | 38.98 | 38.22 | 22.49 | 27.20 | 0.57 | 66 |
+    | 32 | 33.71 | 33.67 | 19.40 | 23.23 | 0.80 | 72 |
+    | 64 | 24.58 | 24.57 | 14.97 | 16.65 | 1.75 | 73 |
+    | 128 | 20.30 | 18.82 | 12.36 | 14.30 | 4.32 | 74 |
+    | 255 | 19.03 | 18.61 | 12.79 | 14.28 | 2.48 | 64 |
+    | 256 | 17.05 | 16.92 | 11.43 | 12.71 | 1.57 | 65 |
+
+    **Checks.** The new [lowering regression](../spec/native/adamas_scheduler_linux_spec.cr)
+    requires one direct entry in ordinary and profiled code and
+    refuses two reads, a visible successor and an unproved bound.
+    All 695 Crystal examples, five profile tests and 196 Linux QEMU
+    client runs passed. The 240 plain and profiled Adamas objects
+    across Darwin and Linux passed the allocation and import checks.
+    Injecting a call to `malloc` in `ad_span` still prevented
+    publication. Darwin heap observers saw no allocation or release
+    inside the Adamas exports. This contract covers neither Go nor Rust.
+
+    All 82,290 control reports and 288 matched profile pairs passed.
+    Against one-turn dispatch, 18,174 cases agreed across 5,610,076
+    FIFO turns, including cancellation, rollback and competing errors.
+    ASan and UBSan checked 141,350 state and budget pairs per mode
+    at each of widths 1 and 256. The trace check covered 340,377
+    calls per width. Redirecting either PC 56 or 57 to its neighbour
+    failed the state comparison, as did four budget mutations.
+
+    **Decision.** Keep the single guarded comparison for its local
+    gain. There was no consistent whole-report gain at widths 1 to 4.
+    At one byte, the four paired series medians were -0.06%, +0.03%,
+    -0.13% and -0.43%. The middle half of the pairs spanned -0.80%
+    to +0.46%. At every tested width from 8 through 256 all four
+    series had positive medians. At 256 the middle half still spanned
+    -2.22% to +2.82%. The changed loop layout and the higher mean
+    entry cost at 256 prevent attributing those gains to selection
+    alone. The host and reused inputs limit generalization.
+
+    Next measure the joint distribution of entry PC, remaining
+    budget and committed or discarded work. Replay that mix to
+    separate span setup and return costs from the first few turns
+    before changing the prologue. Preserve the stack protector and
+    all stop and rollback checks. Refresh after lowering, runtime,
+    toolchain, code layout, workload or host changes.
+
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
 collecting their results lets their I/O overlap. A continuation can start

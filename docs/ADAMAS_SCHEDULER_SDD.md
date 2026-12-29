@@ -1374,6 +1374,26 @@ call. Subsequent turns follow ordinary C branches. No address is kept
 in a task frame. A suspended task resumes through its original integer
 program counter.
 
+For a program with a proven byte-prefix loop, the compiler may test
+the successor of a single `read_into` before the private switch.
+The [read lowering](../src/adamas_v2/native/scheduler/read_buffer.cr)
+records the next case after emitting the effect. A descriptor excludes
+the current await-elision rewrites. Selection still requires an
+existing linear private edge in the final program. This is a layout
+hint. It does not associate the read with a particular loop or prove
+anything about the result, buffer, queue or remaining budget.
+
+The error check precedes selection. For the one peeled integer, the
+old switch and the new equality branch select the same ordinary label,
+including its budget check and trace. A linear edge cannot be a
+conditional prefix header. Every other integer sees the original
+mapping, including the zero-turn default. A full round can leave a
+lane at a visible operation before another probe. Replays select from
+the restored PC again. This changes no frame, checkpoint, queue,
+proof allowlist or object import. Multiple reads, a non-linear or
+non-private continuation, or missing prefix proofs leave the original
+selector intact.
+
 The [lowering pass](../src/adamas_v2/native/scheduler/program.cr) keeps
 one or two successor indices with each private edge. A linear operation
 retains its fallthrough flag for the solo dispatcher. An unconditional
