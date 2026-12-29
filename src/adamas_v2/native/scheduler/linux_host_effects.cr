@@ -5,7 +5,7 @@ module AdamasV2
   # Check Clang's unoptimized IR before kernel calls lose their source names.
   # The object proof checks the corresponding machine instructions separately.
   class LinuxSchedulerHostEffects
-    def initialize(@io : Bool, @timer : Bool, @read : Bool, @write : Bool, @target : String, @watch : Bool = false)
+    def initialize(@io : Bool, @timer : Bool, @read : Bool, @write : Bool, @target : String, @watch : Bool = false, @admission_fds : Int32 = 1)
     end
 
     def failure(ir : String, traps = Set(String).new) : String?
@@ -147,16 +147,14 @@ module AdamasV2
 
     private def poll_wait_call?(caller : String, result : String, args : String) : Bool
       return false unless result == "i32"
-      if caller == "ad_execute"
-        @io && args.matches?(/\Aptr noundef %\d+, i64 noundef 1, i32 noundef 0\z/)
-      elsif caller == "ad_poll"
+      if caller != "ad_poll"
+        @io && SchedulerKernel.admission_poll?(caller, args, 64, @admission_fds)
+      else
         if @read || @write || (@io && @watch)
           args.matches?(/\Aptr noundef %\d+, i64 noundef %\d+, i32 noundef %\d+\z/)
         else
           @timer && args.matches?(/\Aptr noundef null, i64 noundef 0, i32 noundef %\d+\z/)
         end
-      else
-        false
       end
     end
   end

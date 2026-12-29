@@ -31,9 +31,14 @@ module AdamasV2
               {{ read_file("#{__DIR__}/channels.c") }} + "\n" +
               {{ read_file("#{__DIR__}/multiplex.c") }}
 
+    # A zero-slot entry skips admission even if a worker mentions I/O.
+    private def admission_fds : Int32
+      Math.max(1, @params.count { |_, kind| kind.descriptor? })
+    end
+
     def host_effects : SchedulerHostEffects
       return SchedulerHostEffects.new(false, false, false, false) if replay?
-      SchedulerHostEffects.new(@has_io, @has_timer, @has_read, @has_write, @has_mux_io)
+      SchedulerHostEffects.new(@has_io, @has_timer, @has_read, @has_write, @has_mux_io, admission_fds)
     end
 
     # Share the exact admission directions with the generated C contract.
@@ -54,6 +59,7 @@ module AdamasV2
         io << "#define AD_HAS_SETTLEMENT " << (@has_settlement ? 1 : 0) << "\n"
         io << "#define AD_HAS_CONTINUATION " << (@has_continuation ? 1 : 0) << "\n"
         io << "#define AD_HAS_IO " << (@has_io ? 1 : 0) << "\n"
+        io << "#define AD_ADMISSION_FDS #{admission_fds}\n" if @has_io && !replay?
         io << "#define AD_HAS_MUX " << (@has_mux ? 1 : 0) << "\n"
         io << "#define AD_HAS_MUX_IO " << (@has_mux_io ? 1 : 0) << "\n"
         io << "#define AD_HAS_TIMER " << (@has_timer ? 1 : 0) << "\n"

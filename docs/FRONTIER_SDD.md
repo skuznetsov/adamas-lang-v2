@@ -26,6 +26,8 @@ stack space against the observed mix of PCs, budgets and rollbacks.
 when any lane has fewer than two possible private turns.
 [Compact PC classification](#compact-pc) separates unconditional
 decisions from mixed exits that need a frame predicate.
+[Batch admission](#batch-poll) checks every descriptor in a valid
+export with one zero-time poll before ownership changes.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -2952,16 +2954,133 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     machine, layout or workload. Revert the masks, inlining requests
     and Darwin debug adjustment together to restore the old path.
 
-    **Next experiments, in order.** First isolate the four zero-time
-    descriptor admission polls in `ad_execute`. Test one poll of the
-    validated set. On a later validation failure, an earlier
-    `POLLNVAL` or poll error must retain precedence. Check the
-    validated prefix on that cold path. Both Darwin and Linux effect
-    checks currently require one descriptor and a literal zero
-    timeout. Prove the bounded count and retain a negative timeout
-    test. Preserve all-or-none ownership, `EINTR` retries, error
-    detail and actual syscall counters. Reject a change that alters
-    the first observable error.
+    **Follow-up.** The next experiment isolates the four zero-time
+    descriptor admission polls in `ad_execute` and checks error precedence
+    when a later slot fails validation.
+
+<a id="batch-poll"></a>
+
+39. **Batch the descriptor admission poll.** At `6a1d3664` the regional
+    monitor entered the kernel four times for flags and four times
+    for admission polls. All four sockets already held their input.
+    Ordinary scheduler polls after admission were zero. The new
+    [admission contract](ADAMAS_SCHEDULER_SDD.md#batch-admission)
+    keeps the four flag checks and issues one poll for the full set.
+    This applies to a descriptor-bearing export independently of
+    worker code, read width, local fusion and quantum selection.
+
+    The only successful admission poll site takes the static descriptor
+    count from the exported signature. Both target validators require
+    that literal and timeout zero. The helper for a rejected prefix
+    takes one watch at a time and cannot run for a single-slot export.
+    It preserves earlier watch errors before reporting the first
+    local validation failure. Every retry clears all returned events.
+    Only a successful check of the entire set permits transfer.
+    An aggregate syscall failure remains visible as `AD_IO`. Failed
+    calls do not specify per-watch results. As with any syscall count
+    change, resource exhaustion or an injected error on the Nth syscall
+    need not occur at the same point.
+
+    **Controls.** The old code failed the new two-slot interposition and
+    profile checks in both modes. The four-slot regression includes
+    a scalar parameter, a later blocking descriptor, an earlier invalid
+    watch, dirty results after interruption and rejection of the final
+    watch. A subsequent successful call must still read all original
+    data. Both target checks reject substituted or dynamic counts and
+    nonzero or dynamic timeouts. An injected allocation in either
+    `ad_execute` or `ad_reject_prefix` prevented publication.
+
+    The 42-file suite and focused supplements passed 703 distinct
+    Crystal examples. Five Python tests and 196 Linux QEMU clients
+    passed (49 per architecture and mode). Darwin used a local manifest
+    for the installed linker. Publication and import checks covered 240
+    ordinary and profiled objects. The Darwin heap observer saw zero
+    allocations and releases inside the tested Adamas exports. All
+    82,290 control reports matched, including delayed feeds. The 288
+    preloaded profile pairs differed only in `admission_polls` (4 to 1).
+    The run remained 62,288 bytes. Eight differential checks matched
+    18,174 cases and 5,610,076 FIFO turns. The precedence suite retained
+    all 741 shortenings, 1,694 speculative errors and 10 short returns.
+    The byte-path diagnostic matched across all widths. The allocation
+    contract is limited to the checked Adamas exports.
+
+    **Timing.** Apple M2 Max, Darwin arm64 release. Feed four preloaded
+    sockets of 256 bytes each. Include the per-report setup, reads,
+    computation, completion and close. Exclude the harness's input
+    preparation. Go 1.27.5 used one P and four goroutines. Rust 1.100.1
+    joined four futures on Tokio 1.55.1's current thread. Adamas
+    specialized its buffer width. Go and Rust took it at runtime.
+    Four series covered 12 widths and 110,592 timed reports. Each
+    cell in microseconds is the median of four series medians, each
+    over 24 balanced rounds with four warm and 24 timed calls per
+    implementation. Compute savings separately from the 96 paired
+    round medians as `100 * (before - after) / before`. Positive values
+    mean less elapsed time. The middle half measures dispersion.
+
+    | Bytes | Before µs | After µs | Go µs | Rust µs | Saved % | Middle half % | Faster / 96 |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 380.19 | 374.10 | 299.43 | 407.32 | 1.06 | 0.42 to 2.21 | 81 |
+    | 2 | 205.48 | 204.12 | 152.01 | 203.85 | 0.78 | -0.37 to 1.70 | 66 |
+    | 3 | 148.26 | 147.49 | 105.47 | 138.37 | 0.76 | -0.25 to 1.59 | 68 |
+    | 4 | 117.32 | 115.54 | 81.53 | 101.95 | 0.90 | 0.11 to 3.01 | 73 |
+    | 8 | 71.46 | 70.19 | 45.62 | 50.61 | 1.83 | 0.87 to 3.11 | 84 |
+    | 16 | 46.52 | 45.64 | 28.38 | 33.40 | 2.19 | 0.14 to 4.07 | 73 |
+    | 24 | 37.10 | 37.06 | 24.26 | 25.32 | 2.50 | 0.57 to 4.65 | 76 |
+    | 32 | 32.42 | 30.75 | 20.52 | 21.89 | 3.51 | 1.81 to 5.28 | 80 |
+    | 64 | 23.25 | 22.02 | 15.32 | 15.85 | 5.44 | 3.90 to 7.93 | 84 |
+    | 128 | 17.91 | 16.98 | 12.51 | 13.55 | 4.70 | 2.16 to 8.18 | 78 |
+    | 255 | 17.67 | 17.11 | 12.52 | 13.60 | 4.36 | 1.30 to 7.86 | 78 |
+    | 256 | 16.34 | 15.63 | 12.11 | 12.03 | 5.73 | 2.46 to 7.27 | 87 |
+
+    **Attribution.** A separate diagnostic returned immediately after
+    admission in the captured runtime. It checked ownership, restored
+    the four slots and reused the same socket pairs. Across 24 balanced
+    rounds of 1,024 calls per arm, the median paired saving with all
+    four sockets ready was 1.01 µs (35.55%) and 1.04 µs (36.01%) in
+    reverse link order. Empty sockets saved 24.30 and 25.01 µs. The
+    diagnostic has its own code layout and call wrapper. Its absolute
+    difference cannot be subtracted from a complete report.
+
+    In linked Darwin arm64 code at width 1 the old `bl _ad_sys_poll`
+    followed `mov w1, #1` inside a four-trip loop. The new successful
+    path leaves that loop before setting `w1 = 4` and `w2 = 0`.
+    Four halfword tests precede the first ownership store. Count
+    executed calls separately from cold retry and rejection sites.
+    Object text grew by 404 bytes at every width.
+
+    The successful linked path from entry to the store of `nfds`,
+    including helpers and excluding kernel bodies, went from 996
+    instructions to 873. Four flag syscalls remained. At width 256 the
+    low, high, open and close paths between byte loads retained 26,
+    29, 38 and 29 instructions in both Adamas builds. Go used 18, 16,
+    20 and 21. Rust used 15, 15, 21 and 18. These static paths exclude
+    reads and scheduling. They do not measure cycles.
+
+    A separate ASan and UBSan harness passed 15 admission cases on
+    each captured C body with mockable host calls. Negative controls
+    detected the old poll count, stale events after interruption and
+    a skipped earlier error. The harness disables private syscall
+    wrappers. The object and heap checks above cover the real exports.
+
+    **Event queues.** A separate Darwin API probe covered 4, 16 and
+    64 valid sockets with zero, one or all ready. At four ready sockets
+    one poll took 1.04 µs. Creating a kqueue, registering and checking
+    all watches in one kevent call and closing the queue took 1.55 µs.
+    A previously registered queue took 0.38 µs. With one ready socket
+    out of 64 the respective times were 10.21, 11.67 and 0.26 µs.
+    Each median covers 24 balanced rounds of 128 zero-time probes.
+    This is host API evidence. It excludes queue maintenance on the
+    persistent path and does not measure Linux epoll. The preloaded
+    monitor performed no later scheduler polls. A persistent backend
+    needs a separate long-lived workload with repeated waits, changing
+    registrations, cancellations, descriptor reuse, FIFO tie-breaking
+    and a new kernel-effect proof on each target.
+
+    **Decision.** Keep batched admission. All four series favored it
+    at every width, though the middle half crosses zero at widths 2
+    and 3. Recheck after changing the toolchain, host, workload or
+    emitted layout. Revert the admission code and both effect checks
+    together to restore singleton probes.
 
     Next test the byte loop on its own. Branch directly on checked
     arithmetic failure, promote read-only frame words or hoist a budget

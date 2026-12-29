@@ -16,8 +16,15 @@
  * The descriptor remains open: rejection must leave the caller's batch intact.
  */
 static int inject_fd = -1, inject_error, injected;
+static int attempts, expected_count;
 int poll(struct pollfd *fds, nfds_t n, int timeout)
 {
+    if (expected_count) {
+        if (timeout || n != (nfds_t)expected_count) _exit(91);
+        ++attempts;
+        for (nfds_t i = 0; i < n; ++i)
+            if (fds[i].events != POLLIN || fds[i].revents) _exit(92);
+    }
     for (nfds_t i = 0; i < n; ++i) {
         if (fds[i].fd != inject_fd || !inject_error)
             continue;
@@ -28,6 +35,7 @@ int poll(struct pollfd *fds, nfds_t n, int timeout)
             fds[i].revents = POLLNVAL;
             return 1;
         }
+        if (e == EINTR) fds[0].revents = POLLNVAL;
         errno = e;
         return -1;
     }
@@ -77,7 +85,11 @@ static int accepted(int second, int expected_value, int injected_error)
     inject_fd = second;
     inject_error = injected_error;
     injected = 0;
+    attempts = 0;
+    expected_count = 2;
     int status = admission(&a, &b, &out);
+    expected_count = 0;
+    CHECK(attempts == 1 + (injected_error == EINTR));
     CHECK(status == ADMISSION_OK && a == -1 && b == -1);
     CHECK(out.value == expected_value && out.detail == 0 && out.cleanup == 0);
     CHECK(injected == (injected_error != 0));
@@ -87,9 +99,32 @@ static int accepted(int second, int expected_value, int injected_error)
     return 0;
 }
 
+/* An earlier watch failure wins even when a later slot fails validation. */
+static int prefix_failure(int error, int expected, int detail)
+{
+    int p[2];
+    CHECK(pipe(p) == 0 && nonblock(p[0]));
+    int32_t a = p[0], b = p[1]; /* blocking and write-only */
+    struct admission_result out = {0};
+    inject_fd = a;
+    inject_error = error;
+    attempts = injected = 0;
+    expected_count = 1;
+    CHECK(admission(&a, &b, &out) == expected);
+    expected_count = 0;
+    CHECK(attempts == 1 && injected == (error != 0));
+    CHECK(out.detail == detail && !out.cleanup && !out.value);
+    CHECK(a == p[0] && b == p[1]);
+    CHECK(close(a) == 0 && close(b) == 0);
+    return 0;
+}
+
 int main(void)
 {
     alarm(10);
+    CHECK(!prefix_failure(-1, ADMISSION_INVALID, EBADF));
+    CHECK(!prefix_failure(EIO, ADMISSION_IO, EIO));
+    CHECK(!prefix_failure(0, ADMISSION_INVALID, 0));
     int p[2];
     CHECK(pipe(p) == 0 && nonblock(p[1]));
     CHECK(rejected(p[1], ADMISSION_INVALID, -1, 0) == 0);

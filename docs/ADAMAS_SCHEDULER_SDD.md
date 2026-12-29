@@ -972,11 +972,33 @@ access to each descriptor. Each descriptor must already have `O_NONBLOCK`
 set and must admit a zero-time poll and every statically required direction.
 A slot used for both directions requires read/write access. An unused slot
 retains the readable default. Requirements propagate through child tasks,
-including across recursive worker calls. The scheduler checks access
-flags and probes every watch before replacing any slot with
-`-1`. In particular Darwin may report POLLNVAL for an open device.
-A failed preflight leaves the input slots with the caller. The host
-must never close, replace or change the flags of a transferred descriptor.
+including across recursive worker calls. The host must never close,
+replace or change the flags of a transferred descriptor.
+
+### Batch admission
+
+The exported signature determines the number of descriptor slots. Scalar
+parameters do not count. For a nonempty set the scheduler validates each
+slot and its access flags, then issues one zero-time `poll` on Darwin or
+`ppoll` on Linux. The watch array and checked slot pointers use bounded
+automatic storage. The compiler checks the literal count and timeout in
+the unoptimized IR separately from the scheduler's later waits. Zero
+descriptors require no admission poll. Scripted replay uses its own plan.
+
+The scheduler checks every returned watch for `POLLNVAL` before replacing
+any caller slot with `-1`. Darwin can report this for an open device.
+An invalid watch returns `AD_INVALID` with `EBADF`. A failed syscall
+has no usable watch results. Clear every result and retry on `EINTR`,
+otherwise return `AD_IO` with the kernel error. A system limit that
+rejects the complete array is a batch error. Readiness, hangup and error
+events leave the actual transfer outcome to the corresponding I/O operation.
+
+If a later slot fails validation, first probe the already validated
+prefix one descriptor at a time in slot order. An earlier watch error
+takes precedence over the saved validation detail. A rejected call
+leaves all slots and descriptors with the caller. The root starts
+only after the entire transfer succeeds. No readiness observed during
+admission enqueues a task or changes the order of later waits.
 
 A task can call `slot.await_bytes(width)` repeatedly. Width is 1–3 bytes,
 decoded as an unsigned big-endian Int32. Clean EOF returns -1. Truncation
@@ -1833,7 +1855,7 @@ same counters available in memory.
 | `spawned`, `completed`, `cancelled` | Physical children started, task completions including the root and typed failures, and tasks stopped by cancellation. Elided calls do not start tasks. |
 | `read_calls`, `write_calls` | Transfer attempts, including EOF and errors. The corresponding `*_bytes` fields count successful bytes. |
 | `read_retries`, `read_eof`, `closes` | Interrupted or would-block reads, zero-byte reads and close attempts. |
-| `admission_polls`, `poll_calls`, `blocking_polls` | Descriptor validation calls, subsequent scheduler polls and the subset requesting a nonzero timeout. A blocking request can return immediately. |
+| `admission_polls`, `poll_calls`, `blocking_polls` | Actual admission poll attempts (including retries and rejected-prefix probes), subsequent scheduler polls and the subset requesting a nonzero timeout. A blocking request can return immediately. |
 | `poll_slots` | Task slots visited while assembling I/O watches. Zero when no task waits for I/O, including timer-only sleeps. |
 | `run_bytes`, `saturated` | Size of the profiled run structure, excluding the result and other stack use, and a sticky flag for a counter clamped at `UINT64_MAX`. |
 

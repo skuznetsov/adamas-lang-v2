@@ -1437,6 +1437,31 @@ static int ad_overlap(uintptr_t a, size_t a_size, uintptr_t b, size_t b_size)
 }
 #endif
 
+#if AD_HAS_IO && !AD_REPLAY && AD_ADMISSION_FDS > 1
+/* A later invalid slot must not mask an earlier watch error. On rejection
+ * probe only the validated prefix, in the original per-slot order. */
+static void ad_reject_prefix(ad_run *r, struct pollfd *watches, int count, int detail)
+{
+    for (int i = 0; i < count; ++i) {
+        int rc;
+        do {
+            watches[i].revents = 0;
+            AD_COUNT(admission_polls, 1);
+            rc = ad_poll_wait(&watches[i], 1, 0);
+        } while (rc < 0 && AD_ERROR(rc) == EINTR);
+        if (rc < 0) {
+            ad_fail(r, AD_IO, AD_ERROR(rc));
+            return;
+        }
+        if (watches[i].revents & POLLNVAL) {
+            ad_fail(r, AD_INVALID, EBADF);
+            return;
+        }
+    }
+    ad_fail(r, AD_INVALID, detail);
+}
+#endif
+
 static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
 {
     int i;
@@ -1445,13 +1470,15 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
     (void)slots;
     if (!ad_replay_admit(r, nslots)) return;
 #elif AD_HAS_IO
-    int32_t *checked_slots[AD_MAX_FDS];
-    int checked_fds[AD_MAX_FDS];
-    int j;
+    _Static_assert(AD_ADMISSION_FDS > 0 && AD_ADMISSION_FDS <= AD_MAX_FDS,
+                   "invalid descriptor admission width");
+    int32_t *checked_slots[AD_ADMISSION_FDS];
+    struct pollfd watches[AD_ADMISSION_FDS];
+    int j, detail = 0;
     /* No caller storage is retained. Validate the entire batch before
      * transferring any descriptor or writing any caller slot.
      */
-    if (nslots < 0 || nslots > AD_MAX_FDS ||
+    if ((nslots != 0 && nslots != AD_ADMISSION_FDS) ||
         (nslots > 0 && (!slots || (uintptr_t)slots % _Alignof(int32_t *) != 0)) ||
         (nslots == 0 && slots != NULL) ||
         (nslots > 0 && ad_overlap((uintptr_t)slots, (size_t)nslots * sizeof(*slots),
@@ -1461,34 +1488,34 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
     }
     for (i = 0; i < nslots; ++i) {
         int32_t *slot = slots[i];
-        int fd, flags, mode, access, rc;
-        struct pollfd watch;
+        int fd, flags, mode, access;
         if (!slot || (uintptr_t)slot % _Alignof(int32_t) != 0 ||
             ad_overlap((uintptr_t)slot, sizeof(*slot), (uintptr_t)r, sizeof(*r)) ||
             ad_overlap((uintptr_t)slot, sizeof(*slot), (uintptr_t)slots,
                        (size_t)nslots * sizeof(*slots))) {
-            ad_fail(r, AD_INVALID, i);
-            return;
+            detail = i;
+            break;
         }
         fd = *slot;
         if (fd < 0) {
-            ad_fail(r, AD_INVALID, i);
-            return;
+            detail = i;
+            break;
         }
         for (j = 0; j < i; ++j) {
             if (ad_overlap((uintptr_t)slot, sizeof(*slot),
                            (uintptr_t)checked_slots[j], sizeof(*slot)) ||
-                fd == checked_fds[j]) {
-                ad_fail(r, AD_INVALID, i);
-                return;
-            }
+                fd == watches[j].fd) break;
+        }
+        if (j < i) {
+            detail = i;
+            break;
         }
         do {
             flags = ad_sys_flags(fd);
         } while (flags < 0 && AD_ERROR(flags) == EINTR);
         if (flags < 0 || !(flags & O_NONBLOCK)) {
-            ad_fail(r, AD_INVALID, flags < 0 ? AD_ERROR(flags) : 0);
-            return;
+            detail = flags < 0 ? AD_ERROR(flags) : 0;
+            break;
         }
         mode = flags & O_ACCMODE;
         access = ad_slot_access(i);
@@ -1506,33 +1533,45 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
 #endif
             || ((access & 1) && mode != O_RDONLY && mode != O_RDWR)
             || ((access & 2) && mode != O_WRONLY && mode != O_RDWR)) {
-            ad_fail(r, AD_INVALID, 0);
-            return;
-        }
-        /* A descriptor that cannot be watched must be rejected while the
-         * caller still owns the entire batch. Darwin can report POLLNVAL
-         * for open devices such as /dev/null; those are not schedulable. */
-        do {
-            watch.fd = fd;
-            watch.events = ((access & 1) ? POLLIN : 0) |
-                           ((access & 2) ? POLLOUT : 0);
-            watch.revents = 0;
-            AD_COUNT(admission_polls, 1);
-            rc = ad_poll_wait(&watch, 1, 0);
-        } while (rc < 0 && AD_ERROR(rc) == EINTR);
-        if (rc < 0) {
-            ad_fail(r, AD_IO, AD_ERROR(rc));
-            return;
-        }
-        if (watch.revents & POLLNVAL) {
-            ad_fail(r, AD_INVALID, EBADF);
-            return;
+            break;
         }
         checked_slots[i] = slot;
-        checked_fds[i] = fd;
+        watches[i].fd = fd;
+        watches[i].events = ((access & 1) ? POLLIN : 0) |
+                            ((access & 2) ? POLLOUT : 0);
+        watches[i].revents = 0;
+    }
+    if (i < nslots) {
+#if AD_ADMISSION_FDS > 1
+        ad_reject_prefix(r, watches, i, detail);
+#else
+        ad_fail(r, AD_INVALID, detail);
+#endif
+        return;
+    }
+    /* Only a complete batch uses the fast path. A failed or interrupted
+     * poll gives no usable revents. Never transfer a partially checked set. */
+    if (nslots) {
+        for (;;) {
+            AD_COUNT(admission_polls, 1);
+            int rc = ad_poll_wait(watches, AD_ADMISSION_FDS, 0);
+            if (rc >= 0) break;
+            int error = AD_ERROR(rc);
+            if (error != EINTR) {
+                ad_fail(r, AD_IO, error);
+                return;
+            }
+            for (j = 0; j < nslots; ++j) watches[j].revents = 0;
+        }
+        for (i = 0; i < nslots; ++i) {
+            if (watches[i].revents & POLLNVAL) {
+                ad_fail(r, AD_INVALID, EBADF);
+                return;
+            }
+        }
     }
     for (i = 0; i < nslots; ++i) {
-        r->fds[i] = checked_fds[i];
+        r->fds[i] = watches[i].fd;
         r->owners[i] = 0;
         *checked_slots[i] = -1;
     }

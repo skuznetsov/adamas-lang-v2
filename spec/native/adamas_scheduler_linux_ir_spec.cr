@@ -24,7 +24,7 @@ private def linux_scheduler_ir(directory : String, target : String, io : Bool, t
   header = File.join(include_dir, "stdint.h")
   File.copy(manifest["stdint"]["path"].as_s, header) unless File.exists?(header)
   source = String.build do |s|
-    s << "#define AD_NO_ALLOC 1\n"
+    s << "#define AD_NO_ALLOC 1\n#define AD_ADMISSION_FDS 4\n"
     { {"IO", io}, {"TIMER", timer}, {"READ", read}, {"WRITE", write},
      {"MUX", watches}, {"MUX_IO", watches} }.each do |name, enabled|
       s << "#define AD_HAS_#{name} #{enabled ? 1 : 0}\n"
@@ -53,12 +53,22 @@ describe "Linux scheduler IR boundary" do
     it "permits polling without a transfer helper for a listener on #{target}" do
       with_linux_scheduler_scratch do |directory|
         ir = linux_scheduler_ir(directory, target, true, false, false, false, watches: true)
-        profile = AdamasV2::LinuxSchedulerHostEffects.new(true, false, false, false, target, watch: true)
+        profile = AdamasV2::LinuxSchedulerHostEffects.new(true, false, false, false, target, watch: true, admission_fds: 4)
         traps = Set(String).new
         profile.failure(ir, traps).should be_nil
         traps.should eq(%w(ad_sys_flags ad_sys_close ad_sys_poll).to_set)
         ir.should contain("@ad_mux_scan(")
-        unwatched = AdamasV2::LinuxSchedulerHostEffects.new(true, false, false, false, target)
+        {"1", "5", "0", "-1", "%7"}.each do |count|
+          changed = ir.sub("i64 noundef 4, i32 noundef 0)", "i64 noundef #{count}, i32 noundef 0)")
+          profile.failure(changed).should eq("unverified poll call in ad_execute")
+        end
+        {"1", "%7"}.each do |timeout|
+          changed = ir.sub("i64 noundef 4, i32 noundef 0)", "i64 noundef 4, i32 noundef #{timeout})")
+          profile.failure(changed).should eq("unverified poll call in ad_execute")
+        end
+        prefix = ir.sub("i64 noundef 1, i32 noundef 0)", "i64 noundef 4, i32 noundef 0)")
+        profile.failure(prefix).should eq("unverified poll call in ad_reject_prefix")
+        unwatched = AdamasV2::LinuxSchedulerHostEffects.new(true, false, false, false, target, admission_fds: 4)
         unwatched.failure(ir).should eq("unverified poll call in ad_poll")
         no_watches = ir.sub(/call i32 @ad_poll_wait\(ptr noundef %\d+, i64 noundef %\d+,/, "call i32 @ad_poll_wait(ptr noundef null, i64 noundef 0,")
         profile.failure(no_watches).should eq("unverified poll call in ad_poll")
@@ -75,7 +85,7 @@ describe "Linux scheduler IR boundary" do
           {false, false, false, false} => [] of String,
         }.each do |flags, expected|
           ir = linux_scheduler_ir(directory, target, *flags)
-          profile = AdamasV2::LinuxSchedulerHostEffects.new(*flags, target)
+          profile = AdamasV2::LinuxSchedulerHostEffects.new(*flags, target, admission_fds: 4)
           traps = Set(String).new
           profile.failure(ir, traps).should be_nil
           traps.should eq(expected.to_set)

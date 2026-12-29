@@ -11,6 +11,22 @@ module AdamasV2
       target == LINUX_X86_64 || target == LINUX_AARCH64
     end
 
+    # Admission and rejection may only probe readiness without waiting.
+    # Pin the batch to the export signature and the rejected prefix to one
+    # descriptor at a time. The scheduler's blocking wait is a separate site.
+    def self.admission_poll?(caller : String, args : String, width : Int32, slots : Int32) : Bool
+      return false unless (1..64).includes?(slots)
+      count = case caller
+              when "ad_execute" then slots
+              when "ad_reject_prefix"
+                return false if slots == 1
+                1
+              else
+                return false
+              end
+      args.matches?(/\Aptr noundef %\d+, i#{width} noundef #{count}, i32 noundef 0\z/)
+    end
+
     def self.linux_selectors(target : String) : Hash(String, Int32)
       case target
       when LINUX_X86_64

@@ -3,6 +3,7 @@
 #define AD_NO_ALLOC 1
 #define AD_LOCAL_STEPS 1
 #define AD_HAS_IO 1
+#define AD_ADMISSION_FDS 1
 #define AD_HAS_MUX_IO 0
 #define AD_HAS_READ 1
 #include "types.h"

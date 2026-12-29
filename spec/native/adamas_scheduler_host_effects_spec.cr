@@ -176,6 +176,32 @@ describe "protected no alloc scheduler calls on Darwin" do
 end
 
 describe AdamasV2::SchedulerHostEffects do
+  it "pins the Darwin admission batch, rejected prefix and zero timeout" do
+    profile = AdamasV2::SchedulerHostEffects.new(true, false, true, false, admission_fds: 4)
+    ir = <<-'IR'
+      define internal void @ad_execute() #0 {
+        %2 = call i32 @ad_sys_poll(ptr noundef %1, i32 noundef 4, i32 noundef 0) #1
+      }
+      define internal void @ad_reject_prefix() #0 {
+        %2 = call i32 @ad_sys_poll(ptr noundef %1, i32 noundef 1, i32 noundef 0) #1
+      }
+      define internal i32 @ad_sys_poll(ptr noundef %0, i32 noundef %1, i32 noundef %2) #0 {
+        %19 = call { i64, i64, i64 } asm sideeffect "mov x16, #417\0A\09svc #0x80\0A\09cneg x0, x0, cs", "={x0},={x1},={x2},{x0},{x1},{x2},~{x16},~{x17},~{cc},~{memory}"(i64 %16, i64 %17, i64 %18) #4, !srcloc !19
+      }
+      attributes #0 = { noinline nounwind sspreq }
+      IR
+    profile.failure(ir).should be_nil
+    {"1", "5", "0", "-1", "%7"}.each do |count|
+      profile.failure(ir.sub("i32 noundef 4,", "i32 noundef #{count},")).should_not be_nil
+    end
+    {"1", "%7"}.each do |timeout|
+      profile.failure(ir.sub("i32 noundef 0)", "i32 noundef #{timeout})")).should_not be_nil
+    end
+    profile.failure(ir.sub("i32 noundef 1,", "i32 noundef 4,")).should_not be_nil
+    profile.failure(ir.sub("ad_reject_prefix", "ad_step")).should_not be_nil
+    profile.failure(ir.sub("i32 noundef 4,", "i64 noundef 4,")).should_not be_nil
+  end
+
   it "binds kernel templates, arguments and calls to the protected runtime on the pinned target" do
     profile = AdamasV2::SchedulerHostEffects.new(true, true, false, false)
     ir = <<-'IR'
