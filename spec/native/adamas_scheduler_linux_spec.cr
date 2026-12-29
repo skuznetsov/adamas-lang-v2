@@ -641,6 +641,43 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  it "keeps the turn for a private identity copy and snapshots overlapping permutations" do
+    source = <<-ADM
+      fun swap(x : Int32, y : Int32) : Int32 no alloc
+        pair = {x, y}
+        peer = spawn do
+          1
+        end
+        pair = pair
+        pair = {pair[1], pair[0]}
+        pair = {pair[0], x}
+        i = 0
+        while i < x
+          i += 1
+        end
+        pair[0] * 2 + pair[1] + i + peer.join
+      end
+      ADM
+    {false, true}.each do |profile|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-span-frame") do |dir|
+        path, ir = LinuxSchedulerSpec.observe_ir(dir)
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path, scheduler_profile: profile)
+        result.success?.should be_true, result.diagnostic.try(&.message)
+        generated = File.read("#{ir}.c")
+        span = generated[/^static int ad_span\([^\n]*\) \{\n.*?^\}/m]
+        step = generated[/^static void ad_step\([^\n]*\) \{\n.*?^\}/m]
+        step.scan("ad_copy(").size.should eq(4)
+        span.scan("ad_copy(").size.should eq(3)
+        span.should contain("buffer[0] = t->v[3]; buffer[1] = t->v[2]; ad_copy(&t->v[2], buffer, 2);")
+        span.should contain("buffer[0] = t->v[2]; buffer[1] = t->v[0]; ad_copy(&t->v[2], buffer, 2);")
+        same = step.match(/case (\d+): \{ t->pc = (\d+); buffer\[0\] = t->v\[2\]; buffer\[1\] = t->v\[3\]; ad_copy\(&t->v\[2\], buffer, 2\);/).not_nil!
+        span.should contain("ad_pc#{same[1]}:\n  if (n >= limit) goto ad_stop;\n#if AD_PROFILE\n  lane->trace[n] = pc;\n#endif\n  ++n;\n  { pc = #{same[2]};")
+        span.should contain("[[clang::always_inline]] ad_fail(r, AD_OVERFLOW, 0);")
+        step.should_not contain("[[clang::always_inline]]")
+      end
+    end
+  end
+
   it "peels only a unique private read_into continuation from the span selector" do
     source = <<-ADM
       fun scan(feed : BorrowedInt32) : Int32 no alloc

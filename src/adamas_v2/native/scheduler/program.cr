@@ -560,8 +560,14 @@ module AdamasV2
         end
         slot = previous.try(&.slot) || allocate(target, value.kind)
         @frame.locals[name] = Local.new(slot, value.kind)
-        emit_local(slot, width: value.kind.width, checked: false, prefix: advance) { assign_value(slot, value) }
-        value = frame_value(slot, value.kind)
+        # A multiword result may already occupy its final frame range.
+        # Keep the private turn and its full write mask. Only an exact
+        # word-for-word identity can skip the overlapping-copy snapshot.
+        destination = frame_value(slot, value.kind)
+        emit_local(slot, width: value.kind.width, checked: false, prefix: advance) do |private_step|
+          private_step && value.kind.width > 1 && value.words == destination.words ? "" : assign_value(slot, value)
+        end
+        value = destination
       when .nop?
         value = Value.new("0", Kind::Unit)
       else

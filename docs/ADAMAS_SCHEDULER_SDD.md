@@ -1394,6 +1394,25 @@ proof allowlist or object import. Multiple reads, a non-linear or
 non-private continuation, or missing prefix proofs leave the original
 selector intact.
 
+Two private lowering choices reduce the stack frame of the span.
+For a multiword assignment, compare the ordered list of source words
+with the canonical frame operands of the destination. Equality means
+every operand is a plain read of its own slot. The private label can
+omit the snapshot and copy. The label, budget check, trace, successor,
+write mask and pinned range stay in place. The right-hand side has
+already been lowered, so this cannot skip an effect. Any other operand,
+including a permutation or a partially matching range, keeps the full
+snapshot. The ordinary dispatcher keeps it even for an identity.
+
+Private checked addition, subtraction and multiplication request
+inlining of the call to `ad_fail` at the overflow site. The builtin
+still writes the arithmetic result and reports overflow. The same
+helper sets the first error and detail, and the existing stop and
+rollback checks still decide whether the group commits. This hint
+does not change the helper for other callers or weaken stack protection.
+The generated frame size and register saves depend on the target
+and compiler. See the [span measurements](FRONTIER_SDD.md#span-entry-cost).
+
 The [lowering pass](../src/adamas_v2/native/scheduler/program.cr) keeps
 one or two successor indices with each private edge. A linear operation
 retains its fallthrough flag for the solo dispatcher. An unconditional

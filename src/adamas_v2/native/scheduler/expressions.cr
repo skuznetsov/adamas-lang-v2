@@ -178,8 +178,11 @@ module AdamasV2
         Value.new("(#{a.code} #{op} #{b.code})", Kind::Bool)
       when "+", "-", "*"
         builtin = {"+" => "add", "-" => "sub", "*" => "mul"}[op]
-        local_output(node, advance: advance) do |dst|
-          "if (__builtin_#{builtin}_overflow(#{a.code}, #{b.code}, &t->v[#{dst}])) ad_fail(r, AD_OVERFLOW, 0);"
+        local_output(node, advance: advance) do |dst, private_step|
+          # Keep the sticky error helper, but avoid saving live loop
+          # registers across a cold call on every private span entry.
+          hint = private_step ? "[[clang::always_inline]] " : ""
+          "if (__builtin_#{builtin}_overflow(#{a.code}, #{b.code}, &t->v[#{dst}])) #{hint}ad_fail(r, AD_OVERFLOW, 0);"
         end
       else
         reject(node, "unsupported scheduled operator '#{op}'")

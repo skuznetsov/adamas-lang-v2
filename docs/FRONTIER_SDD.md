@@ -20,6 +20,8 @@ one dispatcher entry while preserving the FIFO order of runnable tasks.
 group independent turns across two to four runnable tasks.
 [Direct transitions](ADAMAS_SCHEDULER_SDD.md#direct-transitions-within-a-quantum)
 select the starting instruction once per private span.
+The [span entry study](#span-entry-cost) measures saved registers and
+stack space against the observed mix of PCs, budgets and rollbacks.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -2438,6 +2440,174 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     before changing the prologue. Preserve the stack protector and
     all stop and rollback checks. Refresh after lowering, runtime,
     toolchain, code layout, workload or host changes.
+
+<a id="span-entry-cost"></a>
+
+36. **Reduce the private span prologue.** Against `7a0c31b3`, the
+    [private lowering](ADAMAS_SCHEDULER_SDD.md#direct-transitions-within-a-quantum)
+    omits a multiword snapshot only when every source word is the
+    corresponding destination operand. It keeps the charged turn,
+    successor, trace, pinned words and write mask. Partially matching
+    sources, permutations and the ordinary dispatcher keep the copy.
+    Private checked arithmetic requests call-site inlining of the
+    existing sticky failure helper. The stack protector, overflow
+    checks, rollback, publication ABI and allocation proof are unchanged.
+
+    **Joint census.** Separate untimed builds recorded the entry PC,
+    actual limit passed to each call, first attempt or retry, returned
+    turns, final disposition and error flag. The probe waited for a
+    commit or rollback before classifying any call. Across 576 inputs
+    at each of 12 widths, both versions matched every per-input cell
+    and multiplicity, including 42 entry PCs and all 255 limits from
+    2 through 256. The marginal counts matched the separate PC probe.
+    The joint histograms discard order. The FIFO tests check it separately.
+
+    | Read B | Calls | Budget 32 | Budget 256 | Replaced | Rolled back | Triggered rollback |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 2,351,622 | 518,330 | 0 | 417,971 | 133,988 | 67,645 |
+    | 4 | 762,455 | 279,333 | 0 | 125,461 | 25,268 | 12,566 |
+    | 16 | 259,434 | 86,212 | 681 | 32,036 | 8,134 | 4,079 |
+    | 32 | 150,693 | 44,376 | 4,620 | 16,146 | 5,443 | 2,748 |
+    | 64 | 97,074 | 23,379 | 20,736 | 7,967 | 4,395 | 2,203 |
+    | 256 | 54,215 | 7,541 | 30,509 | 1,547 | 3,600 | 1,807 |
+    | All twelve | 6,686,720 | 1,844,031 | 121,181 | 1,098,605 | 293,035 | 147,408 |
+
+    Of 5,295,080 retained calls, 4,196,475 succeeded on the first
+    attempt. The other 1,098,605 were shorter retries. Their displaced
+    originals executed 25,804,001 turns. The 293,035 calls in failed
+    groups executed another 2,066,472 turns, including 145,627 calls
+    discarded because of a later lane. The committed 1,329,930 groups
+    retired 109,630,337 turns. No span reported an error in this corpus.
+    Exactly one call per failed group returned fewer than two turns.
+    The read-loop test at PC 54 accounted for 120,520 of those 147,408
+    calls, including 65,767 of 67,645 at one byte.
+
+    **Isolate the frame changes.** The private identity after
+    `all_settled` copied twelve words via a 64-word buffer. PC 12
+    registered no private entries, yet the buffer affected every
+    call. Recompiling the one-byte export with each change separately
+    under LLVM 22.1.8 and `-fstack-protector-all` gives these sizes.
+    Both endpoint objects reproduced the release hashes.
+
+    | Variant | Frame B | Saved pairs | Prologue instructions | Object text B |
+    | --- | ---: | ---: | ---: | ---: |
+    | Previous | 384 | 6 | 18 | 22,064 |
+    | Skip identity only | 112 | 6 | 18 | 22,024 |
+    | Inline failure only | 336 | 4 | 16 | 21,756 |
+    | Both | 80 | 4 | 16 | 21,716 |
+
+    The linked Darwin arm64 span shrank from 4,736 to 4,388 bytes
+    at every width. Both ends dropped two register pairs. Matched
+    saves and restores include FP/LR. The guard moved from SP+272
+    to SP+8 and is checked before return. The successful epilogue
+    including `ret` went from 14 to 12 instructions. Frequency-weighted
+    entry through selection went from 31.3831 to 29.3830 instructions.
+    Selection alone barely changed, from 13.3831 to 13.3830.
+
+    **Linked paths.** For a one-byte read, the PC 56 entry through a
+    three-turn stop at PC 61 takes 56 then 53 instructions up to but
+    excluding `ret`. At 32 turns, reaching PC 90 from PC 56 takes
+    90 then 88. At 256 bytes, the following paths run from a byte
+    load to just before the next load. They exclude calls to read,
+    scheduler entry and the final iteration. These are static path
+    lengths for the stated branches, not cycle measurements.
+
+    | Byte transition | Previous | Adamas | Go | Rust |
+    | --- | ---: | ---: | ---: | ---: |
+    | Low, inactive | 27 | 26 | 18 | 15 |
+    | High, active | 32 | 29 | 16 | 15 |
+    | Open incident | 40 | 38 | 20 | 21 |
+    | Close incident | 31 | 29 | 21 | 18 |
+
+    **Mixed replay.** Capture the first timed input per round, preserving
+    call order, frame words, live prefix, PC and actual budget. This
+    gives 97,871 calls at one byte and 2,254 at 256 bytes. At each call
+    compare both release spans with the original scheduler result.
+    The reassembled object text matches byte for byte before relocation.
+    Mirror the four arms (two copies of each function) in two link
+    orders. Each cap and order uses 144 paired blocks including the
+    same setup stores. Zero is a synthetic entry and return control.
+    One and three cap each individual limit. Full preserves the
+    original limit. Timings exclude I/O and queue operations.
+
+    | Read B | Cap | Previous linked first, saved % | Candidate linked first, saved % |
+    | ---: | ---: | ---: | ---: |
+    | 1 | 0 | 3.45 | 4.34 |
+    | 1 | 1 | 1.67 | 3.41 |
+    | 1 | 3 | 1.44 | 0.10 |
+    | 1 | Full | 0.11 | 1.08 |
+    | 256 | 0 | 2.61 | 1.71 |
+    | 256 | 1 | 2.50 | 2.33 |
+    | 256 | 3 | 2.39 | 1.89 |
+    | 256 | Full | 8.96 | 8.88 |
+
+    At one byte, full replay moved from 20.67 to 20.53 ns in the
+    first order. The largest absolute same-function median change
+    across the two orders was 1.37%, larger than either paired saving.
+    The predictable PC 56 control with just one turn saved 11.86%
+    and 11.88%. It substantially overstates the mixed result.
+    At 256 bytes, full replay moved from 29.75 to 27.15 ns in the
+    first order. The same-function medians stayed within 0.07%.
+    The wider loop body changed too. Its gain exceeds the entry and
+    return control and cannot be attributed to the prologue alone.
+
+    **Whole reports.** Four balanced series used the same inputs across
+    programs and series, four ready sockets of 256 bytes, 24 rounds per
+    width and four warmups before 24 measured calls. The 110,592 reports
+    include task launch through settlement and cleanup, excluding feed
+    preparation and socket setup. The matched profiles recorded four
+    admission polls and zero readiness polls. Go 1.27.5 used one
+    processor and Rust 1.100.1 used Tokio 1.55.1 on one thread.
+    Times in µs are medians of four series medians of round medians
+    on a shared M2 Max. Savings are median paired percentage reductions
+    over 96 matched rounds and can differ from ratios of the time columns.
+
+    | Read B | Previous | Adamas | Go | Rust | Saved % | Wins / 96 |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 391.54 | 391.38 | 302.71 | 407.78 | 0.07 | 51 |
+    | 2 | 210.94 | 210.14 | 153.81 | 203.98 | -0.14 | 45 |
+    | 3 | 151.16 | 150.25 | 106.31 | 139.18 | 0.26 | 55 |
+    | 4 | 119.19 | 119.07 | 81.84 | 101.15 | 0.51 | 60 |
+    | 8 | 71.76 | 71.35 | 47.32 | 50.49 | 0.24 | 53 |
+    | 16 | 45.41 | 46.18 | 30.08 | 30.59 | 0.51 | 55 |
+    | 24 | 35.87 | 36.05 | 24.08 | 24.23 | 0.12 | 51 |
+    | 32 | 30.93 | 29.68 | 21.07 | 20.91 | 0.11 | 49 |
+    | 64 | 22.72 | 21.51 | 16.23 | 16.16 | 1.19 | 56 |
+    | 128 | 18.77 | 18.58 | 14.25 | 13.83 | 1.53 | 58 |
+    | 255 | 18.70 | 17.77 | 14.07 | 13.45 | 1.25 | 58 |
+    | 256 | 16.66 | 16.02 | 12.79 | 12.63 | 2.14 | 58 |
+
+    **Checks.** All 696 Crystal examples, five profile tests and 196
+    QEMU clients passed across the test suites. The Linux matrix ran
+    49 clients per architecture and mode on x86-64 and arm64 in debug
+    and release. All 240 ordinary and profiled Adamas objects passed
+    the allocation and import checks. An injected allocation in
+    `ad_span` still blocked publication. The Darwin observers saw zero
+    allocations and releases inside the exports. The contract applies
+    only to Adamas. All 82,290 controls and 288 profile pairs matched.
+
+    One-turn dispatch agreed across 18,174 cases and 5,610,076 FIFO
+    turns, including cancellation and competing errors. ASan and UBSan
+    checked 142,378 budget cases per mode at each of widths 1 and 256.
+    Full state comparisons totalled 2,676,328 and each profiled width
+    matched 355,388 shadow calls. Clobbering a PC 12 slot, changing
+    either PC 56 or 57 dispatch target and four budget mutations each
+    failed the comparison. The [compiler test](../spec/native/adamas_scheduler_linux_spec.cr)
+    also requires exact snapshots for swapped and partially matching words.
+
+    **Decision.** Keep the smaller protected frame and shorter return.
+    At one byte the middle half of the paired changes spanned -1.43%
+    to +1.02%, providing no clear whole-report gain. At 256 bytes it
+    spanned -3.78% to +6.24%. The four series medians were +2.70%,
+    +1.05%, -2.20% and +4.05%. Treat the end-to-end gain as tentative.
+    Recheck after changes to lowering, runtime, toolchain, linked layout,
+    host or workload. Both edits can be reverted together.
+
+    Next test whether an inexpensive, side-effect-free entry check
+    can prove that a lane must reach a visible operation in fewer
+    than two turns. Count avoided checkpoints and discarded peer
+    work against the added checks on successful groups. Preserve the
+    original FIFO fallback and error order without predicting I/O.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
