@@ -59,6 +59,8 @@ at equal rates and in separate fixed-duration accounting intervals.
 deadlines at matched CPU use and measured timed-return rates.
 [Worker group size](#io-wake-groups) tests simultaneous deadlines
 with sends scheduled independently of preceding replies.
+[Spacing two groups of six](#io-wake-offset) tests offsets between
+worker deadlines at fixed CPU credit and request times.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -5321,6 +5323,171 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     Next, vary the offset between two groups of six from
     zero to 1 ms at the same CPU and return rates. Compare
     actual overlap and first blocking returns by send phase.
+
+<a id="io-wake-offset"></a>
+
+56. **Separate two groups of six at fixed CPU credit.**
+    On the Step 55 open-loop client, 500 µs was the first
+    tested offset with a sustained reduction in slow Adamas
+    writes in both repeat captures. At 750 µs the two groups'
+    return intervals almost stopped overlapping. The first
+    pair of captures lacked support. This result is local to
+    the repeated workload on a shared M2 Max, macOS 26.7.3.
+    It supplies no OS cutoff or new scheduler default.
+
+    **Assignment and decision.** Give each of twelve workers
+    500 µs of CPU credit every 2 ms. Schedule six at phase
+    zero and six at the indicated offset. Keep the client,
+    four persistent Unix streams and linked servers fixed.
+    After 16 warmups, issue 112 groups on absolute deadlines
+    375 µs apart. The receiver targets 12 µs before polling
+    after the fourth send. Each of the 18 repetitions uses
+    the same job order and initial send phase for six
+    launches. Three randomized Williams squares per capture
+    balance positions and directed adjacencies. Keep signed
+    times, missed send deadlines and overlapping requests.
+
+    Apply the Step 55 gates per compared set, including
+    worker CPU, elapsed time, a range of 120/s including
+    6,000 qualified timed returns/s and a range of ten
+    including 240 returns in the first 40 ms. Before reading
+    latency, require at least eight matched repetitions per
+    capture, at least ten fewer slow writes per 1,000 than
+    at zero and improvement in at least 75% of repetitions.
+    Require a reduction in both launch orders, after every
+    single omission and across all assignments. Both
+    captures must pass at that offset and all larger tested
+    offsets. The unit of replication is the six-launch row.
+
+    **Support.** The original runs overlapped unrelated
+    compilation. Median rates fell to 3,380 and 2,283/s
+    with 11.76 and 11.93 busy CPUs. Before latency analysis
+    the rate check alone had already ruled out the required
+    support at zero. Keep both captures. Run one separate
+    pair with identical seeds and a 240 s aggregate budget
+    for screening before each row. The screen passed for
+    18 and two rows before that budget expired. Median
+    rates were 5,992 and 5,993/s. No pooling or retries.
+
+    Rate misses count individual windows outside 6,000 ±
+    120/s out of 108. Six-way rows pass all gates together
+    for traced Adamas. The final six columns count first
+    write returns strictly over 100 µs from fourth send
+    return among all 2,016 groups per offset in µs.
+
+    | Capture | Rate misses | Six-way rows | 0 | 125 | 250 | 500 | 750 | 1000 |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Original 1 | 95 | 0 | 523 | 559 | 521 | 615 | 450 | 540 |
+    | Original 2 | 106 | 0 | 873 | 592 | 830 | 793 | 715 | 660 |
+    | Repeat 1 | 11 | 2 | 395 | 335 | 445 | 329 | 110 | 93 |
+    | Repeat 2 | 4 | 7 | 386 | 485 | 369 | 260 | 80 | 127 |
+
+    **Pairwise Adamas results.** Each row compares zero
+    with the indicated offset on its own matched repetitions.
+    The denominator applies to each side. The full six-way
+    comparison had fewer than eight rows in each capture.
+
+    | Offset (µs) | Repeat 1 | Rows improved | Repeat 2 | Rows improved |
+    | --- | ---: | ---: | ---: | ---: |
+    | 125 | 266 → 263 of 1,344 | 7 / 12 | 319 → 341 of 1,680 | 4 / 15 |
+    | 250 | 275 → 303 of 1,344 | 5 / 12 | 312 → 298 of 1,568 | 6 / 14 |
+    | 500 | 258 → 189 of 1,344 | 9 / 12 | 273 → 187 of 1,344 | 9 / 12 |
+    | 750 | 267 → 56 of 1,344 | 11 / 12 | 299 → 44 of 1,568 | 13 / 14 |
+    | 1000 | 268 → 36 of 1,344 | 11 / 12 | 329 → 64 of 1,680 | 14 / 15 |
+
+    At 500 µs the slow share fell by 5.13 and 6.40 percentage
+    points. The p95 fell from 406.50 to 300.58 µs and from
+    405.92 to 309.71 µs. Removing any one row left reductions
+    of 3.81–6.66 and 3.98–7.39 points. Counting from the
+    scheduled send instead gave 269 → 194 and 287 → 195
+    slow writes. Restricting to paired sends within 25 µs
+    of schedule with prior validation complete by deadline
+    gave 181 → 107 of 1,131 and 190 → 109 of 1,128.
+    Matching actual pre-poll delay within 42 ns gave
+    183 → 109 of 1,144 and 184 → 112 of 1,131.
+
+    **Where the delay remained.** At the 500 µs offset,
+    168 of 189 and 157 of 187 slow writes followed sends
+    in the first 500 µs after the second group's deadline.
+    Only three in each capture fell in the corresponding
+    interval after the first deadline. The counts agree
+    using scheduled and actual send phases. In the second
+    interval, 165 and 156 had an attributable first blocking
+    return covering all four streams. Of those, 158 and
+    153 had already crossed 100 µs by that return. These
+    timestamps include any wait for a CPU.
+
+    The median difference between group return medians
+    within complete cycles was 480.58 and 479.27 µs.
+    The two groups' first-to-last return intervals still
+    intersected in 173/239 and 172/240 complete cycles.
+    In the separate zero versus 750 µs comparison, actual
+    gaps reached 750.45 and 750.37 µs with only 1/240
+    and 0/280 intersections. At 500 µs, 41.33% and 40.21%
+    of returns had a worker from the other group within
+    ±50 µs. At 750 µs this fell to 0.14% and 0.06%.
+    The adjacent 500 → 750 comparison gave 180 → 81 of
+    1,232 and 201 → 41 of 1,456 slow writes. Going from
+    750 to 1,000 reversed direction across captures
+    (83 → 46 of 1,344 and 29 → 73 of 1,680).
+
+    **Comparison and counterexamples.** Below, compare zero
+    with 1,000 µs, admitting each server separately.
+    A dash means no eligible repetition.
+
+    | Capture | Adamas | Go | Rust / Tokio | Step 42 |
+    | --- | ---: | ---: | ---: | ---: |
+    | Original 1 | – | 28 → 1 of 112 | 16 → 1 of 112 | 17 → 1 of 112 |
+    | Original 2 | – | – | – | – |
+    | Repeat 1 | 268 → 36 of 1,344 | 268 → 36 of 1,456 | 267 → 63 of 1,232 | 295 → 77 of 1,680 |
+    | Repeat 2 | 329 → 64 of 1,680 | 288 → 57 of 1,568 | 258 → 61 of 1,344 | 300 → 11 of 1,680 |
+
+    On the rows shared by all four servers at zero versus
+    500 µs, Adamas gave 165 → 136, Go 187 → 103 and Tokio
+    200 → 114 of 1,008. The second repeat gave 114 → 73,
+    100 → 56 and 107 → 77 of 560. Separate jobs and
+    different exposure preclude ranking languages. In
+    Original 1 the unfiltered Adamas count rose at 500 µs.
+    Even within the repeat, matching both client CPU rates
+    within 0.10 left 104 → 94 and 151 → 130 slow writes.
+    Also matching child involuntary switches within twenty
+    left only three and five rows (40 → 41 and 83 → 62).
+    Switches and client CPU can themselves be outcomes.
+
+    From scheduled send to full validation on ordinary
+    Adamas jobs, zero → 500 gave 259 → 198 of 1,344 and
+    476 → 248 of 1,792. But 500 → 750 gave 203 → 269 of
+    1,344 and 216 → 73 of 1,568. In Repeat 1 a single
+    row went from 14 to 91, with 52 of 91 already slow
+    by poll entry. Omitting it reverses that increase.
+    Retain the row. A first-write gain alone cannot predict
+    when the client finishes validating all four replies.
+
+    **Linked code and checks.** The same linked arm64 paths
+    served every offset. Adamas used direct `kevent64`
+    (`x16 = 369`, `svc #0x80`), Step 42 used 363, Go 1.27.5
+    with one P called `runtime.kevent.abi0` and Rust 1.100.1
+    with single-thread Tokio 1.55.1 used Mio's `kevent`.
+    The worker used the 8,192-step loop and `mach_wait_until`.
+    Disassembly identifies paths without pricing kernel time.
+
+    Across 432 windows and 3,456 jobs, check 1,769,472
+    replies including warmups and 13,824 EOFs. Two parsers
+    reconstructed the latency cells. Pinned compilers
+    reproduced twelve `no alloc` objects and headers with
+    only stack guard data unresolved. Heap observer controls
+    and 24 measured calls passed. Controlled runs matched
+    1,840,445 FIFO turns, including 96 cancellations, 1,123
+    short and 553 overflow outcomes. Error precedence held
+    and all twelve runtime mutations were rejected. These
+    checks exclude host setup, kernel allocations, foreign
+    runtimes and untested interleavings.
+
+    Recheck after changes to the workload, toolchain,
+    instrumentation, runtime, OS or hardware. Next, vary
+    the gap between 500 and 750 µs. Record when each group
+    finishes its CPU work as well as when it returns, and
+    separate delay before client poll from time in poll.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
