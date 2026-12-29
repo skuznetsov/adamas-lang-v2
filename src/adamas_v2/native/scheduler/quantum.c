@@ -26,6 +26,24 @@ typedef struct {
 static int ad_span(ad_run *r, ad_lane *lane, int limit);
 static int ad_may_span(const ad_task *t);
 
+static void ad_save_lane(ad_lane *lane)
+{
+    ad_task *t = lane->task;
+    lane->pc = t->pc;
+    /* The stack checkpoint and the live frame are disjoint. */
+#ifdef AD_REGION_PC
+    if (lane->pc >= AD_REGION_PC) {
+        for (int j = 0; j < AD_HIGH_WORDS; ++j) lane->v[j] = t->v[AD_HIGH_FIRST + j];
+    } else {
+        /* Opposite directions keep LLVM from merging the two
+         * constant tails into an indexed copy on arm64. */
+        for (int j = AD_LOW_WORDS - 1; j >= 0; --j) lane->v[j] = t->v[AD_LOW_FIRST + j];
+    }
+#else
+    for (int j = 0; j < AD_CHECKPOINT_WORDS; ++j) lane->v[j] = t->v[AD_CHECKPOINT_FIRST + j];
+#endif
+}
+
 static void ad_restore_lane(const ad_lane *lane)
 {
     ad_task *t = lane->task;
@@ -40,6 +58,46 @@ static void ad_restore_lane(const ad_lane *lane)
     for (int j = 0; j < AD_CHECKPOINT_WORDS; ++j) t->v[AD_CHECKPOINT_FIRST + j] = lane->v[j];
 #endif
 }
+
+#if AD_IO_SPAN && AD_REACTOR
+/* The sole ready head can try a bounded private prefix before the sample.
+ * A parked transfer can only touch its own frame. No effect, failure or
+ * dispatch of another task may observe the trial. An empty sample commits
+ * whole FIFO rotations. Every other result belongs to the original head. */
+static int ad_io_turns(ad_run *r)
+{
+    ad_task *t = &r->tasks[r->queue[r->head]];
+    if (r->reactor.fd < 0 || !ad_may_span(t)) {
+        ad_poll(r, 0, 1);
+        return 0;
+    }
+    ad_lane lane;
+    lane.task = t;
+    ad_save_lane(&lane);
+    int detail = r->detail;
+    int steps = ad_span(r, &lane, 16);
+    if (r->error || steps < 2) {
+        ad_restore_lane(&lane);
+        r->error = AD_OK;
+        r->detail = detail;
+        ad_poll(r, 0, 1);
+        return 0;
+    }
+    if (!ad_poll(r, 0, 1)) {
+        /* Keep the sample, including partial transfers and first failure. */
+        ad_restore_lane(&lane);
+        return 0;
+    }
+#if AD_PROFILE
+    AD_COUNT(enqueues, steps);
+    AD_COUNT(dispatches, steps);
+    AD_COUNT(fused_steps, steps - 1);
+    if (t == r->tasks) AD_COUNT(root_dispatches, steps);
+    for (int i = 0; i < steps; ++i) AD_COUNT(site_hits[lane.trace[i]], 1);
+#endif
+    return 1;
+}
+#endif
 
 static void ad_quanta(ad_run *r, ad_task *current)
 {
@@ -73,20 +131,7 @@ static void ad_quanta(ad_run *r, ad_task *current)
         int longer = 0, touched = 0;
         for (int i = 0; i < count; ++i) {
             ad_lane *lane = &lanes[i];
-            ad_task *t = lane->task;
-            lane->pc = t->pc;
-            /* The stack checkpoint and the live frame are disjoint. */
-#ifdef AD_REGION_PC
-            if (lane->pc >= AD_REGION_PC) {
-                for (int j = 0; j < AD_HIGH_WORDS; ++j) lane->v[j] = t->v[AD_HIGH_FIRST + j];
-            } else {
-                /* Opposite directions keep LLVM from merging the two
-                 * constant tails into an indexed copy on arm64. */
-                for (int j = AD_LOW_WORDS - 1; j >= 0; --j) lane->v[j] = t->v[AD_LOW_FIRST + j];
-            }
-#else
-            for (int j = 0; j < AD_CHECKPOINT_WORDS; ++j) lane->v[j] = t->v[AD_CHECKPOINT_FIRST + j];
-#endif
+            ad_save_lane(lane);
             int steps = ad_span(r, lane, q);
             touched = i + 1;
             if (r->error || steps < 2) goto rollback;

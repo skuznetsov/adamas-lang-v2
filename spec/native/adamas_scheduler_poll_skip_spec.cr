@@ -146,14 +146,24 @@ describe "scheduler I/O wait tracking" do
                 long_run.metrics.poll_slots != short_run.metrics.poll_slots ||
                 long_run.metrics.fused_steps <= short_run.metrics.fused_steps)
                 return 2;
-            /* While the reader is parked, every added local turn must
-               still sample readiness. Cancellation removes that barrier. */
+            /* The reader stays parked throughout 160 private turns. The
+               logical visits survive even when one sample covers a group. */
             if (run_case(2, 40, &long_run) || long_run.value != 11 ||
-                long_run.metrics.fused_steps != short_run.metrics.fused_steps ||
-                long_run.metrics.poll_calls <= short_run.metrics.poll_calls ||
-                long_run.metrics.poll_calls - short_run.metrics.poll_calls !=
-                long_run.metrics.dispatches - short_run.metrics.dispatches)
+                long_run.metrics.cancelled != 1 || long_run.metrics.read_retries != 1 ||
+                long_run.metrics.dispatches != short_run.metrics.dispatches + 160 ||
+                long_run.metrics.enqueues != short_run.metrics.enqueues + 160 ||
+                long_run.metrics.root_dispatches != short_run.metrics.root_dispatches + 160 ||
+                long_run.metrics.blocking_polls || long_run.metrics.reactor_events ||
+                long_run.metrics.reactor_waits != long_run.metrics.poll_calls ||
+                long_run.metrics.poll_slots != 2 * long_run.metrics.poll_calls)
                 return 3;
+            uint64_t samples = long_run.metrics.poll_calls - short_run.metrics.poll_calls;
+            if (samples != 10 || long_run.metrics.fused_steps != short_run.metrics.fused_steps + 160 - samples)
+                return 4;
+            uint64_t visits = 0;
+            for (int i = 0; i < RETIRE_PROFILE_SITES; ++i)
+                visits += long_run.metrics.site_hits[i];
+            if (visits != long_run.metrics.dispatches) return 5;
             return 0;
         }
         C

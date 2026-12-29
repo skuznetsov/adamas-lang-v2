@@ -1067,7 +1067,7 @@ describe "Linux scheduler no alloc publication" do
     ad_spawn ad_scope_enter ad_scope_leave ad_scope_release ad_scope_abort
     ad_join ad_observe_join ad_finish_error ad_step ad_recv ad_receive_closed ad_expire
     ad_mux_arm ad_mux_wait ad_mux_scan ad_mux_schedule ad_watch_io ad_poll ad_execute ad_reject_prefix
-    ad_may_span ad_mixed_span ad_span ad_quanta ad_restore_lane ad_local_allowed ad_local_next ad_profile_dispatch
+    ad_may_span ad_mixed_span ad_span ad_quanta ad_save_lane ad_restore_lane ad_io_turns ad_local_allowed ad_local_next ad_profile_dispatch
     ad_replay_poll ad_replay_transfer ad_replay_dispatch).each do |helper|
     it "refuses an allocation in #{helper} before publishing the scheduler" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-race-effect") do |dir|
@@ -1086,7 +1086,9 @@ describe "Linux scheduler no alloc publication" do
                     "multiplex"
                   when "ad_local_allowed", "ad_local_next", "ad_profile_dispatch", "ad_execute", "ad_reject_prefix"
                     "profile"
-                  when "ad_may_span", "ad_mixed_span", "ad_span", "ad_quanta", "ad_restore_lane"
+                  when "ad_io_turns"
+                    "reactor"
+                  when "ad_may_span", "ad_mixed_span", "ad_span", "ad_quanta", "ad_save_lane", "ad_restore_lane"
                     "quantum"
                   when "ad_all_settled" then "settled"
                   when "ad_then"        then "continuations"

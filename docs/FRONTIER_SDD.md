@@ -29,7 +29,8 @@ decisions from mixed exits that need a frame predicate.
 [Batch admission](#batch-poll) checks every descriptor in a valid
 export with one zero-time poll before ownership changes.
 A [persistent reactor](#persistent-reactor) reuses kernel subscriptions
-across waits within the same export.
+across waits within the same export. A [validated private prefix](#io-sampling)
+can share one nonblocking sample while a single task is runnable.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -3215,6 +3216,104 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     Remeasure after scheduler, toolchain, host or workload changes.
     Roll back the queue, compiler checks, counters and matching headers
     together to recover the step 39 poll path.
+
+<a id="io-sampling"></a>
+
+41. **Share a nonblocking sample across private turns.** At `b4b8cce6`
+    a parked reader forced a kernel wait at every local turn. A persistent
+    registration alone did not change that frequency. The [sampling
+    contract](ADAMAS_SCHEDULER_SDD.md#validating-a-private-prefix-with-io-waiters)
+    permits one open reactor and one runnable head to validate 2–16
+    frame-local turns at once. Keep that head in place while sampling.
+    A successful observation with no matching active events commits the
+    prefix. All returned events must decode against current registrations.
+    On any uncertainty restore the private frame, retaining the ordinary
+    sample, transfers, errors and FIFO wakes. A speculative failure instead
+    restores the frame and error detail before the ordinary sample.
+    Replay, timers, listeners and competing ready tasks keep their cadence.
+
+    **Falsifier.** Always return to arbitration at a visible exit. In an
+    instrumented pipe client the child held one byte of a two-byte read.
+    The validating wait ran with 87 committed turns. With EOF injected at
+    turn 103, after 16 private turns and just before cancellation, both
+    schedulers reported `AD_SHORT` with detail 1. Reusing the validation
+    removed the observation at 103 and returned 37 successfully. This
+    mutant changed 32 outcome tuples. The trigger is a logical boundary.
+    EOF already buffered at the earlier wait would cause rollback.
+    The [state probe](../spec/native/fixtures/hosted_scheduler/io_sampling_state.c)
+    pins that second observation, partial transfers, error precedence,
+    wrapped FIFO order and stale events. It passed ASan and UBSan and
+    rejected six faulty variants.
+
+    **Order and allocation.** Eight preloaded differential programs
+    matched 18,174 cases and 5,610,076 task/PC/FIFO turns. The pipe client
+    also matched 61 empty schedules and 2,368 controlled arrivals with
+    243,704 turns, including 1,123 short reads, 553 overflows and 96
+    cancellations. These compare readiness at shared logical boundaries.
+    They do not reproduce arbitrary wall-clock races or transient readiness
+    between samples. The [empty pipe case](../spec/native/adamas_scheduler_poll_skip_spec.cr)
+    adds 160 logical dispatches and enqueues with ten additional samples.
+    The stack checkpoint reuses the proven frame ranges. No runtime
+    allocator, import exception, ABI field or kernel capability was added.
+    Darwin and Linux IR guards reject injected allocation in the sampling
+    and checkpoint helpers. The 44 scheduler spec files passed 719 examples.
+    QEMU ran 51 clients in debug and release on each of Linux x86-64 and
+    AArch64, including the private-loop reactor client, for 204 passes.
+    Kernel queue memory remains outside the user-space `no alloc` claim.
+
+    **Long-lived sockets.** The same Apple M2 Max served 128 one-byte
+    request/reply turns on each Unix socketpair. Sparse drives one socket
+    to completion at a time. All drives every socket each round. The table
+    gives median whole-call milliseconds across 72 unprofiled trials per
+    cell in three balanced blocks. The common peer verified 1,511,424
+    responses, 11,808 EOF checks, traces and sums in 1,440 calls. Both
+    Adamas builds used the same Darwin manifest with the installed linker
+    hash. Go used one P and Tokio used a current-thread runtime. The timed
+    call excludes peer setup. Go wraps descriptors and Tokio sets their
+    mode inside it. Adamas sets their mode beforehand.
+
+    | Sockets and traffic | Step 40 | Step 41 | Go | Rust / Tokio | Change |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 1.134 | 1.122 | 1.130 | 1.140 | −1.1% |
+    | 4 sparse | 56.016 | 16.507 | 4.514 | 4.509 | −70.5% |
+    | 4 all | 2.153 | 2.180 | 1.891 | 1.239 | +1.2% |
+    | 16 sparse | 231.916 | 71.112 | 18.015 | 17.674 | −69.3% |
+    | 16 all | 16.084 | 16.064 | 4.752 | 4.298 | −0.1% |
+
+    Step 41 won 71/72 sparse pairs at four sockets and 72/72 at sixteen.
+    In the latter case the three blocks changed by −69.6%, −69.5% and
+    −69.2%. Whole-call p95 fell from 238.915 to 75.675 ms. The other
+    shapes won 35, 34 and 38 pairs respectively. No consistent material
+    gain appeared under simultaneous traffic or on one socket.
+
+    Three separate diagnostic pairs per shape matched logical counters,
+    sites and run size. At sixteen sparse sockets the median nonblocking
+    count fell from 33,168 to 8,032, slot inspections from 565,337 to
+    138,025 and total reactor waits from 33,295 to 8,159. Both arms
+    recorded 127 blocking waits, 30 registration changes, 142 read retries,
+    35,443 dispatches and a 60,912-byte run. At four sparse sockets the
+    nonblocking count fell from 6,531 to 1,581. At sixteen driven together
+    it moved from 1,940 to 1,898. The remaining sparse gap to Go and
+    Tokio is about fourfold. These profiles cannot price an individual
+    syscall or assign the entire speedup to it.
+
+    **Assembly and decision.** In the linked 16-socket Darwin hosts the
+    new 63-instruction `ad_io_turns` checkpoints on the stack, passes 16
+    to `ad_span`, tests the `ad_poll` result and restores on rejection.
+    The validation and ordinary poll sites are mutually exclusive.
+    `ad_execute` grew from 492 to 498 instructions, `ad_reactor_wait` from
+    266 to 280 and `ad_poll` shrank from 189 to 186. The 52-instruction
+    `kevent` wrapper still issues `svc #0x80`. Go separates registration
+    and wait via libSystem. Tokio uses Mio registration and polling.
+    Static lengths include cold paths. Linux release objects show epoll
+    create, control and wait. QEMU supplies correctness evidence only.
+
+    Keep the bounded single-head optimization. Next measure how many
+    remaining samples at visible exits carry active events and separate
+    watch gathering from kernel time. Keep the partial-EOF counterexample
+    as a guard. Remeasure after changes to scheduler, code generation,
+    toolchain, host or traffic. Omitting `AD_IO_SPAN` recovers per-turn
+    sampling. Revert the feature together to restore the step 40 backend.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

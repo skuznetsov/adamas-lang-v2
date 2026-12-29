@@ -17,7 +17,11 @@ fun reactor(input : BorrowedInt32, output : BorrowedInt32, count : Int32) : Int3
     yield_now()
     yield_now()
     yield_now()
-    sent = output.await_write(42, 1)
+    payload = 0
+    while payload < 42
+      payload += 1
+    end
+    sent = output.await_write(payload, 1)
     reply = ack.receive
     if reply != 42
       return -1

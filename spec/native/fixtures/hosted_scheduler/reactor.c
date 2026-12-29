@@ -33,6 +33,9 @@ int main(void)
         struct reactor_profile_counters *m = &out.metrics;
         CHECK(m->reactor_creates == (count != 0) && m->reactor_closes == m->reactor_creates);
         CHECK(m->reactor_waits == m->poll_calls && m->reactor_waits >= (unsigned)count);
+        /* The parked reader must wake after the write. Bound both the
+         * sampling gap and the number of calls in the private loop. */
+        CHECK(!m->blocking_polls && m->reactor_waits >= 10u * count && m->reactor_waits <= 32u * count);
         CHECK(m->reactor_events == (unsigned)count && m->read_retries == (unsigned)count);
         CHECK(m->reactor_updates == (count ? 2u : 0u) && !m->reactor_fallbacks);
         CHECK(m->read_bytes == (unsigned)count && m->write_bytes == (unsigned)count);

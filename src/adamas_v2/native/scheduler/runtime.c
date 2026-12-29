@@ -1303,9 +1303,9 @@ static uint64_t ad_expire(ad_run *r) { (void)r; return 0; }
  * queue permits a blocking poll. The scheduler can also request an
  * immediate poll when a listener has local work to arbitrate. EINTR returns
  * to the scheduler so it can recompute the absolute deadline and service
- * other work.
- */
-static void ad_poll(ad_run *r, uint64_t next, int immediate)
+ * other work. Only a successful reactor sample with no active events
+ * returns true. Interrupts, fallback and stale tags never qualify. */
+static int ad_poll(ad_run *r, uint64_t next, int immediate)
 {
     int n = 0, ms = 0, rc;
 #if AD_HAS_WATCHES
@@ -1355,10 +1355,10 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
                 id = t->v[AD_M_SLOT(t, arm)];
             }
 #endif
-            if (!ad_io_owned(r, t, id)) return;
+            if (!ad_io_owned(r, t, id)) return 0;
             if (n >= capacity) {
                 ad_fail(r, AD_LIMIT, n);
-                return;
+                return 0;
             }
             watches[n].fd = r->fds[id];
             watches[n].events = events;
@@ -1381,14 +1381,14 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
 #if AD_REACTOR
     /* Reconcile subscriptions before sampling the remaining timer budget. */
     int reactor = n ? ad_reactor_prepare(r, reading, writing, immediate) : 0;
-    if (reactor < 0) return;
+    if (reactor < 0) return 0;
 #endif
     if (!immediate) {
 #if AD_HAS_TIMER
         if (next) {
             uint64_t now = ad_now(r), delta, rounded;
             if (!now)
-                return;
+                return 0;
             delta = next > now ? next - now : 0;
             rounded = delta / UINT64_C(1000000) +
                       (delta % UINT64_C(1000000) != 0);
@@ -1403,7 +1403,7 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
     (void)next;
 #endif
     if (!n && ms == 0)
-        return;
+        return 0;
     AD_COUNT(poll_calls, 1);
     AD_COUNT(blocking_polls, ms != 0);
 #if AD_REPLAY
@@ -1427,10 +1427,15 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
     if (rc < 0) {
         if (AD_ERROR(rc) != EINTR)
             ad_fail(r, AD_IO, AD_ERROR(rc));
-        return;
+        return 0;
     }
-    if (!rc)
-        return;
+    if (!rc) {
+#if AD_REACTOR
+        return reactor && !r->error;
+#else
+        return 0;
+#endif
+    }
 #if AD_HAS_WATCHES
     /* Invalidate every lost number before any other event can fail.
      * Cleanup must never close a number shown to have been lost.
@@ -1465,6 +1470,7 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
 #else
     (void)n;
 #endif
+    return 0;
 }
 #else
 static void ad_poll(ad_run *r, uint64_t next, int immediate)
@@ -1501,6 +1507,10 @@ static void ad_reject_prefix(ad_run *r, struct pollfd *watches, int count, int d
     }
     ad_fail(r, AD_INVALID, detail);
 }
+#endif
+
+#if AD_IO_SPAN && AD_REACTOR
+static int ad_io_turns(ad_run *r);
 #endif
 
 static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
@@ -1677,6 +1687,12 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
             ad_fail(r, AD_DEADLOCK, 0);
             break;
         }
+#if AD_IO_SPAN && AD_REACTOR
+        if (watching && r->ready == 1) {
+            /* Both outcomes have already sampled the original boundary. */
+            if (ad_io_turns(r)) continue;
+        } else
+#endif
         if (watching || !immediate)
             ad_poll(r, next, immediate);
 #if AD_HAS_MUX

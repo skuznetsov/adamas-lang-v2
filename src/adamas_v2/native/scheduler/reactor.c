@@ -187,6 +187,9 @@ static int ad_reactor_wait(ad_run *r, struct pollfd *watches, const int *ids, in
         return 0;
     }
     AD_COUNT(reactor_events, rc);
+    /* A retained registration can be ready without a current waiter.
+     * Only a completely decoded batch may certify an empty active set. */
+    int decoded = 0, active = 0;
 #if !defined(__linux__)
     int error = 0, first = n;
 #endif
@@ -202,6 +205,7 @@ static int ad_reactor_wait(ad_run *r, struct pollfd *watches, const int *ids, in
         if (!((q->reading | q->writing) & bit) || q->tags[id] != tag) continue;
 #if defined(__linux__)
         uint32_t flags = events[i].events;
+        if (flags & (EPOLLIN | EPOLLOUT | EPOLLHUP | EPOLLERR)) ++decoded;
         if (flags & (EPOLLIN | EPOLLHUP | EPOLLERR)) readable |= bit;
         if (flags & (EPOLLOUT | EPOLLHUP | EPOLLERR)) writable |= bit;
 #else
@@ -226,6 +230,7 @@ static int ad_reactor_wait(ad_run *r, struct pollfd *watches, const int *ids, in
             continue;
         }
         /* EV_EOF can coexist with buffered data. Attempt the transfer. */
+        if ((direction == POLLIN ? q->reading : q->writing) & bit) ++decoded;
         if (direction == POLLIN) readable |= bit;
         else writable |= bit;
 #endif
@@ -241,8 +246,11 @@ static int ad_reactor_wait(ad_run *r, struct pollfd *watches, const int *ids, in
 #endif
     for (int i = 0; i < n; ++i) {
         uint64_t ready = watches[i].events == POLLIN ? readable : writable;
-        if (ready & (UINT64_C(1) << ids[i])) watches[i].revents = watches[i].events;
+        if (ready & (UINT64_C(1) << ids[i])) {
+            watches[i].revents = watches[i].events;
+            active = 1;
+        }
     }
-    return rc;
+    return decoded == rc && !active ? 0 : rc;
 }
 #endif

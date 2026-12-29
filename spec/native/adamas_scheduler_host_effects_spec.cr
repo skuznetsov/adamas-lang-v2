@@ -324,12 +324,23 @@ describe AdamasV2::SchedulerHostEffects do
         #define AD_HAS_WRITE 1
         #define AD_HAS_MUX_IO 0
         #define AD_ADMISSION_FDS 2
+        #define AD_LOCAL_STEPS 1
+        #define AD_IO_SPAN 1
         #include "types.h"
         #include "kernel.h"
         #include "runtime.c"
         #include "channels.c"
+        #define AD_CHECKPOINT_FIRST 0
+        #define AD_CHECKPOINT_WORDS 1
+        #include "quantum.c"
+        static int ad_may_span(const ad_task *t) { return t->pc < 2; }
+        static int ad_span(ad_run *r, ad_lane *lane, int limit) {
+            (void)r;
+            lane->task->pc += limit;
+            return limit;
+        }
         static int ad_slot_access(int index) { (void)index; return 3; }
-        static void ad_step(ad_run *r, ad_task *t) { ad_finish(r, t, 42); }
+        static void ad_step(ad_run *r, ad_task **t) { ad_finish(r, *t, 42); }
         int probe(int32_t **slots) {
             ad_run r;
             ad_init(&r);
@@ -345,8 +356,9 @@ describe AdamasV2::SchedulerHostEffects do
       ir = File.read(output)
       profile = AdamasV2::SchedulerHostEffects.new(true, false, true, true, admission_fds: 2)
       profile.failure(ir).should be_nil
-      %w(open close update change forget prepare wait).each do |part|
-        helper = "ad_reactor_#{part}"
+      helpers = %w(open close update change forget prepare wait).map { |part| "ad_reactor_#{part}" }
+      helpers.concat(%w(ad_io_turns ad_save_lane ad_restore_lane))
+      helpers.each do |helper|
         start = ir.each_line.find { |line| line.starts_with?("define internal ") && line.includes?("@#{helper}(") }.not_nil!
         changed = ir.sub(start, start + "\n  %unexpected = call ptr @malloc(i64 16)")
         changed.should_not eq(ir)

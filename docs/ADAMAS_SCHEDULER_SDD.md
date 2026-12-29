@@ -1252,8 +1252,9 @@ With a zero mask, runnable work or a locally ready listener proceeds
 without building a watch list. A pending deadline with no runnable
 work still waits with zero descriptors. With no deadline or possible
 progress the scheduler reports `DEADLOCK`. A nonzero mask retains
-the full scan in task and arm order, including a zero-time sample
-when local work is ready. Replay uses the same decision. The mask
+the full scan in task and arm order at each sample. Runnable work
+uses a zero timeout. Native code can [validate a private prefix](#validating-a-private-prefix-with-io-waiters)
+with one sample. Replay retains each original boundary. The mask
 does not change descriptor admission, dispatch order or the checks
 for live tasks, deadlines and local listener sources.
 
@@ -1261,6 +1262,54 @@ The [poll tests](../spec/native/adamas_scheduler_poll_skip_spec.cr)
 exercise the boundary between a real wait and an empty watch list.
 The [pipe client](../spec/native/fixtures/hosted_scheduler/profile.c)
 checks ready input, EOF and a blocked reader across repeated calls.
+
+## Validating a private prefix with I/O waiters
+
+In a native `no alloc` unit that already has a private span dispatcher,
+the [scheduler](../src/adamas_v2/native/scheduler/runtime.c) can group
+two to sixteen frame-local turns at a **single live ready head** while
+other tasks wait for I/O. This requires an open reactor. Replay, timers
+and multiplexed listeners are excluded at generation time. Multiple ready
+entries, first use of the queue and ordinary poll fallback keep the
+per-turn path. Blocking is still legal only with no local work.
+
+1. Leave the head in the FIFO. The [trial](../src/adamas_v2/native/scheduler/quantum.c)
+   saves the same PC and bounded frame range as the multi-task quantum.
+   It cannot pop a task, change a registration, consume a byte, issue a
+   ticket, observe a child or cross any other visible operation. On a
+   short or failed trial restore the head and previous error detail
+   before the ordinary sample. A later checked error must be rediscovered
+   in FIFO order.
+2. Take one real nonblocking sample. A successful empty result permits
+   commit. A batch containing only fully decoded, current registrations
+   without matching waiters is also empty for this decision. Stale tags,
+   interrupts, unsupported registrations, wait failures and active events
+   cannot authorize a commit. An attempted transfer counts as active even
+   if it only appends a partial word or returns `EAGAIN`.
+3. If validation fails, restore **only** the speculative frame. Keep the
+   sample and its effects. Parked transfers use their own frames. Any
+   wakes were appended behind the original head in task order. Do not
+   repeat a transfer or clear a wait error. Dispatch normally if allowed.
+4. Otherwise the successful private turns can all take effect at the
+   empty observation. Each pop and wake would have returned the same
+   single entry to the FIFO. Credit every logical turn and site, with one
+   outer entry for the group. Re-enter arbitration before another group,
+   a cancellation, a failure or any effect. Never cache a negative result.
+
+This is a bounded change to **native sampling cadence**. It preserves
+FIFO at observed readiness boundaries. A new arrival during a trial can
+force rollback to its first turn. An arrival after commit is eligible at
+the next sample. One empty observation cannot reconstruct transient past
+readiness, a particular wall-clock race or a host programmed to inject
+on the Nth system call. Deterministic plans still use the original
+per-turn dispatcher. The bound is in logical turns, not elapsed time.
+
+The [controlled host](../spec/native/fixtures/hosted_scheduler/io_sampling_state.c)
+exercises rollback, wrapped FIFO order, partial reads, interrupts, stale
+tags, dormant registrations and competing errors. The [socket client](../spec/native/fixtures/hosted_scheduler/reactor.c)
+forces a private loop between a parked read and the write that wakes it.
+The [cancellation client](../spec/native/adamas_scheduler_poll_skip_spec.cr)
+checks slot reuse, logical site counts and the exact sample budget.
 
 ## Continuing local turns
 
@@ -1276,8 +1325,8 @@ descriptor operations, settlement and completion.
 The [dispatcher](../src/adamas_v2/native/scheduler/backend.cr) uses
 these edges only in native `no alloc` units without timers or multiplexed
 listeners. Replay keeps each dispatch and its original step limit. An
-active I/O watch forces the full loop so the next readiness sample
-cannot be skipped. A checked error exits before the next case. These
+active I/O watch still disables these in-dispatch continuations.
+A checked error exits before the next case. These
 conditions leave no clock, input sample, trace entry or listener
 decision between adjacent local turns. The current task establishes
 liveness. The preceding dequeue left room to wake it.
@@ -1901,8 +1950,8 @@ same counters available in memory.
 | Metric | Interpretation for one invocation |
 |---|---|
 | `dispatches`, `root_dispatches` | Logical task turns, total and root only. Each turn contributes one site visit. |
-| `fused_steps` | Turns continued inside the dispatcher. Subtract this from `dispatches` for entries from the outer scheduling loop. |
-| `quantum_steps`, `quantum_batches`, `max_quantum` | Subset of fused turns committed in groups, number of groups and largest per-task quantum. All three are zero without a committed group. |
+| `fused_steps` | Logical turns beyond the first per scheduler entry, including a validated I/O prefix of length k contributing k − 1. Subtract from `dispatches` to count entries. |
+| `quantum_steps`, `quantum_batches`, `max_quantum` | Subset of fused turns committed in multi-task groups, number of groups and largest per-task quantum. All three are zero without a committed group. |
 | `enqueues`, `peak_ready` | Logical insertions, including a solo wake followed by an immediate pop, and maximum occupancy. Cancellation can leave stale entries. |
 | `spawned`, `completed`, `cancelled` | Physical children started, task completions including the root and typed failures, and tasks stopped by cancellation. Elided calls do not start tasks. |
 | `read_calls`, `write_calls` | Transfer attempts, including EOF and errors. The corresponding `*_bytes` fields count successful bytes. |

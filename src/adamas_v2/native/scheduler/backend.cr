@@ -81,6 +81,9 @@ module AdamasV2
         end
         fuse = no_alloc? && !replay? && !@has_timer && !@has_mux && !@local_edges.empty?
         io << "#define AD_LOCAL_STEPS 1\n" if fuse
+        # Avoid duplicating the local switch in straight-line or solo code.
+        quantum = fuse && @has_spawn && @has_loop
+        io << "#define AD_IO_SPAN 1\n" if quantum && (@has_read || @has_write)
         io << RUNTIME << "\n"
         if @has_io || replay?
           io << "static int ad_slot_access(int index) {\n"
@@ -92,8 +95,6 @@ module AdamasV2
           end
           io << "  return 0;\n}\n"
         end
-        # Avoid duplicating the local switch in straight-line or solo code.
-        quantum = fuse && @has_spawn && @has_loop
         private_steps(io) if quantum
         dispatcher(io, fuse, quantum)
         if name = @name
