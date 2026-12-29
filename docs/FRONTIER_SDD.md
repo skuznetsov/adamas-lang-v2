@@ -55,6 +55,8 @@ at matched delays before poll, including recovery after unloading.
 at equal rates and in separate fixed-duration accounting intervals.
 [Worker wake frequency](#io-wake-rate) tests when long replies cross
 100 µs at matched background CPU rates and amounts.
+[Worker wake alignment](#io-wake-phase) compares common and staggered
+deadlines at matched CPU use and measured timed-return rates.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -4993,6 +4995,156 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     count and CPU fixed on an isolated host. Compare aligned
     with staggered deadlines and measure how often workers
     return together before each send.
+
+<a id="io-wake-phase"></a>
+
+54. **Compare common and staggered background deadlines.**
+    In both captures, synchronizing twelve workers increased
+    the share of Adamas first writes over 100 µs from below
+    0.1% to about 8%. Every admitted repetition agreed. Go
+    and Tokio also had more long writes with common deadlines.
+    Keep the runtime unchanged. This intervention changes both
+    wake timing and instantaneous competition for CPU.
+
+    **Match the rate first.** At six CPU, two pilot pairs gave
+    4,455 / 5,856 and 3,980 / 5,957 qualifying returns/s.
+    Exclude these unequal-frequency pilots. Use three CPU in
+    both arms. Each worker earns 0.5 ms of CPU per 2 ms period,
+    carrying credit across preemption. Publish one epoch per
+    process. Use offset zero for all workers or space deadlines
+    by floor(worker index × 2 ms / 12). Log successful waits
+    entered before their deadline and returning at or after it
+    with at least 20 µs of wall time beyond thread CPU time.
+    Check the deadline grid, entry, return and CPU delta for
+    every recorded wait.
+
+    **Design.** Run two separate captures on a shared M2 Max
+    with macOS 26.7.3. Each has four sets of eight pairs, four
+    in each order. Shuffle the start offset in 250 µs steps
+    and the eight jobs within a launch. Keep both assignments
+    fixed within a pair. Reuse Step 53 servers, four persistent
+    streams, 16 warmup and 112 measured groups, 128 µs pauses
+    and 12 µs spin before receive poll. Preserve every overrun.
+    Match actual pre-poll delays within 42 ns at the same group
+    ordinal. Compare ordinary and traced jobs separately.
+
+    Require summed thread CPU rates and target three within
+    a range of 0.05, process agreement within 0.05 and edges
+    under 2%. Require 2.88 s of thread CPU per window and
+    360 ms of process CPU per 120 ms slot within 2%, amounts
+    within a factor of 1.02 across modes and slot lengths
+    within 2% of target. Bound pre-padding invocation rates
+    and target three within 0.25. Require window return rates
+    and target 6,000/s within 120/s. In the first 14 ms from
+    the first measured pause, require counts and target 84
+    within four. This fixed interval includes seven periods
+    regardless of reply duration.
+
+    **Adamas first write.** Pairs below give aligned / staggered.
+    CPU ms and returns/s are median slot charge and window rate.
+    Peak is the median maximum number of distinct workers
+    returning in a sliding 50 µs interval in the 14 ms sample.
+    Count all first writes from the final client send return
+    regardless of the first event. Retain signed intervals.
+
+    | Run | Reps | Pairs | CPU ms | Returns/s | Peak | >100 µs | p95 µs |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 31 | 3,459 | 360.280 / 360.622 | 5,993.5 / 5,994.8 | 7 / 1 | 280 / 1 | 347.2 / 19.1 |
+    | 2 | 28 | 3,120 | 360.432 / 360.943 | 5,994.2 / 5,990.6 | 7 / 3 | 244 / 2 | 289.5 / 21.9 |
+
+    In the aligned sample the median share of timed returns
+    with at least three other workers within ±50 µs was 67.9%
+    then 60.0%. Both staggered medians were zero. The peak
+    difference exceeded the required two workers in both
+    captures. Across the entire request sequence the median
+    return rates were 5,911 / 6,009 then 5,974 / 5,997 per
+    second. CPU time does not fix the amount of arithmetic.
+    Median background batches per second fell from about 234k
+    to 221k with alignment, while involuntary switches rose.
+
+    **Sensitivity.** The 100 µs count rose in 31 of 31 and
+    28 of 28 matched repetitions, in both launch orders.
+    Omitting any one repetition left 78.9–83.1 and 76.1–79.1
+    extra long writes per 1,000. Above 250 µs the counts were
+    262 / 0 and 196 / 1. The median first write stayed near
+    9–11 µs. All 3,584 assigned groups per mode gave 291 / 1
+    then 289 / 2 over 100 µs. With exactly seven timed returns
+    per worker in both 14 ms samples, the counts were 214 / 1
+    of 2,676 and 126 / 1 of 1,562. Separately requiring
+    full-sequence rates and target within 300/s left 221 / 1
+    of 2,791 and 208 / 1 of 2,674. In ordinary jobs from first
+    send to client validation, 327 / 1 of 3,452 and 298 / 11
+    of 3,236 exceeded 100 µs.
+
+    **Where the delay accumulated.** All 280 and 244 aligned
+    long writes followed a full first blocking return. Of
+    those, 276 and 242 had already crossed 100 µs at that
+    return. Median time from the return to the first write
+    was 6.458 and 6.646 µs. This user-space timestamp includes
+    any delay in resuming the thread before the sample.
+    Kernel service and scheduling delay remain unresolved.
+
+    **Send phase.** In aligned runs with at least four worker
+    returns in the 100 µs before the first send, 166 of 288
+    and 93 of 220 groups had long writes. With none, 45 of
+    3,036 and 72 of 2,692 did. Send times were uneven. In the
+    500–750 µs bin of the 2 ms period the first capture had
+    only 24 aligned sends versus 444 staggered. Each group
+    waits for its predecessor. Long replies can shift later
+    sends. An exploratory check retaining only same-ordinal
+    sends within 50 µs of the same circular phase still gave
+    18 / 0 of 178 and 10 / 0 of 124. Exposure is observational.
+
+    **Shared first-write sample.** Intersect CPU, qualifying
+    rates and delay limits across all four servers, then count
+    first writes over 100 µs at the same ordinals.
+
+    | Run | Reps | Pairs | Adamas | Go | Rust / Tokio | Step 42 |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 29 | 3,184 | 259 / 1 | 196 / 3 | 253 / 5 | 161 / 1 |
+    | 2 | 26 | 2,849 | 223 / 2 | 110 / 2 | 209 / 3 | 84 / 0 |
+
+    The aligned nearby shares for Adamas, Go and Tokio were
+    67.9%, 46.4%, 69.0% then 58.8%, 44.0%, 60.7%. Matching
+    these three servers within ten percentage points and two
+    peak workers in both modes left just two and four runs.
+    Go had fewer long writes in the table and experienced
+    weaker clustering. The shared sample supports no language
+    ranking. Step 42 also saw weaker clustering and 66 of 161
+    then 35 of 84 aligned long writes followed immediate checks.
+
+    **Linked arm64.** Identical binaries serve both modes.
+    Adamas loads 369 into `x16` at `0x100003ee4` and executes
+    `svc #0x80` for `kevent64`. Step 42 uses 363. Go 1.27.5
+    with one P reaches `runtime.kevent.abi0`. Rust 1.100.1
+    with single-thread Tokio 1.55.1 reaches `kevent` through
+    Mio. The background loop performs 8,192 dependent `madd`
+    and `eor` steps per batch and calls `mach_wait_until` at
+    `0x100001014` when it exhausts its credit.
+
+    Two parsers agreed on paired latency statistics across
+    eight samples, three outcomes and four servers in each
+    capture. A separate sliding-window calculation reproduced
+    the distinct-worker peaks and nearby shares.
+
+    **Safety and scope.** Across 128 windows and 1,024 calls,
+    524,288 replies and 4,096 EOF checks passed. Both Adamas
+    exports retain `no alloc`. Pinned compilers reproduced
+    twelve release objects and headers byte for byte with
+    only stack guard data unresolved. Export heap counters
+    stayed flat. Observer controls and 24 probe calls passed.
+    Controlled checks matched 1,840,445 FIFO turns including
+    96 cancellations, 1,123 short and 553 overflow outcomes.
+    All twelve runtime mutants were rejected. This leaves
+    setup, kernel memory, foreign runtimes and untested
+    interleavings outside the allocation and semantic checks.
+
+    Recheck for any compiler, runtime, workload, instrumentation,
+    OS or hardware change. The host was shared. Next vary the
+    number of workers per simultaneous group at the same worker
+    count, period and measured CPU. Test whether the tail first
+    appears at a particular group size with scheduled send times
+    independent of preceding replies.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
