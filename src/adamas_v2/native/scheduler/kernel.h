@@ -64,18 +64,20 @@ static AD_KERNEL_ENTRY int ad_sys_close(int fd)
 #endif
 
 #if AD_HAS_WATCHES
-/* XNU's public kevent ABI is packed to 4-byte alignment even on arm64. */
-_Static_assert(sizeof(struct kevent) == 32 && _Alignof(struct kevent) == 4 &&
-               __builtin_offsetof(struct kevent, ident) == 0 &&
-               __builtin_offsetof(struct kevent, filter) == 8 &&
-               __builtin_offsetof(struct kevent, flags) == 10 &&
-               __builtin_offsetof(struct kevent, fflags) == 12 &&
-               __builtin_offsetof(struct kevent, data) == 16 &&
-               __builtin_offsetof(struct kevent, udata) == 24,
-               "Darwin kevent argument layout");
+/* Pin the wide event record and wait flag to the private XNU ABI. */
+_Static_assert(sizeof(struct kevent64_s) == 48 && _Alignof(struct kevent64_s) == 8 &&
+               __builtin_offsetof(struct kevent64_s, ident) == 0 &&
+               __builtin_offsetof(struct kevent64_s, filter) == 8 &&
+               __builtin_offsetof(struct kevent64_s, flags) == 10 &&
+               __builtin_offsetof(struct kevent64_s, fflags) == 12 &&
+               __builtin_offsetof(struct kevent64_s, data) == 16 &&
+               __builtin_offsetof(struct kevent64_s, udata) == 24 &&
+               __builtin_offsetof(struct kevent64_s, ext) == 32 &&
+               KEVENT_FLAG_IMMEDIATE == 1,
+               "Darwin kevent64 argument layout");
 _Static_assert(sizeof(struct timespec) == 16 &&
                __builtin_offsetof(struct timespec, tv_nsec) == 8,
-               "Darwin kevent timeout layout");
+               "Darwin kevent64 timeout layout");
 
 static AD_KERNEL_ENTRY int ad_sys_kqueue(void)
 {
@@ -84,18 +86,19 @@ static AD_KERNEL_ENTRY int ad_sys_kqueue(void)
     return (int)x0;
 }
 
-static AD_KERNEL_ENTRY int ad_sys_kevent(int kq, const struct kevent *changes,
-                                         int nc, struct kevent *events, int ne,
-                                         const struct timespec *timeout)
+static AD_KERNEL_ENTRY int ad_sys_kevent64(int kq, const struct kevent64_s *changes,
+                                           int nc, struct kevent64_s *events, int ne,
+                                           unsigned flags, const struct timespec *timeout)
 {
     register long x0 __asm__("x0") = (long)kq;
     register long x1 __asm__("x1") = (long)changes;
     register long x2 __asm__("x2") = (long)nc;
     register long x3 __asm__("x3") = (long)events;
     register long x4 __asm__("x4") = (long)ne;
-    register long x5 __asm__("x5") = (long)timeout;
-    __asm__ volatile(AD_BSD(363) : "+r"(x0), "+r"(x1), "+r"(x2),
-                     "+r"(x3), "+r"(x4), "+r"(x5) : : AD_CLOBBERS);
+    register long x5 __asm__("x5") = (long)flags;
+    register long x6 __asm__("x6") = (long)timeout;
+    __asm__ volatile(AD_BSD(369) : "+r"(x0), "+r"(x1), "+r"(x2),
+                     "+r"(x3), "+r"(x4), "+r"(x5), "+r"(x6) : : AD_CLOBBERS);
     return (int)x0;
 }
 #endif

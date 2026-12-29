@@ -113,7 +113,7 @@ describe "task-local read buffers" do
       }
       C
     AdamasV2::SpecSupport::HostedCleanup.check("release", "c", program, client,
-      scheduler_selectors: [362, 363, 396, 399, 406, 417])
+      scheduler_selectors: [362, 369, 396, 399, 406, 417])
   end
 
   it "rejects reads before initialization, stale tails, and negative or EOF indices" do
@@ -210,7 +210,7 @@ describe "task-local read buffers" do
       }
       C
     AdamasV2::SpecSupport::HostedCleanup.check("release", "c", program, client,
-      scheduler_selectors: [362, 363, 396, 399, 406, 417], profile: true)
+      scheduler_selectors: [362, 369, 396, 399, 406, 417], profile: true)
   end
 
   it "shares the last word with FIFO admission in either reservation order" do
@@ -337,7 +337,7 @@ describe "task-local read buffers" do
       }
       C
     AdamasV2::SpecSupport::HostedCleanup.check("release", "c", program, client,
-      scheduler_selectors: [362, 363, 396, 399, 406, 417])
+      scheduler_selectors: [362, 369, 396, 399, 406, 417])
   end
 
   it "resets the visible prefix when a loop re-enters the declaration" do

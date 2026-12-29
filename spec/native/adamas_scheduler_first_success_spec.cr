@@ -2,7 +2,7 @@ require "../support/hosted_cleanup"
 
 describe "first successful scheduled task" do
   {"debug", "release"}.each do |mode|
-    {"first_success" => [] of Int32, "first_pipe" => [362, 363, 396, 399, 406, 417]}.each do |fixture, selectors|
+    {"first_success" => [] of Int32, "first_pipe" => [362, 369, 396, 399, 406, 417]}.each do |fixture, selectors|
       it "runs #{fixture} with the whole-run no alloc checks in #{mode}" do
         path = File.join(__DIR__, "fixtures/hosted_scheduler", fixture)
         AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read("#{path}.adm"),

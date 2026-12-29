@@ -73,16 +73,23 @@ int main(void)
     CHECK(ad_sys_poll((struct pollfd *)(mem + page), 1, 0) == -EFAULT);
     int kq = ad_sys_kqueue();
     CHECK(kq >= 0);
-    struct kevent change, events[1];
-    EV_SET(&change, p[0], EVFILT_READ, EV_ADD | EV_CLEAR, 0, 0,
-           (void *)(uintptr_t)0x1234);
-    CHECK(ad_sys_kevent(kq, &change, 1, NULL, 0, NULL) == 0);
-    struct timespec timeout = {0, 0};
+    struct kevent64_s change;
+    struct kevent64_s *events = (struct kevent64_s *)(mem + page - sizeof(change));
+    uint64_t tag = UINT64_C(0xfedcba9800001234);
+    EV_SET64(&change, p[0], EVFILT_READ, EV_ADD | EV_CLEAR, 0, 0, tag, 0, 0);
+    CHECK(ad_sys_kevent64(kq, &change, 1, NULL, 0, 0, NULL) == 0);
     errno = EDOM;
-    CHECK(ad_sys_kevent(-1, NULL, 0, events, 1, &timeout) == -EBADF && errno == EDOM);
-    CHECK(ad_sys_kevent(kq, NULL, 0, events, 1, &timeout) == 1);
+    CHECK(ad_sys_kevent64(-1, NULL, 0, events, 1, KEVENT_FLAG_IMMEDIATE, NULL) == -EBADF && errno == EDOM);
+    CHECK(ad_sys_kevent64(kq, NULL, 0, events, 1, KEVENT_FLAG_IMMEDIATE, NULL) == 1);
     CHECK(events[0].ident == (uintptr_t)p[0] && events[0].filter == EVFILT_READ &&
-          events[0].udata == (void *)(uintptr_t)0x1234);
+          events[0].udata == tag);
+    /* EV_CLEAR leaves no new edge. Neither the immediate nor the finite
+     * wait may turn into an indefinite wait by dropping x5 or x6. */
+    CHECK(ad_sys_kevent64(kq, NULL, 0, events, 1, KEVENT_FLAG_IMMEDIATE, NULL) == 0);
+    struct timespec timeout = {0, 1000000};
+    CHECK(ad_sys_kevent64(kq, NULL, 0, events, 1, 0, &timeout) == 0);
+    CHECK(ad_sys_kevent64(kq, NULL, 0, events, 1, 0,
+                          (const struct timespec *)(mem + page)) == -EFAULT && errno == EDOM);
     CHECK(!ad_sys_close(kq));
     CHECK(!ad_sys_close(p[0]) && !ad_sys_close(p[1]));
     CHECK(!munmap(mem, 2 * page));

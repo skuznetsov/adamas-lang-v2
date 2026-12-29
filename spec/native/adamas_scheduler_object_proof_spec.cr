@@ -70,24 +70,29 @@ private def scheduler_kernel_source : String
     "ad_sys_flags"    => 406,
     "ad_sys_poll"     => 417,
     "ad_sys_kqueue"   => 362,
-    "ad_sys_kevent"   => 363,
+    "ad_sys_kevent64" => 369,
     "ad_sys_ticks"    => -4,
     "ad_sys_timebase" => -89,
   }
   String.build do |source|
+    source << "#include <stdint.h>\n"
     selectors.each do |name, selector|
       if name == "ad_sys_kqueue"
         source << "static __attribute__((noinline)) long ad_sys_kqueue(void) { "
         source << "register long result __asm__(\"x0\"); "
         source << "__asm__ volatile(\"mov x16, ##{selector}\\n\\tsvc #0x80\\n\\tcneg x0, x0, cs\" "
         source << ": \"=r\"(result) : : \"x16\", \"x17\", \"cc\", \"memory\"); return result; }\n"
-      elsif name == "ad_sys_kevent"
-        source << "static __attribute__((noinline)) long ad_sys_kevent(long kq, void *changes, long nc, void *events, long ne, void *timeout) { "
-        6.times do |index|
-          source << "register long x#{index} __asm__(\"x#{index}\") = #{index == 0 ? "kq" : index == 1 ? "(long)changes" : index == 2 ? "nc" : index == 3 ? "(long)events" : index == 4 ? "ne" : "(long)timeout"}; "
-        end
+      elsif name == "ad_sys_kevent64"
+        source << "static __attribute__((noinline)) long ad_sys_kevent64(long kq, void *changes, long nc, void *events, long ne, uint32_t flags, void *timeout) { "
+        source << "register long x0 __asm__(\"x0\") = kq; "
+        source << "register long x1 __asm__(\"x1\") = (long)changes; "
+        source << "register long x2 __asm__(\"x2\") = nc; "
+        source << "register long x3 __asm__(\"x3\") = (long)events; "
+        source << "register long x4 __asm__(\"x4\") = ne; "
+        source << "register long x5 __asm__(\"x5\") = (long)flags; "
+        source << "register long x6 __asm__(\"x6\") = (long)timeout; "
         source << "__asm__ volatile(\"mov x16, ##{selector}\\n\\tsvc #0x80\\n\\tcneg x0, x0, cs\" "
-        source << ": \"+r\"(x0), \"+r\"(x1), \"+r\"(x2), \"+r\"(x3), \"+r\"(x4), \"+r\"(x5) : : \"x16\", \"x17\", \"cc\", \"memory\"); return x0; }\n"
+        source << ": \"+r\"(x0), \"+r\"(x1), \"+r\"(x2), \"+r\"(x3), \"+r\"(x4), \"+r\"(x5), \"+r\"(x6) : : \"x16\", \"x17\", \"cc\", \"memory\"); return x0; }\n"
       else
         prefix = name == "ad_sys_flags" ? "mov x1, #3\\n\\tmov x2, #0\\n\\t" : ""
         suffix = selector >= 0 ? "\\n\\tcneg x0, x0, cs" : ""
@@ -103,8 +108,8 @@ private def scheduler_kernel_source : String
       case name
       when "ad_sys_kqueue"
         "#{name}()"
-      when "ad_sys_kevent"
-        "#{name}(x, (void *)x, x, (void *)x, x, (void *)x)"
+      when "ad_sys_kevent64"
+        "#{name}(x, (void *)x, x, (void *)x, x, (uint32_t)x, (void *)x)"
       else
         "#{name}(x)"
       end
@@ -145,6 +150,15 @@ describe AdamasV2::SchedulerObjectProof do
           {pos - 4, 0xd2800010_u32},
           {pos + 4, name.starts_with?("ad_sys_t") ? 0xda803400_u32 : 0xd503201f_u32},
         ]
+        if name == "ad_sys_kevent64"
+          selector = AdamasV2::SchedulerKernel::SELECTORS[name].to_u32
+          # The selector must remain in x16 and match the pinned syscall.
+          mutations << {pos - 4, 0xd2800010_u32 | (363_u32 << 5)}
+          mutations << {pos - 4, 0xd2800010_u32 | ((selector + 1) << 5)}
+          mutations << {pos - 4, scheduler_word(bytes, pos - 4) ^ 1_u32}
+          mutations << {pos, 0xd4001021_u32}
+          mutations << {pos + 4, 0xda803401_u32}
+        end
         if name == "ad_sys_flags"
           mutations << {pos - 12, 0xd2800081_u32}
           mutations << {pos - 8, 0xd2800022_u32}

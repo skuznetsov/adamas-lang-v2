@@ -60,7 +60,7 @@ describe "typed scheduler failures" do
     it "closes a transferred writer on either outcome before the parent reads EOF in #{mode}" do
       path = File.join(__DIR__, "fixtures/hosted_scheduler/typed_pipe")
       AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read("#{path}.adm"), File.read("#{path}.c"),
-        scheduler_selectors: [362, 363, 396, 397, 399, 406, 417])
+        scheduler_selectors: [362, 369, 396, 397, 399, 406, 417])
     end
   end
 

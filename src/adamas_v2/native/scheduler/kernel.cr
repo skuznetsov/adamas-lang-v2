@@ -49,7 +49,7 @@ module AdamasV2
       "ad_sys_flags"    => 406,
       "ad_sys_poll"     => 417,
       "ad_sys_kqueue"   => 362,
-      "ad_sys_kevent"   => 363,
+      "ad_sys_kevent64" => 369,
       "ad_sys_ticks"    => -4,
       "ad_sys_timebase" => -89,
     }

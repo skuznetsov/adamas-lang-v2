@@ -231,7 +231,7 @@ describe "listen readiness and retirement" do
           return close(reader) || close(p[1]);
       }
       C
-    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client, scheduler_selectors: [362, 363, 399, 406, 417])
+    AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client, scheduler_selectors: [362, 369, 399, 406, 417])
   end
 
   it "parks 126 directions in 16 listeners with a full root frame" do
@@ -322,7 +322,7 @@ describe "listen readiness and retirement" do
       }
       C
     AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, native,
-      scheduler_selectors: [362, 363, 399, 406, 417], profile: true)
+      scheduler_selectors: [362, 369, 399, 406, 417], profile: true)
     over = source.sub("fun watch_many(", "fun watch_many(extra : Int32, ")
     AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(over, "64 scalar frame slots")
   end

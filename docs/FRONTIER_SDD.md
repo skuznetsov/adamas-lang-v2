@@ -33,6 +33,8 @@ across waits within the same export. A [validated private prefix](#io-sampling)
 can share one nonblocking sample while a single task is runnable.
 The [I/O cost study](#io-cost) separates raw readiness from useful
 progress and measures watch gathering and kernel waits.
+[Immediate Darwin sampling](#io-immediate) uses `kevent64` and isolates
+the effect of request timing on a four-socket workload.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -3452,6 +3454,147 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     and four active sockets as controls before adopting it. Recheck on
     changes to backend, host, toolchain or traffic. Linux timing remains
     open. Revert the profile group and reader together to roll back.
+
+<a id="io-immediate"></a>
+
+43. **Request immediate Darwin readiness explicitly.** At `2347dd1f`,
+    step 42 identified a costly empty poll and a four-socket slowdown
+    in a diagnostic port. The [reactor](../src/adamas_v2/native/scheduler/reactor.c)
+    now uses one wide ABI for changes, finite waits, indefinite waits
+    and samples. Only a zero budget sets `KEVENT_FLAG_IMMEDIATE` with
+    no timespec. A finite wait passes a timespec and no flags. An
+    indefinite wait passes neither. Changes use one input and no output.
+    The [XNU entry](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/syscalls.master#L534)
+    takes flags before timeout. Ordinary code calls libSystem. The
+    [closed path](ADAMAS_SCHEDULER_CHANNELS_SDD.md#darwin-kernel-calls-and-trust-boundary)
+    uses selector 369 with seven fixed registers. Linux retains epoll.
+
+    **Safety boundary.** Pin the SDK record size, alignment, offsets,
+    flag value and timespec layout. Preserve all 64 tag bits and zero
+    the two extension fields on updates. At maximum width the automatic
+    event array grows from 4,096 to 6,144 bytes outside the unchanged
+    65,536-byte run limit. The former register check accepted swapped
+    assembly inputs of the same LLVM type. Verify the argument setup
+    from all seven parameters to the trap, including zero extension
+    of flags, then validate selector, trap and error normalization in
+    Mach-O. Reject other lowerings pending review. All twelve normal
+    and profiled Darwin objects imported only stack guard data. The
+    allocation and release observer stayed quiet across host calls.
+    The guarantee covers the user-space export. It excludes kernel
+    allocations, the caller and diagnostic instrumentation.
+
+    **Three timed series.** Same persistent Unix socketpair workload as
+    step 42 on an Apple M2 Max, macOS 26.7.3. Each row gives medians
+    in milliseconds for a complete call. Series A and B ran back to
+    back. C repeated the same binaries under lower observed host load
+    after the scheduler suite. Each cell covers 72 unprofiled calls
+    in three blocks, each covering all 24 host orders. A socket
+    exchanges one byte each way per turn, 128 turns in all. Sparse
+    traffic drives each connection to completion in turn. Lockstep
+    traffic waits for every reply before sending the next round.
+    The peer verified 4,534,272 responses, sums, traces and 35,424
+    EOFs in 4,320 calls. The last column compares the medians.
+
+    | Traffic | Run | Step 42 | Step 43 | Go | Rust / Tokio | Change |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | 1 | A | 1.266 | 1.074 | 1.444 | 1.141 | −15.2% |
+    | 1 | B | 1.507 | 1.283 | 1.600 | 1.682 | −14.9% |
+    | 1 | C | 1.132 | 1.145 | 1.115 | 1.158 | +1.2% |
+    | 4 sparse | A | 17.800 | 5.112 | 5.037 | 5.363 | −71.3% |
+    | 4 sparse | B | 18.460 | 6.206 | 5.865 | 6.387 | −66.4% |
+    | 4 sparse | C | 16.515 | 4.853 | 4.464 | 4.496 | −70.6% |
+    | 4 lockstep | A | 2.073 | 2.273 | 2.504 | 1.421 | +9.7% |
+    | 4 lockstep | B | 2.230 | 2.516 | 2.738 | 2.058 | +12.8% |
+    | 4 lockstep | C | 2.145 | 2.288 | 1.781 | 1.256 | +6.7% |
+    | 16 sparse | A | 80.794 | 23.931 | 19.690 | 20.524 | −70.4% |
+    | 16 sparse | B | 81.936 | 24.741 | 22.822 | 21.941 | −69.8% |
+    | 16 sparse | C | 71.190 | 19.456 | 17.699 | 17.511 | −72.7% |
+    | 16 lockstep | A | 17.362 | 6.065 | 5.361 | 5.072 | −65.1% |
+    | 16 lockstep | B | 17.527 | 7.595 | 5.686 | 6.351 | −56.7% |
+    | 16 lockstep | C | 16.200 | 5.766 | 4.746 | 4.313 | −64.4% |
+
+    Both compilers used the same local Darwin manifest with only
+    the installed linker hash changed. Go 1.27.5 used one P and
+    Rust 1.100.1 used Tokio 1.55.1 on a current thread. Go wraps
+    descriptors and Tokio configures them inside the timer. Adamas
+    sets their mode before timing. The one-socket control made no
+    immediate reactor calls. Its median paired changes were −4.8%,
+    +0.7% and +0.1%. No consistent benefit there.
+
+    **Four-socket regression.** With a barrier the median paired
+    changes were +9.4%, +10.6% and +6.7%, positive in all nine
+    blocks and both orders of the two Adamas hosts in every series.
+    Step 43 won 69 of 216 pairs. The p95 rose from 2.809 to 3.999 ms,
+    5.168 to 6.575 ms and 3.142 to 3.629 ms. Five separate profiles
+    per version showed productive immediate samples falling from
+    635/719 (88.3%) to 21/2,035 (1.0%). Median retryable reads rose
+    from 131 to 508 for 512 replies. Waits allowed to block rose from
+    zero to 127. A blocking-capable call need not have slept.
+
+    The peer queues the first four bytes in advance. A fast empty
+    sample can let the other readers reach their next read before the
+    peer sends the next round. All four can then park. With 127
+    subsequent rounds this accounts for 508 failed reads. A slower
+    check can observe the next round and let peers read directly.
+    With four registrations an empty direct `kevent64` call took
+    12,097 ns with a zero timespec and 177 ns with the immediate flag.
+    With one readable socket the figures were 248 and 232 ns. Each
+    median covers 12 batches of 1,024 calls with balanced API order.
+
+    **Change the peer pacing.** A diagnostic switched only the zero
+    wait form in one executable per mode. With the barrier, 16 profiles
+    per arm showed a rise from 131 to 508 median EAGAINs and from
+    zero to 126 waits with all four readers parked. Median EINTR
+    stayed at zero. Across 24 unprofiled ABBA or BAAB groups the
+    median paired time change was +1.4% with mixed signs by block.
+    Refilling each socket after its own reply gave −25.4% (24 wins).
+    Keeping four requests in flight per socket gave −8.1% (18 wins).
+    Both had zero median four-reader waits despite more EAGAINs.
+    Preloading every request prevented all polling. The initial
+    alternating test still showed a 22% time gap in that control.
+    Equal-length environment settings and balanced ordering reduced
+    it to 0.2%. These controls show the parking mechanism. They leave
+    the precise share of elapsed time due to parking unresolved.
+
+    **Assembly and cross-checks.** With 4 and 16 sockets the linked
+    wait shrank from 280 to 279 instructions. The former zero-time
+    path used `stp xzr, xzr` and passed a stack address. The new
+    `cmp w4, #0` and `cset w5, eq` select the flag. This workload
+    has no finite timer, so LLVM specializes the timeout to null
+    inside the wrapper. It loads x6, selects 369, executes
+    `svc #0x80` and conditionally negates x0 on carry. The protected
+    wrapper grew from 52 to 57 instructions. Go's 232-instruction
+    `runtime.netpoll` reaches libSystem through its trampoline.
+    Tokio uses Mio's poll and registration functions (52 and 84
+    instructions). These static lengths cover different work. In
+    nine separate whole-process observations on four lockstep sockets
+    Go requested a median 222 zero-time kevent calls and Tokio one.
+    These counts include runtime housekeeping.
+
+    **Verification and decision.** The 44 scheduler spec files passed
+    720 examples. The reader passed 13 tests and processed all 50
+    long profiles. Before the final Darwin-only IR guard,
+    debug and release QEMU each passed 51 clients on x86-64 and
+    AArch64. All twelve Darwin study objects were identical across
+    that guard change. Eight preloaded suites and controlled arrivals
+    matched 20,542 inputs and 5,853,780 FIFO turns, plus 61 empty
+    calibrations. Arrivals included 1,123 short reads, 553 overflows
+    and 96 cancellations. EOF on a partial word immediately before
+    cancellation still reports SHORT with detail 1. Reusing an earlier
+    sample incorrectly returned success. The ASan/UBSan state probe
+    rejected twelve faulty variants. Direct probes exercised a page
+    boundary, high tag bits, EBADF, EFAULT and finite waits at both
+    optimization levels.
+
+    Keep every sample boundary and ordered wake pass. Given the same
+    arrivals the traces match. Live batches can differ. Do not select
+    a policy by socket count. Next measure the cost of parking the
+    final reader and resuming a ready batch under controlled peer
+    delays. Require the partial-word counterexample, unchanged error
+    priority and both sparse and lockstep controls before changing
+    policy. Recheck on compiler, SDK, kernel, workload or hardware
+    changes. Revert the Darwin entry, verifier and fixtures together
+    to roll back. Linux performance remains unmeasured.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

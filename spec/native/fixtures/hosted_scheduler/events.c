@@ -15,9 +15,9 @@ static int mode, blocked, spare, writer;
 static uint64_t now;
 static int rejected;
 
-int kevent(int queue, const struct kevent *changes, int n, struct kevent *events,
-           int capacity, const struct timespec *timeout) {
-    CHECK(queue >= 0 && changes && n == 1 && !events && !capacity && !timeout);
+int kevent64(int queue, const struct kevent64_s *changes, int n, struct kevent64_s *events,
+           int capacity, unsigned flags, const struct timespec *timeout) {
+    CHECK(queue >= 0 && changes && n == 1 && !events && !capacity && !flags && !timeout);
     CHECK(!rejected++);
     errno = ENOTSUP;
     return -1;

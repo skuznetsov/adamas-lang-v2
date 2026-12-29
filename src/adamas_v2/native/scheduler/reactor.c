@@ -18,7 +18,7 @@ enum { EPOLL_CTL_ADD = 1, EPOLL_CTL_DEL = 2, EPOLL_CTL_MOD = 3,
 #endif
 #elif !AD_NO_ALLOC
 #define ad_sys_kqueue kqueue
-#define ad_sys_kevent kevent
+#define ad_sys_kevent64 kevent64
 #endif
 
 static void ad_reactor_close(ad_run *r)
@@ -77,16 +77,17 @@ static int ad_reactor_update(ad_run *r, int id, int old, int want, uint64_t tag)
 #else
     for (int direction = 1; direction <= 2; direction *= 2) {
         if (!((old | want) & direction)) continue;
-        struct kevent change;
+        struct kevent64_s change;
         change.ident = (uintptr_t)fd;
         change.filter = direction == 1 ? EVFILT_READ : EVFILT_WRITE;
         change.flags = (want & direction) ? EV_ADD | EV_ENABLE : EV_DELETE;
         change.fflags = 0;
         change.data = 0;
-        change.udata = (void *)(uintptr_t)tag;
+        change.udata = tag;
+        change.ext[0] = change.ext[1] = 0;
         AD_COUNT(reactor_updates, 1);
         /* No output list means a failed change returns its errno directly. */
-        int rc = ad_sys_kevent(queue, &change, 1, NULL, 0, NULL);
+        int rc = ad_sys_kevent64(queue, &change, 1, NULL, 0, 0, NULL);
         if (rc < 0) return rc;
     }
     return 0;
@@ -171,15 +172,22 @@ static int ad_reactor_wait(ad_run *r, struct pollfd *watches, const int *ids, in
     int capacity = r->nfds;
     int rc = ad_sys_epoll_wait(q->fd, events, capacity, ms);
 #else
-    struct kevent events[2 * AD_ADMISSION_FDS];
+    struct kevent64_s events[2 * AD_ADMISSION_FDS];
     int capacity = 2 * r->nfds;
-    struct timespec timeout, *limit = NULL;
-    if (ms >= 0) {
-        timeout.tv_sec = ms / 1000;
-        timeout.tv_nsec = (ms % 1000) * 1000000L;
-        limit = &timeout;
+    int rc;
+    /* A zero budget requests a sample, including an expired timer.
+     * Preserve finite and infinite waits when the FIFO is empty. */
+    if (ms == 0) {
+        rc = ad_sys_kevent64(q->fd, NULL, 0, events, capacity, KEVENT_FLAG_IMMEDIATE, NULL);
+    } else {
+        struct timespec timeout, *limit = NULL;
+        if (ms > 0) {
+            timeout.tv_sec = ms / 1000;
+            timeout.tv_nsec = (ms % 1000) * 1000000L;
+            limit = &timeout;
+        }
+        rc = ad_sys_kevent64(q->fd, NULL, 0, events, capacity, 0, limit);
     }
-    int rc = ad_sys_kevent(q->fd, NULL, 0, events, capacity, limit);
 #endif
     if (rc <= 0) return rc;
     /* Count batches before filtering, independently of event cardinality. */
@@ -199,7 +207,7 @@ static int ad_reactor_wait(ad_run *r, struct pollfd *watches, const int *ids, in
 #if defined(__linux__)
         uint64_t tag = AD_EP_DATA(events[i]);
 #else
-        uint64_t tag = (uintptr_t)events[i].udata;
+        uint64_t tag = events[i].udata;
 #endif
         int id = (int)(tag & 63);
         if (id >= r->nfds) continue;

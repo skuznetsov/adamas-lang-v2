@@ -36,6 +36,9 @@ module AdamasV2
           name = definition[1]
           if name.starts_with?("ad_sys_")
             return "unexpected kernel helper #{name}" unless line.starts_with?("define internal ") && available?(name)
+            if name == "ad_sys_kevent64" && !kevent64_setup?(ir, line)
+              return "unverified kevent64 argument setup"
+            end
             helpers << name
           end
         end
@@ -84,14 +87,44 @@ module AdamasV2
 
     private def available?(name : String) : Bool
       case name
-      when "ad_sys_read"                     then @io && @read
-      when "ad_sys_write"                    then @io && @write
-      when "ad_sys_close", "ad_sys_flags"    then @io
-      when "ad_sys_kqueue", "ad_sys_kevent"  then @read || @write || @watch
-      when "ad_sys_ticks", "ad_sys_timebase" then @timer
-      when "ad_sys_poll"                     then @io || @timer
-      else                                        false
+      when "ad_sys_read"                      then @io && @read
+      when "ad_sys_write"                     then @io && @write
+      when "ad_sys_close", "ad_sys_flags"     then @io
+      when "ad_sys_kqueue", "ad_sys_kevent64" then @read || @write || @watch
+      when "ad_sys_ticks", "ad_sys_timebase"  then @timer
+      when "ad_sys_poll"                      then @io || @timer
+      else                                         false
       end
+    end
+
+    # The pinned unoptimized Clang entry spills seven arguments, widens
+    # them to long and reloads the register variables before the trap.
+    # Checking just the constraints would allow flags and timeout to trade
+    # places. Require the complete straight-line setup with no extra stores.
+    private def kevent64_setup?(ir : String, definition : String) : Bool
+      types = %w(i32 ptr i32 ptr i32 i32 ptr)
+      args = types.map_with_index { |type, i| "#{type} noundef %#{i}" }.join(", ")
+      return false unless definition.starts_with?("define internal i32 @ad_sys_kevent64(#{args}) #")
+      setup = String.build do |io|
+        io.puts definition
+        types.each_with_index do |type, i|
+          io.puts "  %#{8 + i} = alloca #{type}, align #{type == "ptr" ? 8 : 4}"
+        end
+        7.times { |i| io.puts "  %#{15 + i} = alloca i64, align 8" }
+        types.each_with_index do |type, i|
+          io.puts "  store #{type} %#{i}, ptr %#{8 + i}, align #{type == "ptr" ? 8 : 4}"
+        end
+        types.each_with_index do |type, i|
+          op = type == "ptr" ? "ptrtoint" : (i == 5 ? "zext" : "sext")
+          value = 22 + 2 * i
+          io.puts "  %#{value} = load #{type}, ptr %#{8 + i}, align #{type == "ptr" ? 8 : 4}"
+          io.puts "  %#{value + 1} = #{op} #{type} %#{value} to i64"
+          io.puts "  store i64 %#{value + 1}, ptr %#{15 + i}, align 8"
+        end
+        7.times { |i| io.puts "  %#{36 + i} = load i64, ptr %#{15 + i}, align 8" }
+        io << "  %43 = call { i64, i64, i64, i64, i64, i64, i64 } asm sideeffect "
+      end
+      ir.includes?(setup)
     end
 
     # Match the whole instruction block, result type, fixed registers,
@@ -112,12 +145,15 @@ module AdamasV2
                                     {"i64", "={x0},{x0},~{x1}", 1}
                                   when "ad_sys_flags"
                                     {"i64", "={x0},{x0},~{x1},~{x2}", 1}
-                                  when "ad_sys_kevent"
-                                    {"{ i64, i64, i64, i64, i64, i64 }",
-                                     "={x0},={x1},={x2},={x3},={x4},={x5},{x0},{x1},{x2},{x3},{x4},{x5}", 6}
+                                  when "ad_sys_kevent64"
+                                    {"{ i64, i64, i64, i64, i64, i64, i64 }",
+                                     "={x0},={x1},={x2},={x3},={x4},={x5},={x6},{x0},{x1},{x2},{x3},{x4},{x5},{x6}", 7}
                                   else
                                     {"{ i64, i64, i64 }", "={x0},={x1},={x2},{x0},{x1},{x2}", 3}
                                   end
+      if name == "ad_sys_kevent64"
+        return false unless block[4] == "i64 %36, i64 %37, i64 %38, i64 %39, i64 %40, i64 %41, i64 %42"
+      end
       block[1] == result && block[3] == "#{registers},~{x16},~{x17},~{cc},~{memory}" &&
         block[4].gsub(/%\d+/, "%") == Array.new(inputs, "i64 %").join(", ")
     end
@@ -137,12 +173,12 @@ module AdamasV2
           args.matches?(/\Ai32 noundef %\d+\z/)
       when "ad_sys_kqueue"
         caller == "ad_reactor_open" && result == "i32" && args.empty?
-      when "ad_sys_kevent"
+      when "ad_sys_kevent64"
         return false unless result == "i32"
         if caller == "ad_reactor_update"
-          args.matches?(/\Ai32 noundef %\d+, ptr noundef %\d+, i32 noundef 1, ptr noundef null, i32 noundef 0, ptr noundef null\z/)
+          args.matches?(/\Ai32 noundef %\d+, ptr noundef %\d+, i32 noundef 1, ptr noundef null, i32 noundef 0, i32 noundef 0, ptr noundef null\z/)
         elsif caller == "ad_reactor_wait"
-          args.matches?(/\Ai32 noundef %\d+, ptr noundef null, i32 noundef 0, ptr noundef %\d+, i32 noundef %\d+, ptr noundef %\d+\z/)
+          args.matches?(/\Ai32 noundef %\d+, ptr noundef null, i32 noundef 0, ptr noundef %\d+, i32 noundef %\d+, (?:i32 noundef 1, ptr noundef null|i32 noundef 0, ptr noundef %\d+)\z/)
         else
           false
         end

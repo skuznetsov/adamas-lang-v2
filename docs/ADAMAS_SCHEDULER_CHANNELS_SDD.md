@@ -235,13 +235,23 @@ Ordinary scheduled programs use libc for the corresponding calls.
 | Channels, joins, yields, literal zero timeouts | None on their own |
 | Nonzero or dynamic durations | Continuous time −4, timebase −89, poll 417 |
 | Descriptor admission, fallback and cleanup | F_GETFL 406, poll 417, close 399 |
-| Descriptor waits | kqueue 362, kevent 363 |
+| Descriptor waits | kqueue 362, kevent64 369 |
 | Byte transfer | Read 396 and/or write 397 as used |
 
-The kqueue path pins the 32-byte Darwin event, its four-byte alignment,
-field offsets and the 16-byte timeout. Changes pass one input and no
-output buffer. Waits pass no changes, a bounded output array and a
-nullable timeout. The six arguments occupy x0 through x5.
+The [Darwin wait entry](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/syscalls.master#L534)
+uses the [48-byte event](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/event.h)
+with eight-byte alignment, a 64-bit tag and two zeroed extension words
+on input. Static assertions pin the layout, the 16-byte timespec and
+`KEVENT_FLAG_IMMEDIATE == 1`. The seven arguments occupy x0 through x6.
+Updates pass one change, no output, zero flags and a null timeout.
+Waits pass no changes and a bounded result array. For a zero budget
+x5 holds the immediate flag and x6 is null. Other waits pass zero
+flags and either a finite timespec or a null pointer for no deadline.
+The pre-optimization proof pins these call shapes, then checks the
+entire argument setup through the seven fixed-register assembly inputs.
+A different Clang lowering requires revalidation. The final object
+must use the admitted selector and the checked carry sequence.
+
 The [read, write, poll, flags and close entries](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/syscalls.master#L590-L626)
 are the non-cancelling variants. The flags query fixes x1 to F_GETFL (3)
 and x2 to zero. On a [BSD error](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/dev/arm/systemcalls.c#L496-L529)

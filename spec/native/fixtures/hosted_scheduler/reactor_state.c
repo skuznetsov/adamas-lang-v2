@@ -12,8 +12,8 @@
 #include <assert.h>
 
 static int opened, closed, released, changes, changes_error, fail_at, wait_error, close_error;
-static int queue = 90, open_error, returned, attempts;
-static struct kevent batch[8];
+static int queue = 90, open_error, returned, attempts, expected_ms;
+static struct kevent64_s batch[8];
 static int mock_create(void)
 {
     ++opened;
@@ -38,25 +38,32 @@ static ssize_t mock_read(int fd, void *buffer, size_t length)
     *(unsigned char *)buffer = (unsigned char)fd;
     return 1;
 }
-static int mock_event(int fd, const struct kevent *change, int n, struct kevent *out,
-                      int capacity, const struct timespec *timeout)
+static int mock_event(int fd, const struct kevent64_s *change, int n, struct kevent64_s *out,
+                      int capacity, unsigned flags, const struct timespec *timeout)
 {
     assert(fd == queue);
     if (n) {
-        assert(change && n == 1 && !out && !capacity && !timeout);
+        assert(change && n == 1 && !out && !capacity && !flags && !timeout);
+        assert(!change->ext[0] && !change->ext[1] && !change->fflags && !change->data);
         assert(change->flags == (EV_ADD | EV_ENABLE) || change->flags == EV_DELETE);
         if (++changes == fail_at) { errno = changes_error; return -1; }
         return 0;
     }
     assert(!change && out && capacity == 4);
-    if (timeout) assert(timeout->tv_sec == 0 && timeout->tv_nsec == 0);
+    assert(flags == (expected_ms == 0 ? KEVENT_FLAG_IMMEDIATE : 0u));
+    if (expected_ms > 0) {
+        assert(timeout && timeout->tv_sec == expected_ms / 1000);
+        assert(timeout->tv_nsec == (expected_ms % 1000) * 1000000L);
+    } else {
+        assert(!timeout);
+    }
     if (wait_error) { errno = wait_error; return -1; }
     if (returned <= capacity) memcpy(out, batch, (size_t)returned * sizeof(*out));
     return returned;
 }
 
 #define kqueue mock_create
-#define kevent(...) mock_event(__VA_ARGS__)
+#define kevent64(...) mock_event(__VA_ARGS__)
 #define close mock_close
 #define read mock_read
 #include "runtime.c"
@@ -81,12 +88,13 @@ static void setup(ad_run *r)
         ad_watch_io(r, t);
     }
     opened = closed = released = changes = changes_error = fail_at = 0;
-    wait_error = close_error = open_error = returned = attempts = 0;
+    wait_error = close_error = open_error = returned = attempts = expected_ms = 0;
 }
 static void event(ad_run *r, int id, int filter, int error)
 {
-    struct kevent *e = &batch[returned++];
-    EV_SET(e, r->fds[id], filter, error ? EV_ERROR : EV_EOF, 0, error, (void *)(uintptr_t)r->reactor.tags[id]);
+    struct kevent64_s *e = &batch[returned++];
+    EV_SET64(e, r->fds[id], filter, error ? EV_ERROR : EV_EOF, 0, error,
+             r->reactor.tags[id], 0, 0);
 }
 
 int main(void)
@@ -135,6 +143,11 @@ int main(void)
     assert(ad_reactor_prepare(&r, 0, 1, 0) == 1 && changes == 4);
     event(&r, 0, EVFILT_WRITE, 0);
     watches[1].revents = 0;
+    expected_ms = 1234;
+    assert(ad_reactor_wait(&r, watches, ids, 2, expected_ms) == 2);
+    assert(watches[0].revents == POLLOUT && !watches[1].revents);
+    watches[0].revents = 0;
+    expected_ms = -1;
     assert(ad_reactor_wait(&r, watches, ids, 2, -1) == 2);
     assert(watches[0].revents == POLLOUT && !watches[1].revents);
     /* A move also retires the old owner's tag. */

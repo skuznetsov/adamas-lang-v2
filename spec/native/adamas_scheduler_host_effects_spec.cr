@@ -3,6 +3,24 @@ require "../../src/adamas_v2/native/scheduler/host_effects"
 
 private HOST_FIXTURES = File.join(__DIR__, "fixtures/hosted_scheduler")
 
+private def scheduler_kevent64_helper_ir : String
+  manifest = JSON.parse(File.read(AdamasV2::SpecSupport.toolchain_manifest_path))
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("kevent64-ir") do |directory|
+    c_path = File.join(HOST_FIXTURES, "kernel_probe.c")
+    ir_path = File.join(directory, "kevent64.ll")
+    log = IO::Memory.new
+    root = File.expand_path("../../src/adamas_v2/native/scheduler", __DIR__)
+    args = manifest["link_arguments"].as_a.map(&.as_s).reject(&.starts_with?("-fuse-ld="))
+    args += %w(-O0 -fno-builtin -fstack-protector-all -fno-jump-tables -std=c11 -S -emit-llvm -Xclang -disable-O0-optnone)
+    args += ["-I", root, c_path, "-o", ir_path]
+    Process.run(manifest["tools"]["clang"]["path"].as_s, args, output: log, error: log).success?.should be_true, log.to_s
+    ir = File.read(ir_path)
+    helper = ir.match(/(?ms)^define internal i32 @ad_sys_kevent64\(.*?^\}/).try(&.[0])
+    helper.should_not be_nil, "Clang did not emit ad_sys_kevent64"
+    helper.not_nil!.sub(/\) #\d+ \{/, ") #0 {")
+  end
+end
+
 describe "protected no alloc scheduler calls on Darwin" do
   %w(f r w x).each do |name|
     it "rejects the #{name.upcase}_OK macro collision before publication" do
@@ -14,14 +32,14 @@ describe "protected no alloc scheduler calls on Darwin" do
 
   {"debug", "release"}.each do |mode|
     timer = [-4, -89, 417] # continuous clock, timebase and poll
-    read = [396, 399, 406, 417, 362, 363]
+    read = [396, 399, 406, 417, 362, 369]
     timed_read = read + [-4, -89]
     {
       "expiry" => timer, "timeouts" => timer, "deadlines" => timer,
       "direct" => read, "admission" => read, "typed_race" => timed_read,
       "events" => timed_read, "cancel" => timed_read,
       "writing" => read + [397], "heap_probe" => timed_read + [397],
-      "pressure" => timer + [399, 406, 397, 362, 363],
+      "pressure" => timer + [399, 406, 397, 362, 369],
     }.each do |name, selectors|
       it "limits syscall selectors and runs #{name} in #{mode}" do
         source = File.read(File.join(HOST_FIXTURES, "#{name}.adm"))
@@ -156,7 +174,7 @@ describe "protected no alloc scheduler calls on Darwin" do
             return read(p[0], &b, 1) != 1 || b != 42 || read(p[0], &b, 1) || close(p[0]);
         }
         C
-      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: [397, 399, 406, 417, 362, 363])
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: [397, 399, 406, 417, 362, 369])
     end
   end
 
@@ -247,17 +265,18 @@ describe AdamasV2::SchedulerHostEffects do
     end
   end
 
-  it "pins kqueue and kevent selectors, callers and exact update/wait arguments" do
+  it "pins kqueue and kevent64 selectors, callers and exact update/wait arguments" do
     profile = AdamasV2::SchedulerHostEffects.new(true, false, true, false, watch: true)
     ir = <<-'IR'
       define internal void @ad_reactor_open() #0 {
         %1 = call i32 @ad_sys_kqueue() #1
       }
       define internal i32 @ad_reactor_update(i32 noundef %0, ptr noundef %1) #0 {
-        %2 = call i32 @ad_sys_kevent(i32 noundef %0, ptr noundef %1, i32 noundef 1, ptr noundef null, i32 noundef 0, ptr noundef null) #1
+        %2 = call i32 @ad_sys_kevent64(i32 noundef %0, ptr noundef %1, i32 noundef 1, ptr noundef null, i32 noundef 0, i32 noundef 0, ptr noundef null) #1
       }
       define internal i32 @ad_reactor_wait(i32 noundef %0, ptr noundef %1, i32 noundef %2, ptr noundef %3, i32 noundef %4, ptr noundef %5) #0 {
-        %6 = call i32 @ad_sys_kevent(i32 noundef %0, ptr noundef null, i32 noundef 0, ptr noundef %3, i32 noundef %4, ptr noundef %5) #1
+        %6 = call i32 @ad_sys_kevent64(i32 noundef %0, ptr noundef null, i32 noundef 0, ptr noundef %3, i32 noundef %4, i32 noundef 1, ptr noundef null) #1
+        %7 = call i32 @ad_sys_kevent64(i32 noundef %0, ptr noundef null, i32 noundef 0, ptr noundef %3, i32 noundef %4, i32 noundef 0, ptr noundef %5) #1
       }
       define internal i32 @ad_reactor_close(i32 noundef %0) #0 {
         %9 = call i32 @ad_sys_close(i32 noundef %0) #1
@@ -265,36 +284,55 @@ describe AdamasV2::SchedulerHostEffects do
       define internal i32 @ad_sys_kqueue() #0 {
         %7 = call i64 asm sideeffect "mov x16, #362\0A\09svc #0x80\0A\09cneg x0, x0, cs", "={x0},~{x1},~{x16},~{x17},~{cc},~{memory}"() #2, !srcloc !7
       }
-      define internal i32 @ad_sys_kevent(i32 noundef %0, ptr noundef %1, i32 noundef %2, ptr noundef %3, i32 noundef %4, ptr noundef %5) #0 {
-        %8 = call { i64, i64, i64, i64, i64, i64 } asm sideeffect "mov x16, #363\0A\09svc #0x80\0A\09cneg x0, x0, cs", "={x0},={x1},={x2},={x3},={x4},={x5},{x0},{x1},{x2},{x3},{x4},{x5},~{x16},~{x17},~{cc},~{memory}"(i64 %6, i64 %7, i64 %9, i64 %10, i64 %11, i64 %12) #2, !srcloc !8
-      }
       define internal i32 @ad_sys_close(i32 noundef %0) #0 {
         %10 = call i64 asm sideeffect "mov x16, #399\0A\09svc #0x80\0A\09cneg x0, x0, cs", "={x0},{x0},~{x1},~{x16},~{x17},~{cc},~{memory}"(i64 %13) #2, !srcloc !10
       }
       attributes #0 = { noinline nounwind sspreq }
       IR
 
+    ir = ir.sub("define internal i32 @ad_sys_close", "#{scheduler_kevent64_helper_ir}\ndefine internal i32 @ad_sys_close")
+
     traps = Set(String).new
     profile.failure(ir, traps).should be_nil
-    traps.should eq(%w(ad_sys_close ad_sys_kqueue ad_sys_kevent).to_set)
+    traps.should eq(%w(ad_sys_close ad_sys_kqueue ad_sys_kevent64).to_set)
     AdamasV2::SchedulerHostEffects.new(false, false, false, false).failure(ir).should_not be_nil
+
+    update = "%2 = call i32 @ad_sys_kevent64(i32 noundef %0, ptr noundef %1, i32 noundef 1, ptr noundef null, i32 noundef 0, i32 noundef 0, ptr noundef null) #1"
+    immediate = "%6 = call i32 @ad_sys_kevent64(i32 noundef %0, ptr noundef null, i32 noundef 0, ptr noundef %3, i32 noundef %4, i32 noundef 1, ptr noundef null) #1"
+    ordinary = "%7 = call i32 @ad_sys_kevent64(i32 noundef %0, ptr noundef null, i32 noundef 0, ptr noundef %3, i32 noundef %4, i32 noundef 0, ptr noundef %5) #1"
     {
-      {"#362", "#361"}, {"#363", "#362"}, {"={x0},~{x1},~{x16}", "={x0},~{x16}"},
+      {"#362", "#361"}, {"#369", "#363"}, {"#369", "#368"}, {"={x0},~{x1},~{x16}", "={x0},~{x16}"},
       {"ad_reactor_open", "ad_execute"}, {"ad_reactor_close", "ad_execute"},
-      {"i32 noundef 1, ptr noundef null", "i32 noundef 2, ptr noundef null"},
-      {"i32 noundef 0, ptr noundef %3", "i32 noundef 1, ptr noundef %3"},
-      {"ptr noundef null, i32 noundef 0, ptr noundef %3", "ptr noundef %1, i32 noundef 0, ptr noundef %3"},
-      {"ptr noundef %3, i32 noundef %4, ptr noundef %5) #1", "ptr noundef %3, i32 noundef 0, ptr noundef %5) #1"},
-      {"ptr noundef %5) #1", "ptr noundef null) #1"},
-      {"={x5},{x0}", "={x4},{x0}"}, {"cneg x0, x0, cs", "cneg x0, x0, cc"},
+      {"ad_reactor_wait", "ad_step"},
+      {update, update.sub("i32 noundef 1, ptr noundef null", "i32 noundef 2, ptr noundef null")},
+      {update, update.sub("i32 noundef 0, ptr noundef null) #1", "i32 noundef 1, ptr noundef null) #1")},
+      {update, update.sub("i32 noundef 0, ptr noundef null) #1", "i32 noundef 0, ptr noundef %5) #1")},
+      {update, update.sub("ptr noundef %1, i32 noundef 1", "ptr noundef null, i32 noundef 1")},
+      {immediate, immediate.sub("i32 noundef 1, ptr noundef null", "i32 noundef 0, ptr noundef null")},
+      {immediate, immediate.sub("i32 noundef 1, ptr noundef null", "i32 noundef 1, ptr noundef %5")},
+      {ordinary, ordinary.sub("i32 noundef 0, ptr noundef %5", "i32 noundef 1, ptr noundef %5")},
+      {ordinary, ordinary.sub("i32 noundef 0, ptr noundef %5", "i32 noundef 0, ptr noundef null")},
+      {"={x5},={x6},{x0}", "={x4},={x6},{x0}"},
+      {"{x5},{x6},~{x16}", "{x5},{x5},~{x16}"},
+      {"i64 %41, i64 %42) #", "i64 %42, i64 %41) #"},
+      {"cneg x0, x0, cs", "cneg x0, x0, cc"},
     }.each do |from, to|
       profile.failure(ir.sub(from, to)).should_not be_nil, to
     end
-    injected = ir.sub(
-      "%6 = call i32 @ad_sys_kevent(i32 noundef %0, ptr noundef null, i32 noundef 0, ptr noundef %3, i32 noundef %4, ptr noundef %5) #1",
-      "%13 = call ptr @malloc(i64 noundef 64)\n        %6 = call i32 @ad_sys_kevent(i32 noundef %0, ptr noundef null, i32 noundef 0, ptr noundef %3, i32 noundef %4, ptr noundef %5) #1"
-    )
-    profile.failure(injected).should_not be_nil
+    swapped_flags_timeout = ir
+      .sub("%41 = load i64, ptr %20, align 8", "%41 = load i64, ptr %21, align 8")
+      .sub("%42 = load i64, ptr %21, align 8", "%42 = load i64, ptr %20, align 8")
+    profile.failure(swapped_flags_timeout).should_not be_nil
+    narrow_flags = ir
+      .sub("i32 noundef %5, ptr noundef %6) #0", "i16 noundef %5, ptr noundef %6) #0")
+      .sub("%13 = alloca i32, align 4", "%13 = alloca i16, align 2")
+      .sub("store i32 %5, ptr %13, align 4", "store i16 %5, ptr %13, align 2")
+      .sub("%32 = load i32, ptr %13, align 4", "%32 = load i16, ptr %13, align 2")
+      .sub("%33 = zext i32 %32 to i64", "%33 = zext i16 %32 to i64")
+    profile.failure(narrow_flags).should_not be_nil
+    profile.failure(ir.gsub("ad_sys_kevent64", "ad_sys_kevent")).should_not be_nil
+    profile.failure(ir.sub(ordinary,
+      "%14 = call ptr @malloc(i64 noundef 64)\n        #{ordinary}")).should_not be_nil
   end
 
   it "allows reactor close only with watches, while retaining descriptor close" do

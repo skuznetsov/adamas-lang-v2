@@ -81,7 +81,7 @@ describe "scheduler I/O wait tracking" do
         C
 
       AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client,
-        scheduler_selectors: [362, 363, 396, 399, 406, 417, -4, -89], profile: true)
+        scheduler_selectors: [362, 369, 396, 399, 406, 417, -4, -89], profile: true)
     end
 
     it "stops scanning after cancellation and reuses the reader slot in #{mode}" do
@@ -169,7 +169,7 @@ describe "scheduler I/O wait tracking" do
         C
 
       AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client,
-        scheduler_selectors: [362, 363, 396, 399, 406, 417], profile: true)
+        scheduler_selectors: [362, 369, 396, 399, 406, 417], profile: true)
     end
 
     it "keeps a second reader registered when its sibling is canceled in #{mode}" do
@@ -223,7 +223,7 @@ describe "scheduler I/O wait tracking" do
         C
 
       AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client,
-        scheduler_selectors: [362, 363, 396, 397, 399, 406, 417], profile: true)
+        scheduler_selectors: [362, 369, 396, 397, 399, 406, 417], profile: true)
     end
   end
 

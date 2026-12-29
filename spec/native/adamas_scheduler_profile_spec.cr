@@ -8,7 +8,7 @@ describe "native scheduler execution profile" do
       AdamasV2::SpecSupport::HostedCleanup.check(mode, "c",
         File.read(File.join(PROFILE_FIXTURES, "profile.adm")),
         File.read(File.join(PROFILE_FIXTURES, "profile.c")),
-        scheduler_selectors: [362, 363, 396, 397, 399, 406, 417], profile: true,
+        scheduler_selectors: [362, 369, 396, 397, 399, 406, 417], profile: true,
         interposer: File.join(PROFILE_FIXTURES, "heap_observe.c"))
     end
   end

@@ -8,7 +8,7 @@ describe "persistent scheduler readiness" do
       AdamasV2::SpecSupport::HostedCleanup.check(mode, "c",
         File.read(File.join(REACTOR_FIXTURES, "reactor.adm")),
         File.read(File.join(REACTOR_FIXTURES, "reactor.c")),
-        scheduler_selectors: [362, 363, 396, 397, 399, 406, 417], profile: true,
+        scheduler_selectors: [362, 369, 396, 397, 399, 406, 417], profile: true,
         interposer: File.join(REACTOR_FIXTURES, "heap_observe.c"))
     end
   end

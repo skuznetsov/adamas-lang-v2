@@ -21,7 +21,7 @@ static struct AD_METRICS counters;
 
 static int opened, closed, changes, waits, reads, expect_blocking;
 static int wait_result, event_count, read_result[AD_ADMISSION_FDS];
-static struct kevent events[4];
+static struct kevent64_s events[4];
 
 static int mock_create(void)
 {
@@ -55,19 +55,18 @@ static ssize_t mock_read(int fd, void *buffer, size_t length)
     return result;
 }
 
-static int mock_event(int fd, const struct kevent *change, int n,
-                      struct kevent *out, int capacity,
+static int mock_event(int fd, const struct kevent64_s *change, int n,
+                      struct kevent64_s *out, int capacity, unsigned flags,
                       const struct timespec *timeout)
 {
     assert(fd == 90);
     if (n) {
-        assert(change && n == 1 && !out && !capacity && !timeout);
+        assert(change && n == 1 && !out && !capacity && !flags && !timeout);
         ++changes;
         return 0;
     }
     assert(!change && out && capacity >= 2);
-    assert((timeout == NULL) == expect_blocking);
-    if (timeout) assert(timeout->tv_sec == 0 && timeout->tv_nsec == 0);
+    assert(!timeout && flags == (expect_blocking ? 0u : KEVENT_FLAG_IMMEDIATE));
     ++waits;
     if (wait_result) return wait_result;
     assert(event_count <= capacity);
@@ -85,7 +84,7 @@ static int mock_poll(struct pollfd *fds, nfds_t count, int ms)
 
 /* Route the real reactor through the controlled host above. */
 #define ad_sys_kqueue mock_create
-#define ad_sys_kevent mock_event
+#define ad_sys_kevent64 mock_event
 #define ad_sys_close mock_close
 #define ad_sys_flags mock_flags
 #define ad_sys_read mock_read
@@ -157,8 +156,8 @@ static uint64_t tag_for(int id)
 
 static void add_event(int index, int id, uint64_t tag, int flags, int error)
 {
-    EV_SET(&events[index], 10 + id, EVFILT_READ, (short)flags, 0, error,
-           (void *)(uintptr_t)tag);
+    EV_SET64(&events[index], 10 + id, EVFILT_READ, (short)flags, 0, error,
+           tag, 0, 0);
 }
 
 static void setup(ad_run *r, int active_waiters, int dormant)

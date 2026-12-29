@@ -1012,6 +1012,14 @@ thread. A long-lived service keeps the invocation alive across requests.
   One registration per descriptor combines the current read and write
   directions. Darwin uses one [kevent filter](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/kqueue.2.html)
   per direction without `EV_CLEAR`. A direction change retags the set.
+  Darwin updates and waits on a queue all use `kevent64`. A zero
+  remaining budget, including an expired timer, requests
+  [immediate polling](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/kqueue.2)
+  with no timespec. A positive budget still uses a finite timeout.
+  A wait without a deadline passes zero flags and a null timeout.
+  Changing the time spent in the kernel can change the set of ready
+  sockets at the next sample. The scheduler still observes every
+  required boundary and resolves a given batch in the same order.
 * Gather parked transfers and listener arms in task-slot and arm order.
   Reconcile changed subscriptions before reading the remaining timer
   budget. During zero-time checks an inactive descriptor can stay
@@ -1045,7 +1053,10 @@ The run holds two masks, a serial, a queue number and one tag per
 descriptor in the signature (32 + 8 × count bytes on the checked ABIs).
 Only the tags of active registrations are initialized. The 65,536-byte
 run cap still applies. Event buffers use separate bounded automatic
-storage. The queue consumes a kernel descriptor and kernel memory.
+storage. The Darwin output array reserves two 48-byte events per
+admitted descriptor, up to 6,144 bytes for 64 descriptors. This is
+2,048 bytes more at full capacity than the former 32-byte layout.
+The queue consumes a kernel descriptor and kernel memory.
 The closed `no alloc` contract concerns user-space execution of the
 generated export. See the [ABI checks](ADAMAS_SCHEDULER_CHANNELS_SDD.md#darwin-kernel-calls-and-trust-boundary)
 and the [socket and adversarial tests](../spec/native/adamas_scheduler_reactor_spec.cr).

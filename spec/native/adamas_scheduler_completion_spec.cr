@@ -62,7 +62,7 @@ describe "completion-order task settlement" do
       }
       C
     AdamasV2::SpecSupport::HostedCleanup.check("release", "c", source, client,
-      scheduler_selectors: [362, 363, 396, 397, 399, 406, 417])
+      scheduler_selectors: [362, 369, 396, 397, 399, 406, 417])
   end
 
   it "overlaps processing with the second read across all 64 small arrival schedules" do
