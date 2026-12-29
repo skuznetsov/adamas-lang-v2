@@ -49,6 +49,8 @@ client CPU, reply latency and the timing of an unchanged server.
 streams and early reads of replies under a common deadline.
 [Spin and independent timers](#io-timer) match the actual delay
 before the first receive poll and check the effect of client sleep.
+[Background CPU load](#io-load) compares server wake-up and validation
+at matched delays before poll, including recovery after unloading.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -4484,6 +4486,152 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     separately from the timer effect. Refresh on any change to
     compiler, runtime, instrumentation, traffic, OS or hardware.
     These timings cover one shared M2 Max on macOS 26.7.3.
+
+<a id="io-load"></a>
+
+51. **Vary runnable CPU work at equal client delay.** On this
+    shared M2 Max, nine additional workers delayed the typical
+    Adamas wait exit. Twelve moved it earlier. Both raised the
+    time to validate the replies. The two loads consumed nearly
+    the same background CPU time. A single utilization number
+    cannot predict the result. Keep the scheduler unchanged.
+
+    **Control the load.** Reuse step 50's linked binaries, four
+    Unix streams, 128 µs pause, 16 priming rounds and 112 measured
+    rounds per call. In each of three sets of four repetitions,
+    bracket four loads with zero added workers. Balance load
+    positions and transitions within each set. Shuffle server and
+    measurement order across repetitions and hold both fixed
+    within each repetition. Balance the order of immediate poll,
+    fixed spin and the timer/replay pair. Measure trace, ordinary
+    and client CPU separately. Zero includes other machine work.
+
+    Added CPU is the sum of worker thread CPU divided by wall
+    time. Busy includes all processes, scaled to twelve logical
+    CPUs. Both are medians over the twelve windows per setting.
+    Worker and process readings differed by at most 0.017 CPU.
+    Start and stop overhead occupied less than 1% of each
+    measured window. No CPU affinity or frequency control.
+
+    **Match the first poll.** Spin for 12 µs after the last send
+    return. Keep an ordinal only if the six actual pre-poll
+    intervals span at most 42 ns and all six earliest positive
+    returns pass step 47's full-set rule. Keep negative offsets.
+    Adamas retained 1,133 of 1,344 ordinals. Delay p50 was 12 µs
+    throughout. Times below are µs. Exit and last write start at
+    the last send return. From first starts at first send entry
+    and ends at exit. Δ is the median of per-repetition median
+    paired changes in exit against opening zero. Later counts
+    positive repetitions. Column levels are marginal medians
+    except where marked p95.
+
+    | Workers | Added CPU | Busy | Exit | Exit p95 | Δ | Later | From first | Last write |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 0 | 0.00 | 5.79 | 5.542 | 7.125 | 0.000 | 0/12 | 7.791 | 9.875 |
+    | 3 | 2.99 | 8.92 | 5.875 | 12.042 | +0.448 | 8/12 | 8.583 | 10.541 |
+    | 6 | 5.95 | 11.48 | 8.208 | 20.167 | +1.781 | 10/12 | 11.459 | 23.458 |
+    | 9 | 8.10 | 12.00 | 16.458 | 248.167 | +10.812 | 11/12 | 21.209 | 23.875 |
+    | 12 | 8.00 | 12.00 | 1.417 | 18.125 | −3.594 | 2/12 | 6.541 | 8.583 |
+    | 0 after | 0.00 | 5.86 | 5.500 | 7.583 | −0.458 | 4/12 | 7.625 | 9.916 |
+
+    All three sets agreed on the signs at nine and twelve. With
+    exact nanosecond equality (1,118 ordinals), Δ was +10.802
+    and −3.563. Without a time filter (1,226), it was +10.812
+    and −3.573. Dropping repetition zero, which overlapped a
+    final file status check, gave +10.999 and −3.416. Measuring
+    from first send reduced the twelve-worker change to −1.115.
+    The send span itself grew from 2.292 to 4.667 µs.
+
+    **Challenge the comparison across servers.** At nine workers
+    the first return met the full-set rule in 1,334 Adamas
+    rounds, 754 Go, 504 Tokio and 359 step 42 out of 1,344 each.
+    Go had 349 immediate returns and 195 late entries. Tokio had
+    827 returns classified as other events. Step 42 had 956
+    immediate returns. A comparison restricted to full returns
+    selects substantially different populations.
+
+    As a follow-up, match the delay across **all four servers
+    and all six windows** within 42 ns, with no wait filter.
+    W is first server write return from last send return in
+    990 shared trace ordinals. V is validation from first send
+    in 981 shared ordinary ordinals. Numbers after W and V are
+    worker counts. After is closing zero. Go 1.27.5 uses one P.
+    Rust 1.100.1 runs Tokio 1.55.1 on one thread.
+
+    | Server | W0 | W9 | W12 | V0 | V9 | V12 | After | V9 p95 | V12 p95 |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Adamas | 8.500 | 21.291 | 6.084 | 17.791 | 38.333 | 25.208 | 17.583 | 606.709 | 106.292 |
+    | Go | 8.667 | 20.105 | 6.250 | 20.500 | 28.542 | 26.000 | 19.042 | 692.417 | 80.958 |
+    | Rust / Tokio | 7.250 | 20.333 | 4.125 | 18.417 | 38.875 | 25.042 | 18.291 | 168.750 | 63.625 |
+    | Step 42 | 8.208 | 21.438 | 6.146 | 17.792 | 35.458 | 23.584 | 17.916 | 733.959 | 56.500 |
+
+    Nine workers delayed the first write on every server.
+    Twelve moved it earlier, yet ordinary validation stayed
+    slower than opening zero on all four. Go had the shortest
+    median validation with nine workers, Tokio the shortest
+    p95. Server writes and ordinary validation use different
+    executions. Do not subtract them to infer client cost.
+
+    **Repeat the timer comparison.** At each load request 8 µs
+    on an independent timer and replay the measured vector by
+    ordinal in a subsequent spin. Require both earliest full
+    returns and at most 42 ns actual delay difference. T and S
+    give Adamas median exits from the last send. Δ compares
+    timer minus spin, Earlier counts negative repetitions.
+    Delay p95 includes all timer trace rounds. Poll Δ separately
+    compares step 43 minus step 42 ordinary validation by ordinal
+    with immediate poll and no added delay.
+
+    | Workers | Pairs | T | S | Δ | Earlier | Delay p95 | Poll Δ |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 0 | 1,337 | 1.584 | 5.292 | −3.625 | 12/12 | 16.250 | +1.438 |
+    | 3 | 1,329 | 1.667 | 6.208 | −4.448 | 12/12 | 18.333 | +2.021 |
+    | 6 | 1,298 | 3.708 | 7.584 | −2.813 | 7/12 | 37.292 | −0.605 |
+    | 9 | 1,265 | 3.583 | 22.791 | −16.844 | 10/12 | 1010.541 | +0.115 |
+    | 12 | 1,181 | 1.625 | 1.458 | −0.021 | 6/12 | 51.209 | +0.052 |
+    | 0 after | 1,318 | 1.667 | 5.625 | −3.875 | 11/12 | 16.459 | +0.042 |
+
+    The pooled timer advantage nearly vanished at twelve and
+    returned after unloading. The sets disagreed at six and
+    twelve. At twelve the paired changes by set were +0.021,
+    −2.876 and −0.021 µs. At nine, only 31.6% of pairs had both exits
+    by the shorter delay. The large difference includes rounds
+    where poll could affect the server. Matching timer to timer
+    against opening zero retained just 6 ordinals at nine and
+    22 at twelve. Sorting within repetitions without reuse kept
+    132 and 345, giving +0.365 and −0.417 µs while sacrificing
+    ordinal identity. These sparse subsets cannot establish a
+    timer-only load curve. The immediate-poll gap also changed
+    between opening and closing zero. Paired validation shifted
+    by −1.469 µs for step 43 and −0.021 for step 42.
+
+    **Linked arm64 and checks.** The separate worker runs 8,192
+    dependent iterations of `madd` and `eor` with `lsr #23`
+    between acquire loads. Step 50's timer and spin still reach
+    the same client poll at `0x1000020d4`. Adamas uses selector
+    369 vs 363 for step 42. The normalized read, read-progress
+    and write bodies matched. Go uses `runtime.kevent` and Tokio
+    calls `kevent` through Mio. These are user-space timestamps
+    around the calls. They cannot identify a kernel scheduling
+    decision, a core class or the exact instant of readiness.
+
+    All 3,456 calls checked 1,769,472 replies and 13,824 EOFs.
+    The pinned compilers reproduced 12 release objects and headers
+    byte for byte with only stack guard data imported. Both
+    workload functions retain `no alloc`. The observed exports
+    kept allocation and release counters flat. A separate heap
+    probe passed positive controls and 24 calls. Controlled runs
+    matched 1,840,445 FIFO turns including 96 cancellations,
+    1,123 short and 553 overflow outcomes. All 12 runtime mutants
+    were rejected. Sixteen client cases passed at O0, O2 and
+    under ASan/UBSan. This scope excludes host setup, diagnostic
+    builds, other runtimes, kernel allocation and untested races.
+
+    Next separate runnable thread count from consumed CPU time
+    with equal measured CPU budgets at nine and twelve workers.
+    Keep the two zero controls and the common write sample.
+    Refresh on compiler, runtime, instrumentation, traffic, OS
+    or hardware changes. This run used macOS 26.7.3 on one host.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
