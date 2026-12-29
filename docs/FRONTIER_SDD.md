@@ -41,6 +41,8 @@ waiting, the first dispatch and the last enqueue in a group.
 decoding and FIFO publication after kernel return.
 [Read attempts](#io-retry) separate a first EAGAIN from the successful
 retry for the same byte and measure how often each path occurs.
+[Send to reply](#io-latency) compares the first wait return, reply
+writes and client observations for the same group of ready sockets.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -3968,6 +3970,120 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     and returned group sizes. Retain the split-send control and the
     same byte oracle. Refresh after scheduler, compiler, SDK, kernel,
     hardware or traffic changes. Linux timings remain open.
+
+<a id="io-latency"></a>
+
+47. **Measure send to reply at equal wake groups.** On four
+    persistent Unix streams, Adamas reached its last successful
+    write in 8.292 µs vs 8.250 µs at step 42. The larger difference
+    came between that write and the client's first successful
+    receive, 4.375 vs 2.833 µs. Keep the scheduler unchanged.
+
+    **Match the first return.** Use the step 42 and 43 binaries
+    from the Darwin study on an M2 Max. Run all 24 host orders in
+    each of two series. Prime 16 of 128 single-byte exchanges per
+    socket. After a 128 µs pause, check writability once and send
+    four requests consecutively. Start the clock just before the
+    first send. Match by series, repetition and exchange ordinal.
+    Require a wait entered after the previous last write and before
+    this send, with all four reads pending. The first positive
+    return must contain exactly the same four read events before
+    the first reply. Never substitute a later complete return.
+
+    The table shows cumulative median µs on 5,060 of 5,376 aligned
+    exchanges. The wait clock follows the system call wrapper and
+    precedes event decoding. Write clocks follow successful writes.
+    The peer polls all sockets, reads ready descriptors in index
+    order and checks all four bytes.
+
+    | Host | Wait exit | First write | Last write | First receive | All checked |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | Step 42 | 4.458 | 6.917 | 8.250 | 11.125 | 12.333 |
+    | Adamas | 4.583 | 7.042 | 8.292 | 12.708 | 13.875 |
+    | Go 1.27.5, one P | 4.875 | 8.125 | 12.584 | 14.292 | 17.208 |
+    | Rust 1.100.1, Tokio 1.55.1, current thread | 4.875 | 6.833 | 11.021 | 15.458 | 17.208 |
+
+    All stamps use the Mach absolute timebase. Adamas verifies
+    actual read watches. Go and Tokio track pending application
+    reads. Neither a pending read nor a blocking-capable wait proves
+    sleep. The write boundaries include different wrapper costs.
+    The peer can observe a byte before its writer records success.
+
+    **Locate the gap.** Measure intervals within each exchange.
+    From last write to final check, step 42 took 4.041 µs vs 5.542
+    at step 43. This interval grew in 42 of 48 paired calls. From first
+    receive to final check the medians were 1.208 and 1.209 µs.
+    Requiring all sends to have returned before wait exit kept
+    5,055 matches and the same last-write-to-check medians. With
+    per-socket writable checks and ordered reads, both versions
+    wrote last at 9.833 µs on 3,752 matched groups. The interval
+    after that write was 5.583 vs 7.250 µs.
+
+    **Challenge the timing explanation.** When the client finished
+    checking the previous group, the server had already entered the
+    next wait in 5,022 of 5,059 observations at step 43 vs one at
+    step 42. In 5,115 three-way Adamas matches,
+    sampling with a zero timespec on the same `kevent64` interface
+    moved wait entry from 2.125 to 42.917 µs after the preceding
+    write. The interval from last write to final check fell from
+    5.542 to 4.000 µs.
+
+    In a separate diagnostic, keep immediate sampling and spin for
+    0, 2, 5, 10 or 40 µs before the next infinite wait. Add the
+    zero-timespec control and require two adjacent full groups in
+    all six runs. Of 5,328 pairs, 4,835 qualified. With a 40 µs
+    spin the next entry came at 41.875 µs vs 43.375 µs for the
+    zero timespec. The client interval after the write grew to
+    8.167 µs vs 5.417 without spinning and 4.042 with the zero
+    timespec. Spinning changes CPU competition and failed to
+    reproduce the benefit. Kernel scheduling remains unresolved.
+
+    **Change the traffic.** Send to socket 0, wait another 32 µs
+    and send to the other three. In 1,722 matches where only socket
+    0 returned first, Adamas wrote first at 9.208 µs vs 32.542 at
+    step 42 and last at 51.292 vs 51.250 µs. Go and Tokio wrote
+    last at 42.833 and 46.042 µs. Later wake groups may differ.
+
+    Ordinary hosts have no internal timing hooks. These medians of
+    48 call means cover all 112 measured exchanges per call from
+    first send to final check in µs, including any split delay.
+
+    | Sockets | Pause µs | Sends | Step 42 | Adamas | Go | Rust / Tokio |
+    | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+    | 4 | 128 | Consecutive | 13.13 | 14.62 | 18.26 | 17.43 |
+    | 4 | 128 | Split | 49.56 | 58.26 | 47.12 | 51.23 |
+    | 16 | 32 | Consecutive | 92.66 | 37.42 | 38.08 | 34.31 |
+    | 16 | 512 | Consecutive | 37.65 | 38.84 | 39.24 | 35.81 |
+
+    **Linked arm64.** Step 42 uses selector 363 and step 43 uses
+    369. Only immediate samples pass flag 1. Blocking waits pass
+    zero. The four-reader read, poll, wake and write wrappers
+    match after address normalization. Both write progress bodies
+    have 168 instructions. Six relocated loads refer to identical
+    constants. Go reaches `kevent` through the runtime libc bridge
+    and writes through the poll descriptor. Tokio uses Mio's
+    `kevent` and the Unix stream's `send`. Diagnostic disassembly
+    confirms the clock positions. It cannot reveal kernel policy.
+
+    **Checks and scope.** The 2,880 ordinary calls across 13 cases
+    checked 2,580,480 replies and 20,160 EOFs including the private
+    control. Twelve ordinary and profiled objects and headers
+    reproduced byte for byte. Worker and root retain `no alloc`.
+    Only stack guard data was imported. Export heap counts stayed
+    flat and the separate 24-call probe passed positive controls.
+    This covers the exercised Adamas exports. It excludes observer
+    code, host setup, kernel memory and the other runtimes.
+
+    Controlled tests matched 1,840,445 FIFO turns, including arrival
+    cases with 1,123 short reads, 553 overflows and 96 cancellations.
+    Reusing a sample across an effect changed 32 outcomes, including
+    partial EOF becoming success. All 12 sanitizer mutations were
+    rejected. Preserve observation boundaries. Matching favors
+    coalesced arrivals. With fewer probes under different load,
+    the small last-write difference changed sign between series.
+    Next hold the server fixed and compare client poll with
+    bounded nonblocking receives. Refresh after compiler, scheduler,
+    OS, hardware, probe or traffic changes. Linux timing remains open.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
