@@ -39,6 +39,8 @@ the effect of request timing on a four-socket workload.
 waiting, the first dispatch and the last enqueue in a group.
 [Fixed wake batches](#io-wake) separate successful reads, event
 decoding and FIFO publication after kernel return.
+[Read attempts](#io-retry) separate a first EAGAIN from the successful
+retry for the same byte and measure how often each path occurs.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -3858,6 +3860,114 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     same arrival controls. Keep partial EOF, cancellation and competing
     errors in that comparison. Refresh after changes to the scheduler,
     compiler, SDK, kernel, machine or traffic.
+
+<a id="io-retry"></a>
+
+46. **Price the first EAGAIN and its successful retry.** On four
+    persistent Unix stream sockets the first attempt cost Adamas
+    251 ns and the successful retry cost 409 ns. The first call
+    accounted for 37.4% of the two timed intervals. Waiting for
+    readiness, rescheduling and FIFO publication are outside both.
+    The scheduler remains at step 43. This is a measurement on a
+    shared M2 Max running macOS 26.7.3 at checkout `11a21032`.
+
+    **Match the byte.** Send 128 deterministic request bytes per
+    socket and check 128 one-byte replies. Prime 16 requests before
+    launch. Then send 1, 4 or 16 bytes per socket every time the
+    previous group drains, with a 32 µs pause before each group.
+    Workers still read and reply one byte at a time. For each of
+    16 repetitions, keep the same socket and byte ordinal only if
+    all three runtimes and their adjacent-clock controls recorded
+    exactly EAGAIN followed by the expected byte. Subtract the empty
+    mean from each live mean before taking medians. A first hit,
+    interruption or extra attempt cannot enter that pair. Keep
+    denominators for the other paths. Diagnostics can affect arrivals.
+
+    | Four sockets, 1 B per send | EAGAIN ns | Retry ns | Pair ns | Preloaded hit ns |
+    | --- | ---: | ---: | ---: | ---: |
+    | Adamas | 251 | 409 | 658 | 355 |
+    | Go 1.27.5, one P | 314 | 762 | 1,077 | 340 |
+    | Rust 1.100.1, Tokio 1.55.1, current thread | 336 | 527 | 847 | 369 |
+
+    All 7,168 possible pairs matched here. Aggregate each column
+    independently. Timing only one role per Adamas run gave 244 ns
+    for EAGAIN and 415 ns for the retry. Preloading all 128 requests
+    before launch produced zero misses. The last column uses that
+    separate control with the same 16-byte warm-up. It does not
+    estimate a saving from skipping a call.
+
+    **Change the send size at fixed volume.** With four sockets,
+    Adamas incurred 100, 25 and 6.25 misses per 100 delivered bytes
+    at 1, 4 and 16 bytes per send. Miss work fell from 251 to 67
+    to 16 ns per byte. Successful calls, including direct hits, cost
+    409, 399 and 390 ns per byte. Each case delivered 448 measured
+    bytes. Larger sends also reduce peer calls and barriers.
+
+    **Ordinary hosts.** The peer times each burst from before its
+    first writable check through its last verified reply. Exclude
+    the pause, sum the active intervals and divide by 112 logical
+    rounds. One round carries a byte in each direction per socket.
+    These are median µs per round across two independently shuffled
+    series of all 24 host orders. They include overlapping work.
+
+    | Sockets | B per send | Step 42 | Adamas | Go | Rust / Tokio |
+    | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 1 | 1 | 7.61 | 7.39 | 10.01 | 10.11 |
+    | 4 | 1 | 13.91 | 17.07 | 21.21 | 20.96 |
+    | 4 | 4 | 7.79 | 8.33 | 11.51 | 9.99 |
+    | 4 | 16 | 4.73 | 5.03 | 7.74 | 7.94 |
+    | 16 | 1 | 93.97 | 45.50 | 50.22 | 35.17 |
+    | 16 | 4 | 77.36 | 23.17 | 34.83 | 33.58 |
+    | 16 | 16 | 62.92 | 17.24 | 29.75 | 30.50 |
+
+    **Challenge the four-reader explanation.** At 32 µs the
+    ordinary Adamas medians moved from 14.75 to 18.10 µs between
+    series. Step 42 measured 13.05 and 13.99. Removing the pause
+    reversed their order between series. With a 128 µs pause, the
+    profile medians were 446 vs 448 retries in both series. Step 42
+    still took 16.12 vs 17.47 µs and 16.56 vs 18.61 µs. On 7,127
+    paired ordinals shared by both versions and both clock modes,
+    step 42 spent 724 ns in the two calls vs 612 ns today. The
+    measured read costs and retry counts alone do not explain the
+    regression. Delaying sockets 2–4 by another 32 µs yielded 48.65
+    vs 58.87 µs including that delay. At 16 readers with single-byte
+    sends, Tokio completed rounds faster despite similar read-pair
+    costs (749 ns vs 735 ns). The order reversed for larger sends.
+
+    **Linked arm64.** Adamas calls Darwin `read_nocancel` through
+    selector 396 and tests −35 with `cmn`. A pending read can
+    register a watch and re-enter the same progress routine from the
+    ordered poll pass. Step 42 and step 43 have matching normalized
+    read, progress, poll and wake instructions at four sockets.
+    Their wait routines differ. Go's `syscall.read` uses its runtime
+    bridge and checks errno 35. Tokio reaches the standard Unix
+    stream through Mio, calls `recv` with flags zero and maps errors
+    before updating readiness. The literal 0x23 in that update masks
+    readiness bits. The probes time different synchronous wrappers.
+    Linked diagnostic disassembly confirmed clock placement.
+
+    **Checks.** The 2,496 ordinary calls checked 1,941,504 replies,
+    sums, transcripts and 15,168 EOFs. Separate runs covered 208
+    profiles and 1,664 diagnostics. The trace checker rejected 30
+    corruptions and kept interruptions and repeated misses outside
+    the primary estimate. Twelve normal and profiled objects and
+    headers reproduced byte for byte with only the installed linker
+    digest updated locally. Worker and root retained `no alloc`.
+    Only stack guard data was imported. Export heap counters stayed
+    flat and the 24-call heap probe passed its positive controls.
+    Hosts, diagnostic builds, kernel memory and other runtimes are
+    outside this guarantee.
+
+    Three controlled suites matched 1,840,445 FIFO turns. The arrival
+    suite included 1,123 short reads, 553 overflows and 96 cancellations.
+    Reusing an observation across an effect changed 32 outcomes,
+    including a partial EOF becoming success. Twelve sanitizer
+    mutations were rejected. Keep the first read and every observation
+    boundary. Next compare both versions from the first peer send
+    through wait return, first reply and last reply at matched waiter
+    and returned group sizes. Retain the split-send control and the
+    same byte oracle. Refresh after scheduler, compiler, SDK, kernel,
+    hardware or traffic changes. Linux timings remain open.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
