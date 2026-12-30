@@ -587,7 +587,7 @@ describe AdamasV2::CompileCommand do
         comparison = result["comparison"]
         comparison["status"].as_s.should eq("unavailable")
         comparison["code"].as_s.should eq({"secondary" => "BackendFailure", "unchecked" => "NoAllocNotProved", "mismatch" => "VariantMismatch"}[failure])
-        %w(native run_bytes_saved frame_words_saved).each { |key| comparison[key]?.should be_nil }
+        %w(native run_bytes_saved task_array_bytes_saved frame_words_saved).each { |key| comparison[key]?.should be_nil }
       end
     end
   end

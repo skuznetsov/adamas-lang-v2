@@ -1,4 +1,5 @@
 require "./program"
+require "./run_storage"
 require "./memory_layout"
 require "./payloads"
 require "./module_types"
@@ -89,6 +90,7 @@ module AdamasV2
         # Avoid duplicating the local switch in straight-line or solo code.
         quantum = fuse && @has_spawn && @has_loop
         io << "#define AD_IO_SPAN 1\n" if quantum && (@has_read || @has_write)
+        @storage.emit(io, admission_fds, @has_mux) if no_alloc?
         io << RUNTIME << "\n"
         if @has_io || replay?
           io << "static int ad_slot_access(int index) {\n"

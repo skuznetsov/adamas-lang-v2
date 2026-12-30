@@ -88,11 +88,17 @@ module AdamasV2
       end.to_a
     end
 
+    private def task_array_bytes(output : ExplainOutput) : Int32
+      layout = output.report.memory
+      layout.task_capacity * layout.task_bytes
+    end
+
     private def comparison
       if code = @unavailable
         {status: "unavailable", code: code}
       elsif native = @native
         {status: "measured", scope: "whole_variant", native: native.payload,
+         task_array_bytes_saved: task_array_bytes(@current) - task_array_bytes(native),
          run_bytes_saved: @current.report.memory.run_bytes - native.report.memory.run_bytes,
          frame_words_saved: @current.report.frame_words - native.report.frame_words}
       end
@@ -141,6 +147,8 @@ module AdamasV2
         bytes = report.memory.run_bytes - native.report.memory.run_bytes
         words = report.frame_words - native.report.frame_words
         io.puts "  Replay to native, whole build including replay bookkeeping"
+        slots = task_array_bytes(native)
+        io.puts "  Task array  #{slots} bytes (#{change(task_array_bytes(@current) - slots, "byte")})"
         io.puts "  ad_run  #{native.report.memory.run_bytes} bytes (#{change(bytes, "byte")}), largest frame  #{native.report.frame_words} words (#{change(words, "word")})"
       end
     end

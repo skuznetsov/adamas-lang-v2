@@ -20,6 +20,7 @@ fixed memory and the allocation proof. [Check CI limits](#checking-scheduled-bui
 to enforce budgets and preserve existing guarantees. [Save a baseline](#saving-scheduler-baselines)
 to check a new build without retaining a previous source tree.
 [Inspect retained awaits](#suggestions-for-retained-awaits) for advice and memory estimates.
+The [static scheduler layout](#static-scheduler-storage) bounds private storage after lowering.
 Task-local input uses [typed task results and bounded reads](#typed-worker-values).
 The scheduler supports lexical task scopes, typed worker failures, first-success races,
 scripted replay, ordered settlement, nested continuations, results in
@@ -949,11 +950,12 @@ and unused helper validation. These sizes describe fixed storage.
 Live task counts, total stack use, process RSS and elapsed time remain
 outside the report.
 
-On Darwin ARM64 release, the record example uses 61,312 bytes for
-`ad_run`, including 64 tasks of 640 bytes and a 16,384-byte pool.
-The largest assigned frame uses 22 of 64 words. Separately, the
+With [static storage](#static-scheduler-storage) on Darwin ARM64 release,
+the record example uses 1,384 bytes for `ad_run`, including four task
+slots of 304 bytes and a four-byte pool. The largest assigned frame uses
+22 of 22 words. Separately, the
 [profiled meter](../spec/native/fixtures/hosted_scheduler/profile.adm)
-reports 60,016 bytes, matching the C client's `metrics.run_bytes`.
+reports 528 bytes, matching the C client's `metrics.run_bytes`.
 The [frame test](../spec/native/adamas_scheduler_explain_spec.cr) fits
 a 60-word result in 64 words. At 61 the attempted allocation needs
 65 words. The retained dispatcher peaks at 63.
@@ -1070,7 +1072,8 @@ and [drift and split-row probes](../spec/cli/compile_command_spec.cr)
 cover the CLI boundary. In debug and release, all 36 sides of 18
 native-to-replay comparisons matched Step 75 JSON reports on Darwin
 ARM64, Linux AArch64 and Linux x86-64. Linux checks used cross-compiled
-objects. Each fixture gave the same deltas across targets.
+objects. Each fixture gave the same deltas across targets. This table
+predates [static storage](#static-scheduler-storage).
 
 | Fixture | Changed await sites | Δ ad_run bytes | Δ peak words |
 | --- | ---: | ---: | ---: |
@@ -1095,7 +1098,7 @@ contract for ordinary comparisons. Opt into a separate CI decision with
 ```sh
 project=spec/native/fixtures/hosted_scheduler/module_record_await
 ./adamas explain --check "$project/main.adm" --mode release \
-  --max-run-bytes 61312 --max-frame-words 22 --min-elided-awaits 2 --require-no-alloc
+  --max-run-bytes 1384 --max-frame-words 22 --min-elided-awaits 2 --require-no-alloc
 ./adamas explain --check before/main.adm after/main.adm --json
 ./adamas explain --check --diff "$project/main.adm" --scheduler-replay --json
 ```
@@ -1353,7 +1356,8 @@ stays fixed when its capacity and layout are unchanged.
 `memory.fixed_task_array_savings_bytes` is zero under that assumption.
 A successful [ad_spawn](../src/adamas_v2/native/scheduler/runtime.c)
 copies `AD_LOCALS` 32-bit words. `memory.frame_copy_bytes_per_launch`
-is currently 64 × 4 = 256. Only direct worker rows carry a conditional
+uses four bytes per physical frame word, e.g. 23 × 4 = 92 for the
+record example in replay. Only direct worker rows carry a conditional
 `avoidable_copy_bytes_per_launch`. Handles and indirect operands report
 `null`. Static instances cannot predict dynamic launch counts. Avoiding
 that copy measures neither peak residency nor the net memory traffic of
@@ -1371,9 +1375,10 @@ Each suggestion's `native_rows` lists matching native row indices,
 decisions and any remaining blockers by exact source span. A missing
 match provides no evidence of elision.
 
-`comparison.run_bytes_saved` and `frame_words_saved` subtract native
-from replay. Negative savings mean growth. These are differences of
-static layouts and maximum assigned frame words for the entire build,
+`comparison.run_bytes_saved`, `task_array_bytes_saved` and `frame_words_saved`
+subtract native from replay. The array term compares `task_capacity × task_bytes`
+on each side. It is part of the run delta. Negative savings mean growth.
+These differences cover the layout and assigned words for the entire build,
 including replay bookkeeping. They cannot be attributed to one site.
 A smaller frame can coexist with a larger `ad_run`.
 
@@ -1406,7 +1411,7 @@ new source fails to parse. A disposable object with an injected
 `malloc` import must refuse the primary proof or withhold all secondary
 measurements, depending on which compilation produced it.
 
-**Measured against Step 78.** All 18 debug and release comparisons on
+**Measured against Step 78 before static storage.** All 18 debug and release comparisons on
 Darwin ARM64 and cross-compiled Linux AArch64 and x86-64 agreed with
 the earlier live `--diff` reports and the following signed savings.
 
@@ -1426,6 +1431,78 @@ across the three targets, two build modes and native and replay variants.
 Recheck these conclusions when task layout, spawn copying, proof gates,
 eligibility or source identity changes. Revert Step 79 as one change to
 remove live suggestions and retain the v1 explanation and baseline tools.
+
+## Static scheduler storage
+
+**Step 80 · 2026-12-30.** At `e1a3e099`, even a serial export reserved 64 task
+records with two 64-word arrays each, 64 channels and a 4,096-word pool.
+Size the private run of a closed `no alloc` invocation from its selected
+dispatcher. Keep language limits, ABI, FIFO, cancellation, observation turns
+and the source, LLVM and final-object proof unchanged. A smaller buffer that
+introduces an earlier limit error, drops a held ID or truncates a payload
+invalidates the bound. Restore the old storage constants on unproved paths.
+
+**Bound.** The [lowering pass](../src/adamas_v2/native/scheduler/run_storage.cr)
+records actual creations in the selected dispatcher. Count the root, each
+spawn, continuation and reserved private ID, including implicit scopes.
+An inline block contributes to its enclosing body. Expand each named
+worker edge once per occurrence, counting both sides of a branch. Ignore
+slot recycling for this bound. A loop includes its condition and handlers.
+Repeated resource creation restores that resource's limit. A repeated
+launch, reachable cycle or more than 64 activations restores all cumulative
+limits because the descendants may repeat too. Unused helper validation
+and discarded elision trials cannot contribute storage.
+
+Track scopes independently of tasks. Charge each channel its width times
+its literal capacity, or 64 elements for a dynamic capacity. Add one word
+per four bytes of read storage, rounding each buffer up. Use the entry
+descriptor count and check all 64 transfer bits. The shared task width
+covers assigned locals, packed and parked payloads, continuation tags
+and the 40-word multiplex scratch area when needed. C11 arrays have at
+least one element. A zero-demand pool therefore occupies four bytes.
+Open programs and standalone runtime builds retain the original maxima.
+
+**Target and contract.** Emit private [C capacities](../src/adamas_v2/native/scheduler/types.h)
+before compiling the runtime. The [target layout probe](../src/adamas_v2/native/scheduler/memory_layout.cr)
+reads `sizeof(ad_run)` from the same generated source, including padding.
+The 65,536-byte ceiling remains in force. This computes a static reservation.
+It does not estimate peak live tasks, total stack, RSS or throughput.
+
+| Release example | Previous native bytes | Current native bytes | Current replay bytes | Replay minus native, task array only |
+| --- | ---: | ---: | ---: | ---: |
+| [Serial](../spec/native/fixtures/hosted_scheduler/module_await/main.adm) | 60,736 | 296 | 1,512 | 1,120 |
+| [Typed records](../spec/native/fixtures/hosted_scheduler/module_record_await/main.adm) | 61,312 | 1,384 | 1,424 | 32 |
+| [Descriptor I/O](../spec/native/fixtures/hosted_scheduler/module_async/main.adm) | 62,320 | 4,968 | 4,944 | 0 |
+
+All 18 debug and release variant comparisons agreed on Darwin ARM64
+and cross-compiled Linux AArch64 and x86-64. The 36 exported headers
+matched `e1a3e099` byte for byte. Objects changed. In 61 Darwin debug
+examples the normalized v1 reports agreed with the Step 78 baselines
+outside the five physical layout fields. All 46 proved examples shrank.
+The 15 without an allocation contract kept their sizes. In a Darwin
+release replay of [packet decoding](../spec/native/fixtures/hosted_scheduler/module_reports/main.adm),
+all eight partitions of four bytes, with valid or invalid final byte
+and observed or unobserved errors, matched the old status, cleanup,
+event bitmaps, value on success and full task, PC and time sequence.
+
+**Checks.** With the pinned toolchain and native test manifest run
+
+```sh
+crystal spec spec/native/adamas_scheduler_storage_spec.cr spec/native/adamas_scheduler_explain_spec.cr
+crystal spec spec/cli/explain_suggest_spec.cr spec/cli/explain_check_spec.cr
+```
+
+The [storage cases](../spec/native/adamas_scheduler_storage_spec.cr)
+exercise repeated worker edges, a launch in a loop condition, literal
+and dynamic channels, a five-byte buffer, a 64-word unused payload and
+the original limit on the 64th unscoped launch. The record example passes the [CI check](#checking-scheduled-builds-in-ci)
+at 1,384 bytes and exits 3 at 1,383, also with a Step 79 baseline.
+A changed import invalidates the pair. A forbidden final ELF import
+still refuses the primary proof or withholds the optional comparison.
+
+Recheck bounds and traces when adding a creation site, loop form, packed
+payload, implicit scope, descriptor or await transformation. Revert Step 80
+as a unit to restore the original physical layout and suggestion fields.
 
 ## Experimental Adamas task frontier
 

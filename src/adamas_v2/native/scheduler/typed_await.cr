@@ -90,6 +90,7 @@ module AdamasV2
         @frame.locals[name] = Local.new(slot, type)
         assign_value(slot, values[i])
       end
+      @storage.body.launch(@cases.size)
       hold = error ? "ad_hold_typed_await(r, t, #{dst});" : "ad_hold_await(r, t);"
       emit("#{hold} #{setup.join(" ")}")
       emit("") # Child entry jump, as for an ordinary worker.

@@ -89,11 +89,11 @@ without a partial comparison.
 
 Use the same project and manifest as above. This command requires the
 whole scheduled invocation to prove `no alloc`, at least two fully elided
-await sites and a fixed scheduler layout of at most 61,312 bytes.
+await sites and a fixed scheduler layout of at most 1,384 bytes on Darwin ARM64.
 
 ```sh
 ./adamas explain --check main.adm --project-root "$project" --mode release \
-  --max-run-bytes 61312 --max-frame-words 22 --min-elided-awaits 2 --require-no-alloc
+  --max-run-bytes 1384 --max-frame-words 22 --min-elided-awaits 2 --require-no-alloc
 ```
 
 With two versions, the command automatically checks that previously
@@ -144,10 +144,11 @@ project=spec/native/fixtures/hosted_scheduler/module_record_await
 ```
 
 The second command also compiles the native variant privately. In this
-example two calls become private, yet `ad_run` grows from 61,264 to
-61,312 bytes. The JSON field `comparison.run_bytes_saved` is `-48`. Each
-successful direct launch removed avoids copying a 256-byte frame. The fixed task
-array still occupies the same space at unchanged capacity and layout.
+Darwin ARM64 example two calls become private. The [static layout](docs/FRONTIER_SDD.md#static-scheduler-storage)
+shrinks from 1,424 bytes in replay to 1,384 in native code.
+`comparison.run_bytes_saved` is 40, of which 32 bytes come from the task
+array. A successful direct launch in replay copies 92 bytes of locals.
+That copy cost is separate from the space reserved for the run.
 See [suggestion codes and measurement limits](docs/FRONTIER_SDD.md#suggestions-for-retained-awaits).
 
 ### Experimental hybrid ownership

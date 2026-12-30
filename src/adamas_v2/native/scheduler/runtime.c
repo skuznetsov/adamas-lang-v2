@@ -5,7 +5,10 @@
 /* The closed execution path must stay independent of compiler-emitted
  * libc helpers, including at -O0. */
 _Static_assert(sizeof(ad_run) <= 65536, "scheduler run exceeds the stack storage budget");
-_Static_assert(AD_MAX_TASKS == 64 && AD_LOCALS == 64, "match the compiler's task and frame bounds");
+_Static_assert(AD_MAX_TASKS >= 1 && AD_MAX_TASKS <= 64 && AD_MAX_SCOPES >= 1 && AD_MAX_SCOPES <= 64 &&
+               AD_MAX_CHANNELS >= 1 && AD_MAX_CHANNELS <= 64 && AD_MAX_FDS >= 1 && AD_MAX_FDS <= 64 &&
+               AD_LOCALS >= 1 && AD_LOCALS <= 64 && AD_POOL_WORDS >= 1 && AD_POOL_WORDS <= 4096,
+               "invalid scheduler storage bounds");
 static void ad_zero(void *data, size_t bytes)
 {
 #if AD_NO_ALLOC
@@ -16,7 +19,7 @@ static void ad_zero(void *data, size_t bytes)
 #endif
 }
 
-/* Publish initialized prefixes rather than clearing all 64 task slots
+/* Publish initialized prefixes rather than clearing all task slots
  * and the pool. The wrapper writes plan/metrics before admission. The
  * root needs all its locals even when it takes no arguments, since spawn
  * copies the entire local array. */
@@ -483,7 +486,7 @@ static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)
         return;
     }
     /* Validate the complete move before changing ownership. */
-    for (i = 0; i < AD_MAX_FDS; ++i) {
+    for (i = 0; i < 64; ++i) {
         if ((move_mask & (UINT64_C(1) << i)) &&
             (i >= r->nfds || r->owners[i] != owner || r->fds[i] < 0)) {
             ad_fail(r, AD_INVALID, i);
@@ -550,7 +553,7 @@ static void ad_check_observed(ad_run *r, int id)
 static void ad_scope_enter(ad_run *r, ad_task *t)
 {
     int group;
-    for (group = 1; group <= AD_MAX_TASKS; ++group) {
+    for (group = 1; group <= AD_MAX_SCOPES; ++group) {
         if (r->scopes[group].owner < 0) {
             r->scopes[group].owner = (int)(t - r->tasks);
             r->scopes[group].previous = t->active;
@@ -688,7 +691,7 @@ static void ad_cancel_tree(ad_run *r, uint64_t victims)
 #endif
     }
     /* Cancelled owners will never execute their pending leave steps. */
-    for (i = 1; i <= AD_MAX_TASKS; ++i) {
+    for (i = 1; i <= AD_MAX_SCOPES; ++i) {
         int owner = r->scopes[i].owner;
         if (owner >= 0 && (victims & ad_bit(owner)))
             ad_scope_release(r, i);
@@ -1765,7 +1768,7 @@ static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
     r->count = 1;
 #if AD_HAS_SCOPE
     r->order[r->norder++] = 0;
-    for (i = 1; i <= AD_MAX_TASKS; ++i) r->scopes[i].owner = -1;
+    for (i = 1; i <= AD_MAX_SCOPES; ++i) r->scopes[i].owner = -1;
 #endif
     root->io_id = -1;
     root->selected = -1;

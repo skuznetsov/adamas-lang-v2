@@ -224,6 +224,7 @@ module AdamasV2
       @worker_definitions.each do |worker|
         next if worker.entry < 0
         @worker_ref = worker.node.ref
+        @storage.worker(worker.node.ref)
         in_source_tree(worker.tree) do
           @frame = frame_for(worker.params, worker.node)
           @frame.failure = worker.task.failure
@@ -350,6 +351,7 @@ module AdamasV2
         reject(node, "a scheduled task exceeds 64 scalar frame slots")
       end
       @frame.slots += kind.width
+      @storage.frame(@frame.slots)
       @facts.try(&.allocated(node, @frame.slots))
       slot
     end
@@ -416,6 +418,7 @@ module AdamasV2
       locals = @frame.locals.dup
       scope = TaskScope.new(@frame.slots, tail, [] of Int32)
       @frame.scopes << scope
+      @storage.body.scope(@cases.size)
       emit("ad_scope_enter(r, t);")
       statements(children(block).flat_map { |part| sequence(part) }, tail, block)
       @frame.scopes.pop
@@ -485,6 +488,7 @@ module AdamasV2
       @frame.loop_head, @frame.breaks = start, [] of Int32
       yield
       done = @cases.size
+      @storage.body.loop_from(start)
       @frame.breaks.each { |pc| jump(pc, done) }
       @frame.loop_head, @frame.breaks = previous_head, previous_breaks
       @frame.loop_scopes = previous_scopes
@@ -598,6 +602,7 @@ module AdamasV2
           @frame.read_buffer = name
           @frame.locals[name] = Local.new(allocate(target, Kind::ReadBuffer), Kind::ReadBuffer)
           @has_read_buffer = true
+          @storage.body.pool(@cases.size, (capacity + 3) // 4)
           emit("ad_buffer_init(r, t, #{capacity});")
           return
         end

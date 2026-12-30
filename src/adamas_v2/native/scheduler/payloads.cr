@@ -375,10 +375,12 @@ module AdamasV2
     # Explicit stores snapshot overlapping source words without introducing
     # hidden memcpy calls for constant aggregate initializers.
     private def pack(value : Value) : String
+      @storage.frame(value.words.size)
       value.words.map_with_index { |word, i| "buffer[#{i}] = #{word}; " }.join
     end
 
     private def transport(kind : Kind) : String
+      @storage.frame(kind.width)
       # The sign of a nonzero transport tag marks a handle-bearing layout.
       # Keep the classifier inside the type identity checked on every path.
       tag = @tags[kind] ||= (kind.handles? ? -1 : 1) * (@tags.size + 1)

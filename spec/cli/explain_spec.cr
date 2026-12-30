@@ -58,7 +58,11 @@ describe "adamas explain" do
       report["no_alloc"]["status"].as_s.should eq("proved")
       %w(source ir object).each { |gate| report["no_alloc"][gate].as_bool.should be_true }
       report["no_alloc"]["object_format"].as_s.should eq("ELF")
-      report["memory"]["frame_capacity_words"].as_i.should eq(64)
+      report["memory"]["frame_capacity_words"].as_i.should eq(report["memory"]["frame_words"].as_i)
+      report["memory"]["task_capacity"].as_i.should eq(4)
+      report["memory"]["pool_bytes"].as_i.should eq(4)
+      report["memory"]["task_bytes"].as_i.should be < 640
+      report["memory"]["run_bytes"].as_i.should be < 61_312
       report["memory"]["run_bytes"].as_i.should be > report["memory"]["pool_bytes"].as_i
       report["object_path"]?.should be_nil
 

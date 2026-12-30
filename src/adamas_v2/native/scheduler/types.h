@@ -45,8 +45,18 @@ struct timespec { long tv_sec, tv_nsec; };
 
 #define AD_HAS_WATCHES (AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO)
 
-enum { AD_MAX_TASKS = 64, AD_MAX_CHANNELS = 64, AD_MAX_FDS = 64, AD_CAPACITY = 64,
-       AD_LOCALS = 64, AD_ARMS = 8, AD_POOL_WORDS = 4096 };
+/* Standalone runtime probes and open programs keep the original layout. */
+#ifndef AD_RUN_TASKS
+#define AD_RUN_TASKS 64
+#define AD_RUN_SCOPES 64
+#define AD_RUN_CHANNELS 64
+#define AD_RUN_POOL 4096
+#define AD_RUN_FDS 64
+#define AD_RUN_LOCALS 64
+#endif
+enum { AD_MAX_TASKS = AD_RUN_TASKS, AD_MAX_SCOPES = AD_RUN_SCOPES,
+       AD_MAX_CHANNELS = AD_RUN_CHANNELS, AD_MAX_FDS = AD_RUN_FDS, AD_CAPACITY = 64,
+       AD_LOCALS = AD_RUN_LOCALS, AD_ARMS = 8, AD_POOL_WORDS = AD_RUN_POOL };
 #if AD_HAS_WATCHES && !AD_REPLAY && (defined(__APPLE__) || defined(__linux__))
 #define AD_REACTOR 1
 #if defined(__APPLE__)
@@ -102,7 +112,7 @@ typedef struct {
 #endif
 #if AD_HAS_SCOPE
     /* Group zero lasts for the run. An open lexical scope has one owner. */
-    struct { int owner, previous, live; } scopes[AD_MAX_TASKS + 1];
+    struct { int owner, previous, live; } scopes[AD_MAX_SCOPES + 1];
     int order[AD_MAX_TASKS], norder;
 #if AD_PRIVATE_AWAIT
     /* A private invocation owns an ID until lexical release. It has

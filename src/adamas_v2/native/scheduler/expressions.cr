@@ -230,6 +230,8 @@ module AdamasV2
         if element = kind.element
           reject(node, "expected Channel(T).new with optional capacity") unless args.size <= 1
           capacity = args.empty? ? "0" : integer(args.first)
+          count = args.empty? ? 0 : args.first.integer_literal.try(&.int32_value)
+          @storage.body.channel(@cases.size, element.width, count)
           return output(node, kind) { |dst| "ad_channel_new(r, t, #{capacity}, #{transport(element)}, #{dst});" }
         end
         if kind.indexed? && kind.name.starts_with?("StaticArray(") && args.size == 1
@@ -370,6 +372,7 @@ module AdamasV2
       @has_spawn = true
       parent = @frame
       entry = reserve
+      @storage.body.launch(entry)
       @frame = Frame.new(parent.locals.dup, parent.slots)
       @frame.moved = parent.moved.dup
       if source
@@ -382,6 +385,7 @@ module AdamasV2
         slot = allocate(block, success)
         @frame.locals[block.block_parameters.first.name] = Local.new(slot, success)
         width = source.kind.failure.try(&.width) || 0
+        @storage.frame(width + 1) # ad_then reserves space for an outcome tag.
         @cases << "ad_then(r, t, #{source.code}, #{slot}, #{success.width}, #{width}, #{@cases.size + 1});"
       end
       statements(children(block).flat_map { |part| sequence(part) }, true, block)
@@ -424,6 +428,7 @@ module AdamasV2
         value.words
       end.flatten
       mask = move_mask(call, transfer)
+      @storage.body.launch(@cases.size, worker.node.ref)
       output(call, worker.task) do |dst|
         setup = args.map_with_index { |arg, index| "r->tasks[t->v[#{dst}]].v[#{index}] = #{arg};" }.join(" ")
         "ad_spawn(r, t, #{worker.entry}, #{dst}, #{mask}); if (!r->error) { #{setup} }"

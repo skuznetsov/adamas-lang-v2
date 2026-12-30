@@ -33,7 +33,7 @@ private def assert_suggestion_rows(payload : JSON::Any) : Nil
 
   memory = payload["memory"]
   memory["fixed_task_array_savings_bytes"].as_i.should eq(0)
-  memory["frame_copy_bytes_per_launch"].as_i.should eq(256)
+  memory["frame_copy_bytes_per_launch"].as_i.should eq(report["memory"]["frame_capacity_words"].as_i * 4)
 end
 
 private def assert_measured_comparison(payload : JSON::Any) : Nil
@@ -47,6 +47,8 @@ private def assert_measured_comparison(payload : JSON::Any) : Nil
   comparison["run_bytes_saved"].as_i.should eq(
     report["memory"]["run_bytes"].as_i - native["memory"]["run_bytes"].as_i
   )
+  array_bytes = ->(memory : JSON::Any) { memory["task_bytes"].as_i * memory["task_capacity"].as_i }
+  comparison["task_array_bytes_saved"].as_i.should eq(array_bytes.call(report["memory"]) - array_bytes.call(native["memory"]))
   comparison["frame_words_saved"].as_i.should eq(
     report["memory"]["frame_words"].as_i - native["memory"]["frame_words"].as_i
   )
@@ -105,8 +107,9 @@ describe "adamas explain --suggest" do
       replay = JSON.parse(replay_json)
       assert_suggestion_rows(replay)
       assert_measured_comparison(replay)
-      replay["comparison"]["run_bytes_saved"].as_i.should eq(-48)
+      replay["comparison"]["run_bytes_saved"].as_i.should eq(40)
       replay["comparison"]["frame_words_saved"].as_i.should eq(1)
+      replay["comparison"]["task_array_bytes_saved"].as_i.should eq(32)
 
       replay_suggestions = replay["suggestions"].as_a
       handles = replay_suggestions.select { |item| item["code"].as_s == "ExistingHandle" }
@@ -125,7 +128,9 @@ describe "adamas explain --suggest" do
         site = replay["report"]["awaits"].as_a[item["row"].as_i.to_i]
         site["callee"].as_s?.should_not be_nil
         site["handle"].as_s?.should be_nil
-        item["avoidable_copy_bytes_per_launch"].as_i.should eq(256)
+        item["avoidable_copy_bytes_per_launch"].as_i.should eq(
+          replay["report"]["memory"]["frame_capacity_words"].as_i * 4
+        )
         item["native_rows"].as_a.map(&.["decision"].as_s).should eq(["private"])
       end
 
@@ -137,7 +142,9 @@ describe "adamas explain --suggest" do
       module_result = JSON.parse(module_json)
       assert_suggestion_rows(module_result)
       assert_measured_comparison(module_result)
-      module_result["comparison"]["run_bytes_saved"].as_i.should eq(16)
+      module_result["report"]["memory"]["task_capacity"].as_i.should eq(7)
+      module_result["comparison"]["native"]["memory"]["task_capacity"].as_i.should eq(1)
+      module_result["comparison"]["task_array_bytes_saved"].as_i.should eq(1120)
 
       profile_json, err = invoke.call(fixtures, %w(--suggest profile.adm --scheduler-profile --json), 0)
       err.should be_empty
@@ -165,6 +172,7 @@ describe "adamas explain --suggest" do
       unchecked = JSON.parse(unchecked_json)
       assert_suggestion_rows(unchecked)
       unchecked["report"]["no_alloc"]["status"].as_s.should eq("not_requested")
+      unchecked["report"]["memory"]["task_capacity"].as_i.should eq(64)
       unchecked["suggestions"].as_a.map { |item| item["code"].as_s }.should eq(["NoAllocRequired"])
 
       checked = simple.gsub(" : Int32", " : Int32 no alloc")

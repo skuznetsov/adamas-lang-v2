@@ -71,6 +71,7 @@ module AdamasV2
       offsets = @profile_offsets
       @profile_offsets = {} of Int32 => Int64 if offsets
       @cases = [] of String
+      storage, @storage = @storage, RunStorage.new
       facts = @facts
       @facts = LoweringFacts.new(facts.origins) if facts
       @elision = plan
@@ -86,6 +87,7 @@ module AdamasV2
         @cases = original
       ensure
         if @cases.same?(original)
+          @storage = storage
           @facts = facts
           @local_edges = edges
           @profile_offsets = offsets
@@ -235,6 +237,7 @@ module AdamasV2
         previous.rejections.each { |ref, blocker| current.detail(ref, blocker) }
       end
       @facts = candidate.facts
+      @storage = candidate.storage
       @cases = candidate.cases
       @local_edges = candidate.local_edges
       @profile_offsets = candidate.profile_offsets
@@ -295,9 +298,13 @@ module AdamasV2
       return inline_typed_await(call, worker) if !plan.bindings && plan.typed.includes?(definition)
       values = children(call).map { |arg| expression(arg) }
       if plan.parallel?
+        @storage.body.launch(@cases.size)
         emit("ad_hold_await(r, t);")
         emit("") # The child's first dispatch is always its entry jump.
-        emit("ad_scope_enter(r, t);") if plan.scoped.includes?(definition)
+        if plan.scoped.includes?(definition)
+          @storage.body.scope(@cases.size)
+          emit("ad_scope_enter(r, t);")
+        end
       end
       saved = plan.bindings
       bindings = {} of String => Value

@@ -90,9 +90,11 @@ describe "native scheduler explanation" do
         report.frame_words.should be > 0
         report.memory.run_bytes.should be > 0
         report.memory.task_bytes.should be > 0
-        report.memory.pool_bytes.should be > 0
-        report.memory.frame_capacity_words.should eq(64)
-        report.memory.task_capacity.should be > 0
+        report.memory.pool_bytes.should eq(4)
+        report.memory.frame_capacity_words.should eq(report.frame_words)
+        report.memory.task_capacity.should eq(4)
+        report.memory.task_bytes.should be < 640
+        report.memory.run_bytes.should be < 61_312
 
         report.awaits.each do |await|
           File.expand_path(await.path).should eq(await.path)
@@ -187,7 +189,7 @@ describe "native scheduler explanation" do
         report.awaits.size.should eq(1)
         await = report.awaits.first
         await.success_words.should eq(width)
-        report.memory.frame_capacity_words.should eq(64)
+        report.memory.frame_capacity_words.should eq(report.frame_words)
         if width == 60
           await.decision.should eq("private")
           report.frame_words.should eq(64)

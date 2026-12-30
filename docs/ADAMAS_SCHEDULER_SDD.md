@@ -1367,12 +1367,14 @@ clock counts time asleep.
 
 Each invocation starts with fresh queues, channels, timers and ownership
 tables. A completed or failed invocation leaves no scheduler state for the
-next call. Each run has fixed stack storage for 64 task identities including the root,
-64 channel identities, 64 descriptors, a shared 4096-word pool for FIFO
-messages and read buffers, and 64 32-bit local words per task including
-temporaries. Each task also has
-64 words for a suspended message. Up to 64 scopes can be open across
-the run. Unscoped identities last until the run ends. Within a scope
+next call. The limits per run are 64 task identities including the root,
+64 channels, 64 descriptors, 64 open scopes and a shared 4,096-word pool
+for FIFO messages and read buffers. Each task can use up to 64 32-bit
+words for locals including temporaries and 64 for a suspended message.
+[Static scheduler storage](FRONTIER_SDD.md#static-scheduler-storage)
+can reserve less stack space for a closed `no alloc` invocation when
+the selected dispatcher proves a smaller bound. Unscoped identities last
+until the run ends. Within a scope
 even joined and stopped tasks occupy their slots until scope exit.
 A full frame is a compiler diagnostic. Exceeding dynamic capacities
 reports LIMIT. This is single-threaded cooperative concurrency with bounded
@@ -1707,7 +1709,7 @@ selects both copies using the **saved entry PC**, including after a
 span has advanced to a visible PC on the other side. The fixed array
 holds the larger interval. Its unused tail is never read. The original
 snapshot survives shortening and replay. Restoring the
-interval and PC therefore recovers all 64 words and the entry PC,
+interval and PC therefore recovers the entire physical frame and entry PC,
 including on a second failure. Error and detail still belong to the
 group. The [Linux test](../spec/native/adamas_scheduler_linux_spec.cr)
 checks an empty write set, a nonzero start and an aggregate at the
