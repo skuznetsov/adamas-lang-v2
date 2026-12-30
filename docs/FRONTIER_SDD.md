@@ -11,8 +11,8 @@ bootstrap a way to split implementation files without global name lookup.
 
 The [experimental Adamas task frontier](#experimental-adamas-task-frontier)
 tracks structured concurrency independently of the compiler bootstrap.
-The active slice adds [exported value types and errors](#exported-value-types-and-errors)
-to [decoders in other modules](#borrowed-slices-across-modules).
+The active slice adds [exported async workers](#exported-async-workers)
+to [typed module interfaces](#exported-value-types-and-errors).
 Task-local input uses [typed task results and bounded reads](#typed-worker-values).
 The scheduler supports lexical task scopes, typed worker failures, first-success races,
 scripted replay, ordered settlement, nested continuations, results in
@@ -373,7 +373,8 @@ external call in the generated object all fail at their respective checks.
 
 The [next step](#borrowed-slices-across-modules) tests a scanner in a second
 file. [Step 71](#exported-value-types-and-errors) adds cross-file typed
-failures. Exported generic definitions, imported workers, mixed `.cr`
+failures. [Step 72](#exported-async-workers) adds worker imports.
+Exported generic definitions, mixed `.cr`
 imports, separate compilation and cached interface reuse remain open.
 The two-file predicate establishes no self-hosted compiler stage.
 
@@ -585,12 +586,117 @@ crystal spec spec/frontend/adamas_module_syntax_spec.cr \
 **Limits and rollback.** Use a top-level expression or the existing
 scheduled C entry with scalar status/output ABI. A plain synchronous
 `fun` is refused on this route. The ordinary scalar module path remains
-separate. Workers and the C entry stay in the root. Replay needs an
+separate. This example keeps the worker and C entry in the root.
+[Step 72](#exported-async-workers) moves the worker. Replay needs an
 explicit `no alloc` entry. Multi-file profile maps, separate compilation,
 external record ABI and mixed-language imports remain open. Changes to
 source capture, name binding, lowering, runtime or tools require repeating
 the controls. If they disagree, keep the Step 70 types and failure handling
 in the root and refuse the affected imports.
+
+## Exported async workers
+
+**Step 72 · 2026-12-30.** At `741f373296` a two-file reader stopped at
+`def` in `export async def read_one_byte` (`ParseFailure` in the dependency,
+bytes 13..16). The [reader](../spec/native/fixtures/hosted_scheduler/module_async/main.adm)
+can now start a [worker](../spec/native/fixtures/hosted_scheduler/module_async/worker.adm)
+from another file. The worker owns the input buffer, lends a prefix to
+a synchronous [decoder](../spec/native/fixtures/hosted_scheduler/module_async/decoder.adm)
+and returns a [Report or PacketError](../spec/native/fixtures/hosted_scheduler/module_async/types.adm).
+A smaller complete example uses two files.
+
+```adamas
+# worker.adm
+export async def read_one_byte(feed : BorrowedInt32) : Int32 no alloc
+  feed.await_bytes(1)
+end
+```
+
+```adamas
+# main.adm
+import "./worker"
+
+fun read_one(feed : BorrowedInt32) : Int32 no alloc
+  scope do
+    await read_one_byte(feed)
+  end
+end
+```
+
+**Binding and task semantics.** The [frontend](../src/adamas_v2/frontend/syntax_tree_validator.cr)
+authenticates both prefixes on a single file-level declaration in the
+experimental profile. The [scheduler](../src/adamas_v2/native/scheduler/module_callables.cr)
+registers each definition once, then binds exports across direct import
+edges. A diamond shares an entry. It grants no transitive visibility.
+Workers and synchronous helpers share the file's callable namespace.
+Ambiguous imports are errors even when unused. Exported workers cannot
+take over `await`, `scope` or `listen`. The sole C entry remains in the root.
+
+The caller evaluates the arguments and must directly import the public
+types named in the signature, even for an inferred task handle. The body uses
+the defining file's imports and private declarations. A direct call with
+parentheses starts one child of the current lexical task scope. Starting
+it again with `spawn` is an error. A nested launch needs its own scope.
+The existing FIFO, completion, cancellation and observation rules apply.
+Use `try await` to propagate a failure or `match await` to handle it.
+Leaving a failed child unobserved still affects the invocation status.
+
+**Ownership.** A descriptor moves once at an unconditional launch. The
+[caller](../src/adamas_v2/native/scheduler/expressions.cr) records an edge
+from the exact callee declaration and formal word offset to the caller's
+declaration and actual slot. The root has a distinct identity. Anonymous
+blocks inherit offsets. Access requirements flow back to host admission
+before any descriptor is consumed. A `Slice(UInt8)` stays in its owning
+task and can cross a synchronous call only. Task results cannot contain
+task or channel handles.
+
+**Checks and reproduction.** With the Step 69 pinned setup, run
+
+```sh
+crystal spec spec/frontend/adamas_module_syntax_spec.cr spec/frontend/adamas_async_spec.cr \
+  spec/native/adamas_scheduler_module_async*spec.cr
+crystal spec spec/native/adamas_scheduler_linux_spec.cr
+```
+
+- [Scope and ownership tests](../spec/native/adamas_scheduler_module_async_spec.cr)
+  exercise a diamond with typed success and failure, a removed export
+  with a retained old capture, private and conflicting names, hidden
+  signature types, double and conditional moves and unused bodies.
+  Two private workers called `run` use the same offset after a two-word
+  tuple. Passing reversed pipe ends fails without consuming either slot.
+  The correct pair returns 42 and closes both. In an isolated release
+  control, replacing declaration identity with the bare name in both
+  access and forwarding keys changed the generated header from separate
+  read and write requirements to read/write for both. The same client
+  failed at the valid call (exit 5).
+- [Darwin ARM64 clients](../spec/native/adamas_scheduler_module_async_clients_spec.cr)
+  run debug and release, native and replay. The decoder checks values,
+  error payloads, unobserved failures and cleanup. The [cancellation client](../spec/native/fixtures/hosted_scheduler/module_async/cancel_forward.c)
+  waits for a marker from the inner worker before cancelling its parent.
+  All three descriptor slots were consumed and closed. Replay consumed
+  both scripted events and reported a closed mask of 7. Allocation and
+  release counters stayed unchanged around each call.
+- The whole-run `no alloc` checks include dormant workers, pre-optimization
+  IR and the final object. The [Linux checks](../spec/native/adamas_scheduler_linux_spec.cr)
+  remove all explicit promises for native builds. Injecting `malloc`
+  in `ad_step` before optimization triggered `NoAllocUnproven` in both
+  AArch64 release modes. A separate CLI control replaced the ELF import
+  `__stack_chk_guard` with `malloc` after `llc`. Both clean objects passed
+  and both altered objects were refused before publication.
+- Repeat the Step 70 CLI comparison with `module_reports/main.adm` and
+  `module_async/main.adm` as the two roots. All 12 pairs produced
+  byte-identical headers and objects and identical disassembly with the
+  pinned tools across Darwin ARM64, Linux AArch64 and Linux x86-64,
+  debug and release, native and replay. Linux evidence covers generation
+  and verification of objects only.
+
+**Limits and rollback.** Compile the bounded graph in one capture.
+Replay needs a named `no alloc` entry. This module route refuses
+`--scheduler-profile`. Cross-file await elision and separately compiled
+workers remain open. Repeat the controls when capture, source ownership,
+binding, lowering, runtime or tools change. If the controls disagree,
+keep workers in the root as in
+[Step 71](#exported-value-types-and-errors) and refuse worker imports.
 
 ## Experimental Adamas task frontier
 

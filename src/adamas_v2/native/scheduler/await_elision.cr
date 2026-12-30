@@ -28,7 +28,7 @@ module AdamasV2
     # Replay observes every PC, task identity and step, even for a constant.
     private def elide_serial_awaits(body : Array(SyntaxNode), export : SyntaxNode?) : Nil
       return unless @params.all? { |_, kind| kind.int? }
-      return if @name == "await" || @workers.has_key?("await")
+      return if @name == "await" || worker_scope.has_key?("await")
       plan = AwaitElision.new
       # Each original body fits on its own. Following calls can make the
       # combined expression much deeper than any one source tree.
@@ -36,7 +36,7 @@ module AdamasV2
       return unless body.all? { |node| serial_node?(node, plan, depth, fresh: false) }
       # Even an uncalled worker can enable completion tickets globally.
       # Require the proof to account for every worker in the unit.
-      return if plan.launches == 0 || plan.bodies.size != @workers.size
+      return if plan.launches == 0 || plan.bodies.size != worker_scope.size
 
       # The original pass checked every worker, including unused ones.
       # Rebuild only the root. An expanded expression can exceed the
@@ -104,7 +104,7 @@ module AdamasV2
       return false unless call.kind.call? && call.call_form == CallForm::ParenthesizedDirect &&
                           @tree.adamas_async_worker?(call.name)
       name = call.name.not_nil!
-      worker = @workers[name]
+      worker = worker_scope[name]
       return false if !worker.task.result_type.int? || worker.task.failure || !worker.params.all? { |_, kind| kind.int? }
       plan.launches += 1
       return false if plan.launches >= 64
@@ -138,7 +138,7 @@ module AdamasV2
     # The join parks without waking anyone. With no host or listener scan
     # between turns we may drop that dispatch, but no other turn.
     private def elide_worker_awaits : Nil
-      return if @name == "await" || @workers.has_key?("await")
+      return if @name == "await" || worker_scope.has_key?("await")
       nodes = @tree.nodes
       awaited = Set(NodeRef).new
       calls = {} of NodeRef => String
@@ -161,7 +161,7 @@ module AdamasV2
       # remaining depth from each real call site, including spawn blocks.
       plan = AwaitElision.new
       inside = Set(NodeRef).new
-      @workers.each_value { |worker| inside << worker.node.ref }
+      worker_scope.each_value { |worker| inside << worker.node.ref }
       depth = Array.new(nodes.size, ParseBudget.new.max_ast_depth)
       nodes.reverse_each do |node|
         remaining = depth[node.ref.index.to_i] - 1
@@ -176,7 +176,7 @@ module AdamasV2
         end
         next unless remaining > 0 && calls.has_key?(node.ref) && awaited.includes?(node.ref)
         trial = AwaitElision.new
-        if @workers[calls[node.ref]].task.failure
+        if worker_scope[calls[node.ref]].task.failure
           next unless typed_await?(node, trial, remaining)
           plan.typed.concat(trial.typed)
           plan.sites.concat(trial.sites)
@@ -214,7 +214,7 @@ module AdamasV2
       # Stop duplicating shared bodies as soon as the candidate is too large.
       raise ElisionFallback.new if @cases.size >= plan.case_limit
       name = call.name.not_nil!
-      worker = @workers[name]
+      worker = worker_scope[name]
       return inline_typed_await(call, worker) if worker.task.failure
       values = children(call).map { |arg| expression(arg) }
       if plan.parallel?

@@ -290,7 +290,8 @@ module AdamasV2
             if @layout.detached_export_prefix?(node.span.start_byte)
               raise ArgumentError.new("export def must own its prefix")
             end
-            next unless @layout.async_def_keyword_start(node.span.start_byte, node.span.end_byte)
+            next unless @layout.async_def_keyword_start(node.span.start_byte, node.span.end_byte) ||
+                        @layout.export_async_def_keyword_start(node.span.start_byte, node.span.end_byte)
             unless @root_callable_owner_validator.not_nil!.valid_root_callable_owner?(index, parent_index)
               raise ArgumentError.new("async def requires a direct, source-owned root worker")
             end

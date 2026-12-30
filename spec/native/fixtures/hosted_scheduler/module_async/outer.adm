@@ -1,0 +1,7 @@
+import "./inner"
+
+export async def forward(feed : BorrowedInt32, ready_write : BorrowedInt32) : Int32 no alloc
+  scope do
+    await wait_byte(feed, ready_write)
+  end
+end

@@ -99,16 +99,53 @@ describe "experimental Adamas module syntax" do
     tree.module_export?(forged).should be_false
   end
 
+  it "authenticates exported async workers with nonfallible and fallible signatures" do
+    source = <<-ADM
+      export	async  def start() : Int32 no alloc
+        0
+      end
+      export async def decode(code : Int32) : Int32 fails Error no alloc
+        code
+      end
+      async def local() : Int32 no alloc
+        1
+      end
+      ADM
+    result = adamas_module_parse(source)
+    result.status.complete?.should be_true, result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    start = tree.nodes.find { |node| node.name == "start" }.not_nil!
+    decode = tree.nodes.find { |node| node.name == "decode" }.not_nil!
+    local = tree.nodes.find { |node| node.name == "local" }.not_nil!
+    {start, decode}.each do |worker|
+      tree.module_export?(worker).should be_true
+      tree.adamas_async_worker?(worker.name).should be_true
+      String.new(tree.revision.bytes[worker.span.start_byte.to_i...worker.span.end_byte.to_i]).should start_with("export")
+    end
+    tree.module_export?(local).should be_false
+    tree.adamas_async_worker?(local.name).should be_true
+
+    signature = tree.resolve(decode.children.first)
+    signature.children.map { |ref| tree.resolve(ref).kind }.should contain(AdamasV2::SyntaxNodeKind::FailureRestriction)
+    signature.children.map { |ref| tree.resolve(ref).kind }.should contain(AdamasV2::SyntaxNodeKind::NoAllocRestriction)
+
+    forged = AdamasV2::SyntaxNode.new(start.ref, start.kind, start.span,
+      name: start.name, value: start.value, name_span: start.name_span, children: start.children)
+    tree.module_export?(forged).should be_false
+  end
+
   it "keeps experimental exports direct, exact, and limited to the declared kinds" do
     {
       "export class Hidden\nend",
       "export module Hidden\nend",
       "export fun start() : Int32\n  0\nend",
-      "export async def start() : Int32\n  0\nend",
       "private export alias Hidden = Int32",
       "protected export struct Hidden\nend",
       "def outer() : Int32\n  export alias Inner = Int32\n  1\nend",
       "module Box\n  export enum Hidden\n  end\nend",
+      "module Box\n  export async def start() : Int32\n    0\n  end\nend",
+      "def outer() : Int32\n  export async def start() : Int32\n    0\n  end\n  1\nend",
     }.each do |source|
       adamas_module_parse(source).tree.should be_nil, source
     end
@@ -209,6 +246,35 @@ describe "experimental Adamas module syntax" do
     end
   end
 
+  it "rejects a reconstructed exported async worker that drops either prefix" do
+    tree = adamas_module_parse("export async def start() : Int32 no alloc\n  0\nend").tree.not_nil!
+    original = tree.nodes.find { |node| node.name == "start" }.not_nil!
+    {"export ".bytesize, "export async ".bytesize}.each do |detached_bytes|
+      nodes = tree.nodes
+      nodes[original.ref.index.to_i32] = AdamasV2::SyntaxNode.new(
+        original.ref,
+        original.kind,
+        AdamasV2::SourceSpan.new(tree.revision, detached_bytes.to_i64, original.span.end_byte),
+        name: original.name,
+        value: original.value,
+        name_span: original.name_span,
+        children: original.children,
+        end_span: original.end_span,
+      )
+      expect_raises(ArgumentError) do
+        AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes,
+          language_profile: tree.language_profile)
+      end
+    end
+
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, tree.nodes,
+        language_profile: AdamasV2::SourceLanguageProfile::Crystal)
+    end
+    adamas_module_parse("export async def start() : Int32 no alloc\n  0\nend",
+      AdamasV2::SourceLanguageProfile::Crystal).tree.should be_nil
+  end
+
   it "keeps directives contextual and preserves require behavior" do
     assignment = adamas_module_parse("import = 3\nexport = 4\n")
     assignment.status.complete?.should be_true, assignment.issue.try(&.message)
@@ -220,15 +286,17 @@ describe "experimental Adamas module syntax" do
     crystal_require.tree.not_nil!.nodes.select(&.kind.require?).map(&.value).should eq(["./digits"])
   end
 
-  it "rejects nested directives, async or fun exports, and untyped exports" do
+  it "rejects nested directives, reversed prefixes, fun exports and untyped exports" do
     {
       "module Box\n  import \"./digits\"\nend",
       "import \"./\#{digits}\"",
       "module Box\n  export def twice(n : Int32) : Int32\n    n + n\n  end\nend",
       "def outer() : Int32\n  export def inner() : Int32\n    1\n  end\n  2\nend",
       "export fun start() : Int32\n  0\nend",
-      "export async def start() : Int32\n  0\nend",
       "async export def start() : Int32\n  0\nend",
+      "export async fun start() : Int32\n  0\nend",
+      "private export async def start() : Int32\n  0\nend",
+      "export async def untyped(n)\n  n\nend",
       "export def untyped(n)\n  n\nend",
     }.each do |source|
       adamas_module_parse(source).tree.should be_nil, source

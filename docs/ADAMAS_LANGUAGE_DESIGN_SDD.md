@@ -150,6 +150,11 @@ uses a public struct, a transparent alias and a payload error enum. The
 caller imports both the function and its signature types. Inference cannot
 bypass this requirement. A fallible synchronous call uses `try` or
 `match`. The worker can propagate its failure to `match await` in the parent.
+The [four-file version](../spec/native/fixtures/hosted_scheduler/module_async/main.adm)
+moves the entire worker into another module. A worker receives ownership
+of a descriptor and creates its own buffer. Only synchronous helpers can
+borrow the buffer. Importing a worker preserves its typed failure domain
+and the caller's responsibility to observe failures.
 Current scheduled helpers have narrower limits than general functions.
 See [typed workers](FRONTIER_SDD.md#typed-worker-values) and
 [task semantics](FRONTIER_SDD.md#experimental-adamas-task-frontier).
@@ -297,6 +302,8 @@ checks the lifetime of a borrowed prefix across files and compares a
 bounded Adamas comment scanner with the current lexer.
 [Step 71](FRONTIER_SDD.md#exported-value-types-and-errors) moves the
 declaration identity and typed error checks across module boundaries.
+[Step 72](FRONTIER_SDD.md#exported-async-workers) applies those checks
+to scoped launches and propagates resource requirements by declaration.
 This leaves shared-source compilation, source encoding diagnostics, the full lexer
 and cached interface reuse open. Keep the last passing host and old
 interface available for rollback.

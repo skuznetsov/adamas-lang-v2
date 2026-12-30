@@ -22,7 +22,8 @@ module AdamasV2
         # Include private declarations in exporting files. A signature
         # cannot smuggle one through a plain exported function.
         tree.has_module_exports? && tree.nodes.any? do |node|
-          type_declaration?(node) || (node.kind.method_def? && tree.module_export?(node))
+          type_declaration?(node) || (tree.module_export?(node) &&
+            (node.kind.method_def? || (node.kind.function_def? && tree.adamas_async_worker?(node.name))))
         end
       end
     end
@@ -98,9 +99,9 @@ module AdamasV2
 
     # Inference cannot turn an import into an implicit re-export. Check
     # the names written in the signature before transparent alias expansion.
-    private def check_signature_visibility(call : SyntaxNode, helper : SyncHelper) : Nil
-      return if helper.tree.same?(@tree)
-      return unless bindings = @signature_types[helper.node.ref]?
+    private def check_signature_visibility(call : SyntaxNode, callable : SyncHelper | Worker) : Nil
+      return if callable.tree.same?(@tree)
+      return unless bindings = @signature_types[callable.node.ref]?
       bindings.each do |binding|
         unless @type_scopes[@tree][binding.name]?.try(&.key) == binding.key
           reject(call, "type '#{binding.name}' is not visible here. Import its declaring module directly")

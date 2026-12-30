@@ -1,0 +1,15 @@
+import "./outer"
+
+fun cancel_forward(feed : BorrowedInt32, ready_read : BorrowedInt32,
+                   ready_write : BorrowedInt32) : Int32 no alloc
+  scope do
+    job = forward(feed, ready_write)
+    buffer = StaticArray(UInt8, 1).uninitialized
+    count = await ready_read.read_into(buffer, 1)
+    if count != 1 || buffer[0] != 0x5a
+      return -1
+    end
+    job.cancel
+    41
+  end
+end

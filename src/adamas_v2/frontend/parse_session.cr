@@ -203,6 +203,17 @@ module AdamasV2
       candidate if candidate && candidate.kind.keyword? && candidate.value == keyword
     end
 
+    # Recognize the fixed three-token root declaration prefix without
+    # changing the ordinary contextual-keyword cursor behavior.
+    def contextual_async_def_after_export?(prefix : ParseToken) : Tuple(ParseToken, ParseToken)?
+      async_prefix = same_line_contextual_item(prefix, "export").try(&.as?(ParseToken))
+      return unless async_prefix && async_prefix.kind.identifier? && async_prefix.value == "async"
+      # Raw cursor slots 0..2 hold export, one space run and async.
+      definition_keyword = same_line_contextual_item(async_prefix, "async", 3).try(&.as?(ParseToken))
+      return unless definition_keyword && definition_keyword.kind.keyword? && definition_keyword.value == "def"
+      {async_prefix, definition_keyword}
+    end
+
     def contextual_string_after?(prefix : ParseToken, identifier : String) : ParseEvent?
       candidate = same_line_contextual_item(prefix, identifier)
       return unless candidate
@@ -255,9 +266,9 @@ module AdamasV2
         (following == 0x0d_u8 && after_colon + 1 < @revision.byte_size && @revision.byte_at(after_colon + 1) == 0x0a_u8)
     end
 
-    private def same_line_contextual_item(prefix : ParseToken, identifier : String) : ParseEvent?
+    private def same_line_contextual_item(prefix : ParseToken, identifier : String, offset : Int32 = 1) : ParseEvent?
       return unless prefix.kind.identifier? && prefix.value == identifier
-      candidate = peek_after_ignored(1)
+      candidate = peek_after_ignored(offset)
       return unless candidate
       candidate_start = case candidate
                         when ParseToken, ParseStringOpen

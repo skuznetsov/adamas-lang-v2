@@ -230,7 +230,18 @@ module AdamasV2
     # tokens. The returned offset points at def so the shared callable layout
     # checks can continue relative to that keyword.
     def export_def_keyword_start(start : Int64, limit : Int64) : Int64?
-      export_declaration_keyword_start(start, limit, "def")
+      export_declaration_keyword_start(start, limit, "def") || export_async_def_keyword_start(start, limit)
+    end
+
+    # Authenticates the complete root-only `export async def` prefix and
+    # returns the shared definition keyword offset.
+    def export_async_def_keyword_start(start : Int64, limit : Int64) : Int64?
+      return unless experimental_adamas? && span_matches_at?(start, "export")
+      after_export = start + "export".bytesize
+      async_start = skip_horizontal_only(after_export, limit)
+      return unless async_start && async_start > after_export && async_start + "async".bytesize <= limit
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      async_def_keyword_start(async_start, limit) if facts.root_code_token_at?(start, after_export, "export")
     end
 
     # Exported declarations own the contextual prefix and their exact keyword
@@ -256,6 +267,9 @@ module AdamasV2
       end
       return false unless previous < opener && previous >= "export".bytesize
 
+      if span_matches_at?(opener, "async")
+        return !export_async_def_keyword_start(previous - "export".bytesize, @revision.byte_size).nil?
+      end
       {"def", "struct", "enum", "alias"}.any? do |keyword|
         span_matches_at?(opener, keyword) &&
           export_declaration_keyword_start(previous - "export".bytesize, opener + keyword.bytesize, keyword) == opener

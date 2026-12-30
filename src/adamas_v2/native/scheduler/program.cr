@@ -12,7 +12,11 @@ module AdamasV2
         @words.first
       end
     end
-    record Worker, node : SyntaxNode, params : Array(Tuple(String, Kind)), entry : Int32, task : Kind
+    record Worker, tree : SyntaxTree, node : SyntaxNode, params : Array(Tuple(String, Kind)), entry : Int32, task : Kind do
+      def async? : Bool
+        tree.adamas_async_worker?(node.name)
+      end
+    end
 
     private record AwaitTarget, slot : Int32, exits : Array(Int32)
     private record TaskScope, base : Int32, tail : Bool, exits : Array(Int32)
@@ -66,10 +70,10 @@ module AdamasV2
     protected getter local_edges = {} of Int32 => LocalEdge
     getter? no_alloc : Bool = false
     getter? replay : Bool = false
-    # Descriptor identities are frame offsets, including multiword arguments.
-    # Anonymous blocks inherit the enclosing function's offsets unchanged.
-    private alias Descriptor = Tuple(String, Int32)
-    @scope_name = ""
+    # An offset belongs to one exact declaration (nil for the root).
+    # Anonymous blocks inherit it. Private names may repeat across files.
+    private alias Descriptor = Tuple(NodeRef?, Int32)
+    @worker_ref : NodeRef?
     @access = {} of Descriptor => Int32
     @sources = Hash(Descriptor, Array(Descriptor)).new { |h, k| h[k] = [] of Descriptor }
     @has_scope = false
@@ -87,7 +91,7 @@ module AdamasV2
     @has_read = false
     @has_read_buffer = false
     @has_write = false
-    @workers = {} of String => Worker
+    @root_tree : SyntaxTree
     @frame = Frame.new
 
     def self.lower?(origins : ProjectSourceOrigins, *, replay : Bool = false, profile : Bool = false) : self?
@@ -155,13 +159,14 @@ module AdamasV2
     protected getter profile_offsets : Hash(Int32, Int64)?
 
     protected def initialize(@tree : SyntaxTree, @replay : Bool, @elision : AwaitElision? = nil, *, profile = false)
+      @root_tree = @tree
       @profile_offsets = {} of Int32 => Int64 if profile
       @span = @tree.resolve(@tree.root).span
     end
 
     protected def lower(modules : ProjectSourceOrigins? = nil, @module_values = false, synchronous_entry = false) : Nil
       root = @tree.resolve(@tree.root)
-      # Imported decoders always use the whole-run IR and object proof,
+      # Module programs always use the whole-run IR and object proof,
       # including when the only authored promise lives in a dependency.
       @no_alloc = !!modules || @tree.nodes.any?(&.kind.no_alloc_restriction?)
       statements = sequence(root)
@@ -188,7 +193,7 @@ module AdamasV2
           next
         end
         name = node.name.not_nil!
-        reject(node, "duplicate or reserved scheduled function '#{name}'") if @workers.has_key?(name) || helper_scope.has_key?(name) || @name == name || name.in?("spawn", "yield_now", "sleep_ms")
+        reject(node, "duplicate or reserved scheduled function '#{name}'") if callable_named?(name) || name.in?("spawn", "yield_now", "sleep_ms")
         if export && node.ref == export.ref
           unless name.matches?(/\A[A-Za-z][A-Za-z0-9_]*\z/) && name != "main" && name.downcase != "ad" && !name.starts_with?("ad_")
             reject(node, "a scheduled export requires a C identifier outside main and the ad_ runtime namespace")
@@ -199,28 +204,32 @@ module AdamasV2
           body = function_body(node)
         else
           params, task = signature(node, false)
-          if synchronous_entry || (@module_values && @tree.module_export?(node)) || params.any? { |_, kind| kind == Kind::ByteSlice }
+          if @tree.adamas_async_worker?(name)
+            register_worker(node, name, params, task)
+          elsif synchronous_entry || (@module_values && @tree.module_export?(node)) || params.any? { |_, kind| kind == Kind::ByteSlice }
             register_sync_helper(node, name, params, task)
-            next
+          else
+            reject(node, "a scheduled worker cannot be a module export") if @tree.module_export?(node)
+            register_worker(node, name, params, task)
           end
-          reject(node, "a scheduled worker cannot be a module export") if @tree.module_export?(node)
-          entry = @elision.try(&.omitted.includes?(name)) ? -1 : reserve
-          @workers[name] = Worker.new(node, params, entry, task)
         end
       end
-      register_module_helpers(modules) if modules
+      register_module_callables(modules) if modules
       @frame = frame_for(@params, export)
       jump(0, @cases.size)
       statements(body, true, export || root)
-      @workers.each do |name, worker|
+      @worker_definitions.each do |worker|
         next if worker.entry < 0
-        @scope_name = name
-        @frame = frame_for(worker.params, worker.node)
-        @frame.failure = worker.task.failure
-        @frame.result_type = worker.task.result_type
-        jump(worker.entry, @cases.size)
-        statements(function_body(worker.node), true, worker.node)
+        @worker_ref = worker.node.ref
+        in_source_tree(worker.tree) do
+          @frame = frame_for(worker.params, worker.node)
+          @frame.failure = worker.task.failure
+          @frame.result_type = worker.task.result_type
+          jump(worker.entry, @cases.size)
+          statements(function_body(worker.node), true, worker.node)
+        end
       end
+      @worker_ref = nil
       check_unused_sync_helpers
       propagate_access
       if !modules && @sync_helpers.empty? && !@elision && !replay? && no_alloc? && @tree.first_async_worker_span
@@ -260,7 +269,7 @@ module AdamasV2
       plain = parts.size == 2 && parts.first.kind.function_signature? && parts.last.kind.function_body?
       fallible = !exported && parts.size == 2 && parts.first.kind.method_signature? && parts.last.kind.method_body? &&
                  !node.visibility && !node.is_abstract
-      reject(node, "scheduled functions require a plain signature or a fallible root worker") unless plain || fallible
+      reject(node, "scheduled functions require a plain signature or a fallible worker") unless plain || fallible
       items = children(parts.first)
       if items.last?.try(&.kind.no_alloc_restriction?)
         items.pop
@@ -489,10 +498,10 @@ module AdamasV2
       base = @frame.slots
       if node.kind.call_with_block?
         call, block = parts
-        if self.class.scope_call?(call) && @name != "scope" && !@workers.has_key?("scope")
+        if self.class.scope_call?(call) && !callable_named?("scope")
           return task_scope(block, tail)
         end
-        if listener_call?(call, "listen") && @name != "listen" && !@workers.has_key?("listen")
+        if listener_call?(call, "listen") && !callable_named?("listen")
           return listen(call, block, tail)
         end
       elsif node.kind.call? && node.name == "cancel" && node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&

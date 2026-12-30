@@ -7,6 +7,7 @@ require "./expressions"
 require "./read_buffer"
 require "./byte_slices"
 require "./synchronous_helpers"
+require "./module_callables"
 require "./prefix"
 require "./checkpoints"
 require "./await_elision"
@@ -47,7 +48,7 @@ module AdamasV2
     # Share the exact admission directions with the generated C contract.
     def scheduled_slots : Array(Int32)
       @params.map_with_index do |(_, kind), slot|
-        kind.descriptor? ? (@access[{"", slot}]? || 1) : 0
+        kind.descriptor? ? (@access[{nil, slot}]? || 1) : 0
       end
     end
 

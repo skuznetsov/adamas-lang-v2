@@ -35,6 +35,12 @@ and its [value types](spec/native/fixtures/hosted_scheduler/module_reports/types
 The worker uses `try decode_pair(...)` to return a `Report` or propagate a
 `PacketError`. See the [export and no-alloc checks](docs/FRONTIER_SDD.md#exported-value-types-and-errors).
 
+The [four-file version](spec/native/fixtures/hosted_scheduler/module_async/main.adm)
+moves the [worker](spec/native/fixtures/hosted_scheduler/module_async/worker.adm)
+behind `export async def`. Inside `scope`, calling `packets(feed)` transfers
+the descriptor and starts one task. Use `match await` to handle its result.
+See [worker imports and ownership](docs/FRONTIER_SDD.md#exported-async-workers).
+
 ### Experimental hybrid ownership
 
 On the pinned arm64 macOS target, set `native_instance_runtime.profile_id`

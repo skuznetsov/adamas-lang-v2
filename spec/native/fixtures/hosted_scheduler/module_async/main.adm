@@ -1,0 +1,22 @@
+import "./worker"
+import "./types"
+
+fun slice_reports(feed : BorrowedInt32, observe : Int32) : Int32 no alloc
+  scope do
+    job = packets(feed)
+    if observe == 0
+      0
+    else
+      match await job
+      when ok(report) then
+        if report.seen
+          report.value
+        else
+          -1
+        end
+      when PacketError::Truncated(n) then 0 - n
+      when PacketError::BadByte(code) then 0 - code
+      end
+    end
+  end
+end

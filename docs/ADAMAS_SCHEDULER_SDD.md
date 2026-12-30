@@ -470,11 +470,15 @@ followed by `second = await fetch(23, 3)` takes 10. Both return 40.
 A call can also appear in `match await fetch(...)` or `try await fetch(...)`
 when the worker declares an error domain.
 
-- The experimental profile recognizes `async def` only at the root,
-  with spaces or tabs between the two tokens. An ordinary local or
+- The experimental profile recognizes `async def` and `export async def`
+  at file scope with spaces or tabs between tokens. An ordinary local or
   function can still be named `async`. An async worker cannot be a C
-  export. Its declaration selects the single-unit scheduler even if
-  the body never suspends. Incompatible contracts are rejected.
+  entry. Even workers that never suspend require scheduler lowering.
+- [Exported workers](FRONTIER_SDD.md#exported-async-workers) are visible
+  to direct importers. Import the types named in their signatures too.
+  Each body resolves private names and imports in its own file. A shared
+  worker has one entry across a diamond. Imported workers use normal task
+  frames and the existing FIFO, cancellation and observation rules.
 - Use parentheses at the call site. A direct launch requires a lexical
   `scope do ... end` in that task. An event handler can use its enclosing
   scope. A named worker, spawned block or continuation needs its own
@@ -1246,8 +1250,10 @@ To move `sum` out of the example, put `export def sum` and its body in
 The caller still writes `sum(view)`. In a slice-only graph each dependency
 function takes a `Slice(UInt8)`. A value module can export a concrete struct,
 enum, alias or fallible helper and pass ordinary values without a slice.
-Keep workers and the C entry in the root. Import the module defining each
-public signature type directly. All files compile together with
+An exported async worker can own a buffer in another module and call
+these helpers synchronously. Its parameters cannot borrow a slice.
+Keep the C entry in the root. Import the module defining each public
+signature type directly. All files compile together with
 the whole-run `no alloc` checks enabled. Replay requires an explicit
 `no alloc` entry. The single-file `--scheduler-profile` source map
 cannot represent imported instructions and is refused for this graph.

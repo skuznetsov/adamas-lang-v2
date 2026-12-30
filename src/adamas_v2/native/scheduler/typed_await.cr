@@ -7,7 +7,7 @@ module AdamasV2
       return false unless depth > 0 && call.kind.call? && call.call_form == CallForm::ParenthesizedDirect &&
                           @tree.adamas_async_worker?(call.name)
       name = call.name.not_nil!
-      worker = @workers[name]
+      worker = worker_scope[name]
       return false unless worker.task.result_type.int? && worker.task.failure && worker.params.all? { |_, kind| kind.int? || kind.bool? }
       plan.launches += 1
       return false if plan.launches >= 64

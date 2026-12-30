@@ -149,6 +149,13 @@ internally but cannot expose them through a public signature or layout.
 Place imports before imported variant constructors. Value-module helpers
 can also take ordinary values without a borrowed input.
 
+[Step 72](FRONTIER_SDD.md#exported-async-workers) adds file-level
+`export async def`. A direct importer calls it inside a task scope using
+the same syntax as a local async worker. A descriptor moves to a child
+at launch. A borrowed slice cannot move with it. The declaration and
+its body are checked in the exporting file, including private calls.
+The caller must import the declarations named in the signature.
+
 Start future mixed imports from `.adm` to `.cr` with an explicit, concrete,
 typed export. Resolve the call from the interface visible in the importing
 module. The selected declaration's body and default expressions use its own

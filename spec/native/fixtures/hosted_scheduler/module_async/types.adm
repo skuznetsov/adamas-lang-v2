@@ -1,0 +1,14 @@
+export alias Count = Int32
+
+export enum PacketError
+  Truncated(count : Int32)
+  BadByte(value : Int32)
+end
+
+export struct Report
+  getter value : Count
+  getter seen : Bool
+
+  def initialize(@value : Count, @seen : Bool)
+  end
+end

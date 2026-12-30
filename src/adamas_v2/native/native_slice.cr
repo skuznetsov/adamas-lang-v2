@@ -102,7 +102,7 @@ module AdamasV2
       # even in a required unit or alongside an incompatible contract.
       if !scheduled && (worker = restrictions.async_worker)
         return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax,
-          "async def requires a single scheduled Adamas source unit with compatible contracts", worker))
+          "async def requires a scheduled Adamas program with compatible contracts", worker))
       end
       if @scheduler_replay && (!scheduled || scheduled.name.nil? || !scheduled.no_alloc?)
         return failure(NativeDiagnosticCode::UnsupportedSyntax,

@@ -1,0 +1,22 @@
+import "./decoder"
+import "./types"
+
+export async def packets(feed : BorrowedInt32) : Report fails PacketError no alloc
+  buffer = StaticArray(UInt8, 4096).uninitialized
+  total = 0
+  seen = false
+  while true
+    n = await feed.read_into(buffer, 4)
+    if n == 0
+      break
+    end
+    if n != 4
+      fail => PacketError::Truncated(n)
+    end
+    packet = buffer.slice
+    fields = try decode_pair(packet.slice(0, 2), packet.slice(2))
+    total += fields.value
+    seen = true
+  end
+  Report.new(total, seen)
+end

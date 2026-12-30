@@ -28,8 +28,8 @@ module AdamasV2
       helper_scope[name] = helper
     end
 
-    private def helper_scope : HelperScope
-      @helper_scopes[@tree] ||= HelperScope.new
+    private def helper_scope(tree : SyntaxTree = @tree) : HelperScope
+      @helper_scopes[tree] ||= HelperScope.new
     end
 
     private def helper_context(message : String) : String
@@ -52,50 +52,6 @@ module AdamasV2
         yield
       ensure
         @tree = caller
-      end
-    end
-
-    private def register_module_helpers(origins : ProjectSourceOrigins) : Nil
-      root = @tree
-      units = origins.origins
-      units.each do |origin|
-        next if origin.tree.same?(root)
-        in_source_tree(origin.tree) do
-          if entry = @tree.root_c_exports.first?
-            reject(entry, "only the root module can declare a C entry")
-          end
-          sequence(@tree.resolve(@tree.root)).each do |node|
-            next if node.kind.require? || self.class.type_declaration?(node)
-            unless (node.kind.function_def? || (@module_values && node.kind.method_def?)) && (name = node.name)
-              reject(node, "a scheduled dependency admits only imports, value declarations and synchronous #{helper_label}s")
-            end
-            if helper_scope.has_key?(name) || name.in?("spawn", "yield_now", "sleep_ms")
-              reject(node, "duplicate or reserved scheduled function '#{name}'")
-            end
-            params, task = signature(node, false)
-            unless @module_values || params.any? { |_, kind| kind == Kind::ByteSlice }
-              reject(node, "a scheduled dependency requires a Slice(UInt8) helper")
-            end
-            register_sync_helper(node, name, params, task)
-          end
-        end
-      end
-
-      # Iterate declarations, never imported bindings. A diamond can share
-      # one body without making the leaf visible in the root.
-      @sync_helpers.each do |helper|
-        next unless helper.tree.module_export?(helper.node)
-        target = origins.origin_for(helper.tree.revision.unit).not_nil!
-        definition = target.ref(helper.node.ref)
-        name = helper.node.name.not_nil!
-        units.each do |caller|
-          next if caller.same?(target) || !origins.admits_call?(caller, definition, target)
-          scope = @helper_scopes[caller.tree] ||= HelperScope.new
-          if scope.has_key?(name) || (caller.tree.same?(root) && (@workers.has_key?(name) || @name == name))
-            reject(helper.node, "ambiguous module function '#{name}' in the same file scope")
-          end
-          scope[name] = helper
-        end
       end
     end
 

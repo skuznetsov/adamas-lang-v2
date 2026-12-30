@@ -28,8 +28,8 @@ module AdamasV2
       unless context.top_level?
         @session.unsupported(open.span, "nested function definition is outside the parser slice")
       end
-      if export_prefix && (!@session.language_profile.experimental_adamas? || root_c_export || async_prefix)
-        @session.unsupported(export_prefix.span, "export def cannot be combined with async or fun")
+      if export_prefix && (!@session.language_profile.experimental_adamas? || root_c_export)
+        @session.unsupported(export_prefix.span, "export def is only supported for experimental Adamas root declarations")
       end
       if root_c_export && !@session.language_profile.experimental_adamas?
         @session.unsupported(open.span, "root C exports require the experimental Adamas source profile")
@@ -97,18 +97,17 @@ module AdamasV2
         unless typed_profile || typed_failure_export_profile
           @session.unsupported(name.span, "export def requires a supported typed root function signature")
         end
-        # Like async def, the declaration node owns its complete contextual
-        # prefix while the shared definition grammar remains anchored at def.
-        open = export_prefix
       end
 
       if async_prefix
         unless typed_profile || header.failure_restriction
           @session.unsupported(name.span, "async def requires a typed root worker signature")
         end
-        # The header still belongs to def. The declaration owns both tokens.
-        open = async_prefix
       end
+
+      # The declaration node owns every contextual token in source order,
+      # while the shared definition grammar remains anchored at `def`.
+      open = export_prefix || async_prefix || open
 
       if header.no_alloc_restriction && !typed_profile && !header.failure_restriction
         @session.unsupported(@session.span_for(header.no_alloc_restriction.not_nil!),

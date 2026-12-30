@@ -114,10 +114,10 @@ module AdamasV2
             return call_sync_helper(node, helper, args, allow_outcome)
           end
           return spawn_worker(args.first) if node.name == "spawn" && args.size == 1
-          return spawn_worker(node, direct: true) if @tree.adamas_async_worker?(node.name)
+          return spawn_worker(node, direct: true) if worker_scope[node.name]?.try(&.async?)
           # Contextual only. A declared worker or export named await must
           # never silently turn an ordinary call into a scheduler operation.
-          if node.name == "await" && @name != "await" && !@workers.has_key?("await")
+          if node.name == "await" && !callable_named?("await")
             reject(node, "await requires exactly one task") unless args.size == 1
             return read_into(args.first) if self.class.read_into_call?(args.first)
             if plan = @elision
@@ -130,6 +130,7 @@ module AdamasV2
             return effect("ad_sleep(r, t, #{ms});")
           end
           return effect("") if node.name == "yield_now" && args.empty?
+          reject_hidden_worker(node)
           reject_hidden_sync_helper(node)
         when CallForm::IndexWrite
           reject(node, "a byte slice is read-only") if slice_operand?(args.first)
@@ -322,7 +323,7 @@ module AdamasV2
     private def descriptor_access(node : SyntaxNode, slot : Int32, write : Bool) : Nil
       reject(node, "a moved descriptor cannot be used again") if @frame.moved.includes?(slot)
       @frame.used << slot
-      key = {@scope_name, slot}
+      key = {@worker_ref, slot}
       @access[key] = (@access[key]? || 0) | (write ? 2 : 1)
     end
 
@@ -381,18 +382,20 @@ module AdamasV2
     end
 
     private def spawn_worker(call : SyntaxNode, *, direct = false) : Value
+      worker = worker_scope[call.name]?
       if direct
         reject(call, "an async call requires an enclosing task scope") if @frame.scopes.empty?
-      elsif @tree.adamas_async_worker?(call.name)
+      elsif worker.try(&.async?)
         reject(call, "an async call already starts a task, remove spawn")
       end
       @has_spawn = true
       reject(call, "a #{helper_label} cannot be spawned") if helper_scope.has_key?(call.name)
-      worker = @workers[call.name]?
+      reject_hidden_worker(call) unless worker
       unless call.kind.call? && call.call_form == CallForm::ParenthesizedDirect && worker && call.child_count == worker.params.size
         reject(call, "an async call requires parentheses and matching arguments") if direct
         reject(call, "spawn requires a declared worker with matching arguments")
       end
+      check_signature_visibility(call, worker)
       # An omitted entry must have no materialized call sites.
       raise ElisionFallback.new if worker.entry < 0
       transfer = [] of Int32
@@ -403,7 +406,7 @@ module AdamasV2
         if kind.descriptor?
           slot = value.descriptor_slot.not_nil!
           transfer << slot
-          @sources[{call.name.not_nil!, formal}] << {@scope_name, slot}
+          @sources[{worker.node.ref, formal}] << {@worker_ref, slot}
         end
         formal += kind.width
         value.words

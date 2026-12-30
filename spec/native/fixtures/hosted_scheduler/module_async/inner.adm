@@ -1,0 +1,8 @@
+export async def wait_byte(feed : BorrowedInt32, ready_write : BorrowedInt32) : Int32 no alloc
+  sent = ready_write.await_write(0x5a, 1)
+  if sent != 1
+    return -1
+  end
+  buffer = StaticArray(UInt8, 1).uninitialized
+  await feed.read_into(buffer, 1)
+end

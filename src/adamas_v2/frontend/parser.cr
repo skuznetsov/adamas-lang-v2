@@ -293,6 +293,20 @@ module AdamasV2
       end
 
       if @session.language_profile.experimental_adamas? && token.kind.identifier? && token.value == "export"
+        if async_definition = @session.contextual_async_def_after_export?(token)
+          async_prefix, definition_keyword = async_definition
+          @session.consume_item
+          @session.skip_horizontal_space
+          @session.consume_item
+          @session.skip_horizontal_space
+          return @function_definition_parser.parse(
+            definition_keyword,
+            context,
+            async_prefix: async_prefix,
+            export_prefix: token
+          )
+        end
+
         exported_keyword = nil.as(ParseToken?)
         {"def", "alias", "struct", "enum"}.each do |keyword|
           if candidate = @session.contextual_keyword_after?(token, "export", keyword)
