@@ -2,21 +2,36 @@ module AdamasV2
   private class SchedulerProgram
     @failure_domains : DeclaredFailureDomains?
 
-    # The scalar signature checker owns the failure grammar. Resolve it
-    # before scheduled union normalization can erase duplicate arms or aliases.
+    # An exact read can propagate its intrinsic error alongside declared
+    # errors, using the same task and observation rules as other failures.
     private def worker_task(marker : SyntaxNode) : Kind
       type = children(marker).first
       return task_type(marker, Kind::Int) if path?(type, "Int32")
       return task_type(marker, Kind::Bool) if path?(type, "Bool")
-      unless @type_scopes.empty?
-        errors = [] of Kind
-        collect_module_errors(type, errors)
-        return task_type(marker, union_type(type, errors))
+      errors = [] of Kind
+      collect_worker_errors(type, errors)
+      task_type(marker, union_type(type, errors))
+    end
+
+    # Validate each authored arm before union normalization. The builtin
+    # belongs to scheduled code only. It cannot extend scalar ABI domains.
+    private def collect_worker_errors(type : SyntaxNode, errors : Array(Kind)) : Nil
+      if (type.kind.grouped_type? && type.child_count == 1) || (type.kind.union_type? && type.child_count >= 2)
+        children(type).each { |child| collect_worker_errors(child, errors) }
+        return
       end
-      index = @failure_domains ||= DeclaredFailureDomains.new(@tree)
-      domain = index.resolve(type.ref)
-      reject(marker, "a scheduled failure must be Int32, Bool or a declared enum error set") unless domain
-      task_type(marker, union_type(type, domain.type_names.map { |name| @types[name] }))
+      if path?(type, Kind::ExactReadError.name) && @types[type_key(type, Kind::ExactReadError.name)]? == Kind::ExactReadError
+        kind = Kind::ExactReadError
+      elsif @type_scopes.empty?
+        index = @failure_domains ||= DeclaredFailureDomains.new(@tree)
+        domain = index.resolve(type.ref)
+        reject(type, "a scheduled failure must be Int32, Bool or a declared enum error set") unless domain
+        kind = @types[domain.type_names.first]
+      else
+        kind = module_error(type)
+      end
+      reject(type, "duplicate error in a declared enum error set") if errors.includes?(kind)
+      errors << kind
     end
 
     # A task handle stays one word. Its static type carries the exact error

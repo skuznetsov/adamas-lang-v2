@@ -72,6 +72,19 @@ describe "adamas explain" do
       profile["awaits"].as_a.first["decision"].as_s.should eq("io")
       profile["no_alloc"]["ir_kernel_helpers"].as_a.should_not be_empty
 
+      json, _ = invoke.call(fixtures, %w(exact_prefix.adm --json), 0)
+      exact = JSON.parse(json)
+      exact["no_alloc"]["status"].as_s.should eq("proved")
+      prefix, read = exact["awaits"].as_a.first(2)
+      prefix["callee"].as_s.should eq("read_into")
+      prefix["error_type"].raw.should be_nil
+      read["callee"].as_s.should eq("read_exactly_into")
+      read["decision"].as_s.should eq("io")
+      read["success_words"].as_i.should eq(1)
+      read["error_type"].as_s.should eq("ExactReadError")
+      read["error_words"].as_i.should eq(3)
+      read["separate_observation"].as_bool.should be_false
+
       source = File.join(scratch, "main.adm")
       unannotated = <<-ADM
         async def reply() : Int32

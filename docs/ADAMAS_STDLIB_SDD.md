@@ -1,10 +1,11 @@
 # Adamas standard library design
 
-**P0 review · 2026-12-30 · proposed.** A broken connection should be
-reportable as one failed operation. A regional collector should still be
-able to return the other regions' results. Start with that test on a
-task-owned buffer. Then run one checked decoder on a borrowed C buffer
-and a scheduled stream, and complete the write path. Apply the
+**P0 review · 2026-12-30.** [Typed exact input](ADAMAS_SCHEDULER_SDD.md#reading-exactly-n-bytes)
+and replay faults are implemented for the scheduler. A broken stream can
+now fail one worker while the collector keeps the other three results.
+The next experiment runs one checked decoder on a borrowed C buffer and
+a scheduled stream. Complete writes and owned wrappers remain proposals.
+Apply the
 [language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
 [hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
 
@@ -18,12 +19,12 @@ and a scheduled stream, and complete the write path. Apply the
   initialized prefix, invalidated on refill. A partial read that returns
   zero on EOF should never require a caller to handle an unreachable
   `End` failure as well.
-- **Opus** challenged the order of work. A transport error currently
+- **Opus** challenged the order of work. A transport error in the packed reader
   aborts all four tasks even with `Task.all_settled`. He proposed typed
   exact reads first, then the common view and decoder, then complete
   writes. A pinned Crystal test also challenged reuse of the `Slice` name.
 
-**Decision for the next experiment.** Prioritize local I/O failures.
+**Review decision.** Prioritize local I/O failures.
 Design the view, transfer of ownership and writable destination together.
 Keep the first implementation on the existing task-owned buffer. Do not
 freeze new language spellings or numeric promotion rules in this review.
@@ -36,7 +37,7 @@ Three feeds received `00 05 C8 C8 C8 00 00`. Rotate the fourth condition
 over all four slots. All 40 calls across debug and release agreed.
 Each call consumed the four descriptor slots and reported no cleanup error.
 
-| Affected feed | Current caller-visible result | Required for the new operation |
+| Affected feed | Packed reader at `0f8805a1` | Exact input contract |
 | --- | --- | --- |
 | Whole frame | Four reports | Same reports in input order |
 | EOF before the header | Three reports and `EarlyEof` | Match `End` and map it in the worker |
@@ -50,8 +51,8 @@ settlement can collect task outcomes. The payload loop checks a zero
 count and explicitly fails the worker instead. The [single-descriptor
 example](../spec/native/fixtures/hosted_pending_fd/stream.adm) already
 uses typed transport errors. The [replay control](../spec/native/fixtures/hosted_scheduler/framed_regions.c)
-covers the three EOF positions in every slot. Current [replay](../src/adamas_v2/native/scheduler/replay.h)
-can script reads, writes and EOF. The reset required a native loopback TCP
+covers the three EOF positions in every slot. At that revision [replay](../src/adamas_v2/native/scheduler/replay.h)
+supported bytes and EOF only. The reset required a native loopback TCP
 probe with abortive close.
 
 With the pinned toolchain and native test manifest, run
@@ -59,6 +60,15 @@ With the pinned toolchain and native test manifest, run
 All six examples passed on Darwin ARM64. The replay client checks all
 twelve combinations of slot and EOF position in debug and release,
 including descriptor cleanup and heap counters.
+
+The [exact collector](../spec/native/fixtures/hosted_scheduler/exact_regions.adm)
+now reads each header and body separately. Its [client](../spec/native/fixtures/hosted_scheduler/exact_regions.c)
+rotates three EOF positions, a real TCP reset and two invalid lengths
+through all four slots. The worker validates the wire length before
+calling the reader. Zero and 257 produce `FrameError::InvalidLength`.
+Each case preserves the other three reports in input order. Replay injects
+a fault before or after the first header byte and checks FIFO wakeup
+order, the consumed events, virtual time and the entire repeated trace.
 
 ## What exists today
 
@@ -98,18 +108,17 @@ A small scalar result needs no allocating twin.
 | Caller supplies storage or borrows input | Returns owned storage | Contract to hold constant |
 | --- | --- | --- |
 | `await src.read_into(dst)` | `await src.read(limit)` | One available prefix, byte count and clean EOF. The existing bounded call returns zero on clean EOF. |
-| `await src.read_exactly_into(dst)` | `await src.read_exactly(n)` | Accumulate up to exactly `n` without consuming the next record. Preserve EOF, partial progress and I/O errors. |
+| `try await src.read_exactly_into(buffer, n)` | `await src.read_exactly(n)` | Accumulate up to exactly `n` without consuming the next record. Preserve EOF, partial progress and I/O errors. |
 | `format_into(dst, value)` | `format(value)` | Same bytes and format rules. Insufficient destination space must report the required size or the committed prefix explicitly. |
 | `text.encode_into(dst)` | `text.encode` | Same encoding and invalid-input policy. A borrowed view of existing encoded bytes needs its own name and lifetime. |
 | `map_into(dst, input)` | `map(input)` | Same evaluation order, typed failures and number of callback calls. Include the callback in the effect check. |
 
-In these proposed signatures the destination itself bounds the request to
-`limit` or `n`. A write-only subrange must not expose uninitialized bytes.
-The current scheduled `read_into(buffer, limit)` also supports an explicit
-limit because the task buffer cannot yet supply a bounded writable view.
-It returns a count. The first new API should keep a count and give access
-to the written prefix through the owner. A returned view requires a proven
-lifetime tied to that owner.
+The scheduled calls use a task-owned buffer. `read_into(buffer, limit)`
+allows the caller to omit the limit. `read_exactly_into(buffer, n)`
+requires a count and an explicit `match` or `try`. Both expose the written
+prefix through the owner. A future write-only subrange could carry its
+own bound. A returned view requires a proven lifetime tied to its owner.
+The owned column and general-purpose destination views are proposals.
 
 An owned wrapper must specify allocation failure, release and handling of
 partial data. Never silently grow borrowed storage or switch to the heap
@@ -119,35 +128,29 @@ A write from an existing view needs no owned twin. Distinguish a partial
 
 ## First implementation experiment
 
-1. **Typed exact input and replay faults.** Start with
-   `await stream.read_exactly_into(buffer, n)` on the existing task buffer.
-   Require `0 < n <= buffer.capacity`. Success returns `n`. Report `End`
-   for EOF before data, `Truncated(got)` for EOF after a prefix and
-   `Failed(code, got)` for a read error, including one before any data.
-   A future fallible partial reader returns zero on clean EOF and needs
-   only `Failed(code)`. Preserve the legacy `await_bytes`, `read_into`
-   and `await_write` behavior.
-   Add a descriptor- and direction-specific replay error with a code.
-   Exercise `Failed(code, 0)` and `Failed(code, 1)` on a two-byte header.
-   Make a sibling ready in the same poll batch as the error. Require its
-   wakeup in FIFO order and its report in the original input slot.
-   Keep invalid ownership, clock, reactor and capacity failures run-wide.
-   Treat a lost descriptor as an ownership failure for the first experiment.
+1. **Typed exact input and replay faults, implemented in Step 81.**
+   For `1 <= n <= capacity`, `read_exactly_into(buffer, n)` returns `n` or
+   an `ExactReadError`. `End` means EOF before data, `Truncated(got)`
+   means EOF after a prefix and `Failed(code, got)` records a target
+   errno and the progress of this call. Only `0...got` remains readable
+   after partial failure. The next byte after success stays in the stream.
+   Invalid counts, lost descriptors, owner violations, clock, reactor
+   and cleanup failures retain run-wide handling. A future fallible
+   partial read can return zero at EOF and needs only `Failed(code)`.
 
-   Tie the stream to the accepting task and move it explicitly on handoff.
-   Keep the destination exclusive to the awaiting task. Invalidate the
-   previous initialized length after admission and before writing.
-   Expose only `0...got` on partial failure. Test a full buffer followed by
-   a one-byte prefix. A cancelled losing task must stop accessing storage
-   and close its stream. A partially consumed frame cannot be retried as
-   a fresh frame. Test zero-length reads separately before stabilizing
-   that case.
-
-   Require failures in any of the four slots to preserve three healthy
-   reports when failures are observed. An unobserved task error must still
-   reach the scope check. Compare legacy objects, FIFO traces and per-task
-   storage with the unchanged program. Preserve source, IR and object
-   `no alloc` checks, and match client heap counters.
+   The [tests](../spec/native/adamas_scheduler_exact_read_spec.cr)
+   exercise live borrows, moved descriptors, a stream cancelled between
+   bytes, a parked prefix moved by pool compaction and unobserved worker
+   failures. A previous complete frame cannot make stale bytes readable.
+   [Replay](../spec/native/adamas_scheduler_replay_spec.cr) injects
+   `READ_ERROR` and `WRITE_ERROR` on a matching transfer only. Script
+   EOF explicitly after a reset if the next read should return zero.
+   A one-shot fault can also be followed by data. Errno values belong
+   to the target. Legacy `read_into`, `await_bytes` and `await_write` retain their original
+   contracts. A legacy run-wide failure takes precedence even if the
+   scheduler has already queued a typed result in the same batch.
+   The [frontier](FRONTIER_SDD.md#typed-exact-input) records
+   the scope of the allocation and compatibility checks.
 
 2. **One checked decoder.** Use a read-only `Bytes` view and prototype
    `MutBytes` or a dedicated write-only destination. Validate a nullable
@@ -221,18 +224,20 @@ bytes unread. This follows the current short-read contract. Changing
 
 The [replay client](../spec/native/fixtures/hosted_scheduler/slice_reports.c)
 exercises all eight partitions, valid and invalid final bytes and both
-observation paths. Keep it as a control. A future exact reader must decode
-all eight valid partitions as 1,030 and expose a bad final byte in all
-eight invalid partitions. Also test EOF at every prefix, a following record,
-I/O failure, cancellation while parked and a refill with a live borrow.
+observation paths. The [exact input control](../spec/native/fixtures/hosted_scheduler/exact_prefix.c)
+uses the same four-byte format. All eight partitions of `01 02 03 04`
+must decode as 1,030. All eight partitions ending in `FF` must report
+−255. The test checks that a fifth byte stays unread and that EOF or
+a fault at every shorter prefix publishes precisely the initialized range.
 
 ```sh
+crystal spec spec/native/adamas_scheduler_exact_read_spec.cr
 crystal spec spec/native/adamas_scheduler_slice_contract_spec.cr \
   spec/native/adamas_scheduler_module_type_clients_spec.cr \
   spec/native/adamas_scheduler_module_async_clients_spec.cr
 ```
 
-The three fixture suites passed 38 examples on Darwin ARM64 in this
+The three legacy fixture suites passed 38 examples on Darwin ARM64 in this
 review. The short-prefix control runs in debug and release against the
 single-file, imported type and imported worker forms, with heap counters.
 This establishes the existing behavior only. Recheck after any reader,

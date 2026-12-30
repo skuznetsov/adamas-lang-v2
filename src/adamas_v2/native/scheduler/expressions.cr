@@ -121,8 +121,7 @@ module AdamasV2
             reject(node, "await requires exactly one task") unless args.size == 1
             operand = args.first
             if self.class.read_into_call?(operand)
-              explain_await(node, operand, Kind::Task, "io") if @facts
-              return read_into(operand)
+              return read_into(node, operand, allow_outcome)
             end
             if (plan = @elision) && (!plan.parallel? || plan.bindings || plan.sites.includes?(operand.ref))
               if @facts

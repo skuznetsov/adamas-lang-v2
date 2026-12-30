@@ -161,7 +161,8 @@ module AdamasV2
         io << "\n      "
         io << "result #{site.success_type} (#{site.success_words}w)"
         if error = site.error_type
-          io << "  error #{error} (#{site.error_words}w), separate observation turn"
+          io << "  error #{error} (#{site.error_words}w)"
+          io << ", separate observation turn" if site.separate_observation?
         end
         io << '\n'
         io.puts "      #{site.reason}"

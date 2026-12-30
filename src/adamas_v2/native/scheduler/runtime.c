@@ -1152,6 +1152,39 @@ static int ad_io_owned(ad_run *r, ad_task *t, int id)
 #endif
 
 #if AD_HAS_READ
+/* Width zero selects buffered input. The scalar accumulator is unused
+ * in that state, so it can hold the transfer mode across suspensions. */
+enum { AD_READ_PREFIX = 0, AD_READ_EXACT = 1 };
+
+#if AD_HAS_EXACT_READ
+/* Match the scheduled Outcome(Int32, ExactReadError) layout. Only the
+ * current attempt sees a pool address. Publish the initialized prefix and
+ * the entire padded outcome together before rejoining the ready queue. */
+static void ad_exact_result(ad_run *r, ad_task *t, int error)
+{
+    enum { END = 0, TRUNCATED = 1, FAILED = 2 };
+    int32_t *out = &t->v[t->dst];
+    if (error) {
+        out[0] = 1;
+        out[1] = FAILED;
+        out[2] = error;
+        out[3] = t->have;
+    } else if (t->have < t->read_limit) {
+        out[0] = 1;
+        out[1] = t->have ? TRUNCATED : END;
+        out[2] = t->have;
+        out[3] = 0;
+    } else {
+        out[0] = 0;
+        out[1] = t->have;
+        out[2] = out[3] = 0;
+    }
+    t->read_count = t->have;
+    t->io_id = -1;
+    ad_wake(r, t);
+}
+#endif
+
 /* One nonblocking read per attempt keeps a busy descriptor from starving
  * other tasks. A partially read value remains owned by this task.
  */
@@ -1163,7 +1196,6 @@ static void ad_read_progress(ad_run *r, ad_task *t)
     if (!ad_io_owned(r, t, id))
         return;
 #if AD_HAS_READ_BUFFER
-    /* Width zero is internal to read_into. Scalar reads retain widths 1..3. */
     unsigned char *data = bytes;
     int limit = t->width - t->have;
     if (!t->width) {
@@ -1175,6 +1207,16 @@ static void ad_read_progress(ad_run *r, ad_task *t)
             return;
         }
         data = (unsigned char *)&r->pool + 4 * t->read_base;
+#if AD_HAS_EXACT_READ
+        if (t->prefix == AD_READ_EXACT) {
+            if (t->have < 0 || t->have >= limit) {
+                ad_fail(r, AD_INVALID, id);
+                return;
+            }
+            data += t->have;
+            limit -= t->have;
+        }
+#endif
     }
 #if AD_REPLAY
     n = t->width ? ad_replay_transfer(r, id, data, NULL) : ad_replay_read_into(r, id, data, limit);
@@ -1196,6 +1238,10 @@ static void ad_read_progress(ad_run *r, ad_task *t)
             return;
         if (e == EBADF)
             ad_lost_fd(r, id);
+#if AD_HAS_EXACT_READ
+        else if (!t->width && t->prefix == AD_READ_EXACT)
+            ad_exact_result(r, t, e);
+#endif
         else
             ad_fail(r, AD_IO, e);
         return;
@@ -1206,6 +1252,13 @@ static void ad_read_progress(ad_run *r, ad_task *t)
             ad_fail(r, AD_IO, EIO);
             return;
         }
+#if AD_HAS_EXACT_READ
+        if (t->prefix == AD_READ_EXACT) {
+            t->have += (int)n;
+            if (!n || t->have == t->read_limit) ad_exact_result(r, t, 0);
+            return;
+        }
+#endif
         t->v[t->dst] = t->read_count = (int)n;
         t->io_id = -1;
         ad_wake(r, t);
@@ -1238,7 +1291,7 @@ static void ad_read_progress(ad_run *r, ad_task *t)
 }
 
 #if AD_HAS_READ_BUFFER
-static void ad_read_into(ad_run *r, ad_task *t, int id, int dst, int limit)
+static void ad_read_into(ad_run *r, ad_task *t, int id, int dst, int limit, int mode)
 {
     if (!ad_io_owned(r, t, id)) return;
     if (!(ad_slot_access(id) & 1) || !ad_local(dst)) {
@@ -1249,6 +1302,15 @@ static void ad_read_into(ad_run *r, ad_task *t, int id, int dst, int limit)
         ad_fail(r, AD_INVALID, limit);
         return;
     }
+#if AD_HAS_EXACT_READ
+    if (mode != AD_READ_PREFIX && (mode != AD_READ_EXACT || dst > AD_LOCALS - 4)) {
+        ad_fail(r, AD_INVALID, id);
+        return;
+    }
+    t->prefix = (uint32_t)mode;
+#else
+    (void)mode;
+#endif
     t->io_id = id;
     t->dst = dst;
     t->read_limit = limit;

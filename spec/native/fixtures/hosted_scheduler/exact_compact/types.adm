@@ -1,0 +1,8 @@
+# This private type must not shadow the intrinsic in either importer.
+enum ExactReadError
+  Private
+end
+
+export enum FrameError
+  Marker
+end

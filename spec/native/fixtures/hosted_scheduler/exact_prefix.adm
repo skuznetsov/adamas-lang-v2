@@ -1,0 +1,40 @@
+def packet_value(packet : Slice(UInt8)) : Int32 no alloc
+  if packet[3] == 255
+    return 0 - packet[3]
+  end
+  (packet[0] * 256 + packet[1]) + (packet[2] * 256 + packet[3])
+end
+
+fun exact_prefix(feed : BorrowedInt32, limit : Int32, probe : Int32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 8).uninitialized
+  first = await feed.read_into(buffer, 8)
+  match await feed.read_exactly_into(buffer, limit)
+  when ok(n) then
+    if n == 4
+      packet_value(buffer.slice(0, n))
+    else
+      n * 1000 + buffer[0] + buffer[n - 1]
+    end
+  when ExactReadError::End then 0 - buffer.slice.size
+  when ExactReadError::Truncated(got) then 1000 + got * 100 + buffer.slice.size * 10 + buffer.slice(0, got)[0]
+  when ExactReadError::Failed(code, got) then
+    if probe == 1
+      buffer[got]
+    elsif probe == 2
+      await feed.read_into(buffer, 1)
+    elsif probe == 3
+      feed.await_bytes(2)
+    elsif probe == 5
+      match await feed.read_exactly_into(buffer, 1)
+      when ok(count) then code + buffer[count - 1]
+      when ExactReadError::End then code
+      else -1
+      end
+    else
+      if got > 0 && buffer.slice(0, got)[got - 1] != got
+        return -1
+      end
+      code * 100 + got * 10 + buffer.slice.size
+    end
+  end
+end

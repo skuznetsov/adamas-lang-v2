@@ -114,6 +114,7 @@ module AdamasV2
       if binding = @type_scopes[@tree][name]?
         return binding.key
       end
+      return name if name == Kind::ExactReadError.name
       if @type_names.includes?(name)
         reject(node, "type '#{name}' is not visible here. A direct import and export are required")
       end
@@ -123,19 +124,6 @@ module AdamasV2
     private def in_type_tree(key : String, &)
       tree = @type_bindings[key]?.try(&.tree) || @tree
       in_source_tree(tree) { yield }
-    end
-
-    # The single-tree failure index cannot authenticate a foreign enum.
-    # Resolve the written arms before union normalization erases duplicates
-    # and aliases, then check each payload in its declaration's own scope.
-    private def collect_module_errors(node : SyntaxNode, errors : Array(Kind)) : Nil
-      if (node.kind.grouped_type? && node.child_count == 1) || (node.kind.union_type? && node.child_count >= 2)
-        children(node).each { |child| collect_module_errors(child, errors) }
-        return
-      end
-      kind = module_error(node)
-      reject(node, "duplicate error in a scheduled failure set") if errors.includes?(kind)
-      errors << kind
     end
 
     @error_depths = {} of Kind => Int32

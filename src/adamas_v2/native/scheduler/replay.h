@@ -4,6 +4,23 @@
 #define AD_ERROR(result) ((int)-(result))
 _Static_assert(AD_REPLAY_MAX_EVENTS <= 64 && AD_MAX_FDS <= 64, "replay bitmap width");
 
+/* Keep these pure predicates inside the protected caller. At -O0 a
+ * standalone predicate can reuse the first stack guard across its body. */
+static inline __attribute__((always_inline)) int ad_replay_read_event(int op)
+{
+    return op == AD_REPLAY_READ || op == AD_REPLAY_EOF || op == AD_REPLAY_READ_ERROR;
+}
+
+static inline __attribute__((always_inline)) int ad_replay_write_event(int op)
+{
+    return op == AD_REPLAY_WRITE || op == AD_REPLAY_WRITE_ERROR;
+}
+
+static inline __attribute__((always_inline)) int ad_replay_error_event(int op)
+{
+    return op == AD_REPLAY_READ_ERROR || op == AD_REPLAY_WRITE_ERROR;
+}
+
 static int ad_replay_admit(ad_run *r, int nslots)
 {
     struct AD_PLAN *p = r->plan;
@@ -17,12 +34,17 @@ static int ad_replay_admit(ad_run *r, int nslots)
     }
     for (i = 0; i < p->count; ++i) {
         const struct AD_EVENT *e = &p->events[i];
+        int read_event = ad_replay_read_event(e->op);
+        int write_event = ad_replay_write_event(e->op);
+        int error_event = ad_replay_error_event(e->op);
         if (e->at_ms < 0 || (i && e->at_ms < p->events[i - 1].at_ms) ||
-            e->slot < 0 || e->slot >= nslots || e->byte < 0 || e->byte > 255 ||
-            (e->op != AD_REPLAY_READ && e->op != AD_REPLAY_EOF && e->op != AD_REPLAY_WRITE) ||
+            e->slot < 0 || e->slot >= nslots ||
+            !(read_event || write_event) ||
+            (error_event ? (e->byte <= 0 || e->byte == EINTR || e->byte == EAGAIN || e->byte == EWOULDBLOCK) :
+                           (e->byte < 0 || e->byte > 255)) ||
             (e->op == AD_REPLAY_EOF && e->byte) ||
-            !(ad_slot_access(e->slot) & (e->op == AD_REPLAY_WRITE ? 2 : 1)) ||
-            (e->op != AD_REPLAY_WRITE && (ended & (UINT64_C(1) << e->slot)))) {
+            !(ad_slot_access(e->slot) & (write_event ? 2 : 1)) ||
+            (read_event && (ended & (UINT64_C(1) << e->slot)))) {
             ad_fail(r, AD_INVALID, i);
             return 0;
         }
@@ -58,7 +80,7 @@ static int ad_replay_next(const struct AD_PLAN *p, int slot, int writing)
     for (i = 0; i < p->count; ++i) {
         const struct AD_EVENT *e = &p->events[i];
         if (!(p->consumed & (UINT64_C(1) << i)) &&
-            e->slot == slot && (e->op == AD_REPLAY_WRITE) == writing)
+            e->slot == slot && (writing ? ad_replay_write_event(e->op) : ad_replay_read_event(e->op)))
             return i;
     }
     return -1;
@@ -72,6 +94,10 @@ static ssize_t ad_replay_transfer(ad_run *r, int slot, unsigned char *in, const 
     i = ad_replay_next(p, slot, out != NULL);
     if (i < 0 || (uint64_t)p->events[i].at_ms > p->elapsed_ms) return -EAGAIN;
     const struct AD_EVENT *e = &p->events[i];
+    if (ad_replay_error_event(e->op)) {
+        p->consumed |= UINT64_C(1) << i;
+        return -(ssize_t)e->byte;
+    }
     if (out && *out != e->byte) {
         ad_fail(r, AD_INVALID, i);
         return -EIO;
@@ -86,8 +112,8 @@ static ssize_t ad_replay_transfer(ad_run *r, int slot, unsigned char *in, const 
 }
 
 #if AD_HAS_READ_BUFFER
-/* One host read may consume the ready prefix only. Leave trailing EOF
- * observable on the next attempt, even when it shares the last timestamp. */
+/* One host read may consume the ready prefix only. Leave a trailing EOF or
+ * fault observable on the next attempt, even when it shares the last timestamp. */
 static ssize_t ad_replay_read_into(ad_run *r, int slot, unsigned char *data, int limit)
 {
     struct AD_PLAN *p = r->plan;
@@ -96,8 +122,8 @@ static ssize_t ad_replay_read_into(ad_run *r, int slot, unsigned char *data, int
     for (i = 0; i < p->count && n < limit; ++i) {
         const struct AD_EVENT *e = &p->events[i];
         if ((uint64_t)e->at_ms > p->elapsed_ms) break;
-        if (e->slot != slot || e->op == AD_REPLAY_WRITE || (p->consumed & (UINT64_C(1) << i))) continue;
-        if (e->op == AD_REPLAY_EOF) {
+        if (e->slot != slot || ad_replay_write_event(e->op) || (p->consumed & (UINT64_C(1) << i))) continue;
+        if (e->op == AD_REPLAY_EOF || e->op == AD_REPLAY_READ_ERROR) {
             if (n) break;
             return ad_replay_transfer(r, slot, data, NULL);
         }

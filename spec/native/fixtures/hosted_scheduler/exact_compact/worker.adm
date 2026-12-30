@@ -1,0 +1,10 @@
+import "./types"
+
+export async def packet(feed : BorrowedInt32) : Int32 fails (FrameError | ExactReadError) no alloc
+  buffer = StaticArray(UInt8, 5).uninitialized
+  n = try await feed.read_exactly_into(buffer, 4)
+  if buffer[1] != 7
+    fail => FrameError::Marker
+  end
+  buffer[0] * 256 + buffer[n - 1]
+end

@@ -128,7 +128,7 @@ module AdamasV2
         row[:additional_blockers].each do |item|
           write_advice(io, item) if shown.add?(item[:code])
         end
-        io.puts "  Preserve the separate #{site.error_type} observation turn." if site.error_words > 0
+        io.puts "  Preserve the separate #{site.error_type} observation turn." if site.separate_observation?
         row[:native_rows].try &.each do |match|
           io.puts "  Native  #{match[:decision]}"
           match[:blockers].try &.each do |item|

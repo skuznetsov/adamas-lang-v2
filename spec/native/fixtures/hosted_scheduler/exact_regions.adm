@@ -1,0 +1,46 @@
+enum FrameError
+  InvalidLength(size : Int32)
+end
+
+# One length-prefixed frame per independent stream. A failed read leaves
+# its siblings runnable and retains the count within that transfer.
+async def frame(feed : BorrowedInt32) : Int32 fails (ExactReadError | FrameError) no alloc
+  buffer = StaticArray(UInt8, 256).uninitialized
+  header = try await feed.read_exactly_into(buffer, 2)
+  size = buffer[0] * 256 + buffer[1]
+  if size <= 0 || size > 256
+    fail => FrameError::InvalidLength(size)
+  end
+  filled = try await feed.read_exactly_into(buffer, size)
+  if filled == size && buffer[0] == 200 && buffer[size - 1] == 0
+    return header
+  end
+  0
+end
+
+fun exact_regions(north : BorrowedInt32, east : BorrowedInt32,
+                  south : BorrowedInt32, west : BorrowedInt32) : Int32 no alloc
+  scope do
+    rows = Task.all_settled(frame(north), frame(east), frame(south), frame(west))
+    result = 0
+    i = 0
+    while i < rows.size
+      result = result * 128
+      match rows[i]
+      when ok(count) then result += count
+      when ExactReadError::End then result += 124
+      when ExactReadError::Truncated(got) then result += 100 + got
+      when ExactReadError::Failed(code, got) then result += code + got
+      when FrameError::InvalidLength(size) then
+        if size == 0
+          result += 126
+        else
+          result += 127
+        end
+      when cancelled then result += 125
+      end
+      i += 1
+    end
+    result
+  end
+end

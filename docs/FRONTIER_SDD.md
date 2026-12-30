@@ -14,18 +14,75 @@ bootstrap a way to split implementation files without global name lookup.
 | Priority | Direction | Evidence for the next decision |
 | --- | --- | --- |
 | P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
-| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | Audit naming, coverage and lifetimes. Start with [per-stream typed failures](ADAMAS_STDLIB_SDD.md#four-regions-and-one-broken-stream) and exact input, then a shared decoder and complete writes. Design allocating and `no alloc` forms together. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. Next run a shared decoder on C and scheduled input, then test complete writes. Design allocating and `no alloc` forms together. |
 | P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
 | P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
-The [standard library experiment](ADAMAS_STDLIB_SDD.md#first-implementation-experiment)
-is the next P0 application of the scheduler checks. The proposed names are
-open to review. The first test asks whether a broken stream can fail
-locally and leave three good reports available to `Task.all_settled`.
-Check FIFO, cancellation, observed and ignored errors, private storage,
-await decisions and allocation proofs on both old and new operations.
+## Typed exact input
+
+**Step 81 · 2026-12-30.** At `97ecfed8` the [packed header](ADAMAS_STDLIB_SDD.md#four-regions-and-one-broken-stream)
+could end a four-stream run on SHORT or IO before `Task.all_settled`
+collected its three healthy siblings. The [new worker](../spec/native/fixtures/hosted_scheduler/exact_regions.adm)
+uses `try await feed.read_exactly_into(buffer, n)` for each field and checks
+the wire length before starting the body. [Match directly](ADAMAS_SCHEDULER_SDD.md#reading-exactly-n-bytes)
+to recover locally. The built-in `ExactReadError` distinguishes `End`,
+`Truncated(got)` and `Failed(code, got)`. The latter carries the target errno.
+
+- Each attempt re-resolves the buffer in the movable pool and reads at
+  most the outstanding count. It retains no address across suspension.
+  The buffered mode reuses the idle packed accumulator. Publication
+  writes the entire four-word outcome and the new readable extent
+  before a single FIFO wakeup. The direct read has no child. A worker
+  that propagates an error still requires observation.
+- [Replay faults](ADAMAS_SCHEDULER_SDD.md#repeatable-schedules) are
+  one-shot events in the existing descriptor and direction queue.
+  An error behind ready bytes waits for a separate transfer. Readiness
+  and cancellation cannot consume it. Only explicit EOF persists.
+  A legacy SHORT in either order of a shared poll batch still ends
+  the run. Lost ownership, invalid bounds and reactor errors remain
+  run-wide. Existing writes retain their host signal requirements.
+- [Controls](../spec/native/adamas_scheduler_exact_read_spec.cr) cover
+  the 16 valid and invalid packet partitions, partial EOF and faults,
+  a retained prefix during [compaction](../spec/native/fixtures/hosted_scheduler/exact_compact/main.adm),
+  cancellation, ignored failures and a hidden enum namesake. The
+  [regional client](../spec/native/fixtures/hosted_scheduler/exact_regions.c)
+  rotates native TCP reset, EOF and bad lengths. Replay reverses the
+  event order, compares complete traces and checks the event masks.
+  Heap observers cover both paths on Darwin ARM64.
+
+With the pinned compiler and native test manifest, run
+
+```sh
+crystal spec spec/native/adamas_scheduler_exact_read_spec.cr \
+  spec/native/adamas_scheduler_replay_spec.cr spec/cli/explain_spec.cr
+crystal spec spec/native/adamas_scheduler_linux_spec.cr --example "on the exact input path"
+```
+
+The allocation checks reject an opaque failure arm, injected `malloc`
+calls in native and replay IR, and an unproved import in a final
+Linux ARM64 object. The latter probe replaced the stack guard import
+after code generation in debug and release. Clean controls published.
+The four fixtures build in native and replay modes for Darwin ARM64
+and Linux ARM64 and x86-64, in debug and release. Linux evidence is
+cross-compilation and object verification only.
+
+For `exact_regions.adm` on Darwin ARM64, native release `explain`
+reports 3,400 bytes of static `ad_run` storage, including five 424-byte
+task slots and 1,024 pool bytes. The peak assigned frame is 35 words.
+Checking the saved baseline with `--require-no-alloc` passes. Adding
+`--max-run-bytes 3399` exits 3 with `MemoryLimitExceeded`. These sizes
+exclude host and kernel memory.
+
+Compared with Step 80 on Darwin ARM64, `framed_regions`, `timeline` and
+`read_into` retained identical `explain` JSON in all 12 configurations
+and byte-identical native release objects. Two native debug objects
+changed. Replay headers add two constants and replay code changes.
+Recheck after changes to transfer state, result layout, pool movement,
+dispatch, admission or allocation verification. Revert Step 81 as one
+change. The [next experiment](ADAMAS_STDLIB_SDD.md#first-implementation-experiment)
+uses one checked decoder for borrowed C bytes and scheduled input.
 
 ## Scheduled programs
 

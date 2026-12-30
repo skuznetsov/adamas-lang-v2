@@ -41,6 +41,13 @@ behind `export async def`. Inside `scope`, calling `packets(feed)` transfers
 the descriptor and starts one task. Use `match await` to handle its result.
 See [worker imports and ownership](docs/FRONTIER_SDD.md#exported-async-workers).
 
+The [four-stream reader](spec/native/fixtures/hosted_scheduler/exact_regions.adm)
+uses `try await feed.read_exactly_into(buffer, n)` for the header and
+payload. A short frame or a connection reset becomes one typed error in
+`Task.all_settled`. The other streams can finish. See
+[exact input](docs/ADAMAS_SCHEDULER_SDD.md#reading-exactly-n-bytes) and
+[scripted I/O faults](docs/ADAMAS_SCHEDULER_SDD.md#repeatable-schedules).
+
 In the [three-file arithmetic example](spec/native/fixtures/hosted_scheduler/module_await/main.adm),
 both imports have a private `leaf`. The compiler follows each declaration
 to its own file and removes all five immediate launches. In the

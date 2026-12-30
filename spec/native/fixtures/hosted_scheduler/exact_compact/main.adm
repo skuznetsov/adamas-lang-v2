@@ -1,0 +1,27 @@
+import "./worker"
+import "./types"
+
+fun exact_compact(older : BorrowedInt32, younger : BorrowedInt32) : Int32 no alloc
+  scope do
+    a = packet(older)
+    b = packet(younger)
+    sleep_ms(2)
+    a.cancel
+    # Cancellation cannot erase a failure that already settled at 1 ms.
+    rows = Task.all_settled(a)
+    earlier = 0
+    match rows[0]
+    when ok(word) then earlier = -1000
+    when cancelled then earlier = 0
+    when ExactReadError::Failed(code, got) then earlier = code * 100 + got
+    else earlier = -2000
+    end
+    match await b
+    when ok(word) then earlier + word
+    when FrameError::Marker then earlier - 1
+    when ExactReadError::End then earlier - 2
+    when ExactReadError::Truncated(got) then earlier + 100 + got
+    when ExactReadError::Failed(code, got) then earlier + code * 10 + got
+    end
+  end
+end

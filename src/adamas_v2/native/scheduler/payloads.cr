@@ -36,6 +36,13 @@ module AdamasV2
     ByteSlice = SchedulerValueType.new("Slice(UInt8)", 2)
     Unit      = SchedulerValueType.new("Unit")
 
+    # Ordinals and payload positions must agree with ad_exact_result.
+    ExactReadError = SchedulerValueType.new("ExactReadError", 3, variants: {
+      "End"       => [] of SchedulerValueType,
+      "Truncated" => [Int],
+      "Failed"    => [Int, Int],
+    })
+
     def int? : ::Bool
       self == Int
     end
@@ -158,6 +165,9 @@ module AdamasV2
     end
 
     private def resolve_declarations : Nil
+      # A previously declared type of the same name stays nominally distinct.
+      name = Kind::ExactReadError.name
+      @types[name] = Kind::ExactReadError unless @declarations.has_key?(name) || @aliases.has_key?(name)
       @aliases.each { |key, type| check_export_layout(key, resolve_alias(type, key)) }
       @declarations.each do |key, decl|
         check_export_layout(key, nominal(decl.node, key, [] of Kind)) if decl.parameters.empty?

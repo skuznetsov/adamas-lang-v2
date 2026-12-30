@@ -1,0 +1,57 @@
+async def exact_reader(feed : BorrowedInt32) : Int32 fails ExactReadError no alloc
+  buffer = StaticArray(UInt8, 2).uninitialized
+  count = try await feed.read_exactly_into(buffer, 2)
+  count * 65536 + buffer[0] * 256 + buffer[1]
+end
+
+async def exact_scope(feed : BorrowedInt32, mode : Int32) : Int32 fails ExactReadError no alloc
+  scope do
+    job = exact_reader(feed)
+    if mode == 0
+      try await job
+    elsif mode == 1
+      # The scope must reject an unobserved failed child before recycling its slot.
+      yield_now()
+      77
+    elsif mode == 2
+      rows = Task.all_settled(job, job)
+      total = 0
+      i = 0
+      while i < rows.size
+        match rows[i]
+        when ok(n) then total += n
+        when ExactReadError::End then total += 1000
+        when ExactReadError::Truncated(got) then total += 2000 + got
+        when ExactReadError::Failed(code, got) then total += 3000 + code * 10 + got
+        when cancelled then total += 4000
+        end
+        i += 1
+      end
+      total
+    else
+      # The first yield lets the reader consume the available byte and park.
+      yield_now()
+      sleep_ms(2)
+      job.cancel
+      rows = Task.all_settled(job)
+      match rows[0]
+      when cancelled then 4000
+      when ok(n) then n
+      when ExactReadError::End then 1000
+      when ExactReadError::Truncated(got) then 2000 + got
+      when ExactReadError::Failed(code, got) then 3000 + code * 10 + got
+      end
+    end
+  end
+end
+
+fun exact_observation(feed : BorrowedInt32, mode : Int32) : Int32 no alloc
+  scope do
+    match await exact_scope(feed, mode)
+    when ok(n) then n
+    when ExactReadError::End then 1000
+    when ExactReadError::Truncated(got) then 2000 + got
+    when ExactReadError::Failed(code, got) then 3000 + code * 10 + got
+    end
+  end
+end

@@ -71,13 +71,14 @@ module AdamasV2
         io << "#define AD_HAS_TIMER " << (@has_timer ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ " << (@has_read ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ_BUFFER 1\n" if @has_read_buffer
+        io << "#define AD_HAS_EXACT_READ 1\n" if @has_exact_read
         io << "#define AD_HAS_WRITE " << (@has_write ? 1 : 0) << "\n"
         io << "#define AD_REPLAY " << (replay? ? 1 : 0) << "\n"
         if replay?
           name = @name.not_nil!
           io << "#include \"scalar_export.h\"\n"
           io << "#define AD_PLAN #{name}_plan\n#define AD_EVENT #{name}_event\n"
-          %w(READ WRITE EOF MAX_EVENTS MAX_STEPS).each do |label|
+          %w(READ WRITE EOF READ_ERROR WRITE_ERROR MAX_EVENTS MAX_STEPS).each do |label|
             io << "#define AD_REPLAY_#{label} #{name.underscore.upcase}_#{label}\n"
           end
         end

@@ -19,7 +19,7 @@ module AdamasV2
     end
 
     def self.read_into_call?(node : SyntaxNode) : Bool
-      node.kind.call? && node.name == "read_into" &&
+      node.kind.call? && node.name.in?("read_into", "read_exactly_into") &&
         node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
     end
 
@@ -29,19 +29,35 @@ module AdamasV2
       true
     end
 
-    private def read_into(node : SyntaxNode) : Value
+    private def read_into(site : SyntaxNode, node : SyntaxNode, allow_outcome : Bool) : Value
       reject(node, "cannot replace the buffer while a byte slice is borrowed") if @frame.borrowed?
       args = children(node)
-      reject(node, "await read_into requires a task-local byte buffer and optional Int32 limit") unless args.size.in?(2..3) && read_buffer?(args[1])
+      exact = node.name == "read_exactly_into"
+      if exact
+        reject(node, "read_exactly_into requires match or try") unless allow_outcome
+        reject(node, "await read_exactly_into requires a task-local byte buffer and Int32 count") unless args.size == 3 && read_buffer?(args[1])
+        unless @types[type_key(node, Kind::ExactReadError.name)]? == Kind::ExactReadError
+          reject(node, "read_exactly_into requires the built-in ExactReadError")
+        end
+      else
+        reject(node, "await read_into requires a task-local byte buffer and optional Int32 limit") unless args.size.in?(2..3) && read_buffer?(args[1])
+      end
       receiver = args.first
       object = expression(receiver)
-      reject(receiver, "await read_into requires a descriptor") unless object.kind.descriptor?
+      reject(receiver, "await #{node.name} requires a descriptor") unless object.kind.descriptor?
       limit = args.size == 3 ? integer(args[2]) : "t->read_capacity"
       # The bound can suspend or transfer the receiver descriptor. Record the
       # read only after both operands have been lowered.
       descriptor_access(receiver, object.descriptor_slot.not_nil!, false)
       @has_read = true
-      value = output(node) { |dst| "ad_read_into(r, t, #{object.code}, #{dst}, #{limit});" }
+      if exact
+        @has_exact_read = true
+        error = Kind::ExactReadError
+        explain_await(site, node, Kind::Task, "io", error) if @facts
+        return output(node, outcome_type(error)) { |dst| "ad_read_into(r, t, #{object.code}, #{dst}, #{limit}, AD_READ_EXACT);" }
+      end
+      explain_await(site, node, Kind::Task, "io") if @facts
+      value = output(node) { |dst| "ad_read_into(r, t, #{object.code}, #{dst}, #{limit}, AD_READ_PREFIX);" }
       @read_resumes << @cases.size
       value
     end

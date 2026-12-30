@@ -403,7 +403,9 @@ retains a tagged failure even when its payload equals a possible success.
   Bool or a set of distinct declared error enums with implicit ordinals
   and bounded scalar or nested enum payloads. The
   [declared domain checker](../src/adamas_v2/native/declared_failure_domain.cr)
-  checks the set before layout normalization. Handles cannot escape in an
+  checks user declarations. Scheduled workers may also admit the built-in
+  [`ExactReadError`](#reading-exactly-n-bytes), alone or in an enum set.
+  The compiler checks each written arm before layout normalization. Handles cannot escape in an
   error. For Int32 success, `Task(E)` retains the error type even inside a
   channel or captured aggregate. A plain `Task` cannot erase that type.
 - Match a fallible join directly. Cover success with `ok` or `ok(value)`
@@ -423,7 +425,7 @@ retains a tagged failure even when its payload equals a possible success.
   Otherwise scope release or final cleanup reports INVALID with the task
   index in `detail`, preserving any earlier run failure. Cancelling an
   already completed task leaves its result intact. Joining a stopped task,
-  overflow, I/O and cleanup failures retain their run-wide statuses.
+  overflow, legacy I/O errors and cleanup failures retain their run-wide statuses.
 
 The [lowering](../src/adamas_v2/native/scheduler/failures.cr) keeps a
 private tag followed by space for the larger of the success and error
@@ -1210,6 +1212,68 @@ replacement prefix fail with INVALID and the offending index in detail.
 Other tasks can run during processing. The [pool](ADAMAS_SCHEDULER_CHANNELS_SDD.md#transfer-invariant-and-bounds)
 may move a live buffer between steps. A parked read holds only its
 descriptor ID and task state.
+
+### Reading exactly n bytes
+
+Use `read_exactly_into` when the protocol requires a complete field.
+This worker decodes a two-byte length. Its caller can handle a failed
+stream without losing other tasks' results.
+
+```crystal
+async def read_length(feed : BorrowedInt32) : Int32 fails ExactReadError no alloc
+  buffer = StaticArray(UInt8, 2).uninitialized
+  n = try await feed.read_exactly_into(buffer, 2)
+  buffer[0] * 256 + buffer[n - 1]
+end
+```
+
+Use `match await feed.read_exactly_into(buffer, n)` for local recovery
+or `try await` in a worker whose failure set includes `ExactReadError`.
+Match success explicitly and cover the errors with patterns or `else`.
+
+| Pattern | What happened | Readable bytes |
+| --- | --- | --- |
+| `ok(count)` | Read exactly `count == n` bytes. The next byte stays in the stream. | `0...n` |
+| `ExactReadError::End` | EOF before the first byte of this call. | None |
+| `ExactReadError::Truncated(got)` | EOF partway through this call. | `0...got` |
+| `ExactReadError::Failed(code, got)` | A non-retry read error with target errno `code`. | `0...got`, possibly empty |
+
+Both fields are `Int32`. Progress starts at zero on every call. After a
+short frame the stream has already advanced by `got` bytes. Retrying the
+whole field would lose its alignment. The [prefix test](../spec/native/fixtures/hosted_scheduler/exact_prefix.adm)
+checks the remaining view after replacing an eight-byte buffer. A live
+slice prevents a refill. A task cannot transfer the descriptor while
+evaluating the count and then start a read on it.
+
+The count must be an `Int32` in `1..capacity`. Out-of-range counts fail
+with INVALID before any transfer. Check a length from the wire before
+using it as a count. The [regional collector](../spec/native/fixtures/hosted_scheduler/exact_regions.adm)
+turns zero and oversized frames into `FrameError::InvalidLength` so a bad
+header affects only its own worker. Lost descriptors (`EBADF`) yield LOST
+and are never closed by cleanup. Invalid ownership, reactor, clock and
+cleanup failures retain their run-wide status. A plain `read_into` still
+returns one available prefix and zero at EOF. Packed reads and writes
+also keep their existing error behavior. A run-wide error can preempt
+a queued typed handler in the same poll batch. A failed read gives no
+assurance that a reply can be written. Avoid writing to a reset socket.
+The host remains responsible for `SIGPIPE` handling.
+
+Each attempt issues at most one nonblocking read for the remaining bytes.
+Partial progress, `EAGAIN`, `EWOULDBLOCK` and `EINTR` leave the reader
+parked. The [runtime](../src/adamas_v2/native/scheduler/runtime.c) resolves
+the current pool offset again on every attempt. Termination publishes
+the new readable length and four initialized outcome words, including
+padding, then queues the task once. A direct operation creates no child
+and needs no separate observation turn. A worker that propagates the
+failure follows the usual [observation rules](#typed-worker-failures).
+Cancellation releases a parked reader's storage and descriptor. It
+cannot erase a completed worker error.
+
+The [four-stream example](../spec/native/fixtures/hosted_scheduler/exact_regions.adm)
+uses the operation twice per frame. The [module example](../spec/native/fixtures/hosted_scheduler/exact_compact/worker.adm)
+combines `FrameError` with `ExactReadError`. The type is intrinsic to
+scheduled Adamas. A visible user declaration of the same name shadows
+it and cannot authorize an exact read.
 
 ### Borrowed byte slices
 
@@ -2248,6 +2312,23 @@ int status = timeline_replay(0, &plan, &result);
   persists for later reads. No further input may follow EOF on that slot.
   A malformed script fails before dispatch. A wrong output byte fails
   at that transfer. Both report INVALID and the event index in detail.
+- `READ_ERROR` (4) and `WRITE_ERROR` (5) inject a single transfer
+  failure. Supply a positive target `errno` in the existing `int32_t byte`
+  field. Use symbolic constants from the target headers, since numeric
+  values can differ across systems. Retry codes (`EINTR`, `EAGAIN`,
+  `EWOULDBLOCK`), a wrong slot direction and reads after EOF fail
+  admission. Writes may follow a read EOF on a duplex slot.
+  Readiness alone never consumes a fault. A ready prefix precedes a
+  same-time fault, which stays pending for the next matching transfer.
+  A cancelled reader can leave the fault unused. The operation determines
+  whether the observed fault is typed or run-wide. See the
+  [fault scripts](../spec/native/adamas_scheduler_replay_spec.cr).
+  An error describes a single system call. Only EOF persists. Script
+  `READ_ERROR(ECONNRESET)` followed by `EOF` to reproduce a reset and
+  a subsequent zero-byte read. Supply a later `READ` instead if the
+  stream recovers. With no further event a new read stays parked and
+  can lead to DEADLOCK. A numeric errno in a script or match pattern
+  is target-specific. The `got` count is portable.
 - The clock starts at zero. An empty runnable queue advances it to the
   earliest timer or matching pending I/O. Unwatched events cannot block
   another slot or direction. At equal times the normal poll path can

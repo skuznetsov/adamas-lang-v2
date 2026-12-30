@@ -42,7 +42,8 @@ module AdamasV2
       prefix = @name.underscore.upcase
       @statuses = SCHEDULER_STATUSES.map_with_index { |status, index| {"#{prefix}_#{status}", index} }
       if @replay
-        {"READ" => 1, "EOF" => 2, "WRITE" => 3, "MAX_EVENTS" => 64, "MAX_STEPS" => 1024}.each do |label, value|
+        {"READ" => 1, "EOF" => 2, "WRITE" => 3, "READ_ERROR" => 4, "WRITE_ERROR" => 5,
+         "MAX_EVENTS" => 64, "MAX_STEPS" => 1024}.each do |label, value|
           @statuses << {"#{prefix}_#{label}", value}
         end
         @parameters = (scheduled_slots.select(&.zero?).map { "int32_t" } +
@@ -175,6 +176,8 @@ module AdamasV2
           /* Exclusive plan and out must be disjoint. Supply count and events in
            * nondecreasing virtual milliseconds. Slots number descriptor arguments
            * from zero. READ supplies a byte, WRITE expects a byte, EOF takes zero.
+           * READ_ERROR and WRITE_ERROR carry a positive, non-retry errno in byte.
+           * Fault events must match the slot direction. Only the read direction ends at EOF.
            * Each run resets elapsed_ms, both bitmaps and the valid trace length.
            * consumed indexes events, closed indexes slots. LIMIT stops at MAX_STEPS.
            * Inspect value only on OK. INVALID reports a bad event index in detail. */

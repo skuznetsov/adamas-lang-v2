@@ -10,6 +10,10 @@ module AdamasV2
     error_type : String?, error_words : Int32, instances : Int32, handle : String?,
     blockers : Array(SchedulerAwaitBlocker)? = nil do
     delegate path, line, column, to: location
+
+    def separate_observation? : Bool
+      error_words > 0 && decision != "io"
+    end
   end
 
   record SchedulerExplanation, entry : String?, awaits : Array(SchedulerAwaitExplanation),
@@ -122,7 +126,7 @@ module AdamasV2
         @verified_ir.try(&.to_a.sort!) || [] of String)
     end
 
-    private def explain_await(node : SyntaxNode, operand : SyntaxNode, task : Kind, decision : String) : Nil
+    private def explain_await(node : SyntaxNode, operand : SyntaxNode, task : Kind, decision : String, error : Kind? = task.failure) : Nil
       return unless facts = @facts
       key = {operand.ref, decision}
       if site = facts.sites[key]?
@@ -132,7 +136,7 @@ module AdamasV2
       worker = worker_scope[operand.name]? if operand.kind.call? && operand.call_form == CallForm::ParenthesizedDirect
       worker = nil unless worker.try(&.async?)
       declaration = worker.try { |w| facts.location(w.node) }
-      callee = decision == "io" ? "read_into" : worker.try(&.node.name)
+      callee = decision == "io" ? operand.name : worker.try(&.node.name)
       reason = case decision
                when "io"      then "descriptor read can suspend without launching a child"
                when "serial"  then "the complete invocation is serial"
@@ -147,7 +151,6 @@ module AdamasV2
                  end
                end
       success = task.result_type
-      error = task.failure
       facts.sites[key] = SchedulerAwaitExplanation.new(facts.location(node), callee, declaration, decision, reason,
         display_type(success), success.width, error.try { |e| display_type(e) }, error.try(&.width) || 0, 1, operand.kind.var? ? operand.name : nil)
     end

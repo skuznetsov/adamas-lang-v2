@@ -92,6 +92,7 @@ module AdamasV2
     @has_mux_io = false
     @has_read = false
     @has_read_buffer = false
+    @has_exact_read = false
     @has_write = false
     @root_tree : SyntaxTree
     @frame = Frame.new

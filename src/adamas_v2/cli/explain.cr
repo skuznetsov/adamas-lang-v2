@@ -63,7 +63,8 @@ module AdamasV2
         site.declaration.try { |declaration| io.puts "    declared at #{location(declaration)}" }
         io << "    result #{site.success_type} (#{words(site.success_words)})"
         if error = site.error_type
-          io << ", error #{error} (#{words(site.error_words)}), separate observation turn"
+          io << ", error #{error} (#{words(site.error_words)})"
+          io << ", separate observation turn" if site.separate_observation?
         end
         io << '\n'
       end
@@ -117,7 +118,7 @@ module AdamasV2
             decision: site.decision, reason: site.reason, instances: site.instances,
             success_type: site.success_type, success_words: site.success_words,
             error_type: site.error_type, error_words: site.error_words,
-            separate_observation: site.error_words > 0,
+            separate_observation: site.separate_observation?,
           }
         end,
         memory: {
