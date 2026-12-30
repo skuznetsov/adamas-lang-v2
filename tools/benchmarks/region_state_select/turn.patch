@@ -1,0 +1,31 @@
+--- a/src/adamas_v2/native/scheduler/state_select.cr
++++ b/src/adamas_v2/native/scheduler/state_select.cr
+@@ -126,8 +126,10 @@
+             lane->trace[z++] = start + 7;
+           }
+         #endif
+-          n += 4 + eligible + 2 * change;
++          // Account the full suffix once on success. A failed tally
++          // stops after its own turn, before the high-arm exit.
+           if (__builtin_add_overflow(#{total}, rise, &#{tmp})) {
++            n += 4 + eligible + 2 * change;
+             pc = #{hi + 8};
+             [[clang::always_inline]] ad_fail(r, AD_OVERFLOW, 0);
+             goto #{stop};
+@@ -136,12 +138,12 @@
+           #{tmp} = rise ? #{total} : change;
+         #if AD_PROFILE
+           if (rise) {
+-            lane->trace[n] = #{hi + 8};
+-            lane->trace[n + 1] = #{hi + 9};
++            lane->trace[z++] = #{hi + 8};
++            lane->trace[z++] = #{hi + 9};
+           }
+-          if (high) lane->trace[n + 2 * rise] = #{hi + 10};
++          if (high) lane->trace[z] = #{hi + 10};
+         #endif
+-          n += high + 2 * rise;
++          n += 4 + eligible + high + (change << (1 + high));
+           pc = #{join};
+           goto ad_loop#{join};
+         }

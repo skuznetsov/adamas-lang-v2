@@ -25,7 +25,10 @@ def compile_export(cli, source, manifest, target, profile):
         return (out / "scalar_export.h").read_bytes(), (out / "scalar_export.o").read_bytes()
 
 
-def check(directory, manifest):
+def check(directory, manifest, turn_cost=False):
+    variants = ("current", "select", "registers")
+    if turn_cost:
+        variants += ("turn", "run", "both")
     target = json.loads(manifest.read_text())["target"]
     monitor = (HERE / "monitor.adm").read_text()
     cases = {
@@ -43,9 +46,9 @@ def check(directory, manifest):
             raise ValueError(f"fixture mutation failed for {name}")
         for profile in (False, True):
             outputs = [compile_export(directory / f"{v}-cli", source, manifest, target, profile)
-                       for v in ("current", "select", "registers")]
+                       for v in variants]
             headers, objects = zip(*outputs)
-            if len(set(headers)) != 1 or len(set(objects)) != (3 if converted else 1):
+            if len(set(headers)) != 1 or len(set(objects)) != (len(variants) if converted else 1):
                 raise RuntimeError(f"unexpected ABI or object comparison for {name}, profile={profile}")
             print(f"PASS {name}, profile={profile}, {'converted' if converted else 'identical fallback'}")
 
@@ -54,5 +57,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("manifest", type=Path)
+    parser.add_argument("--turn-cost", action="store_true", help="include the three Step 64 builds")
     args = parser.parse_args()
-    check(args.directory.resolve(), args.manifest.resolve())
+    check(args.directory.resolve(), args.manifest.resolve(), args.turn_cost)

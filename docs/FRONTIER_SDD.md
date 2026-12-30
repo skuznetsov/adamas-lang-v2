@@ -75,6 +75,8 @@ from the cost of increasing each feed from 1 to 256 bytes.
 repetition and rotation with the same inputs at every call position.
 [Predicated coroutine state updates](#region-state-select) measures
 selects and register promotion on both repeated and rotating reports.
+[Exact turns and counter dependencies](#region-turn-cost) separates
+step accounting from the running high and low counts.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -6602,6 +6604,168 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     isolate the cost of exact turn accounting and the serial
     counter dependency. Keep the same two rotation banks and
     the predictable-input guard.
+
+<a id="region-turn-cost"></a>
+
+64. **Exact scheduler turns and run-counter dependencies.**
+    At a103e7d8, the less expensive turn expression saves
+    0.177 to 0.209 µs per report on the four main inputs
+    relative to Step 63 Registers. Independently updating
+    the counters gives no reliable additional gain on those
+    inputs. Retain the current compiler. The
+    [isolated compiler builds](../tools/benchmarks/region_state_select/README.md#separate-turn-accounting-from-run-counter-dependencies)
+    preserve the original quantum, error and cancellation
+    boundaries.
+
+    **Full application.** Run Current, Registers (Base), each
+    single change (Turn or Run), the combination (Both), C,
+    Go and Rust/Tokio in the same window. Use Apple M2 Max,
+    macOS 26.7.3, four ready streams, four reads of 256 bytes
+    and one ordered result. Values are per-call medians in µs.
+    Lower is faster. Repetition and rotation use the same input
+    multiset at each call position. Only the two-value bank
+    fixes run histograms and state counts across reports.
+
+    | Input | Current | Base | Turn | Run | Both | C | Go | Tokio |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Repeat 2 | 10.21 | 11.29 | 11.12 | 11.54 | 11.12 | 5.25 | 10.75 | 9.46 |
+    | Rotate 2 | 13.92 | 13.62 | 13.42 | 13.75 | 13.42 | 5.33 | 12.12 | 10.96 |
+    | Repeat 9 | 10.25 | 11.50 | 11.17 | 11.58 | 11.21 | 5.25 | 10.62 | 9.50 |
+    | Rotate 9 | 16.17 | 14.46 | 14.29 | 14.58 | 14.17 | 6.25 | 13.67 | 12.46 |
+    | Periodic | 10.17 | 11.46 | 11.08 | 11.50 | 11.08 | 5.29 | 10.38 | 9.46 |
+    | Staggered | 10.21 | 11.46 | 11.17 | 11.50 | 11.04 | 5.25 | 10.58 | 9.46 |
+    | All low | 9.83 | 11.50 | 11.25 | 11.46 | 11.08 | 4.79 | 10.25 | 9.29 |
+    | All high | 9.92 | 11.50 | 11.29 | 11.58 | 11.12 | 4.67 | 10.17 | 9.29 |
+
+    **Paired savings.** Compare the medians within each round
+    before taking the median of differences. Positive values
+    mean time saved in µs. Brackets give 95% percentile
+    intervals from 4,000 whole-round bootstrap samples. The
+    third column of effects tests Run with Turn already present.
+
+    | Input | Base minus Turn | Base minus Run | Turn minus Both |
+    | --- | ---: | ---: | ---: |
+    | Repeat 2 | +0.188 [+0.126, +0.260] | -0.042 [-0.104, +0.000] | +0.011 [-0.021, +0.062] |
+    | Rotate 2 | +0.177 [+0.145, +0.209] | -0.114 [-0.166, -0.062] | +0.031 [-0.021, +0.083] |
+    | Repeat 9 | +0.209 [+0.146, +0.271] | -0.062 [-0.124, +0.000] | +0.011 [-0.042, +0.041] |
+    | Rotate 9 | +0.207 [+0.126, +0.271] | -0.104 [-0.177, -0.042] | +0.011 [-0.042, +0.073] |
+
+    On both rotations Run alone cost time. With Turn already
+    present, all four intervals for the additional change
+    cross zero. Both saved 12.14% against Current on nine-value
+    rotation but only 3.41% on two-value rotation (3.74% and
+    3.16% in the two schedules). It lost 10.20% and 9.49% on
+    repetition. All candidates miss the Step 63 rule of at least
+    5% savings on each rotation in both schedules with positive
+    pooled intervals and at most 3% loss on each repetition,
+    periodic and staggered input in either schedule. Percentages
+    are paired medians, so they can differ from ratios of
+    the table entries.
+
+    **Linked ARM64.** Base selects one counter, checks the add
+    and redistributes the result. Turn combines the successful
+    charge with a variable shift at `0x1000038a4`. The guard
+    still compares remaining steps against 18 every iteration.
+    Run produces two independent `csinc` results at offsets
+    `0x3858` and `0x385c`, then another `csinc` for the
+    selected increment. Only the selected minimum signals
+    overflow. The register moves, comparison and error branch
+    remain. Base, Turn, Run and Both contain 41, 39, 44 and 42
+    instructions respectively from the input bound through
+    the back edge. Each has one byte load and no other data
+    access on that path. Current, C, Go and Tokio retain class
+    branches at offsets `0x3830`, `0x6e4`, `0xa65fc` and
+    `0x64c0`. Static shape alone cannot attribute cycles.
+
+    **Arithmetic control.** In a separate C loop use the
+    same 60 report IDs per cell, 32 passes per batch, four
+    warmup rounds and 120 paired rounds. No attempt failed
+    the build screen. Every arm reads the same packed word
+    with one 32-bit load per original byte. The low byte
+    holds the input. The upper half holds the exact length
+    of the current high or low run. Live computes that length
+    from the input. Oracle uses the upper half. Each arm
+    computes the flag, incident count and a running checksum.
+    Only this diagnostic permits omitting the logical tally.
+
+    The first four numeric columns give median ns per original
+    byte. The last two give paired median costs. Tally compares
+    Live with and without accounting. Run compares Live with
+    Oracle while retaining accounting. Positive costs mean
+    slower. Each effect stays positive in both 60-round
+    schedules, including its 95% bootstrap interval.
+
+    | Input | Live + tally | Live | Oracle + tally | Oracle | Tally cost | Run cost |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Repeat 2 | 2.298 | 1.763 | 2.153 | 1.720 | +0.528 | +0.130 |
+    | Rotate 2 | 2.301 | 1.783 | 2.162 | 1.722 | +0.514 | +0.131 |
+    | Repeat 9 | 2.296 | 1.758 | 2.162 | 1.722 | +0.522 | +0.118 |
+    | Rotate 9 | 2.306 | 1.777 | 2.177 | 1.716 | +0.516 | +0.122 |
+
+    With a precomputed prefix, tally cost falls to 0.430–0.445
+    ns per byte. Without the tally the run cost falls to
+    0.031–0.052 ns per byte. The effects depend on one another.
+    Clang 23.1.8 emits 39, 29, 34 and 24 instructions in table
+    order. Each loop branches only on its back edge. All four
+    load a word at stride four after an initial build narrowed
+    the Live loads to bytes. Oracle uses `lsr` in place of
+    incrementing counters. A corrupted prefix changed only the
+    lookup result. The common checksum, packed inputs, working
+    sets and generated instructions differ from the application.
+    These costs exclude scheduling, budget checks, fault paths
+    and I/O. Do not subtract them from report times.
+
+    **Controls.** Only the generated update between PC 67 and
+    PC 68 changed relative to Base. In the original switch the
+    path from PC 67 up to PC 87 costs 6, 7, 8, 9 or 12 steps.
+    Both exact formulas matched all 1,815,405 visits across
+    249,856 bytes. Before a run fault both charge two steps.
+    Before a tally fault both stop at the same shorter prefix.
+    Under ASan and UBSan each variant matched Current on
+    466,944 states and rollbacks in each mode with budgets
+    1 through 256, every byte, active and inactive overflows,
+    pending I/O and cancellation. Compare the profiled trace
+    over 27,784,373 steps per variant and the ordinary and
+    profiled step count, PC, error, detail and eleven local
+    words byte for byte. Dropping a rise charge left the
+    returned count at 52 and moved the stop from PC 61 to 91.
+    The test caught that change, a false inactive overflow,
+    an extra tally fault step and a profile-only PC mutation.
+
+    Against one-turn FIFO, 924 reports matched on 4,815,720
+    dispatches for all five Adamas images. The unfair queue
+    control diverged. All profile fields matched Step 63,
+    including 87 EOF cases. The 285 cancellation races matched
+    on 2,253,880 turns, with 111 cancellation and 71 typed
+    failure cases entering the transformed path in each
+    experimental image. A separate 292-case oracle checked
+    status, value, detail and cleanup including delayed input.
+    For both modes the compiler proof passed, the only object
+    import was the stack guard and the heap observer saw zero
+    allocations. Six injected heap calls failed the proof before
+    publication. This boundary covers the checked Adamas export
+    and scheduler. It excludes the harness, OS and peer runtimes.
+
+    **Collection.** Verify 24 receive calibrations before and
+    after the application run. Balance positions and ordered
+    adjacency over all 120 rounds. Keep one attempt rejected
+    for a competing build. The two 60-round schedules delivered
+    460,800 timed reports plus 61,440 warmups. Check outcomes,
+    consumption, all 2,088,960 receive charges, elapsed-time
+    windows and input order. Recompute the paired summaries
+    from the raw attempts. The `region-turn-cost.zip` packet
+    retains the data, linked excerpts, negative controls and
+    replay scripts. Refresh on any compiler, workload, binary,
+    protocol or host change.
+
+    **Next discriminator.** Current still loads the active flag
+    from the coroutine frame on both class paths at offsets
+    `0x3844` and `0x3898`. Isolate register promotion of the flag
+    and tally while retaining those class branches. Require
+    proven initialization and exact writeback at each exit,
+    including rollback and faults. Check for removed loads and
+    new spills before timing. Step 63 tested this promotion
+    only alongside predication.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

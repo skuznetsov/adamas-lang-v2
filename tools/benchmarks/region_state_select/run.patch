@@ -1,0 +1,27 @@
+--- a/src/adamas_v2/native/scheduler/state_select.cr
++++ b/src/adamas_v2/native/scheduler/state_select.cr
+@@ -103,13 +103,21 @@
+           lane->trace[n + 1] = start;
+         #endif
+           n += 2;
+-          if (__builtin_add_overflow(high ? #{a} : #{b}, 1, &#{tmp})) {
++          // Add independently in each arm. The builtins define both
++          // wrapped results. Only the selected increment can fault.
++          int next_high, next_low;
++          (void)__builtin_add_overflow(#{a}, 1, &next_high);
++          (void)__builtin_add_overflow(#{b}, 1, &next_low);
++          next_high = high ? next_high : 0;
++          next_low = high ? 0 : next_low;
++          #{tmp} = next_high | next_low;
++          if (#{tmp} == (-2147483647 - 1)) {
+             pc = start + 1;
+             [[clang::always_inline]] ad_fail(r, AD_OVERFLOW, 0);
+             goto #{stop};
+           }
+-          #{a} = high ? #{tmp} : 0;
+-          #{b} = high ? 0 : #{tmp};
++          #{a} = next_high;
++          #{b} = next_low;
+           const int eligible = (#{state} == (high ^ 1));
+           const int change = eligible & (#{tmp} == (high ? #{s.rise} : #{s.fall}));
+           const int rise = change & high;
