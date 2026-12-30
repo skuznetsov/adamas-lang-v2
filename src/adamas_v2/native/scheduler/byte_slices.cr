@@ -1,11 +1,13 @@
 module AdamasV2
   private class SchedulerProgram
-    private record SliceHelper, node : SyntaxNode, params : Array(Tuple(String, Kind)), result : Kind
+    private record SliceHelper, tree : SyntaxTree, node : SyntaxNode, params : Array(Tuple(String, Kind)), result : Kind
     private record SliceReturn, slot : Int32, exits : Array(Int32)
 
-    @slice_helpers = {} of String => SliceHelper
-    @slice_stack = Set(String).new
-    @slice_checked = Set(String).new
+    private alias SliceScope = Hash(String, SliceHelper)
+    @slice_helpers = [] of SliceHelper
+    @slice_scopes = {} of SyntaxTree => SliceScope
+    @slice_stack = {} of NodeRef => String
+    @slice_checked = Set(NodeRef).new
     @slice_expansions = 0
 
     # A slice is an owner-relative pair, never a general message type.
@@ -76,7 +78,89 @@ module AdamasV2
       if params.any? { |_, kind| kind.descriptor? || kind.handles? }
         reject(node, "a byte slice helper cannot accept handles or descriptors")
       end
-      @slice_helpers[name] = SliceHelper.new(node, params, task.result_type)
+      helper = SliceHelper.new(@tree, node, params, task.result_type)
+      @slice_helpers << helper
+      slice_scope[name] = helper
+    end
+
+    private def slice_scope : SliceScope
+      @slice_scopes[@tree] ||= SliceScope.new
+    end
+
+    private def slice_context(message : String) : String
+      return message if @slice_stack.empty?
+      "#{@slice_stack.values.join(" -> ")}: #{message}"
+    end
+
+    private def reject_hidden_slice_helper(node : SyntaxNode) : Nil
+      if @slice_helpers.any? { |helper| helper.node.name == node.name }
+        reject(node, "byte slice helper '#{node.name}' is not visible here. A direct import and export are required")
+      end
+    end
+
+    # Argument expressions belong to the caller. Only the signature and
+    # body of the callee use its syntax arena, lexical scope and source spans.
+    private def in_slice_tree(tree : SyntaxTree, &)
+      caller = @tree
+      begin
+        @tree = tree
+        yield
+      ensure
+        @tree = caller
+      end
+    end
+
+    private def register_slice_modules(origins : ProjectSourceOrigins) : Nil
+      root = @tree
+      units = origins.origins
+      units.each do |origin|
+        next if origin.tree.same?(root)
+        in_slice_tree(origin.tree) do
+          # The root's nominal types and aliases are private. In particular
+          # an interned layout cannot make its name visible in another file.
+          @tree.nodes.each do |node|
+            next unless node.kind.path? && (head = node.children.first?)
+            name = @tree.resolve(head).name
+            if @declarations.has_key?(name) || @aliases.has_key?(name)
+              reject(node, "a root type is not visible in a byte slice module")
+            end
+          end
+          if entry = @tree.root_c_exports.first?
+            reject(entry, "only the root module can declare a C entry")
+          end
+          sequence(@tree.resolve(@tree.root)).each do |node|
+            next if node.kind.require?
+            unless node.kind.function_def? && (name = node.name)
+              reject(node, "a scheduled dependency admits only imports and synchronous byte slice helpers")
+            end
+            if slice_scope.has_key?(name) || name.in?("spawn", "yield_now", "sleep_ms")
+              reject(node, "duplicate or reserved scheduled function '#{name}'")
+            end
+            params, task = signature(node, false)
+            unless params.any? { |_, kind| kind == Kind::ByteSlice }
+              reject(node, "a scheduled dependency requires a Slice(UInt8) helper")
+            end
+            register_slice_helper(node, name, params, task)
+          end
+        end
+      end
+
+      # Iterate declarations, never imported bindings. A diamond can share
+      # one body without making the leaf visible in the root.
+      @slice_helpers.each do |helper|
+        next unless helper.tree.module_export?(helper.node)
+        target = origins.origin_for(helper.tree.revision.unit).not_nil!
+        definition = target.ref(helper.node.ref)
+        name = helper.node.name.not_nil!
+        units.each do |caller|
+          next if caller.same?(target) || !origins.admits_call?(caller, definition, target)
+          scope = @slice_scopes[caller.tree] ||= SliceScope.new
+          if scope.has_key?(name) || (caller.tree.same?(root) && (@workers.has_key?(name) || @name == name))
+            reject(helper.node, "ambiguous module function '#{name}' in the same file scope")
+          end
+          scope[name] = helper
+        end
+      end
     end
 
     # Allow local computation and calls to other checked helpers. No
@@ -86,7 +170,8 @@ module AdamasV2
       if node.kind.call?
         case node.call_form
         when CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect
-          forbidden = !@slice_helpers.has_key?(node.name)
+          forbidden = !slice_scope.has_key?(node.name)
+          reject_hidden_slice_helper(node) if forbidden
         when CallForm::Receiver, CallForm::ReceiverParenthesized
           receiver = children(node).first
           forbidden = node.name == "uninitialized" || path?(receiver, "Task") || path?(receiver, "Channel")
@@ -126,8 +211,9 @@ module AdamasV2
     # helper has its own lexical frame above all live arguments, but uses
     # the same task, pool reservation and cancellation path as the caller.
     private def lower_slice_helper(call : SyntaxNode, helper : SliceHelper, dst : Int32, actuals : Array(Value)?) : Nil
-      name = helper.node.name.not_nil!
-      reject(call, "recursive byte slice helper") unless @slice_stack.add?(name)
+      ref = helper.node.ref
+      reject(call, "recursive byte slice helper") if @slice_stack.has_key?(ref)
+      @slice_stack[ref] = helper.node.name.not_nil!
       @slice_expansions += 1
       reject(call, "too many byte slice helper expansions") if @slice_expansions > 256
       parent, bindings = @frame, @pattern_bindings
@@ -143,12 +229,14 @@ module AdamasV2
         @frame.locals[param] = Local.new(slot, kind, kind == Kind::ByteSlice ? @frame : nil)
         emit(assign_value(slot, actuals[i])) if actuals
       end
-      body = function_body(helper.node)
-      body.each { |statement| check_slice_body(statement) } if @slice_checked.add?(name)
-      statements(body, true, helper.node)
+      in_slice_tree(helper.tree) do
+        body = function_body(helper.node)
+        body.each { |statement| check_slice_body(statement) } if @slice_checked.add?(ref)
+        statements(body, true, helper.node)
+      end
       target.exits.each { |pc| @cases[pc] = "t->pc = #{@cases.size}; #{@cases[pc]}" }
       @frame, @pattern_bindings = parent, bindings
-      @slice_stack.delete(name)
+      @slice_stack.delete(ref)
     end
 
     # Never publish dead helper code. Still type-check it and its call
@@ -160,8 +248,8 @@ module AdamasV2
       @cases = [] of String
       @local_edges = {} of Int32 => LocalEdge
       @profile_offsets = nil
-      @slice_helpers.each do |name, helper|
-        next if @slice_checked.includes?(name)
+      @slice_helpers.each do |helper|
+        next if @slice_checked.includes?(helper.node.ref)
         @frame = Frame.new
         dst = allocate(helper.node, helper.result)
         lower_slice_helper(helper.node, helper, dst, nil)

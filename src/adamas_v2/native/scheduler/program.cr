@@ -1,5 +1,5 @@
 module AdamasV2
-  # The program is minted only from the already sealed Adamas syntax tree.
+  # The program is minted only from the sealed Adamas source graph.
   # Neither task entry points nor C expressions are supplied by callers.
   private class SchedulerProgram
     record Local, slot : Int32, kind : Kind, owner : Frame? = nil
@@ -94,12 +94,13 @@ module AdamasV2
       tree = origins.root_origin.tree
       return unless tree.language_profile.experimental_adamas?
       return unless scheduled?(tree)
-      program = new(tree, replay, profile: profile)
-      if origins.origin_count != 1 || origins.require_edge_count != 0
+      modules = origins if origins.origin_count > 1
+      if modules && profile
         raise NativeBackendAbort.new(NativeDiagnosticCode::UnsupportedSyntax,
-          "scheduled tasks require a single Adamas source unit", program.span)
+          "scheduler profile maps source lines in one file only", tree.resolve(tree.root).span)
       end
-      program.lower
+      program = new(tree, replay, profile: profile)
+      program.lower(modules)
       program
     end
 
@@ -156,9 +157,11 @@ module AdamasV2
       @span = @tree.resolve(@tree.root).span
     end
 
-    protected def lower : Nil
+    protected def lower(modules : ProjectSourceOrigins? = nil) : Nil
       root = @tree.resolve(@tree.root)
-      @no_alloc = @tree.nodes.any?(&.kind.no_alloc_restriction?)
+      # Imported decoders always use the whole-run IR and object proof,
+      # including when the only authored promise lives in a dependency.
+      @no_alloc = !!modules || @tree.nodes.any?(&.kind.no_alloc_restriction?)
       statements = sequence(root)
       statements = register_declarations(statements)
       exports = @tree.root_c_exports
@@ -167,13 +170,14 @@ module AdamasV2
       body = [] of SyntaxNode
       reserve # Stable entry zero, even with named workers.
       statements.each do |node|
+        next if modules && node.kind.require?
         unless node.kind.function_def? || node.kind.method_def?
           reject(node, "a scheduled export admits only worker definitions at file scope") if export
           body << node
           next
         end
         name = node.name.not_nil!
-        reject(node, "duplicate or reserved scheduled function '#{name}'") if @workers.has_key?(name) || @slice_helpers.has_key?(name) || @name == name || name.in?("spawn", "yield_now", "sleep_ms")
+        reject(node, "duplicate or reserved scheduled function '#{name}'") if @workers.has_key?(name) || slice_scope.has_key?(name) || @name == name || name.in?("spawn", "yield_now", "sleep_ms")
         if export && node.ref == export.ref
           unless name.matches?(/\A[A-Za-z][A-Za-z0-9_]*\z/) && name != "main" && name.downcase != "ad" && !name.starts_with?("ad_")
             reject(node, "a scheduled export requires a C identifier outside main and the ad_ runtime namespace")
@@ -188,10 +192,12 @@ module AdamasV2
             register_slice_helper(node, name, params, task)
             next
           end
+          reject(node, "a scheduled worker cannot be a module export") if @tree.module_export?(node)
           entry = @elision.try(&.omitted.includes?(name)) ? -1 : reserve
           @workers[name] = Worker.new(node, params, entry, task)
         end
       end
+      register_slice_modules(modules) if modules
       @frame = frame_for(@params, export)
       jump(0, @cases.size)
       statements(body, true, export || root)
@@ -206,7 +212,7 @@ module AdamasV2
       end
       check_unused_slice_helpers
       propagate_access
-      if @slice_helpers.empty? && !@elision && !replay? && no_alloc? && @tree.first_async_worker_span
+      if !modules && @slice_helpers.empty? && !@elision && !replay? && no_alloc? && @tree.first_async_worker_span
         original = @cases
         elide_serial_awaits(body, export)
         if @cases.same?(original) && @has_scope && !@has_io && !@has_timer && !@has_mux
@@ -311,11 +317,11 @@ module AdamasV2
 
     private def unproven(node : SyntaxNode, message : String) : NoReturn
       raise NativeBackendAbort.new(NativeDiagnosticCode::NoAllocUnproven,
-        "cannot prove no alloc for the scheduled invocation: #{message}", node.span)
+        "cannot prove no alloc for the scheduled invocation: #{slice_context(message)}", node.span)
     end
 
     private def reject(node : SyntaxNode, message : String) : NoReturn
-      raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidType, message, node.span)
+      raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidType, slice_context(message), node.span)
     end
 
     private def allocate(node : SyntaxNode, kind : Kind = Kind::Int) : Int32

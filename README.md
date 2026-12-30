@@ -23,6 +23,12 @@ private to the file. The [two-file example](spec/native/fixtures/adamas_modules/
 exports one C entry whose `no alloc` check follows calls into both files.
 See [how to build it and what is supported](docs/FRONTIER_SDD.md#multi-file-adamas-modules).
 
+A scheduled [reader](spec/native/fixtures/hosted_scheduler/module_scanner/main.adm)
+can pass `buffer.slice(0, count)` to a synchronous
+[scanner](spec/native/fixtures/hosted_scheduler/module_scanner/scanner.adm)
+in another file. The call transfers an offset and a length. The input
+stays in the reader's task. See the [borrow rules](docs/FRONTIER_SDD.md#borrowed-slices-across-modules).
+
 ### Experimental hybrid ownership
 
 On the pinned arm64 macOS target, set `native_instance_runtime.profile_id`

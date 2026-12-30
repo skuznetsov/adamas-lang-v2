@@ -5,7 +5,7 @@ require "./native_instance_bridge"
 require "./toolchain_manifest"
 
 module AdamasV2::SpecSupport::HostedCleanup
-  def self.session(directory : String) : AdamasV2::CompileSession
+  def self.session(directory : String, *, project : Bool = false) : AdamasV2::CompileSession
     AdamasV2::CompileSession.new(
       source_provider: AdamasV2::FileSourceProvider.new(
         project_root: directory, workspace_id: "hosted-scope-cleanup", resolution_root_id: "project",
@@ -13,8 +13,8 @@ module AdamasV2::SpecSupport::HostedCleanup
       unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
       experimental_adamas: true,
       budget: AdamasV2::CompileSessionBudget.new(
-        max_units: 1, max_require_edges: 1, max_dependency_depth: 1,
-        max_file_bytes: 16_384_i64, max_aggregate_bytes: 16_384_i64,
+        max_units: project ? 8 : 1, max_require_edges: project ? 16 : 1, max_dependency_depth: project ? 4 : 1,
+        max_file_bytes: 16_384_i64, max_aggregate_bytes: project ? 65_536_i64 : 16_384_i64,
         parse_budget: AdamasV2::ParseBudget.new,
       ),
     )
@@ -50,16 +50,17 @@ module AdamasV2::SpecSupport::HostedCleanup
       .sub("high * 256 + low", sum)
   end
 
-  def self.check(mode : String, extension : String, source : String, client : String, *, trap : Bool = false, descriptor : Bool = false, pending : Bool = false, scheduler_selectors : Array(Int32)? = nil, interposer : String? = nil, replay : Bool = false, compare_native : Bool = false, profile : Bool = false) : Nil
+  def self.check(mode : String, extension : String, source : String, client : String, *, trap : Bool = false, descriptor : Bool = false, pending : Bool = false, scheduler_selectors : Array(Int32)? = nil, interposer : String? = nil, replay : Bool = false, compare_native : Bool = false, profile : Bool = false, modules : Hash(String, String)? = nil) : Nil
     manifest_path = AdamasV2::SpecSupport.toolchain_manifest_path
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scope-cleanup") do |directory|
       root = File.join(directory, "main.adm")
       output = File.join(directory, "product")
       File.write(root, source)
+      modules.try &.each { |name, body| File.write(File.join(directory, name), body) }
       witness = File.join(directory, "witness.c")
       File.write(witness, client)
       product = AdamasV2::ProductCompiler.new(
-        session: session(directory), native_compiler: AdamasV2::NativeSliceCompiler.new(manifest_path, scheduler_replay: replay, scheduler_profile: profile),
+        session: session(directory, project: !modules.nil?), native_compiler: AdamasV2::NativeSliceCompiler.new(manifest_path, scheduler_replay: replay, scheduler_profile: profile),
       ).compile(root_path: root, output_directory: output, target: AdamasV2::PinnedCrystalProfileLock::TARGET, mode: mode)
       product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message) ||
                                         product.snapshot.diagnostics.first?.try(&.message)

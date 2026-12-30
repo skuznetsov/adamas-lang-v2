@@ -134,6 +134,13 @@ import is needed to use a transitive dependency directly. The compiler
 checks the whole graph together. There are no aliases, implicit re-exports,
 dependency initializers or overloads in this first scalar implementation.
 
+[Step 70](FRONTIER_SDD.md#borrowed-slices-across-modules) applies the same
+lookup rules to borrowed byte inputs. A scheduled root may import
+synchronous `def` helpers with at least one `Slice(UInt8)` parameter.
+Each helper body is available to the compiler, including private callees.
+The caller owns the input for the entire call. A helper returns a
+self-contained value and cannot retain a view or start a task.
+
 Start future mixed imports from `.adm` to `.cr` with an explicit, concrete,
 typed export. Resolve the call from the interface visible in the importing
 module. The selected declaration's body and default expressions use its own

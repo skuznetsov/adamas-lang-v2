@@ -110,7 +110,7 @@ module AdamasV2
             return arithmetic(node, left, right)
           end
         when CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect
-          if helper = @slice_helpers[node.name]?
+          if helper = slice_scope[node.name]?
             return call_slice_helper(node, helper, args)
           end
           return spawn_worker(args.first) if node.name == "spawn" && args.size == 1
@@ -130,6 +130,7 @@ module AdamasV2
             return effect("ad_sleep(r, t, #{ms});")
           end
           return effect("") if node.name == "yield_now" && args.empty?
+          reject_hidden_slice_helper(node)
         when CallForm::IndexWrite
           reject(node, "a byte slice is read-only") if slice_operand?(args.first)
         when CallForm::IndexRead
@@ -386,7 +387,7 @@ module AdamasV2
         reject(call, "an async call already starts a task, remove spawn")
       end
       @has_spawn = true
-      reject(call, "a byte slice helper cannot be spawned") if @slice_helpers.has_key?(call.name)
+      reject(call, "a byte slice helper cannot be spawned") if slice_scope.has_key?(call.name)
       worker = @workers[call.name]?
       unless call.kind.call? && call.call_form == CallForm::ParenthesizedDirect && worker && call.child_count == worker.params.size
         reject(call, "an async call requires parentheses and matching arguments") if direct

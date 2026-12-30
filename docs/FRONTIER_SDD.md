@@ -11,8 +11,9 @@ bootstrap a way to split implementation files without global name lookup.
 
 The [experimental Adamas task frontier](#experimental-adamas-task-frontier)
 tracks structured concurrency independently of the compiler bootstrap.
-The active slice adds [borrowed byte slices](#borrowed-byte-slices) to
-[typed task results and bounded reads](#typed-worker-values).
+The active slice extends [borrowed byte slices](#borrowed-byte-slices)
+to [decoders in other modules](#borrowed-slices-across-modules).
+Task-local input uses [typed task results and bounded reads](#typed-worker-values).
 The scheduler supports lexical task scopes, typed worker failures, first-success races,
 scripted replay, ordered settlement, nested continuations, results in
 completion order, [scoped async workers](ADAMAS_SCHEDULER_SDD.md#async-workers),
@@ -370,12 +371,114 @@ returns 42. Removing `export`, redirecting a lowered call to another file's
 same-named private function, corrupting an unwind pair and introducing an
 external call in the generated object all fail at their respective checks.
 
-**Next test.** Pass a borrowed byte view to a scanner in a second file.
-Compare offsets, EOF, invalid bytes and refusal spans with the original
-scanner. First prove that a callee cannot retain the view. Cross-file
-borrows, typed failures, generic instantiation, scheduled workers, mixed
-`.cr` imports, separate compilation and cached interface reuse remain open.
+The [next step](#borrowed-slices-across-modules) tests a scanner in a second
+file. Cross-file typed failures, generic instantiation, imported workers,
+mixed `.cr` imports, separate compilation and cached interface reuse remain open.
 The two-file predicate establishes no self-hosted compiler stage.
+
+## Borrowed slices across modules
+
+**Step 70 · 2026-12-30.** At `f500f762` a scheduled reader importing a
+typed `Slice(UInt8)` helper stopped with `UnsupportedSyntax` before
+lowering. The [reader](../spec/native/fixtures/hosted_scheduler/module_scanner/main.adm)
+now calls a [scanner](../spec/native/fixtures/hosted_scheduler/module_scanner/scanner.adm)
+in another file. It hands off only the initialized prefix of one read.
+
+```adamas
+# main.adm
+import "./scanner"
+
+fun module_scanner(feed : BorrowedInt32, marker : Int32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 16).uninitialized
+  count = await feed.read_into(buffer)
+  scan_line_comment(buffer.slice(0, count), marker)
+end
+```
+
+**Resolution and lifetime.** Every dependency function is a synchronous
+`def` with at least one `Slice(UInt8)` parameter. Direct imports see only
+`export def` declarations. A private function may share a name with a
+function in a different scope. The [lowering](../src/adamas_v2/native/scheduler/byte_slices.cr)
+evaluates arguments in the caller and checks each body in its defining
+tree. Scope construction checks the exact declaration against a direct
+edge in the [sealed graph](../src/adamas_v2/native/project_source_origin.cr).
+Recursion and visited-body checks use the arena and node index. Equal
+spellings in two files do not share evidence.
+
+The caller owns the bytes throughout the call. Each view passes a relative
+offset and a length in two Int32 frame words. The [borrow rules](#borrowed-byte-slices)
+cover temporary arguments, named locals, nested subslices and task capture.
+A call copies no payload bytes. Pool compaction may still relocate the
+owner's buffer. An access resolves its current location. The decoder
+can return a value such as `Tuple(Int32, Bool)`. It cannot retain a view,
+refill the buffer, start another task or suspend explicitly. A helper loop
+uses the caller's FIFO turns and remains cancellable. The limits of 64
+frame words and 256 static helper expansions apply across all files.
+
+**Allocation proof.** The compiler lowers all bodies from one captured
+project, including private helpers, untaken branches and unused definitions.
+Unused helper bodies are checked in scratch space. Only expansions from
+the entry or workers enter the scheduler. Every scheduled multi-file program
+requires the [whole-run proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#scope-of-no-alloc),
+even when only a dependency declares `no alloc`. The existing checks cover
+generated IR before optimization and Mach-O or ELF before publication.
+No runtime, ABI or external-call allowance changed.
+
+**Falsifiers and reproduction.** With the pinned Crystal compiler and
+host manifest from Step 69, run the following from the repository root.
+
+```sh
+crystal spec spec/native/adamas_scheduler_module*spec.cr spec/native/adamas_scheduler_linux_spec.cr
+```
+
+This command passed 170 examples. It was one of four partitions covering
+all 44 `spec/native/adamas_scheduler*spec.cr` files, with 732 examples
+passing in total. A separate run passed 595 frontend, CLI, semantic,
+module, scalar and allocation checks.
+
+- In the [capture and lifetime tests](../spec/native/adamas_scheduler_module_slice_spec.cr),
+  editing a private body behind an unchanged export to allocate inside
+  `if false` fails at `Array(Int32)` on `decode -> first -> step`.
+  Returning the view and removing an export fail at their own source spans.
+  No output directory appears. The original capture still compiles.
+  The same suite checks two active functions with identical names,
+  shared imports, illegal refills, pool movement, cancellation in the
+  decoder and both observed and ignored typed worker failures.
+- The [scanner tests](../spec/native/adamas_scheduler_module_scanner_spec.cr)
+  compare nine fixed controls and 20 cases derived from the production
+  [lexer](../src/adamas_v2/frontend/lex_scan_engine.cr). The scanner
+  returns the byte offset of LF, NUL or EOF after a valid `#`. CR belongs
+  to the comment. The lexer marks the suffix starting at NUL unsupported.
+  Invalid marker positions return −1. Native and scripted Darwin ARM64
+  clients in both modes agreed on results and cleanup. The heap observer
+  saw no allocations or releases during the measured calls.
+- The [Linux probes](../spec/native/adamas_scheduler_linux_spec.cr) inspect
+  two nested calls over a 4096-byte input with scalar results. Generated C
+  and pre-optimization AArch64 IR show two transfers of two words each.
+  Injecting `malloc` into `ad_step` blocks publication in native and replay
+  builds. The native control has no allocation promise in the root.
+  A separate AArch64 release CLI control changed the undefined symbol
+  `__stack_chk_guard` to `malloc` in the scanner object after `llc`.
+  The same test tool without the change compiled both forms. The ELF
+  check refused both changed objects with `unproved import malloc`.
+- For a paired CLI check, replace the import in `main.adm` with the
+  contents of `scanner.adm` and change `export def` to `def`. Compile
+  both forms using the Step 69 command with the scanner directory,
+  varying `--mode debug|release` and `--scheduler-replay`. For Linux
+  select `tools/native/linux-<arch>.json` and `<arch>-unknown-linux-gnu`.
+  Compare `scalar_export.o` and `scalar_export.h` with `cmp`. Both files
+  were byte-identical in all 12 pairs across
+  Darwin ARM64, Linux AArch64 and Linux x86-64 with the pinned tools.
+  Linux evidence covers object generation and verification only.
+
+Worker definitions, named types, typed failures and the C entry stay in
+the root. Replay still requires an explicit `no alloc` entry. Multi-file
+`--scheduler-profile` is refused until the map can identify each PC's
+file and revision. Separate compilation, retained views, scalar-only
+dependency functions in a scheduled program and general lexer migration
+remain open. Recheck the corpus, visibility, lifetime, IR and object
+controls after changes to capture, lowering, runtime or toolchain. Return
+to the single-file decoder if that evidence fails.
 
 ## Experimental Adamas task frontier
 
@@ -7172,7 +7275,8 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     their caller's task. They cannot start work, suspend explicitly or
     declare typed failures. The 64-word frame and 65,536-byte run bound
     remain unchanged. At most 256 static helper expansions are admitted.
-    The first version covers one scheduled source unit. A separately
+    [Step 70](#borrowed-slices-across-modules) extends these checks to
+    several files compiled in one capture. A separately
     compiled decoder would need lifetime and effect evidence at the
     unit boundary.
 

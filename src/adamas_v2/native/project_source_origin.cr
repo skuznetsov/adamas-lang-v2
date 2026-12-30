@@ -161,7 +161,7 @@ module AdamasV2
       @ordered_origins.size
     end
 
-    # Only the scalar project path resolves names in the importing file.
+    # Scalar functions and scheduled slice helpers share this visibility boundary.
     def adamas_modules? : Bool
       @parsed_snapshot.adamas_modules?
     end

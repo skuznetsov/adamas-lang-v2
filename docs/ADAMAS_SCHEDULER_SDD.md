@@ -1,7 +1,8 @@
 # Cooperative Adamas tasks and channels
 
-The experimental compiler can run a single `.adm` unit as a program or
-export one blocking C entry point on Darwin arm64. The
+The experimental compiler can run a scheduled `.adm` root as a program or
+export one blocking C entry point on Darwin arm64. The root may import
+[synchronous byte slice helpers](#borrowed-byte-slices). The
 [Linux x86-64 and AArch64 profiles](ADAMAS_SCHEDULER_CHANNELS_SDD.md#linux-x86-64-and-aarch64-proof-boundary)
 support these two forms for scheduled `no alloc` programs. Tasks within an
 invocation share one scheduler thread. A channel operation, a timer, a
@@ -1224,7 +1225,8 @@ and the [lifetime checks](../spec/native/adamas_scheduler_slice_contract_spec.cr
 illustrate these rules.
 
 The [compiler](../src/adamas_v2/native/scheduler/byte_slices.cr) lowers
-a direct call to a synchronous `def` in the same scheduled unit. It
+a direct call to a synchronous `def` in the current file or an
+[explicitly imported module](FRONTIER_SDD.md#borrowed-slices-across-modules). It
 passes two frame words per view, an offset relative to the buffer and a
 length. No input bytes are copied at a call. The helper can loop, call
 other slice helpers and return a self-contained value. It runs on the
@@ -1233,8 +1235,17 @@ cannot schedule other work, accept handles or descriptors, declare a
 new read buffer, recurse, or declare `fails`. Its caller can turn a
 decoded value into a typed worker failure. All live slots must fit the
 64-word task frame. The compiler bounds expansion at 256 helper bodies
-per program, including checks of unused definitions. Units declaring a
-slice helper keep the regular scheduler for immediate awaits.
+per program, including checks of unused definitions. Programs declaring
+a slice helper keep the regular scheduler for immediate awaits.
+
+To move `sum` out of the example, put `export def sum` and its body in
+`sums.adm`. Add `import "./sums"` before `fun read_sum` in the root.
+The caller still writes `sum(view)`. Each function in a dependency must
+take at least one `Slice(UInt8)` parameter. Keep workers, typed failures
+and user-defined types in the root. All files compile together with
+the whole-run `no alloc` checks enabled. Replay requires an explicit
+`no alloc` entry. The single-file `--scheduler-profile` source map
+cannot represent imported instructions and is refused for this graph.
 
 A view can survive a wait in the owning task. The shared pool can move
 the bytes when another task exits. Each access resolves the owner's

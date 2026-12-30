@@ -1,0 +1,7 @@
+import "./scanner"
+
+fun module_scanner(feed : BorrowedInt32, marker : Int32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 16).uninitialized
+  count = await feed.read_into(buffer)
+  scan_line_comment(buffer.slice(0, count), marker)
+end

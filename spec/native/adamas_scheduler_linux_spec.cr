@@ -28,6 +28,41 @@ private module LinuxSchedulerSpec
     AdamasV2::NativeSliceCompiler.new(profile, scheduler_replay: replay, scheduler_profile: scheduler_profile).compile(snapshot, File.join(directory, "out"), target, mode, harness: harness)
   end
 
+  def self.slice_view_project(root_no_alloc : Bool = true) : Hash(String, String)
+    root_effect = root_no_alloc ? " no alloc" : ""
+    {
+      "main.adm" => <<-ADM,
+        import "./decoder"
+
+        fun read_second(feed : BorrowedInt32) : Int32#{root_effect}
+          buffer = StaticArray(UInt8, 4096).uninitialized
+          count = await feed.read_into(buffer, 4096)
+          second(buffer.slice(0, count))
+        end
+        ADM
+      "decoder.adm" => <<-ADM,
+        export def first(bytes : Slice(UInt8)) : Int32 no alloc
+          bytes[0]
+        end
+
+        export def second(bytes : Slice(UInt8)) : Int32 no alloc
+          first(bytes.slice(1))
+        end
+        ADM
+    }
+  end
+
+  def self.compile_project(directory : String, files : Hash(String, String), arch : String, mode = "debug",
+                           *, profile = manifest(arch), replay = false) : AdamasV2::NativeCompileResult
+    files.each { |name, source| File.write(File.join(directory, name), source) }
+    root = File.join(directory, "main.adm")
+    target = "#{arch}-unknown-linux-gnu"
+    snapshot = AdamasV2::SpecSupport::HostedCleanup.session(directory, project: true).run(root_path: root, target: target)
+    snapshot.readiness.ready_for_semantic_phase?.should be_true, snapshot.diagnostics.first?.try(&.message)
+    AdamasV2::NativeSliceCompiler.new(profile, scheduler_replay: replay)
+      .compile(snapshot, File.join(directory, "out"), target, mode)
+  end
+
   # Keep a copy of the actual pre-O2 module inside the scratch profile.
   # An unused allocation could disappear under O2, so poison it here.
   def self.observe_ir(dir : String, helper : String? = nil) : Tuple(String, String)
@@ -491,6 +526,68 @@ describe "Linux scheduler no alloc publication" do
       step.should_not match(/@(?:ad_spawn|llvm\.memcpy|llvm\.memmove)/)
       generated = File.read("#{ir}.c")
       generated.scan(/ad_copy\(&t->v\[\d+\], buffer, (\d+)\)/).map(&.[1]).should eq(%w(2 2))
+    end
+  end
+
+  it "publishes imported Slice helpers for Linux targets, modes, and native/replay lowering" do
+    files = LinuxSchedulerSpec.slice_view_project
+    {false, true}.each do |replay|
+      {"x86_64", "aarch64"}.each do |arch|
+        {"debug", "release"}.each do |mode|
+          AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-imported-slice") do |dir|
+            result = LinuxSchedulerSpec.compile_project(dir, files, arch, mode, replay: replay)
+            result.success?.should be_true, result.diagnostic.try(&.message)
+            LinuxSchedulerSpec.check_elf(result.export_paths.not_nil![:object_path], arch, 1)
+          end
+        end
+      end
+    end
+  end
+
+  {false, true}.each do |replay|
+    it "passes imported Slice metadata as two words without copying bytes in pre-optimization C and IR (replay=#{replay})" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-imported-slice-ir") do |dir|
+        profile, ir = LinuxSchedulerSpec.observe_ir(dir)
+        result = LinuxSchedulerSpec.compile_project(dir, LinuxSchedulerSpec.slice_view_project,
+          "aarch64", "release", profile: profile, replay: replay)
+        result.success?.should be_true, result.diagnostic.try(&.message)
+
+        step = LinuxSchedulerSpec.step(ir)
+        step.includes?("@ad_slice_make(").should be_true
+        step.includes?("@ad_slice_get(").should be_true
+        step.includes?("@ad_copy(").should be_true
+        ir_metadata_words = step.scan(/call void @ad_copy\(ptr noundef [^,]+, ptr noundef [^,]+, i32 noundef (\d+)\)/).map(&.[1])
+        ir_metadata_words.should eq(%w(2 2))
+        step.matches?(/@(?:llvm\.memcpy|llvm\.memmove)\(/).should be_false
+
+        generated = File.read("#{ir}.c")
+        generated.includes?("ad_slice_make(").should be_true
+        generated.includes?("ad_slice_get(").should be_true
+        generated.matches?(/\b(?:memcpy|memmove)\s*\(/).should be_false
+        metadata_copies = generated.scan(/ad_copy\(&t->v\[\d+\], buffer, (\d+)\)/).map(&.[1])
+        metadata_copies.should eq(%w(2 2))
+      end
+    end
+  end
+
+  {false, true}.each do |replay|
+    it "rejects an injected allocation in the imported Slice closure before publication (replay=#{replay})" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-imported-slice-effect") do |dir|
+        files = LinuxSchedulerSpec.slice_view_project(root_no_alloc: replay)
+        control_dir = File.join(dir, "control")
+        Dir.mkdir(control_dir)
+        control = LinuxSchedulerSpec.compile_project(control_dir, files, "aarch64", "release", replay: replay)
+        control.success?.should be_true, control.diagnostic.try(&.message)
+
+        profile, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_step")
+        result = LinuxSchedulerSpec.compile_project(dir, files,
+          "aarch64", "release", profile: profile, replay: replay)
+        LinuxSchedulerSpec.step(ir).includes?("@ad_slice_get(").should be_true
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("ad_step")
+        Dir.children(dir).sort.should eq(%w(control decoder.adm main.adm tools))
+      end
     end
   end
 

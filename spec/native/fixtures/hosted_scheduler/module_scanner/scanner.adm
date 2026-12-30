@@ -1,0 +1,21 @@
+def comment_body_end(bytes : Slice(UInt8), base : Int32) : Int32 no alloc
+  cursor = 0
+  while cursor < bytes.size
+    byte = bytes[cursor]
+    if byte == 10 || byte == 0
+      return base + cursor
+    end
+    cursor += 1
+  end
+  base + bytes.size
+end
+
+export def scan_line_comment(bytes : Slice(UInt8), marker : Int32) : Int32 no alloc
+  if marker < 0 || marker >= bytes.size
+    return -1
+  end
+  if bytes[marker] != 35
+    return -1
+  end
+  comment_body_end(bytes.slice(marker + 1), marker + 1)
+end
