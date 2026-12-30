@@ -91,6 +91,7 @@ module AdamasV2
       compile_budget : ScalarCompileBudget = ScalarCompileBudget.new,
       macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
     ) : ProjectNativeCallGraphBuildResult
+      return ProjectNativeCallGraphNotSelected.new if origins.adamas_modules?
       profile = ProjectNativeCallGraphShapeProbe.build(origins, compile_budget)
       root = origins.root_origin
       unless profile.selected_for_root?(root)

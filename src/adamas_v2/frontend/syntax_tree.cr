@@ -16,6 +16,7 @@ module AdamasV2
     @proc_if_consumer_members : Set(NodeRef)
     @named_call_argument_members : Set(NodeRef)
     @root_c_exports : Array(SyntaxNode)
+    @module_exports : Set(NodeRef)
     @adamas_root_names : Set(String)?
     @adamas_async_workers : Hash(String, SourceSpan)?
 
@@ -28,7 +29,7 @@ module AdamasV2
       @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
     )
       @nodes = nodes.dup
-      @if_chain_members, @receiver_brace_postfix_control_members, @proc_if_consumer_members, @named_call_argument_members, @root_c_exports, @adamas_async_workers = SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes, @language_profile).validate!
+      @if_chain_members, @receiver_brace_postfix_control_members, @proc_if_consumer_members, @named_call_argument_members, @root_c_exports, @module_exports, @adamas_async_workers = SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes, @language_profile).validate!
       # A direct call can have contextual meaning in Adamas. Index explicit
       # declarations once so deciding that meaning never rescans a whole file.
       if @language_profile.experimental_adamas?
@@ -109,6 +110,19 @@ module AdamasV2
     # complete body, end token, and ownership were all source-authenticated.
     def root_c_exports : Array(SyntaxNode)
       @root_c_exports.dup
+    end
+
+    # True only for an exact tree-owned FunctionDef that the validator
+    # authenticated as a direct root `export def` declaration.
+    def module_export?(node : SyntaxNode) : Bool
+      node.ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @module_exports.includes?(node.ref) && resolve(node.ref).same?(node)
+    rescue ArgumentError
+      false
+    end
+
+    def has_module_exports? : Bool
+      !@module_exports.empty?
     end
   end
 end

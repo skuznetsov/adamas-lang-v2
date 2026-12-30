@@ -16,6 +16,7 @@ require "./scalar_optimization"
 require "./scalar_c_export_header"
 require "./scalar_c_export_validation"
 require "./native_target_facts"
+require "./scheduler/object_proof"
 
 module AdamasV2
   private class NativeBackendAbort < Exception
@@ -487,7 +488,8 @@ module AdamasV2
       @local_types = @tree.local_types
       @next_temporary = 0
       @next_label = 0
-      @lines << "define i1 @adamas_eval(ptr %out_int, ptr %out_bool, ptr %has_value, ptr %is_bool) {"
+      linkage = @project_program.try(&.source_origins.adamas_modules?) ? "internal " : ""
+      @lines << "define #{linkage}i1 @adamas_eval(ptr %out_int, ptr %out_bool, ptr %has_value, ptr %is_bool) {"
       @lines << "entry:"
       emit_local_allocations
       emit_tree_scratch_allocations
@@ -1717,7 +1719,9 @@ module AdamasV2
       unless program.class == ProjectScalarProgram && plan.bound_to?(program)
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project emission plan is not bound to its exact program")
       end
-      compile_emitter(ScalarLLVMEmitter.new(program.main, harness, nil, nil, program, plan), staging, mode)
+      # The testing harness owns printf. Only the product object is closed.
+      proof = module_proof_span(program) unless harness
+      compile_emitter(ScalarLLVMEmitter.new(program.main, harness, nil, nil, program, plan), staging, mode, proof)
     rescue error : ArgumentError | IndexError | OverflowError
       raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project emission validation failed: #{error.message}")
     end
@@ -1742,6 +1746,9 @@ module AdamasV2
       ir = emit_export_ir(plan, optimization)
       object_path = compile_object(File.join(staging, "scalar_export"), ir, mode, keep_intermediates: false)
       validate_relocatable_mach_o!(object_path)
+      if span = module_proof_span(program)
+        SchedulerObjectProof.verify_scalar_module!(object_path, export.name, span)
+      end
       {object_path: object_path, header_path: header_path}
     rescue abort : NativeBackendAbort
       raise abort
@@ -1782,8 +1789,14 @@ module AdamasV2
       raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "graph emission validation failed: #{error.message}")
     end
 
-    private def compile_emitter(emitter : ScalarLLVMEmitter, staging : String, mode : String) : String
+    private def module_proof_span(program : ProjectScalarProgram) : SourceSpan?
+      return unless program.source_origins.adamas_modules? && program.inventory.no_alloc_count > 0
+      program.inventory.candidates.find(&.no_alloc?).not_nil!.no_alloc_span.not_nil!
+    end
+
+    private def compile_emitter(emitter : ScalarLLVMEmitter, staging : String, mode : String, proof : SourceSpan? = nil) : String
       object_path = compile_object(File.join(staging, "module"), emitter.emit, mode)
+      SchedulerObjectProof.verify_scalar_module!(object_path, "main", proof) if proof
       executable_path = File.join(staging, "program")
       run!("clang", [object_path, "-o", executable_path] + @toolchain.link_arguments)
       validate_mach_o!(executable_path)

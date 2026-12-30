@@ -32,6 +32,14 @@ module AdamasV2
       statements : StatementContinuation,
       owner_kind : NominalBodyOwnerKind,
     ) : NodeRef
+      if @session.language_profile.experimental_adamas? && @session.contextual_string_after?(token, "import")
+        @session.unsupported(token.span, "import directives are admitted only as direct root statements")
+      end
+
+      if @session.language_profile.experimental_adamas? && @session.contextual_keyword_after?(token, "export", "def")
+        @session.unsupported(token.span, "export def declarations are admitted only at the root")
+      end
+
       if token.kind.keyword? && token.value == "alias"
         return parse_type_alias(token, StatementContext::NominalBody)
       end

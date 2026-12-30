@@ -236,6 +236,10 @@ module AdamasV2
     def parse_keys : Array(SourceUnitKey)
       @parsed.parses.keys
     end
+
+    def adamas_modules? : Bool
+      @parsed.adamas_modules?
+    end
   end
 
   class ProjectHirRejected

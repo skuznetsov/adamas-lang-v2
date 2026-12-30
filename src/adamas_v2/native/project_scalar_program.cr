@@ -336,7 +336,7 @@ module AdamasV2
       pending = [] of FunctionRef
       pending << expected_export.reference if expected_export
       inventory.candidates.each do |candidate|
-        pending << candidate.reference if candidate.fallible? || candidate.no_alloc? || candidate.no_raise? || ScalarContractSyntax.requires_validation?(candidate)
+        pending << candidate.reference if source_origins.adamas_modules? || candidate.fallible? || candidate.no_alloc? || candidate.no_raise? || ScalarContractSyntax.requires_validation?(candidate)
       end
       enqueue_calls(source_origins, inventory, root_origin, main, pending, budget, nominal_method_inventory) if main
 
@@ -411,13 +411,10 @@ module AdamasV2
       budget : ScalarCompileBudget,
       export_kind : ScalarExportKind,
     ) : Nil
-      names = Set(String).new
       charge_count!(budget, origins.root_origin.tree.resolve(origins.root_origin.tree.root).span, inventory.candidate_count.to_i64)
+      raise ArgumentError.new("project function names must be unique in each visible scope") if inventory.name_conflict
       inventory.candidates.each do |candidate|
         budget.consume!(candidate.definition_span)
-        unless names.add?(candidate.name)
-          raise ArgumentError.new("project function names must be unique before program publication")
-        end
         raise ArgumentError.new("project program cannot publish an unsupported signature") unless candidate.supported?
         if message = candidate.export_scope_error(export_kind)
           raise ArgumentError.new(message)
@@ -469,10 +466,13 @@ module AdamasV2
           end
           validate_export_intrinsics!(origin, main, sources, budget) if sources
         else
+          if origins.adamas_modules? && !origin.tree.root_c_exports.empty?
+            raise ArgumentError.new("a dependency module cannot declare a C entry")
+          end
           top_refs.each do |ref|
             node = origin.tree.resolve(ref)
             unless node.kind.function_def? || node.kind.require? ||
-                   (nominal_method_inventory && nominal_method_inventory.owns_dependency_class?(origin, ref))
+                   (!origins.adamas_modules? && nominal_method_inventory && nominal_method_inventory.owns_dependency_class?(origin, ref))
               raise ArgumentError.new("dependency source units may contain only free functions and validated Require declarations")
             end
           end

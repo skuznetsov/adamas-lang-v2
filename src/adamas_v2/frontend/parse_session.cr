@@ -189,6 +189,19 @@ module AdamasV2
       @cursor.peek_after_ignored(offset)
     end
 
+    def contextual_keyword_after?(prefix : ParseToken, identifier : String, keyword : String) : ParseToken?
+      candidate = same_line_contextual_item(prefix, identifier).try(&.as?(ParseToken))
+      candidate if candidate && candidate.kind.keyword? && candidate.value == keyword
+    end
+
+    def contextual_string_after?(prefix : ParseToken, identifier : String) : ParseEvent?
+      candidate = same_line_contextual_item(prefix, identifier)
+      return unless candidate
+      return candidate if candidate.is_a?(ParseStringOpen)
+      candidate_token = candidate.as?(ParseToken)
+      candidate if candidate_token && candidate_token.kind.string_literal?
+    end
+
     # Recognize Crystal's keyword/label boundary without switching lexer
     # modes. Only whitespace and newlines may separate the keyword from the
     # colon, and the colon must be followed immediately by whitespace. A
@@ -231,6 +244,21 @@ module AdamasV2
       following = @revision.byte_at(after_colon)
       following.in?(0x20_u8, 0x09_u8, 0x0a_u8) ||
         (following == 0x0d_u8 && after_colon + 1 < @revision.byte_size && @revision.byte_at(after_colon + 1) == 0x0a_u8)
+    end
+
+    private def same_line_contextual_item(prefix : ParseToken, identifier : String) : ParseEvent?
+      return unless prefix.kind.identifier? && prefix.value == identifier
+      candidate = peek_after_ignored(1)
+      return unless candidate
+      candidate_start = case candidate
+                        when ParseToken, ParseStringOpen
+                          candidate.span.start_byte
+                        else
+                          return
+                        end
+      layout = SyntaxSourceLayout.new(@revision)
+      gap_end = layout.skip_horizontal_only(prefix.span.end_byte, candidate_start)
+      candidate if gap_end == candidate_start && candidate_start > prefix.span.end_byte
     end
 
     # Observe, without demanding, a source-authentic binary // immediately

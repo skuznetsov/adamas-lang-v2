@@ -17,7 +17,10 @@ module AdamasV2
       when .function_def?
         name = node.name
         name_span = node.name_span
-        opener = @layout.async_def_keyword_start(node.span.start_byte, node.span.end_byte) || node.span.start_byte
+        ending_start = node.span.end_byte - 3
+        opener = @layout.export_def_keyword_start(node.span.start_byte, ending_start) ||
+                 @layout.async_def_keyword_start(node.span.start_byte, ending_start) ||
+                 node.span.start_byte
         opener_end = opener + "def".bytesize.to_i64
         legacy_def_opener = @layout.span_matches_at?(opener, "def")
         fun_opener = !legacy_def_opener && @layout.experimental_adamas? &&

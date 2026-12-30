@@ -17,6 +17,7 @@ module AdamasV2
     getter requires : Array(DiscoveredLocalRequire)
     property next_require : Int32
     property pending_pinned_expansion : CompileSessionPendingPinnedExpansion?
+    @module_import_targets : Set(SourceUnitKey)?
 
     def initialize(
       @unit : CapturedUnit,
@@ -26,6 +27,10 @@ module AdamasV2
     )
       @next_require = 0
       @pending_pinned_expansion = nil
+    end
+
+    def duplicate_import?(target : SourceUnitKey) : Bool
+      !(@module_import_targets ||= Set(SourceUnitKey).new).add?(target)
     end
   end
 
@@ -212,10 +217,13 @@ module AdamasV2
           )
         else
           case resolution = resolver.resolve(
-            frame.unit.canonical_absolute_path, discovered.literal, consumer_profile: frame.unit.language_profile
+            frame.unit.canonical_absolute_path,
+            discovered.literal,
+            consumer_profile: frame.unit.language_profile,
+            module_import: discovered.module_import?
           )
           when LocalRequirePathFailure
-            if resolution.resolution.unknown_external_dependency? && pinned_environment
+            if resolution.resolution.unknown_external_dependency? && pinned_environment && !discovered.module_import?
               contains_pinned_sources = true
               closure_status = handle_pinned_resolution(
                 pinned_environment,
@@ -235,12 +243,30 @@ module AdamasV2
               edge_resolution = resolution.resolution
               local_edges << LocalRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, nil, edge_resolution)
               closure_status = merge_closure_status(closure_status, path_closure_status(edge_resolution))
-              code, message = require_diagnostic_details(edge_resolution, discovered.literal)
+              code, message = require_diagnostic_details(edge_resolution, discovered.literal, discovered.module_import?)
               diagnostics << CompileDiagnostic.new(CompileDiagnosticPhase::Discovery, code, message, frame.unit.key, frame.unit.revision, discovered.source_range)
             end
           when LocalRequireTarget
             target_path = resolution.canonical_absolute_path
             target_key = context.key_for(target_path)
+            if discovered.module_import?
+              duplicate = frame.duplicate_import?(target_key)
+              if duplicate || frames.any? { |active| active.unit.key == target_key }
+                status = duplicate ? SourceClosureStatus::Rejected : SourceClosureStatus::Cycle
+                code = duplicate ? CompileDiagnosticCode::DuplicateModuleImport : CompileDiagnosticCode::RequireCycle
+                message = duplicate ? "duplicate module import" : "module import cycle"
+                local_edges << LocalRequireEdge.new(
+                  frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range,
+                  edge_ordinal, target_key, duplicate ? LocalRequireResolution::Resolved : LocalRequireResolution::Cycle
+                )
+                closure_status = merge_closure_status(closure_status, status)
+                diagnostics << CompileDiagnostic.new(
+                  CompileDiagnosticPhase::Discovery, code, "#{message}: #{discovered.literal}",
+                  frame.unit.key, frame.unit.revision, discovered.source_range
+                )
+                next
+              end
+            end
             if capture.units.has_key?(target_key)
               local_edges << LocalRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, target_key, LocalRequireResolution::Resolved)
               next
@@ -260,7 +286,16 @@ module AdamasV2
             end
 
             child_ordinal = capture.captured_order.size.to_u64
-            outcome = capture.capture_local(target_path, target_key, child_ordinal, frame.unit.key, frame.unit.revision, discovered.source_range, root: false)
+            outcome = capture.capture_local(
+              target_path,
+              target_key,
+              child_ordinal,
+              frame.unit.key,
+              frame.unit.revision,
+              discovered.source_range,
+              root: false,
+              language_profile: resolution.language_profile
+            )
             closure_status = absorb_outcome(closure_status, outcome, diagnostics)
             edge_resolution = outcome.local_resolution || LocalRequireResolution::CaptureFailure
             captured = outcome.captured
@@ -300,7 +335,16 @@ module AdamasV2
 
       units = capture.units
       parses = capture.parses
-      sources = ProjectSourceSnapshot.new(root_key, units, local_edges, closure_status, capture_status, pinned_edges, contains_pinned_sources)
+      sources = ProjectSourceSnapshot.new(
+        root_key,
+        units,
+        local_edges,
+        closure_status,
+        capture_status,
+        pinned_edges,
+        contains_pinned_sources,
+        context.canonical_project_root
+      )
       ready = closure_status.captured_for_local_profile? && capture_status.stable? &&
               !contains_pinned_sources && parses.size == units.size && parses.values.all?(&.status.complete?)
       readiness = ready ? CompileReadiness::ReadyForSemanticPhase : CompileReadiness::NotReady
@@ -583,12 +627,13 @@ module AdamasV2
       end
     end
 
-    private def require_diagnostic_details(resolution : LocalRequireResolution, literal : String) : Tuple(CompileDiagnosticCode, String)
+    private def require_diagnostic_details(resolution : LocalRequireResolution, literal : String, module_import : Bool = false) : Tuple(CompileDiagnosticCode, String)
+      directive = module_import ? "import" : "require"
       case resolution
       when LocalRequireResolution::Missing
-        {CompileDiagnosticCode::MissingRequire, "local require target is missing: #{literal}"}
+        {CompileDiagnosticCode::MissingRequire, "local #{directive} target is missing: #{literal}"}
       when LocalRequireResolution::UnsupportedPath
-        {CompileDiagnosticCode::UnsupportedRequire, "local require spelling is outside the admitted profile: #{literal}"}
+        {CompileDiagnosticCode::UnsupportedRequire, "local #{directive} spelling is outside the admitted profile: #{literal}"}
       when LocalRequireResolution::UnknownExternalDependency
         {CompileDiagnosticCode::UnknownExternalDependency, "external dependency is not resolved by this profile: #{literal}"}
       when LocalRequireResolution::BudgetExceeded
@@ -596,7 +641,7 @@ module AdamasV2
       when LocalRequireResolution::Cycle
         {CompileDiagnosticCode::RequireCycle, "require cycle encountered: #{literal}"}
       else
-        {CompileDiagnosticCode::CaptureFailure, "local require target could not be captured: #{literal}"}
+        {CompileDiagnosticCode::CaptureFailure, "local #{directive} target could not be captured: #{literal}"}
       end
     end
 

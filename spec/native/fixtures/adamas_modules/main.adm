@@ -1,0 +1,9 @@
+import "./digits"
+
+fun adamas_hex_digit(byte : Int32) : Int32 no alloc
+  if hexadecimal_digit(byte)
+    1
+  else
+    0
+  end
+end

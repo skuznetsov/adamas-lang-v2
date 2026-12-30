@@ -56,6 +56,13 @@ module AdamasV2
             unless target = node.function_ref
               return refusal(candidate, node.span, "call target has no closed #{@effect.description} effect")
             end
+            origins = @inventory.source_origins
+            if origins.adamas_modules?
+              callee = @inventory.resolve(target)
+              unless origins.admits_call?(candidate.origin, callee.definition_ref, callee.origin)
+                return refusal(candidate, node.span, "call target is outside the caller's module scope")
+              end
+            end
             enqueue(target, reference, node.span)
           else
             next if ProjectScalarEffectCheck.closed_primitive?(node.kind)

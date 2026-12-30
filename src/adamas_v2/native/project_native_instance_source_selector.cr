@@ -47,6 +47,7 @@ module AdamasV2
         return refused(NativeDiagnosticCode::InvalidScalarTree, "instance selection requires an exact sealed source closure")
       end
 
+      return ProjectNativeInstanceSourceSelectionNotSelected.new if origins.adamas_modules?
       declared_classes = Set(String).new
       origins.origins.each do |origin|
         top_level_refs(origin).each do |ref|

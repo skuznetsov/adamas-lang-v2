@@ -67,7 +67,7 @@ module AdamasV2
       if exports.size > 1
         raise ProjectScalarExportRefusal.new("a scalar C library requires exactly one root fun", exports[1].span)
       end
-      if origins.origin_count != 1 || origins.require_edge_count != 0
+      if !origins.adamas_modules? && (origins.origin_count != 1 || origins.require_edge_count != 0)
         raise ProjectScalarExportRefusal.new("a scalar C library requires one source file without imports", definition.span)
       end
 
@@ -77,6 +77,7 @@ module AdamasV2
         root_node.children.each do |ref|
           node = root.tree.resolve(ref)
           budget.consume!(node.span)
+          next if origins.adamas_modules? && node.kind.require?
           next if node.kind.function_def? || inventory.failure_declaration?(root, node) || stack_profile.try(&.owns?(ref))
           next if ProjectFunctionInventory.failure_method_definition?(origins, root, node)
 
@@ -119,6 +120,9 @@ module AdamasV2
                     "scalar C export requires Int32 or UInt64 parameters and result"
                   end
         raise ProjectScalarExportRefusal.new(message, signature.span)
+      end
+      if origins.adamas_modules? && !abi.kind.scalar?
+        raise ProjectScalarExportRefusal.new("module C entries require scalar integer parameters and result", signature.span)
       end
       if inventory.typed_failure_mode? && inventory.candidates_named("export_result").empty? &&
          (status_map = capture_status_map(root.tree, inventory, definition, candidate))

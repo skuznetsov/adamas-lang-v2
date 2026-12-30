@@ -47,7 +47,8 @@ evaluation order, and cleanup where applicable. Pair the positive with a
 nearby invalid program that has an actionable source diagnostic.
 
 The base profile targets pinned Crystal 1.21.1. P1 selects the experimental
-profile for an isolated local `.adm` root with `--experimental-adamas`.
+profile for a local `.adm` root with `--experimental-adamas`.
+Explicit [module imports](#modules-and-mixed-profile-calls) preserve that profile.
 The captured unit and its parse carry that profile alongside the exact
 source revision and syntax arena. Local `.cr` units and authenticated pinned
 dependencies use the base profile. The compiler refuses mixed local requires
@@ -122,6 +123,16 @@ Compare effect traces where a rewrite can affect evaluation order.
 [Formatter gates](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#canonical-formatting).
 
 ### Modules and mixed-profile calls
+
+In [Step 69](FRONTIER_SDD.md#multi-file-adamas-modules), each `.adm` file
+is a module. At file scope, `import "./digits"` brings the typed `export def`
+functions of `digits.adm` into the importing file. Both keywords are
+contextual. Separate `import` and its plain string, or `export` and `def`,
+by horizontal whitespace. Ordinary `def` stays file-private. A root `fun`
+declares the C entry. Calls in a dependency use its own scope, so a second
+import is needed to use a transitive dependency directly. The compiler
+checks the whole graph together. There are no aliases, implicit re-exports,
+dependency initializers or overloads in this first scalar implementation.
 
 Start future mixed imports from `.adm` to `.cr` with an explicit, concrete,
 typed export. Resolve the call from the interface visible in the importing
@@ -720,6 +731,12 @@ method of a concrete class. Write the result type first, then any root
 The words remain ordinary identifiers outside this position. The Crystal
 profile has no allocation contract.
 
+For [multi-file scalar programs](FRONTIER_SDD.md#multi-file-adamas-modules),
+both ordinary `def` and `export def` can carry the contract. The compiler
+resolves each call in its defining file and checks private callees even
+when they have no annotation. A missing export breaks the proof at the
+call site. A heap allocation breaks it at the allocating expression.
+
 ```adm
 def increment(x : Int32) : Int32
   x + 1
@@ -1114,8 +1131,8 @@ transfer.
 The syntax tree records the error type in `FailureRestriction` and the
 failure statement in `FailureReturn`. The initial native path lowers
 concrete root functions in a standalone single-file `.adm` project with
-an unqualified `Int32` or `Bool` error type or a declared error set. Project source admission
-requires an isolated `.adm` root before native preflight. The native API
+an unqualified `Int32` or `Bool` error type or a declared error set. Imports
+do not yet carry a typed failure channel across files. The native API
 for a bare source revision parses with the Crystal profile.
 The standalone path checks every fallible body, including unused
 definitions. It checks ordinary bodies when reached through calls.
@@ -1295,9 +1312,10 @@ short header, 2 for a short payload, and 3 for a null pointer argument.
 The control has a pinned Crystal object and an independent C caller.
 The hosted ARM64 macOS export uses a root
 `fun name(parameters) : Type ... end` in the opted-in `.adm` profile.
-It admits one source file and one export. Each explicitly typed
+It admits one C export and can use local Adamas imports. Each explicitly typed
 positional parameter and the result independently use `Int32` or
 `UInt64`. Same-file scalar helpers use the ordinary `def` syntax.
+Imported `export def` functions also keep internal object linkage.
 A typed root `def` with no parameters can use either `def helper() : UInt64`
 or `def helper : UInt64` in `.adm`. The bare header keeps the result colon
 on the same line as the name and requires a statement separator before the
@@ -1308,7 +1326,7 @@ parameters. The native scalar slice requires explicit call parentheses.
 Root `fun` requires parentheses. The Crystal profile projects a bare `def`
 through its `MethodDef` path.
 A source export supplies the entry directly, so the file has no
-top-level call or other executable statement. Imports, multiple exports,
+top-level call or other executable statement. Multiple C entries,
 unsupported ABI types, and a public name unusable in C or C++ are rejected
 before publication. Exported names use ASCII C identifiers that start
 with a letter. The name `main` is reserved for the C client.

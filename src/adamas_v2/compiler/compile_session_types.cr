@@ -125,6 +125,7 @@ module AdamasV2
     ParserOwnershipMismatch
     ParseFailure
     StaleSnapshot
+    DuplicateModuleImport
     PinnedProfileRefusal
     PinnedTargetMismatch
     PinnedRequireRefusal
@@ -280,6 +281,7 @@ module AdamasV2
     getter root : SourceUnitKey
     getter closure_status : SourceClosureStatus
     getter capture_status : SourceCaptureStatus
+    getter canonical_project_root : String?
 
     @units : Hash(SourceUnitKey, CapturedUnit)
     @local_requires : Array(LocalRequireEdge)
@@ -294,11 +296,13 @@ module AdamasV2
       @capture_status : SourceCaptureStatus,
       pinned_requires : Array(PinnedRequireEdge) = [] of PinnedRequireEdge,
       contains_pinned_sources : Bool = false,
+      canonical_project_root : String? = nil,
     )
       @units = units.dup
       @local_requires = local_requires.dup
       @pinned_requires = pinned_requires.dup
       @contains_pinned_sources = contains_pinned_sources || !@pinned_requires.empty? || @closure_status.captured_with_pinned_sources?
+      @canonical_project_root = canonical_project_root.try { |path| String.new(path.to_slice) }
     end
 
     def units : Hash(SourceUnitKey, CapturedUnit)
@@ -353,6 +357,13 @@ module AdamasV2
 
     def parse_count : Int32
       @parses.size
+    end
+
+    # Consumers use this after validating the exact root and source closure.
+    # A single library with an export also needs file-scoped resolution.
+    def adamas_modules? : Bool
+      tree = @parses[@sources.root]?.try(&.tree)
+      !!tree && tree.language_profile.experimental_adamas? && (@sources.unit_count > 1 || tree.has_module_exports?)
     end
 
     def diagnostics : Array(CompileDiagnostic)

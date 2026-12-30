@@ -124,11 +124,11 @@ module AdamasV2
     end
 
     def declared_function?(name : String) : Bool
-      !@resolver.inventory.candidates_named(name).empty? || @deferred_generic_definitions.has_key?(name)
+      !@resolver.inventory.candidates_named(name, @caller_origin).empty? || @deferred_generic_definitions.has_key?(name)
     end
 
     def fallible_zero_argument_function?(name : String) : Bool
-      match = @resolver.inventory.lookup_top_level_free_function(name).as?(ProjectFunctionUnique)
+      match = @resolver.inventory.lookup_top_level_free_function(name, @caller_origin).as?(ProjectFunctionUnique)
       !!(match && match.candidate.supported? && match.candidate.fallible? && match.candidate.parameter_count.zero?)
     end
 
@@ -139,7 +139,7 @@ module AdamasV2
     def resolve(name : String, argument_count : Int32, span : SourceSpan) : ScalarResolvedCall
       span.validate_for!(@caller_origin.revision)
       @budget.consume!(span) # one edge for every static call, including repeats
-      if lookup = @resolver.inventory.lookup_top_level_free_function(name).as?(ProjectFunctionUnique)
+      if lookup = @resolver.inventory.lookup_top_level_free_function(name, @caller_origin).as?(ProjectFunctionUnique)
         # The resolver, ScalarResolvedCall, and ScalarLowerer each retain or
         # request an owned parameter-type array on a successful call.
         count = lookup.candidate.parameter_count.to_i64 * 3_i64
@@ -391,7 +391,7 @@ module AdamasV2
         pending << @inventory.resolve(export.reference)
       end
       @inventory.candidates.each do |candidate|
-        next unless candidate.fallible? || ScalarContractSyntax.requires_validation?(candidate)
+        next unless @source_origins.adamas_modules? || candidate.fallible? || ScalarContractSyntax.requires_validation?(candidate)
         next unless reachable.add?(candidate.reference)
         budget.consume!(candidate.definition_span)
         pending << candidate
@@ -598,10 +598,13 @@ module AdamasV2
         validate_unit_requires!(origin, require_refs, all_edges, budget)
 
         next if origin.same?(@root_origin)
+        if @source_origins.adamas_modules? && (entry = origin.tree.root_c_exports.first?)
+          unsupported!(origin, entry.span, "only the root module can declare a C entry. Use export def for a module function")
+        end
         top_refs.each do |ref|
           node = origin.tree.resolve(ref)
           unless node.kind.function_def? || node.kind.require? ||
-                 (@nominal_method_inventory && @nominal_method_inventory.not_nil!.owns_dependency_class?(origin, ref))
+                 (!@source_origins.adamas_modules? && @nominal_method_inventory && @nominal_method_inventory.not_nil!.owns_dependency_class?(origin, ref))
             unsupported!(origin, node.span, "dependency units may contain only free functions, validated Require declarations, and the admitted method class")
           end
         end
@@ -644,12 +647,12 @@ module AdamasV2
     end
 
     private def admit_inventory!(budget : ScalarCompileBudget, export : ProjectScalarExport?) : Nil
-      names = Set(String).new
       charge_count!(budget, @root_origin.tree.resolve(@root_origin.tree.root).span, @inventory.candidate_count.to_i64)
+      if conflict = @inventory.name_conflict
+        message = @source_origins.adamas_modules? ? "ambiguous module function '#{conflict.name}' in the same file scope" : "duplicate top-level free-function names are outside the B2 profile"
+        unsupported!(conflict.origin, conflict.definition_span, message)
+      end
       @inventory.candidates.each do |candidate|
-        unless names.add?(candidate.name)
-          unsupported!(candidate.origin, candidate.definition_span, "duplicate top-level free-function names are outside the B2 profile")
-        end
         admit_candidate!(candidate, budget, export)
       end
     end

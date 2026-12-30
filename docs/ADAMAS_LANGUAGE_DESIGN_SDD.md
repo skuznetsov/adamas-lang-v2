@@ -19,7 +19,7 @@ owns the detailed experimental grammar and historical alternatives.
 | Input | Contract | Failure policy |
 | --- | --- | --- |
 | `.cr` | Compare each admitted facility against [Crystal 1.21.1](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef) with extensions off. List exact library modules, target and phase covered. | Preserve admitted behavior. Report the first unsupported construct or dependency with its source range. Never retry as Adamas. |
-| `.adm` | Adamas owns name lookup, effects, safety and scheduling. Today the root requires `--experimental-adamas` and admits no local imports. | Refuse missing evidence before publishing an artifact. Never retry under Crystal or enable a legacy runtime implicitly. |
+| `.adm` | Adamas owns name lookup, effects, safety and scheduling. The root requires `--experimental-adamas`. [Local imports](FRONTIER_SDD.md#multi-file-adamas-modules) admit typed scalar functions. | Refuse missing evidence before publishing an artifact. Never retry under Crystal or enable a legacy runtime implicitly. |
 | Shared compiler source during migration | Same source bytes exercised by the pinned compiler and both Adamas profiles, with a recorded result and dependency set. | A parser pass alone cannot admit a unit. Shrink or adapt the unit when a consumer disagrees. This test set adds no language mode. |
 
 Keep one frontend and one semantic representation where the rules coincide.
@@ -189,10 +189,11 @@ A separate product CLI control split `identity(n : Int32) : Int32` into
 `digits` with `require "./digits"` and `identity(70)` in the root. The
 `.cr` pair built and exited successfully. The `.adm` pair stopped at
 `Discovery/UnsupportedRequire` with no executable, as required by the
-[resolver](../src/adamas_v2/compiler/local_require_resolver.cr#L50-L52).
-The [CLI](../bin/adamas-v2.cr#L19-L28) also limits projects to eight units,
-16 edges, depth four and 65,536 aggregate bytes. Raising a cap cannot
-supply missing module semantics.
+[resolver](../src/adamas_v2/compiler/local_require_resolver.cr).
+That control still applies to `require`. [Step 69](FRONTIER_SDD.md#multi-file-adamas-modules)
+uses `import "./digits"` and `export def` to exercise a byte classifier
+across two Adamas files. The [CLI](../bin/adamas-v2.cr#L19-L28) still limits
+projects to eight units, 16 edges, depth four and 65,536 aggregate bytes.
 
 ### What has to move
 
@@ -282,7 +283,8 @@ prefer an explicit operation or a diagnostic.
 scanner operation under repeatable shared-source tests. Use the end of a
 line comment at CRLF, lone LF and EOF as the second case. Compare exact
 byte offsets and diagnostic spans on invalid input. Preserve the original
-Crystal control and the two-unit refusal. Then qualify explicit two-unit
-Adamas imports with a positive build and a stale-interface rejection before
-moving the scanner. Keep the last passing host and old interface available
-for rollback. No syntax or profile change is activated by this document.
+Crystal control and the two-unit `require` refusal. Explicit Adamas imports
+now have a positive native build and fresh-capture tests for changed bodies
+and removed exports. Cached interface reuse remains unqualified. Prove the
+borrowed input lifetime across the call before moving the scanner. Keep
+the last passing host and old interface available for rollback.

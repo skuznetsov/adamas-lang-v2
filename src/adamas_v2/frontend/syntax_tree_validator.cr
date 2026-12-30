@@ -23,7 +23,7 @@ module AdamasV2
       @layout = SyntaxSourceLayout.new(@revision, @nodes, language_profile: @language_profile)
     end
 
-    def validate! : Tuple(Set(NodeRef), Set(NodeRef), Set(NodeRef), Set(NodeRef), Array(SyntaxNode), Hash(String, SourceSpan)?)
+    def validate! : Tuple(Set(NodeRef), Set(NodeRef), Set(NodeRef), Set(NodeRef), Array(SyntaxNode), Set(NodeRef), Hash(String, SourceSpan)?)
       @arena_id.validate_for!(@revision)
       @root.validate_for!(@arena_id, @nodes.size.to_i64)
       raise ArgumentError.new("syntax tree root must be the final arena node") unless @root.index == @nodes.size.to_i64 - 1
@@ -99,6 +99,7 @@ module AdamasV2
           parent_index[child_index] = parent.to_i32
         end
       end
+
       raise ArgumentError.new("syntax tree root cannot have a parent") unless parent_count[@root.index.to_i32] == 0
       @nodes.each_with_index do |_, index|
         next if index == @root.index
@@ -263,14 +264,28 @@ module AdamasV2
       validate_class_variable_op_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
       AssignmentSourceAssociationValidator.new(@nodes, parent_index).validate!
       root_c_exports = [] of SyntaxNode
+      module_exports = Set(NodeRef).new
       if @language_profile.experimental_adamas?
         root = @nodes[@root.index.to_i32]
         root_members = (root.kind.expressions? ? root.children : [@root]).map { |ref| @nodes[ref.index.to_i32] }
         async_workers = {} of String => SourceSpan
+        module_imports = Set(NodeRef).new
         @nodes.each_with_index do |node, index|
+          if node.kind.require? && (value = node.value) && @layout.import_span?(node.span, value)
+            direct_root = if node.ref == @root
+                            !root.kind.expressions?
+                          else
+                            root.kind.expressions? && parent_index[index] == @root.index.to_i32
+                          end
+            raise ArgumentError.new("import requires a direct root statement") unless direct_root
+            module_imports << node.ref
+          end
           next unless node.kind.function_def? || node.kind.method_def?
           if @layout.detached_async_prefix?(node.span.start_byte)
             raise ArgumentError.new("async def must own its prefix")
+          end
+          if @layout.detached_export_prefix?(node.span.start_byte)
+            raise ArgumentError.new("export def must own its prefix")
           end
           next unless @layout.async_def_keyword_start(node.span.start_byte, node.span.end_byte)
           unless @root_callable_owner_validator.not_nil!.valid_root_callable_owner?(index, parent_index)
@@ -285,8 +300,26 @@ module AdamasV2
 
           candidates << node
         end
-        if (!candidates.empty? || !async_workers.empty?) && !root_statement_sequence_source_owned?(root_members)
-          owner = candidates.empty? ? "async workers" : "root C exports"
+        root_members.each do |node|
+          next unless node.kind.function_def?
+          ending_start = node.span.end_byte - "end".bytesize.to_i64
+          next unless @layout.export_def_keyword_start(node.span.start_byte, ending_start)
+          unless @root_callable_owner_validator.not_nil!.valid_root_callable_owner?(node.ref.index.to_i32, parent_index)
+            raise ArgumentError.new("export def requires a direct, source-owned root function")
+          end
+          module_exports << node.ref
+        end
+        if (!candidates.empty? || !async_workers.empty? || !module_exports.empty? || !module_imports.empty?) &&
+           !root_statement_sequence_source_owned?(root_members)
+          owner = if !candidates.empty?
+                    "root C exports"
+                  elsif !module_exports.empty?
+                    "module exports"
+                  elsif !module_imports.empty?
+                    "module imports"
+                  else
+                    "async workers"
+                  end
           raise ArgumentError.new("#{owner} require a source-authenticated root statement sequence")
         end
         root_c_exports = candidates
@@ -347,7 +380,7 @@ module AdamasV2
         prefix_loop_source_shape_validator: @prefix_loop_source_shape_validator.not_nil!,
       ).validate!
 
-      {if_chain_members, receiver_brace_members, proc_if_consumer_members, named_call_argument_members, root_c_exports, async_workers}
+      {if_chain_members, receiver_brace_members, proc_if_consumer_members, named_call_argument_members, root_c_exports, module_exports, async_workers}
     end
 
     private def validate_block_argument_ownership!(parent_index : Array(Int32)) : Nil

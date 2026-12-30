@@ -6,6 +6,8 @@ the independent language, bounded Crystal migration profile and proposed
 The first migration test pairs a lexer predicate with a held-out scanner
 operation. The existing S-stage gates apply to the Crystal track only.
 Historical full-compatibility goals below describe their original track.
+The first [multi-file Adamas modules](#multi-file-adamas-modules) give the
+bootstrap a way to split implementation files without global name lookup.
 
 The [experimental Adamas task frontier](#experimental-adamas-task-frontier)
 tracks structured concurrency independently of the compiler bootstrap.
@@ -260,6 +262,120 @@ The source-revision/span/node-owner foundation, bounded lexer, bounded expressio
 ## Entry gate before production implementation
 
 The source-revision/span/node-owner foundation used the recorded development-host compiler artifact and makes no grammar, compatibility, target, LSP, ABI, or runtime claim. The Crystal 1.21.1 source/stdlib oracle is verified for the bounded lexer/parser/native slices; before widening grammar or running broader differentials, reverify the pin and compiler artifact. The native slice additionally pins one target, SDK, LLVM toolchain, and selected link inputs; this does not establish general layout/ABI or the full OS/dynamic-library closure. Before widening target-dependent behavior, pin the relevant platform, backend/LLVM, and runtime/collector artifacts. Before each wider slice, agree on its revision ownership, cross-file invalidation, partial-result, external-boundary, concurrency, and safe-fallback contracts; define the unit and staged end-to-end falsifiers; and name exact files and rollback state. Execute each test as its boundary is implemented. The initial frontend implementation has no v2 cold baseline to record in advance: after full-file parsing exists and passes its correctness suite, measure cold parse/recompute before enabling reuse or making performance claims. Tie each implementation slice to one behavioral falsifier. If testing reveals stale publication, mixed-snapshot layout, identity duplication, unsafe stack selection, or nondeterminism, stop widening the frontier and repair that boundary first.
+
+## Multi-file Adamas modules
+
+**Step 69 · 2026-12-30 · hosted ARM64 macOS.** Building on the
+[language design](ADAMAS_LANGUAGE_DESIGN_SDD.md#bootstrap-by-successive-replacement)
+recorded in `45081af3`, each opted-in `.adm` file has its own scope. The example
+below has one visible Adamas function and one file-private helper.
+
+```adamas
+# digits.adm
+def decimal_digit(byte : Int32) : Bool
+  byte >= 48 and byte <= 57
+end
+
+export def hexadecimal_digit(byte : Int32) : Bool
+  decimal_digit(byte) or (byte >= 65 and byte <= 70) or (byte >= 97 and byte <= 102)
+end
+```
+
+```adamas
+# main.adm
+import "./digits"
+
+fun adamas_hex_digit(byte : Int32) : Int32 no alloc
+  if hexadecimal_digit(byte)
+    1
+  else
+    0
+  end
+end
+```
+
+**Resolution.** `import` takes one plain relative string at file scope.
+Write `./name` or `../name`, with optional subdirectories, ASCII letters,
+digits, underscores and hyphens. The compiler adds `.adm`. It refuses
+symlinks, escapes from the project root, more parent segments, explicit
+extensions, wildcards and package searches. The [CLI](../bin/adamas-v2.cr)
+keeps its existing limits of eight units, 16 edges, depth four and 65,536
+aggregate source bytes. A duplicate direct edge or a cycle fails discovery.
+Two paths to one shared leaf are valid. The [snapshot validator](../src/adamas_v2/semantic/project_nominal_input_validator.cr)
+replays each edge against the authored directive, project boundary, profile,
+revision and traversal order. Crystal `require` retains its own rules.
+
+**Visibility.** A file sees all its own functions and the typed `export def`
+declarations of its direct dependencies. Each body resolves in its defining
+file. There is no implicit re-export, shadowing by import order or overload
+selection. Two visible definitions of one name are an error even if unused.
+The [inventory](../src/adamas_v2/native/project_function_inventory.cr)
+keeps separate bindings per file. The legacy HIR lookup with a shared root
+namespace declines module queries. Dependencies contain only imports and
+typed free functions. The root may execute scalar code or publish one
+integer C entry with `fun`. All Adamas helpers keep internal linkage.
+
+**Allocation proof.** Check every function body, including unused private
+definitions. From every `no alloc` declaration, follow the exact resolved
+calls through unannotated helpers and untaken branches. A proof failure
+names the call path and the offending source range. Publication and LLVM
+emission recheck caller visibility and function identity against the sealed
+snapshot. Any module project containing a promise also checks its generated
+[Mach-O object](../src/adamas_v2/native/scheduler/object_proof.cr) before
+linking or publishing. Require one expected external definition, no undefined
+symbols, local direct control flow and checked relocations. The pinned LLVM
+overflow trap (`brk #1`) is permitted. Debug unwind fixups must occur in
+bounded subtractor/unsigned pairs from the frame section to local code.
+The scheduler retains its own kernel and stack-protector rules.
+
+The guarantee concerns Adamas heap use in the proved functions. It depends
+on the pinned scalar lowering, target and tools. It excludes the compiler,
+OS startup, C caller and the test-only `printf` driver. It gives no stack
+bound or termination guarantee. Unsupported object shapes stop publication.
+Recheck source binding, effects and object tests after changes to lookup,
+lowering, code generation or the toolchain.
+
+**Evidence.** Run the following with the pinned Crystal 1.21.1 environment
+and `ADAMAS_TEST_TOOLCHAIN_MANIFEST` set to the hosted manifest.
+
+```sh
+crystal spec spec/frontend/adamas_module_syntax_spec.cr \
+  spec/compiler/adamas_module_capture_spec.cr spec/native/adamas_module_spec.cr \
+  spec/native/adamas_scheduler_object_proof_spec.cr
+```
+
+From the repository root, build the fixture with the product CLI on `PATH`.
+Use a fresh output directory.
+
+```sh
+out="$(mktemp -d)/hex"
+adamas-v2 --experimental-adamas --project-root "$PWD/spec/native/fixtures/adamas_modules" \
+  --source main.adm --output-dir "$out" --mode release \
+  --target aarch64-apple-darwin25.6.0 --toolchain-manifest "$ADAMAS_TEST_TOOLCHAIN_MANIFEST"
+nm -g "$out/scalar_export.o"
+```
+
+The [two-file predicate](../spec/native/fixtures/adamas_modules/main.adm)
+calls [digits.adm](../spec/native/fixtures/adamas_modules/digits.adm).
+The [C control](../spec/native/fixtures/adamas_modules/check.c) checks all
+256 byte values in debug and release. Both CLI builds exposed only
+`_adamas_hex_digit` and had no undefined symbols. Inserting
+`  Array(Int32).new` as the first line of `decimal_digit` refused both
+builds at `digits.adm` bytes `[41, 57)`. No output directory was published.
+The [native tests](../spec/native/adamas_module_spec.cr)
+also run a four-file diamond in both import orders. A fresh capture of a
+changed private leaf fails on `entry -> compute -> increment -> step` at
+`Array(Int32).new`, even inside `if false`. The original snapshot still
+returns 42. Removing `export`, redirecting a lowered call to another file's
+same-named private function, corrupting an unwind pair and introducing an
+external call in the generated object all fail at their respective checks.
+
+**Next test.** Pass a borrowed byte view to a scanner in a second file.
+Compare offsets, EOF, invalid bytes and refusal spans with the original
+scanner. First prove that a callee cannot retain the view. Cross-file
+borrows, typed failures, generic instantiation, scheduled workers, mixed
+`.cr` imports, separate compilation and cached interface reuse remain open.
+The two-file predicate establishes no self-hosted compiler stage.
 
 ## Experimental Adamas task frontier
 

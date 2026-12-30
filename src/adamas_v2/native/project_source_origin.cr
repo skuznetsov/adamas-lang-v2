@@ -161,6 +161,23 @@ module AdamasV2
       @ordered_origins.size
     end
 
+    # Only the scalar project path resolves names in the importing file.
+    def adamas_modules? : Bool
+      @parsed_snapshot.adamas_modules?
+    end
+
+    # Check the source edge independently of the inventory's name index.
+    def admits_call?(caller : ProjectSourceOrigin, definition : ProjectSourceRef, expected : ProjectSourceOrigin) : Bool
+      return false unless owns?(caller)
+      target = resolve(definition)
+      return false unless target.origin.same?(expected)
+      return true unless adamas_modules?
+      return true if target.origin.same?(caller)
+      return false unless target.origin.tree.module_export?(target.node)
+      edges = @require_edges_by_consumer[caller.unit_key]?
+      !!edges && edges.any? { |edge| edge.target == target.origin.unit_key }
+    end
+
     def require_edge_count : Int32
       @ordered_require_edges.size
     end

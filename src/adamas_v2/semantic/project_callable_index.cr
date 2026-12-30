@@ -98,6 +98,7 @@ module AdamasV2
     # A diagnostic query for a bare call. It uses the same lexical context and
     # builtin type facts as explicit graph lookup without selecting a target.
     def zero_argument_root_function?(site : ProjectDeclarationCallSite) : Bool
+      return false if @sources.adamas_modules?
       return false unless issued_call_site?(site) && site.invocation_kind.call? &&
                           site.call_form.try(&.implicit?) && site.block.nil? && site.call_children.empty?
       name = site.name
@@ -122,6 +123,7 @@ module AdamasV2
     def lookup(call : ProjectHirNodeHandle, argument_types : Array(ProjectCallableScalarType)) : ProjectCallableLookupResult
       call_node = resolve(call)
       return ProjectCallableLookupInvalidReference.new(ProjectCallableInvalidReferenceReason::ForeignOrStaleCallHandle) unless call_node
+      return unknown(ProjectCallableUnknownReason::UnsupportedOwnerProfile) if @sources.adamas_modules?
       call_tree = @sources.tree_for(call.source_ref.unit_key)
       return unknown(ProjectCallableUnknownReason::UnsupportedCallShape) unless supported_call_shape?(call_node, call_tree)
 
@@ -197,6 +199,9 @@ module AdamasV2
     # barrier restriction. The batch session reconciles all barriers together.
     def lookup_for_batch(site : ProjectDeclarationCallSite, argument_types : Array(ProjectCallableScalarType)) : ProjectCallableLookupResult
       return ProjectCallableLookupInvalidReference.new(ProjectCallableInvalidReferenceReason::ForeignOrStaleCallHandle) unless issued_call_site?(site)
+      # This index shares a root namespace across Crystal units. Only the
+      # file-scoped scalar resolver may select an Adamas module target.
+      return unknown(ProjectCallableUnknownReason::UnsupportedOwnerProfile) if @sources.adamas_modules?
       call_node = resolve(site.call)
       return ProjectCallableLookupInvalidReference.new(ProjectCallableInvalidReferenceReason::ForeignOrStaleCallHandle) unless call_node
       return unknown(ProjectCallableUnknownReason::UnsupportedCallShape) unless valid_batch_call_site?(site, call_node.not_nil!)

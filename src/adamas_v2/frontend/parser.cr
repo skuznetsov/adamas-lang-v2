@@ -286,13 +286,30 @@ module AdamasV2
       end
 
       if context.top_level? && @session.language_profile.experimental_adamas? &&
-         token.kind.identifier? && token.value == "async"
-        candidate = @session.peek_after_ignored(1).as?(ParseToken)
-        if candidate && candidate.kind.keyword? && candidate.value == "def" &&
-           SyntaxSourceLayout.new(@session.revision).skip_horizontal_only(token.span.end_byte, candidate.span.start_byte) == candidate.span.start_byte
-          @session.consume_item
-          @session.skip_horizontal_space
-          return @function_definition_parser.parse(candidate, context, async_prefix: token)
+         (candidate = @session.contextual_keyword_after?(token, "async", "def"))
+        @session.consume_item
+        @session.skip_horizontal_space
+        return @function_definition_parser.parse(candidate, context, async_prefix: token)
+      end
+
+      if @session.language_profile.experimental_adamas? &&
+         (candidate = @session.contextual_keyword_after?(token, "export", "def"))
+        @session.consume_item
+        @session.skip_horizontal_space
+        return @function_definition_parser.parse(candidate, context, export_prefix: token)
+      end
+
+      if @session.language_profile.experimental_adamas? &&
+         (candidate_item = @session.contextual_string_after?(token, "import"))
+        candidate = candidate_item.as?(ParseToken)
+        if candidate
+          if context.top_level?
+            return parse_require(token, "import")
+          end
+          unsupported(token.span, "import directives are admitted only as direct root statements")
+        end
+        if string_open = candidate_item.as?(ParseStringOpen)
+          unsupported(string_open.span, "import requires one plain string path")
         end
       end
 
@@ -432,15 +449,15 @@ module AdamasV2
       )
     end
 
-    private def parse_require(keyword : ParseToken) : NodeRef
+    private def parse_require(keyword : ParseToken, spelling : String = "require") : NodeRef
       consume_item
       item = current_item
       unless item
-        reject(eof_span, ParseIssueCode::ExpectedExpression, "expected a plain string after require")
+        reject(eof_span, ParseIssueCode::ExpectedExpression, "expected a plain string after #{spelling}")
       end
       string = item.as?(ParseToken)
       unless string && string.kind.string_literal?
-        reject(item.span, ParseIssueCode::UnexpectedToken, "expected a plain string after require")
+        reject(item.span, ParseIssueCode::UnexpectedToken, "expected a plain string after #{spelling}")
       end
       consume_item
       @session.append(

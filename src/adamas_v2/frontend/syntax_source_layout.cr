@@ -226,6 +226,31 @@ module AdamasV2
                  facts.root_code_token_at?(keyword, keyword + 3, "def")
     end
 
+    # The contextual export prefix and def must both be actual root-code
+    # tokens. The returned offset points at def so the shared callable layout
+    # checks can continue relative to that keyword.
+    def export_def_keyword_start(start : Int64, limit : Int64) : Int64?
+      return unless experimental_adamas? && span_matches_at?(start, "export")
+      after = start + "export".bytesize
+      keyword = skip_horizontal_only(after, limit)
+      return unless keyword && keyword > after && keyword + 3 <= limit
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      keyword if facts.root_code_token_at?(start, after, "export") &&
+                 facts.root_code_token_at?(keyword, keyword + 3, "def")
+    end
+
+    # A reconstructed callable cannot omit an authored export prefix by
+    # moving its span start forward to def.
+    def detached_export_prefix?(opener : Int64) : Bool
+      return false unless experimental_adamas? && span_matches_at?(opener, "def")
+      previous = opener
+      while previous > 0 && @revision.byte_at(previous - 1).in?(0x20_u8, 0x09_u8)
+        previous -= 1
+      end
+      previous < opener && previous >= "export".bytesize &&
+        export_def_keyword_start(previous - "export".bytesize, opener + 3) == opener
+    end
+
     # A reconstructed tree cannot drop a real prefix by moving its start
     # forward to def, even when there is no exported fun in the same file.
     def detached_async_prefix?(opener : Int64) : Bool
@@ -1658,6 +1683,7 @@ module AdamasV2
     end
 
     def valid_require_span?(span : SourceSpan, value : String) : Bool
+      return import_span?(span, value) if experimental_adamas? && span_matches_at?(span.start_byte, "import")
       return false unless span_matches_at?(span.start_byte, "require")
 
       cursor = span.start_byte + "require".bytesize
@@ -1666,6 +1692,25 @@ module AdamasV2
       end
       string_span = SourceSpan.new(@revision, cursor, span.end_byte)
       valid_plain_string_span?(string_span, value)
+    end
+
+    # Authenticates the exact `import "plain/path"` source atom. The keyword
+    # must be in root code and the remainder must be one plain, unescaped
+    # string literal with only horizontal space between the two tokens.
+    def import_span?(span : SourceSpan, value : String) : Bool
+      return false unless experimental_adamas?
+      span.validate_for!(@revision)
+      return false unless span.start_byte >= 0 && span.end_byte > span.start_byte && span.end_byte <= @revision.byte_size
+      keyword_end = span.start_byte + "import".bytesize
+      return false unless keyword_end <= span.end_byte
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      return false unless facts.root_code_token_at?(span.start_byte, keyword_end, "import")
+      string_start = skip_horizontal_only(keyword_end, span.end_byte)
+      return false unless string_start && string_start > keyword_end
+      string_span = SourceSpan.new(@revision, string_start, span.end_byte)
+      valid_plain_string_span?(string_span, value)
+    rescue ArgumentError
+      false
     end
 
     def span_matches_at?(offset : Int64, spelling : String) : Bool

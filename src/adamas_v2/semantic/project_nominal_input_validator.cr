@@ -78,8 +78,18 @@ module AdamasV2
       return rejected("RootUnitMissing", "captured root key is absent from the unit map") unless units.has_key?(root)
       return rejected("ParseKeyMismatch", "captured source and parse key sets differ") unless units.keys.to_set == parses.keys.to_set
 
+      project_root = sources.canonical_project_root
+      if project_root
+        root_path = Path.new(project_root)
+        return rejected("InvalidProjectRoot", "captured project root is not a canonical absolute path") unless root_path.absolute? && root_path.normalize.to_s == project_root
+      end
+
       root_workspace = root.workspace_id
       root_resolution = root.resolution_root_id
+      root_profile = units[root].language_profile
+      if root_profile.experimental_adamas? && edge_count > 0 && !project_root
+        return rejected("MissingProjectRoot", "an Adamas module graph requires its captured project-root boundary")
+      end
       total_bytes = 0_i64
       total_nodes = 0_i64
       units.each do |key, captured|
@@ -90,13 +100,14 @@ module AdamasV2
         return rejected("RevisionUnitMismatch", "source revision unit differs from its map key") unless revision.unit == key
         return rejected("ProjectIdentityMismatch", "unit keys do not share root workspace and resolution identities") unless key.workspace_id == root_workspace && key.resolution_root_id == root_resolution
         profile = captured.language_profile
+        return rejected("MixedLanguageProfiles", "all local units must use the root source language profile") unless profile == root_profile
         valid_key = valid_local_key?(key, profile)
         if key == root && !valid_key
           return rejected("InvalidRootKey", "root unit key does not use the admitted absolute-path URI shape")
         end
         return rejected("UnitPathMismatch", "captured path does not equal the admitted source key URI") unless captured.canonical_absolute_path == key.uri && valid_key
-        if profile.experimental_adamas? && (key != root || unit_count != 1 || edge_count != 0)
-          return rejected("UnsupportedProfile", "the experimental Adamas source profile requires an isolated local root")
+        if project_root && !within_project_root?(key.uri, project_root)
+          return rejected("UnitOutsideProjectRoot", "captured unit path is outside the source provider project root")
         end
 
         byte_size = revision.byte_size
@@ -161,6 +172,9 @@ module AdamasV2
 
       edges_by_consumer = {} of SourceUnitKey => Array(LocalRequireEdge)
       units.each_key { |key| edges_by_consumer[key] = [] of LocalRequireEdge }
+      module_import_targets_by_consumer = Hash(SourceUnitKey, Set(String)).new do |hash, key|
+        hash[key] = Set(String).new
+      end
       edges.each do |edge|
         return rejected("UnsupportedRequireEdgeClass", "local require edge must have the exact supported concrete class") unless edge.class == LocalRequireEdge
         return rejected("RequireConsumerMissing", "require edge consumer is not captured") unless units.has_key?(edge.consumer)
@@ -168,8 +182,24 @@ module AdamasV2
         return rejected("RequireTargetUncaptured", "ready local require target is not captured") unless units.has_key?(target)
         return rejected("RequireNotResolved", "ready local require edge is not resolved") unless edge.resolution.resolved?
         consumer_unit = units[edge.consumer]
-        return rejected("InvalidRequireTargetPath", "resolved require target differs from its admitted literal geometry") unless expected_target = expected_local_target(edge.consumer.uri, edge.literal)
-        return rejected("InvalidRequireTargetPath", "resolved require target differs from its admitted literal geometry") unless target.uri == expected_target
+        target_unit = units[target]
+        discovered = discovered_by_consumer[edge.consumer]
+        marker_index = edges_by_consumer[edge.consumer].size
+        return rejected("RequireEdgeCountMismatch", "captured require edge has no corresponding authored marker") unless marker_index < discovered.size
+        marker = discovered[marker_index]
+        if marker.module_import?
+          return rejected("UnsupportedModuleImportProfile", "explicit module imports require the experimental Adamas profile") unless consumer_unit.language_profile.experimental_adamas?
+          return rejected("ModuleImportProfileMismatch", "module import target must use the experimental Adamas profile") unless target_unit.language_profile.experimental_adamas?
+          return rejected("MissingProjectRoot", "module import validation requires the captured project-root boundary") unless project_root
+          return rejected("InvalidModuleImportPath", "module import target differs from its admitted relative .adm spelling") unless expected_target = expected_local_target(edge.consumer.uri, edge.literal, ".adm")
+          return rejected("InvalidModuleImportPath", "module import target differs from its admitted relative .adm spelling") unless target.uri == expected_target
+          imported_targets = module_import_targets_by_consumer[edge.consumer]
+          return rejected("DuplicateModuleImport", "one source unit imports the same .adm target more than once") unless imported_targets.add?(target.uri)
+        else
+          return rejected("UnsupportedAdamasRequireEdge", "experimental Adamas local edges must originate from explicit import syntax") if consumer_unit.language_profile.experimental_adamas?
+          return rejected("InvalidRequireTargetPath", "resolved require target differs from its admitted literal geometry") unless expected_target = expected_local_target(edge.consumer.uri, edge.literal, ".cr")
+          return rejected("InvalidRequireTargetPath", "resolved require target differs from its admitted literal geometry") unless target.uri == expected_target
+        end
         return rejected("RequireRevisionMismatch", "require edge revision differs from its consumer unit") unless edge.consumer_revision.class == SourceRevision && edge.consumer_revision.id == consumer_unit.revision.id
         edge.source_range.validate_for!(consumer_unit.revision)
         edges_by_consumer[edge.consumer] << edge
@@ -184,7 +214,7 @@ module AdamasV2
         end
       end
 
-      graph = validate_replay_graph(root, units, edges, edges_by_consumer, budget)
+      graph = validate_replay_graph(root, root_profile, units, edges, edges_by_consumer, budget)
       case graph
       when ProjectNominalGraphBudget
         return unavailable(ProjectNominalUnavailableReason::BudgetExceeded, graph.message)
@@ -208,6 +238,7 @@ module AdamasV2
 
     private def self.validate_replay_graph(
       root : SourceUnitKey,
+      root_profile : SourceLanguageProfile,
       units : Hash(SourceUnitKey, CapturedUnit),
       all_edges : Array(LocalRequireEdge),
       edges_by_consumer : Hash(SourceUnitKey, Array(LocalRequireEdge)),
@@ -218,23 +249,30 @@ module AdamasV2
       observed_edge_order = [] of LocalRequireEdge
       stack = [{root, 0, 0}] of Tuple(SourceUnitKey, Int32, Int32)
       visited.add(root)
+      active = Set(SourceUnitKey).new
+      active.add(root)
       order << root
       while frame = stack.last?
         key, depth, edge_index = frame
         unit_edges = edges_by_consumer[key]
         if edge_index >= unit_edges.size
           stack.pop
+          active.delete(key)
           next
         end
         stack[-1] = {key, depth, edge_index + 1}
         edge = unit_edges[edge_index]
         observed_edge_order << edge
         target = edge.target.not_nil!
+        if root_profile.experimental_adamas? && active.includes?(target)
+          return ProjectNominalGraphInvalid.new("ModuleImportCycle", "explicit .adm imports may not form a cycle")
+        end
         next if visited.includes?(target)
         return ProjectNominalGraphBudget.new("require replay depth budget exceeded") if depth >= budget.max_unit_depth
         child_depth = depth + 1
         return ProjectNominalGraphBudget.new("captured unit count exceeds replay budget") if visited.size >= budget.max_units
         visited.add(target)
+        active.add(target)
         order << target
         stack << {target, child_depth, 0}
       end
@@ -257,7 +295,7 @@ module AdamasV2
       path.absolute? && path.normalize.to_s == key.uri && profile.accepts_path?(key.uri)
     end
 
-    private def self.expected_local_target(consumer_path : String, literal : String) : String?
+    private def self.expected_local_target(consumer_path : String, literal : String, extension : String) : String?
       return nil unless literal.ascii_only? && !literal.includes?('\0')
       prefix = if literal.starts_with?("./")
                  "./"
@@ -269,8 +307,15 @@ module AdamasV2
       rest = literal.byte_slice(prefix.bytesize, literal.bytesize - prefix.bytesize)
       segments = rest.split('/')
       return nil if segments.empty? || segments.any? { |segment| !valid_literal_segment?(segment) }
-      relative = "#{prefix}#{segments.join('/')}.cr"
+      relative = literal + extension
       Path.new(File.join(File.dirname(consumer_path), relative)).normalize.to_s
+    end
+
+    private def self.within_project_root?(path : String, project_root : String) : Bool
+      path_parts = Path.new(path).parts
+      root_parts = Path.new(project_root).parts
+      return false if path_parts.size < root_parts.size
+      root_parts.each_with_index.all? { |part, index| path_parts[index] == part }
     end
 
     private def self.valid_literal_segment?(segment : String) : Bool

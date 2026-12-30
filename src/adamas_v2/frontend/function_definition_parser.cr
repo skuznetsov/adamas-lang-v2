@@ -17,21 +17,36 @@ module AdamasV2
       @definitions = DefinitionGrammarParser.new(@session, @expressions)
     end
 
-    def parse(open : ParseToken, context : StatementContext, *, root_c_export : Bool = false, async_prefix : ParseToken? = nil) : NodeRef
+    def parse(
+      open : ParseToken,
+      context : StatementContext,
+      *,
+      root_c_export : Bool = false,
+      async_prefix : ParseToken? = nil,
+      export_prefix : ParseToken? = nil,
+    ) : NodeRef
       unless context.top_level?
         @session.unsupported(open.span, "nested function definition is outside the parser slice")
+      end
+      if export_prefix && (!@session.language_profile.experimental_adamas? || root_c_export || async_prefix)
+        @session.unsupported(export_prefix.span, "export def cannot be combined with async or fun")
       end
       if root_c_export && !@session.language_profile.experimental_adamas?
         @session.unsupported(open.span, "root C exports require the experimental Adamas source profile")
       end
       @session.with_definition_scope do
         @session.with_bindings(Set(String).new) do
-          parse_definition(open, root_c_export, async_prefix)
+          parse_definition(open, root_c_export, async_prefix, export_prefix)
         end
       end
     end
 
-    private def parse_definition(open : ParseToken, root_c_export : Bool, async_prefix : ParseToken?) : NodeRef
+    private def parse_definition(
+      open : ParseToken,
+      root_c_export : Bool,
+      async_prefix : ParseToken?,
+      export_prefix : ParseToken?,
+    ) : NodeRef
       header = @definitions.parse_header(open, "function name", root: true)
       prefix = header.prefix
       if receiver = prefix.receiver
@@ -74,6 +89,15 @@ module AdamasV2
           @session.unsupported(name.span, "root C exports require parenthesized typed positional parameters and a result type")
         end
         return build_typed_function(open, name, header, "fun")
+      end
+
+      if export_prefix
+        unless typed_profile
+          @session.unsupported(name.span, "export def requires a supported typed root function signature")
+        end
+        # Like async def, the declaration node owns its complete contextual
+        # prefix while the shared definition grammar remains anchored at def.
+        open = export_prefix
       end
 
       if async_prefix

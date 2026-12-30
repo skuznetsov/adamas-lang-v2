@@ -44,7 +44,7 @@ module AdamasV2
     end
 
     def zero_argument_function?(name : String) : Bool
-      if lookup = @inventory.lookup_top_level_free_function(name).as?(ProjectFunctionUnique)
+      if lookup = @inventory.lookup_top_level_free_function(name, @caller_origin).as?(ProjectFunctionUnique)
         return lookup.candidate.supported? && !lookup.candidate.fallible? && lookup.candidate.parameter_count.zero?
       end
       false
@@ -52,7 +52,7 @@ module AdamasV2
 
     def resolve(name : String, argument_count : Int32, span : SourceSpan) : ScalarResolvedCall
       span.validate_for!(@caller_origin.revision)
-      case lookup = @inventory.lookup_top_level_free_function(name)
+      case lookup = @inventory.lookup_top_level_free_function(name, @caller_origin)
       when ProjectFunctionUnknown
         raise ProjectCallResolutionError.new(
           @caller_origin,
@@ -66,7 +66,7 @@ module AdamasV2
           @caller_origin,
           ProjectCallResolutionFailureKind::MissingCapturedFunction,
           NativeDiagnosticCode::UnresolvedImplicitCall,
-          "no captured top-level free function named #{name}",
+          @source_origins.adamas_modules? ? "function '#{name}' is not visible here. Define it locally or import its exporting file directly" : "no captured top-level free function named #{name}",
           span
         )
       when ProjectFunctionMultiple
@@ -80,13 +80,12 @@ module AdamasV2
       when ProjectFunctionUnique
         candidate = lookup.candidate
         @inventory.resolve(candidate.reference)
-        resolved = @source_origins.resolve(candidate.definition_ref)
-        unless resolved.origin.same?(candidate.origin)
+        unless @source_origins.admits_call?(@caller_origin, candidate.definition_ref, candidate.origin)
           raise ProjectCallResolutionError.new(
             @caller_origin,
             ProjectCallResolutionFailureKind::UnknownLookupDomain,
             NativeDiagnosticCode::InvalidScalarTree,
-            "function candidate source origin does not match the inventory seal",
+            "function candidate source origin or module visibility does not match the inventory seal",
             span
           )
         end

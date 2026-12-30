@@ -17,8 +17,9 @@ module AdamasV2
 
   alias LocalRequirePathResult = LocalRequireTarget | LocalRequirePathFailure
 
-  # Resolver for the deliberately small local-relative require profile. It
-  # never searches the host's Crystal installation or follows symlink paths.
+  # Resolver for the deliberately small local-relative require and module
+  # import profiles. It never searches the host Crystal installation or
+  # follows symlink paths.
   class LocalRequireResolver
     @context : SourceProviderContext
 
@@ -30,6 +31,7 @@ module AdamasV2
       literal : String,
       *,
       consumer_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
+      module_import : Bool = false,
     ) : LocalRequirePathResult
       # Reject malformed bytes before Path/File APIs can interpret or pass
       # them to the operating system.
@@ -41,7 +43,7 @@ module AdamasV2
                  "./"
                elsif literal.starts_with?("../")
                  "../"
-               elsif literal.starts_with?("/") || literal.starts_with?("~")
+               elsif module_import || literal.starts_with?("/") || literal.starts_with?("~")
                  return LocalRequirePathFailure.new(LocalRequireResolution::UnsupportedPath)
                else
                  return LocalRequirePathFailure.new(LocalRequireResolution::UnknownExternalDependency)
@@ -49,7 +51,7 @@ module AdamasV2
 
       # An experimental root can capture pinned Crystal sources. Local
       # cross-profile requires need an independently admitted interface.
-      return LocalRequirePathFailure.new(LocalRequireResolution::UnsupportedPath) if consumer_profile.experimental_adamas?
+      return LocalRequirePathFailure.new(LocalRequireResolution::UnsupportedPath) unless module_import == consumer_profile.experimental_adamas?
 
       rest = literal.byte_slice(prefix.bytesize, literal.bytesize - prefix.bytesize)
       segments = rest.split('/')
@@ -57,12 +59,12 @@ module AdamasV2
         return LocalRequirePathFailure.new(LocalRequireResolution::UnsupportedPath)
       end
 
-      relative = "#{prefix}#{segments.join('/')}.cr"
+      relative = literal + (module_import ? ".adm" : ".cr")
       candidate = Path.new(File.join(File.dirname(consumer_path), relative)).normalize.to_s
-      validate_source_path(candidate)
+      validate_source_path(candidate, consumer_profile)
     end
 
-    # The isolated root is the only local selection that can opt in.
+    # Root admission opts into the experimental profile only for an .adm path.
     def validate_root(path : String, *, experimental_adamas : Bool = false) : LocalRequirePathResult
       profile = SourceLanguageProfile::Crystal
       if experimental_adamas && SourceLanguageProfile::ExperimentalAdamas.accepts_path?(path)

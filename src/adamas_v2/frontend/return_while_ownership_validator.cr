@@ -70,10 +70,12 @@ module AdamasV2
       return false unless rooted
 
       ending_start = callable.span.end_byte - "end".bytesize.to_i64
+      export_def = @layout.export_def_keyword_start(callable.span.start_byte, ending_start)
       async_def = @layout.async_def_keyword_start(callable.span.start_byte, ending_start)
+      return false if export_def && (async_def || callable.kind.method_def?)
       return false if async_def && (member_index != callable_index ||
                       (callable.kind.method_def? && !AdamasFailureSyntax.failure_child(signature, @nodes)))
-      opener = async_def || callable.span.start_byte
+      opener = export_def || async_def || callable.span.start_byte
       legacy_def_opener = callable.kind.function_def? && @layout.keyword_matches_at?(opener, "def")
       fun_opener = callable.kind.function_def? && !legacy_def_opener && @language_profile.experimental_adamas? &&
                    @layout.root_keyword_token_at?(callable.span.start_byte, callable.span.start_byte + "fun".bytesize, "fun")
@@ -83,7 +85,7 @@ module AdamasV2
                      else
                        @layout.keyword_matches_at?(opener, "def")
                      end
-      ending_valid = if fun_opener || async_def
+      ending_valid = if fun_opener || async_def || export_def
                        @layout.root_keyword_token_at?(ending_start, callable.span.end_byte, "end")
                      else
                        @layout.keyword_matches_at?(ending_start, "end")

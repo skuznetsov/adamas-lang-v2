@@ -271,7 +271,9 @@ module AdamasV2
     getter owner : FunctionProgramOwner
     getter source_origins : ProjectSourceOrigins
     @candidates : Array(ProjectFunctionCandidate)
-    @candidates_by_name : Hash(String, Array(ProjectFunctionCandidate))
+    private alias Bindings = Hash(String, Array(ProjectFunctionCandidate))
+    @scopes = {} of ProjectSourceOrigin => Bindings
+    getter name_conflict : ProjectFunctionCandidate?
     getter match_domains : DeclaredFailureDomains?
     @constructors = {} of Int64 => SyntaxNode
     @typed_failure_mode : Bool
@@ -330,10 +332,40 @@ module AdamasV2
           end
         end
       end
-      @candidates_by_name = Hash(String, Array(ProjectFunctionCandidate)).new do |hash, name|
-        hash[name] = [] of ProjectFunctionCandidate
+      root = @source_origins.root_origin
+      if @source_origins.adamas_modules?
+        # Never forward another file's bindings. In a diamond only authored
+        # exports of a direct target are visible, even after that target imports.
+        exports = {} of SourceUnitKey => Array(ProjectFunctionCandidate)
+        @source_origins.origins.each { |origin| @scopes[origin] = Bindings.new }
+        @candidates.each do |candidate|
+          origin = candidate.origin
+          bind(@scopes[origin], candidate)
+          if origin.tree.module_export?(origin.tree.resolve(candidate.definition_ref.node_ref))
+            (exports[origin.unit_key] ||= [] of ProjectFunctionCandidate) << candidate
+          end
+        end
+        @source_origins.require_edges.each do |edge|
+          next unless declarations = exports[edge.target.not_nil!]?
+          scope = @scopes[@source_origins.origin_for(edge.consumer).not_nil!]
+          declarations.each { |candidate| bind(scope, candidate) }
+        end
+      else
+        # The Crystal require closure retains its shared declaration domain.
+        @scopes[root] = scope = Bindings.new
+        @candidates.each { |candidate| bind(scope, candidate) }
       end
-      @candidates.each { |candidate| @candidates_by_name[candidate.name] << candidate }
+    end
+
+    private def bind(scope : Bindings, candidate : ProjectFunctionCandidate) : Nil
+      matches = scope[candidate.name] ||= [] of ProjectFunctionCandidate
+      @name_conflict ||= candidate unless matches.empty?
+      matches << candidate
+    end
+
+    private def bindings(caller : ProjectSourceOrigin) : Bindings
+      raise ArgumentError.new("function lookup requires an origin of this project") unless @source_origins.owns?(caller)
+      @scopes[@source_origins.adamas_modules? ? caller : @source_origins.root_origin]
     end
 
     def constructor_at(start_byte : Int64) : SyntaxNode?
@@ -420,14 +452,14 @@ module AdamasV2
       @candidates.size
     end
 
-    def candidates_named(name : String) : Array(ProjectFunctionCandidate)
-      (@candidates_by_name[name]? || [] of ProjectFunctionCandidate).dup
+    def candidates_named(name : String, caller : ProjectSourceOrigin = @source_origins.root_origin) : Array(ProjectFunctionCandidate)
+      (bindings(caller)[name]? || [] of ProjectFunctionCandidate).dup
     end
 
-    def lookup_top_level_free_function(name : String) : ProjectFunctionLookupResult
+    def lookup_top_level_free_function(name : String, caller : ProjectSourceOrigin = @source_origins.root_origin) : ProjectFunctionLookupResult
       return ProjectFunctionUnknown.new(name, "empty function names are outside the captured inventory") if name.empty?
 
-      matches = @candidates_by_name[name]?
+      matches = bindings(caller)[name]?
       return ProjectFunctionAbsentWithinCapturedTopLevelFreeFunctions.new(name) unless matches
       return ProjectFunctionUnique.new(matches.first) if matches.size == 1
 

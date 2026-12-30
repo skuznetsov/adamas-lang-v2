@@ -2,7 +2,7 @@ require "set"
 require "./kernel"
 
 module AdamasV2
-  # Checks the output of the trusted scheduler C/LLVM pipeline. This is not a
+  # Checks the output of the trusted scheduler and scalar LLVM pipelines. This is not a
   # verifier for arbitrary machine code. The source restriction establishes
   # the semantics, and this check catches code generation and linkage effects.
   class SchedulerObjectProof
@@ -24,7 +24,16 @@ module AdamasV2
       end
     end
 
-    # A nil profile is for structural probes only. Production passes the
+    # Scalar modules have no host calls, kernel helpers or canary handler.
+    # The pinned LLVM backend lowers checked overflow to brk #1.
+    def self.verify_scalar_module!(path : String, entry : String, span : SourceSpan) : Nil
+      Parser.new(File.read(path).to_slice, nil, closed_scalar: true).check(entry)
+    rescue error : Invalid | IO::Error
+      raise NativeBackendAbort.new(NativeDiagnosticCode::NoAllocUnproven,
+        "cannot prove module no alloc: #{error.message}", span)
+    end
+
+    # A nil scheduler profile is for structural probes only. Production passes the
     # observed kernel helper names, even when the set is empty.
     def self.failure(bytes : Bytes, entry : String, imports : Set(String)? = nil) : String?
       Parser.new(bytes, imports).check(entry)
@@ -61,7 +70,7 @@ module AdamasV2
       @svc_sites = Set(Int64).new
       @template_interiors = Set(Int64).new
 
-      def initialize(@bytes : Bytes, @allowed : Set(String)?)
+      def initialize(@bytes : Bytes, @allowed : Set(String)?, *, @closed_scalar : Bool = false)
       end
 
       private def fail!(reason : String) : NoReturn
@@ -172,13 +181,16 @@ module AdamasV2
               off, align = u32(p + 48), u32(p + 52)
               rel, count, flags = u32(p + 56), u32(p + 60), u32(p + 64)
               text = seg == "__TEXT" && sect == "__text"
+              frames = @closed_scalar && seg == "__TEXT" && sect == "__eh_frame"
               allowed_data = (seg == "__TEXT" && {"__const", "__cstring", "__literal4", "__literal8", "__literal16"}.includes?(sect)) ||
                              (seg == "__LD" && sect == "__compact_unwind")
-              fail!("unsupported section #{seg},#{sect}") unless text || allowed_data
+              fail!("unsupported section #{seg},#{sect}") unless text || allowed_data || frames
               fail!("duplicate section") if @sections.any? { |s| s.name == sect && s.segment == seg }
               if text
                 fail!("invalid text section flags") unless flags == 0x80000400 || flags == 0x80000000 || flags == 0x00000400
                 fail!("invalid text length") if length == 0 || length % 4 != 0
+              elsif frames
+                fail!("invalid unwind section") unless flags == 0x6800000b && align == 3 && count.even?
               elsif seg == "__LD"
                 # Clang emits S_ATTR_DEBUG compact unwind records for
                 # hosted arm64 functions, each with one text relocation.
@@ -243,7 +255,7 @@ module AdamasV2
           if i >= undstart
             # The guard is the only imported data. The failure handler is
             # defined locally, and kernel helpers must use their fixed SVCs.
-            fail!("unproved import #{sym}") unless sym == GUARD
+            fail!("unproved import #{sym}") if @closed_scalar || sym != GUARD
             unless type == 0x01 && sect == 0 && value == 0 && u16(p + 6) == 0 && !@imports.has_value?(sym)
               fail!("invalid imported symbol")
             end
@@ -273,10 +285,11 @@ module AdamasV2
             @named_starts[value] = sym
           end
           if sym == FAIL_HANDLER
+            fail!("unexpected stack handler in scalar module") if @closed_scalar
             fail!("invalid local stack handler") unless i < locals && type == 0x0e && in_text && value % 4 == 0 && !@handler
             @handler = value
             @handler_index = i
-          elsif sym.starts_with?("_ad_sys_")
+          elsif sym.starts_with?("_ad_sys_") && !@closed_scalar
             helper = sym[1..]
             allowed = @allowed
             unless i < locals && type == 0x0e && in_text && value % 4 == 0 &&
@@ -334,7 +347,30 @@ module AdamasV2
         @used << sym
       end
 
+      # LLVM records a function offset as a pair of ARM64_RELOC_SUBTRACTOR
+      # and ARM64_RELOC_UNSIGNED fixups in non-executable frame metadata.
+      # Neither relocation can refer to an import or patch an instruction.
+      private def check_frame_relocations(s : Section) : Nil
+        limit = s.size
+        (s.count // 2).times do |i|
+          p = s.reloc + i * 16
+          addr, sub, add = u32(p), u32(p + 4), u32(p + 12)
+          unless addr % 4 == 0 && addr + 8 <= limit && u32(p + 8) == addr &&
+                 sub >> 24 == 0x1e && add >> 24 == 0x0e
+            fail!("invalid unwind relocation pair")
+          end
+          base = @symbols[sub & 0xffffff]?
+          target = @symbols[add & 0xffffff]?
+          unless base && target && @sections[base[1] - 1] == s && base[2] == s.address &&
+                 @sections[target[1] - 1].name == "__text" && @starts.includes?(target[2])
+            fail!("invalid unwind relocation target")
+          end
+          limit = addr
+        end
+      end
+
       private def check_relocations(s : Section) : Nil
+        return check_frame_relocations(s) if @closed_scalar && s.name == "__eh_frame"
         relocated = Set(Int64).new
         s.count.times do |i|
           p = s.reloc + i * 8
@@ -514,7 +550,7 @@ module AdamasV2
             fail!("indirect branch in text")
           end
           if (insn & 0xff000000) == 0xd4000000
-            unless (address == @handler && insn == FAILURE_TRAP) || (@svc_sites.includes?(address) && insn == EXCEPTION_SVC)
+            unless ((@closed_scalar || address == @handler) && insn == FAILURE_TRAP) || (@svc_sites.includes?(address) && insn == EXCEPTION_SVC)
               fail!("exception instruction in text")
             end
           end

@@ -15,6 +15,14 @@ Use Crystal 1.21.1 and install the project's Shards dependencies with `shards in
 
 This is a compiler development project, not a general-purpose Crystal compiler. Check [FEATURES.md](FEATURES.md) before relying on a syntax or runtime capability; behavior outside the recorded slices remains unsupported or unverified.
 
+### Local Adamas modules
+
+With `--experimental-adamas`, use `import "./digits"` to call typed
+`export def` functions from `digits.adm`. Ordinary `def` helpers stay
+private to the file. The [two-file example](spec/native/fixtures/adamas_modules/main.adm)
+exports one C entry whose `no alloc` check follows calls into both files.
+See [how to build it and what is supported](docs/FRONTIER_SDD.md#multi-file-adamas-modules).
+
 ### Experimental hybrid ownership
 
 On the pinned arm64 macOS target, set `native_instance_runtime.profile_id`

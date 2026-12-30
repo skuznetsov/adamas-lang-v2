@@ -189,7 +189,8 @@ module AdamasV2
       if restrictions.method_contract && (restrictions.required? || !origins.root_origin.tree.root_c_exports.empty?)
         return restrictions.unproved_method
       end
-      unless origins.root_origin.tree.root_c_exports.empty?
+      # Graph and instance lookup do not implement Adamas file visibility.
+      if origins.adamas_modules? || !origins.root_origin.tree.root_c_exports.empty?
         return compile_scalar_project(origins, destination, toolchain, mode, harness, macro_call_admission)
       end
 
@@ -372,7 +373,7 @@ module AdamasV2
       inventory = ProjectFunctionInventory.build(origins)
       scalar_budget = ScalarCompileBudget.new
       nominal_methods = nil.as(ProjectNominalStaticMethodInventory?)
-      if dependency_has_class?(origins)
+      if !origins.adamas_modules? && dependency_has_class?(origins)
         begin
           nominal_methods = ProjectNominalStaticMethodInventory.build(
             origins,
