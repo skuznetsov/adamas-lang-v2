@@ -1,0 +1,13 @@
+def write_word(payload : Tuple(Int32, Int32), output : BorrowedInt32) : Int32
+  output.await_write(payload[0], payload[1])
+end
+
+fun writing(output : BorrowedInt32, duplex : BorrowedInt32, value : Int32, width : Int32) : Int32 no alloc
+  worker = spawn do
+    nested = spawn write_word({value, width}, output)
+    nested.join
+  end
+  sent = duplex.await_write(value, width)
+  received = duplex.await_bytes(2)
+  worker.join + sent + received
+end

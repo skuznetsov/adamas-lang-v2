@@ -1,0 +1,14 @@
+fun flow(slot : BorrowedInt32, seed : Int32) : Int32
+  ch = Channel(Int32).new
+  reader = spawn do
+    word = slot.await_bytes(1)
+    word
+  end
+  waiter = spawn do
+    value = ch.receive
+    value
+  end
+  a = reader.join
+  b = waiter.join
+  a + b + seed
+end

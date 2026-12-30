@@ -1,0 +1,679 @@
+/* Cooperative scheduler. The generated translation unit supplies ad_step.
+ * A run owns its queues, task slots and descriptors. Task slots never recycle.
+ */
+
+/* The closed execution path must stay independent of compiler-emitted
+ * libc helpers, including at -O0. Task slots are never recycled. */
+_Static_assert(sizeof(ad_run) <= 65536, "scheduler run exceeds the stack storage budget");
+static void ad_zero(void *data, size_t bytes)
+{
+#if AD_NO_ALLOC
+    volatile unsigned char *p = data;
+    while (bytes--) *p++ = 0;
+#else
+    memset(data, 0, bytes);
+#endif
+}
+
+static void ad_fail(ad_run *r, int error, int detail)
+{
+    if (r->error == AD_OK) {
+        r->error = error;
+        r->detail = detail;
+    }
+}
+
+static int ad_local(int dst)
+{
+    return dst >= 0 && dst < AD_LOCALS;
+}
+
+static void ad_wake(ad_run *r, ad_task *t)
+{
+    if (t->state == AD_READY || t->state == AD_DONE || t->state == AD_STOPPED)
+        return;
+    if (r->ready >= AD_MAX_TASKS) {
+        ad_fail(r, AD_LIMIT, 0);
+        return;
+    }
+    t->state = AD_READY;
+    t->deadline = 0;
+    r->queue[(r->head + r->ready) % AD_MAX_TASKS] = (int)(t - r->tasks);
+    ++r->ready;
+}
+
+#if AD_HAS_TIMER
+static uint64_t ad_now(ad_run *r)
+{
+#if AD_NO_ALLOC
+    if (!r->timebase[0] && ad_sys_timebase(r->timebase) != 0) {
+        ad_fail(r, AD_CLOCK, EIO);
+        return 0;
+    }
+    uint64_t now = ad_nanoseconds(ad_sys_ticks(), r->timebase[0], r->timebase[1]);
+    if (!now)
+        ad_fail(r, AD_CLOCK, EIO);
+#else
+    uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+    if (now == 0)
+        ad_fail(r, AD_CLOCK, errno);
+#endif
+    return now;
+}
+#endif
+
+static int ad_deadline(ad_run *r, ad_task *t, int32_t ms)
+{
+    if (ms < -1) {
+        ad_fail(r, AD_INVALID, 0);
+        return 0;
+    }
+    if (ms == -1) {
+        t->deadline = 0;
+        return 1;
+    }
+#if AD_HAS_TIMER
+    {
+        uint64_t now = ad_now(r), delta;
+        if (r->error != AD_OK)
+            return 0;
+        delta = (uint64_t)ms * UINT64_C(1000000);
+        t->deadline = UINT64_MAX - now < delta ? UINT64_MAX : now + delta;
+        return 1;
+    }
+#else
+    /* A zero-duration wait is resolved before parking. */
+    ad_fail(r, AD_INVALID, 0);
+    return 0;
+#endif
+}
+
+#if AD_HAS_IO
+/* Remove ownership before close. A failed close must never be retried since
+ * the descriptor number may already have been reused by the operating system.
+ */
+static void ad_drop_fd(ad_run *r, ad_task *t)
+{
+    int i, id = (int)(t - r->tasks);
+    t->io_id = -1;
+    for (i = 0; i < r->nfds; ++i) {
+        int fd;
+        if (r->owners[i] != id)
+            continue;
+        fd = r->fds[i];
+        r->owners[i] = -1;
+        r->fds[i] = -1;
+        int rc = fd >= 0 ? ad_sys_close(fd) : 0;
+        if (rc < 0) {
+            int e = AD_ERROR(rc);
+            if (!r->cleanup)
+                r->cleanup = e;
+            ad_fail(r, AD_CLOSE, e);
+        }
+    }
+}
+#else
+static void ad_drop_fd(ad_run *r, ad_task *t) { (void)r; (void)t; }
+#endif
+
+static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask)
+{
+    ad_task *child;
+    int i, id, owner = (int)(t - r->tasks);
+    if (!ad_local(dst)) {
+        ad_fail(r, AD_INVALID, 0);
+        return;
+    }
+    /* Validate the complete move before changing ownership. */
+    for (i = 0; i < AD_MAX_FDS; ++i) {
+        if ((move_mask & (UINT64_C(1) << i)) &&
+            (i >= r->nfds || r->owners[i] != owner || r->fds[i] < 0)) {
+            ad_fail(r, AD_INVALID, i);
+            return;
+        }
+    }
+    if (r->count >= AD_MAX_TASKS) {
+        ad_fail(r, AD_LIMIT, 0);
+        return;
+    }
+    id = r->count++;
+    child = &r->tasks[id];
+    ad_copy(child->v, t->v, AD_LOCALS);
+    child->pc = pc;
+    child->io_id = -1;
+    child->selected = -1;
+    for (i = 0; i < r->nfds; ++i)
+        if (move_mask & (UINT64_C(1) << i))
+            r->owners[i] = id;
+    child->state = AD_RUNNING;
+    t->v[dst] = id;
+    ad_wake(r, child);
+}
+
+static void ad_finish(ad_run *r, ad_task *t, int32_t result)
+{
+    int i, id = (int)(t - r->tasks);
+    t->result = result;
+    t->state = AD_DONE;
+    t->deadline = 0;
+    ad_drop_fd(r, t);
+    for (i = 0; i < r->count; ++i) {
+        ad_task *waiter = &r->tasks[i];
+        if (waiter->state == AD_JOIN && waiter->join_id == id) {
+            waiter->v[waiter->dst] = result;
+            ad_wake(r, waiter);
+        }
+    }
+}
+
+static void ad_join(ad_run *r, ad_task *t, int id, int dst, int32_t ms, int32_t fallback)
+{
+    ad_task *target;
+    if (id < 0 || id >= r->count || id == (int)(t - r->tasks) ||
+        !ad_local(dst) || ms < -1) {
+        ad_fail(r, AD_INVALID, 0);
+        return;
+    }
+    target = &r->tasks[id];
+    if (target->state == AD_DONE) {
+        t->v[dst] = target->result;
+    } else if (target->state == AD_STOPPED) {
+        ad_fail(r, AD_CANCELLED, id);
+    } else if (ms == 0) {
+        t->v[dst] = fallback;
+    } else {
+        if (!ad_deadline(r, t, ms))
+            return;
+        t->fallback = fallback;
+        t->dst = dst;
+        t->join_id = id;
+        t->state = AD_JOIN;
+    }
+}
+
+static void ad_cancel(ad_run *r, ad_task *t, int id)
+{
+    ad_task *target;
+    int i;
+    (void)t;
+    if (id < 0 || id >= r->count) {
+        ad_fail(r, AD_INVALID, 0);
+        return;
+    }
+    target = &r->tasks[id];
+    if (target->state == AD_DONE || target->state == AD_STOPPED)
+        return;
+    target->state = AD_STOPPED;
+    target->deadline = 0;
+    ad_drop_fd(r, target);
+    for (i = 0; i < r->count; ++i) {
+        ad_task *waiter = &r->tasks[i];
+        if (waiter->state == AD_JOIN && waiter->join_id == id) {
+            ad_fail(r, AD_CANCELLED, id);
+            break;
+        }
+    }
+}
+
+static void ad_sleep(ad_run *r, ad_task *t, int32_t ms)
+{
+    if (ms < 0) {
+        ad_fail(r, AD_INVALID, 0);
+        return;
+    }
+    if (ms == 0)
+        return;
+    if (ad_deadline(r, t, ms))
+        t->state = AD_SLEEP;
+}
+
+#if AD_HAS_READ || AD_HAS_WRITE
+/* A number reported lost may already have been reused. Never close it. */
+static void ad_lost_fd(ad_run *r, int id)
+{
+    r->fds[id] = -1;
+    r->owners[id] = -1;
+    ad_fail(r, AD_LOST, EBADF);
+}
+
+static int ad_io_owned(ad_run *r, ad_task *t, int id)
+{
+    if (id < 0 || id >= r->nfds || r->owners[id] != (int)(t - r->tasks) ||
+        r->fds[id] < 0) {
+        ad_fail(r, AD_INVALID, id);
+        return 0;
+    }
+    return 1;
+}
+#endif
+
+#if AD_HAS_READ
+/* One nonblocking read per attempt keeps a busy descriptor from starving
+ * other tasks. A partially read value remains owned by this task.
+ */
+static void ad_read_progress(ad_run *r, ad_task *t)
+{
+    unsigned char bytes[3];
+    ssize_t n;
+    int i, id = t->io_id;
+    if (!ad_io_owned(r, t, id))
+        return;
+    n = ad_sys_read(r->fds[id], bytes, (size_t)(t->width - t->have));
+    if (n < 0) {
+        int e = AD_ERROR(n);
+        if (e == EINTR || e == EAGAIN || e == EWOULDBLOCK)
+            return;
+        if (e == EBADF)
+            ad_lost_fd(r, id);
+        else
+            ad_fail(r, AD_IO, e);
+        return;
+    }
+    if (n == 0) {
+        if (t->have) {
+            ad_fail(r, AD_SHORT, t->have);
+        } else {
+            t->v[t->dst] = -1;
+            t->io_id = -1;
+            ad_wake(r, t);
+        }
+        return;
+    }
+    if (n > t->width - t->have) {
+        ad_fail(r, AD_IO, EIO);
+        return;
+    }
+    for (i = 0; i < n; ++i) {
+        t->prefix = (t->prefix << 8) | bytes[i];
+        ++t->have;
+    }
+    if (t->have == t->width) {
+        t->v[t->dst] = (int32_t)t->prefix;
+        t->io_id = -1;
+        ad_wake(r, t);
+    }
+}
+
+static void ad_read(ad_run *r, ad_task *t, int id, int width, int dst)
+{
+    if (!ad_io_owned(r, t, id))
+        return;
+    if (!(ad_slot_access(id) & 1) || width < 1 || width > 3 || !ad_local(dst)) {
+        ad_fail(r, AD_INVALID, id);
+        return;
+    }
+    t->io_id = id;
+    t->width = width;
+    t->dst = dst;
+    t->have = 0;
+    t->prefix = 0;
+    t->state = AD_READ;
+    ad_read_progress(r, t);
+}
+#endif
+
+#if AD_HAS_WRITE
+/* At most one write per attempt. SIGPIPE policy belongs to the host. */
+static void ad_write_progress(ad_run *r, ad_task *t)
+{
+    unsigned char bytes[3];
+    ssize_t n;
+    int i, id = t->io_id, remaining = t->width - t->have;
+    if (!ad_io_owned(r, t, id))
+        return;
+    for (i = 0; i < remaining; ++i)
+        bytes[i] = (unsigned char)(t->prefix >> (8 * (remaining - i - 1)));
+    n = ad_sys_write(r->fds[id], bytes, (size_t)remaining);
+    if (n < 0) {
+        int e = AD_ERROR(n);
+        if (e == EINTR || e == EAGAIN || e == EWOULDBLOCK)
+            return;
+        if (e == EBADF)
+            ad_lost_fd(r, id);
+        else
+            ad_fail(r, AD_IO, e);
+        return;
+    }
+    if (n == 0 || n > remaining) {
+        ad_fail(r, AD_IO, EIO);
+        return;
+    }
+    t->have += (int)n;
+    if (t->have == t->width) {
+        t->v[t->dst] = t->width;
+        t->io_id = -1;
+        ad_wake(r, t);
+    }
+}
+
+static void ad_write(ad_run *r, ad_task *t, int id, int32_t value, int width, int dst)
+{
+    if (!ad_io_owned(r, t, id))
+        return;
+    if (!(ad_slot_access(id) & 2) || width < 1 || width > 3 || !ad_local(dst) ||
+        value < 0 || (uint32_t)value >= (UINT32_C(1) << (8 * width))) {
+        ad_fail(r, AD_INVALID, id);
+        return;
+    }
+    t->io_id = id;
+    t->width = width;
+    t->dst = dst;
+    t->have = 0;
+    t->prefix = (uint32_t)value;
+    t->state = AD_WRITE;
+    ad_write_progress(r, t);
+}
+#endif
+
+#if AD_HAS_TIMER
+/* Expire timers before service and before each dispatch. The nearest deadline
+ * is absolute, so interruptions and ready tasks cannot extend a timeout.
+ */
+static uint64_t ad_expire(ad_run *r)
+{
+    uint64_t now = 0, next = 0;
+    int i;
+    for (i = 0; i < r->count; ++i) {
+        ad_task *t = &r->tasks[i];
+        if ((t->state != AD_SLEEP && t->state != AD_RECV &&
+             t->state != AD_SEND && t->state != AD_JOIN) || !t->deadline)
+            continue;
+        if (!now) {
+            now = ad_now(r);
+            if (!now)
+                return 0;
+        }
+        if (t->deadline <= now) {
+            if (t->state == AD_RECV) {
+                ad_copy(&t->v[t->dst], t->message, t->message_width);
+                t->selected = -1;
+            } else if (t->state == AD_JOIN) {
+                t->v[t->dst] = t->fallback;
+            } else if (t->state == AD_SEND) {
+                t->v[t->dst] = 0;
+            }
+            ad_wake(r, t);
+        } else if (!next || t->deadline < next) {
+            next = t->deadline;
+        }
+    }
+    return next;
+}
+
+#else
+static uint64_t ad_expire(ad_run *r) { (void)r; return 0; }
+#endif
+
+#if AD_HAS_TIMER || AD_HAS_READ || AD_HAS_WRITE
+/* Poll with zero timeout while tasks are runnable. Only an empty ready
+ * queue permits a blocking poll. EINTR returns to the scheduler so it can
+ * recompute the absolute deadline and service other work.
+ */
+static void ad_poll(ad_run *r, uint64_t next)
+{
+#if AD_HAS_READ || AD_HAS_WRITE
+    struct pollfd watches[AD_MAX_TASKS];
+    int ids[AD_MAX_TASKS];
+#endif
+    int n = 0, ms = 0, rc;
+#if AD_HAS_READ || AD_HAS_WRITE
+    int i;
+    for (i = 0; i < r->count; ++i) {
+        ad_task *t = &r->tasks[i];
+        short events = 0;
+#if AD_HAS_READ
+        if (t->state == AD_READ) events = POLLIN;
+#endif
+#if AD_HAS_WRITE
+        if (t->state == AD_WRITE) events = POLLOUT;
+#endif
+        if (events) {
+            int id = t->io_id;
+            if (!ad_io_owned(r, t, id))
+                return;
+            watches[n].fd = r->fds[id];
+            watches[n].events = events;
+            watches[n].revents = 0;
+            ids[n++] = i;
+        }
+    }
+#endif
+    if (!r->ready) {
+#if AD_HAS_TIMER
+        if (next) {
+            uint64_t now = ad_now(r), delta, rounded;
+            if (!now)
+                return;
+            delta = next > now ? next - now : 0;
+            rounded = delta / UINT64_C(1000000) +
+                      (delta % UINT64_C(1000000) != 0);
+            ms = rounded > INT_MAX ? INT_MAX : (int)rounded;
+        } else
+#endif
+        {
+            ms = -1;
+        }
+    }
+#if !AD_HAS_TIMER
+    (void)next;
+#endif
+    if (!n && ms == 0)
+        return;
+#if AD_HAS_READ || AD_HAS_WRITE
+    rc = ad_sys_poll(n ? watches : NULL, (nfds_t)n, ms);
+#else
+    rc = ad_sys_poll(NULL, 0, ms);
+#endif
+    if (rc < 0) {
+        if (AD_ERROR(rc) != EINTR)
+            ad_fail(r, AD_IO, AD_ERROR(rc));
+        return;
+    }
+    if (!rc)
+        return;
+#if AD_HAS_READ || AD_HAS_WRITE
+    /* Invalidate every lost number before any other event can fail.
+     * Cleanup must never close a number shown to have been lost.
+     */
+    for (i = 0; i < n; ++i) {
+        ad_task *t = &r->tasks[ids[i]];
+        if (watches[i].revents & POLLNVAL)
+            ad_lost_fd(r, t->io_id);
+    }
+    for (i = 0; i < n && r->error == AD_OK; ++i) {
+        ad_task *t = &r->tasks[ids[i]];
+#if AD_HAS_READ
+        if (t->state == AD_READ && (watches[i].revents & (POLLIN | POLLHUP | POLLERR)))
+            ad_read_progress(r, t);
+#endif
+#if AD_HAS_WRITE
+        if (t->state == AD_WRITE && (watches[i].revents & (POLLOUT | POLLHUP | POLLERR)))
+            ad_write_progress(r, t);
+#endif
+    }
+#else
+    (void)n;
+#endif
+}
+#else
+static void ad_poll(ad_run *r, uint64_t next) { (void)r; (void)next; }
+#endif
+
+#if AD_HAS_IO
+static int ad_overlap(uintptr_t a, size_t a_size, uintptr_t b, size_t b_size)
+{
+    return a <= b ? b - a < a_size : a - b < b_size;
+}
+#endif
+
+static void ad_execute(ad_run *r, int32_t *const *slots, int nslots)
+{
+    int i;
+    ad_task *root = &r->tasks[0];
+#if AD_HAS_IO
+    int32_t *checked_slots[AD_MAX_FDS];
+    int checked_fds[AD_MAX_FDS];
+    int j;
+    /* No caller storage is retained. Validate the entire batch before
+     * transferring any descriptor or writing any caller slot.
+     */
+    if (nslots < 0 || nslots > AD_MAX_FDS ||
+        (nslots > 0 && (!slots || (uintptr_t)slots % _Alignof(int32_t *) != 0)) ||
+        (nslots == 0 && slots != NULL) ||
+        (nslots > 0 && ad_overlap((uintptr_t)slots, (size_t)nslots * sizeof(*slots),
+                                  (uintptr_t)r, sizeof(*r)))) {
+        ad_fail(r, AD_INVALID, nslots);
+        return;
+    }
+    for (i = 0; i < AD_MAX_FDS; ++i) {
+        r->fds[i] = -1;
+        r->owners[i] = -1;
+    }
+    for (i = 0; i < nslots; ++i) {
+        int32_t *slot = slots[i];
+        int fd, flags, mode, access, rc;
+        struct pollfd watch;
+        if (!slot || (uintptr_t)slot % _Alignof(int32_t) != 0 ||
+            ad_overlap((uintptr_t)slot, sizeof(*slot), (uintptr_t)r, sizeof(*r)) ||
+            ad_overlap((uintptr_t)slot, sizeof(*slot), (uintptr_t)slots,
+                       (size_t)nslots * sizeof(*slots))) {
+            ad_fail(r, AD_INVALID, i);
+            return;
+        }
+        fd = *slot;
+        if (fd < 0) {
+            ad_fail(r, AD_INVALID, i);
+            return;
+        }
+        for (j = 0; j < i; ++j) {
+            if (ad_overlap((uintptr_t)slot, sizeof(*slot),
+                           (uintptr_t)checked_slots[j], sizeof(*slot)) ||
+                fd == checked_fds[j]) {
+                ad_fail(r, AD_INVALID, i);
+                return;
+            }
+        }
+        do {
+            flags = ad_sys_flags(fd);
+        } while (flags < 0 && AD_ERROR(flags) == EINTR);
+        if (flags < 0 || !(flags & O_NONBLOCK)) {
+            ad_fail(r, AD_INVALID, flags < 0 ? AD_ERROR(flags) : 0);
+            return;
+        }
+        mode = flags & O_ACCMODE;
+        access = ad_slot_access(i);
+        /* O_EVTONLY and O_EXEC can appear as O_RDONLY in F_GETFL.
+         * Require the access needed by the complete static use of the slot.
+         */
+        if (access < 1 || access > 3 || (flags & O_EVTONLY)
+#ifdef O_EXEC
+            || (flags & O_EXEC)
+#endif
+            || ((access & 1) && mode != O_RDONLY && mode != O_RDWR)
+            || ((access & 2) && mode != O_WRONLY && mode != O_RDWR)) {
+            ad_fail(r, AD_INVALID, 0);
+            return;
+        }
+        /* A descriptor that cannot be watched must be rejected while the
+         * caller still owns the entire batch. Darwin can report POLLNVAL
+         * for open devices such as /dev/null; those are not schedulable. */
+        do {
+            watch.fd = fd;
+            watch.events = ((access & 1) ? POLLIN : 0) |
+                           ((access & 2) ? POLLOUT : 0);
+            watch.revents = 0;
+            rc = ad_sys_poll(&watch, 1, 0);
+        } while (rc < 0 && AD_ERROR(rc) == EINTR);
+        if (rc < 0) {
+            ad_fail(r, AD_IO, AD_ERROR(rc));
+            return;
+        }
+        if (watch.revents & POLLNVAL) {
+            ad_fail(r, AD_INVALID, EBADF);
+            return;
+        }
+        checked_slots[i] = slot;
+        checked_fds[i] = fd;
+    }
+    r->nfds = nslots;
+    for (i = 0; i < nslots; ++i) {
+        r->fds[i] = checked_fds[i];
+        r->owners[i] = 0;
+        *checked_slots[i] = -1;
+    }
+#else
+    if (slots || nslots) {
+        ad_fail(r, AD_INVALID, nslots);
+        return;
+    }
+#endif
+    r->count = 1;
+    root->io_id = -1;
+    root->selected = -1;
+    root->state = AD_RUNNING;
+    ad_wake(r, root);
+
+    while (r->error == AD_OK) {
+        uint64_t next = ad_expire(r);
+        int live = 0, id;
+        if (r->error != AD_OK)
+            break;
+        for (i = 0; i < r->count; ++i) {
+            int state = r->tasks[i].state;
+            if (state != AD_DONE && state != AD_STOPPED) {
+                live = 1;
+                break;
+            }
+        }
+        if (!live) {
+            if (root->state == AD_STOPPED)
+                ad_fail(r, AD_CANCELLED, 0);
+            break;
+        }
+        /* A cancelled ready task can remain in the ring until it is popped. */
+        while (r->ready && r->tasks[r->queue[r->head]].state != AD_READY) {
+            r->head = (r->head + 1) % AD_MAX_TASKS;
+            --r->ready;
+        }
+        if (!r->ready && !next) {
+            int watches = 0;
+            for (i = 0; i < r->count; ++i)
+                watches += r->tasks[i].state == AD_READ || r->tasks[i].state == AD_WRITE;
+            if (!watches) {
+                ad_fail(r, AD_DEADLOCK, 0);
+                break;
+            }
+        }
+        ad_poll(r, next);
+        if (r->error != AD_OK)
+            break;
+        /* A blocking poll may return at or beyond a timer's deadline.
+         * Publish expired waits before any newly runnable task can send.
+         */
+        (void)ad_expire(r);
+        if (r->error != AD_OK)
+            break;
+        if (!r->ready)
+            continue;
+        id = r->queue[r->head];
+        r->head = (r->head + 1) % AD_MAX_TASKS;
+        --r->ready;
+        if (r->tasks[id].state != AD_READY)
+            continue;
+        r->tasks[id].state = AD_RUNNING;
+        ad_step(r, &r->tasks[id]);
+        if (r->tasks[id].state == AD_RUNNING)
+            ad_wake(r, &r->tasks[id]);
+    }
+    /* Includes parked, cancelled and completed tasks. Already-released slots
+     * are -1, so a descriptor is closed at most once.
+     */
+    for (i = 0; i < r->count; ++i) {
+        ad_task *t = &r->tasks[i];
+        if (t->state != AD_DONE)
+            t->state = AD_STOPPED;
+        t->deadline = 0;
+        ad_drop_fd(r, t);
+    }
+    r->ready = 0;
+}

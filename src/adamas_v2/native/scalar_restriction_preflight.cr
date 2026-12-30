@@ -56,6 +56,13 @@ module AdamasV2
       end
     end
 
+    # The scheduler has its own whole-run no alloc proof. No other
+    # contract or cleanup obligation may leave its existing admission path.
+    def scheduler_eligible? : Bool
+      !@failure && !@no_raise_root && !@no_raise_method && !@method_contract &&
+        !@cleanup && !@user_contract && (!@required || @root_contract)
+    end
+
     # Preserve the full native instance profile for standalone reference
     # programs, and the scalar export and failure profiles for their own ABIs.
     def mixed_profile(origins : ProjectSourceOrigins) : ScalarStackObjectProfile?

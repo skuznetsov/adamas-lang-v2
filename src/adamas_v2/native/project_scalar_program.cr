@@ -276,7 +276,7 @@ module AdamasV2
       budget : ScalarCompileBudget,
       nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
       export : ProjectScalarExport? = nil,
-    ) : Nil
+    ) : ScalarPendingPlan?
       raise ArgumentError.new("project program inventory belongs to another source seal") unless inventory.source_origins.same?(source_origins)
       raise ArgumentError.new("project program root must be the exact sealed snapshot root") unless root_origin.same?(source_origins.root_origin)
       raise ArgumentError.new("project program root is not owned by its seal") unless source_origins.owns?(root_origin)
@@ -328,7 +328,7 @@ module AdamasV2
       main : ScalarTree? = nil,
       expected_export : ProjectScalarExport? = nil,
       nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
-    ) : Nil
+    ) : ScalarPendingPlan?
       root_origin = source_origins.root_origin
       stack_profile = ScalarStackObjectProfile.build(source_origins) if inventory.no_alloc_count > 0
       scalar_arenas = Set(ArenaId).new
@@ -363,7 +363,7 @@ module AdamasV2
       end
 
       ScalarOwnedPlan.validate_program!(reachable_bodies, main, budget)
-      ScalarDescriptorPlan.validate_program!(reachable_bodies, expected_export, budget)
+      continuation = ScalarDescriptorPlan.validate_program!(reachable_bodies, expected_export, budget)
 
       # Recheck the exact, source-authenticated bodies at publication and
       # emission. No cached verdict or caller-supplied call list is trusted.
@@ -402,6 +402,7 @@ module AdamasV2
           raise ArgumentError.new("published function body source does not match its inventory declaration")
         end
       end
+      continuation
     end
 
     private def self.validate_inventory!(

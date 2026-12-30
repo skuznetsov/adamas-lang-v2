@@ -1,0 +1,40 @@
+alias Payload = {Int32, Bool}
+alias Row = Payload | Bool
+
+def publish(ch : Channel(Bool | Tuple(Int32, Bool)), x : Int32) : Int32
+  if x < 0
+    ch.send(false)
+  else
+    ch.send({x, x > 0})
+  end
+  2
+end
+
+fun unions(x : Int32) : Int32 no alloc
+  ch = Channel(Row).new(1)
+  worker = spawn publish(ch, x)
+  v = ch.receive
+  total = worker.join
+  optional = Channel(Int32?).new(1)
+  if !Channel.select_for(0, nil, optional).nil?
+    return -1
+  end
+  if v.is_a?(Payload)
+    if v[1]
+      optional.send(v[0])
+    else
+      optional.send(nil)
+    end
+  else
+    if v
+      return -2
+    end
+    optional.close
+  end
+  y = optional.receive_or(nil)
+  unless y.nil?
+    total + y
+  else
+    total + Channel.selected
+  end
+end

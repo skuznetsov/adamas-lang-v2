@@ -1,0 +1,21 @@
+fun bounds(mode : Int32) : Int32
+  c = Channel(Int32).new
+  i = 0
+  while i < 63
+    t = spawn do
+      c.send(i)
+    end
+    i += 1
+  end
+  sum = 0
+  while i > 0
+    sum += c.receive
+    i -= 1
+  end
+  if mode == 1
+    overflow = spawn do
+      99
+    end
+  end
+  sum
+end

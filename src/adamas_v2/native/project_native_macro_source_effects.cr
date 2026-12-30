@@ -140,7 +140,7 @@ module AdamasV2
     @instance_defs_by_nominal : Hash(NodeRef, Array(String))
     @source_core_def_names : Hash(PinnedCrystalMacroLookupReceiver, Array(String))
 
-    def initialize(@tree : SyntaxTree, @declared_failure_enums : Set(NodeRef) = Set(NodeRef).new)
+    def initialize(@tree : SyntaxTree, @declared_failure_enums : Set(NodeRef) = Set(NodeRef).new, @scheduled : SchedulerProgram? = nil)
       @parents = {} of NodeRef => NodeRef
       @root_def_names = [] of String
       @nominal_keys = {} of NodeRef => String
@@ -449,7 +449,7 @@ module AdamasV2
         next if callable_ancestor?(node.ref)
         # The failure inventory checked every member and its initializer.
         # This exemption is confined to members of those exact root enums.
-        next if declared_failure_enum_member?(node)
+        next if declared_failure_enum_member?(node) || @scheduled.try(&.declaration?(@tree, node.ref))
         if node.kind.call? || node.kind.call_with_block?
           if nominal_owner_for_call(node.ref)
             return refusal("native macro admission cannot model declaration-time calls in nominal bodies", node.span)
@@ -497,7 +497,7 @@ module AdamasV2
         next if callable_ancestor?(ref)
 
         node = @tree.resolve(ref)
-        next if declared_failure_enum_member?(node)
+        next if declared_failure_enum_member?(node) || @scheduled.try(&.declaration?(@tree, node.ref))
         if node.kind.call? || node.kind.call_with_block?
           if unknown.lexical_owner
             return refusal("native macro admission cannot model declaration-time calls in nominal bodies", node.span)
@@ -728,6 +728,7 @@ module AdamasV2
       origins : ProjectSourceOrigins,
       bridge : ProjectHirNativeSourceBridge,
       index : ProjectCallableIndex,
+      scheduled : SchedulerProgram? = nil,
     ) : ProjectNativeMacroSourceEffects
       unless origins.class == ProjectSourceOrigins && bridge.class == ProjectHirNativeSourceBridge &&
              index.class == ProjectCallableIndex && bridge.source_origins.same?(origins) &&
@@ -741,7 +742,7 @@ module AdamasV2
         )
       end
 
-      collector = ProjectNativeMacroProjectCollector.new(origins, bridge, index)
+      collector = ProjectNativeMacroProjectCollector.new(origins, bridge, index, scheduled)
       collector.capture
     rescue ArgumentError | IndexError | OverflowError
       new(
@@ -824,7 +825,7 @@ module AdamasV2
     @owner_handles_by_slot : Hash(Int64, ProjectHirNodeHandle)
     @root_file_def_names_by_unit : Hash(SourceUnitKey, Array(String))
 
-    def initialize(@origins : ProjectSourceOrigins, @bridge : ProjectHirNativeSourceBridge, @index : ProjectCallableIndex)
+    def initialize(@origins : ProjectSourceOrigins, @bridge : ProjectHirNativeSourceBridge, @index : ProjectCallableIndex, @scheduled : SchedulerProgram? = nil)
       @source_def_names_by_owner = {} of Tuple(Int64, Bool) => Array(String)
       @source_core_def_names = {} of PinnedCrystalMacroLookupReceiver => Array(String)
       @owner_handles_by_slot = {} of Int64 => ProjectHirNodeHandle
@@ -847,7 +848,7 @@ module AdamasV2
         end
         @origins.origins.each do |origin|
           tree = origin.tree
-          walker = ProjectNativeMacroSourceTreeWalker.new(tree, origin.same?(root) ? failure_enum_refs : Set(NodeRef).new)
+          walker = ProjectNativeMacroSourceTreeWalker.new(tree, origin.same?(root) ? failure_enum_refs : Set(NodeRef).new, @scheduled)
           tree_refusal = walker.aggregate_project_tree_refusal
           if tree_refusal
             refusal = tree_refusal
@@ -866,7 +867,8 @@ module AdamasV2
               break
             end
             contexts[site] = context.not_nil!
-            if site.lexical_owner && site.enclosing_callable.nil? && site.scope.declaration_scope?
+            if site.lexical_owner && site.enclosing_callable.nil? && site.scope.declaration_scope? &&
+               !@scheduled.try(&.declaration?(tree, site.call.source_ref.node_ref))
               refusal = ProjectNativeMacroEffectRefusal.new(
                 "native macro admission cannot model declaration-time calls in nominal bodies",
                 site.call_span,

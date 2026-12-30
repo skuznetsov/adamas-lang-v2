@@ -1,0 +1,60 @@
+struct Pair(T, U)
+  getter left : T
+  getter right : U
+
+  def initialize(@left : T, @right : U)
+  end
+end
+
+struct Packet
+  getter row : Pair(Int32, Int32)
+  getter ok : Bool
+  getter serial : UInt64
+
+  def initialize(@row : Pair(Int32, Int32), @ok : Bool, @serial : UInt64)
+  end
+end
+
+def forward(first : Packet, ch : Channel(Packet), last : Int32) : Int32
+  ch.send(first)
+  ch.send(Packet.new(Pair(Int32, Int32).new(last, first.row.left), false, 1_u64))
+  ch.close
+  5
+end
+
+fun messages(capacity : Int32) : Int32 no alloc
+  a = Channel(Packet).new(capacity)
+  b = Channel(Packet).new
+  row = Pair(Int32, Int32).new(11, 13)
+  row = Pair(Int32, Int32).new(row.right, row.left)
+  initial = Packet.new(row, true, 18446744073709551615_u64)
+  worker = spawn forward(initial, a, 17)
+  initial = Packet.new(row, false, 0_u64)
+  yield_now()
+  yield_now()
+  head = Channel.select(b, a)
+  if Channel.selected != 1 || !head.ok || head.serial != 18446744073709551615_u64
+    return -1
+  end
+  tail = a.receive
+  end_marker = a.receive_or(initial)
+  if Channel.selected != -1 || end_marker != initial || tail.serial != 1_u64 || tail.ok
+    return -2
+  end
+  if b.send_for(head, 0)
+    return -3
+  end
+  if Channel.select_for(0, head, b) != head || b.receive_for(0, tail) != tail
+    return -4
+  end
+  waiting = spawn do
+    b.send(initial)
+    0
+  end
+  yield_now()
+  waiting.cancel
+  if b.receive_for(0, head) != head
+    return -5
+  end
+  head.row.left * 10000 + head.row.right * 100 + tail.row.left + tail.row.right + worker.join
+end

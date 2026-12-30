@@ -1,0 +1,353 @@
+module AdamasV2
+  # The program is minted only from the already sealed Adamas syntax tree.
+  # Neither task entry points nor C expressions are supplied by callers.
+  private class SchedulerProgram
+    record Local, slot : Int32, kind : Kind
+    record Value, words : Array(String), kind : Kind, descriptor_slot : Int32? = nil do
+      def initialize(code : String, @kind : Kind, @descriptor_slot : Int32? = nil)
+        @words = [code]
+      end
+
+      def code : String
+        @words.first
+      end
+    end
+    record Worker, node : SyntaxNode, params : Array(Tuple(String, Kind)), entry : Int32
+
+    # A spawn copies the parent's scalar slots. Channels and tasks are
+    # invocation-local handles. A captured descriptor moves exactly once.
+    private class Frame
+      property locals : Hash(String, Local)
+      property slots : Int32
+      property used = Set(Int32).new
+      property moved = Set(Int32).new
+      property depth = 0
+      property? typed_result = false
+      property loop_head : Int32? = nil
+      property breaks = [] of Int32
+
+      def initialize(@locals = {} of String => Local, @slots = 0)
+      end
+    end
+
+    getter name : String?
+    getter params = [] of Tuple(String, Kind)
+    getter span : SourceSpan
+    getter cases = [] of String
+    getter? no_alloc : Bool = false
+    # Descriptor identities are frame offsets, including multiword arguments.
+    # Anonymous blocks inherit the enclosing function's offsets unchanged.
+    private alias Descriptor = Tuple(String, Int32)
+    @scope_name = ""
+    @access = {} of Descriptor => Int32
+    @sources = Hash(Descriptor, Array(Descriptor)).new { |h, k| h[k] = [] of Descriptor }
+    @has_io = false
+    @has_timer = false
+    @has_read = false
+    @has_write = false
+    @workers = {} of String => Worker
+    @frame = Frame.new
+
+    def self.lower?(origins : ProjectSourceOrigins) : self?
+      tree = origins.root_origin.tree
+      return unless tree.language_profile.experimental_adamas?
+      return unless scheduled?(tree)
+      program = new(tree)
+      if origins.origin_count != 1 || origins.require_edge_count != 0
+        raise NativeBackendAbort.new(NativeDiagnosticCode::UnsupportedSyntax,
+          "scheduled tasks require a single Adamas source unit", program.span)
+      end
+      program.lower
+      program
+    end
+
+    private def self.scheduled?(tree : SyntaxTree) : Bool
+      nodes = tree.nodes
+      declared = Set(String).new
+      nodes.each do |decl|
+        next unless decl.kind.function_def? || decl.kind.method_def?
+        declared << decl.name.not_nil!
+      end
+      nodes.any? do |node|
+        next false unless node.kind.call?
+        case node.name
+        when "spawn", "yield_now", "sleep_ms"
+          node.call_form.in?(CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect) &&
+            !declared.includes?(node.name)
+        when "await_bytes", "await_write"
+          node.child_count == (node.name == "await_bytes" ? 2 : 3) && node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&
+            !tree.root_c_exports.empty? && !declared.includes?(node.name)
+        when "new"
+          next false if node.child_count == 0
+          type = tree.resolve(node.children.first)
+          type.kind.generic_application? && type.child_count > 0 && path?(tree, tree.resolve(type.children.first), "Channel")
+        else
+          false
+        end
+      end
+    end
+
+    def self.path?(tree : SyntaxTree, node : SyntaxNode, name : String) : Bool
+      node.kind.path? && !node.path_is_absolute && node.child_count == 1 && tree.resolve(node.children.first).name == name
+    end
+
+    private def initialize(@tree : SyntaxTree)
+      @span = @tree.resolve(@tree.root).span
+    end
+
+    protected def lower : Nil
+      root = @tree.resolve(@tree.root)
+      @no_alloc = @tree.nodes.any?(&.kind.no_alloc_restriction?)
+      statements = sequence(root)
+      statements = register_declarations(statements)
+      exports = @tree.root_c_exports
+      reject(exports[1], "a scheduled program supports one root fun") if exports.size > 1
+      export = exports.first?
+      body = [] of SyntaxNode
+      reserve # Stable entry zero, even with named workers.
+      statements.each do |node|
+        unless node.kind.function_def?
+          reject(node, "a scheduled export admits only worker definitions at file scope") if export
+          body << node
+          next
+        end
+        name = node.name.not_nil!
+        reject(node, "duplicate or reserved scheduled function '#{name}'") if @workers.has_key?(name) || @name == name || name.in?("spawn", "yield_now", "sleep_ms")
+        if export && node.ref == export.ref
+          unless name.matches?(/\A[A-Za-z][A-Za-z0-9_]*\z/) && name != "main" && name.downcase != "ad" && !name.starts_with?("ad_")
+            reject(node, "a scheduled export requires a C identifier outside main and the ad_ runtime namespace")
+          end
+          @name = name
+          @span = node.name_span || node.span
+          @params = signature(node, true)
+          body = function_body(node)
+        else
+          @workers[name] = Worker.new(node, signature(node, false), reserve)
+        end
+      end
+      @frame = frame_for(@params, export)
+      jump(0, @cases.size)
+      statements(body, true, export || root)
+      @workers.each do |name, worker|
+        @scope_name = name
+        @frame = frame_for(worker.params, worker.node)
+        jump(worker.entry, @cases.size)
+        statements(function_body(worker.node), true, worker.node)
+      end
+      propagate_access
+    end
+
+    # Propagate both access bits back to each caller before any host slot
+    # can be consumed. At most two additions per descriptor, even on cycles.
+    private def propagate_access : Nil
+      work = @access.keys
+      while target = work.pop?
+        next unless sources = @sources[target]?
+        sources.each do |source|
+          previous = @access[source]? || 0
+          combined = previous | @access[target]
+          if combined != previous
+            @access[source] = combined
+            work << source
+          end
+        end
+      end
+    end
+
+    private def signature(node : SyntaxNode, exported : Bool) : Array(Tuple(String, Kind))
+      parts = children(node)
+      reject(node, "scheduled functions require a plain signature without effects or contracts") unless parts.size == 2 && parts.first.kind.function_signature? && parts.last.kind.function_body?
+      items = children(parts.first)
+      items.pop if items.last?.try(&.kind.no_alloc_restriction?)
+      reject(node, "scheduled functions must return Int32") unless !items.empty? && path?(items.last, "Int32")
+      items.pop
+      names = Set(String).new
+      items.map do |param|
+        unless param.kind.parameter? && param.child_count == 1 && !param.external_parameter_name && (name = param.name) && names.add?(name)
+          reject(param, "expected a unique, typed scheduled function parameter")
+        end
+        type = children(param).first
+        kind = if path?(type, "BorrowedInt32")
+                 @has_io = true
+                 Kind::Descriptor
+               elsif exported
+                 reject(type, "scheduled exports accept Int32 or BorrowedInt32") unless path?(type, "Int32")
+                 Kind::Int
+               else
+                 resolve_type(type)
+               end
+        {name, kind}
+      end
+    end
+
+    private def frame_for(params : Array(Tuple(String, Kind)), declaration : SyntaxNode?) : Frame
+      @frame = Frame.new
+      @frame.typed_result = true if declaration
+      params.each do |name, kind|
+        @frame.locals[name] = Local.new(allocate(declaration || @tree.resolve(@tree.root), kind), kind)
+      end
+      @frame
+    end
+
+    private def function_body(node : SyntaxNode) : Array(SyntaxNode)
+      children(children(node).last).flat_map { |part| sequence(part) }
+    end
+
+    private def sequence(node : SyntaxNode) : Array(SyntaxNode)
+      node.kind.expressions? ? children(node) : [node]
+    end
+
+    private def children(node : SyntaxNode) : Array(SyntaxNode)
+      node.children.map { |ref| @tree.resolve(ref) }
+    end
+
+    private def path?(node : SyntaxNode, name : String) : Bool
+      self.class.path?(@tree, node, name)
+    end
+
+    private def unproven(node : SyntaxNode, message : String) : NoReturn
+      raise NativeBackendAbort.new(NativeDiagnosticCode::NoAllocUnproven,
+        "cannot prove no alloc for the scheduled invocation: #{message}", node.span)
+    end
+
+    private def reject(node : SyntaxNode, message : String) : NoReturn
+      raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidType, message, node.span)
+    end
+
+    private def allocate(node : SyntaxNode, kind : Kind = Kind::Int) : Int32
+      slot = @frame.slots
+      reject(node, "a scheduled task exceeds 64 scalar frame slots") if kind.width > 64 - slot
+      @frame.slots += kind.width
+      slot
+    end
+
+    private def reserve : Int32
+      index = @cases.size
+      @cases << ""
+      index
+    end
+
+    private def jump(index : Int32, target : Int32) : Nil
+      @cases[index] = "t->pc = #{target};"
+    end
+
+    # Every step installs its successor before calling a helper. A blocked
+    # transfer resumes at the successor, never at the operation itself.
+    private def emit(action : String) : Nil
+      @cases << "t->pc = #{@cases.size + 1}; #{action}"
+    end
+
+    private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Nil
+      if tail && nodes.empty?
+        reject(owner, "scheduled functions must produce Int32") if @frame.typed_result?
+        @cases << "ad_finish(r, t, 0);"
+      end
+      nodes.each_with_index do |node, i|
+        statement(node, tail && i == nodes.size - 1)
+      end
+    end
+
+    private def scoped(node : SyntaxNode, tail : Bool = false) : Nil
+      locals = @frame.locals.dup
+      slots = @frame.slots
+      @frame.depth += 1
+      statements(sequence(node), tail, node)
+      @frame.depth -= 1
+      @frame.locals = locals
+      @frame.slots = slots
+    end
+
+    private def statement(node : SyntaxNode, tail : Bool) : Nil
+      parts = children(node)
+      # Scratch values survive suspension through their consuming step.
+      # Only bindings that remain in scope need slots in the next statement.
+      base = @frame.slots
+      case node.kind
+      when .case?
+        reject(node, "scheduled case requires match") unless node.value == "match"
+        match_statement(node, tail)
+        return
+      when .if?, .unless?
+        test = condition(parts[0])
+        @frame.slots = base
+        branch = reserve
+        yes = @cases.size
+        branch_scope(parts[0], parts[1], node.kind.if?, tail)
+        skip = reserve
+        no = @cases.size
+        branch_scope(parts[0], parts[2], node.kind.unless?, tail)
+        jump(skip, @cases.size)
+        yes, no = no, yes if node.kind.unless?
+        @cases[branch] = "t->pc = #{test} ? #{yes} : #{no};"
+        return
+      when .while?, .until?
+        reject(node, "scheduled functions must produce Int32") if tail && @frame.typed_result?
+        start = @cases.size
+        @frame.depth += 1
+        test = condition(parts[0])
+        @frame.depth -= 1
+        @frame.slots = base
+        branch = reserve
+        previous_head, previous_breaks = @frame.loop_head, @frame.breaks
+        @frame.loop_head, @frame.breaks = start, [] of Int32
+        scoped(parts[1])
+        jump(reserve, start)
+        done = @cases.size
+        @frame.breaks.each { |pc| jump(pc, done) }
+        @frame.loop_head, @frame.breaks = previous_head, previous_breaks
+        yes, no = branch + 1, done
+        yes, no = no, yes if node.kind.until?
+        @cases[branch] = "t->pc = #{test} ? #{yes} : #{no};"
+        @cases << "ad_finish(r, t, 0);" if tail
+        return
+      when .break?, .next?
+        head = @frame.loop_head
+        reject(node, "loop control requires a local loop without a value") unless head && parts.empty?
+        if node.kind.break?
+          @frame.breaks << reserve
+        else
+          jump(reserve, head)
+        end
+        return
+      when .return?
+        reject(node, "a scheduled return requires one Int32") unless parts.size == 1
+        result = integer(parts[0])
+        @cases << "ad_finish(r, t, #{result});"
+        @frame.slots = base
+        return
+      when .assign?, .op_assign?
+        target, rhs = parts
+        reject(target, "a scheduled assignment requires a local") unless target.kind.var?
+        reject_pattern_write(target)
+        name = target.name.not_nil!
+        previous = @frame.locals[name]?
+        if node.kind.op_assign?
+          current = local(target)
+          value = arithmetic(node, current, expression(rhs))
+        else
+          value = expression(rhs)
+          value = coerce(rhs, value, previous.kind) if previous && !previous.kind.alternatives.empty?
+        end
+        if value.kind.unit? || value.kind.descriptor? || (previous && value.kind != previous.kind)
+          reject(node, "a scheduled assignment requires a stable, copyable local type")
+        end
+        @frame.slots = base
+        slot = previous.try(&.slot) || allocate(target, value.kind)
+        @frame.locals[name] = Local.new(slot, value.kind)
+        emit(assign_value(slot, value))
+        value = frame_value(slot, value.kind)
+      when .nop?
+        value = Value.new("0", Kind::Unit)
+      else
+        value = expression(node)
+        emit("(void)(#{value.code});") unless tail || value.kind.unit?
+        @frame.slots = base
+      end
+      if tail
+        reject(node, "scheduled functions must produce Int32") if @frame.typed_result? && !value.kind.int?
+        reject(node, "scheduled task results must be Int32") unless value.kind.int? || value.kind.unit?
+        @cases << "ad_finish(r, t, #{value.code});"
+      end
+    end
+  end
+end

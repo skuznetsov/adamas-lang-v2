@@ -10,6 +10,7 @@ require "./project_scalar_emission_plan"
 require "./project_native_call_graph_builder"
 require "./project_native_call_graph_emission_plan"
 require "./llvm_scalar_backend"
+require "./scheduler/backend"
 
 module AdamasV2
   class NativeCompileResult
@@ -84,11 +85,12 @@ module AdamasV2
         return failure(NativeDiagnosticCode::InvalidScalarTree, "project source validation returned an unsupported result")
       end
 
+      restrictions = ScalarRestrictionNativePreflight.new(origins)
+      # Only a fully lowered, sealed scheduler program may vouch for its
+      # passive declaration nodes. Other project routes get no exemptions.
+      scheduled = SchedulerProgram.lower?(origins) if restrictions.scheduler_eligible?
       macro_call_admission = ProjectNativeMacroCallAdmission.capture_project(
-        origins,
-        project_source_budget,
-        target,
-        @pinned_environment,
+        origins, project_source_budget, target, @pinned_environment, scheduled,
       )
       if refusal = macro_call_admission.project_effects_refusal
         return NativeCompileResult.new(nil, NativeDiagnostic.new(
@@ -98,7 +100,20 @@ module AdamasV2
         ))
       end
 
-      restrictions = ScalarRestrictionNativePreflight.new(origins)
+      if scheduled
+        unless toolchain.target == PinnedCrystalProfileLock::TARGET
+          return failure(NativeDiagnosticCode::TargetMismatch, "scheduled tasks require the hosted ARM64 macOS target")
+        end
+        toolchain.verify!
+        parent = File.dirname(destination)
+        FileUtils.mkdir_p(parent)
+        task_stage = create_staging_directory(parent, File.basename(destination))
+        staging = task_stage
+        result = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile_scheduler(scheduled, task_stage, destination, mode, harness)
+        File.rename(task_stage, destination)
+        staging = nil
+        return result
+      end
       if restrictions.user_contract && (collision = restrictions.collision)
         return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::InvalidContract,
           "a declaration conflicts with contract syntax. Use an explicit receiver for a method call or rename the conflicting declaration", collision))

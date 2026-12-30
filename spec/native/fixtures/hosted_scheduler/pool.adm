@@ -1,0 +1,53 @@
+fun pool(mode : Int32) : Int32 no alloc
+  i = 0
+  while i < 16
+    rows = Channel(StaticArray(Int32, 4)).new(64)
+    rows.send(StaticArray(Int32, 4).new(i))
+    if rows.receive[3] != i
+      return -1
+    end
+    i += 1
+  end
+  if mode == 1
+    extra = Channel(Bool).new(1)
+  end
+  if mode == 2
+    c = Channel(Bool).new
+    if c.receive
+      return -2
+    end
+  end
+  if mode == 3
+    c = Channel(Bool).new
+    c.close
+    c.send(true)
+  end
+  if mode == 4
+    return mode + 2147483647
+  end
+  if mode == 5
+    c = Channel(Bool).new
+    w = spawn do
+      c.send(true)
+    end
+    w.cancel
+    return w.join
+  end
+  if mode == 6
+    c = Channel(Bool).new
+    if Channel.select(c, c)
+      return -3
+    end
+  end
+  if mode == 7
+    c = Channel(Bool).new
+    worker = spawn do
+      c.send(true)
+    end
+    if worker.join_for(0, 99) != 99 || !c.receive
+      return -4
+    end
+    worker.join
+  end
+  42
+end

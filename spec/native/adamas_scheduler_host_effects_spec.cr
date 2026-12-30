@@ -1,0 +1,223 @@
+require "../support/hosted_cleanup"
+require "../../src/adamas_v2/native/scheduler/host_effects"
+
+private HOST_FIXTURES = File.join(__DIR__, "fixtures/hosted_scheduler")
+
+describe "protected no alloc scheduler calls on Darwin" do
+  %w(f r w x).each do |name|
+    it "rejects the #{name.upcase}_OK macro collision before publication" do
+      source = "fun #{name}() : Int32 no alloc\n sleep_ms(1)\n 42\nend\n"
+      AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(source,
+        "identifier '#{name.upcase}_OK' that expands to a macro", "UnsupportedSyntax")
+    end
+  end
+
+  {"debug", "release"}.each do |mode|
+    timer = [-4, -89, 417] # continuous clock, timebase and poll
+    read = [396, 399, 406, 417]
+    timed_read = read + [-4, -89]
+    {
+      "expiry" => timer, "timeouts" => timer, "deadlines" => timer,
+      "direct" => read, "admission" => read, "typed_race" => timed_read,
+      "events" => timed_read, "cancel" => timed_read,
+      "writing" => read + [397], "heap_probe" => timed_read + [397],
+      "pressure" => timer + [399, 406, 397],
+    }.each do |name, selectors|
+      it "limits syscall selectors and runs #{name} in #{mode}" do
+        source = File.read(File.join(HOST_FIXTURES, "#{name}.adm"))
+        source = source.sub(/fun [^\n]+ : Int32\n/) { |line| line.chomp + " no alloc\n" }
+        source.should contain("no alloc")
+        client_name = name == "typed_race" ? "race" : name
+        client_name += "_noalloc" if name.in?("deadlines", "direct", "admission", "events", "cancel")
+        client = File.read(File.join(HOST_FIXTURES, "#{client_name}.c"))
+        client = "#define AD_TEST_NO_ALLOC 1\n" + client if name == "writing"
+        observer = File.join(HOST_FIXTURES, "heap_observe.c") if name == "heap_probe"
+        AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: selectors, interposer: observer)
+      end
+    end
+
+    it "retains ordinary duplex writes in #{mode}" do
+      path = File.join(HOST_FIXTURES, "writing")
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", File.read("#{path}.adm").sub(" no alloc", ""), File.read("#{path}.c"))
+    end
+
+    it "takes the local stack guard failure edge in #{mode}" do
+      source = "fun sentinel() : Int32 no alloc\n sleep_ms(1000)\n 42\nend\n"
+      client = <<-C
+        #define _DARWIN_C_SOURCE
+        #include "scalar_export.h"
+        #include <signal.h>
+        #include <stdint.h>
+        #include <sys/time.h>
+        #include <unistd.h>
+        /* Change the test-owned canary while protected scheduler frames are live. */
+        uintptr_t __stack_chk_guard = 17;
+        static volatile sig_atomic_t changed;
+        static void change_guard(int sig) {
+            (void)sig;
+            if (changed) _exit(45);
+            ++__stack_chk_guard;
+            changed = 1;
+            alarm(3);
+        }
+        static void observe_trap(int sig) {
+            (void)sig;
+            _exit(changed == 1 ? 0 : 41);
+        }
+        int main(void) {
+            alarm(5);
+            if (signal(SIGALRM, change_guard) == SIG_ERR ||
+                signal(SIGTRAP, observe_trap) == SIG_ERR) return 42;
+            struct itimerval t = {{0, 0}, {0, 5000}};
+            if (setitimer(ITIMER_REAL, &t, NULL)) return 43;
+            struct sentinel_result out;
+            sentinel(&out);
+            return 44;
+        }
+        C
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: timer)
+    end
+
+    it "keeps a literal zero wait independent of the clock in #{mode}" do
+      source = <<-ADM
+        fun immediate() : Int32 no alloc
+          sleep_ms(0)
+          ch = Channel(Int32).new
+          ch.receive_for(0, 42)
+        end
+        ADM
+      client = <<-C
+        #include "scalar_export.h"
+        int main(void) {
+            struct immediate_result out;
+            return immediate(&out) != IMMEDIATE_OK || out.value != 42;
+        }
+        C
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: [] of Int32)
+    end
+
+    it "observes two real dynamic deadlines and rejects negative durations in #{mode}" do
+      source = <<-ADM
+        def pause_for(ms : Int32) : Int32 no alloc
+          sleep_ms(ms)
+          0
+        end
+        fun delay(ms : Int32) : Int32
+          w = spawn pause_for(ms)
+          ch = Channel(Int32).new
+          w.join + ch.receive_for(ms, 42)
+        end
+        ADM
+      client = <<-C
+        #define _DARWIN_C_SOURCE
+        #include "scalar_export.h"
+        #include <time.h>
+        #include <unistd.h>
+        int main(void) {
+            alarm(10);
+            struct delay_result out;
+            uint64_t before = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+            if (delay(5, &out) != DELAY_OK || out.value != 42) return 1;
+            uint64_t after = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+            if (!before || after < before + 10000000) return 2;
+            if (delay(0, &out) != DELAY_OK || out.value != 42) return 3;
+            return delay(-1, &out) != DELAY_INVALID || out.value != 0;
+        }
+        C
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: timer)
+    end
+
+    it "moves a write-only descriptor across recursive workers without read or timer imports in #{mode}" do
+      source = <<-ADM
+        def forward(n : Int32, sink : BorrowedInt32) : Int32
+          if n == 0
+            return sink.await_write(42, 1)
+          end
+          child = spawn forward(n - 1, sink)
+          child.join
+        end
+        fun output(n : Int32, slot : BorrowedInt32) : Int32 no alloc
+          worker = spawn forward(n, slot)
+          worker.join
+        end
+        ADM
+      client = <<-C
+        #include "scalar_export.h"
+        #include <fcntl.h>
+        #include <unistd.h>
+        int main(void) {
+            alarm(10);
+            int p[2];
+            if (pipe(p) || fcntl(p[1], F_SETFL, O_NONBLOCK)) return 1;
+            int32_t sink = p[1];
+            struct output_result out;
+            if (output(3, &sink, &out) != OUTPUT_OK || sink != -1 || out.value != 1) return 2;
+            unsigned char b;
+            return read(p[0], &b, 1) != 1 || b != 42 || read(p[0], &b, 1) || close(p[0]);
+        }
+        C
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, scheduler_selectors: [397, 399, 406, 417])
+    end
+  end
+
+  {"read", "write", "poll", "close", "malloc", "clock_gettime_nsec_np"}.each do |name|
+    it "refuses source calls to #{name} even with I/O enabled" do
+      source = "fun bad(fd : BorrowedInt32) : Int32 no alloc\n sleep_ms(1)\n fd.await_write(#{name}(), 1)\nend\n"
+      AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(source, "unverified expression", "NoAllocUnproven")
+    end
+  end
+
+  {"spawn(move_fd(fd)).join, 1", "12, spawn(move_fd(fd)).join"}.each do |args|
+    it "rejects a descriptor moved while computing #{args}" do
+      source = "def move_fd(fd : BorrowedInt32) : Int32\n 1\nend\nfun bad(fd : BorrowedInt32) : Int32 no alloc\n fd.await_write(#{args})\nend\n"
+      AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(source, "moved descriptor")
+    end
+  end
+end
+
+describe AdamasV2::SchedulerHostEffects do
+  it "binds kernel templates, arguments and calls to the protected runtime on the pinned target" do
+    profile = AdamasV2::SchedulerHostEffects.new(true, true, false, false)
+    ir = <<-'IR'
+      define internal i64 @ad_now() #0 {
+        %1 = call i64 @ad_sys_ticks() #1
+      }
+      define internal void @ad_execute() #0 {
+        %2 = call i32 @ad_sys_flags(i32 noundef %1) #1
+      }
+      define internal i64 @ad_sys_ticks() #0 {
+        %2 = call i64 asm sideeffect "mov x16, #-4\0A\09svc #0x80", "={x0},~{x1},~{x16},~{x17},~{cc},~{memory}"() #2, !srcloc !12
+      }
+      define internal i32 @ad_sys_flags(i32 noundef %0) #0 {
+        %7 = call i64 asm sideeffect "mov x1, #3\0A\09mov x2, #0\0A\09mov x16, #406\0A\09svc #0x80\0A\09cneg x0, x0, cs", "={x0},{x0},~{x1},~{x2},~{x16},~{x17},~{cc},~{memory}"(i64 %6) #2, !srcloc !9
+      }
+      attributes #0 = { noinline nounwind sspreq }
+      IR
+    traps = Set(String).new
+    profile.failure(ir, traps).should be_nil
+    traps.should eq(%w(ad_sys_ticks ad_sys_flags).to_set)
+    profile.failure(ir, target: "aarch64-apple-darwin26.0.0").should_not be_nil
+    AdamasV2::SchedulerHostEffects.new(true, false, true, true).failure(ir).should_not be_nil
+    AdamasV2::SchedulerHostEffects.new(false, true, false, false).failure(ir).should_not be_nil
+    {
+      {"sspreq", "nounwind"}, {"x16, #-4", "x16, #-3"}, {"x16, #406", "x16, #397"},
+      {"mov x1, #3", "mov x1, #4"}, {"mov x2, #0", "mov x2, #1"}, {"svc #0x80", "svc #1"},
+      {"cneg x0, x0, cs", "cneg x0, x0, cc"}, {"~{memory}", "~{x3}"}, {"~{cc}", "~{x2}"},
+      {"asm sideeffect", "asm"}, {"i64 %6", "i64 0"}, {"ad_execute", "ad_step"},
+      {"@ad_sys_ticks", "%fp"}, {"@ad_sys_ticks", "@clock_gettime_nsec_np"},
+      {"@ad_sys_ticks", "@__stack_chk_fail"}, {"@ad_sys_ticks", "@malloc"},
+      {"i32 noundef %1", "i32 noundef 3"}, {"define internal i64 @ad_sys_ticks", "define i64 @ad_sys_ticks"},
+    }.each do |from, to|
+      profile.failure(ir.sub(from, to)).should_not be_nil, to
+    end
+    transition = ir.lines.find(&.includes?("asm sideeffect")).not_nil!
+    profile.failure(ir.sub(transition, "")).should_not be_nil
+    profile.failure(ir.sub(transition, "#{transition}\n#{transition}")).should_not be_nil
+    profile.failure(ir + "\n#{transition}\n").should_not be_nil
+    profile.failure(ir + "\nmodule asm \"svc #0x80\"\n").should_not be_nil
+    profile.failure(ir + "\n@escaped = global ptr @ad_sys_ticks\n").should_not be_nil
+    %w(read write poll close fcntl clock_gettime_nsec_np __error __stack_chk_fail memcpy memset malloc).each do |name|
+      profile.failure(ir + "\ndeclare i64 @#{name}()\n").should_not be_nil, name
+    end
+  end
+end

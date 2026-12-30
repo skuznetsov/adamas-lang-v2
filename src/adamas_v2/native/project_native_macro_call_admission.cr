@@ -56,8 +56,9 @@ module AdamasV2
       index : ProjectCallableIndex,
       requested_target : String,
       pinned_environment : PinnedCrystalSourceEnvironment? = nil,
+      scheduled : SchedulerProgram? = nil,
     ) : ProjectNativeMacroCallAdmission
-      effects = ProjectNativeMacroSourceEffects.capture(origins, bridge, index)
+      effects = ProjectNativeMacroSourceEffects.capture(origins, bridge, index, scheduled)
       new(pinned_environment, requested_target, true, origins, bridge, index, effects)
     rescue ArgumentError | IndexError | OverflowError
       new(pinned_environment, requested_target, true, origins, bridge, index, nil)
@@ -68,11 +69,12 @@ module AdamasV2
       source_budget : ProjectNominalIndexBudget,
       requested_target : String,
       pinned_environment : PinnedCrystalSourceEnvironment? = nil,
+      scheduled : SchedulerProgram? = nil,
     ) : ProjectNativeMacroCallAdmission
       case captured = ProjectHirNativeSourceBridge.capture(origins, source_budget)
       when ProjectHirNativeSourceBridge
         index = ProjectCallableIndex.from_snapshot(captured.hir_snapshot)
-        for_project(origins, captured, index, requested_target, pinned_environment)
+        for_project(origins, captured, index, requested_target, pinned_environment, scheduled)
       else
         unavailable_project(requested_target, pinned_environment)
       end

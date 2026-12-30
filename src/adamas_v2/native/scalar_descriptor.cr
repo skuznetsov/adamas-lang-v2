@@ -16,9 +16,10 @@ module AdamasV2
       op = tree.resolve(node.children.first)
       return unless op.kind.call? && op.call_form.try(&.receiver_parenthesized?)
       case op.name
-      when "take_fd"    then ScalarNodeKind::TakeFd if op.child_count == 2
-      when "read_bytes" then ScalarNodeKind::ReadBytes if op.child_count == 3
-      when "close_fd"   then ScalarNodeKind::CloseFd if op.child_count == 2
+      when "take_fd"     then ScalarNodeKind::TakeFd if op.child_count == 2
+      when "read_bytes"  then ScalarNodeKind::ReadBytes if op.child_count == 3
+      when "await_bytes" then ScalarNodeKind::AwaitBytes if op.child_count == 3
+      when "close_fd"    then ScalarNodeKind::CloseFd if op.child_count == 2
       end
     end
 
@@ -48,9 +49,9 @@ module AdamasV2
              receiver.span.start_byte == local.span.start_byte && receiver.span.end_byte == local.span.end_byte
         raise ScalarMatchError.new(node.span, "a descriptor operation requires its exact parameter as receiver")
       end
-      arity = @kind.read_bytes? ? 2 : (@kind.close_fd? ? 1 : 0)
+      arity = @kind.descriptor_read? ? 2 : (@kind.close_fd? ? 1 : 0)
       @error_name, @error_tag = variant(context, domain, args.last, arity)
-      return unless @kind.read_bytes?
+      return unless @kind.descriptor_read?
 
       short_name, @short_tag = variant(context, domain, args[1], 1)
       unless short_name == @error_name
@@ -63,7 +64,7 @@ module AdamasV2
       ending = variants["#{step}::End"]?
       unless item && ending && variants.size == 2 && context.domains.fields_for("#{step}::End").empty? &&
              fields.size.in?(1..DeclaredFailureDomains::MAX_PAYLOAD_WORDS) && fields.all?(&.type.int32?)
-        raise ScalarMatchError.new(node.span, "read_bytes requires a unit End and an Item of 1 to 64 Int32 bytes")
+        raise ScalarMatchError.new(node.span, "#{@kind.to_s.underscore} requires a unit End and an Item of 1 to 64 Int32 bytes")
       end
       @item_tag, @end_tag, @width = item, ending, fields.size
     end
@@ -84,13 +85,14 @@ module AdamasV2
     # Additionally, an OS operation cannot be orphaned or paired with a
     # fabricated acquisition, a simulated reader or a no-op closer.
     def self.validate_program!(bodies : Hash(FunctionRef, ProjectScalarFunctionBody),
-                               export : ProjectScalarExport?, budget : ScalarCompileBudget) : Nil
+                               export : ProjectScalarExport?, budget : ScalarCompileBudget) : ScalarPendingPlan?
       pending = Set(FunctionRef).new
       bodies.each { |ref, body| pending << ref if body.tree.descriptor }
       return if pending.empty?
       unless export && export.kind.borrowed_int32? && !export.name.in?("read", "close", "__error")
         raise ScalarMatchError.new(bodies[pending.first].candidate.definition_span, "descriptor streams require a distinct hosted export name")
       end
+      awaiting = nil
       bodies.each_value do |body|
         tree = body.tree
         tree.nodes.each do |node|
@@ -103,15 +105,22 @@ module AdamasV2
         refs = [plan.acquire, plan.read, plan.close].map { |ref| tree.resolve(ref).function_ref.not_nil! }
         take, read, close = refs.map { |ref| bodies[ref].tree.descriptor }
         next unless take || read || close
-        unless take && take.kind.take_fd? && read && read.kind.read_bytes? && close && close.kind.close_fd? &&
+        unless take && take.kind.take_fd? && read && read.kind.descriptor_read? && close && close.kind.close_fd? &&
                take.error_name == read.error_name
-          raise ScalarMatchError.new(tree.resolve(plan.acquire).span, "own requires matching take_fd, read_bytes and close_fd adapters")
+          raise ScalarMatchError.new(tree.resolve(plan.acquire).span, "own requires matching take_fd, read_bytes or await_bytes, and close_fd adapters")
+        end
+        if read.kind.await_bytes?
+          if awaiting
+            raise ScalarMatchError.new(tree.resolve(plan.read).span, "await_bytes requires a single resumable owner")
+          end
+          awaiting = ScalarPendingPlan.new(bodies, export, body, plan, read.width, budget)
         end
         refs.each { |ref| pending.delete(ref) }
       end
       unless pending.empty?
         raise ScalarMatchError.new(bodies[pending.first].candidate.definition_span, "descriptor adapters require an own registration")
       end
+      awaiting
     end
   end
 end

@@ -1,0 +1,37 @@
+fun expiry(mode : Int32) : Int32
+  a = Channel(Tuple(Int32, Int32, Bool)).new
+  b = Channel(Tuple(Int32, Int32, Bool)).new
+  if mode == 0
+    choice = Channel.select_for(3, {20, 22, true}, a, b)
+    if Channel.selected == -1 && choice[2]
+      return choice[0] + choice[1]
+    end
+    return -1
+  end
+  if mode == 1
+    consumer = spawn do
+      pair = a.receive_or({11, 31, true})
+      if pair[2]
+        return pair[0] + pair[1]
+      end
+      0
+    end
+    yield_now()
+    a.close
+    return consumer.join
+  end
+  if mode == 2
+    if a.send_for({7, 9, true}, 3)
+      return -2
+    end
+    return a.receive_for(0, {42, 2, false})[0]
+  end
+  w = spawn do
+    if b.send_for({23, 19, true}, 1000)
+      return 0
+    end
+    -1
+  end
+  result = Channel.select_for(1000, {0, 0, false}, a, b)
+  result[0] + result[1] + w.join
+end

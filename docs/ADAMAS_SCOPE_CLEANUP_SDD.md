@@ -163,12 +163,12 @@ Run with the project's pinned Crystal and native manifest.
 ```sh
 crystal spec spec/native/scope_cleanup_spec.cr spec/native/borrowed_int32_spec.cr \
   spec/native/scope_cleanup_hosted_spec.cr spec/native/adamas_frame_cleanup_spec.cr \
-  spec/native/adamas_descriptor_stream_spec.cr
+  spec/native/adamas_descriptor_stream_spec.cr spec/native/adamas_pending_stream_spec.cr
 ```
 
 ## Owned descriptor streams
 
-On hosted ARM64 macOS an experimental Adamas export accepts a writable C
+On hosted ARM64 macOS the synchronous Adamas export accepts a writable C
 `int32_t *` slot. One `own` cursor takes exclusive ownership of the
 descriptor. A negative input stays unchanged and fails acquisition.
 Every nonnegative input, including zero, moves into
@@ -233,3 +233,178 @@ descriptor number replaced with `dup2` before close reports EINTR.
 The fixture objects import only `_read`, `_close` and `___error`.
 Recheck these assumptions when changing the target, SDK, layout or
 emitter. The external calls do not carry `no alloc` or `no raise` proofs.
+
+### Resumable descriptor input on hosted Darwin arm64
+
+The [resumable example](../spec/native/fixtures/hosted_pending_fd/stream.adm)
+uses `try fd.await_bytes(ReadError::Short, ReadError::Io)` in the private
+reader. The declared record, typed failures and ordinary cleanup follow
+the synchronous rules. EAGAIN or EWOULDBLOCK suspends the pull and returns
+control to the caller. EINTR retries only the missing suffix. The
+[generated event loop](#native-event-loop-for-resumable-readers) schedules
+several readers with one read attempt each per round. A host with its own
+readiness mechanism can still drive one state directly. That entry point
+drains complete records until suspension, exit or error.
+
+#### Manual host protocol
+
+Opting into `await_bytes` changes the generated C signature. Recompile the
+host against the matching generated header. For the example, the interface
+is equivalent to the following use of `scalar_export.h`.
+
+```c
+struct pump_state state = {{0}};
+int32_t slot = fd, result;
+int32_t status = pump(&state, PUMP_START, &slot, &result);
+/* On PUMP_PENDING, keep state alive and arrange a readiness notification.
+   On readiness, execute the next line once and inspect status again. */
+if (status == PUMP_PENDING && ready_to_read(fd))
+    status = pump(&state, PUMP_RESUME, NULL, &result);
+/* When abandoning a pending operation, consume its ownership. */
+if (status == PUMP_PENDING && cancelled())
+    status = pump(&state, PUMP_CANCEL, NULL, &result);
+```
+
+Here `ready_to_read` and `cancelled` stand for host decisions. The
+[pipe client](../spec/native/fixtures/hosted_pending_fd/witness.c) uses
+`poll` and interleaves two independent states. Keep the numeric fd only
+for readiness observation after transfer. Never read, close, reuse or
+change flags through an alias. Use a pipe or socket with nonblocking
+semantics. Checking O_NONBLOCK alone does not bound regular file I/O.
+
+| Result | Effect |
+| --- | --- |
+| `DONE` (0) | Terminal. `out` is the ordinary exported result, including mapped typed failures. A negative slot remains unchanged and follows the typed acquisition failure path. |
+| `PENDING` (1) | The original slot has become -1. The descriptor, prefix and owner locals remain live. No close, terminal handler or output store ran. |
+| `CANCELLED` (2) | Terminal. Close succeeded and `out` is zero. |
+| `INVALID` (-1) | Invalid action, arguments or state. No change to ownership or output. |
+| `CLOSE_FAILED` (-2) | Terminal cancellation. `out` is errno. Even an interrupted close is never retried. |
+| `NOT_NONBLOCKING` (-3) | F_GETFL failed or the descriptor lacks nonblocking read access. START leaves the slot untouched. RESUME retains the pending operation, which can still be cancelled. |
+
+Use a fresh zeroed state for START. Keep it exclusive at a stable address
+through terminal completion. Supply disjoint, aligned, valid storage.
+RESUME and CANCEL take a null slot and require an active state. No pointer
+to an earlier slot or output is retained. The address check refuses a copy
+at a different address. It cannot protect against deliberate mutation,
+restoring stale bytes at the original address or concurrent access by C.
+The opaque size and layout are specific to the compiled program.
+Cancellation marks the state terminal before calling close. Typed work
+and close failures on ordinary completion still flow through the declared
+combined variant. As in the synchronous profile, traps terminate execution
+outside the cleanup protocol.
+
+#### Compiler boundary
+
+[ScalarPendingPlan](../src/adamas_v2/native/scalar_pending.cr) checks one
+direct exported match on a fallible owner with a single transfer slot,
+one immediate `while true` after registration and one leading
+`match try` on the owned reader in that loop. No other invocation may
+enter the owner or reader. The export and owner must be free of contracts.
+The transfer slot is forwarded directly and used once. Entry on resume
+skips setup and acquisition, reloads the handle and proceeds to the pull.
+The state holds a phase, its own address, prefix length, 1 to 64 bytes
+of record storage rounded up to whole words, and aligned scalar locals.
+Only a live, open pull may suspend. Terminal cursor caches and call
+scratch therefore remain invocation-local. The internal fourth i2 status
+bypasses typed handlers and cleanup until the reader resumes or is cancelled.
+
+The [native spec](../spec/native/adamas_pending_stream_spec.cr) exercises
+the C11 and C++17 clients, all frame truncation points with a socket
+suspended after every byte, and a 64-byte record split at byte 63. A
+[scripted client](../spec/native/fixtures/hosted_pending_fd/interruptions.c)
+checks exact read offsets and call counts, repeated EAGAIN, both errors
+after suspension and reentrant cancellation after descriptor reuse.
+The two entry points share the same opaque state layout and checked
+dispatch. The read budget lives on the stack for one invocation.
+
+### Native event loop for resumable readers
+
+On hosted Darwin arm64 the compiler emits a companion `<export>_run`
+function into the same object as the `await_bytes` reader. The
+[example](../spec/native/fixtures/hosted_pending_fd/stream.adm) exports
+`pump`. This C11 host starts two independent instances. Both inputs must
+be distinct, exclusively owned, nonblocking pipe or socket descriptors.
+
+```c
+struct pump_task tasks[2] = {0};
+tasks[0].slot = fd_a;
+tasks[1].slot = fd_b;
+int32_t status = pump_run(tasks, 2, -1);
+```
+
+The generated code waits in `poll`, resumes ready readers, and removes
+each completed watch. A host can use a positive timeout, inspect progress
+and pass the **same array** back. Keep each task at a stable address until
+terminal. Only zero a fresh task, then set its slot. Descriptor zero is
+valid. No pointer to host storage is kept outside the task after return.
+
+| `timeout_ms` | Behavior |
+| --- | --- |
+| `-1` | Run until every task is terminal or the driver encounters an error. |
+| `0` | Register new readers and perform at most one nonblocking poll round. An interrupted poll returns `PENDING`. |
+| Positive | Use one monotonic deadline from entry, including registration, ready rounds and interrupted waits. Round remaining time up to milliseconds. |
+
+A round offers **one read syscall per ready task** in array order. A
+partial read, EINTR or EAGAIN consumes that turn. A completed record runs
+its Adamas handler before the next pull yields. POLLHUP and POLLERR also
+drive the reader so buffered bytes are processed before EOF. A deadline
+is checked between rounds. It cannot preempt a handler or bound ordinary
+file I/O. No callback runs on a separate thread.
+
+#### Ownership and outcomes
+
+The bound is `1..PUMP_MAX_TASKS` (64). Admission checks the entire array
+before any transfer, including the phase, active state address, prefix
+bounds, nonblocking read access and duplicate nonnegative numbers across new
+and active tasks. A separate zero-time poll probes only fresh nonnegative
+descriptors before transfer. It retries EINTR. An error returns
+`PUMP_POLL_FAILED` with the original errno, or EBADF for POLLNVAL.
+All slots remain with their current owners. A negative input follows the ordinary typed acquisition
+failure path. A valid transfer replaces its slot with -1. Pending results
+remain untouched. Completed entries retain their status and result across
+later calls, even if their former descriptor numbers are reused.
+
+| Driver return | What the host should do |
+| --- | --- |
+| `PUMP_DONE` | Inspect each task. All are terminal. An individual `PUMP_DONE` carries the Adamas result, including any mapped typed failure. |
+| `PUMP_PENDING` | Pass the array back to continue or cancel outstanding readers. |
+| `PUMP_INVALID` | Correct the array, count, state or timeout. Admission refused the batch without transferring any new slot. |
+| `PUMP_NOT_NONBLOCKING` | A flag check failed. Preflight transfers nothing. A failed recheck during dispatch preserves the pending task and any earlier progress. |
+| `PUMP_POLL_FAILED` or `PUMP_CLOCK_FAILED` | Inspect errno and the slots. A failed initial clock sample precedes transfer. After admission, pending tasks still own their descriptors. Retry or cancel them. |
+
+If the kernel reports POLLNVAL after transfer, that task becomes terminal with
+`PUMP_DESCRIPTOR_LOST` and result EBADF. The driver never reads or closes
+that number again and continues the other tasks. The host must still
+protect the descriptors against outside close, reuse and flag changes.
+A reused number alone cannot identify a file.
+
+To abandon unfinished work after a run, cancel each pending task, including
+those after a failed close. The result of cancellation is zero or errno.
+Both `PUMP_CANCELLED` and `PUMP_CLOSE_FAILED` are terminal.
+
+```c
+for (int i = 0; i < 2; ++i) {
+    struct pump_task *t = &tasks[i];
+    if (t->status == PUMP_PENDING)
+        t->status = pump(&t->state, PUMP_CANCEL, NULL, &t->result);
+}
+```
+
+#### Boundary and checks
+
+The loop is a hosted I/O driver. Its Adamas source keeps one statically
+checked suspension site. This driver cannot wait on channels or mix
+different exports. The separate [cooperative scheduler](ADAMAS_SCHEDULER_SDD.md)
+shares a ready queue between spawned tasks, channel waits, timers and
+owned nonblocking readers. It keeps the pump ABI intact.
+
+The [event loop spec](../spec/native/adamas_event_loop_spec.cr) covers
+64 live pipes, descriptor zero, a blocking producer, socket frame
+truncation at every byte, hot and idle readers, interrupted waits,
+clock and poll failures, invalidated watches, and descriptor replacement
+after failed closes. The [emitter](../src/adamas_v2/native/llvm_scalar_event_loop.cr)
+uses a fixed 64-entry stack watch array. The fixture objects import only
+`_read`, `_close`, `___error`, `_fcntl`, `_poll` and
+`_clock_gettime_nsec_np`. The external calls carry no `no alloc` or
+`no raise` proof. Re-run the loop, manual and synchronous descriptor
+specs after compiler, ABI, SDK or target changes.

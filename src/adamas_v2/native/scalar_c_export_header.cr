@@ -18,11 +18,48 @@ module AdamasV2
     @result_type : String
     @parameters : String
     @statuses : Array(Tuple(String, Int32))
+    getter? scheduled : Bool = false
+    @scheduled_write = false
 
-    def initialize(@name : String, abi : ScalarCExportABI, *, @descriptor : Bool = false)
+    SCHEDULER_STATUSES = %w(OK DEADLOCK CLOSED CANCELLED LIMIT INVALID IO SHORT OVERFLOW CLOCK CLOSE LOST)
+
+    def initialize(@name : String, *, scheduled_slots : Array(Int32))
+      @scheduled = true
+      @kind = ScalarExportKind::Scalar
+      @descriptor = false
+      @pending = nil
+      @result_type = "int32_t"
+      prefix = @name.underscore.upcase
+      @statuses = SCHEDULER_STATUSES.map_with_index { |status, index| {"#{prefix}_#{status}", index} }
+      @scheduled_write = scheduled_slots.any? { |access| access & 2 != 0 }
+      parameters = scheduled_slots.map do |access|
+        case access
+        when 0 then "int32_t"
+        when 1 then "int32_t * /* read */"
+        when 2 then "int32_t * /* write */"
+        when 3 then "int32_t * /* read/write */"
+        else        raise ArgumentError.new("invalid scheduler slot access")
+        end
+      end
+      parameters << "struct #{@name}_result *out"
+      @parameters = parameters.join(", ")
+    end
+
+    def initialize(@name : String, abi : ScalarCExportABI, *, @descriptor : Bool = false, @pending : ScalarPendingPlan? = nil)
       @kind = abi.kind
       @result_type = c_type(abi.result_type)
       @statuses = [] of Tuple(String, Int32)
+      if @pending
+        prefix = @name.underscore.upcase
+        {ScalarPendingPlan::Action, ScalarPendingPlan::Status}.each do |domain|
+          domain.values.each do |code|
+            @statuses << {"#{prefix}_#{code.to_s.underscore.upcase}", code.value}
+          end
+        end
+        @statuses << {"#{prefix}_MAX_TASKS", ScalarPendingPlan::MAX_TASKS}
+        @parameters = "struct #{@name}_state *state, int32_t action, int32_t *slot, int32_t *out"
+        return
+      end
       if map = abi.status_map
         prefix = @name.underscore.upcase
         @statuses << {"#{prefix}_OK", 0} << {"#{prefix}_INVALID_ARGUMENT", -1}
@@ -64,15 +101,26 @@ module AdamasV2
     end
 
     def syntax_probe : String
+      loop_probe = @pending ? "static int32_t (*const __adamas_loop_probe)(struct #{@name}_task *, int32_t, int32_t) = &#{@name}_run;\n" : ""
       <<-C
       #include "scalar_export.h"
       static #{@result_type} (*const __adamas_export_probe)(#{@parameters}) = &#{@name};
-
+      #{loop_probe}
       C
+    end
+
+    def symbols : Array(String)
+      @pending ? [@name, "#{@name}_run"] : [@name]
     end
 
     def name_probe : String
       String.build do |io|
+        # Match the POSIX headers used before scalar_export.h by the scheduler.
+        # Check generated status identifiers too, e.g. R_OK from access(2).
+        if @scheduled
+          io << "#ifndef _DARWIN_C_SOURCE\n#define _DARWIN_C_SOURCE\n#endif\n"
+          io << "#include <fcntl.h>\n#include <poll.h>\n#include <unistd.h>\n"
+        end
         STANDARD_HEADERS.each { |header| io << "#include <" << header << ".h>\n" }
         OPTIONAL_HEADERS.each { |header| write_optional_header(io, header) }
         io << "#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L\n"
@@ -100,11 +148,49 @@ module AdamasV2
           io << @statuses.map { |name, value| "  #{name} = #{value}" }.join(",\n")
           io << "\n};\n\n"
         end
-        if @descriptor
+        if @scheduled
+          io << "/* A run joins all tasks. Inspect value only on OK. detail reports the first\n"
+          io << " * failure and cleanup the first close errno. Exclusive nonblocking descriptor\n"
+          io << " * slots must be disjoint from out and each other. Transfer writes -1. */\n"
+          if @scheduled_write
+            io << "/* The host owns SIGPIPE policy. A cancelled or failed write can have sent a prefix. */\n"
+          end
+          io << "struct #{@name}_result { int32_t value, detail, cleanup; };\n"
+        elsif pending = @pending
+          io << "/* Zero once. Keep this opaque state exclusive at a stable address until terminal.\n"
+          io << " * START takes an exclusive descriptor slot with O_NONBLOCK set, replacing fd with -1.\n"
+          io << " * Negative input is unchanged and follows the typed acquisition failure path.\n"
+          io << " * Keep only a readiness watch on the fd. Do not close it or change flags.\n"
+          io << " * PENDING leaves out untouched. RESUME and CANCEL take a null slot.\n"
+          io << " * DONE publishes the program result. CANCELLED publishes 0, CLOSE_FAILED errno.\n"
+          io << " * All three are terminal. INVALID and NOT_NONBLOCKING leave inputs unchanged.\n"
+          io << " * NOT_NONBLOCKING means F_GETFL failed or the fd lacks nonblocking read access.\n"
+          io << " * State, slot and out must be disjoint. Always supply state and out. */\n"
+          io << "struct #{@name}_state { uint64_t opaque[#{pending.words}]; };\n"
+        elsif @descriptor
           io << "/* Pass an exclusive descriptor slot. On transfer, a nonnegative fd becomes -1.\n"
           io << " * Do not use or close the transferred fd. Negative input remains unchanged. */\n"
         end
         io << @result_type << " " << @name << "(" << @parameters << ");\n"
+        if @pending
+          io << <<-C
+
+          /* Zero each task once, then set slot. Keep the array exclusive and stationary.
+           * Run 1..#{ScalarPendingPlan::MAX_TASKS} tasks until all finish (-1), for one poll round (0), or until
+           * a shared timeout expires (>0 ms). Each ready task gets one read per round.
+           * Fresh fds must support poll. A failed admission probe leaves all slots unchanged.
+           * DONE means all terminal. PENDING preserves ownership. POLL_FAILED and CLOCK_FAILED
+           * set errno. A task reporting DESCRIPTOR_LOST is terminal with result EBADF.
+           * Inspect status and result per task. To cancel a pending task between runs,
+           * assign status from #{@name}(&task.state, #{@name.underscore.upcase}_CANCEL, NULL, &task.result). */
+          struct #{@name}_task {
+            struct #{@name}_state state;
+            int32_t slot, status, result;
+          };
+          int32_t #{@name}_run(struct #{@name}_task *tasks, int32_t count, int32_t timeout_ms);
+
+          C
+        end
       end
     end
 
@@ -126,9 +212,14 @@ module AdamasV2
     end
 
     private def identifiers : Array(String)
-      names = [@name]
+      names = symbols
       @statuses.each { |status| names << status[0] }
       names << "out" unless @statuses.empty?
+      names.concat(["#{@name}_result", "value", "detail", "cleanup"]) if @scheduled
+      if @pending
+        names.concat(["#{@name}_state", "#{@name}_task", "opaque", "state", "action", "slot",
+                      "status", "result", "tasks", "count", "timeout_ms"])
+      end
       if @kind.hosted_frame?
         names << HostedFrameABI::RESULT_TAG
         names.concat(HostedFrameABI::FIELDS.to_a)
@@ -138,7 +229,7 @@ module AdamasV2
     end
 
     private def ordinary_identifiers : Array(String)
-      names = [@name]
+      names = symbols
       @statuses.each { |status| names << status[0] }
       if @kind.hosted_frame?
         HostedFrameStatus.values.each { |status| names << status.c_name }

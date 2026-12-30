@@ -24,11 +24,14 @@ module AdamasV2
     end
 
     def validate!(header : ScalarCExportHeader, staging : String, span : SourceSpan) : Nil
+      # The scheduled name probe also includes POSIX declarations. Preserve
+      # the more specific libSystem diagnostic for functions such as close.
+      validate_system_symbol!(header.name, staging, span) if header.scheduled?
       syntax_probe_path = File.join(staging, "scalar_export_header_check.c")
       File.write(syntax_probe_path, header.syntax_probe)
       validate_headers!(header, syntax_probe_path, span)
       File.delete(syntax_probe_path)
-      validate_system_symbol!(header.name, staging, span)
+      header.symbols.each { |name| validate_system_symbol!(name, staging, span) } unless header.scheduled?
     rescue abort : NativeBackendAbort
       raise abort
     rescue Exception

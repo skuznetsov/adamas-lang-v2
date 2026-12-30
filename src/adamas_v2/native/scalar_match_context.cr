@@ -119,7 +119,7 @@ module AdamasV2
       return unless type.enum_value?
 
       name = case node.kind
-             when .read_bytes?
+             when .descriptor_read?
                if (candidate = @context.candidate) && candidate.result_type.try(&.enum_value?)
                  @context.result_name(candidate)
                end

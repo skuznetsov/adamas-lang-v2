@@ -1,0 +1,152 @@
+fun choice(mode : Int32) : Int32
+  a = Channel(Int32).new(2)
+  b = Channel(Int32).new(2)
+  c = Channel(Int32).new
+  if mode == 0
+    a.send(10)
+    a.send(20)
+    b.send(30)
+    b.send(40)
+    first = Channel.select(a, b)
+    arm = Channel.selected
+    empty = c.receive_for(0, 7)
+    second = Channel.select(a, b)
+    return first + arm + empty + second + Channel.selected
+  end
+  if mode == 1
+    worker = spawn do
+      sleep_ms(2)
+      b.send(9)
+      a.send(5)
+      0
+    end
+    first = Channel.select_for(3000, -1, a, b)
+    arm = Channel.selected
+    return first * 100 + arm * 10 + a.receive + worker.join
+  end
+  if mode == 2
+    first = Channel.select_for(2, 20, a, b)
+    arm = Channel.selected
+    a.send(6)
+    return first + arm + a.receive
+  end
+  if mode == 3
+    worker = spawn do
+      Channel.select(a, b)
+    end
+    yield_now()
+    worker.cancel
+    worker.cancel
+    a.send(17)
+    return a.receive
+  end
+  if mode == 4
+    worker = spawn do
+      c.send(12)
+      0
+    end
+    yield_now()
+    worker.cancel
+    return c.receive_for(0, 23)
+  end
+  if mode == 5
+    a.send(2147483647)
+    a.send(-2147483648)
+    a.close
+    a.close
+    return a.receive + a.receive + a.receive_or(43)
+  end
+  if mode == 6
+    worker = spawn do
+      c.receive_or(33)
+    end
+    yield_now()
+    c.close
+    return worker.join
+  end
+  if mode == 7
+    x = 11
+    worker = spawn do
+      sleep_ms(1)
+      x
+    end
+    x = 31
+    other = spawn do
+      worker.join
+    end
+    return x + other.join
+  end
+  if mode == 8
+    spinner = spawn do
+      while true
+        yield_now()
+      end
+    end
+    result = c.receive_for(3, 70)
+    spinner.cancel
+    return result
+  end
+  if mode == 9
+    if false && c.receive == 5 || true
+      return Channel.selected
+    end
+  end
+  if mode == 10
+    return Channel.select(a, a)
+  end
+  if mode == 11
+    c.close
+    return c.receive
+  end
+  if mode == 12
+    worker = spawn do
+      c.send(1)
+    end
+    yield_now()
+    c.close
+    return 100
+  end
+  if mode == 13
+    worker = spawn do
+      c.receive
+    end
+    return 10
+  end
+  if mode == 14
+    worker = spawn do
+      sleep_ms(5000)
+    end
+    worker.cancel
+    return worker.join
+  end
+  if mode == 15
+    return c.receive_for(-1, 25)
+  end
+  if mode == 16
+    worker = spawn do
+      mode * 2147483647
+    end
+    return 99
+  end
+  if mode == 17
+    c.close
+    c.send(5)
+  end
+  if mode == 18
+    i = 0
+    while i < 64
+      task = spawn do
+        13
+      end
+      i += 1
+    end
+  end
+  if mode == 19
+    i = 0
+    while i < 62
+      ch = Channel(Int32).new
+      i += 1
+    end
+  end
+  0
+end

@@ -8,6 +8,7 @@ require "./scalar_contracts"
 require "./scalar_scope"
 require "./scalar_owned"
 require "./scalar_descriptor"
+require "./scalar_pending"
 require "./hosted_frame_abi"
 
 module AdamasV2
@@ -139,6 +140,7 @@ module AdamasV2
     BorrowedInt32Store
     TakeFd
     ReadBytes
+    AwaitBytes
     CloseFd
     DeferCall
     OwnCursor
@@ -176,7 +178,11 @@ module AdamasV2
     end
 
     def descriptor? : ::Bool
-      take_fd? || read_bytes? || close_fd?
+      take_fd? || descriptor_read? || close_fd?
+    end
+
+    def descriptor_read? : ::Bool
+      read_bytes? || await_bytes?
     end
 
     def export_call_result : ScalarValueType?
@@ -187,7 +193,7 @@ module AdamasV2
       when .try_read_u16_be?, .take_u16_be?                 then ScalarValueType::UInt32
       when .u_int32_to_u_int64?                             then ScalarValueType::UInt64
       when .borrowed_int32_load?, .take_fd?, .close_fd?     then ScalarValueType::Int32
-      when .read_bytes?                                     then ScalarValueType::EnumValue
+      when .descriptor_read?                                then ScalarValueType::EnumValue
       when .frame_stage_output?, .borrowed_int32_store?     then ScalarValueType::NoValue
       end
     end
@@ -195,7 +201,7 @@ module AdamasV2
     def export_call_operands : Tuple(ScalarValueType) | Tuple(ScalarValueType, ScalarValueType) | Tuple(ScalarValueType, ScalarValueType, ScalarValueType)
       case self
       when .borrowed_int32_load?, .take_fd? then {ScalarValueType::BorrowedInt32}
-      when .read_bytes?, .close_fd?         then {ScalarValueType::Int32}
+      when .descriptor_read?, .close_fd?    then {ScalarValueType::Int32}
       when .borrowed_int32_store?           then {ScalarValueType::BorrowedInt32, ScalarValueType::Int32}
       when .byte_count_from_u_int64?        then {ScalarValueType::UInt64}
       when .try_read_u16_be?                then {ScalarValueType::BorrowedBytes, ScalarValueType::ByteOffset, ScalarValueType::Int32}

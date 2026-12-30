@@ -1,0 +1,33 @@
+def observe(control : Channel(Tuple(Task, Channel(Int32)))) : Int32
+  job = control.receive
+  job[1].send(40)
+  job[0].join + 2
+end
+
+fun handles(mode : Int32) : Int32 no alloc
+  ch = Channel(Int32).new
+  if mode == 1
+    self_ref = Channel(Task).new
+    task = spawn do
+      self_ref.receive.join
+    end
+    self_ref.send(task)
+    return task.join
+  end
+  if mode == 2
+    pending = Channel(Task).new(1)
+    waiter = spawn do
+      ch.receive
+    end
+    pending.send(waiter)
+    pending.receive.cancel
+    return waiter.join
+  end
+  control = Channel(Tuple(Task, Channel(Int32))).new
+  consumer = spawn observe(control)
+  producer = spawn do
+    ch.receive
+  end
+  control.send({producer, ch})
+  consumer.join
+end

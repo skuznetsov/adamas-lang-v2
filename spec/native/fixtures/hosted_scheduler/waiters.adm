@@ -1,0 +1,101 @@
+fun queueing(mode : Int32) : Int32
+  ch = Channel(Int32).new
+  ready = Channel(Int32).new(1)
+  if mode == 0
+    a = spawn do
+      ch.send(1)
+    end
+    b = spawn do
+      ch.send(2)
+    end
+    c = spawn do
+      ch.send(3)
+    end
+    b.cancel
+    return ch.receive * 10 + ch.receive + ch.receive_for(0, 0)
+  end
+  if mode == 1
+    a = spawn do
+      ch.receive
+    end
+    b = spawn do
+      ch.receive
+    end
+    c = spawn do
+      ch.receive
+    end
+    b.cancel
+    ch.send(1)
+    ch.send(3)
+    return a.join * 10 + c.join
+  end
+  if mode == 2
+    a = spawn do
+      ch.receive_or(10)
+    end
+    b = spawn do
+      ch.receive_or(3)
+    end
+    ch.close
+    ch.close
+    return a.join + b.join
+  end
+  if mode == 3
+    waiter = spawn do
+      ch.receive
+    end
+    joiner = spawn do
+      waiter.join_for(2147483647, 0)
+    end
+    joiner.cancel
+    ch.send(13)
+    return waiter.join
+  end
+  if mode == 4
+    waiter = spawn do
+      ch.receive
+    end
+    joiner = spawn do
+      waiter.join
+    end
+    waiter.cancel
+    return 0
+  end
+  if mode == 5
+    a = spawn do
+      ch.receive_or(10)
+    end
+    b = spawn do
+      Channel.select(ch, ready)
+    end
+    ch.close
+    return 0
+  end
+  if mode == 6
+    ch.close
+    ready.send(13)
+    return Channel.select(ch, ready)
+  end
+  if mode == 7
+    ch.close
+    ready.send(13)
+    return Channel.select(ready, ch)
+  end
+  if mode == 8
+    a = spawn do
+      ch.send(1)
+    end
+    b = spawn do
+      if ch.send_for(2, 2)
+        return 99
+      end
+      0
+    end
+    c = spawn do
+      ch.send(3)
+    end
+    expired = b.join
+    return expired + ch.receive * 10 + ch.receive + ch.receive_for(0, 0)
+  end
+  0
+end

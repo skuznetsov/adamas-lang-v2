@@ -1,0 +1,47 @@
+fun waits(mode : Int32) : Int32
+  ch = Channel(Int32).new(mode)
+  if mode == 0
+    if ch.send_for(9, 2)
+      return -1
+    end
+    if ch.send_for(10, 0)
+      return -2
+    end
+    return ch.receive_for(0, 42)
+  end
+  if mode == 1
+    ch.send(10)
+    receiver = spawn do
+      sleep_ms(2)
+      ch.receive
+    end
+    if ch.send_for(32, 2000)
+      return receiver.join + ch.receive
+    end
+    return -3
+  end
+  if mode == 2
+    worker = spawn do
+      ch.receive
+    end
+    a = worker.join_for(0, 20)
+    b = worker.join_for(2, 21)
+    ch.send(1)
+    return a + b + worker.join_for(2000, 0)
+  end
+  if mode == 3
+    if ch.send_for(42, 0)
+      return ch.receive
+    end
+  end
+  if mode == 4
+    ch.send_for(17, -1)
+  end
+  if mode == 5
+    worker = spawn do
+      1
+    end
+    return worker.join_for(-1, 42)
+  end
+  0
+end

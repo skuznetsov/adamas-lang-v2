@@ -1,0 +1,41 @@
+struct Reading
+  getter word : Int32
+  getter valid : Bool
+  getter serial : UInt64
+
+  def initialize(@word : Int32, @valid : Bool, @serial : UInt64)
+  end
+end
+
+def read_word(slot : BorrowedInt32, dest : Channel(Reading)) : Int32
+  word = slot.await_bytes(2)
+  dest.send(Reading.new(word, word >= 0, 4294967297_u64))
+  word
+end
+
+fun race(left : BorrowedInt32, right : BorrowedInt32) : Int32
+  a = Channel(Reading).new
+  b = Channel(Reading).new
+  first = spawn read_word(left, a)
+  second = spawn do
+    child = spawn read_word(right, b)
+    child.join
+  end
+  busy = spawn do
+    while true
+      yield_now()
+    end
+  end
+  fallback = Reading.new(-1, false, 0_u64)
+  result = Channel.select_for(3000, fallback, a, b)
+  arm = Channel.selected
+  busy.cancel
+  first.cancel
+  if arm != 1 || !result.valid || result.serial != 4294967297_u64
+    return -2
+  end
+  if second.join != result.word
+    return -3
+  end
+  result.word
+end

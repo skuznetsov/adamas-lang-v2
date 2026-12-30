@@ -29,6 +29,13 @@ module AdamasV2
       unless !@owned && node.children == [plan.read, plan.close]
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "invalid owned cursor registration")
       end
+      if @pending_owner
+        # The validated loop resumes before the first pull. Reload the
+        # handle on both paths without replaying the transfer or setup.
+        @lines << "  br label %pending.continue"
+        emit_label("pending.continue")
+        @lines << "  store i64 1, ptr %pending.state, align 8"
+      end
       # Both adapters have the same checked slots and parameter types.
       @owned_args = @tree.resolve(plan.read).children.map do |ref|
         value = emit_value(ref).not_nil!
@@ -151,6 +158,7 @@ module AdamasV2
       target = resolve_call_entry(@tree.resolve(plan.read))
       args = @owned_args.not_nil!.dup
       args << "ptr %owned.read.out" << "ptr %owned.read.err"
+      args << "ptr %pending.buffer" << "ptr %pending.position" << "ptr %pending.budget" if @pending_owner
       id = owned_label_id
       closed = temp
       @lines << "  #{closed} = load i1, ptr %owned.closed, align 1"
@@ -162,7 +170,13 @@ module AdamasV2
       @lines << "    i2 0, label %owned.pull.success.#{id}"
       @lines << "    i2 1, label %owned.pull.failed.#{id}"
       @lines << "    i2 2, label %owned.pull.overflow.#{id}"
+      @lines << "    i2 3, label %owned.pull.pending.#{id}" if @pending_owner
       @lines << "  ]"
+      if @pending_owner
+        emit_label("owned.pull.pending.#{id}")
+        @lines << "  store i64 2, ptr %pending.state, align 8"
+        @lines << "  ret i2 3"
+      end
       emit_label("owned.pull.success.#{id}")
       step = owned_load(ScalarValueType::EnumValue, "%owned.read.out")
       tag = emit_enum_tag(step)

@@ -1,0 +1,21 @@
+fun words(x : Int32) : Int32 no alloc
+  ch = Channel(Tuple(UInt8, UInt32, Int64, UInt64, Float32, Float64, Char, String, Bool, Nil)).new
+  data = {255_u8, 4294967295_u32, -8589934591_i64, 8589934591_u64, 0.25_f32, -2.5, 'Z', "line\n2", true, nil}
+  worker = spawn do
+    ch.send(data)
+    0
+  end
+  received = ch.receive
+  if received != data || received[7] != "line\n2" || received[2] == 1_i64
+    return -1
+  end
+  batches = Channel(StaticArray(Int32, 3)).new(1)
+  batches.send(StaticArray(Int32, 3).new(x))
+  relay = Channel(Channel(StaticArray(Int32, 3))).new(1)
+  relay.send(batches)
+  row = relay.receive.receive
+  if row[0] != x || row[2] != x
+    return -2
+  end
+  worker.join + row[1]
+end

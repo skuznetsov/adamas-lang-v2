@@ -1,0 +1,342 @@
+module AdamasV2
+  # Types are interned per program. Layout equality alone never licenses a
+  # transfer. Only compiler-created, invocation-local channels carry handles.
+  class SchedulerValueType
+    getter name : String
+    getter width : Int32
+    getter element : SchedulerValueType?
+    getter fields : Array(SchedulerValueType)
+    getter readers = {} of String => Int32
+    getter variants : Hash(String, Array(SchedulerValueType))
+    getter alternatives : Array(SchedulerValueType)
+    getter? indexed : ::Bool
+
+    def initialize(@name : String, @width = 1, *, @element = nil, @fields = [] of SchedulerValueType,
+                   @variants = {} of String => Array(SchedulerValueType), @indexed = false,
+                   @alternatives = [] of SchedulerValueType)
+    end
+
+    Int        = SchedulerValueType.new("Int32")
+    Bool       = SchedulerValueType.new("Bool")
+    Task       = SchedulerValueType.new("Task")
+    Descriptor = SchedulerValueType.new("BorrowedInt32")
+    Unit       = SchedulerValueType.new("Unit")
+
+    def int? : ::Bool
+      self == Int
+    end
+
+    def bool? : ::Bool
+      self == Bool
+    end
+
+    def descriptor? : ::Bool
+      self == Descriptor
+    end
+
+    def task? : ::Bool
+      self == Task
+    end
+
+    def unit? : ::Bool
+      self == Unit
+    end
+
+    def channel? : ::Bool
+      !@element.nil?
+    end
+
+    def to_s(io : IO) : Nil
+      io << @name
+    end
+  end
+
+  private class SchedulerProgram
+    private alias Kind = SchedulerValueType
+
+    private record Declaration, node : SyntaxNode, parameters : Array(String),
+      fields : Hash(String, SyntaxNode), readers : Hash(String, Tuple(String, SyntaxNode))
+
+    @types : Hash(String, Kind) = {
+      "Int32" => Kind::Int, "Bool" => Kind::Bool, "Task" => Kind::Task, "Int64" => Kind.new("Int64", 2),
+      "UInt8" => Kind.new("UInt8"), "UInt32" => Kind.new("UInt32"), "UInt64" => Kind.new("UInt64", 2),
+      "Float32" => Kind.new("Float32"), "Float64" => Kind.new("Float64", 2),
+      "String" => Kind.new("String"), "Char" => Kind.new("Char"), "Nil" => Kind.new("Nil"),
+    }
+    @aliases = {} of String => SyntaxNode
+    @declarations = {} of String => Declaration
+    @passive = Set(NodeRef).new
+    @building = Set(String).new
+    @tags = {} of Kind => Int32
+    @strings = {} of String => Int32
+
+    def declaration?(tree : SyntaxTree, ref : NodeRef) : Bool
+      tree.same?(@tree) && @passive.includes?(ref)
+    end
+
+    private def register_declarations(nodes : Array(SyntaxNode)) : Array(SyntaxNode)
+      body = [] of SyntaxNode
+      nodes.each do |node|
+        unless node.kind.class_def? || node.kind.enum_def? || node.kind.type_alias?
+          body << node
+          next
+        end
+        parts = children(node)
+        name = simple_name(parts.shift)
+        if @types.has_key?(name) || @declarations.has_key?(name) || @aliases.has_key?(name) ||
+           name.in?("Union", "Channel", "BorrowedInt32", "Tuple", "StaticArray", "Unit", "Array", "Slice", "Pointer")
+          reject(node, "duplicate or reserved scheduled type '#{name}'")
+        end
+        if node.kind.type_alias?
+          reject(node, "expected a simple scheduled type alias") unless parts.size == 1
+          @aliases[name] = parts.first
+          @passive << node.ref
+          next
+        end
+        params = [] of String
+        fields = {} of String => SyntaxNode
+        readers = {} of String => Tuple(String, SyntaxNode)
+        if node.kind.enum_def?
+          reject(node, "scheduled enums require implicit ordinal tags") unless parts.size == 1 && parts.first.kind.enum_body?
+          names = Set(String).new
+          children(parts.first).each do |member|
+            unless member.kind.enum_member? && names.add?(member.name.not_nil!) &&
+                   (member.child_count == 0 || member.value == "payload")
+              reject(member, "expected a distinct scheduled variant without an explicit tag")
+            end
+            field_names = Set(String).new
+            children(member).each do |field|
+              unless field.kind.enum_payload_field? && field.child_count == 1 && field_names.add?(field.name.not_nil!)
+                reject(field, "expected distinct typed variant fields")
+              end
+            end
+            @passive << member.ref
+          end
+          reject(node, "empty scheduled enum") if names.empty?
+        else
+          if !node.is_struct || node.is_abstract
+            unproven(node, "reference type '#{name}' has no by-value layout") if @no_alloc
+            reject(node, "scheduled messages require a concrete value struct")
+          end
+          if parts.size == 2 && parts.first.kind.type_parameter_list?
+            children(parts.shift).each do |param|
+              key = param.name
+              reject(param, "expected a distinct type parameter") unless param.kind.type_parameter? && param.child_count == 0 && key && !params.includes?(key)
+              params << key
+            end
+          end
+          reject(node, "expected a plain scheduled struct") unless parts.size == 1 && parts.first.kind.nominal_body?
+          children(parts.first).each { |member| record_member(member, fields, readers) }
+          reject(node, "scheduled structs require a typed field initializer") if fields.empty?
+        end
+        @declarations[name] = Declaration.new(node, params, fields, readers)
+      end
+      @aliases.each { |name, type| resolve_alias(type, name) }
+      @declarations.each do |name, decl|
+        nominal(decl.node, name, [] of Kind) if decl.parameters.empty?
+      end
+      body
+    end
+
+    private def record_member(member : SyntaxNode, fields : Hash(String, SyntaxNode),
+                              readers : Hash(String, Tuple(String, SyntaxNode))) : Nil
+      parts = children(member)
+      if member.kind.call? && member.name == "getter" && member.call_form == CallForm::ImplicitArguments &&
+         parts.size == 1 && parts.first.kind.type_declaration? && parts.first.child_count == 2
+        field, type = children(parts.first)
+        reject(member, "a getter must name a stored field") unless field.kind.var? && (name = field.name) && !readers.has_key?(name)
+        readers[name] = {name, type}
+        @passive << member.ref << parts.first.ref
+        return
+      end
+      unless member.kind.method_def? && parts.size == 2 && parts.first.kind.method_signature? &&
+             parts.last.kind.method_body? && (name = member.name) && !member.visibility
+        reject(member, "scheduled structs admit only an empty initializer and field getters")
+      end
+      params = children(parts.first)
+      values = children(parts.last)
+      if name == "initialize"
+        unless fields.empty? && !params.empty? && values.empty?
+          unproven(member, "an executable initializer can hide allocations") if @no_alloc
+          reject(member, "a scheduled struct requires one empty field initializer")
+        end
+        params.each do |param|
+          key = param.name
+          unless param.kind.instance_variable_parameter? && param.child_count == 1 && key &&
+                 !param.external_parameter_name && !fields.has_key?(key)
+            reject(param, "expected a distinct typed instance field parameter")
+          end
+          fields[key] = children(param).first
+        end
+      elsif params.size == 1 && values.size == 1 && values.first.kind.instance_variable? &&
+            !readers.has_key?(name) && (field = values.first.name)
+        readers[name] = {field.lchop("@"), params.first}
+      else
+        reject(member, "a scheduled getter must read exactly one stored field")
+      end
+    end
+
+    private def simple_name(node : SyntaxNode) : String
+      reject(node, "expected an unqualified scheduled type") unless node.kind.path? && !node.path_is_absolute && node.child_count == 1
+      children(node).first.name.not_nil!
+    end
+
+    private def resolve_type(node : SyntaxNode, vars = {} of String => Kind, depth = 0) : Kind
+      reject(node, "scheduled type exceeds 32 levels") if depth >= 32
+      reject(node, "too many distinct scheduled types") if @types.size >= 4096
+      if node.kind.path?
+        name = simple_name(node)
+        if kind = vars[name]? || @types[name]?
+          return kind
+        end
+        return resolve_alias(node, name) if @aliases.has_key?(name)
+        return nominal(node, name, [] of Kind)
+      end
+      if node.kind.tuple_type? || node.kind.union_type? || node.kind.nilable_type?
+        args = children(node).map { |part| resolve_type(part, vars, depth + 1) }
+        return tuple_type(node, args) if node.kind.tuple_type?
+        args << @types["Nil"] if node.kind.nilable_type?
+        return union_type(node, args)
+      end
+      if node.kind.static_array_type?
+        parts = children(node)
+        return fixed_array(node, resolve_type(parts.first, vars, depth + 1), parts.last)
+      end
+      unless (node.kind.generic_type? || node.kind.generic_application?) && node.child_count >= 2
+        reject(node, "expected a finite scheduled value type")
+      end
+      parts = children(node)
+      name = simple_name(parts.shift)
+      if name == "StaticArray" && parts.size == 2
+        return fixed_array(node, resolve_type(parts.first, vars, depth + 1), parts.last)
+      end
+      args = parts.map { |part| resolve_type(part, vars, depth + 1) }
+      case name
+      when "Tuple"
+        tuple_type(node, args)
+      when "Channel"
+        reject(node, "expected Channel(T) with one element type") unless args.size == 1
+        key = application(node, name, args)
+        @types[key] ||= Kind.new(key, element: args.first)
+      else
+        nominal(node, name, args)
+      end
+    end
+
+    private def application(node : SyntaxNode, name : String, args : Array(Kind)) : String
+      return name if args.empty?
+      reject(node, "scheduled type expression is too large") if args.size > 64 || args.sum(&.name.bytesize) > 4096
+      "#{name}(#{args.join(",")})"
+    end
+
+    private def words(node : SyntaxNode, fields : Array(Kind)) : Int32
+      count = 0
+      fields.each do |field|
+        count += field.width
+        reject(node, "a scheduled value exceeds 64 words") if count > 64
+      end
+      count
+    end
+
+    private def tuple_type(node : SyntaxNode, args : Array(Kind)) : Kind
+      if args.empty? || args.any? { |kind| kind.descriptor? || kind.unit? }
+        reject(node, "a tuple needs copyable scheduled values")
+      end
+      key = application(node, "Tuple", args)
+      @types[key] ||= Kind.new(key, words(node, args), fields: args, indexed: true)
+    end
+
+    private def fixed_array(node : SyntaxNode, element : Kind, size : SyntaxNode) : Kind
+      n = size.integer_literal.try(&.int32_value)
+      reject(size, "a static message array requires 1..64 words") unless n && n.in?(1..(64 // element.width))
+      key = "StaticArray(#{element},#{n})"
+      @types[key] ||= Kind.new(key, element.width * n, fields: Array.new(n, element), indexed: true)
+    end
+
+    private def nominal(node : SyntaxNode, name : String, args : Array(Kind)) : Kind
+      decl = @declarations[name]?
+      unless decl
+        unproven(node, "'#{name}' lacks a proven by-value layout") if @no_alloc
+        reject(node, "'#{name}' is not a copyable scheduled value type")
+      end
+      reject(node, "wrong number of type arguments for '#{name}'") unless args.size == decl.parameters.size
+      key = application(node, name, args)
+      if known = @types[key]?
+        return known
+      end
+      reject(node, "recursive or excessively deep scheduled layout '#{name}'") if @building.size >= 32 || !@building.add?(key)
+      vars = decl.parameters.zip(args).to_h
+      if decl.node.kind.enum_def?
+        variants = {} of String => Array(Kind)
+        width = 1
+        children(children(decl.node).last).each do |member|
+          payload = children(member).map { |field| resolve_type(children(field).first, vars) }
+          variants[member.name.not_nil!] = payload
+          width = Math.max(width, words(member, payload) + 1)
+        end
+        reject(node, "a scheduled variant exceeds 64 words including its tag") if width > 64
+        kind = Kind.new(key, width, variants: variants)
+      else
+        fields = decl.fields.values.map { |type| resolve_type(type, vars) }
+        kind = Kind.new(key, words(node, fields), fields: fields)
+        decl.readers.each do |reader, info|
+          field, type = info
+          index = decl.fields.keys.index(field)
+          reject(type, "getter does not match its stored field") unless index && resolve_type(type, vars) == fields[index]
+          kind.readers[reader] = index
+        end
+      end
+      @building.delete(key)
+      @types[key] = kind
+    end
+
+    private def variant_path(node : SyntaxNode) : Tuple(Kind, String)
+      reject(node, "expected Enum::Variant") unless node.kind.path? && !node.path_is_absolute && node.child_count == 2
+      owner, key = children(node).map(&.name.not_nil!)
+      kind = @types[owner]?
+      reject(node, "unknown scheduled variant #{owner}::#{key}") unless kind && kind.variants.has_key?(key)
+      {kind, key}
+    end
+
+    private def variant_value(node : SyntaxNode, path : SyntaxNode, args : Array(SyntaxNode)) : Value
+      kind, key = variant_path(path)
+      types = kind.variants[key]
+      payload = arguments(node, types, args)
+      tag = kind.variants.keys.index(key).not_nil!
+      Value.new([tag.to_s] + payload + Array.new(kind.width - 1 - payload.size, "0"), kind)
+    end
+
+    private def arguments(node : SyntaxNode, types : Array(Kind), args : Array(SyntaxNode)) : Array(String)
+      reject(node, "wrong number of scheduled value fields") unless types.size == args.size
+      args.map_with_index { |arg, i| typed_value(arg, types[i]).words }.flatten
+    end
+
+    private def project_field(node : SyntaxNode, object : Value, index : Int32) : Value
+      fields = object.kind.fields
+      reject(node, "index outside scheduled value") unless index >= 0 && index < fields.size
+      offset = fields.first(index).sum(&.width)
+      kind = fields[index]
+      Value.new(object.words[offset, kind.width], kind)
+    end
+
+    private def frame_value(slot : Int32, kind : Kind) : Value
+      Value.new(Array.new(kind.width) { |i| "t->v[#{slot + i}]" }, kind, kind.descriptor? ? slot : nil)
+    end
+
+    private def assign_value(slot : Int32, value : Value) : String
+      return "t->v[#{slot}] = #{value.code};" if value.kind.width == 1
+      "#{pack(value)}ad_copy(&t->v[#{slot}], buffer, #{value.kind.width});"
+    end
+
+    # Explicit stores snapshot overlapping source words without introducing
+    # hidden memcpy calls for constant aggregate initializers.
+    private def pack(value : Value) : String
+      value.words.map_with_index { |word, i| "buffer[#{i}] = #{word}; " }.join
+    end
+
+    private def transport(kind : Kind) : String
+      tag = @tags[kind] ||= @tags.size + 1
+      "#{tag}, #{kind.width}"
+    end
+  end
+end

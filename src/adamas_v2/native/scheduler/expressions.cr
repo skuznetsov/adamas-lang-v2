@@ -1,0 +1,298 @@
+module AdamasV2
+  private class SchedulerProgram
+    private def local(node : SyntaxNode) : Value
+      binding = @frame.locals[node.name]?
+      reject(node, "unknown or uninitialized scheduled local '#{node.name}'") unless binding
+      slot = binding.slot if binding.kind.descriptor?
+      if slot && @frame.moved.includes?(slot)
+        reject(node, "a moved descriptor cannot be used again")
+      end
+      frame_value(binding.slot, binding.kind)
+    end
+
+    private def typed_value(node : SyntaxNode, kind : Kind) : Value
+      coerce(node, expression(node), kind)
+    end
+
+    private def integer(node : SyntaxNode) : String
+      typed_value(node, Kind::Int).code
+    end
+
+    private def condition(node : SyntaxNode) : String
+      typed_value(node, Kind::Bool).code
+    end
+
+    private def output(node : SyntaxNode, kind : Kind = Kind::Int, & : Int32 -> String) : Value
+      dst = allocate(node, kind)
+      emit(yield dst)
+      frame_value(dst, kind)
+    end
+
+    private def effect(action : String) : Value
+      emit(action)
+      Value.new("0", Kind::Unit)
+    end
+
+    private def expression(node : SyntaxNode) : Value
+      args = children(node)
+      case node.kind
+      when .var?
+        return local(node)
+      when .number_literal?
+        return number_value(node)
+      when .string_literal?, .char_literal?
+        return text_value(node)
+      when .is_a_predicate?, .nil_predicate?
+        return type_test(node, expression(args.first))
+      when .nil_literal?
+        return Value.new("0", @types["Nil"])
+      when .tuple_literal?
+        values = args.map { |arg| expression(arg) }
+        return Value.new(values.flat_map(&.words), tuple_type(node, values.map(&.kind)))
+      when .variant_application?
+        return variant_value(node, args.shift, args)
+      when .path?
+        return variant_value(node, node, [] of SyntaxNode)
+      when .bool_literal?
+        return Value.new(node.value == "true" ? "1" : "0", Kind::Bool)
+      when .expressions_paren?
+        return expression(args.first) if args.size == 1
+      when .not?
+        return Value.new("(!#{condition(args.first)})", Kind::Bool)
+      when .and?, .or?
+        lhs = condition(args.first)
+        dst = allocate(node)
+        branch = reserve
+        @frame.depth += 1
+        rhs = condition(args.last)
+        @frame.depth -= 1
+        emit("t->v[#{dst}] = #{rhs};")
+        test = node.kind.and? ? "t->v[#{dst}]" : "!t->v[#{dst}]"
+        @cases[branch] = "t->v[#{dst}] = #{lhs}; t->pc = #{test} ? #{branch + 1} : #{@cases.size};"
+        return Value.new("t->v[#{dst}]", Kind::Bool)
+      when .call_with_block?
+        call, block = args
+        if call.name == "spawn" && call.child_count == 0 && call.call_form.in?(CallForm::Implicit, CallForm::ParenthesizedDirect) &&
+           block.kind.block? && block.block_parameters.empty?
+          return spawn_block(block)
+        end
+      when .call?
+        case node.call_form
+        when CallForm::Operator
+          if args.size == 2
+            left = expression(args[0])
+            right = expression(args[1])
+            return arithmetic(node, left, right)
+          end
+        when CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect
+          return spawn_worker(args.first) if node.name == "spawn" && args.size == 1
+          if node.name == "sleep_ms" && args.size == 1
+            ms = timeout(args.first)
+            return effect("ad_sleep(r, t, #{ms});")
+          end
+          return effect("") if node.name == "yield_now" && args.empty?
+        when CallForm::IndexRead
+          if node.name == "[]" && args.size == 2
+            value = expression(args.first)
+            index = args.last.integer_literal.try(&.int32_value)
+            reject(node, "scheduled indexing requires a tuple or static array and a constant Int32") unless value.kind.indexed? && index
+            return project_field(node, value, index)
+          end
+        when CallForm::Receiver, CallForm::ReceiverParenthesized
+          return receiver_call(node, args.shift, args)
+        end
+      end
+      unproven(node, "unverified expression '#{node.name || node.kind}'") if @no_alloc
+      reject(node, "unsupported scheduled expression '#{node.name || node.kind}'")
+    end
+
+    private def arithmetic(node : SyntaxNode, a : Value, b : Value) : Value
+      op = node.name
+      if op.in?("==", "!=") && a.kind != b.kind
+        if !a.kind.alternatives.empty?
+          b = coerce(node, b, a.kind)
+        elsif !b.kind.alternatives.empty?
+          a = coerce(node, a, b.kind)
+        end
+      end
+      if op.in?("==", "!=") && a.kind == b.kind && !a.kind.unit? && !a.kind.descriptor? && !a.kind.task? && !a.kind.channel?
+        # Every value has canonical words, including inactive enum padding.
+        comparison = a.words.zip(b.words).map { |x, y| "((#{x}) #{op} (#{y}))" }
+        return Value.new("(#{comparison.join(op == "==" ? " && " : " || ")})", Kind::Bool)
+      end
+      unless a.kind.int? && b.kind.int?
+        reject(node, "scheduled arithmetic requires Int32 operands")
+      end
+      case op
+      when "==", "!=", "<", "<=", ">", ">="
+        Value.new("(#{a.code} #{op} #{b.code})", Kind::Bool)
+      when "+", "-", "*"
+        builtin = {"+" => "add", "-" => "sub", "*" => "mul"}[op]
+        output(node) do |dst|
+          "if (__builtin_#{builtin}_overflow(#{a.code}, #{b.code}, &t->v[#{dst}])) ad_fail(r, AD_OVERFLOW, 0);"
+        end
+      else
+        reject(node, "unsupported scheduled operator '#{op}'")
+      end
+    end
+
+    private def receiver_call(node : SyntaxNode, receiver : SyntaxNode, args : Array(SyntaxNode)) : Value
+      if (receiver.kind.generic_application? || receiver.kind.path?) && node.name == "new"
+        kind = resolve_type(receiver)
+        if element = kind.element
+          reject(node, "expected Channel(T).new with optional capacity") unless args.size <= 1
+          capacity = args.empty? ? "0" : integer(args.first)
+          return output(node, kind) { |dst| "ad_channel_new(r, t, #{capacity}, #{transport(element)}, #{dst});" }
+        end
+        if kind.indexed? && kind.name.starts_with?("StaticArray(") && args.size == 1
+          fill = typed_value(args.first, kind.fields.first)
+          return Value.new(fill.words * kind.fields.size, kind)
+        end
+        reject(node, "expected a scheduled field constructor") if kind.indexed? || kind.fields.empty?
+        return Value.new(arguments(node, kind.fields, args), kind)
+      end
+      if path?(receiver, "Channel")
+        if node.name == "selected" && args.empty?
+          return output(node) { |dst| "t->v[#{dst}] = t->selected;" }
+        end
+        if node.name.in?("select", "select_for")
+          timed = node.name == "select_for"
+          reject(node, "Channel.select_for requires milliseconds, fallback and channels") if timed && args.size < 3
+          ms = timed ? timeout(args.shift) : nil
+          fallback = timed ? expression(args.shift) : nil
+          reject(node, "a receive choice requires 1..8 channels") unless args.size.in?(1..8)
+          channels = args.map { |arg| expression(arg) }
+          kind = channels.first.kind
+          element = kind.element
+          reject(node, "a receive choice requires channels of the same type") unless element && channels.all? { |channel| channel.kind == kind }
+          fallback = coerce(node, fallback, element) if fallback
+          return receive(node, element, channels.map(&.code), ms, fallback, false)
+        end
+        reject(node, "unknown scheduled Channel operation")
+      end
+      object = expression(receiver)
+      id = object.code
+      if args.empty? && (index = object.kind.readers[node.name]?)
+        return project_field(node, object, index)
+      end
+      case object.kind
+      when .channel?
+        element = object.kind.element.not_nil!
+        case node.name
+        when "send", "send_for"
+          timed = node.name == "send_for"
+          reject(node, "expected a message and optional timeout") unless args.size == (timed ? 2 : 1)
+          value = typed_value(args.first, element)
+          ms = timed ? timeout(args.last) : nil
+          prefix = "#{guard_timeout(ms)}#{pack(value)}ad_send(r, t, #{id}, #{transport(element)}, buffer, #{ms || -1}, "
+          return output(node, Kind::Bool) { |dst| "#{prefix}#{dst});" } if timed
+          return effect("#{prefix}-1);")
+        when "receive"
+          return receive(node, element, [id], nil, nil, false) if args.empty?
+        when "receive_or"
+          return receive(node, element, [id], nil, typed_value(args.first, element), true) if args.size == 1
+        when "receive_for"
+          return receive(node, element, [id], timeout(args.first), typed_value(args.last, element), false) if args.size == 2
+        when "close"
+          return effect("ad_close(r, #{id});") if args.empty?
+        end
+      when .task?
+        if node.name == "join" && args.empty?
+          return output(node) { |dst| "ad_join(r, t, #{id}, #{dst}, -1, 0);" }
+        end
+        if node.name == "join_for" && args.size == 2
+          ms = timeout(args.first)
+          fallback = integer(args.last)
+          return output(node) { |dst| "#{guard_timeout(ms)}ad_join(r, t, #{id}, #{dst}, #{ms}, #{fallback});" }
+        end
+        return effect("ad_cancel(r, t, #{id});") if node.name == "cancel" && args.empty?
+      when .descriptor?
+        write = node.name == "await_write" && args.size == 2
+        if write || (node.name == "await_bytes" && args.size == 1)
+          value = integer(args.first) if write
+          width = integer(args.last)
+          # Evaluating either argument may suspend or transfer this slot.
+          slot = object.descriptor_slot.not_nil!
+          reject(receiver, "a moved descriptor cannot be used again") if @frame.moved.includes?(slot)
+          @frame.used << slot
+          key = {@scope_name, slot}
+          @access[key] = (@access[key]? || 0) | (write ? 2 : 1)
+          if write
+            @has_write = true
+            return output(node) { |dst| "ad_write(r, t, #{id}, #{value}, #{width}, #{dst});" }
+          end
+          @has_read = true
+          return output(node) { |dst| "ad_read(r, t, #{id}, #{width}, #{dst});" }
+        end
+      else
+      end
+      reject(node, "invalid scheduled receiver or arguments for '#{node.name}'")
+    end
+
+    private def guard_timeout(ms : String?) : String
+      ms ? "if ((#{ms}) < 0) { ad_fail(r, AD_INVALID, 0); return; } " : ""
+    end
+
+    private def timeout(node : SyntaxNode) : String
+      @has_timer = true unless node.integer_literal.try(&.int32_value) == 0
+      integer(node)
+    end
+
+    private def receive(node : SyntaxNode, kind : Kind, ids : Array(String), ms : String?, fallback : Value?, or_closed : Bool) : Value
+      output(node, kind) do |dst|
+        prefix = fallback ? pack(fallback) : ""
+        "#{guard_timeout(ms)}#{prefix}ad_recv(r, t, (const int[]){#{ids.join(", ")}}, #{ids.size}, #{transport(kind)}, #{dst}, #{ms || -1}, #{fallback ? "buffer" : "NULL"}, #{or_closed ? 1 : 0});"
+      end
+    end
+
+    private def move_mask(node : SyntaxNode, ids : Enumerable(Int32)) : String
+      bits = [] of String
+      ids.each do |id|
+        reject(node, "a moved descriptor cannot be used again") unless @frame.moved.add?(id)
+        reject(node, "a descriptor transfer requires an unconditional spawn") unless @frame.depth == 0
+        @frame.used << id
+        bits << "(UINT64_C(1) << t->v[#{id}])"
+      end
+      bits.empty? ? "0" : bits.join(" | ")
+    end
+
+    private def spawn_block(block : SyntaxNode) : Value
+      parent = @frame
+      entry = reserve
+      @frame = Frame.new(parent.locals.dup, parent.slots)
+      @frame.moved = parent.moved.dup
+      statements(children(block).flat_map { |part| sequence(part) }, true, block)
+      transfer = @frame.used
+      @frame = parent
+      mask = move_mask(block, transfer)
+      dst = allocate(block)
+      @cases[entry] = "t->pc = #{@cases.size}; ad_spawn(r, t, #{entry + 1}, #{dst}, #{mask});"
+      Value.new("t->v[#{dst}]", Kind::Task)
+    end
+
+    private def spawn_worker(call : SyntaxNode) : Value
+      worker = @workers[call.name]?
+      unless call.kind.call? && call.call_form == CallForm::ParenthesizedDirect && worker && call.child_count == worker.params.size
+        reject(call, "spawn requires a declared worker with matching arguments")
+      end
+      transfer = [] of Int32
+      formal = 0
+      args = children(call).map_with_index do |arg, index|
+        kind = worker.params[index][1]
+        value = typed_value(arg, kind)
+        if kind.descriptor?
+          slot = value.descriptor_slot.not_nil!
+          transfer << slot
+          @sources[{call.name.not_nil!, formal}] << {@scope_name, slot}
+        end
+        formal += kind.width
+        value.words
+      end.flatten
+      mask = move_mask(call, transfer)
+      output(call, Kind::Task) do |dst|
+        setup = args.map_with_index { |arg, index| "r->tasks[t->v[#{dst}]].v[#{index}] = #{arg};" }.join(" ")
+        "ad_spawn(r, t, #{worker.entry}, #{dst}, #{mask}); if (!r->error) { #{setup} }"
+      end
+    end
+  end
+end
