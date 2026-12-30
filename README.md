@@ -85,6 +85,31 @@ elides. The four handle waits stay unchanged. Read memory deltas as
 after minus before. A failed build returns its diagnostic and side
 without a partial comparison.
 
+### Check scheduler budgets in CI
+
+Use the same project and manifest as above. This command requires the
+whole scheduled invocation to prove `no alloc`, at least two fully elided
+await sites and a fixed scheduler layout of at most 61,312 bytes.
+
+```sh
+./adamas explain --check main.adm --project-root "$project" --mode release \
+  --max-run-bytes 61312 --max-frame-words 22 --min-elided-awaits 2 --require-no-alloc
+```
+
+With two versions, the command automatically checks that previously
+elided calls stay optimized and a proved `no alloc` contract survives.
+Add absolute limits to constrain the candidate.
+
+```sh
+./adamas explain --check before/main.adm after/main.adm --max-run-bytes 65536 --json
+```
+
+Exit 0 passes, 3 reports every violated rule, 1 means compilation was
+refused and 2 means invalid arguments. Use `--require-no-alloc` to insist
+on proof even when the baseline never requested it. See the
+[CI rules and JSON fields](docs/FRONTIER_SDD.md#checking-scheduled-builds-in-ci)
+for copy counts, ambiguous edits and the scope of memory measurements.
+
 ### Experimental hybrid ownership
 
 On the pinned arm64 macOS target, set `native_instance_runtime.profile_id`

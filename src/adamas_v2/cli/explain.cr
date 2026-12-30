@@ -16,6 +16,13 @@ module AdamasV2
       Path[@source].relative_to(@root).to_s
     end
 
+    # Entry files may have different names. Private workers in different
+    # imported modules must remain distinct across relocated projects.
+    def unit_name(path : String) : String
+      return "" if path == @source
+      Path[path].relative_to(Path[@source].parent).to_s
+    end
+
     def same_capture?(other : ExplainOutput) : Bool
       capture == other.capture
     end

@@ -21,23 +21,16 @@ module AdamasV2
           origin = owner.try(&.span.start_byte) || 0_i64
           body = owner ? (bodies[owner.ref] ||= bytes.byte_slice(origin, owner.span.end_byte - origin)) : bytes
           expression = bytes.byte_slice(location.start_byte, location.end_byte - location.start_byte)
-          key = {unit_name(path), owner.try(&.name), expression}
+          key = {@output.unit_name(path), owner.try(&.name), expression}
           (groups[key] ||= [] of Site) << Site.new(rows, body, location.start_byte - origin)
         end
       end
     end
 
-    # Entry files may have different names. Private workers in different
-    # imported modules must remain distinct across relocated projects.
-    private def unit_name(path : String) : String
-      return "" if path == @output.source
-      Path[path].relative_to(Path[@output.source].parent).to_s
-    end
-
     def facts(site : Site)
       site.rows.map do |i|
         row = @output.report.awaits[i]
-        {row.callee, row.handle, row.declaration.try { |d| unit_name(d.path) },
+        {row.callee, row.handle, row.declaration.try { |d| @output.unit_name(d.path) },
          row.decision, row.reason, row.instances, row.success_type, row.success_words,
          row.error_type, row.error_words}
       end
@@ -46,7 +39,8 @@ module AdamasV2
 
   private class ExplainDiff
     private record Change, status : String, before : Array(Int32), after : Array(Int32), group_changed : Bool? = nil
-    @sites = [] of Change
+    getter before : ExplainOutput
+    getter sites = [] of Change
 
     def initialize(@before : ExplainOutput, @after : ExplainOutput)
       left, right = ExplainSites.new(@before), ExplainSites.new(@after)
@@ -105,22 +99,26 @@ module AdamasV2
       }
     end
 
+    def payload
+      summary = counts
+      memory, proof = memory_delta, proof_delta
+      complete = summary[:ambiguous] == 0
+      difference = @sites.any? { |s| s.group_changed || !s.status.in?("unchanged", "ambiguous") } ||
+                   memory.values.any? { |v| v != 0 } || proof[:changed]
+      {
+        schema_version: 1, status: "compared", changed: difference || (complete ? false : nil), complete: complete,
+        before: @before.payload.merge({source: @before.source}),
+        after: @after.payload.merge({source: @after.source}),
+        awaits: summary.merge({sites: @sites.map { |s| {status: s.status, before: s.before, after: s.after, group_changed: s.group_changed} }}),
+        memory_delta: memory, no_alloc_delta: proof,
+      }
+    end
+
     def write(io : IO, human : Bool) : Nil
       if human
         write_text(io)
       else
-        summary = counts
-        memory, proof = memory_delta, proof_delta
-        complete = summary[:ambiguous] == 0
-        difference = @sites.any? { |s| s.group_changed || !s.status.in?("unchanged", "ambiguous") } ||
-                     memory.values.any? { |v| v != 0 } || proof[:changed]
-        {
-          schema_version: 1, status: "compared", changed: difference || (complete ? false : nil), complete: complete,
-          before: @before.payload.merge({source: @before.source}),
-          after: @after.payload.merge({source: @after.source}),
-          awaits: summary.merge({sites: @sites.map { |s| {status: s.status, before: s.before, after: s.after, group_changed: s.group_changed} }}),
-          memory_delta: memory, no_alloc_delta: proof,
-        }.to_json(io)
+        payload.to_json(io)
         io << '\n'
       end
     end

@@ -32,6 +32,37 @@ private def product_cli_test_snapshot(label : String, source : String = "def ans
   )
 end
 
+private def split_await_command
+  code = "def answer() : Int32\n  await reply()\n  await reply()\nend\n"
+  AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) {
+    snapshot = product_cli_test_snapshot(options.source, options.source == "edited" ? code.sub("  await", "   await") : code)
+    path = snapshot.sources.units[snapshot.sources.root].canonical_absolute_path
+    shift = options.source == "edited" ? 1_i64 : 0_i64
+    first = AdamasV2::SchedulerLocation.new(path, 2, 3 + shift.to_i, 23_i64 + shift, 36_i64 + shift)
+    second = AdamasV2::SchedulerLocation.new(path, 3, 3, 39_i64 + shift, 52_i64 + shift)
+    row = AdamasV2::SchedulerAwaitExplanation.new(first, "reply", nil, "retained", "test",
+      "Int32", 1, nil, 0, 1, nil)
+    rows = [row, row.copy_with(decision: "serial"), row.copy_with(location: second)]
+    case options.source
+    when "moved"
+      rows = [row.copy_with(instances: 2), row.copy_with(location: second, decision: "serial")]
+    when "weaker"
+      rows[1] = rows[1].copy_with(decision: "private")
+    when "extra"
+      rows[0] = row.copy_with(instances: 2)
+    when "rebound"
+      rows[1] = rows[1].copy_with(declaration: first.copy_with(path: "/virtual/other.adm"))
+    when "more"
+      rows[1] = rows[1].copy_with(instances: 2)
+    when "merged"
+      rows = [row.copy_with(instances: 2), row.copy_with(location: second, instances: 2)]
+    end
+    explanation = AdamasV2::SchedulerExplanation.new("answer", rows,
+      AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1, false, false, [] of String)
+    AdamasV2::ProductCompileResult.new(snapshot, AdamasV2::NativeCompileResult.new(nil, nil, explanation: explanation))
+  })
+end
+
 private class ProductCliCallbackProbe
   getter calls : Int32
   getter last_options : AdamasV2::CompileCommandOptions?
@@ -479,45 +510,71 @@ describe AdamasV2::CompileCommand do
   end
 
   it "refuses source drift even when both individual compilations succeed" do
-    snapshots = [product_cli_test_snapshot("same"), product_cli_test_snapshot("same", "def answer() : Int32\n  43\nend\n")]
-    command = AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) {
-      explanation = AdamasV2::SchedulerExplanation.new("answer", [] of AdamasV2::SchedulerAwaitExplanation,
-        AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1, true, options.scheduler_replay, [] of String)
-      native = AdamasV2::NativeCompileResult.new(nil, nil, explanation: explanation)
-      AdamasV2::ProductCompileResult.new(snapshots.shift, native)
-    })
-    stdout = IO::Memory.new
-    command.run(%w(explain --diff main.adm --scheduler-replay --json --toolchain-manifest manifest), stdout, IO::Memory.new).should eq(1)
-    result = JSON.parse(stdout.to_s)
-    result["side"].as_s.should eq("after")
-    result["diagnostics"][0]["code"].as_s.should eq("SourceChanged")
-    %w(before after awaits no_alloc_delta).each { |key| result[key]?.should be_nil }
-    snapshots.should be_empty
+    [%w(--diff), %w(--check --diff)].each do |flags|
+      snapshots = [product_cli_test_snapshot("same"), product_cli_test_snapshot("same", "def answer() : Int32\n  43\nend\n")]
+      command = AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) {
+        explanation = AdamasV2::SchedulerExplanation.new("answer", [] of AdamasV2::SchedulerAwaitExplanation,
+          AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1, true, options.scheduler_replay, [] of String)
+        native = AdamasV2::NativeCompileResult.new(nil, nil, explanation: explanation)
+        AdamasV2::ProductCompileResult.new(snapshots.shift, native)
+      })
+      stdout = IO::Memory.new
+      command.run(["explain"] + flags + %w(main.adm --scheduler-replay --json --toolchain-manifest manifest), stdout, IO::Memory.new).should eq(1)
+      result = JSON.parse(stdout.to_s)
+      result["side"].as_s.should eq("after")
+      result["diagnostics"][0]["code"].as_s.should eq("SourceChanged")
+      %w(before after awaits no_alloc_delta report violations).each { |key| result[key]?.should be_nil }
+      snapshots.should be_empty
+    end
+  end
+
+  it "rejects invalid or empty CI rules before compiling either side" do
+    probe = ProductCliCallbackProbe.new(AdamasV2::ProductCompileResult.new(product_cli_test_snapshot("usage"), nil))
+    command = product_cli_command(probe)
+    args = %w(explain --json --toolchain-manifest manifest main.adm)
+    bad = [
+      %w(--check), %w(--require-no-alloc), %w(--max-run-bytes 1), %w(--diff after --min-elided-awaits 1),
+      %w(--check --check after), %w(--check --require-no-alloc --require-no-alloc),
+      %w(--check after --max-run-bytes 1 --max-run-bytes 2), %w(--check --min-elided-awaits 0),
+      %w(--check --max-frame-words), %w(--check --max-task-bytes --json),
+      %w(--check --diff --require-no-alloc), %w(--check after third), %w(--check --source after), %w(--diff after third),
+    ]
+    %w(-1 +1 1.5 1_0 1e3 0x10 2147483648).each { |v| bad << %w(--check after --max-pool-bytes) + [v] }
+    bad.each do |flags|
+      command.run(args + flags, IO::Memory.new, IO::Memory.new).should eq(2), flags.join(" ")
+    end
+    command.run(product_cli_valid_arguments + %w(--check --require-no-alloc), IO::Memory.new, IO::Memory.new).should eq(2)
+    probe.calls.should eq(0)
+  end
+
+  it "protects the original spans even when totals or ambiguous multisets match" do
+    command = split_await_command
+    args = %w(explain --check --json --toolchain-manifest manifest)
+    {
+      "original moved"                       => "AwaitElisionRegressed",
+      "original weaker"                      => "AwaitElisionRegressed",
+      "original extra"                       => "AwaitElisionRegressed",
+      "more original"                        => "AwaitElisionRegressed",
+      "original edited"                      => "AwaitSiteAmbiguous",
+      "original rebound"                     => "AwaitSiteUnmatched",
+      "original --min-elided-awaits 1"       => "TooFewElidedAwaits",
+      "more --min-elided-awaits 1"           => "TooFewElidedAwaits",
+      "original --max-run-bytes 0"           => "MemoryLimitExceeded",
+      "original original --require-no-alloc" => "NoAllocRequired",
+    }.each do |flags, code|
+      stream = IO::Memory.new
+      command.run(args + flags.split, stream, IO::Memory.new).should eq(3), flags
+      JSON.parse(stream.to_s)["violations"].as_a.map(&.["code"].as_s).should eq([code]), flags
+    end
+    ["weaker original", "original more", "merged edited", "original original", "original --max-frame-words 0"].each do |flags|
+      command.run(args + flags.split, IO::Memory.new, IO::Memory.new).should eq(0), flags
+    end
   end
 
   it "keeps split decisions and copy counts at one span without pairing edited duplicates" do
-    code = "def answer() : Int32\n  await reply()\n  await reply()\nend\n"
-    calls = 0
-    command = AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) {
-      calls += 1
-      snapshot = product_cli_test_snapshot(options.source, options.source == "edited" ? code.sub("  await", "   await") : code)
-      path = snapshot.sources.units[snapshot.sources.root].canonical_absolute_path
-      shift = options.source == "edited" ? 1_i64 : 0_i64
-      first = AdamasV2::SchedulerLocation.new(path, 2, 3 + shift.to_i, 23_i64 + shift, 36_i64 + shift)
-      second = AdamasV2::SchedulerLocation.new(path, 3, 3, 39_i64 + shift, 52_i64 + shift)
-      row = AdamasV2::SchedulerAwaitExplanation.new(first, "reply", nil, "retained", "test",
-        "Int32", 1, nil, 0, 1, nil)
-      rows = [row, row.copy_with(decision: "serial"), row.copy_with(location: second)]
-      if options.source == "merged"
-        rows = [row.copy_with(instances: 2), row.copy_with(location: second, instances: 2)]
-      end
-      explanation = AdamasV2::SchedulerExplanation.new("answer", rows,
-        AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1, false, false, [] of String)
-      AdamasV2::ProductCompileResult.new(snapshot, AdamasV2::NativeCompileResult.new(nil, nil, explanation: explanation))
-    })
+    command = split_await_command
     args = %w(explain --diff --json --toolchain-manifest manifest)
     command.run(args + %w(original merged third), IO::Memory.new, IO::Memory.new).should eq(2)
-    calls.should eq(0)
     stream = IO::Memory.new
     command.run(args + %w(original merged), stream, IO::Memory.new).should eq(0)
     diff = JSON.parse(stream.to_s)

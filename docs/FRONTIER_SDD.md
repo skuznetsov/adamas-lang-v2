@@ -16,7 +16,8 @@ covers directly [imported async workers](#exported-async-workers) with
 `Int32` or [struct results](#awaiting-struct-results-across-modules).
 [Explain](#explaining-scheduled-programs) shows which calls were elided.
 [Compare builds](#comparing-scheduled-builds) to see changes in decisions,
-fixed memory and the allocation proof.
+fixed memory and the allocation proof. [Check CI limits](#checking-scheduled-builds-in-ci)
+to enforce budgets and preserve existing guarantees.
 Task-local input uses [typed task results and bounded reads](#typed-worker-values).
 The scheduler supports lexical task scopes, typed worker failures, first-success races,
 scripted replay, ordered settlement, nested continuations, results in
@@ -1080,6 +1081,101 @@ captures refused the comparison. Replacing a guard import with `malloc`
 in either final ELF object produced `NoAllocUnproven` for that side.
 Recheck after changes to capture, site identity, layout or proof gates.
 Revert Step 76 as one CLI change. The scheduler ABI is unchanged.
+
+## Checking scheduled builds in CI
+
+**Step 77 · 2026-12-30.** At `9d35baf1`, a successful comparison
+exited 0 even when every optimized await became a task. Keep that
+contract for ordinary comparisons. Opt into a separate CI decision with
+`explain --check`. Use live sources and the same toolchain for both builds.
+
+```sh
+project=spec/native/fixtures/hosted_scheduler/module_record_await
+./adamas explain --check "$project/main.adm" --mode release \
+  --max-run-bytes 61312 --max-frame-words 22 --min-elided-awaits 2 --require-no-alloc
+./adamas explain --check before/main.adm after/main.adm --json
+./adamas explain --check --diff "$project/main.adm" --scheduler-replay --json
+```
+
+One file requires at least one explicit rule. Two positional files imply
+a comparison. Adding `--diff` with one file compares native scheduling to
+the selected replay or profile variant. Explicit rules always apply to
+the candidate. Checked comparisons also protect the baseline automatically.
+
+| Rule | Candidate value | Failure code |
+| --- | --- | --- |
+| `--max-run-bytes` | Complete `ad_run` layout, including task slots and pool | `MemoryLimitExceeded` |
+| `--max-task-bytes` | Size of one task slot | `MemoryLimitExceeded` |
+| `--max-pool-bytes` | Shared pool inside `ad_run` | `MemoryLimitExceeded` |
+| `--max-frame-words` | Largest assigned frame in four-byte words | `MemoryLimitExceeded` |
+| `--min-elided-awaits` | Distinct source spans where every copy was elided | `TooFewElidedAwaits` |
+| `--require-no-alloc` | Successful source, LLVM IR and final object checks | `NoAllocRequired` or `NoAllocLost` |
+
+Limits are inclusive decimal integers up to 2,147,483,647. Zero is a
+real memory cap. The minimum site count must be positive. Reject missing,
+duplicate or malformed rules before either compilation. These are static
+scheduler sizes. They do not measure RSS, runtime heap traffic or speed.
+
+**Baseline guarantees.** Reuse [the comparison's site matching](#comparing-scheduled-builds).
+For each span with a serial or private elision, require at least the
+previous number of serial copies and total elided copies, with no
+increase in retained copies at that span. This catches a serial call
+becoming private, split decisions and a lost optimization offset by a
+new one elsewhere. A mixed span still gets this protection even though
+it contributes zero to the absolute minimum. An added handle wait or
+I/O site costs no existing elision by itself.
+
+* `AwaitElisionRegressed` identifies a weakened decision or copy count.
+* `AwaitSiteUnmatched` covers a removed or rewritten protected call or
+  a change of callee or declaring module. Review intentional edits before
+  changing the baseline.
+* `AwaitSiteAmbiguous` blocks an unprovable pairing even when the group
+  has the same multiset of decisions. Ambiguity involving only previously
+  unoptimized calls stays visible in the comparison.
+* `NoAllocLost` covers `proved` becoming `not_requested`. Two unchecked
+  builds can pass preservation alone. Require proof explicitly to
+  prevent that. If a requested proof fails, compilation refuses the build.
+
+**CI output.** The [checker](../src/adamas_v2/cli/explain_check.cr)
+consumes the same typed explanations and captured sources as the normal
+CLI. It never executes the program or reads a saved report. Exit 0
+prints `PASS`, exit 3 prints `FAIL` with all violations. With `--json`,
+schema version 1 has status `passed` or `failed`, policy settings,
+`elided_awaits`, `violations` and the ordinary `explained` or `compared`
+payload in `report`. Each violation has a code and message. Numeric
+violations include `field`, `actual` and `limit`. Await violations carry a
+zero-based `site` index into `report.awaits.sites`. Compiler refusals
+(exit 1, including source drift or an unproved contract) and usage errors
+(exit 2) retain their original diagnostics without a partial CI verdict.
+
+**Regression controls.** Run the [product CLI tests](../spec/cli/explain_check_spec.cr)
+and [split-row and argument tests](../spec/cli/compile_command_spec.cr)
+with the pinned compiler and manifest.
+
+```sh
+crystal spec spec/cli/compile_command_spec.cr spec/cli/explain{,_check,_diff}_spec.cr \
+  spec/native/adamas_scheduler_{explain,memory_layout}_spec.cr
+```
+
+Moving `yield_now()` between two workers kept one elided await on each
+side. The minimum of one passed while the loss at `await first(1)`
+failed. The serial fixture's six static copies counted as five sites.
+For the record example above, replay shrank `ad_run` by 48 bytes but
+increased the frame from 22 to 23 words and retained both private calls.
+The four existing handle waits produced no violations.
+
+In debug and release on Darwin ARM64 and Linux AArch64 and x86-64
+(cross-compiled objects for Linux), 18 single builds passed at their
+measured limits. For the same 18 native-to-replay comparisons, the
+embedded reports matched Step 76. Each serial case reported five losses,
+each record case two and each I/O case zero. In disposable AArch64 ELF
+builds, changing an import to `malloc` on either side returned
+`NoAllocUnproven` for that side. Editing an imported source between
+captures returned `SourceChanged`. Both refused a policy verdict.
+
+Recheck after changing capture, identity, compiler decisions, layout
+or proof gates. Revert Step 77 as one CLI change. It changes neither
+scheduler code generation nor runtime execution.
 
 ## Experimental Adamas task frontier
 

@@ -3,6 +3,7 @@ require "set"
 require "./pinned_crystal_profile_paths"
 require "./explain"
 require "./explain_diff"
+require "./explain_check"
 
 module AdamasV2
   struct CompileCommandOptions
@@ -63,6 +64,10 @@ module AdamasV2
       "--pinned-crystal-lib-root"  => :pinned_crystal_lib_root,
     }
 
+    EXPLAIN_FLAGS = {
+      "--json" => :json, "--diff" => :diff, "--check" => :check, "--require-no-alloc" => :require_no_alloc,
+    }
+
     HELP = <<-TEXT
     Usage: adamas-v2 --project-root DIR --source FILE --output-dir DIR --toolchain-manifest FILE --target TRIPLE [--mode debug|release] [--experimental-adamas [--scheduler-replay|--scheduler-profile]] [--pinned-crystal-authority FILE --pinned-crystal-src-root DIR --pinned-crystal-lib-root DIR]
     See also: adamas-v2 explain --help
@@ -72,8 +77,16 @@ module AdamasV2
     Usage: adamas explain FILE [--project-root DIR] [--toolchain-manifest FILE] [--target TRIPLE] [--mode debug|release] [--scheduler-replay|--scheduler-profile] [--json]
            adamas explain --diff BEFORE.adm AFTER.adm [same options]
            adamas explain --diff FILE (--scheduler-replay|--scheduler-profile) [same options]
+           adamas explain --check FILE RULE... [same options]
+           adamas explain --check BEFORE.adm AFTER.adm [RULE...] [same options]
+           adamas explain --check --diff FILE (--scheduler-replay|--scheduler-profile) [RULE...] [same options]
+    Rules: --max-run-bytes N, --max-task-bytes N, --max-pool-bytes N, --max-frame-words N,
+           --min-elided-awaits N (positive, fully elided source sites), --require-no-alloc.
+    Limits are inclusive. Memory caps use nonnegative decimal integers (4 bytes per frame word).
+    Checked comparisons also protect baseline elisions and a proved no alloc contract.
+    Exit codes: 0 success, 1 compilation refused, 2 invalid arguments, 3 CI rule failed.
     Compare two sources with shared flags, or compare native scheduling with the selected variant.
-    Deltas are after minus before. A successful comparison exits 0 even when the reports differ.
+    Deltas are after minus before. Without --check, differences do not affect the exit code.
     Explain a scheduled .adm program without running it or publishing build artifacts.
     Defaults to the current directory, ADAMAS_TOOLCHAIN_MANIFEST, the pinned Darwin target and debug mode.
     For a single file you can also use --source FILE. For two files use positional arguments.
@@ -111,7 +124,7 @@ module AdamasV2
         return 2
       end
 
-      options, comparison = request
+      options, comparison, policy = request
       side = comparison ? "before" : nil
       begin
         if options.explain
@@ -125,8 +138,11 @@ module AdamasV2
               diagnostic = CompileCommandDiagnostic.new("compilation", "SourceChanged", "source closure changed between builds", nil)
               return refuse(stdout, stderr, human, [diagnostic], side)
             end
-            ExplainDiff.new(before, after).write(stdout, human)
+            diff = ExplainDiff.new(before, after)
+            return ExplainCheck.new(policy, after, diff).run(stdout, human) if policy
+            diff.write(stdout, human)
           else
+            return ExplainCheck.new(policy, before).run(stdout, human) if policy
             before.write(stdout, human)
           end
           return 0
@@ -154,9 +170,10 @@ module AdamasV2
       [CompileCommandDiagnostic.new("native", "BackendFailure", "missing scheduler explanation", nil)]
     end
 
-    private def parse_options(arguments : Array(String)) : Tuple(CompileCommandOptions, CompileCommandOptions?)?
+    private def parse_options(arguments : Array(String)) : Tuple(CompileCommandOptions, CompileCommandOptions?, ExplainPolicy?)?
       values = {} of Symbol => String
       seen = Set(Symbol).new
+      limits = {} of Symbol => Int32
       experimental_adamas = false
       scheduler_replay = false
       scheduler_profile = false
@@ -165,9 +182,19 @@ module AdamasV2
 
       while index < arguments.size
         option = arguments[index]
-        if explain && option.in?("--json", "--diff")
-          return nil unless seen.add?(option == "--diff" ? :diff : :json)
+        if explain && (flag = EXPLAIN_FLAGS[option]?)
+          return nil unless seen.add?(flag)
           index += 1
+          next
+        end
+        if explain && (field = ExplainPolicy::LIMITS[option]?)
+          return nil unless seen.add?(field)
+          raw = arguments[index + 1]? || return nil
+          return nil unless raw.matches?(/\A[0-9]+\z/)
+          value = raw.to_i32? || return nil
+          return nil if field == :elided_awaits && value == 0
+          limits[field] = value
+          index += 2
           next
         end
         if explain && !option.starts_with?("-")
@@ -239,7 +266,12 @@ module AdamasV2
                        end
 
       second = values[:second_source]?
-      diff = seen.includes?(:diff)
+      check = seen.includes?(:check)
+      require_proof = seen.includes?(:require_no_alloc)
+      rules = require_proof || !limits.empty?
+      return nil if rules && !check
+      diff = seen.includes?(:diff) || (check && !second.nil?)
+      return nil if check && !diff && !rules
       return nil if second && (!diff || seen.includes?(:named_source))
       return nil if diff && !second && !(scheduler_profile || scheduler_replay)
 
@@ -252,7 +284,8 @@ module AdamasV2
       end
       first = build.call(values[:source], diff && !second)
       after = build.call(second || values[:source], false) if diff
-      {first, after}
+      policy = ExplainPolicy.new(limits, require_proof) if check
+      {first, after, policy}
     end
 
     private def refuse(stdout : IO, stderr : IO, human : Bool, diagnostics : Array(CompileCommandDiagnostic), side : String? = nil) : Int32
