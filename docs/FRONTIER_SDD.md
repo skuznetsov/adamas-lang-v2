@@ -73,6 +73,8 @@ regional monitor with C, Go and Rust/Tokio.
 from the cost of increasing each feed from 1 to 256 bytes.
 [Report order and branch predictability](#region-branches) compares
 repetition and rotation with the same inputs at every call position.
+[Predicated coroutine state updates](#region-state-select) measures
+selects and register promotion on both repeated and rotating reports.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -6440,6 +6442,166 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     with exact logical turns, checked arithmetic and error
     boundaries. Measure repeat and rotation together. Reject a
     trade that simply moves the cost onto predictable inputs.
+
+<a id="region-state-select"></a>
+
+63. **Predicated coroutine state updates at four reads.**
+    At 169f0aa3, replace the threshold and state choices in the
+    private loop with checked arithmetic and conditional selects.
+    Keep the normal compiler unchanged. Both candidates exceeded
+    the 3% slowdown limit on predictable reports. The reproducible
+    compiler changes, application and fallback checks live in
+    [the experiment](../tools/benchmarks/region_state_select/README.md).
+
+    **What changed.** Select recognizes two opposite runs in a
+    lowered conditional. Only the chosen counter increments. It
+    resets the other, uses the original flag test and a literal run
+    threshold to compute a transition, then adds zero or one to
+    the tally. The flag changes before a possible tally fault.
+    The matcher requires distinct locals, the exact writes and
+    checked edges, a single scratch slot and the full forward graph
+    in the reserved private copy. The ordinary short-budget path
+    remains intact. Profiling replays the original PC sequence
+    and both modes charge short-circuit and branch turns exactly.
+    Registers also promotes the flag and tally within the existing
+    eight-word cap without displacing ordinary candidates or
+    admitting pinned words.
+
+    **Same-window comparison with Registers.** On Apple M2 Max,
+    macOS 26.7.3, use the full Step 62 export and the same ready
+    local streams. Each report has four reads of 256 bytes.
+    The two-value bank keeps run lengths and state counts fixed.
+    The nine-value bank is the application distribution. In each
+    schedule, repeated and rotating panels match the input
+    multiset at every call position. Periodic and staggered
+    panels and the two constant inputs provide extra controls.
+
+    Each five-host table reports individual call p50 in µs.
+    Savings use Current minus the candidate, divided by Current
+    within each round, then the median across rounds. Positive
+    means faster. The interval covers the paired difference in
+    µs from 4,000 whole-round bootstrap resamples. Every panel
+    has 7,200 timed calls per host across two schedules. Each
+    child also runs eight warmups. Compare within each table.
+
+    | Input | Current | Registers | C | Go | Tokio | Saved | 95% CI in µs |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Repeat 2 | 9.42 | 10.33 | 5.29 | 9.88 | 8.88 | -10.39% | -1.12 to -0.77 |
+    | Rotate 2 | 12.25 | 12.21 | 5.29 | 10.92 | 10.21 | +0.95% | -0.10 to +0.40 |
+    | Repeat 9 | 9.38 | 10.46 | 5.29 | 9.92 | 8.83 | -12.52% | -1.27 to -0.98 |
+    | Rotate 9 | 14.04 | 12.88 | 6.08 | 12.33 | 11.29 | +8.18% | +1.00 to +1.33 |
+    | Periodic | 9.17 | 10.33 | 5.38 | 9.75 | 8.71 | -10.83% | -1.23 to -0.84 |
+    | Staggered | 9.25 | 10.46 | 5.38 | 9.75 | 8.71 | -13.00% | -1.33 to -1.06 |
+    | All low | 9.25 | 10.46 | 4.79 | 9.54 | 8.75 | -14.86% | -1.54 to -1.20 |
+    | All high | 9.25 | 10.40 | 4.54 | 9.58 | 8.75 | -13.86% | -1.44 to -1.03 |
+
+    Registers saved 8.18% on nine-value rotation (8.25% and
+    7.82% by schedule) and was still slower than C, Go and
+    Tokio there. Two-value rotation saved 0.95% with an interval
+    crossing zero. Repetition cost 10.39% and 12.52%. The rule
+    required at least 5% savings on both rotations in each
+    schedule, positive pooled paired intervals and no slowdown
+    over 3% on either repetition, periodic or staggered input
+    in either schedule. The predictable-input guard failed
+    in both schedules for both candidates.
+
+    **Initial five-host run with Select.** The register change
+    was absent here. Select slowed two-value rotation by 5.74%
+    and improved nine-value rotation by 4.35%. Both repetitions
+    became materially slower.
+
+    | Input | Current | Select | C | Go | Tokio | Saved | 95% CI in µs |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Repeat 2 | 9.17 | 10.81 | 5.17 | 9.50 | 8.50 | -18.13% | -1.98 to -1.44 |
+    | Rotate 2 | 11.96 | 12.79 | 5.25 | 10.71 | 10.00 | -5.74% | -0.97 to -0.56 |
+    | Repeat 9 | 9.33 | 10.83 | 5.25 | 9.75 | 8.54 | -16.49% | -1.69 to -1.29 |
+    | Rotate 9 | 14.04 | 13.42 | 5.88 | 12.08 | 11.00 | +4.35% | +0.37 to +0.80 |
+    | Periodic | 9.29 | 10.83 | 5.25 | 9.50 | 8.54 | -17.47% | -1.81 to -1.40 |
+    | Staggered | 9.17 | 10.75 | 5.25 | 9.42 | 8.75 | -18.43% | -1.98 to -1.25 |
+    | All low | 8.96 | 10.83 | 4.54 | 9.21 | 8.62 | -20.55% | -2.02 to -1.65 |
+    | All high | 8.83 | 11.04 | 4.50 | 9.12 | 8.71 | -22.60% | -2.31 to -1.77 |
+
+    **Isolate register traffic.** Between the two five-host
+    runs, rotate only the three Adamas builds in a separate
+    crossover. Times here are medians of round medians in µs.
+    The last two columns give paired savings for Registers
+    against each reference. The comparison motivated the
+    follow-up on the same inputs. It is not a fresh holdout.
+
+    | Input | Current | Select | Registers | vs Current | vs Select |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | Repeat 2 | 9.12 | 10.98 | 10.47 | -13.79% | +4.90% |
+    | Rotate 2 | 12.30 | 13.01 | 12.23 | +1.72% | +6.37% |
+    | Repeat 9 | 9.24 | 10.96 | 10.50 | -11.66% | +5.34% |
+    | Rotate 9 | 14.19 | 13.83 | 12.82 | +9.38% | +7.31% |
+    | Periodic | 9.15 | 11.21 | 10.41 | -13.26% | +6.28% |
+    | Staggered | 9.17 | 11.04 | 10.27 | -12.17% | +7.38% |
+    | All low | 9.05 | 10.82 | 10.46 | -14.82% | +4.97% |
+    | All high | 8.77 | 11.07 | 10.21 | -15.72% | +5.86% |
+
+    Against Current, Registers saved 1.33 µs on nine-value
+    rotation (95% interval 1.08 to 1.54). The two-value interval
+    included zero (−0.10 to +0.33 µs). Moving the two locals
+    into registers improved Select on every panel, including
+    7.31% on nine-value rotation. That improvement alone could
+    not cover the extra work on predictable input.
+
+    **Linked ARM64.** Current has a threshold branch at
+    `0x100003830` and conditional state jumps. Select replaces
+    the decisions with predicates and six `csel` instructions.
+    Its hot loop still has an `ldp` and two `str` operations on
+    the frame. In Registers, `0x100003838..0x1000038d8` has one
+    byte load, six selects and no other data load or store.
+    Bounds, invalid input, two signed overflow exits and the
+    budget back edge remain. C uses a threshold branch and a
+    select on one transition. Go and Tokio retain threshold
+    and state jumps. This is linked code shape on one target.
+    No hardware branch-miss counter was collected.
+
+    **Guards.** Reproduce ordinary and profiled headers and
+    objects for Select at widths 1, 3, 16, 64, 255 and 256.
+    The width-256 source delta is confined to the reserved
+    block at PC 67. A changed condition and a renamed, moved
+    graph with different thresholds still convert. Eleven
+    near misses keep byte-identical generated C. On each
+    candidate and profile mode compare 466,944 private states
+    and rollbacks under ASan and UBSan. Include all bytes,
+    budgets 1 through 256, extreme active and inactive counters,
+    tally overflow, invalid input, pending I/O and cancellation.
+    All seven mutation controls per candidate were detected.
+
+    Each candidate matched 4,815,720 single-step FIFO turns
+    across 924 reports. A further 285 parent cancellation races
+    matched 2,253,880 turns across all four execution paths.
+    Of 182 cases that entered the converted block, 111 cancelled
+    and 71 exposed the typed byte error. Entry includes tentative
+    work. Current and Select also matched the independent result,
+    error detail and cleanup oracle on 292 cases including EOF.
+    The no-alloc checks cover ordinary and profiled exports,
+    stack-guard-only object imports and 3,712 monitored calls
+    per comparison including 16 delayed calls. An injected
+    `malloc` failed before object publication for each candidate
+    in each mode. The scope excludes the harness, other
+    runtimes and kernel memory.
+
+    **Collection.** Accept 120 rounds per window, 748,800 timed
+    calls across all three. Retain 0, 117 and 78 rejected
+    attempts in chronological order. Of these 195 attempts,
+    194 saw a competing build and one failed sampling. Never
+    reject on latency. Check all ordered results, input digests
+    and four receive charges per call. Repeat the 45 initial
+    and 15 follow-up receive calibrations after their runs.
+    The offline checker initially traversed a fixed host order.
+    Replaying in recorded schedule order validated both sets
+    of child time windows without changing a timing record.
+
+    The packet `region-state-select.zip` retains all attempts,
+    source changes, six native captures, linked excerpts,
+    receipts and replay tools. Refresh on compiler, workload,
+    hardware or timing changes. Before revisiting adoption,
+    isolate the cost of exact turn accounting and the serial
+    counter dependency. Keep the same two rotation banks and
+    the predictable-input guard.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

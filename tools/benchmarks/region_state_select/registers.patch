@@ -1,0 +1,19 @@
+--- a/src/adamas_v2/native/scheduler/backend.cr
++++ b/src/adamas_v2/native/scheduler/backend.cr
+@@ -295,6 +295,16 @@
+         end
+       end
+       candidates = entries.reduce(0_u64) { |bits, pc| bits | (common[pc] || 0_u64) } & ~pinned
++      # The converted transition writes state and tally on every
++      # successful path. Prefer both within the existing register cap,
++      # without displacing any ordinary candidates or pinned words.
++      direct.each do |pc|
++        next unless run = @local_edges[pc].run
++        next unless run_graph?(pc, run, direct)
++        extra = (1_u64 << run.state) | (1_u64 << run.tally)
++        extended = candidates | (extra & ~pinned)
++        candidates = extended if extended.popcount <= 8
++      end
+       # Bound the added live state and the cost of a short final trip.
+       return [] of Int32 if candidates.popcount > 8
+       (0...64).select { |slot| candidates.bit(slot) == 1 }

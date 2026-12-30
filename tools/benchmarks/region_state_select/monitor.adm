@@ -1,0 +1,68 @@
+enum FeedError
+  EarlyEof
+  InvalidByte(value : Int32)
+end
+
+async def scan(feed : BorrowedInt32, samples : Int32) : Int32 fails FeedError no alloc
+  buffer = StaticArray(UInt8, 256).uninitialized
+  incidents = 0
+  active = 0
+  bad = 0
+  good = 0
+  consumed = 0
+  while consumed < samples
+    n = await feed.read_into(buffer)
+    if n == 0
+      fail => FeedError::EarlyEof
+    end
+    i = 0
+    while i < n
+      value = buffer[i]
+      if value > 251
+        fail => FeedError::InvalidByte(value)
+      end
+      if value >= 200
+        bad += 1
+        good = 0
+        if active == 0 && bad == 3
+          active = 1
+          incidents += 1
+        end
+      else
+        good += 1
+        bad = 0
+        if active == 1 && good == 2
+          active = 0
+        end
+      end
+      i += 1
+    end
+    # The comparison harness sends no more than `samples` bytes per feed.
+    consumed += n
+  end
+  incidents * 2 + active
+end
+
+fun region_monitor(north : BorrowedInt32, east : BorrowedInt32, south : BorrowedInt32,
+            west : BorrowedInt32, samples : Int32) : Int32 no alloc
+  scope do
+    a = scan(north, samples)
+    b = scan(east, samples)
+    c = scan(south, samples)
+    d = scan(west, samples)
+    results = Task.all_settled({a, b, c, d})
+    report = 0
+    i = 0
+    while i < results.size
+      report = report * 128
+      match results[i]
+      when ok(value) then report += value
+      when FeedError::EarlyEof then report += 124
+      when FeedError::InvalidByte(value) then report += value - 132
+      when cancelled then report += 125
+      end
+      i += 1
+    end
+    report
+  end
+end

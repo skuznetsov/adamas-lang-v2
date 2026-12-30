@@ -1,0 +1,73 @@
+--- a/src/adamas_v2/native/scheduler/program.cr
++++ b/src/adamas_v2/native/scheduler/program.cr
+@@ -58,7 +58,7 @@
+     # the ordinary solo dispatcher.
+     record LocalEdge, target : Int32, action : String, alternate : Int32? = nil,
+       linear : Bool = false, checked : Bool = true, writes : UInt64 = 0_u64, pinned : UInt64 = 0_u64, prefix : PrefixFact? = nil,
+-      entry_test : String? = nil
++      entry_test : String? = nil, run : RunSelect? = nil
+
+     protected getter local_edges = {} of Int32 => LocalEdge
+     getter? no_alloc : Bool = false
+@@ -326,23 +326,23 @@
+     # both forms from the same expression, including any branch prefix.
+     private def local_case(index : Int32, target : Int32, alternate : Int32? = nil,
+                            *, writes : UInt64, linear = false, checked = true, pinned = 0_u64, prefix : PrefixFact? = nil,
+-                           entry_test : String? = nil,
++                           entry_test : String? = nil, run : RunSelect? = nil,
+                            & : String, Bool -> String) : Nil
+       @cases[index] = yield "t->pc", false
+-      @local_edges[index] = LocalEdge.new(target, yield("pc", true), alternate, linear, checked, writes, pinned, prefix, entry_test)
++      @local_edges[index] = LocalEdge.new(target, yield("pc", true), alternate, linear, checked, writes, pinned, prefix, entry_test, run)
+     end
+
+     private def jump(index : Int32, target : Int32) : Nil
+       local_case(index, target, writes: 0_u64, checked: false) { |pc| "#{pc} = #{target};" }
+     end
+
+-    private def local_branch(index : Int32, test : String, yes : Int32, no : Int32, store : Tuple(Int32, String)? = nil, bound : PrefixBound? = nil) : Nil
++    private def local_branch(index : Int32, test : String, yes : Int32, no : Int32, store : Tuple(Int32, String)? = nil, bound : PrefixBound? = nil, run : RunSelect? = nil) : Nil
+       prefix = store ? "t->v[#{store[0]}] = #{store[1]}; " : ""
+       writes = store ? 1_u64 << store[0] : 0_u64
+       # A lowered condition is a pure expression of constants and frame
+       # words. Short-circuit branches first write the word they test, so
+       # their predicate is unavailable at entry.
+-      local_case(index, yes, no, checked: false, writes: writes, prefix: bound, entry_test: store ? nil : test) do |pc|
++      local_case(index, yes, no, checked: false, writes: writes, prefix: bound, entry_test: store ? nil : test, run: run) do |pc|
+         "#{prefix}#{pc} = #{test} ? #{yes} : #{no};"
+       end
+     end
+@@ -481,13 +481,14 @@
+         @frame.slots = base
+         branch = reserve
+         yes = @cases.size
++        run = run_select(parts[1], parts[2], base) if node.kind.if? && !tail
+         branch_scope(parts[0], parts[1], node.kind.if?, tail)
+         skip = reserve
+         no = @cases.size
+         branch_scope(parts[0], parts[2], node.kind.unless?, tail)
+         jump(skip, @cases.size)
+         yes, no = no, yes if node.kind.unless?
+-        local_branch(branch, test, yes, no)
++        local_branch(branch, test, yes, no, run: run)
+         return
+       when .while?, .until?
+         @has_loop = true
+--- a/src/adamas_v2/native/scheduler/backend.cr
++++ b/src/adamas_v2/native/scheduler/backend.cr
+@@ -5,6 +5,7 @@
+ require "./expressions"
+ require "./read_buffer"
+ require "./prefix"
++require "./state_select"
+ require "./checkpoints"
+ require "./await_elision"
+ require "./typed_await"
+@@ -179,6 +180,7 @@
+       @cases.each_index do |pc|
+         next unless direct.includes?(pc)
+         io << "ad_loop#{pc}:\n"
++        next if emit_run_select(io, pc, @local_edges[pc], words, direct)
+         private_turn(io, pc, @local_edges[pc], costs, entries, prefixes, words)
+       end
+       unless words.empty?
