@@ -66,7 +66,39 @@ static int check_split_headers(void)
     return 0;
 }
 
+/* The legacy two-byte header read reports SHORT at run level. In contrast,
+ * clean EOF or a short payload reaches the worker's typed EarlyEof arm. */
+static int check_early_end(int affected, int length)
+{
+    const unsigned char frame[] = {0, 5, 200, 200, 200, 0, 0};
+    struct framed_regions_replay_plan plan = {0};
+    struct framed_regions_replay_result out = {0};
+    int expected = 0;
+    for (int slot = 0; slot < 4; ++slot) {
+        int count = slot == affected ? length : 7;
+        expected = expected * 128 + (slot == affected ? 124 : 2);
+        for (int i = 0; i < count; ++i)
+            plan.events[plan.count++] = (struct framed_regions_replay_event){0, slot, FRAMED_REGIONS_REPLAY_READ, frame[i]};
+        plan.events[plan.count++] = (struct framed_regions_replay_event){0, slot, FRAMED_REGIONS_REPLAY_EOF, 0};
+    }
+    uint64_t allocations = heap_observed_allocations(), releases = heap_observed_releases();
+    int status = framed_regions_replay(&plan, &out);
+    CHECK(heap_observed_allocations() == allocations && heap_observed_releases() == releases);
+    CHECK(plan.closed == 15 && !plan.elapsed_ms && !out.cleanup);
+    if (length == 1) {
+        CHECK(status == FRAMED_REGIONS_REPLAY_SHORT && out.detail == 1);
+    } else {
+        CHECK(status == FRAMED_REGIONS_REPLAY_OK && out.value == expected && !out.detail);
+    }
+    return 0;
+}
+
 int main(void)
 {
+    for (int slot = 0; slot < 4; ++slot) {
+        CHECK(!check_early_end(slot, 0));
+        CHECK(!check_early_end(slot, 1));
+        CHECK(!check_early_end(slot, 4));
+    }
     return check_streams() || check_split_headers();
 }

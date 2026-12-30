@@ -1,0 +1,267 @@
+# Adamas standard library design
+
+**P0 review · 2026-12-30 · proposed.** A broken connection should be
+reportable as one failed operation. A regional collector should still be
+able to return the other regions' results. Start with that test on a
+task-owned buffer. Then run one checked decoder on a borrowed C buffer
+and a scheduled stream, and complete the write path. Apply the
+[language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
+[hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
+
+## Design review
+
+- **Astra** proposed separating transfer from decoding and making the
+  destination and lifetime visible. The short-prefix experiment below
+  shows why partial and exact transfers need different names.
+- **Neon** challenged implementing the two adapters separately. A shared
+  decoder must pass both source paths. An output buffer needs a distinct
+  initialized prefix, invalidated on refill. A partial read that returns
+  zero on EOF should never require a caller to handle an unreachable
+  `End` failure as well.
+- **Opus** challenged the order of work. A transport error currently
+  aborts all four tasks even with `Task.all_settled`. He proposed typed
+  exact reads first, then the common view and decoder, then complete
+  writes. A pinned Crystal test also challenged reuse of the `Slice` name.
+
+**Decision for the next experiment.** Prioritize local I/O failures.
+Design the view, transfer of ownership and writable destination together.
+Keep the first implementation on the existing task-owned buffer. Do not
+freeze new language spellings or numeric promotion rules in this review.
+
+## Four regions and one broken stream
+
+At `0f8805a1`, a native Darwin ARM64 client ran the unchanged
+[regional collector](../spec/native/fixtures/hosted_scheduler/framed_regions.adm).
+Three feeds received `00 05 C8 C8 C8 00 00`. Rotate the fourth condition
+over all four slots. All 40 calls across debug and release agreed.
+Each call consumed the four descriptor slots and reported no cleanup error.
+
+| Affected feed | Current caller-visible result | Required for the new operation |
+| --- | --- | --- |
+| Whole frame | Four reports | Same reports in input order |
+| EOF before the header | Three reports and `EarlyEof` | Match `End` and map it in the worker |
+| EOF after one header byte | Entire run stops with `SHORT`, detail 1 | Three reports and `Truncated(1)` |
+| TCP peer reset before data | Entire run stops with `IO`, detail `ECONNRESET` | Three reports and `Failed(code, 0)` |
+| EOF after the header and two payload bytes | Three reports and `EarlyEof` | Preserve the three reports and the progress of the affected read |
+
+The [runtime](../src/adamas_v2/native/scheduler/runtime.c) calls `ad_fail`
+on a partial packed header or a system read error. This ends the run before
+settlement can collect task outcomes. The payload loop checks a zero
+count and explicitly fails the worker instead. The [single-descriptor
+example](../spec/native/fixtures/hosted_pending_fd/stream.adm) already
+uses typed transport errors. The [replay control](../spec/native/fixtures/hosted_scheduler/framed_regions.c)
+covers the three EOF positions in every slot. Current [replay](../src/adamas_v2/native/scheduler/replay.h)
+can script reads, writes and EOF. The reset required a native loopback TCP
+probe with abortive close.
+
+With the pinned toolchain and native test manifest, run
+`crystal spec spec/native/adamas_scheduler_value_contract_spec.cr`.
+All six examples passed on Darwin ARM64. The replay client checks all
+twelve combinations of slot and EOF position in debug and release,
+including descriptor cleanup and heap counters.
+
+## What exists today
+
+The reviewed tree at `e1a3e099` contains 109 tracked `.adm` files under
+native fixtures and one benchmark. These include refusal inputs. There is
+no separately shipped Adamas source library in that snapshot. The
+[pinned Crystal source loader](PINNED_STDLIB_REQUIRE_CONSUMER_SDD.md)
+belongs to the migration track. Some familiar methods are compiler
+operations with different implementations in different execution paths.
+
+| Surface | Evidence | Decision to test |
+| --- | --- | --- |
+| Tasks and channels | [Task lifetime](ADAMAS_SCHEDULER_SDD.md#task-lifetime-and-wait-semantics), [regional collector](../spec/native/fixtures/hosted_scheduler/framed_regions.adm) | Keep `Task.first_success`, `all_settled` and `as_completed` distinct. Keep `then`, `send`, `receive`, `join`, `cancel` and `close`. Document ordering, propagation and the lifetime of losers beside each operation. |
+| Time and selection | `sleep_ms` carries units. `send_for` and `join_for` take bare milliseconds. Another receive overwrites `Channel.selected`. | Prefer typed durations for new timed methods. Return the arm with its value or a distinct timeout or closure. Test a legal message equal to the fallback, followed by a second receive. |
+| Resource ownership | A [cleanup slot](../spec/native/fixtures/hosted_scope_cleanup/hosted_scope_cleanup.adm) has `load` and `store`. A [descriptor slot](ADAMAS_SCHEDULER_SDD.md#descriptor-ownership) also spells its type `BorrowedInt32`. | Keep the C slot borrow at admission. Give an accepted descriptor a distinct move-only type, provisionally `IO::Stream`. Check failed admission, transfer, cancellation, single close and cleanup failure. |
+| Storage and views | [Task buffer](../src/adamas_v2/native/scheduler/read_buffer.cr) and [slice](../src/adamas_v2/native/scheduler/byte_slices.cr) have different initialization and capture rules. | Keep `size`, `slice(offset, count)` and `[i]` on initialized views. Expose `capacity` on storage. Never present uninitialized capacity as a readable slice. |
+| Binary numbers | [Offset read](../spec/native/fixtures/hosted_borrowed_bytes/export.adm), [prefix consumption](../spec/native/fixtures/hosted_native_frame/frame.adm) and [manual decoding](../spec/native/fixtures/hosted_scheduler/module_reports/decoder.adm) exist today. | Prefer `bytes.u16_be(at, error)` for pure decoding and `take_u16_be` for a value and remainder. Reserve `read` for I/O in new APIs. Keep byte order explicit. |
+| Stream operations | [`await_bytes` and `await_write`](ADAMAS_SCHEDULER_SDD.md#byte-transfers) encode width and byte order. [`await read_into`](ADAMAS_SCHEDULER_SDD.md#reading-a-block) transfers a prefix. | Use `await` at the call site for new asynchronous operations. Specify transfer, exact completion and decoding separately. Keep current spellings until migration tests cover their special semantics. |
+| Search and text | The [scanner](../spec/native/fixtures/hosted_scheduler/module_scanner/scanner.adm) searches for LF or NUL by hand. | Add byte search with explicit absence, including a set of delimiters. Test embedded NUL and a match at index zero. Validate UTF-8 separately from byte operations. |
+
+The manual `* 256 +` pattern occurs in five tracked `.adm` files, including
+[owned](../spec/native/fixtures/hosted_owned_fd/stream.adm) and
+[pending](../spec/native/fixtures/hosted_pending_fd/stream.adm) descriptor
+examples. These are related fixtures. Their count measures duplication
+in this tree, without implying five independent user workloads.
+
+## How to name a pair
+
+Use a shared verb for the same operation. `_into` starts at offset zero of
+a bounded destination and reports the initialized prefix. Append through
+an explicit writer or cursor. `_from` names a source view. `exactly` is a
+completion promise. Views borrow. Owned results carry their own lifetime.
+Prefer `?` for predicates and plain names such as `index_of` for optional
+values. Check the declared effects even when a name suggests a cost.
+A small scalar result needs no allocating twin.
+
+| Caller supplies storage or borrows input | Returns owned storage | Contract to hold constant |
+| --- | --- | --- |
+| `await src.read_into(dst)` | `await src.read(limit)` | One available prefix, byte count and clean EOF. The existing bounded call returns zero on clean EOF. |
+| `await src.read_exactly_into(dst)` | `await src.read_exactly(n)` | Accumulate up to exactly `n` without consuming the next record. Preserve EOF, partial progress and I/O errors. |
+| `format_into(dst, value)` | `format(value)` | Same bytes and format rules. Insufficient destination space must report the required size or the committed prefix explicitly. |
+| `text.encode_into(dst)` | `text.encode` | Same encoding and invalid-input policy. A borrowed view of existing encoded bytes needs its own name and lifetime. |
+| `map_into(dst, input)` | `map(input)` | Same evaluation order, typed failures and number of callback calls. Include the callback in the effect check. |
+
+In these proposed signatures the destination itself bounds the request to
+`limit` or `n`. A write-only subrange must not expose uninitialized bytes.
+The current scheduled `read_into(buffer, limit)` also supports an explicit
+limit because the task buffer cannot yet supply a bounded writable view.
+It returns a count. The first new API should keep a count and give access
+to the written prefix through the owner. A returned view requires a proven
+lifetime tied to that owner.
+
+An owned wrapper must specify allocation failure, release and handling of
+partial data. Never silently grow borrowed storage or switch to the heap
+inside `no alloc`. Include callback effects in each instantiation.
+A write from an existing view needs no owned twin. Distinguish a partial
+`write_from` from a draining `write_all(bytes)`.
+
+## First implementation experiment
+
+1. **Typed exact input and replay faults.** Start with
+   `await stream.read_exactly_into(buffer, n)` on the existing task buffer.
+   Require `0 < n <= buffer.capacity`. Success returns `n`. Report `End`
+   for EOF before data, `Truncated(got)` for EOF after a prefix and
+   `Failed(code, got)` for a read error, including one before any data.
+   A future fallible partial reader returns zero on clean EOF and needs
+   only `Failed(code)`. Preserve the legacy `await_bytes`, `read_into`
+   and `await_write` behavior.
+   Add a descriptor- and direction-specific replay error with a code.
+   Exercise `Failed(code, 0)` and `Failed(code, 1)` on a two-byte header.
+   Make a sibling ready in the same poll batch as the error. Require its
+   wakeup in FIFO order and its report in the original input slot.
+   Keep invalid ownership, clock, reactor and capacity failures run-wide.
+   Treat a lost descriptor as an ownership failure for the first experiment.
+
+   Tie the stream to the accepting task and move it explicitly on handoff.
+   Keep the destination exclusive to the awaiting task. Invalidate the
+   previous initialized length after admission and before writing.
+   Expose only `0...got` on partial failure. Test a full buffer followed by
+   a one-byte prefix. A cancelled losing task must stop accessing storage
+   and close its stream. A partially consumed frame cannot be retried as
+   a fresh frame. Test zero-length reads separately before stabilizing
+   that case.
+
+   Require failures in any of the four slots to preserve three healthy
+   reports when failures are observed. An unobserved task error must still
+   reach the scope check. Compare legacy objects, FIFO traces and per-task
+   storage with the unchanged program. Preserve source, IR and object
+   `no alloc` checks, and match client heap counters.
+
+2. **One checked decoder.** Use a read-only `Bytes` view and prototype
+   `MutBytes` or a dedicated write-only destination. Validate a nullable
+   `BorrowedBytes` at C admission. Keep pointer validity, representable
+   length, initialized range, `ByteOffset` versus `ByteCount` and owner
+   lifetime explicit. No escaping into another task. A view held during
+   a suspended write needs stable storage or a checked owner-relative
+   offset, even when the pool moves.
+
+   Start with a scalar `u16_be` result and a caller-supplied typed error.
+   Run the same implementation on both adapters. Use a relative import
+   for the prototype. Before shipping it, add a versioned standard module
+   root with the capture, identity and effect checks of [local imports](FRONTIER_SDD.md#multi-file-adamas-modules).
+   Reject shadowing, path escape, drift and unbounded expansion. Defer
+   `take_u16_be` until the checker ties a returned remainder to the input.
+
+3. **Complete writes.** Send a view larger than the packed three-byte
+   limit. Test a short write, suspension, cancellation and failure after
+   a prefix, including the count sent. Prevent refill during the write.
+4. **Owned wrappers.** Require checked allocation, move and destruction.
+   Run each pair on identical input partitions and failures. Check output,
+   progress and cleanup, including allocation failure on the owning path.
+
+### Why revisit the view name
+
+On pinned Crystal 1.21.1, `part = Slice[1_u8, 2_u8]` allows mutation,
+`part[-1]` returns 2 and `part[0] * 256 + part[1]` raises `OverflowError`.
+Explicitly widening the first operand produces 258. The scheduled
+[view](../src/adamas_v2/native/scheduler/byte_slices.cr) is read-only,
+rejects negative indices and currently widens byte loads to `Int32`.
+A new name makes that difference visible. The proposed element and word
+types are `UInt8` and `UInt16`. Decide explicit widening versus lossless
+mixed arithmetic in the language design before changing the current
+`Int32` and C-side `UInt32` results. Preserve the full 0–65,535 range.
+
+### What a helper can express
+
+At `0f8805a1` a two-file Darwin ARM64 release probe imported this helper
+with `import "./decoder"`. The caller awaited one read into an eight-byte
+task buffer, then passed `buffer.slice` and an `Int32` offset. The −1
+sentinel belongs only to the probe. Use typed truncation in the library.
+
+```crystal
+export def read_u16_be(bytes : Slice(UInt8), offset : Int32) : Int32 no alloc
+  if offset < 0 || offset > bytes.size - 2
+    return -1
+  end
+  bytes[offset] * 256 + bytes[offset + 1]
+end
+```
+
+The native report proved `no alloc`. Replay matched 224 cases using a
+prefix of length 0–3 from `[19, high, low]`, eight words (0, 1, 2, 255,
+256, 32768, 65280 and 65535) and seven offsets (both `Int32` extremes,
+−1, 0, 1, 2 and 3). This covers the scheduled adapter only.
+
+| Change to the probe | Observed refusal | Missing capability |
+| --- | --- | --- |
+| Return `Tuple(Int32, Slice(UInt8))` | `NoAllocUnproven` for the slice layout | Result borrow tied to input lifetime |
+| Give an async worker a `Slice(UInt8)` parameter | `InvalidType` | Keep this escape closed in the first version |
+| Use `import "std/decoder"` even with the file present | `UnsupportedRequire` | Standard source root and module identity |
+
+### Partial reads as a control
+
+The [packet reader](../spec/native/fixtures/hosted_scheduler/module_reports/main.adm)
+rejects a positive prefix shorter than four. With `01 02 03 04` ready at
+once, the observed result is 1,030. With one byte ready now and three a
+millisecond later, it returns −1 for `Truncated(1)`, leaving the next three
+bytes unread. This follows the current short-read contract. Changing
+`read_into` in place would change working programs.
+
+The [replay client](../spec/native/fixtures/hosted_scheduler/slice_reports.c)
+exercises all eight partitions, valid and invalid final bytes and both
+observation paths. Keep it as a control. A future exact reader must decode
+all eight valid partitions as 1,030 and expose a bad final byte in all
+eight invalid partitions. Also test EOF at every prefix, a following record,
+I/O failure, cancellation while parked and a refill with a live borrow.
+
+```sh
+crystal spec spec/native/adamas_scheduler_slice_contract_spec.cr \
+  spec/native/adamas_scheduler_module_type_clients_spec.cr \
+  spec/native/adamas_scheduler_module_async_clients_spec.cr
+```
+
+The three fixture suites passed 38 examples on Darwin ARM64 in this
+review. The short-prefix control runs in debug and release against the
+single-file, imported type and imported worker forms, with heap counters.
+This establishes the existing behavior only. Recheck after any reader,
+replay, descriptor, decoder or ownership change.
+
+## Migration and remaining gaps
+
+Retire each legacy spelling only after its callers have a checked rewrite
+and the replacement matches the relevant result, EOF, error, cleanup,
+proof and replay observations. Preserve `await_bytes` and `await_write`
+width and byte order. For `BorrowedInt32` migrate only descriptor uses.
+For `Channel.selected` first test nested receives and rotation with a
+tagged result. Avoid permanent aliases for two different behaviors.
+
+| Family | First useful test |
+| --- | --- |
+| Text, numbers and formatting | Distinguish `byte_size` from scalar count on multibyte text. Parse bounded integers, report the bad byte or overflow, then format into an exact and a one-byte-short destination. |
+| Collections and iteration | Give `Array` and `Hash` consistent lookup and absence rules. Check a present zero, a missing key and a stored optional value. Reject hidden growth and escaping iterators in the borrowed path. |
+| Builders and writers | Specify `size`, `capacity` and `remaining` in the same units. Test append at the limit, retry after failure, and a write that overlaps its source. |
+| Streams, files and sockets | Share transfer names where short I/O has the same meaning. Exercise resource movement and exactly-once cleanup on failure and cancellation. Keep file position and socket shutdown explicit. |
+| Time and deadlines | Separate a monotonic deadline from a relative duration and a wall-clock timestamp. Check timeout ties with scripted I/O and with virtual time. |
+| Library imports and external calls | Resolve a versioned module explicitly. Refuse unknown lifetime or allocation effects at a checked boundary. |
+| Documentation and diagnostics | Compile every accepted example and keep a failing example for each lifetime, capacity and effect rule. Show a migration with unchanged observable behavior. |
+
+For each family compare behavior, names, required conversions, diagnostics,
+heap traffic, fixed bytes, copies and throughput at equal work. Check
+`explain --diff` for changed await decisions. The current
+[lowering gate](../src/adamas_v2/native/scheduler/program.cr) can retain
+awaits when synchronous helpers are present. Verify source, IR and object
+proofs on the bounded path and count heap activity in native clients.
+Revisit the pairing if the two forms disagree on shared outcomes or the
+common core changes FIFO, observation turns, cancellation or lifetimes.

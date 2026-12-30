@@ -9,6 +9,26 @@ Historical full-compatibility goals below describe their original track.
 The first [multi-file Adamas modules](#multi-file-adamas-modules) give the
 bootstrap a way to split implementation files without global name lookup.
 
+## Adamas product priorities
+
+| Priority | Direction | Evidence for the next decision |
+| --- | --- | --- |
+| P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | Audit naming, coverage and lifetimes. Start with [per-stream typed failures](ADAMAS_STDLIB_SDD.md#four-regions-and-one-broken-stream) and exact input, then a shared decoder and complete writes. Design allocating and `no alloc` forms together. |
+| P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
+| P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
+| P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
+| P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
+
+The [standard library experiment](ADAMAS_STDLIB_SDD.md#first-implementation-experiment)
+is the next P0 application of the scheduler checks. The proposed names are
+open to review. The first test asks whether a broken stream can fail
+locally and leave three good reports available to `Task.all_settled`.
+Check FIFO, cancellation, observed and ignored errors, private storage,
+await decisions and allocation proofs on both old and new operations.
+
+## Scheduled programs
+
 The [experimental Adamas task frontier](#experimental-adamas-task-frontier)
 tracks structured concurrency independently of the compiler bootstrap.
 [Immediate await elision across modules](#await-elision-across-modules)

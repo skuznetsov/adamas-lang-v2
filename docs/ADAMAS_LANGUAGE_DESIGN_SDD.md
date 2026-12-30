@@ -14,6 +14,14 @@ no new syntax, executable capability, bootstrap stage or automatic rewrite.
 what works today. The [evolution SDD](ADAMAS_LANGUAGE_EVOLUTION_SDD.md)
 owns the detailed experimental grammar and historical alternatives.
 
+The [standard library review](ADAMAS_STDLIB_SDD.md) applies these choices
+to ownership, method names, byte views and paired allocating and
+`no alloc` operations. The proposed pairs are subject to conformance tests.
+The [byte arithmetic example](ADAMAS_STDLIB_SDD.md#why-revisit-the-view-name)
+exposes a language decision. For a `UInt8` element and an `Int32` operand,
+decide between explicit widening and a value-preserving promotion before
+stabilizing the view API.
+
 ## What a program can rely on
 
 | Input | Contract | Failure policy |
