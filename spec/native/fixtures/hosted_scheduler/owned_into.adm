@@ -1,0 +1,36 @@
+fun borrowed_forward(feed : BorrowedInt32, sink : BorrowedInt32, n : Int32, mode : Int32) : Int32
+  buffer = StaticArray(UInt8, 4096).uninitialized
+  if mode == 0
+    match await feed.read_exactly_into(buffer, n)
+    when ok(size)
+      edge = buffer[0] * 256 + buffer[size - 1]
+      match await sink.write_all(buffer.slice(0, size))
+      when ok(sent)
+        if sent == size
+          size * 65536 + edge
+        else
+          -1
+        end
+      when WriteError::Failed(code, sent) then code * 10000 + sent
+      end
+    when ExactReadError::End then -3000
+    when ExactReadError::Truncated(got) then -4000 + got
+    when ExactReadError::Failed(code, got) then -5000 + code * 100 + got
+    end
+  else
+    size = await feed.read_into(buffer, n)
+    edge = 0
+    if size > 0
+      edge = buffer[0] * 256 + buffer[size - 1]
+    end
+    match await sink.write_all(buffer.slice(0, size))
+    when ok(sent)
+      if sent == size
+        size * 65536 + edge
+      else
+        -2
+      end
+    when WriteError::Failed(code, sent) then code * 10000 + sent
+    end
+  end
+end

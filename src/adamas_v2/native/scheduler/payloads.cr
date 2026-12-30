@@ -47,7 +47,17 @@ module AdamasV2
     WriteError = SchedulerValueType.new("WriteError", 3, variants: {
       "Failed" => [Int, Int],
     })
-    IO_ERRORS = {ExactReadError, WriteError}
+    # Only a count travels in the outcome. The task retains the pointer.
+    # This capability has no general message or aggregate layout.
+    OwnedBytes      = SchedulerValueType.new("<owned bytes>")
+    AllocationError = SchedulerValueType.new("AllocationError", 2, variants: {
+      "InvalidSize" => [Int],
+      "OutOfMemory" => [Int],
+    })
+    ReadError = SchedulerValueType.new("ReadError", 2, variants: {
+      "Failed" => [Int],
+    })
+    IO_ERRORS = {ExactReadError, WriteError, ReadError, AllocationError}
 
     def int? : ::Bool
       self == Int

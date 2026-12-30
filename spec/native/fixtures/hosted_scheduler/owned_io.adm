@@ -1,0 +1,68 @@
+fun forward(feed : BorrowedInt32, sink : BorrowedInt32, n : Int32, mode : Int32) : Int32
+  if mode == 2
+    match ByteBuffer.new(n)
+    when ok(empty) then return empty.size
+    when AllocationError::InvalidSize(size) then return -1000 + size
+    when AllocationError::OutOfMemory(size) then return -2000 + size
+    end
+  end
+  if mode == 0
+    match await feed.read_exactly(n)
+    when ok(exact_bytes)
+      exact_moved = exact_bytes.move
+      if exact_moved.size != n || exact_moved.capacity < n || exact_moved.capacity <= 0
+        return -100
+      end
+      first = exact_moved[0]
+      last = exact_moved[exact_moved.size - 1]
+      edge = first * 256 + last
+      capacity = exact_moved.capacity
+      match await sink.write_all(exact_moved.slice)
+      when ok(sent)
+        if sent == exact_moved.size
+          capacity * 65536 + edge
+        else
+          -102
+        end
+      when WriteError::Failed(code, sent) then code * 10000 + sent
+      end
+    when AllocationError::InvalidSize(size) then -1000 + size
+    when AllocationError::OutOfMemory(size) then -2000 + size
+    when ExactReadError::End then -3000
+    when ExactReadError::Truncated(got)
+      # No partial owner survives this error. Reacquire in the handler.
+      match ByteBuffer.new(got)
+      when ok(retry_buffer) then -4000 + retry_buffer.capacity
+      else -103
+      end
+    when ExactReadError::Failed(code, got) then -5000 + code * 100 + got
+    end
+  else
+    match await feed.read(n)
+    when ok(prefix_bytes)
+      prefix_moved = prefix_bytes.move
+      if prefix_moved.capacity < n || prefix_moved.capacity <= 0 || prefix_moved.size > n
+        return -110
+      end
+      edge = 0
+      if prefix_moved.size > 0
+        first = prefix_moved[0]
+        last = prefix_moved[prefix_moved.size - 1]
+        edge = first * 256 + last
+      end
+      capacity = prefix_moved.capacity
+      match await sink.write_all(prefix_moved.slice)
+      when ok(sent)
+        if sent == prefix_moved.size
+          capacity * 65536 + edge
+        else
+          -112
+        end
+      when WriteError::Failed(code, sent) then code * 10000 + sent
+      end
+    when AllocationError::InvalidSize(size) then -1000 + size
+    when AllocationError::OutOfMemory(size) then -2000 + size
+    when ReadError::Failed(code) then -5000 + code * 100
+    end
+  end
+end

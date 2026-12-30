@@ -3,6 +3,10 @@ module AdamasV2
     private def local(node : SyntaxNode) : Value
       binding = @frame.locals[node.name]?
       reject(node, "unknown or uninitialized scheduled local '#{node.name}'") unless binding
+      if binding.kind == Kind::OwnedBytes
+        owned_buffer?(node)
+        reject(node, "an owned buffer cannot be copied or escape, use move or slice")
+      end
       reject(node, "a task-local read buffer cannot be copied or captured") if binding.kind == Kind::ReadBuffer
       reject(node, "a byte slice cannot escape or be copied as a value") if binding.kind == Kind::ByteSlice
       slot = binding.slot if binding.kind.descriptor?
@@ -43,7 +47,7 @@ module AdamasV2
       Value.new("0", Kind::Unit)
     end
 
-    private def expression(node : SyntaxNode, *, allow_outcome = false) : Value
+    private def expression(node : SyntaxNode, *, allow_outcome = false, bind_owner = false) : Value
       args = children(node)
       case node.kind
       when .var?
@@ -71,7 +75,9 @@ module AdamasV2
       when .expressions_paren?
         return expression(args.first, allow_outcome: allow_outcome) if args.size == 1
       when .try_propagation?
-        return propagate_join(node, expression(args.first, allow_outcome: true))
+        result = propagate_join(node, expression(args.first, allow_outcome: true))
+        reject(node, "try on an owned buffer requires a fresh local") if result.kind == Kind::OwnedBytes && !bind_owner
+        return result
       when .not?
         return Value.new("(!#{condition(args.first)})", Kind::Bool)
       when .and?, .or?
@@ -121,6 +127,7 @@ module AdamasV2
             reject(node, "await requires exactly one task") unless args.size == 1
             operand = args.first
             if self.class.buffer_transfer_call?(operand)
+              return owned_read(node, operand, allow_outcome) if operand.name.in?("read", "read_exactly")
               return write_all(node, operand, allow_outcome) if operand.name == "write_all"
               return read_into(node, operand, allow_outcome)
             end
@@ -150,6 +157,8 @@ module AdamasV2
             end
             if read_buffer?(args.first)
               index = integer(args.last)
+              # The index can launch a worker that takes this owner.
+              owned_buffer?(args.first)
               return local_output(node, prefix_slot(args.last)) do |dst, private_step|
                 # The allocated word is in range. Expose its literal operand
                 # to the private loop so a promoted destination stays local.
@@ -222,6 +231,13 @@ module AdamasV2
     end
 
     private def receiver_call(node : SyntaxNode, receiver : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool) : Value
+      if node.name == "new" && path?(receiver, "ByteBuffer") && builtin_byte_type?("ByteBuffer")
+        return owned_new(node, args, allow_outcome)
+      end
+      if args.empty? && node.name.in?("size", "capacity") && owned_buffer?(receiver)
+        field = node.name == "size" ? "read_count" : "read_capacity"
+        return output(node) { |dst| "t->v[#{dst}] = t->#{field};" }
+      end
       if node.name == "size" && args.empty? && slice_operand?(receiver)
         return Value.new(byte_slice(receiver).words[1], Kind::Int)
       end
@@ -415,9 +431,17 @@ module AdamasV2
       # An omitted entry must have no materialized call sites.
       raise ElisionFallback.new(:MaterializedWorker, "the candidate still needs a materialized worker entry") if worker.entry < 0
       transfer = [] of Int32
+      moves_buffer = false
       formal = 0
       args = children(call).map_with_index do |arg, index|
         kind = worker.params[index][1]
+        if kind == Kind::OwnedBytes
+          reject(arg, "a ByteBuffer parameter requires an explicit move") unless owned_operation?(arg, "move")
+          consume_owned(children(arg).first)
+          moves_buffer = true
+          formal += kind.width
+          next ["0"] # Reserve the formal slot without copying a pointer.
+        end
         value = typed_value(arg, kind)
         if kind.descriptor?
           slot = value.descriptor_slot.not_nil!
@@ -431,6 +455,9 @@ module AdamasV2
       @storage.body.launch(@cases.size, worker.node.ref)
       output(call, worker.task) do |dst|
         setup = args.map_with_index { |arg, index| "r->tasks[t->v[#{dst}]].v[#{index}] = #{arg};" }.join(" ")
+        # Keep ownership in the parent until the launch succeeds. No
+        # dispatch can intervene between admission and this handoff.
+        setup += " ad_owned_move(r, t, t->v[#{dst}]);" if moves_buffer
         "ad_spawn(r, t, #{worker.entry}, #{dst}, #{mask}); if (!r->error) { #{setup} }"
       end
     end

@@ -14,11 +14,60 @@ bootstrap a way to split implementation files without global name lookup.
 | Priority | Direction | Evidence for the next decision |
 | --- | --- | --- |
 | P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
-| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. Next test checked owned wrappers against borrowed operations. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. Next separate dynamic heap demand from scheduler state in CI budgets. |
 | P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
 | P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
+
+## Checked ownership of stream bytes
+
+**Step 84 · 2026-12-30.** At `6a52fb46` a relay matching
+`AllocationError` on `await feed.read_exactly(n)` failed to parse.
+[Owned stream input](ADAMAS_SCHEDULER_SDD.md#owning-a-byte-buffer)
+adds `ByteBuffer.new(n)`, `await feed.read(limit)` and
+`await feed.read_exactly(n)` on standalone hosted macOS ARM64.
+The success arm can lend initialized bytes to the same checked decoder
+and writer as the fixed-storage route. `try` propagates typed failures.
+
+- [Ownership checks](../src/adamas_v2/native/scheduler/owned_buffer.cr)
+  track one live owner per task. A local move changes the binding.
+  A [worker handoff](../spec/native/fixtures/hosted_scheduler/owned_transfer.adm)
+  commits after successful admission in the same step. Failed admission
+  leaves the source task responsible. A live loan prevents consumption.
+  Argument order matters. Lowering an index or transfer bound can move
+  the owner, so check it again before emitting the access.
+- The [runtime](../src/adamas_v2/native/scheduler/runtime.c) keeps the
+  pointer in the allocating task. Reuse the existing descriptor waits,
+  FIFO wake, cancellation and error observation paths. Drop storage on
+  block exit or task cleanup. An allocating read frees partial storage
+  before publishing an error. A caller using `read_exactly_into` keeps
+  the initialized prefix. Invalid sizes and injected allocation failures
+  consume no input. The [paired clients](../spec/native/adamas_scheduler_owned_io_spec.cr)
+  compare two-byte partitions, output and unread suffixes.
+- The [contract](../spec/native/adamas_scheduler_owned_contract_spec.cr)
+  rejects copying, capture, double release and moves under live views.
+  The [lifetime witnesses](../spec/native/adamas_scheduler_owned_lifetime_spec.cr)
+  count allocations and releases on cancelled reads and writes, bounds
+  failures, observed and unobserved worker errors, parent OOM with
+  live child storage, exhaustion of all 64 slots and 70 successive child
+  launches. Run the three specs with
+  `crystal spec spec/native/adamas_scheduler_owned_*_spec.cr`.
+- Against `6a52fb46`, Darwin headers and objects matched byte for byte
+  for `write_all`, `exact_regions`, `shared_decoder/from_stream`,
+  `write_move` and `typed_pipe` in debug and release, native and replay.
+  `write_all` and `exact_regions` also passed all 24 compile checks
+  across Darwin ARM64 and Linux ARM64 and x86-64 in those modes.
+  Repeat after changes to layout, dispatch, target toolchain or I/O.
+  Linux evidence covers compilation only.
+
+A `no alloc` promise anywhere in the invocation excludes these allocations.
+The same restriction applies to modules, Linux and replay. Even importing
+a `no alloc` decoder such as `u16_be` into an allocating root is deferred
+because every multi-file program requires the whole-run proof. `explain`
+identifies the allocating awaits and their error sets. Its static
+`run_bytes` excludes dynamic payloads. A later heap budget must account
+for simultaneous owners, failed admission and ownership transfer.
 
 ## Complete writes from a borrowed view
 
@@ -63,7 +112,7 @@ nonblocking and chooses the `SIGPIPE` policy.
   and a separate late `malloc` import in the ARM64 object. Each mutation
   prevented publication. Repeat these checks when the proof boundary changes.
 
-The [next library step](ADAMAS_STDLIB_SDD.md) tests checked allocation,
+[Step 84](#checked-ownership-of-stream-bytes) tests checked allocation,
 move and destruction against the borrowed API on the same inputs.
 
 ## One checked byte decoder

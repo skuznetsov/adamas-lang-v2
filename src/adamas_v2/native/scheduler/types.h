@@ -43,6 +43,16 @@ struct timespec { long tv_sec, tv_nsec; };
 #include "scalar_export.h"
 #endif
 
+#ifndef AD_HAS_OWNED_BUFFER
+#define AD_HAS_OWNED_BUFFER 0
+#endif
+#if AD_HAS_OWNED_BUFFER
+#if AD_NO_ALLOC || !defined(__APPLE__)
+#error "owned buffers require an allocating standalone Darwin program"
+#endif
+#include <stdlib.h>
+#endif
+
 #define AD_HAS_WATCHES (AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO)
 
 /* Standalone runtime probes and open programs keep the original layout. */
@@ -94,6 +104,11 @@ typedef struct {
     int io_id, width, have;
 #if AD_HAS_READ_BUFFER
     int read_base, read_capacity, read_count, read_limit;
+#elif AD_HAS_OWNED_BUFFER
+    int read_capacity, read_count, read_limit;
+#endif
+#if AD_HAS_OWNED_BUFFER
+    uint8_t *owned_buffer;
 #endif
     uint32_t prefix;
     uint64_t deadline, ticket;

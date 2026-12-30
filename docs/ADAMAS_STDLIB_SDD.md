@@ -6,7 +6,8 @@ now fail one worker while the collector keeps the other three results.
 The [shared decoder](FRONTIER_SDD.md#one-checked-byte-decoder) now takes
 input from a C caller or a scheduled stream.
 [Complete writes](ADAMAS_SCHEDULER_SDD.md#writing-a-complete-view)
-drain a task's initialized view. Owned wrappers remain proposals.
+drain a task's initialized view. [Owned reads](ADAMAS_SCHEDULER_SDD.md#owning-a-byte-buffer)
+pair with both input operations on hosted macOS ARM64.
 Apply the
 [language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
 [hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
@@ -120,7 +121,8 @@ allows the caller to omit the limit. `read_exactly_into(buffer, n)`
 requires a count and an explicit `match` or `try`. Both expose the written
 prefix through the owner. A future write-only subrange could carry its
 own bound. A returned view requires a proven lifetime tied to its owner.
-The owned column and general-purpose destination views are proposals.
+The first two rows support allocating reads via `match await` or `try await`.
+Formatting, encoding, mapping and general-purpose destination views remain proposals.
 
 An owned wrapper must specify allocation failure, release and handling of
 partial data. Never silently grow borrowed storage or switch to the heap
@@ -192,9 +194,14 @@ A write from an existing view needs no owned twin. Distinguish a partial
    classification should preserve the exact target errno and distinguish
    broken pipe from reset. The current API exposes that code directly.
 
-4. **Owned wrappers.** Require checked allocation, move and destruction.
-   Run each pair on identical input partitions and failures. Check output,
-   progress and cleanup, including allocation failure on the owning path.
+4. **Owned wrappers.** [Paired readers](../spec/native/adamas_scheduler_owned_io_spec.cr)
+   compare the initialized bytes and unread suffix across identical short
+   partitions. Allocation failure leaves the stream untouched. A typed
+   exact-read failure retains the count and releases partial storage.
+   [Lifetime checks](../spec/native/adamas_scheduler_owned_lifetime_spec.cr)
+   cover cancellation, worker transfer, failed admission and slot reuse.
+   A future extension needs a way to account for dynamic heap demand
+   separately from the static scheduler layout in `explain --check`.
 
 ### Why revisit the view name
 

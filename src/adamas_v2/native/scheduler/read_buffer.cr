@@ -19,11 +19,12 @@ module AdamasV2
     end
 
     def self.buffer_transfer_call?(node : SyntaxNode) : Bool
-      node.kind.call? && node.name.in?("read_into", "read_exactly_into", "write_all") &&
+      node.kind.call? && node.name.in?("read_into", "read_exactly_into", "write_all", "read", "read_exactly") &&
         node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
     end
 
     private def read_buffer?(node : SyntaxNode) : Bool
+      return true if owned_buffer?(node)
       return false unless node.kind.var? && @frame.locals[node.name]?.try(&.kind) == Kind::ReadBuffer
       reject(node, "a task-local read buffer cannot be captured") unless @frame.read_buffer == node.name
       true
@@ -66,6 +67,7 @@ module AdamasV2
       object = expression(receiver)
       reject(receiver, "await #{node.name} requires a descriptor") unless object.kind.descriptor?
       limit = args.size == 3 ? integer(args[2]) : "t->read_capacity"
+      owned_buffer?(args[1]) # The bound may move the destination to a worker.
       # The bound can suspend or transfer the receiver descriptor. Record the
       # read only after both operands have been lowered.
       descriptor_access(receiver, object.descriptor_slot.not_nil!, false)

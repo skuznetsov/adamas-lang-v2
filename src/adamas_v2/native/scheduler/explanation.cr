@@ -126,7 +126,7 @@ module AdamasV2
         @verified_ir.try(&.to_a.sort!) || [] of String)
     end
 
-    private def explain_await(node : SyntaxNode, operand : SyntaxNode, task : Kind, decision : String, error : Kind? = task.failure) : Nil
+    private def explain_await(node : SyntaxNode, operand : SyntaxNode, task : Kind, decision : String, error : Kind? = task.failure, success : Kind = task.result_type) : Nil
       return unless facts = @facts
       key = {operand.ref, decision}
       if site = facts.sites[key]?
@@ -139,8 +139,12 @@ module AdamasV2
       callee = decision == "io" ? operand.name : worker.try(&.node.name)
       reason = case decision
                when "io"
-                 operation = operand.name == "write_all" ? "write" : "read"
-                 "descriptor #{operation} can suspend without launching a child"
+                 if success == Kind::OwnedBytes
+                   "allocates a task-owned byte buffer before descriptor input can suspend"
+                 else
+                   operation = operand.name == "write_all" ? "write" : "read"
+                   "descriptor #{operation} can suspend without launching a child"
+                 end
                when "serial"  then "the complete invocation is serial"
                when "private" then "the child takes its parent's FIFO position and retains its cancellation ID"
                else
@@ -152,12 +156,12 @@ module AdamasV2
                    "elision requires a direct async call as the await operand"
                  end
                end
-      success = task.result_type
       facts.sites[key] = SchedulerAwaitExplanation.new(facts.location(node), callee, declaration, decision, reason,
         display_type(success), success.width, error.try { |e| display_type(e) }, error.try(&.width) || 0, 1, operand.kind.var? ? operand.name : nil)
     end
 
     private def display_type(kind : Kind) : String
+      return "ByteBuffer" if kind == Kind::OwnedBytes
       return kind.alternatives.join(" | ") { |item| display_type(item) } unless kind.alternatives.empty?
       kind.name.gsub(/@\d+/, "")
     end

@@ -248,6 +248,12 @@ static int ad_deadline(ad_run *r, ad_task *t, int32_t ms)
 static void ad_buffer_init(ad_run *r, ad_task *t, int capacity)
 {
     int words;
+#if AD_HAS_OWNED_BUFFER
+    if (t->owned_buffer) {
+        ad_fail(r, AD_INVALID, capacity);
+        return;
+    }
+#endif
     if (capacity < 1 || capacity > 4096) {
         ad_fail(r, AD_INVALID, capacity);
         return;
@@ -268,9 +274,19 @@ static void ad_buffer_init(ad_run *r, ad_task *t, int capacity)
     r->read_words += words;
     t->read_capacity = capacity;
 }
+#endif
 
+#if AD_HAS_READ_BUFFER || AD_HAS_OWNED_BUFFER
 static void ad_buffer_release(ad_run *r, ad_task *t)
 {
+#if AD_HAS_OWNED_BUFFER
+    uint8_t *owned = t->owned_buffer;
+    /* Clear ownership before free so every teardown path is idempotent. */
+    t->owned_buffer = NULL;
+    if (owned) t->read_capacity = t->read_count = t->read_limit = 0;
+    if (owned) free(owned);
+#endif
+#if AD_HAS_READ_BUFFER
     int start, words, i;
     if (!t->read_capacity) return;
     start = AD_POOL_WORDS - r->read_words;
@@ -280,14 +296,23 @@ static void ad_buffer_release(ad_run *r, ad_task *t)
         ad_copy(&r->pool[start + words], &r->pool[start], t->read_base - start);
         for (i = 0; i < r->count; ++i) {
             ad_task *other = &r->tasks[i];
-            if (other->read_capacity && other->read_base < t->read_base)
+            if (other->read_capacity
+#if AD_HAS_OWNED_BUFFER
+                && !other->owned_buffer
+#endif
+                && other->read_base < t->read_base)
                 other->read_base += words;
         }
     }
     r->read_words -= words;
     t->read_capacity = t->read_count = t->read_limit = 0;
+#else
+    (void)r;
+#endif
 }
+#endif
 
+#if AD_HAS_READ_BUFFER
 /* A private turn passes a compiler-allocated word or its loop local.
  * Check the current prefix before touching the byte or the destination.
  * The destination address never escapes this turn. */
@@ -297,6 +322,16 @@ static inline __attribute__((always_inline)) void ad_buffer_load(ad_run *r, ad_t
         ad_fail(r, AD_INVALID, index);
         return;
     }
+#if AD_HAS_OWNED_BUFFER
+    if (t->owned_buffer) {
+        if (index >= t->read_capacity) {
+            ad_fail(r, AD_INVALID, index);
+            return;
+        }
+        *dst = t->owned_buffer[index];
+        return;
+    }
+#endif
 #if AD_BORROWED_INPUT
     *dst = r->input[index];
 #else
@@ -350,12 +385,74 @@ static void ad_buffer_get(ad_run *r, ad_task *t, int index, int dst)
 }
 #endif
 
+#if AD_HAS_OWNED_BUFFER
+/* 0 is success, 1 is an invalid size, 2 is allocation failure, and 3 is busy. */
+static int ad_owned_allocate(ad_task *t, int capacity)
+{
+    uint8_t *buffer;
+    if (capacity < 1) return 1;
+    if (t->owned_buffer || t->read_capacity) return 3;
+    buffer = malloc((size_t)capacity);
+    if (!buffer) return 2;
+    t->owned_buffer = buffer;
+    t->read_capacity = capacity;
+    t->read_count = t->read_limit = 0;
+    return 0;
+}
+
+static void ad_owned_new(ad_run *r, ad_task *t, int capacity, int dst)
+{
+    int allocation;
+    int32_t *out;
+    if (!ad_local(dst) || dst > AD_LOCALS - 3) {
+        ad_fail(r, AD_INVALID, dst);
+        return;
+    }
+    out = &t->v[dst];
+    allocation = ad_owned_allocate(t, capacity);
+    if (allocation == 3) {
+        ad_fail(r, AD_INVALID, capacity);
+        return;
+    }
+    if (allocation) {
+        out[0] = 1;
+        out[1] = allocation == 1 ? 0 : 1;
+        out[2] = capacity;
+        return;
+    }
+    out[0] = out[1] = out[2] = 0;
+}
+
+/* Transfer the one live owner to a newly spawned task without copying bytes. */
+static void ad_owned_move(ad_run *r, ad_task *parent, int child_id)
+{
+    ad_task *child;
+    if (child_id < 0 || child_id >= r->count) {
+        ad_fail(r, AD_INVALID, child_id);
+        return;
+    }
+    child = &r->tasks[child_id];
+    if (child == parent || !parent->owned_buffer || parent->read_capacity < 1 ||
+        parent->read_count < 0 || parent->read_count > parent->read_capacity ||
+        child->owned_buffer || child->read_capacity || child->read_count || child->read_limit) {
+        ad_fail(r, AD_INVALID, child_id);
+        return;
+    }
+    child->owned_buffer = parent->owned_buffer;
+    child->read_capacity = parent->read_capacity;
+    child->read_count = parent->read_count;
+    child->read_limit = 0;
+    parent->owned_buffer = NULL;
+    parent->read_capacity = parent->read_count = parent->read_limit = 0;
+}
+#endif
+
 /* Release task storage even in a unit without descriptors. Remove ownership
  * before close. A failed close must never be retried since the descriptor
  * number may already have been reused by the operating system. */
 static void ad_drop_fd(ad_run *r, ad_task *t)
 {
-#if AD_HAS_READ_BUFFER
+#if AD_HAS_READ_BUFFER || AD_HAS_OWNED_BUFFER
     ad_buffer_release(r, t);
 #endif
 #if AD_HAS_IO
@@ -1158,7 +1255,8 @@ static int ad_io_owned(ad_run *r, ad_task *t, int id)
 #if AD_HAS_READ
 /* Width zero selects buffered input. The scalar accumulator is unused
  * in that state, so it can hold the transfer mode across suspensions. */
-enum { AD_READ_PREFIX = 0, AD_READ_EXACT = 1 };
+enum { AD_READ_PREFIX = 0, AD_READ_EXACT = 1,
+       AD_READ_OWNED_PREFIX = 2, AD_READ_OWNED_EXACT = 3 };
 
 #if AD_HAS_EXACT_READ
 /* Match the scheduled Outcome(Int32, ExactReadError) layout. Only the
@@ -1168,6 +1266,38 @@ static void ad_exact_result(ad_run *r, ad_task *t, int error)
 {
     enum { END = 0, TRUNCATED = 1, FAILED = 2 };
     int32_t *out = &t->v[t->dst];
+#if AD_HAS_OWNED_BUFFER
+    if (t->prefix == AD_READ_OWNED_EXACT) {
+        int have = t->have;
+        int tag, field0, field1;
+        if (error) {
+            tag = FAILED;
+            field0 = error;
+            field1 = have;
+        } else if (have < t->read_limit) {
+            tag = have ? TRUNCATED : END;
+            field0 = have;
+            field1 = 0;
+        } else {
+            t->read_count = have;
+            t->io_id = -1;
+            out[0] = 0;
+            out[1] = have;
+            out[2] = out[3] = out[4] = 0;
+            ad_wake(r, t);
+            return;
+        }
+        ad_buffer_release(r, t);
+        t->io_id = -1;
+        out[0] = 1;
+        out[1] = 1;
+        out[2] = tag;
+        out[3] = field0;
+        out[4] = field1;
+        ad_wake(r, t);
+        return;
+    }
+#endif
     if (error) {
         out[0] = 1;
         out[1] = FAILED;
@@ -1189,6 +1319,21 @@ static void ad_exact_result(ad_run *r, ad_task *t, int error)
 }
 #endif
 
+#if AD_HAS_READ_BUFFER && AD_HAS_OWNED_BUFFER
+/* Failed owned prefix reads relinquish storage before publishing the error. */
+static void ad_owned_prefix_error(ad_run *r, ad_task *t, int error)
+{
+    int32_t *out = &t->v[t->dst];
+    ad_buffer_release(r, t);
+    t->io_id = -1;
+    out[0] = 1;
+    out[1] = 1;
+    out[2] = 0;
+    out[3] = error;
+    ad_wake(r, t);
+}
+#endif
+
 /* One nonblocking read per attempt keeps a busy descriptor from starving
  * other tasks. A partially read value remains owned by this task.
  */
@@ -1204,6 +1349,23 @@ static void ad_read_progress(ad_run *r, ad_task *t)
     int limit = t->width - t->have;
     if (!t->width) {
         limit = t->read_limit;
+#if AD_HAS_OWNED_BUFFER
+        if (t->read_capacity < 1 || limit < 1 || limit > t->read_capacity) {
+            ad_fail(r, AD_INVALID, id);
+            return;
+        }
+        if (t->owned_buffer) {
+            data = t->owned_buffer;
+        } else {
+            if (t->read_capacity > 4096 ||
+                t->read_base < AD_POOL_WORDS - r->read_words ||
+                t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4) {
+                ad_fail(r, AD_INVALID, id);
+                return;
+            }
+            data = (unsigned char *)&r->pool + 4 * t->read_base;
+        }
+#else
         if (t->read_capacity < 1 || t->read_capacity > 4096 || limit < 1 || limit > t->read_capacity ||
             t->read_base < AD_POOL_WORDS - r->read_words ||
             t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4) {
@@ -1211,8 +1373,13 @@ static void ad_read_progress(ad_run *r, ad_task *t)
             return;
         }
         data = (unsigned char *)&r->pool + 4 * t->read_base;
+#endif
 #if AD_HAS_EXACT_READ
-        if (t->prefix == AD_READ_EXACT) {
+        if (t->prefix == AD_READ_EXACT
+#if AD_HAS_OWNED_BUFFER
+            || t->prefix == AD_READ_OWNED_EXACT
+#endif
+        ) {
             if (t->have < 0 || t->have >= limit) {
                 ad_fail(r, AD_INVALID, id);
                 return;
@@ -1245,6 +1412,12 @@ static void ad_read_progress(ad_run *r, ad_task *t)
 #if AD_HAS_EXACT_READ
         else if (!t->width && t->prefix == AD_READ_EXACT)
             ad_exact_result(r, t, e);
+#if AD_HAS_READ_BUFFER && AD_HAS_OWNED_BUFFER
+        else if (!t->width && t->prefix == AD_READ_OWNED_EXACT)
+            ad_exact_result(r, t, e);
+        else if (!t->width && t->prefix == AD_READ_OWNED_PREFIX)
+            ad_owned_prefix_error(r, t, e);
+#endif
 #endif
         else
             ad_fail(r, AD_IO, e);
@@ -1257,9 +1430,25 @@ static void ad_read_progress(ad_run *r, ad_task *t)
             return;
         }
 #if AD_HAS_EXACT_READ
-        if (t->prefix == AD_READ_EXACT) {
+        if (t->prefix == AD_READ_EXACT
+#if AD_HAS_OWNED_BUFFER
+            || t->prefix == AD_READ_OWNED_EXACT
+#endif
+        ) {
             t->have += (int)n;
             if (!n || t->have == t->read_limit) ad_exact_result(r, t, 0);
+            return;
+        }
+#endif
+#if AD_HAS_OWNED_BUFFER
+        if (t->prefix == AD_READ_OWNED_PREFIX) {
+            int32_t *out = &t->v[t->dst];
+            t->read_count = (int)n;
+            t->io_id = -1;
+            out[0] = 0;
+            out[1] = (int)n;
+            out[2] = out[3] = 0;
+            ad_wake(r, t);
             return;
         }
 #endif
@@ -1302,11 +1491,27 @@ static void ad_read_into(ad_run *r, ad_task *t, int id, int dst, int limit, int 
         ad_fail(r, AD_INVALID, id);
         return;
     }
+#if AD_HAS_OWNED_BUFFER
+    if (t->read_capacity < 1 || limit < 1 || limit > t->read_capacity ||
+        (!t->owned_buffer && t->read_capacity > 4096)) {
+#else
     if (t->read_capacity < 1 || t->read_capacity > 4096 || limit < 1 || limit > t->read_capacity) {
+#endif
         ad_fail(r, AD_INVALID, limit);
         return;
     }
-#if AD_HAS_EXACT_READ
+#if AD_HAS_OWNED_BUFFER
+    if ((mode != AD_READ_PREFIX && mode != AD_READ_EXACT
+         && mode != AD_READ_OWNED_PREFIX && mode != AD_READ_OWNED_EXACT
+        ) || ((mode == AD_READ_EXACT || mode == AD_READ_OWNED_PREFIX) && dst > AD_LOCALS - 4)
+        || (mode == AD_READ_OWNED_EXACT && dst > AD_LOCALS - 5)
+        || ((mode == AD_READ_OWNED_PREFIX || mode == AD_READ_OWNED_EXACT) && !t->owned_buffer)
+    ) {
+        ad_fail(r, AD_INVALID, id);
+        return;
+    }
+    t->prefix = (uint32_t)mode;
+#elif AD_HAS_EXACT_READ
     if (mode != AD_READ_PREFIX && (mode != AD_READ_EXACT || dst > AD_LOCALS - 4)) {
         ad_fail(r, AD_INVALID, id);
         return;
@@ -1322,6 +1527,50 @@ static void ad_read_into(ad_run *r, ad_task *t, int id, int dst, int limit, int 
     t->state = AD_READ;
     ad_read_progress(r, t);
     if (t->state == AD_READ) ad_watch_io(r, t);
+}
+#endif
+
+#if AD_HAS_READ_BUFFER && AD_HAS_OWNED_BUFFER
+static void ad_owned_allocation_error(ad_task *t, int dst, int exact, int tag, int capacity)
+{
+    int32_t *out = &t->v[dst];
+    out[0] = 1;
+    out[1] = 0;
+    out[2] = tag;
+    out[3] = capacity;
+    if (exact) out[4] = 0;
+}
+
+static void ad_owned_read(ad_run *r, ad_task *t, int id, int dst, int limit, int exact)
+{
+    int allocation;
+    if (exact != 0 && exact != 1) {
+        ad_fail(r, AD_INVALID, exact);
+        return;
+    }
+#if !AD_HAS_EXACT_READ
+    if (exact) {
+        ad_fail(r, AD_INVALID, exact);
+        return;
+    }
+#endif
+    if (!ad_io_owned(r, t, id)) return;
+    if (!(ad_slot_access(id) & 1) || !ad_local(dst) ||
+        dst > AD_LOCALS - (exact ? 5 : 4)) {
+        ad_fail(r, AD_INVALID, id);
+        return;
+    }
+    allocation = ad_owned_allocate(t, limit);
+    if (allocation == 3) {
+        ad_fail(r, AD_INVALID, limit);
+        return;
+    }
+    if (allocation) {
+        ad_owned_allocation_error(t, dst, exact, allocation == 1 ? 0 : 1, limit);
+        return;
+    }
+    ad_read_into(r, t, id, dst, limit,
+                 exact ? AD_READ_OWNED_EXACT : AD_READ_OWNED_PREFIX);
 }
 #endif
 
@@ -1377,6 +1626,31 @@ static void ad_write_progress(ad_run *r, ad_task *t)
         /* Only this attempt sees an address. A sibling may have moved
          * the live reservation while this writer was parked. */
         int length = t->read_limit;
+#if AD_HAS_OWNED_BUFFER
+        if (t->read_capacity < 1 || t->read_count < 0 || t->read_count > t->read_capacity ||
+            t->prefix > (uint32_t)t->read_count ||
+            length < 0 || length > t->read_count - (int)t->prefix ||
+            t->have < 0 || t->have > length) {
+            ad_fail(r, AD_INVALID, id);
+            return;
+        }
+        remaining = length - t->have;
+        if (!remaining) {
+            ad_write_result(r, t, 0);
+            return;
+        }
+        if (t->owned_buffer) {
+            bytes = t->owned_buffer + t->prefix + t->have;
+        } else {
+            if (t->read_capacity > 4096 ||
+                t->read_base < AD_POOL_WORDS - r->read_words ||
+                t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4) {
+                ad_fail(r, AD_INVALID, id);
+                return;
+            }
+            bytes = (unsigned char *)&r->pool + 4 * t->read_base + t->prefix + t->have;
+        }
+#else
         if (t->read_capacity < 1 || t->read_capacity > 4096 ||
             t->read_base < AD_POOL_WORDS - r->read_words ||
             t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4 ||
@@ -1393,6 +1667,7 @@ static void ad_write_progress(ad_run *r, ad_task *t)
             return;
         }
         bytes = (unsigned char *)&r->pool + 4 * t->read_base + t->prefix + t->have;
+#endif
     } else
 #endif
     {

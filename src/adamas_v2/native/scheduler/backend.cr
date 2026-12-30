@@ -7,6 +7,7 @@ require "./literals"
 require "./unions"
 require "./expressions"
 require "./read_buffer"
+require "./owned_buffer"
 require "./byte_slices"
 require "./synchronous_helpers"
 require "./module_callables"
@@ -76,6 +77,7 @@ module AdamasV2
         io << "#define AD_HAS_TIMER " << (@has_timer ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ " << (@has_read ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ_BUFFER 1\n" if @has_read_buffer
+        io << "#define AD_HAS_OWNED_BUFFER 1\n" if @has_owned_buffer
         io << "#define AD_BORROWED_INPUT 1\n" if @borrowed_input
         io << "#define AD_HAS_EXACT_READ 1\n" if @has_exact_read
         io << "#define AD_HAS_WRITE_ALL 1\n" if @has_write_all

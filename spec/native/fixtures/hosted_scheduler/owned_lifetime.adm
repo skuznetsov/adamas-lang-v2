@@ -1,0 +1,71 @@
+def decode(view : Bytes) : Int32
+  view[0] * 256 + view[1]
+end
+
+async def transfer(feed : BorrowedInt32, sink : BorrowedInt32, mode : Int32,
+                   started : Channel(Int32)) : Int32 fails (AllocationError | ExactReadError | WriteError)
+  if mode == 1
+    started.send(1)
+  end
+  if mode == 4
+    empty = try ByteBuffer.new(8193)
+    if empty.size != 0 || empty.capacity != 8193
+      return -10
+    end
+    n = await feed.read_into(empty)
+    return decode(empty.slice(0, n))
+  end
+  if mode == 5
+    partial = try ByteBuffer.new(4)
+    match await feed.read_exactly_into(partial, 4)
+    when ok(n) then return -11
+    when ExactReadError::Truncated(got) then return partial.size * 100 + partial[got - 1]
+    else return -12
+    end
+  end
+  payload = try await feed.read_exactly(3)
+  moved = payload.move
+  if mode == 2
+    started.send(2)
+    return try await sink.write_all(moved.slice)
+  end
+  if mode == 3
+    return moved[moved.size]
+  end
+  if mode == 6 || mode == 7
+    fail => ExactReadError::Truncated(moved.size)
+  end
+  decode(moved.slice(1))
+end
+
+fun owned_lifetime(feed : BorrowedInt32, sink : BorrowedInt32, mode : Int32) : Int32
+  scope do
+    started = Channel(Int32).new
+    job = transfer(feed, sink, mode, started)
+    if mode == 1 || mode == 2
+      marker = started.receive
+      sleep_ms(2)
+      job.cancel
+      rows = Task.all_settled(job)
+      match rows[0]
+      when ok then -2
+      when cancelled then 500 + marker
+      else -1
+      end
+    elsif mode == 7
+      # Let the worker fail without observing its error.
+      sleep_ms(2)
+      77
+    else
+      match await job
+      when ok(result) then result
+      when AllocationError::InvalidSize(size) then -100 + size
+      when AllocationError::OutOfMemory(size) then -200 + size
+      when ExactReadError::End then -300
+      when ExactReadError::Truncated(got) then -400 + got
+      when ExactReadError::Failed(code, got) then -500 + code + got
+      when WriteError::Failed(code, sent) then -600 + code + sent
+      end
+    end
+  end
+end

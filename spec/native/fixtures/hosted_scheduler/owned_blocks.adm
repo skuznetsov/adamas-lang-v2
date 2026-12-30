@@ -1,0 +1,38 @@
+fun owned_blocks(n : Int32) : Int32
+  i = 0
+  total = 0
+  while i < 5
+    i += 1
+    match ByteBuffer.new(n + i)
+    when ok(buffer)
+      if i == 1
+        next
+      end
+      if i == 4
+        break
+      end
+      total += buffer.capacity + buffer.size
+    when AllocationError::InvalidSize(size) then return size
+    when AllocationError::OutOfMemory(size) then return -1
+    end
+  end
+  scope do
+    match ByteBuffer.new(n)
+    when ok(buffer)
+      scope.cancel
+    else
+      return -2
+    end
+  end
+  match ByteBuffer.new(n)
+  when ok(buffer)
+    other = buffer.move
+    other.release
+    match ByteBuffer.new(n + 12)
+    when ok(last) then total + last.capacity
+    else -3
+    end
+  else
+    -4
+  end
+end

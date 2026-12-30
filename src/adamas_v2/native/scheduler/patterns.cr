@@ -192,7 +192,17 @@ module AdamasV2
           end
           branch = reserve
           matched = @cases.size
+          owned_name = nil.as(String?)
+          if value.kind.outcome && value.kind.variants["ok"].first == Kind::OwnedBytes && parsed.first.key == 0
+            reject(header, "an owned result requires an unguarded ok(name) arm") if guard || bindings.size != 1
+            owned_name = bindings.first.name
+            reject(header, "a buffer requires a fresh local") if locals.has_key?(owned_name)
+          end
           bindings.each do |binding|
+            if binding.kind == Kind::OwnedBytes
+              @frame.locals[binding.name] = Local.new(held, binding.kind, @frame)
+              next
+            end
             dst = allocate(arm, binding.kind)
             field = Value.new(subject.words[binding.offset, binding.kind.width], binding.kind)
             emit(assign_value(dst, field))
@@ -206,7 +216,7 @@ module AdamasV2
           end
           body_start = @cases.size
           @pattern_bindings << bindings.map(&.name).to_set
-          statements(children(body).flat_map { |part| sequence(part) }, tail, arm)
+          statements(children(body).flat_map { |part| sequence(part) }, tail, arm, owned_name)
           @pattern_bindings.pop
           skip = reserve
           skips << skip

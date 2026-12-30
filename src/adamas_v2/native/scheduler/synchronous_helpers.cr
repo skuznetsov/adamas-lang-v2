@@ -18,6 +18,9 @@ module AdamasV2
       if @tree.adamas_async_worker?(name) || (task.failure && !@module_values) || name.in?("await", "scope", "listen")
         reject(node, "expected an ordinary synchronous helper")
       end
+      if params.any? { |_, kind| kind == Kind::OwnedBytes }
+        reject(node, "only a worker can take ownership of a ByteBuffer")
+      end
       if params.any? { |_, kind| kind.descriptor? || kind.handles? }
         reject(node, "a #{helper_label} cannot accept handles or descriptors")
       end

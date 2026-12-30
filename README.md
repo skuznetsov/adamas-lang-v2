@@ -48,6 +48,13 @@ payload. A short frame or a connection reset becomes one typed error in
 [exact input](docs/ADAMAS_SCHEDULER_SDD.md#reading-exactly-n-bytes) and
 [scripted I/O faults](docs/ADAMAS_SCHEDULER_SDD.md#repeatable-schedules).
 
+When a frame needs a runtime-sized allocation, use
+`bytes = try await feed.read_exactly(n)` or `match await feed.read(limit)`
+in a hosted macOS ARM64 program. The [owned buffer](docs/ADAMAS_SCHEDULER_SDD.md#owning-a-byte-buffer)
+supports the same checked slices. [Move it into a worker](spec/native/fixtures/hosted_scheduler/owned_transfer.adm)
+with `bytes.move` or let the block release it. Keep the `_into` forms
+with fixed storage for `no alloc` and replay.
+
 The [stream writer](spec/native/fixtures/hosted_scheduler/write_all.adm)
 sends a borrowed byte range with `match await sink.write_all(view)`.
 A short write resumes from the remaining suffix. On failure,

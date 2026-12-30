@@ -1161,6 +1161,57 @@ The caller owns SIGPIPE policy. To receive IO with EPIPE on a broken
 pipe the host must prevent the default signal termination. The scheduler
 never changes process signal dispositions. See the [duplex example](../spec/native/fixtures/hosted_scheduler/writing.adm).
 
+### Owning a byte buffer
+
+For a standalone hosted program on macOS ARM64, choose the allocating
+form when the required capacity is known only at run time. A worker can
+propagate both input and output errors with `try`.
+
+```crystal
+async def forward(feed : BorrowedInt32, sink : BorrowedInt32, n : Int32) : Int32 fails (AllocationError | ExactReadError | WriteError)
+  bytes = try await feed.read_exactly(n)
+  try await sink.write_all(bytes.slice)
+end
+```
+
+| Expression | Successful `ByteBuffer` | Additional I/O failures |
+| --- | --- | --- |
+| `ByteBuffer.new(n)` | Capacity `n`, initial size zero | None |
+| `await feed.read(n)` | First available prefix up to `n` bytes, empty at clean EOF | `ReadError::Failed(code)` |
+| `await feed.read_exactly(n)` | Exactly `n` initialized bytes | `ExactReadError::End`, `Truncated(got)` or `Failed(code, got)` |
+
+Each operation checks a positive `Int32` size before allocation and reports
+`AllocationError::InvalidSize(n)` or `AllocationError::OutOfMemory(n)`
+before consuming input. A failed allocating read releases its storage
+before publishing the error. To inspect a partial prefix, supply a buffer
+to [`read_exactly_into`](#reading-exactly-n-bytes) instead. Both `_into`
+calls also accept a live `ByteBuffer`. Their existing error rules apply.
+The host still supplies nonblocking descriptors and owns `SIGPIPE` policy.
+
+- Bind a fresh local with `try` or handle `match` with a separate,
+  unguarded `when ok(bytes)`. Read `bytes.size` and `bytes.capacity`.
+  Only the initialized prefix supports indexing, read-only slices,
+  synchronous decoders and `write_all`. A live view excludes refill,
+  move and release until its lexical block ends.
+- `next_owner = bytes.move` renames the unique owner. Inside a scope,
+  [`take(bias, bytes.move, gate, mode)`](../spec/native/fixtures/hosted_scheduler/owned_transfer.adm)
+  transfers it to a named worker with one `ByteBuffer` parameter.
+  The launch commits ownership after admission, before another task
+  can run. Failed admission leaves cleanup with the parent. Neither
+  move copies payload bytes. A consumed name cannot be used again.
+- `bytes.release` ends ownership early. Otherwise the defining block,
+  task completion, failure, cancellation or run teardown releases it.
+  The compiler permits consumption only in the owning block. Acquire
+  inside the scope that will transfer the buffer. A task may use a
+  static store or owned storage, with at most one live owner at a time.
+  Other tasks choose independently. Captures, copies, channel payloads,
+  task results and C exports of the owner are outside this profile.
+- [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)
+  reports the allocating read, its success type and its error union.
+  `run_bytes` covers scheduler state. Heap payloads are additional.
+  Use caller-supplied storage for `no alloc`, modules, Linux and replay.
+  No allocating fallback is permitted when the fixed pool is exhausted.
+
 ### Writing a complete view
 
 Use `write_all` to send an initialized read-only `Bytes` view from
@@ -1191,8 +1242,8 @@ end
   parked. Each attempt resolves the checked offset from the current
   buffer base and writes at most once. Pool compaction can relocate the
   reservation between attempts. The task saves only an offset, length
-  and progress in existing transfer fields. It keeps no pointer or
-  second payload buffer. Each terminal outcome initializes four words
+  and progress in existing transfer fields. The transfer stores no
+  extra pointer or second payload buffer. Each terminal outcome initializes four words
   before one FIFO wake. Propagating a worker failure retains the usual
   [observation rules](#typed-worker-failures).
 - Cancellation closes the owned slot. A peer can still see some or all

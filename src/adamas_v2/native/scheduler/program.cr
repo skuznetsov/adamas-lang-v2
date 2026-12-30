@@ -34,6 +34,8 @@ module AdamasV2
       property? typed_result = false
       property result_type = Kind::Int
       property read_buffer : String?
+      property? uses_owned_buffer = false
+      property owned : OwnedRegion?
       property? borrowed = false
       property helper_return : HelperReturn?
       property failure : Kind?
@@ -93,6 +95,7 @@ module AdamasV2
     @has_mux_io = false
     @has_read = false
     @has_read_buffer = false
+    @has_owned_buffer = false
     @has_exact_read = false
     @has_write_all = false
     @has_write = false
@@ -133,7 +136,11 @@ module AdamasV2
       return true if tree.first_async_worker_span
       nodes = tree.nodes
       declared = Set(String).new
+      buffer_declared = false
       nodes.each do |decl|
+        if type_declaration?(decl) && decl.child_count > 0 && path?(tree, tree.resolve(decl.children.first), "ByteBuffer")
+          buffer_declared = true
+        end
         next unless decl.kind.function_def? || decl.kind.method_def?
         declared << decl.name.not_nil!
       end
@@ -159,6 +166,7 @@ module AdamasV2
         when "new"
           next false if node.child_count == 0
           type = tree.resolve(node.children.first)
+          next true if !buffer_declared && !tree.root_c_exports.empty? && path?(tree, type, "ByteBuffer")
           type.kind.generic_application? && type.child_count > 0 && path?(tree, tree.resolve(type.children.first), "Channel")
         else
           false
@@ -334,6 +342,10 @@ module AdamasV2
                elsif path?(type, "BorrowedInt32")
                  @has_io = true
                  Kind::Descriptor
+               elsif !exported && path?(type, "ByteBuffer") && builtin_byte_type?("ByteBuffer")
+                 unproven(type, "an owned buffer requires an allocating invocation") if no_alloc?
+                 @has_read_buffer = @has_owned_buffer = true
+                 Kind::OwnedBytes
                elsif !exported && byte_slice_type?(type)
                  Kind::ByteSlice
                elsif exported
@@ -344,6 +356,9 @@ module AdamasV2
                end
         {name, kind}
       end
+      if params.count { |_, kind| kind == Kind::OwnedBytes } > 1
+        reject(node, "a worker may take only one owned buffer")
+      end
       {params, task}
     end
 
@@ -352,7 +367,11 @@ module AdamasV2
       @frame.typed_result = true if declaration
       params.each do |name, kind|
         slot = allocate(declaration || @tree.resolve(@tree.root), kind)
-        @frame.locals[name] = Local.new(slot, kind, kind == Kind::ByteSlice ? @frame : nil)
+        if kind == Kind::OwnedBytes
+          @frame.uses_owned_buffer = true
+          bind_owned(name)
+        end
+        @frame.locals[name] = Local.new(slot, kind, kind.in?(Kind::ByteSlice, Kind::OwnedBytes) ? @frame : nil)
       end
       @frame
     end
@@ -467,9 +486,10 @@ module AdamasV2
       finish("0") if tail && !scope.exits.empty?
     end
 
-    private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Nil
+    private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode, owned_name : String? = nil) : Nil
       # A shadowing pattern can hide a binding without ending its loan.
       # Restore the outer loan only when the entire lexical block ends.
+      bind_owned(owned_name) if owned_name
       borrowed = @frame.borrowed?
       if tail && nodes.empty?
         reject(owner, "scheduled functions must produce #{@frame.result_type}") if @frame.typed_result?
@@ -483,6 +503,11 @@ module AdamasV2
         if offsets = @profile_offsets
           (first...@cases.size).each { |pc| offsets[pc] ||= node.span.start_byte }
         end
+      end
+      if owning_block?
+        # Terminal paths release through task cleanup.
+        emit("ad_buffer_release(r, t);") unless tail
+        @frame.owned = nil
       end
       @frame.borrowed = borrowed
     end
@@ -538,6 +563,12 @@ module AdamasV2
       # Scratch values survive suspension through their consuming step.
       # Only bindings that remain in scope need slots in the next statement.
       base = @frame.slots
+      if owned_operation?(node, "release")
+        reject(node, "release requires a following result") if tail
+        consume_owned(parts.first)
+        emit("ad_buffer_release(r, t);")
+        return
+      end
       if node.kind.call_with_block?
         call, block = parts
         if self.class.scope_call?(call) && !callable_named?("scope")
@@ -552,6 +583,7 @@ module AdamasV2
         scope = @frame.scopes.last?
         reject(node, "scope.cancel requires an enclosing task scope") unless scope
         reject(node, "scope.cancel cannot produce an Int32 result") if scope.tail && @frame.typed_result?
+        emit("ad_buffer_release(r, t);") if @frame.owned.try(&.scopes) == @frame.scopes.size
         scope.exits << reserve
         return
       end
@@ -595,6 +627,7 @@ module AdamasV2
       when .break?, .next?
         head = @frame.loop_head
         reject(node, "loop control requires a local loop without a value") unless head && parts.empty?
+        emit("ad_buffer_release(r, t);") if @frame.owned.try(&.loop_head) == head
         count = @frame.scopes.size - @frame.loop_scopes
         emit("ad_scope_abort(r, t, #{count});") if count > 0
         if node.kind.break?
@@ -622,6 +655,15 @@ module AdamasV2
         reject_pattern_write(target)
         name = target.name.not_nil!
         previous = @frame.locals[name]?
+        if node.kind.assign? && owned_operation?(rhs, "move")
+          reject(target, "a buffer move requires a fresh local") if previous
+          reject(node, "a buffer cannot escape as a result") if tail
+          from = children(rhs).first
+          consume_owned(from)
+          @frame.locals[name] = @frame.locals[from.name.not_nil!]
+          bind_owned(name)
+          return
+        end
         if node.kind.assign? && slice_operand?(rhs)
           reject(target, "a byte slice requires a fresh local") if previous
           reject(node, "a byte slice cannot escape as a result") if tail
@@ -635,7 +677,7 @@ module AdamasV2
         end
         if node.kind.assign? && (capacity = read_buffer_capacity(rhs))
           reject(target, "a read buffer requires a fresh local") if previous
-          reject(target, "a task may declare one read buffer") if @frame.read_buffer
+          reject(target, "a task may declare one read buffer") if @frame.read_buffer || @frame.uses_owned_buffer?
           reject(node, "a read buffer cannot be a task result") if tail
           @frame.read_buffer = name
           @frame.locals[name] = Local.new(allocate(target, Kind::ReadBuffer), Kind::ReadBuffer)
@@ -651,7 +693,15 @@ module AdamasV2
           end
           value = arithmetic(node, current, expression(rhs), advance)
         else
-          value = expression(rhs)
+          value = expression(rhs, bind_owner: true)
+          if value.kind == Kind::OwnedBytes
+            reject(target, "a buffer requires a fresh local") if previous
+            reject(node, "a buffer cannot escape as a result") if tail
+            @frame.slots = base
+            @frame.locals[name] = Local.new(base, Kind::OwnedBytes, @frame)
+            bind_owned(name)
+            return
+          end
           value = coerce(rhs, value, previous.kind) if previous && !previous.kind.alternatives.empty?
         end
         if value.kind.unit? || value.kind.descriptor? || (previous && value.kind != previous.kind)
