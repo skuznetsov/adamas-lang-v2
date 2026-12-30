@@ -16,7 +16,7 @@ def apply_patch(root, patch):
     )
 
 
-def prepare(out, turn_cost=False):
+def extract_current(out):
     out.mkdir(parents=True)
     current = out / "current"
     current.mkdir()
@@ -24,6 +24,11 @@ def prepare(out, turn_cost=False):
         ["git", "archive", BASE, "bin", "src", "shard.yml"], cwd=HERE.parents[2]
     )
     subprocess.run(["tar", "-xf", "-"], input=sources, cwd=current, check=True)
+    return current
+
+
+def prepare(out, turn_cost=False):
+    current = extract_current(out)
     previous = current
     for variant, patch in (("select", "lowering.patch"), ("registers", "registers.patch")):
         root = out / variant

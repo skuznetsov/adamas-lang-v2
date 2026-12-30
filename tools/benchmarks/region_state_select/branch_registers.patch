@@ -1,0 +1,27 @@
+--- a/src/adamas_v2/native/scheduler/backend.cr
++++ b/src/adamas_v2/native/scheduler/backend.cr
+@@ -276,6 +276,7 @@
+     private def loop_words(entries : Set(Int32), direct : Set(Int32)) : Array(Int32)
+       return [] of Int32 if entries.empty?
+       common = Array(UInt64?).new(@cases.size, nil)
++      recurring = 0_u64
+       pinned = 0_u64
+       (@cases.size - 1).downto(0) do |pc|
+         next unless direct.includes?(pc)
+@@ -289,10 +290,16 @@
+           else
+             next unless mask = common[target]?
+           end
++          recurring |= edge.writes
+           common[pc] = (common[pc] || UInt64::MAX) & (mask | edge.writes)
+         end
+       end
+       candidates = entries.reduce(0_u64) { |bits, pc| bits | (common[pc] || 0_u64) } & ~pinned
++      # Experiment with conditional writes on paths back to a single
++      # header. The root starts zeroed and spawn copies every local.
++      # Keep indirect writes pinned even when they occur on a side exit.
++      recurring &= ~pinned
++      candidates = recurring if entries.size == 1 && recurring.popcount <= 8
+       # Bound the added live state and the cost of a short final trip.
+       return [] of Int32 if candidates.popcount > 8
+       (0...64).select { |slot| candidates.bit(slot) == 1 }

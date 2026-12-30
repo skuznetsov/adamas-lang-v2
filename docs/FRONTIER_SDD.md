@@ -77,6 +77,8 @@ repetition and rotation with the same inputs at every call position.
 selects and register promotion on both repeated and rotating reports.
 [Exact turns and counter dependencies](#region-turn-cost) separates
 step accounting from the running high and low counts.
+[Branch-preserving register promotion](#region-branch-registers) tests
+keeping the incident count and active flag in registers.
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -6766,6 +6768,158 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     including rollback and faults. Check for removed loads and
     new spills before timing. Step 63 tested this promotion
     only alongside predication.
+
+<a id="region-branch-registers"></a>
+
+65. **Keep the branches and promote conditional writes.**
+    Keep Current as the default. The
+    [isolated build](../tools/benchmarks/region_state_select/README.md#keep-the-branches-and-promote-conditional-writes)
+    starts from df434b55 with the same compiler as 169f0aa3.
+    Step 63 combined promotion with predication. Here every
+    source branch and the existing step accounting remain.
+    Only two words change placement on this monitor.
+
+    **Full application.** Apple M2 Max, macOS 26.7.3, four
+    concurrent tasks with four ready local streams and four
+    successful 256-byte reads per ordered report. Compare the
+    same release hosts as Step 63 with one new candidate in
+    the same window. The first five numeric columns give per-call
+    medians in µs. Savings compare Current with Registers within
+    each round. Positive means faster. The final column gives
+    the median paired saving and 95% bootstrap interval in µs.
+
+    | Input | Current | Registers | C | Go | Tokio | Saved | Paired µs [95% CI] |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Repeat 2 | 8.42 | 8.38 | 4.46 | 8.88 | 7.96 | +0.96% | +0.083 [-0.042, +0.188] |
+    | Rotate 2 | 11.46 | 11.46 | 4.50 | 10.29 | 9.33 | +0.00% | +0.000 [-0.104, +0.136] |
+    | Repeat 9 | 8.46 | 8.46 | 4.42 | 9.00 | 8.04 | +0.10% | +0.011 [-0.073, +0.083] |
+    | Rotate 9 | 13.38 | 13.29 | 5.25 | 11.54 | 10.46 | +0.64% | +0.083 [-0.031, +0.208] |
+    | Periodic | 8.42 | 8.38 | 4.46 | 8.96 | 8.00 | +0.99% | +0.083 [+0.000, +0.187] |
+    | Staggered | 8.50 | 8.38 | 4.46 | 9.08 | 7.92 | +0.89% | +0.073 [-0.062, +0.230] |
+    | All low | 8.25 | 8.25 | 4.04 | 8.92 | 7.83 | +0.00% | +0.000 [-0.062, +0.104] |
+    | All high | 8.25 | 8.29 | 3.96 | 8.75 | 7.96 | -0.53% | -0.042 [-0.145, +0.042] |
+
+    Both banks repeat one shuffled report or rotate 60. Each
+    call position receives the same multiset across rounds.
+    Only the 199/200 bank also fixes run histograms and state
+    counts across reports. Periodic and staggered streams
+    preserve those counts. Uniform inputs expose class-specific
+    costs but change the run structure.
+
+    | Input | First 60 | Last 60 |
+    | --- | ---: | ---: |
+    | Repeat 2 | +0.00% | +1.16% |
+    | Rotate 2 | +0.72% | -0.26% |
+    | Repeat 9 | +0.76% | -0.90% |
+    | Rotate 9 | +0.31% | +0.81% |
+    | Periodic | +0.50% | +1.51% |
+    | Staggered | +0.48% | +1.44% |
+    | All low | -0.13% | +0.00% |
+    | All high | +0.00% | -0.92% |
+
+    **Decision.** Neither rotation reached the required 5%
+    saving in either schedule. Pooled 95% intervals for savings
+    were [−1.05%, +1.17%] and [−0.32%, +1.56%]. All four
+    primary comparisons changed sign with relative host order.
+    Running Current first gave +0.94% and +1.87% on rotation.
+    Running Registers first gave −0.94% and −0.77%. This split
+    is descriptive. It does not identify a cause. Both repeats,
+    periodic and staggered met the 3% slowdown limit.
+
+    **Linked ARM64.** Include both backward paths and the
+    budget comparison. Current spans offsets `0x37f0..0x38d8`
+    and Registers `0x3800..0x38d8` (end exclusive), with 58
+    and 54 static instructions. Neither spills to the stack.
+    Current loads the flag at `0x3844` or `0x3898` and accesses
+    the tally at `0x3868` and `0x387c` on opening. Registers
+    loads both at `0x3788`, tests the flag in `w10`, increments
+    the count from `w11` and writes the pair back at `0x390c`,
+    `0x3de0` or `0x3e34`. No frame access remains in the
+    recurring region. It still loads a byte and checks the
+    scheduler error. The machine code retains the class branch
+    (`b.lo` at `0x383c`), state branches and three checked
+    additions. C and Go use `b.lo` at `0x6e4` and `0xa65fc`.
+    Tokio uses `b.ls` at `0x64c0`.
+
+    Following a valid byte from the length test through the
+    budget branch gives 26 → 24 instructions on a low byte
+    while inactive, 27 → 29 on a high byte while active,
+    38 → 35 on opening and 29 → 28 on closing. The high path
+    gained register moves and arithmetic despite losing frame
+    traffic. These path lengths do not measure cycles, branch
+    misses or the cost of a load in isolation.
+
+    **Compiler boundary.** At a single eligible header, union
+    writes on paths returning to it. Exclude every pinned word,
+    including aliases on side exits. Keep the existing set
+    when more than eight words would be live or a second
+    header exists. The original words remain in the union.
+    `ad_init` zeroes the root and `ad_spawn` copies all parent
+    locals into fresh and reused slots. These facts justify
+    a load even if the write is skipped. A different slot
+    initialization contract reopens this proof.
+
+    The monitor adds slots 2 and 3 to 4, 5, 8, 9 and 10. Undoing
+    just their declarations, loads, substitutions and stores
+    recovers byte-identical C in both modes, including dispatch,
+    trace and checkpoint bounds. Publish both before short
+    budgets, before refill and at the shared flush. Test 100
+    mask combinations including bit 63 and pins on side exits.
+    The original, relocated and eight-word cases change objects
+    without ABI drift. Nine words and nested headers recover
+    identical objects in both modes.
+
+    **Observable behavior.** ASan and UBSan checks cover
+    466,944 states and restorations per mode, 27,784,373 traced
+    turns and 28,016,640 identical bytes of ordinary and
+    profiled results. All 16 entry or writeback mutations
+    failed. Dropping the flag at incident overflow preserved
+    the error, PC 76 and all 16 steps on the witness. The
+    correct frame still has the maximum tally, active flag 1,
+    high count 3 and low count 0. Move that failing lane through
+    all four positions of a wrapped FIFO. The real `ad_quanta`
+    restores the entire run and publishes no speculative
+    profile charges in either build or mode.
+
+    All 924 reports matched the reference over 4,815,720
+    FIFO turns and preserved every profile field. The unfair
+    queue mutant failed. All 249,856 byte charges matched
+    the original single-step paths. The original 285 races
+    have a second loop and exercise fallback. A straight-line
+    delay keeps the scan eligible. All 440 additional races
+    matched the one-turn reference over 3,421,527 turns.
+    The targeted child committed the promoted update before
+    cancellation in 72 cases and before typed failure in four.
+    Count only writes in committed traces, excluding retries.
+    Another 292 cases per image checked status, error
+    details, order and cleanup, including delayed feeds.
+
+    Both candidate objects import only the stack guard.
+    Injecting `malloc` into the loop entry fails the
+    compiler proof before publication in both modes. The
+    no-allocation claim covers the checked Adamas export and
+    scheduler, excluding the harness, OS and peer runtimes.
+
+    **Collection.** Check 15 receive calibrations before and
+    after timing. Balance five host positions and ordered
+    adjacency within each schedule. Keep eight warmups and
+    60 measured calls in every cell, for 288,000 timed reports,
+    38,400 warmups and 1,305,600 receive charges. Build
+    activity rejected 117 attempts, 116 before measurements
+    and one during collection. A 253.90 s gap followed round
+    107. Rotate 9 saved 0.33% before it and 8.51% in the last
+    13 rounds. Retain both segments. No timing cut was applied.
+    Check outputs, drained sockets and receipt hashes. Resample
+    whole rounds 4,000 times per estimate. The independent
+    reduction uses the earlier generator and a separate outcome
+    oracle. The `region-branch-registers.zip` packet retains raw
+    attempts, captures, linked code and replay checks. Refresh
+    on compiler, target, binary, workload or protocol changes.
+
+    **Next discriminator.** Run the same binary in both
+    Adamas positions under the same crossover. Measure the
+    order effect and the spread of paired differences before
+    interpreting another sub-percent change.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

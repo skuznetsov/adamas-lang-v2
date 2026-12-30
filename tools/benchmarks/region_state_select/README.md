@@ -89,3 +89,41 @@ object on each rejected graph per profile mode. It does not execute the
 application. The accompanying Step 64 packet includes the native differential
 tests, comparison runs and the separate scheduler-free arithmetic diagnostic.
 Only the latter permits an omitted charge or a precomputed run length.
+
+## Keep the branches and promote conditional writes
+
+Frontier [Step 65](../../../docs/FRONTIER_SDD.md#region-branch-registers)
+starts again from Current. The [patch](branch_registers.patch) changes only
+the scalar selection in `loop_words`. It does not use the Step 63 matcher,
+predication or the Step 64 arithmetic. From this directory, run the
+following commands with the same manifest and a fresh destination.
+
+```sh
+d=$(mktemp -d)/compilers
+python3 -B branch_registers.py "$d"
+for v in current branch
+do
+  (cd "$d/$v" && CRYSTAL_CACHE_DIR="$d/cache" crystal build bin/adamas-v2.cr -o "$d/$v-cli")
+done
+python3 -B branch_registers.py "$d" --check "$MANIFEST"
+```
+
+For one eligible loop header, collect the union of scalar writes along
+paths that can take a backedge. Exclude pinned destinations throughout
+the fast region, including paths that leave the loop. If the union
+exceeds eight words or another header is present, keep the original
+intersection rule. Every original candidate occurs in the union. A
+conditional write may never execute, so the entry value must be valid.
+The pinned source zeroes all root locals and copies every parent word
+to each new or reused child. Revisit this assumption if initialization
+or task construction changes.
+
+The generated W256 monitor keeps the incident count and active flag in
+two additional scalar locals. It publishes them before falling through
+to the short-budget dispatcher, before refill and on a checked exit.
+Checkpoint selection already includes the full writeback set. The
+compiler test checks a relocated graph, the eight-word limit and
+byte-identical object fallback for nine words and nested headers in
+both profile modes. It checks object changes and ABI equality. The
+Step 65 evidence packet separately tests the emitted control flow,
+native rollback, FIFO traces and linked machine code.
