@@ -464,6 +464,51 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  it "passes only two frame words per nested byte slice argument" do
+    source = <<-ADM
+      def first(bytes : Slice(UInt8)) : Int32 no alloc
+        bytes[0]
+      end
+      def second(bytes : Slice(UInt8)) : Int32 no alloc
+        first(bytes.slice(1))
+      end
+      fun read_second(feed : BorrowedInt32) : Int32 no alloc
+        buffer = StaticArray(UInt8, 4096).uninitialized
+        n = await feed.read_into(buffer)
+        second(buffer.slice(0, n))
+      end
+      ADM
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-slice-frame") do |dir|
+      profile, ir = LinuxSchedulerSpec.observe_ir(dir)
+      result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: profile)
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      step = LinuxSchedulerSpec.step(ir)
+      step.scan("@ad_buffer_init(").size.should eq(1)
+      step.scan("@ad_read_into(").size.should eq(1)
+      step.scan("@ad_slice_make(").size.should eq(2)
+      step.scan("@ad_slice_get(").size.should eq(1)
+      step.scan("@ad_copy(").size.should eq(2)
+      step.should_not match(/@(?:ad_spawn|llvm\.memcpy|llvm\.memmove)/)
+      generated = File.read("#{ir}.c")
+      generated.scan(/ad_copy\(&t->v\[\d+\], buffer, (\d+)\)/).map(&.[1]).should eq(%w(2 2))
+    end
+  end
+
+  %w(ad_slice_make ad_slice_get).each do |helper|
+    it "rejects malloc in #{helper} before optimization or publication" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-slice-effect") do |dir|
+        path, ir = LinuxSchedulerSpec.observe_ir(dir, helper)
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/slice_reports.adm"))
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path)
+        LinuxSchedulerSpec.step(ir).should contain("@#{helper}(")
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("unverified call malloc in #{helper}")
+        Dir.children(dir).sort.should eq(%w(main.adm tools))
+      end
+    end
+  end
+
   %w(ad_buffer_init ad_buffer_release ad_buffer_get ad_read_into ad_read_progress ad_replay_read_into).each do |helper|
     it "rejects malloc inside #{helper} on the bounded read_into path before publication" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-read-into-effect") do |dir|
@@ -1118,6 +1163,17 @@ describe "Linux scheduler no alloc publication" do
           paths = result.export_paths.not_nil!
           File.read(paths[:header_path]).should contain("struct heap_probe_result")
           LinuxSchedulerSpec.check_elf(paths[:object_path], arch, 1)
+        end
+      end
+
+      it "proves nested byte slices and typed errors for #{arch} in #{mode}" do
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/slice_reports.adm"))
+        {false, true}.each do |replay|
+          AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-slice-reports") do |dir|
+            result = LinuxSchedulerSpec.compile(dir, source, arch, mode, replay: replay)
+            result.success?.should be_true, result.diagnostic.try(&.message)
+            LinuxSchedulerSpec.check_elf(result.export_paths.not_nil![:object_path], arch, 1)
+          end
         end
       end
 

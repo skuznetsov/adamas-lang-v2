@@ -2,7 +2,7 @@ module AdamasV2
   # The program is minted only from the already sealed Adamas syntax tree.
   # Neither task entry points nor C expressions are supplied by callers.
   private class SchedulerProgram
-    record Local, slot : Int32, kind : Kind
+    record Local, slot : Int32, kind : Kind, owner : Frame? = nil
     record Value, words : Array(String), kind : Kind, descriptor_slot : Int32? = nil do
       def initialize(code : String, @kind : Kind, @descriptor_slot : Int32? = nil)
         @words = [code]
@@ -28,6 +28,8 @@ module AdamasV2
       property? typed_result = false
       property result_type = Kind::Int
       property read_buffer : String?
+      property? borrowed = false
+      property slice_return : SliceReturn?
       property failure : Kind?
       property await_target : AwaitTarget?
       property scopes = [] of TaskScope
@@ -171,7 +173,7 @@ module AdamasV2
           next
         end
         name = node.name.not_nil!
-        reject(node, "duplicate or reserved scheduled function '#{name}'") if @workers.has_key?(name) || @name == name || name.in?("spawn", "yield_now", "sleep_ms")
+        reject(node, "duplicate or reserved scheduled function '#{name}'") if @workers.has_key?(name) || @slice_helpers.has_key?(name) || @name == name || name.in?("spawn", "yield_now", "sleep_ms")
         if export && node.ref == export.ref
           unless name.matches?(/\A[A-Za-z][A-Za-z0-9_]*\z/) && name != "main" && name.downcase != "ad" && !name.starts_with?("ad_")
             reject(node, "a scheduled export requires a C identifier outside main and the ad_ runtime namespace")
@@ -182,6 +184,10 @@ module AdamasV2
           body = function_body(node)
         else
           params, task = signature(node, false)
+          if params.any? { |_, kind| kind == Kind::ByteSlice }
+            register_slice_helper(node, name, params, task)
+            next
+          end
           entry = @elision.try(&.omitted.includes?(name)) ? -1 : reserve
           @workers[name] = Worker.new(node, params, entry, task)
         end
@@ -198,8 +204,9 @@ module AdamasV2
         jump(worker.entry, @cases.size)
         statements(function_body(worker.node), true, worker.node)
       end
+      check_unused_slice_helpers
       propagate_access
-      if !@elision && !replay? && no_alloc? && @tree.first_async_worker_span
+      if @slice_helpers.empty? && !@elision && !replay? && no_alloc? && @tree.first_async_worker_span
         original = @cases
         elide_serial_awaits(body, export)
         if @cases.same?(original) && @has_scope && !@has_io && !@has_timer && !@has_mux
@@ -264,6 +271,8 @@ module AdamasV2
         kind = if path?(type, "BorrowedInt32")
                  @has_io = true
                  Kind::Descriptor
+               elsif !exported && byte_slice_type?(type)
+                 Kind::ByteSlice
                elsif exported
                  reject(type, "scheduled exports accept Int32 or BorrowedInt32") unless path?(type, "Int32")
                  Kind::Int
@@ -392,6 +401,9 @@ module AdamasV2
     end
 
     private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Nil
+      # A shadowing pattern can hide a binding without ending its loan.
+      # Restore the outer loan only when the entire lexical block ends.
+      borrowed = @frame.borrowed?
       if tail && nodes.empty?
         reject(owner, "scheduled functions must produce #{@frame.result_type}") if @frame.typed_result?
         finish("0")
@@ -405,6 +417,7 @@ module AdamasV2
           (first...@cases.size).each { |pc| offsets[pc] ||= node.span.start_byte }
         end
       end
+      @frame.borrowed = borrowed
     end
 
     # PC order differs from source order. Walk the sealed revision once.
@@ -541,6 +554,17 @@ module AdamasV2
         reject_pattern_write(target)
         name = target.name.not_nil!
         previous = @frame.locals[name]?
+        if node.kind.assign? && slice_operand?(rhs)
+          reject(target, "a byte slice requires a fresh local") if previous
+          reject(node, "a byte slice cannot escape as a result") if tail
+          value = byte_slice(rhs)
+          @frame.slots = base
+          slot = allocate(target, Kind::ByteSlice)
+          @frame.locals[name] = Local.new(slot, Kind::ByteSlice, @frame)
+          @frame.borrowed = true
+          emit(assign_value(slot, value))
+          return
+        end
         if node.kind.assign? && (capacity = read_buffer_capacity(rhs))
           reject(target, "a read buffer requires a fresh local") if previous
           reject(target, "a task may declare one read buffer") if @frame.read_buffer

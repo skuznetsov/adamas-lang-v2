@@ -31,7 +31,10 @@ module AdamasV2
     Task       = SchedulerValueType.new("Task")
     Descriptor = SchedulerValueType.new("BorrowedInt32")
     ReadBuffer = SchedulerValueType.new("<read buffer>", 0) # Task metadata and pool storage only.
-    Unit       = SchedulerValueType.new("Unit")
+    # Only the borrow-specific lowering can construct this type. Keeping it
+    # out of @types prevents general aggregate, union and message layouts.
+    ByteSlice = SchedulerValueType.new("Slice(UInt8)", 2)
+    Unit      = SchedulerValueType.new("Unit")
 
     def int? : ::Bool
       self == Int

@@ -1,0 +1,89 @@
+def digest(view : Slice(UInt8), multiplier : Int32, bias : Int32) : Int32 no alloc
+  result = bias
+  i = 0
+  while i < view.size
+    result = result * multiplier + view[i]
+    i += 1
+  end
+  result
+end
+
+# The same loop must report a bad index if the parent lets it finish.
+def cancellable(view : Slice(UInt8)) : Int32 no alloc
+  total = 0
+  i = 0
+  while i < 32
+    total += view[0]
+    i += 1
+  end
+  total + view[view.size]
+end
+
+fun slice_move(older : BorrowedInt32, younger : BorrowedInt32, mode : Int32) : Int32 no alloc
+  scope do
+    older_ready = Channel(Int32).new
+    release_older = Channel(Int32).new
+    younger_ready = Channel(Int32).new
+    release_younger = Channel(Int32).new
+
+    older_task = spawn do
+      older_buffer = StaticArray(UInt8, 5).uninitialized
+      count = await older.read_into(older_buffer)
+      older_ready.send(count)
+      release_older.receive
+      older_buffer[0] + count
+    end
+    older_count = older_ready.receive
+    if older_count != 5
+      return -1
+    end
+    yield_now()
+
+    younger_task = spawn do
+      younger_buffer = StaticArray(UInt8, 257).uninitialized
+      count = await younger.read_into(younger_buffer)
+      prefix = younger_buffer.slice(0, count)
+      view = (prefix)
+      younger_ready.send(count)
+      release_younger.receive
+      if mode >= 3
+        return cancellable(view)
+      end
+      digest((view), 3, 1)
+    end
+    younger_count = younger_ready.receive
+    if younger_count != 5
+      return -2
+    end
+    yield_now()
+
+    if mode == 1
+      older_task.cancel
+      older_task.cancel
+      release_younger.send(1)
+      return younger_task.join
+    end
+    if mode == 2
+      younger_task.cancel
+      release_older.send(1)
+      return older_task.join
+    end
+    if mode >= 3
+      release_younger.send(1)
+      if mode == 4
+        return younger_task.join
+      end
+      turns = 0
+      while turns < 8
+        turns += 1
+      end
+      younger_task.cancel
+      release_older.send(1)
+      return older_task.join
+    end
+    release_older.send(1)
+    older_value = older_task.join
+    release_younger.send(1)
+    older_value + younger_task.join
+  end
+end

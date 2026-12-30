@@ -30,6 +30,7 @@ module AdamasV2
     end
 
     private def read_into(node : SyntaxNode) : Value
+      reject(node, "cannot replace the buffer while a byte slice is borrowed") if @frame.borrowed?
       args = children(node)
       reject(node, "await read_into requires a task-local byte buffer and optional Int32 limit") unless args.size.in?(2..3) && read_buffer?(args[1])
       receiver = args.first

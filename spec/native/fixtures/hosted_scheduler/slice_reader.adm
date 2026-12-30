@@ -1,0 +1,64 @@
+def byte_sum(bytes : Slice(UInt8)) : Int32 no alloc
+  index = 0
+  sum = 0
+  while index < bytes.size
+    sum += bytes[index]
+    index += 1
+  end
+  sum
+end
+
+def window_sum(bytes : Slice(UInt8), start : Int32, length : Int32) : Int32 no alloc
+  byte_sum(bytes.slice(start, length))
+end
+
+def frame_sums(bytes : Slice(UInt8), start : Int32, length : Int32) : Tuple(Int32, Int32) no alloc
+  return {byte_sum(bytes), window_sum(bytes, start, length)}
+end
+
+def consumed(count : Int32, bytes : Slice(UInt8)) : Int32 no alloc
+  count * 100 + byte_sum(bytes)
+end
+
+fun slice_reader(feed : BorrowedInt32, mode : Int32, start : Int32, length : Int32,
+                 index : Int32, inner_start : Int32, inner_length : Int32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 4).uninitialized
+  if mode == 0
+    count = await feed.read_into(buffer, 4)
+    if count != 4
+      return -1
+    end
+    range_view = buffer.slice(start, length)
+    yield_now()
+    if range_view.size == 0
+      return byte_sum(range_view)
+    end
+    sums = frame_sums(range_view, inner_start, inner_length)
+    return sums[0] * 100 + sums[1] * 10 + range_view[index]
+  elsif mode == 1
+    count = await feed.read_into(buffer)
+    if count != 4
+      return -2
+    end
+    prefix_view = buffer.slice
+    yield_now()
+    return prefix_view.size * 100 + byte_sum(prefix_view)
+  end
+
+  if mode == 3
+    result = consumed(await(feed.read_into(buffer)), buffer.slice)
+    eof = await feed.read_into(buffer)
+    return result + eof + buffer.slice.size
+  end
+  if mode == 4
+    count = await feed.read_into(buffer)
+    return buffer.slice(1, 0)[0]
+  end
+  first = await feed.read_into(buffer, 4)
+  eof = await feed.read_into(buffer, 4)
+  if first != 4 || eof != 0
+    return -3
+  end
+  eof_view = buffer.slice
+  eof_view.size * 100 + byte_sum(eof_view)
+end

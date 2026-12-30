@@ -2,7 +2,8 @@
 
 The [experimental Adamas task frontier](#experimental-adamas-task-frontier)
 tracks structured concurrency independently of the compiler bootstrap.
-The latest addition is [typed task results and bounded reads](#typed-worker-values).
+The active slice adds [borrowed byte slices](#borrowed-byte-slices) to
+[typed task results and bounded reads](#typed-worker-values).
 The scheduler supports lexical task scopes, typed worker failures, first-success races,
 scripted replay, ordered settlement, nested continuations, results in
 completion order, [scoped async workers](ADAMAS_SCHEDULER_SDD.md#async-workers),
@@ -7026,6 +7027,66 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     remain in force. No task, channel, descriptor or local read buffer may
     escape inside a result. Check explicit handle types and multi-unit
     decoding separately before widening this contract.
+
+<a id="borrowed-byte-slices"></a>
+
+68. **Borrowed byte slices and direct helper calls.** A separately named
+    decoder can now read the initialized part of a task-local input
+    buffer. [Slice(UInt8)](ADAMAS_SCHEDULER_SDD.md#borrowed-byte-slices)
+    has two frame words, a buffer-relative offset and a byte count.
+    Passing the view through nested synchronous calls copies only these
+    words. Each index resolves the owner's current pool location. Pool
+    compaction itself can still move bytes. The checked access stays
+    outside the whole-buffer loop optimization, whose bound would not
+    establish that an index lies inside a narrower view.
+
+    The [lowering](../src/adamas_v2/native/scheduler/byte_slices.cr)
+    keeps a named borrow through its lexical block, including shadowing.
+    A temporary protects the remaining call arguments or index operands.
+    Replacement reads, writes, task or continuation capture, message
+    transfer, result escape and aggregate storage are rejected. Uncalled
+    helpers are checked too. Direct helpers have ordinary FIFO turns on
+    their caller's task. They cannot start work, suspend explicitly or
+    declare typed failures. The 64-word frame and 65,536-byte run bound
+    remain unchanged. At most 256 static helper expansions are admitted.
+    The first version covers one scheduled source unit. A separately
+    compiled decoder would need lifetime and effect evidence at the
+    unit boundary.
+
+    The [decoder](../spec/native/fixtures/hosted_scheduler/slice_reports.adm)
+    reads two fields from one prefix, returns a tuple and lets its worker
+    report truncated input or a bad byte. Both handled and ignored errors
+    have executable checks. The [relocation test](../spec/native/fixtures/hosted_scheduler/slice_move.adm)
+    parks a younger borrower, then finishes or cancels the older owner.
+    A second case cancels the borrower while its helper loops. Replay
+    checks alternating FIFO turns with the parent. Allowing that same
+    loop to finish exposes the deliberately invalid index at its end.
+    The [dirty-state test](../spec/native/fixtures/hosted_scheduler/scope_state.c)
+    makes the old address and the live byte disagree. The
+    [range tests](../spec/native/fixtures/hosted_scheduler/slice_reader.c)
+    cover empty ranges, EOF, parent bounds and extreme Int32 operands.
+
+    On Darwin arm64, `crystal spec spec/native/adamas_scheduler*spec.cr`
+    with the test toolchain manifest covered 694 examples in 42 files
+    across four partitions. Debug and release clients ran native and
+    scripted replay under the heap observer. The dirty-state probe also
+    passed AddressSanitizer and UndefinedBehaviorSanitizer.
+
+    The [Linux checks](../spec/native/adamas_scheduler_linux_spec.cr)
+    found two transfers of two words each for nested calls over a
+    4096-byte buffer in generated C and pre-optimization IR. Injecting
+    `malloc` into either `ad_slice_make` or `ad_slice_get` stopped
+    publication. The decoder passed ELF verification on x86-64 and
+    AArch64 in debug and release, both native and replay. Linux execution
+    remains untested here. In x86-64 release replay, LLVM 22 originally
+    checked the stack guard before an ordinary call to `ad_slice_make`
+    with stacked arguments. Preventing tail calls to this helper on that
+    protected target moved the guard check after the call. The ELF
+    verifier is unchanged.
+
+    Recheck lifetime, FIFO, cancellation, error observation and allocation
+    when lowering, runtime, proof, target or toolchain changes. Withdraw
+    the affected surface if a reference escapes or a proof fails.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

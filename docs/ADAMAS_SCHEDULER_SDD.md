@@ -1172,6 +1172,77 @@ Other tasks can run during processing. The [pool](ADAMAS_SCHEDULER_CHANNELS_SDD.
 may move a live buffer between steps. A parked read holds only its
 descriptor ID and task state.
 
+### Borrowed byte slices
+
+A decoder can take a read-only `Slice(UInt8)` of the current block. This
+example sums exactly the bytes returned by a single read, including the
+empty prefix at EOF.
+
+```crystal
+def sum(bytes : Slice(UInt8)) : Int32 no alloc
+  total = 0
+  i = 0
+  while i < bytes.size
+    total += bytes[i]
+    i += 1
+  end
+  total
+end
+
+fun read_sum(feed : BorrowedInt32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 256).uninitialized
+  n = await feed.read_into(buffer)
+  view = buffer.slice(0, n)
+  sum(view)
+end
+```
+
+| Expression | Meaning |
+| --- | --- |
+| `buffer.slice` | The initialized prefix of the most recent read, initially empty |
+| `buffer.slice(start)` | The suffix beginning at zero-based `start` |
+| `buffer.slice(start, count)` | Exactly `count` bytes starting at `start` |
+| `view.slice(start, count)` | A range relative to the view, with the same optional arguments |
+| `view.size` | The view's length in bytes as Int32 |
+| `view[i]` | A byte widened to Int32, from 0 through 255 |
+
+Offsets, counts and indices are Int32. The end is a valid offset for an
+empty range. It is never a valid index. An invalid range or index stops
+the run with INVALID and the offending offset, count or index in
+`detail`. A subslice cannot extend past its parent, even if that byte
+exists in the backing buffer. The [runtime](../src/adamas_v2/native/scheduler/runtime.c)
+checks the remaining length before adding offsets.
+
+A named view borrows the buffer until the end of its lexical block.
+Use a fresh local for each view. Several views may coexist. A match
+binding that hides a name does not end the borrow. In a loop, create the
+views inside the iteration, after the read. The next iteration may
+refill the buffer. A temporary passed to `sum(buffer.slice)` ends at the
+call. Once an argument borrows the buffer, later arguments cannot
+refill it. Both the [two-view decoder](../spec/native/fixtures/hosted_scheduler/slice_reports.adm)
+and the [lifetime checks](../spec/native/adamas_scheduler_slice_contract_spec.cr)
+illustrate these rules.
+
+The [compiler](../src/adamas_v2/native/scheduler/byte_slices.cr) lowers
+a direct call to a synchronous `def` in the same scheduled unit. It
+passes two frame words per view, an offset relative to the buffer and a
+length. No input bytes are copied at a call. The helper can loop, call
+other slice helpers and return a self-contained value. It runs on the
+caller's task, with ordinary FIFO turns and cancellation points. It
+cannot schedule other work, accept handles or descriptors, declare a
+new read buffer, recurse, or declare `fails`. Its caller can turn a
+decoded value into a typed worker failure. All live slots must fit the
+64-word task frame. The compiler bounds expansion at 256 helper bodies
+per program, including checks of unused definitions. Units declaring a
+slice helper keep the regular scheduler for immediate awaits.
+
+A view can survive a wait in the owning task. The shared pool can move
+the bytes when another task exits. Each access resolves the owner's
+current buffer location. A view cannot be written through, returned,
+captured by a task or continuation, stored in an aggregate, sent over a
+channel or passed across the C boundary. A slice parameter does not
+make a general by-value `Slice` layout available.
+
 ### Forward one word with a read timeout
 
 ```crystal

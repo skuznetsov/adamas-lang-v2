@@ -86,6 +86,11 @@ module AdamasV2
     end
 
     private def complete_worker(value : Value, unwind = "") : Nil
+      if target = @frame.slice_return
+        target.exits << @cases.size
+        @cases << assign_value(target.slot, value)
+        return
+      end
       return complete_worker(value.code, unwind) if value.kind.width == 1
       @cases << "#{pack(value)}#{unwind}ad_finish_value(r, t, buffer, #{value.kind.width});"
     end

@@ -28,10 +28,12 @@ Numeric transport and equality cover more types than arithmetic. Checked
 arithmetic and ordered comparisons operate on Int32. String operations
 are limited to literal transport and equality. A dynamic string, mutable
 class, general Array, Slice, pointer, borrowed descriptor, recursive inline
-value or unknown representation has no safe copy rule here. A descriptor
-can still move at spawn in both scheduler profiles. A task or channel
-index can only originate in this run. The C boundary accepts Int32 and
-exclusive descriptor slots. [Named workers](ADAMAS_SCHEDULER_SDD.md#typed-worker-results)
+value or unknown representation has no safe copy rule here. A
+[borrowed byte slice](ADAMAS_SCHEDULER_SDD.md#borrowed-byte-slices)
+can pass between synchronous helpers on one task. It cannot enter a
+message. A descriptor can still move at spawn in both scheduler profiles.
+A task or channel index can only originate in this run. The C boundary
+accepts Int32 and exclusive descriptor slots. [Named workers](ADAMAS_SCHEDULER_SDD.md#typed-worker-results)
 can return self-contained values and retain typed errors for each joiner.
 The explicit channel element types `Task` and `Task(E)` still require an
 Int32 success. Only the one-word handle crosses such a channel, with

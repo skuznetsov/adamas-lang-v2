@@ -297,6 +297,42 @@ static inline __attribute__((always_inline)) void ad_buffer_load(ad_run *r, ad_t
     *dst = ((unsigned char *)&r->pool)[4 * t->read_base + index];
 }
 
+/* A view has no address or task ID. The compiler ties its two words
+ * to this task and excludes refills during the loan. Validate the
+ * parent against the live prefix before doing any offset arithmetic. */
+#if defined(__linux__) && defined(__x86_64__) && AD_NO_ALLOC && defined(__clang__)
+/* LLVM 22 can check the caller's guard before a proposed tail call,
+ * then lower the stacked arguments as a normal call. Keep the guard
+ * after the call so the ELF proof covers the entire return path. */
+__attribute__((not_tail_called))
+#endif
+static void ad_slice_make(ad_run *r, ad_task *t, int base, int size,
+                          int offset, int count, int suffix, int dst)
+{
+    if (!ad_local(dst) || dst >= AD_LOCALS - 1 || base < 0 || base > t->read_count ||
+        size < 0 || size > t->read_count - base || offset < 0 || offset > size) {
+        ad_fail(r, AD_INVALID, offset);
+        return;
+    }
+    if (suffix) count = size - offset;
+    if (count < 0 || count > size - offset) {
+        ad_fail(r, AD_INVALID, count);
+        return;
+    }
+    t->v[dst] = base + offset;
+    t->v[dst + 1] = count;
+}
+
+static void ad_slice_get(ad_run *r, ad_task *t, int base, int size, int index, int dst)
+{
+    if (!ad_local(dst) || base < 0 || base > t->read_count ||
+        size < 0 || size > t->read_count - base || (unsigned)index >= (unsigned)size) {
+        ad_fail(r, AD_INVALID, index);
+        return;
+    }
+    ad_buffer_load(r, t, base + index, &t->v[dst]);
+}
+
 static void ad_buffer_get(ad_run *r, ad_task *t, int index, int dst)
 {
     if (!ad_local(dst)) {

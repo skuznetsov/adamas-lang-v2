@@ -1,0 +1,60 @@
+enum PacketError
+  Truncated(count : Int32)
+  BadByte(value : Int32)
+end
+
+def pair_value(part : Slice(UInt8)) : Int32 no alloc
+  if part.size != 2
+    return -1
+  end
+  part[0] * 256 + part[1]
+end
+
+def decode_pair(left : Slice(UInt8), right : Slice(UInt8)) : Tuple(Int32, Bool) no alloc
+  first = pair_value(left)
+  second = pair_value(right.slice(0, 2))
+  {first + second, right[1] != 255}
+end
+
+async def packets(feed : BorrowedInt32) : Tuple(Int32, Bool) fails PacketError no alloc
+  buffer = StaticArray(UInt8, 4096).uninitialized
+  total = 0
+  seen = false
+  while true
+    n = await feed.read_into(buffer, 4)
+    if n == 0
+      break
+    end
+    if n != 4
+      fail => PacketError::Truncated(n)
+    end
+    packet = buffer.slice
+    fields = decode_pair(packet.slice(0, 2), packet.slice(2))
+    if !fields[1]
+      fail => PacketError::BadByte(packet[3])
+    end
+    total += fields[0]
+    seen = true
+  end
+  {total, seen}
+end
+
+fun slice_reports(feed : BorrowedInt32, observe : Int32) : Int32 no alloc
+  scope do
+    job = packets(feed)
+    if observe == 0
+      0
+    else
+      match await job
+      when ok(report) then
+        if report[1]
+          report[0]
+        else
+          -1
+        end
+      when PacketError::Truncated(n) then 0 - n
+      when PacketError::BadByte(code) then 0 - code
+      end
+    end
+  end
+end

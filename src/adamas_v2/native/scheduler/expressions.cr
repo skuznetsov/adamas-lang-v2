@@ -4,6 +4,7 @@ module AdamasV2
       binding = @frame.locals[node.name]?
       reject(node, "unknown or uninitialized scheduled local '#{node.name}'") unless binding
       reject(node, "a task-local read buffer cannot be copied or captured") if binding.kind == Kind::ReadBuffer
+      reject(node, "a byte slice cannot escape or be copied as a value") if binding.kind == Kind::ByteSlice
       slot = binding.slot if binding.kind.descriptor?
       if slot && @frame.moved.includes?(slot)
         reject(node, "a moved descriptor cannot be used again")
@@ -109,6 +110,9 @@ module AdamasV2
             return arithmetic(node, left, right)
           end
         when CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect
+          if helper = @slice_helpers[node.name]?
+            return call_slice_helper(node, helper, args)
+          end
           return spawn_worker(args.first) if node.name == "spawn" && args.size == 1
           return spawn_worker(node, direct: true) if @tree.adamas_async_worker?(node.name)
           # Contextual only. A declared worker or export named await must
@@ -126,8 +130,13 @@ module AdamasV2
             return effect("ad_sleep(r, t, #{ms});")
           end
           return effect("") if node.name == "yield_now" && args.empty?
+        when CallForm::IndexWrite
+          reject(node, "a byte slice is read-only") if slice_operand?(args.first)
         when CallForm::IndexRead
           if node.name == "[]" && args.size == 2
+            if slice_operand?(args.first)
+              return slice_index(node, args.first, args.last)
+            end
             if read_buffer?(args.first)
               index = integer(args.last)
               return local_output(node, prefix_slot(args.last)) do |dst, private_step|
@@ -202,6 +211,9 @@ module AdamasV2
     end
 
     private def receiver_call(node : SyntaxNode, receiver : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool) : Value
+      if node.name == "size" && args.empty? && slice_operand?(receiver)
+        return Value.new(byte_slice(receiver).words[1], Kind::Int)
+      end
       if (receiver.kind.generic_application? || receiver.kind.path?) && node.name == "new"
         kind = resolve_type(receiver)
         if element = kind.element
@@ -374,6 +386,7 @@ module AdamasV2
         reject(call, "an async call already starts a task, remove spawn")
       end
       @has_spawn = true
+      reject(call, "a byte slice helper cannot be spawned") if @slice_helpers.has_key?(call.name)
       worker = @workers[call.name]?
       unless call.kind.call? && call.call_form == CallForm::ParenthesizedDirect && worker && call.child_count == worker.params.size
         reject(call, "an async call requires parentheses and matching arguments") if direct

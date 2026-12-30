@@ -143,13 +143,45 @@ static void first_use(ad_run *r)
     bytes[4 * child->read_base] = 31;
     child->read_count = 1;
     for (int i = 1; i < 8; ++i) assert(!bytes[4 * child->read_base + i]);
+    ad_slice_make(r, child, 0, child->read_count, 0, 1, 0, 6);
+    assert(!r->error && !child->v[6] && child->v[7] == 1);
+    int previous = child->read_base;
     ad_buffer_release(r, root);
     assert(child->read_base == AD_POOL_WORDS - 2 && r->read_words == 2);
+    /* Leave the stale address readable but wrong. A copied payload
+     * would also miss the change to the actual live byte. */
+    assert(previous != child->read_base);
+    bytes[4 * previous] = 71;
+    bytes[4 * child->read_base] = 42;
+    ad_slice_get(r, child, child->v[6], child->v[7], 0, 8);
+    assert(!r->error && child->v[8] == 42);
+    bytes[4 * child->read_base] = 31;
     ad_buffer_get(r, child, 0, 4);
     assert(!r->error && child->v[4] == 31);
     assert(!r->pool[AD_POOL_WORDS - 1]);
     ad_buffer_get(r, child, 1, 4);
     assert(r->error == AD_INVALID && r->detail == 1);
+}
+
+static void slice_bounds(ad_run *r)
+{
+    ad_task *t = r->tasks;
+    ad_buffer_init(r, t, 16);
+    ad_slice_make(r, t, 0, 0, 0, 1, 0, 0);
+    assert(r->error == AD_INVALID && r->detail == 1);
+    r->error = 0;
+    t->read_count = 4;
+    ad_slice_make(r, t, 0, 4, 2, 0, 0, 0);
+    assert(!r->error && t->v[0] == 2 && !t->v[1]);
+    t->v[2] = 57;
+    ad_slice_get(r, t, t->v[0], t->v[1], 0, 2);
+    assert(r->error == AD_INVALID && !r->detail && t->v[2] == 57);
+    r->error = 0;
+    ad_slice_make(r, t, 1, 3, 1, INT32_MAX, 0, 0);
+    assert(r->error == AD_INVALID && r->detail == INT32_MAX);
+    r->error = 0;
+    ad_slice_get(r, t, INT32_MAX, 2, 1, 2);
+    assert(r->error == AD_INVALID && r->detail == 1 && t->v[2] == 57);
 }
 
 /* A suspended send may leave arbitrary words beyond a result. Inspect
@@ -189,6 +221,8 @@ int main(void)
     ad_run r;
     dirty_run(&r, 0x3c);
     result_snapshots(&r);
+    dirty_run(&r, 0x8b);
+    slice_bounds(&r);
     dirty_run(&r, 0xa5);
     first_use(&r);
     dirty_run(&r, 0xff);
