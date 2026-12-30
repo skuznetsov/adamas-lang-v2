@@ -119,11 +119,20 @@ module AdamasV2
           # never silently turn an ordinary call into a scheduler operation.
           if node.name == "await" && !callable_named?("await")
             reject(node, "await requires exactly one task") unless args.size == 1
-            return read_into(args.first) if self.class.read_into_call?(args.first)
-            if plan = @elision
-              return inline_await(args.first, plan) if !plan.parallel? || plan.bindings || plan.sites.includes?(args.first.ref)
+            operand = args.first
+            if self.class.read_into_call?(operand)
+              explain_await(node, operand, Kind::Task, "io") if @facts
+              return read_into(operand)
             end
-            return await_task(node, expression(args.first), allow_outcome)
+            if (plan = @elision) && (!plan.parallel? || plan.bindings || plan.sites.includes?(operand.ref))
+              if @facts
+                explain_await(node, operand, worker_scope[operand.name].task, plan.parallel? ? "private" : "serial")
+              end
+              return inline_await(operand, plan)
+            end
+            task = expression(operand)
+            explain_await(node, operand, task.kind, "retained") if @facts
+            return await_task(node, task, allow_outcome)
           end
           if node.name == "sleep_ms" && args.size == 1
             ms = timeout(args.first)
@@ -400,7 +409,7 @@ module AdamasV2
       end
       check_signature_visibility(call, worker)
       # An omitted entry must have no materialized call sites.
-      raise ElisionFallback.new if worker.entry < 0
+      raise ElisionFallback.new("the candidate still needs a materialized worker entry") if worker.entry < 0
       transfer = [] of Int32
       formal = 0
       args = children(call).map_with_index do |arg, index|

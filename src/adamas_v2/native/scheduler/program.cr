@@ -1,3 +1,5 @@
+require "./explanation"
+
 module AdamasV2
   # The program is minted only from the sealed Adamas source graph.
   # Neither task entry points nor C expressions are supplied by callers.
@@ -94,7 +96,7 @@ module AdamasV2
     @root_tree : SyntaxTree
     @frame = Frame.new
 
-    def self.lower?(origins : ProjectSourceOrigins, *, replay : Bool = false, profile : Bool = false) : self?
+    def self.lower?(origins : ProjectSourceOrigins, *, replay : Bool = false, profile : Bool = false, explain : Bool = false) : self?
       tree = origins.root_origin.tree
       return unless tree.language_profile.experimental_adamas?
       scheduled = scheduled?(tree)
@@ -106,6 +108,7 @@ module AdamasV2
           "scheduler profile maps source lines in one file only", tree.resolve(tree.root).span)
       end
       program = new(tree, replay, profile: profile)
+      program.facts = LoweringFacts.new(origins) if explain
       program.lower(modules, values, !scheduled)
       program
     end
@@ -343,10 +346,11 @@ module AdamasV2
     private def allocate(node : SyntaxNode, kind : Kind = Kind::Int) : Int32
       slot = @frame.slots
       if kind.width > 64 - slot
-        raise ElisionFallback.new if @elision
+        raise ElisionFallback.new("candidate frame needs #{slot + kind.width} words at this allocation, limit 64") if @elision
         reject(node, "a scheduled task exceeds 64 scalar frame slots")
       end
       @frame.slots += kind.width
+      @facts.try(&.allocated(node, @frame.slots))
       slot
     end
 

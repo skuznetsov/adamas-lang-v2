@@ -1,4 +1,5 @@
 require "./program"
+require "./memory_layout"
 require "./payloads"
 require "./module_types"
 require "./literals"
@@ -445,10 +446,10 @@ module AdamasV2
       File.write(path, program.source(harness))
       # Clang lowers only compiler-owned C. Reuse the manifested LLVM
       # verifier, optimization pipeline, target CPU and publication checks.
-      args = @toolchain.link_arguments.reject(&.starts_with?("-fuse-ld=")) +
-             %w(-std=c11 -Werror -Wno-tautological-compare -fno-color-diagnostics -S -emit-llvm -Xclang -disable-O0-optnone) +
-             [path, "-o", ir]
-      args = %w(-fno-builtin -fstack-protector-all -fno-jump-tables) + args if program.no_alloc?
+      flags = @toolchain.link_arguments.reject(&.starts_with?("-fuse-ld=")) +
+              %w(-std=c11 -Werror -Wno-tautological-compare -fno-color-diagnostics -S -emit-llvm -Xclang -disable-O0-optnone)
+      flags = %w(-fno-builtin -fstack-protector-all -fno-jump-tables) + flags if program.no_alloc?
+      args = flags + [path, "-o", ir]
       env = tool_environment.merge({"CPATH" => nil, "C_INCLUDE_PATH" => nil, "CCC_OVERRIDE_OPTIONS" => nil})
       log = IO::Memory.new
       unless Process.run(@toolchain.tool_path("clang"), args, env: env, output: log, error: log).success?
@@ -456,17 +457,22 @@ module AdamasV2
       end
       stem = File.join(stage, program.name ? "scalar_export" : "module")
       module_ir = File.read(ir)
+      layout = nil.as(SchedulerMemoryLayout?)
       if program.no_alloc?
         traps = program.host_effects.verify!(module_ir, program.span, @toolchain.target)
-        module_ir += SchedulerKernel::STACK_FAILURE
+        program.verified_ir!(traps)
       end
+      layout = scheduler_memory_layout!(program, path, flags, env, module_ir) if program.explain?
+      module_ir += SchedulerKernel::STACK_FAILURE if program.no_alloc?
       object = compile_object(stem, module_ir, mode, keep_intermediates: false, scheduler_no_alloc: program.no_alloc?)
       File.delete(path)
       File.delete(ir)
       validate_relocatable_mach_o!(object)
       if traps
         SchedulerObjectProof.verify!(object, program.name || (harness ? "ad_schedule" : "main"), program.span, traps)
+        program.verified_object!
       end
+      program.memory_layout = layout if layout
       if program.name
         NativeCompileResult.new(nil, nil, export_paths: {
           object_path: File.join(destination, "scalar_export.o"),
@@ -500,6 +506,28 @@ module AdamasV2
         File.delete(object)
         NativeCompileResult.new(File.join(destination, "program"), nil)
       end
+    end
+
+    private def scheduler_memory_layout!(program : SchedulerProgram, generated_c : String,
+                                         flags : Array(String), env : Hash(String, String?),
+                                         source_llvm : String) : SchedulerMemoryLayout
+      work = File.dirname(generated_c)
+      witness = File.join(work, "memory_layout.c")
+      output = File.join(work, "memory_layout.ll")
+      File.write(witness, SchedulerMemoryLayout::WITNESS_SOURCE)
+      log = IO::Memory.new
+      status = Process.run(@toolchain.tool_path("clang"), flags + [witness, "-o", output],
+        env: env, output: log, error: log)
+      unless status.success?
+        raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure,
+          "scheduler memory layout probe failed: #{log.to_s.strip}", program.span)
+      end
+      SchedulerMemoryLayout.from_llvm!(File.read(output), source_llvm, program.span)
+    rescue abort : NativeBackendAbort
+      raise abort
+    rescue error : IO::Error
+      raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure,
+        "cannot inspect scheduler memory layout: #{error.message}", program.span)
     end
   end
 end

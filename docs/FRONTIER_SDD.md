@@ -871,6 +871,118 @@ Recheck on changes to binding, layout, lowering, runtime or toolchain.
 Restore Step 73 result eligibility and scalar expression rules to
 disable this extension without changing module interfaces.
 
+## Explaining scheduled programs
+
+**Step 75 · 2026-12-30.** At `fd8f9510` the product command rejected
+`explain`. A developer had to inspect generated code to distinguish an
+elided call from a trial discarded under frame pressure. The
+[command](../src/adamas_v2/cli/compile_command.cr) now compiles one
+sealed Adamas scheduler project in a private temporary directory. It
+never runs the application or publishes a header, object or executable.
+It removes the stage on success and on refusal. Ordinary compilation
+keeps its existing product and response formats.
+
+**Reproduction.** In the Step 69 pinned environment, use a verified
+manifest for the selected target. From the repository root run
+
+```sh
+crystal build bin/adamas-v2.cr -o adamas
+project=spec/native/fixtures/hosted_scheduler/module_record_await
+export ADAMAS_TOOLCHAIN_MANIFEST="$ADAMAS_TEST_TOOLCHAIN_MANIFEST"
+./adamas explain main.adm --project-root "$project" --mode release
+./adamas explain main.adm --project-root "$project" --mode release --scheduler-replay --json
+./adamas explain "$project/main.adm" --mode release --json \
+  --target aarch64-unknown-linux-gnu --toolchain-manifest tools/native/linux-aarch64.json
+crystal spec spec/cli/explain_spec.cr spec/native/adamas_scheduler_explain_spec.cr \
+  spec/native/adamas_scheduler_memory_layout_spec.cr spec/native/adamas_scheduler_linux_spec.cr
+```
+
+The default project root is the working directory. A positional file
+or `--source FILE` selects the entry. The defaults are the pinned Darwin
+target and debug mode. The explicit manifest option takes precedence
+over the environment. Native, replay and single-file profile builds
+have different runtime layouts. Select exactly the desired variant.
+`--output-dir` is refused. Exit codes are 0 for an explanation, 1 for
+a diagnostic and 2 for incorrect usage. With `--json`, a successful
+v1 response has status `explained`. A refusal uses the compiler's
+diagnostic envelope and carries no partial proof.
+
+**Interpreting awaits.** Each row comes from a prefix `await` in the
+[selected lowering](../src/adamas_v2/native/scheduler/explanation.cr),
+including operands of `try` and `match`. Locations use the captured source,
+one-based lines and byte columns, and zero-based half-open byte ranges.
+JSON paths are canonical. Text uses the captured project root. A direct
+call includes the worker declaration so two private functions called
+`leaf` remain distinct. Count `instances` as static copies of one
+site and decision in that lowering. Runtime hit counts require profiling.
+
+| Decision | What happened |
+| --- | --- |
+| `serial` | The entire invocation passed the serial proof. The worker expression replaces its launch and join. |
+| `private` | The parent runs the child in its frame and keeps the child's FIFO turn and cancellation identity. Fallible calls retain a separate observation turn. |
+| `retained` | An existing handle or an ineligible immediate call uses ordinary scheduling. The reason can identify a global constraint or a rejected expansion. |
+| `io` | A descriptor read can suspend without launching a worker. |
+
+A serial trial and each private trial have separate site and frame data.
+Only the chosen dispatcher supplies the report. A failed private trial
+can explain only the operands it tried. In the [record example](../spec/native/fixtures/hosted_scheduler/module_record_await/main.adm),
+native release reports two private calls and four retained waits on
+`side`. The two result/error widths are 3/6 and 3/2 words. Replay keeps
+all six waits. The [serial example](../spec/native/fixtures/hosted_scheduler/module_await/main.adm)
+has five locations and six substituted instances, including the two
+copies of the left worker's inner await.
+
+**Memory.** A [separate translation unit](../src/adamas_v2/native/scheduler/memory_layout.cr)
+includes the exact generated C under the same target flags. Read its
+`sizeof` constants only if the LLVM triple and data layout match the
+program. This also works for cross-compilation. Task slots and the
+shared channel and read-buffer pool are already inside `ad_run`.
+Frame words are compiler-assigned four-byte locals within a task.
+Capture the maximum before lexical reuse, excluding discarded trials
+and unused helper validation. These sizes describe fixed storage.
+Live task counts, total stack use, process RSS and elapsed time remain
+outside the report.
+
+On Darwin ARM64 release, the record example uses 61,312 bytes for
+`ad_run`, including 64 tasks of 640 bytes and a 16,384-byte pool.
+The largest assigned frame uses 22 of 64 words. Separately, the
+[profiled meter](../spec/native/fixtures/hosted_scheduler/profile.adm)
+reports 60,016 bytes, matching the C client's `metrics.run_bytes`.
+The [frame test](../spec/native/adamas_scheduler_explain_spec.cr) fits
+a 60-word result in 64 words. At 61 the attempted allocation needs
+65 words. The retained dispatcher peaks at 63.
+
+**Allocation boundary.** The proof covers a scheduled invocation.
+It does not cover compiler allocations, the caller or the kernel.
+The ordinary source checks must accept the whole invocation. The
+backend checks host effects on pre-optimization IR, then checks the
+final Mach-O or ELF object. `ir_kernel_helpers` lists verified IR
+transitions, independent of runtime counts. Both backend checks must
+complete before `proved` is available. An unannotated Darwin program
+can return `not_requested`. Linux requires the contract. An opaque
+callee, a forbidden IR call or an unexpected object import refuses
+the report, even if an earlier stage succeeded.
+
+**Regression controls.** Use `module_await`, `module_record_await` and
+`module_async` in both modes with native scheduling and replay. On
+Darwin ARM64 and Linux AArch64 and x86-64 all 36 ordinary object/header
+pairs matched Step 74 byte for byte. For the 24 Linux combinations
+a test-only manifested `llc` wrapper copied the private object before
+cleanup. Each copy matched ordinary compilation for the same inputs.
+
+The [Linux tests](../spec/native/adamas_scheduler_linux_spec.cr) inject a
+forbidden call into `ad_step` before optimization and corrupt the ELF
+machine field after code generation. Both paths refuse an explanation.
+In separate scratch builds, replacing the final AArch64 object’s guard
+import with `malloc` or dropping the successful IR or object check
+from the report also produced `NoAllocUnproven`. These tests cover
+the compiler's proof handling and object checks, without running
+Linux applications.
+
+**Rollback.** Recheck after changes to source capture, lowering, the
+scheduler ABI, toolchain flags or proof gates. Revert Step 75 as one
+change. No scheduler ABI or user-source migration is required.
+
 ## Experimental Adamas task frontier
 
 The opt-in `.adm` scheduler has a separate execution track from the

@@ -22,13 +22,13 @@ private module LinuxSchedulerSpec
   end
 
   def self.compile(directory : String, source : String, arch : String, mode = "debug",
-                   *, harness = false, profile = manifest(arch), replay = false, scheduler_profile = false) : AdamasV2::NativeCompileResult
+                   *, harness = false, profile = manifest(arch), replay = false, scheduler_profile = false, explain = false) : AdamasV2::NativeCompileResult
     target = "#{arch}-unknown-linux-gnu"
     root = File.join(directory, "main.adm")
     File.write(root, source)
     snapshot = AdamasV2::SpecSupport::HostedCleanup.session(directory).run(root_path: root, target: target)
     snapshot.readiness.ready_for_semantic_phase?.should be_true, snapshot.diagnostics.first?.try(&.message)
-    AdamasV2::NativeSliceCompiler.new(profile, scheduler_replay: replay, scheduler_profile: scheduler_profile).compile(snapshot, File.join(directory, "out"), target, mode, harness: harness)
+    AdamasV2::NativeSliceCompiler.new(profile, scheduler_replay: replay, scheduler_profile: scheduler_profile, scheduler_explain: explain).compile(snapshot, File.join(directory, "out"), target, mode, harness: harness)
   end
 
   def self.slice_view_project(root_no_alloc : Bool = true) : Hash(String, String)
@@ -1438,12 +1438,15 @@ describe "Linux scheduler no alloc publication" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-elided-effect") do |dir|
       path, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_step")
       source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/elision.adm"))
-      result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path)
-      LinuxSchedulerSpec.step(ir).should_not contain("@ad_spawn(")
-      diagnostic = result.diagnostic.not_nil!
-      diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
-      diagnostic.message.should contain("unverified call malloc in ad_step")
-      Dir.children(dir).sort.should eq(%w(main.adm tools))
+      {false, true}.each do |explain|
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path, explain: explain)
+        result.explanation.should be_nil
+        LinuxSchedulerSpec.step(ir).should_not contain("@ad_spawn(")
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("unverified call malloc in ad_step")
+        Dir.children(dir).sort.should eq(%w(main.adm tools))
+      end
     end
   end
 
@@ -1545,6 +1548,11 @@ describe "Linux scheduler no alloc publication" do
       it "links a standalone #{arch} worker in #{mode} with and without the test driver" do
         {true, false}.each do |harness|
           AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-standalone") do |dir|
+            report = LinuxSchedulerSpec.compile(dir, LinuxSchedulerSpec::STANDALONE, arch, mode, harness: harness, explain: true)
+            report.success?.should be_true, report.diagnostic.try(&.message)
+            report.explanation.not_nil!.no_alloc?.should be_true
+            report.executable_path.should be_nil
+            Dir.children(dir).should eq(["main.adm"])
             result = LinuxSchedulerSpec.compile(dir, LinuxSchedulerSpec::STANDALONE, arch, mode, harness: harness)
             result.success?.should be_true, result.diagnostic.try(&.message)
             Dir.children(File.join(dir, "out")).should eq(["program"])
@@ -1624,11 +1632,14 @@ describe "Linux scheduler no alloc publication" do
         llc["path"] = JSON::Any.new(wrapper)
         llc["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(wrapper)))
         File.write(path, document.to_json)
-        result = LinuxSchedulerSpec.compile(dir, LinuxSchedulerSpec::TIMER, arch, profile: path)
-        diagnostic = result.diagnostic.not_nil!
-        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
-        diagnostic.message.should contain("expected ELF64")
-        Dir.children(dir).sort.should eq(%w(main.adm tools))
+        {false, true}.each do |explain|
+          result = LinuxSchedulerSpec.compile(dir, LinuxSchedulerSpec::TIMER, arch, profile: path, explain: explain)
+          result.explanation.should be_nil
+          diagnostic = result.diagnostic.not_nil!
+          diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+          diagnostic.message.should contain("expected ELF64")
+          Dir.children(dir).sort.should eq(%w(main.adm tools))
+        end
       end
     end
 

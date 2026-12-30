@@ -59,13 +59,17 @@ module AdamasV2
       verified = File.join(work, "verified.bc")
       object = File.join(work, "scheduled.o")
       File.write(source, program.source(harness))
-      linux_run!("clang", flags + %w(-std=c11 -Wno-tautological-compare -fPIC -fstack-protector-all
-        -fno-jump-tables -Xclang -disable-O0-optnone -S -emit-llvm) + [source, "-o", ir], span)
+      ir_flags = flags + %w(-std=c11 -Wno-tautological-compare -fPIC -fstack-protector-all
+        -fno-jump-tables -Xclang -disable-O0-optnone -S -emit-llvm)
+      linux_run!("clang", ir_flags + [source, "-o", ir], span)
       module_ir = File.read(ir)
       unless module_ir.lines.includes?(%Q(target triple = "#{target}"))
         raise NativeBackendAbort.new(NativeDiagnosticCode::TargetMismatch, "Linux scheduler LLVM target differs", span)
       end
       helpers = program.host_effects.verify!(module_ir, span, target)
+      program.verified_ir!(helpers)
+      layout = nil.as(SchedulerMemoryLayout?)
+      layout = linux_memory_layout!(program, work, ir_flags, module_ir) if program.explain?
       File.open(ir, "a") { |file| file << SchedulerKernel::STACK_FAILURE }
       linux_run!("llvm_as", [ir, "-o", bitcode], span)
       pipeline = mode == "release" ? "default<O2>,verify" : "verify"
@@ -77,6 +81,8 @@ module AdamasV2
       linux_run!("llc", machine + ["-mtriple=#{target}", verified, "-o", object], span)
       entry = program.name || (harness ? "ad_schedule" : "main")
       SchedulerElfProof.verify!(object, entry, span, helpers, target, @toolchain.tool_path("llvm_objdump"))
+      program.verified_object!
+      program.memory_layout = layout if layout
       if program.name
         File.rename(object, File.join(stage, "scalar_export.o"))
         result = NativeCompileResult.new(nil, nil, export_paths: {
@@ -89,6 +95,20 @@ module AdamasV2
       end
       FileUtils.rm_r(work)
       result
+    end
+
+    private def linux_memory_layout!(program : SchedulerProgram, work : String,
+                                     flags : Array(String), source_llvm : String) : SchedulerMemoryLayout
+      witness = File.join(work, "memory_layout.c")
+      output = File.join(work, "memory_layout.ll")
+      File.write(witness, SchedulerMemoryLayout::WITNESS_SOURCE)
+      linux_run!("clang", flags + [witness, "-o", output], program.span)
+      SchedulerMemoryLayout.from_llvm!(File.read(output), source_llvm, program.span)
+    rescue abort : NativeBackendAbort
+      raise abort
+    rescue error : IO::Error
+      raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure,
+        "cannot inspect scheduler memory layout: #{error.message}", program.span)
     end
   end
 end

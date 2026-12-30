@@ -49,6 +49,28 @@ two imported workers return three-word records. The compiler keeps
 the sibling task and both error observations. See
 [when imported awaits can be elided](docs/FRONTIER_SDD.md#awaiting-struct-results-across-modules).
 
+### Explain a scheduled program
+
+Build the CLI with Crystal 1.21.1. The following example uses the
+[record workers](spec/native/fixtures/hosted_scheduler/module_record_await/main.adm)
+and the pinned Darwin ARM64 manifest from the
+[local build setup](docs/FRONTIER_SDD.md#multi-file-adamas-modules).
+
+```sh
+crystal build bin/adamas-v2.cr -o adamas
+export ADAMAS_TOOLCHAIN_MANIFEST="$ADAMAS_TEST_TOOLCHAIN_MANIFEST"
+project=spec/native/fixtures/hosted_scheduler/module_record_await
+./adamas explain main.adm --project-root "$project" --mode release
+./adamas explain main.adm --project-root "$project" --mode release --scheduler-replay --json
+```
+
+Look for `await worker` at `main.adm:13:11`. In the native build the
+parent runs the child in its own frame. The four `await side` sites keep
+their task handle. Replay keeps all six waits. The report also shows the
+target's fixed scheduler storage, the largest frame assigned by the
+compiler and the checks behind `no alloc`. It compiles privately and
+never runs your program. See the [report fields and cross-target example](docs/FRONTIER_SDD.md#explaining-scheduled-programs).
+
 ### Experimental hybrid ownership
 
 On the pinned arm64 macOS target, set `native_instance_runtime.profile_id`

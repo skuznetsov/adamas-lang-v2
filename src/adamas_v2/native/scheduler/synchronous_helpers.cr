@@ -160,6 +160,7 @@ module AdamasV2
       @cases = [] of String
       @local_edges = {} of Int32 => LocalEdge
       @profile_offsets = nil
+      facts, @facts = @facts, nil
       @sync_helpers.each do |helper|
         next if @helper_checked.includes?(helper.node.ref)
         @frame = Frame.new
@@ -167,6 +168,7 @@ module AdamasV2
         lower_sync_helper(helper.node, helper, dst, nil)
       end
       @frame = parent
+      @facts = facts
       @cases, @local_edges, @profile_offsets, @has_loop = cases, edges, offsets, looped
     end
   end

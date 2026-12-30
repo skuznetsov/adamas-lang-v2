@@ -1,6 +1,7 @@
 require "json"
 require "set"
 require "./pinned_crystal_profile_paths"
+require "./explain"
 
 module AdamasV2
   struct CompileCommandOptions
@@ -14,6 +15,7 @@ module AdamasV2
     getter experimental_adamas : Bool
     getter scheduler_replay : Bool
     getter scheduler_profile : Bool
+    getter explain : Bool
 
     def initialize(
       @project_root : String,
@@ -26,6 +28,7 @@ module AdamasV2
       @experimental_adamas : Bool = false,
       @scheduler_replay : Bool = false,
       @scheduler_profile : Bool = false,
+      @explain : Bool = false,
     )
     end
   end
@@ -61,6 +64,14 @@ module AdamasV2
 
     HELP = <<-TEXT
     Usage: adamas-v2 --project-root DIR --source FILE --output-dir DIR --toolchain-manifest FILE --target TRIPLE [--mode debug|release] [--experimental-adamas [--scheduler-replay|--scheduler-profile]] [--pinned-crystal-authority FILE --pinned-crystal-src-root DIR --pinned-crystal-lib-root DIR]
+    See also: adamas-v2 explain --help
+    TEXT
+
+    EXPLAIN_HELP = <<-TEXT
+    Usage: adamas explain FILE [--project-root DIR] [--toolchain-manifest FILE] [--target TRIPLE] [--mode debug|release] [--scheduler-replay|--scheduler-profile] [--json]
+    Explain a scheduled .adm program without running it or publishing build artifacts.
+    Defaults to the current directory, ADAMAS_TOOLCHAIN_MANIFEST, the pinned Darwin target and debug mode.
+    The source can also be supplied with --source FILE.
     TEXT
 
     @compile : Proc(CompileCommandOptions, ProductCompileResult)
@@ -70,13 +81,22 @@ module AdamasV2
     end
 
     def run(arguments : Array(String), stdout : IO, stderr : IO) : Int32
+      if arguments == ["explain", "--help"]
+        stdout.puts EXPLAIN_HELP
+        return 0
+      end
       if arguments == ["--help"]
         stdout << HELP
         return 0
       end
 
+      human = arguments.first? == "explain" && !arguments.includes?("--json")
       options = parse_options(arguments)
       unless options
+        if human
+          stderr.puts EXPLAIN_HELP
+          return 2
+        end
         emit_response(
           stdout,
           "usage_error",
@@ -88,16 +108,24 @@ module AdamasV2
 
       begin
         result = @compile.call(options)
-        emit_product_result(stdout, result)
-        result.compiled? ? 0 : 1
+        if options.explain && result.compiled?
+          if report = result.native_result.try(&.explanation)
+            root = result.snapshot.sources.canonical_project_root || File.expand_path(options.project_root)
+            ExplainOutput.new(options, report, Path[root]).write(stdout, human)
+            return 0
+          end
+          diagnostic = CompileCommandDiagnostic.new("native", "BackendFailure", "missing scheduler explanation", nil)
+          return refuse(stdout, stderr, human, [diagnostic])
+        end
+        unless result.compiled?
+          return refuse(stdout, stderr, human, diagnostics_for(result))
+        end
+        native = result.native_result.not_nil!
+        emit_response(stdout, "compiled", native.executable_path, [] of CompileCommandDiagnostic, native.export_paths)
+        0
       rescue error : ProjectRootUnavailable
-        emit_response(
-          stdout,
-          "refused",
-          nil,
-          [CompileCommandDiagnostic.new("invocation", "ProjectRootUnavailable", error.message || "project root is unavailable", nil)]
-        )
-        1
+        diagnostic = CompileCommandDiagnostic.new("invocation", "ProjectRootUnavailable", error.message || "project root is unavailable", nil)
+        refuse(stdout, stderr, human, [diagnostic])
       end
     end
 
@@ -107,10 +135,22 @@ module AdamasV2
       experimental_adamas = false
       scheduler_replay = false
       scheduler_profile = false
-      index = 0
+      explain = arguments.first? == "explain"
+      index = explain ? 1 : 0
 
       while index < arguments.size
         option = arguments[index]
+        if explain && option == "--json"
+          return nil unless seen.add?(:json)
+          index += 1
+          next
+        end
+        if explain && !option.starts_with?("-")
+          return nil if option.empty? || option.includes?('\0') || !seen.add?(:source)
+          values[:source] = option
+          index += 1
+          next
+        end
         if option == "--experimental-adamas"
           return nil if experimental_adamas
           experimental_adamas = true
@@ -144,8 +184,17 @@ module AdamasV2
         index += 2
       end
 
+      if explain
+        return nil if seen.includes?(:output_directory)
+        experimental_adamas = true
+        values[:project_root] ||= Dir.current
+        values[:target] ||= PinnedCrystalProfileLock::TARGET
+        values[:toolchain_manifest] ||= ENV["ADAMAS_TOOLCHAIN_MANIFEST"]? || ""
+        return nil if values[:toolchain_manifest].empty?
+        values[:output_directory] = "" # Unused by the private explain stage.
+      end
       required = [:project_root, :source, :output_directory, :toolchain_manifest, :target]
-      return nil unless required.all? { |key| seen.includes?(key) }
+      return nil unless required.all? { |key| values.has_key?(key) }
       return nil if (scheduler_replay || scheduler_profile) && !experimental_adamas
       return nil if scheduler_replay && scheduler_profile
       mode = values[:mode]? || "debug"
@@ -173,16 +222,25 @@ module AdamasV2
         experimental_adamas,
         scheduler_replay,
         scheduler_profile,
+        explain,
       )
     end
 
-    private def emit_product_result(stdout : IO, result : ProductCompileResult) : Nil
-      if result.compiled?
-        native = result.native_result.not_nil!
-        emit_response(stdout, "compiled", native.executable_path, [] of CompileCommandDiagnostic, native.export_paths)
-        return
+    private def refuse(stdout : IO, stderr : IO, human : Bool, diagnostics : Array(CompileCommandDiagnostic)) : Int32
+      if human
+        diagnostics.each do |diagnostic|
+          if location = diagnostic.location
+            stderr << location[:path] << " (byte " << location[:start_byte] << ") "
+          end
+          stderr.puts "#{diagnostic.code}  #{diagnostic.message}"
+        end
+      else
+        emit_response(stdout, "refused", nil, diagnostics)
       end
+      1
+    end
 
+    private def diagnostics_for(result : ProductCompileResult) : Array(CompileCommandDiagnostic)
       diagnostics = result.snapshot.diagnostics.map do |diagnostic|
         CompileCommandDiagnostic.new(
           diagnostic.phase.to_s,
@@ -208,7 +266,7 @@ module AdamasV2
         end
       end
 
-      emit_response(stdout, "refused", nil, diagnostics)
+      diagnostics
     end
 
     private def pinned_source_refusal(snapshot : ParsedSourceSnapshot) : CompileCommandDiagnostic?

@@ -16,6 +16,7 @@ module AdamasV2
   class NativeCompileResult
     getter executable_path : String?
     getter diagnostic : NativeDiagnostic?
+    getter explanation : SchedulerExplanation?
     getter export_paths : NamedTuple(object_path: String, header_path: String)?
 
     def initialize(
@@ -23,8 +24,9 @@ module AdamasV2
       @diagnostic : NativeDiagnostic?,
       *,
       @export_paths : NamedTuple(object_path: String, header_path: String)? = nil,
+      @explanation : SchedulerExplanation? = nil,
     )
-      unless {@executable_path, @diagnostic, @export_paths}.count { |outcome| !outcome.nil? } == 1
+      unless {@executable_path, @diagnostic, @export_paths, @explanation}.count { |outcome| !outcome.nil? } == 1
         raise ArgumentError.new("native compile result requires exactly one outcome")
       end
     end
@@ -45,6 +47,7 @@ module AdamasV2
       @instance_optimization : NativeInstanceOptimizationMode = NativeInstanceOptimizationMode::Direct,
       @scheduler_replay : Bool = false,
       @scheduler_profile : Bool = false,
+      @scheduler_explain : Bool = false,
     )
     end
 
@@ -71,8 +74,8 @@ module AdamasV2
         return failure(NativeDiagnosticCode::TargetMismatch, "requested target does not match the native toolchain manifest")
       end
 
-      destination = File.expand_path(output_directory)
-      if File.exists?(destination) || File.symlink?(destination)
+      destination = @scheduler_explain ? File.join(Dir.tempdir, "explain") : File.expand_path(output_directory)
+      if !@scheduler_explain && (File.exists?(destination) || File.symlink?(destination))
         return failure(NativeDiagnosticCode::OutputExists, "native output destination already exists")
       end
 
@@ -93,7 +96,12 @@ module AdamasV2
       restrictions = ScalarRestrictionNativePreflight.new(origins)
       # Only a fully lowered, sealed scheduler program may vouch for its
       # passive declaration nodes. Other project routes get no exemptions.
-      scheduled = SchedulerProgram.lower?(origins, replay: @scheduler_replay, profile: @scheduler_profile) if restrictions.scheduler_eligible?
+      if restrictions.scheduler_eligible?
+        scheduled = SchedulerProgram.lower?(origins, replay: @scheduler_replay, profile: @scheduler_profile, explain: @scheduler_explain)
+      end
+      if @scheduler_explain && !scheduled
+        return failure(NativeDiagnosticCode::UnsupportedSyntax, "explain requires a scheduled Adamas program")
+      end
       if @scheduler_profile && (!scheduled || scheduled.name.nil? || !scheduled.no_alloc?)
         return failure(NativeDiagnosticCode::UnsupportedSyntax,
           "scheduler profile requires a scheduled no alloc Adamas export")
@@ -141,6 +149,11 @@ module AdamasV2
         task_stage = create_staging_directory(parent, File.basename(destination))
         staging = task_stage
         result = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile_scheduler(scheduled, task_stage, destination, mode, harness)
+        if @scheduler_explain
+          # The normal ensure removes this private stage on every return.
+          return result unless result.success?
+          return NativeCompileResult.new(nil, nil, explanation: scheduled.explanation)
+        end
         File.rename(task_stage, destination)
         staging = nil
         return result
@@ -292,6 +305,9 @@ module AdamasV2
       staging = nil.as(String?)
       if @scheduler_profile && @scheduler_replay
         return failure(NativeDiagnosticCode::UnsupportedSyntax, "scheduler profile cannot be combined with scheduler replay")
+      end
+      if @scheduler_explain
+        return failure(NativeDiagnosticCode::UnsupportedSyntax, "explain requires a sealed Adamas scheduler project")
       end
       if @scheduler_profile
         return failure(NativeDiagnosticCode::UnsupportedSyntax,
@@ -458,7 +474,7 @@ module AdamasV2
       100.times do |attempt|
         path = File.join(parent, ".#{destination_name}.adamas-native-#{Process.pid}-#{attempt}")
         begin
-          Dir.mkdir(path)
+          Dir.mkdir(path, @scheduler_explain ? 0o700 : 0o777)
           return path
         rescue error : File::Error
           raise error unless File.exists?(path)

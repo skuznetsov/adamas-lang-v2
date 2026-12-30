@@ -31,7 +31,10 @@ module AdamasV2
     private def elide_awaits(body, export, modules : ProjectSourceOrigins?, synchronous_entry : Bool) : Nil
       trees = modules ? modules.origins.map(&.tree) : [@tree]
       # A private declaration can shadow contextual await in just one file.
-      return if trees.any? { |tree| callable_named?("await", tree) }
+      if trees.any? { |tree| callable_named?("await", tree) }
+        @shadowed_await = true
+        return
+      end
       original = @cases
       elide_serial_awaits(body, export)
       if @cases.same?(original) && @has_scope && !@has_io && !@has_timer && !@has_mux
@@ -61,15 +64,22 @@ module AdamasV2
       offsets = @profile_offsets
       @profile_offsets = {} of Int32 => Int64 if offsets
       @cases = [] of String
+      facts = @facts
+      @facts = LoweringFacts.new(facts.origins) if facts
       @elision = plan
       begin
         @frame = frame_for(@params, export)
         statements(body, true, export || @tree.resolve(@tree.root))
-        @cases = original if @cases.size > original.size
-      rescue ElisionFallback
+        if @cases.size > original.size
+          facts.try(&.rejected("serial expansion would enlarge the dispatcher"))
+          @cases = original
+        end
+      rescue fallback : ElisionFallback
+        facts.try(&.rejected(fallback.message || "serial expansion was discarded"))
         @cases = original
       ensure
         if @cases.same?(original)
+          @facts = facts
           @local_edges = edges
           @profile_offsets = offsets
         end
@@ -129,14 +139,17 @@ module AdamasV2
       # while expanding the body denotes recursion.
       definition = worker.node.ref
       return false unless plan.expanding.add?(definition)
-      return false unless in_source_tree(worker.tree) { serial_body?(worker.node, plan, depth) }
+      return false unless in_source_tree(worker.tree) { serial_body?(worker.node, plan, depth, call.ref) }
       plan.expanding.delete(definition)
       true
     end
 
-    private def serial_body?(node : SyntaxNode, plan : AwaitElision, depth : Int32) : Bool
+    private def serial_body?(node : SyntaxNode, plan : AwaitElision, depth : Int32, site : NodeRef) : Bool
       body = function_body(node)
-      return false unless body.size == 1
+      unless body.size == 1
+        @facts.try { |facts| facts.rejections[site] = "serial substitution requires one expression, found #{body.size} statements in #{node.name}" }
+        return false
+      end
       result = body.first
       scoped = result.kind.call_with_block?
       if scoped
@@ -146,7 +159,10 @@ module AdamasV2
         plan.scopes += 1
         return false if plan.scopes > 64
         inner = children(block).flat_map { |part| sequence(part) }
-        return false unless inner.size == 1
+        unless inner.size == 1
+          @facts.try { |facts| facts.rejections[site] = "serial substitution requires one expression inside the scope of #{node.name}" }
+          return false
+        end
         result = inner.first
       end
       plan.bodies[node.ref] = result
@@ -195,14 +211,21 @@ module AdamasV2
       # caller frame or excessive duplication at shared call sites.
       plan.case_limit = @cases.size + 64
       candidate = SchedulerProgram.new(@tree, false, plan, profile: !@profile_offsets.nil?)
-      candidate.lower(modules, @module_values, synchronous_entry)
-      return if candidate.cases.size > plan.case_limit
+      candidate.facts = @facts.try { |facts| LoweringFacts.new(facts.origins) }
+      begin
+        candidate.lower(modules, @module_values, synchronous_entry)
+        if candidate.cases.size > plan.case_limit
+          raise ElisionFallback.new("private expansion exceeds the 64 additional case limit")
+        end
+      rescue fallback : ElisionFallback
+        @facts.try(&.rejected(fallback.message || "private expansion was discarded", plan.sites))
+        return
+      end
+      @facts = candidate.facts
       @cases = candidate.cases
       @local_edges = candidate.local_edges
       @profile_offsets = candidate.profile_offsets
       @private_await = true
-    rescue ElisionFallback
-      return
     end
 
     # Each arena is child first. Depth indices are local to this file,
@@ -241,7 +264,7 @@ module AdamasV2
     # inside another such expression. Other sites use a fresh child frame.
     private def inline_await(call : SyntaxNode, plan : AwaitElision) : Value
       # Stop duplicating shared bodies as soon as the candidate is too large.
-      raise ElisionFallback.new if @cases.size >= plan.case_limit
+      raise ElisionFallback.new("private expansion exceeds the 64 additional case limit") if @cases.size >= plan.case_limit
       worker = worker_scope[call.name]
       definition = worker.node.ref
       # One declaration may also occur inside a substituted expression.
