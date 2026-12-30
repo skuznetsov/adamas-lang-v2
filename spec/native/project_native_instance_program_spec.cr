@@ -10643,6 +10643,45 @@ describe "arguments computed for constructors" do
     expect_raises(ArgumentError) { issue.call(add, test.inner_call.not_nil!) }
   end
 
+  # The slot of a Bool local holds 1 or 0. No other Int32 value of the method
+  # can take its place, and no local can take the slot of another one.
+  it "seals the value and the slot of a Bool local" do
+    program = build_foreign_graph_variant(<<-CRYSTAL)
+      class Cell
+        def initialize(@a : ::Int32)
+        end
+
+        def pick(x : ::Int32) : ::Int32
+          size = x
+          big = @a > x
+          low = big
+          big && low ? size : 3
+        end
+      end
+
+      cell = Cell.new(1)
+      puts(cell.pick(4))
+      CRYSTAL
+    ir = program.method_irs.find! { |entry| entry.method.name == "pick" }
+    writes = ir.operations.select(&.kind.local_write?)
+    # The two arms of the comparison store 1 and 0 before `big` gets a value.
+    size, _, _, big, low = writes.first(5)
+    {size.local_slot, big.local_slot, low.local_slot}.to_a.uniq.size.should eq(3)
+    issue = ->(replaced : AdamasV2::ProjectNativeInstanceIROperation, left : Int32?, slot : Int32?) do
+      ops = ir.operations.map do |op|
+        next op unless op.same?(replaced)
+        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(op.kind, op.result_id, op.receiver_id, left, nil, nil, nil, op.source, slot: slot)
+      end
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    writes.each { |write| issue.call(write, write.left_id, write.local_slot) }
+    expect_raises(ArgumentError) { issue.call(big, size.left_id, big.local_slot) }
+    expect_raises(ArgumentError) { issue.call(low, size.left_id, low.local_slot) }
+    expect_raises(ArgumentError) { issue.call(size, big.left_id, size.local_slot) }
+    expect_raises(ArgumentError) { issue.call(low, low.left_id, size.local_slot) }
+    expect_raises(ArgumentError) { issue.call(big, big.left_id, low.local_slot) }
+  end
+
   it "seals the zero fill of an object that a method creates" do
     program = build_foreign_graph_variant(<<-CRYSTAL)
       class Row

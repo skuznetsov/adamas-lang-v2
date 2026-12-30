@@ -95,7 +95,7 @@ describe "ProductCompiler Int32 methods with loops" do
   it "refuses other bodies" do
     source = loop_text
     step = "      left = left &- 1\n"
-    unsupported = "an Int32 method supports only Int32 assignments"
+    unsupported = "an Int32 method supports only Int32 and Bool assignments"
     unassigned = "an Int32 method reads a local that some path does not assign"
     condition = "a condition in an Int32 method joins comparisons of two Int32 values"
     {
@@ -127,9 +127,9 @@ describe "ProductCompiler Int32 methods with loops" do
     source = loop_text
     empty = "    while 0 > count\n    end\n"
     {
-      {"    own.fibonacci(count)\n    own.read(100)", empty + "    own.read(100)", "an Int32 method supports only Int32 assignments"},
+      {"    own.fibonacci(count)\n    own.read(100)", empty + "    own.read(100)", "an Int32 method supports only Int32 and Bool assignments"},
       {"    own.fibonacci(count)\n    own\n", empty + "    own\n", "expected a scalar method call on the constructed local"},
-      {"def straight(delta : ::Int32) : ::Int32\n", "def straight(delta : ::Int32, count : ::Int32) : ::Int32\n" + empty, "an Int32 method supports only Int32 assignments"},
+      {"def straight(delta : ::Int32) : ::Int32\n", "def straight(delta : ::Int32, count : ::Int32) : ::Int32\n" + empty, "an Int32 method supports only Int32 and Bool assignments"},
     }.each do |before, after, message|
       source.scan(before).size.should eq(1), before
       LoopMatrix.with_project(source.sub(before, after).sub("straight(2)", after.includes?("delta") ? "straight(2, 3)" : "straight(2)")) do |scratch, project|

@@ -79,7 +79,7 @@ describe "native instance methods without parameters" do
   end
 
   it "refuses the forms that are not compiled yet" do
-    supported = "an Int32 method supports only Int32 assignments"
+    supported = "an Int32 method supports only Int32 and Bool assignments"
     {
       {"def total : ::Int32\n  other = ::Item.new(1)\n  other.add(1)\nend", "puts(item.total)", supported},
       {"def itself_again : ::Item\n  self\nend", "puts(item.itself_again.add(1))", "receiver call must use a local object binding"},

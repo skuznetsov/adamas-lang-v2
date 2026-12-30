@@ -1229,7 +1229,7 @@ describe "ProductCompiler native instance integration" do
 
   it "refuses unsupported field branches before publishing the product" do
     template = File.read(File.join(__DIR__, "fixtures/instance-bridge-field-join/main.cr"))
-    shape = "an Int32 method supports only Int32 assignments"
+    shape = "an Int32 method supports only Int32 and Bool assignments"
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-field-branch-refusal") do |scratch|
       {
         "ternary"           => {template.sub("@other = delta", "@other = delta > 0 ? delta : +delta"), shape},

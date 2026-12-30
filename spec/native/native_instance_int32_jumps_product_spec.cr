@@ -140,7 +140,7 @@ describe "ProductCompiler 'return', 'break', 'next' and 'until' in Int32 methods
   end
 
   it "refuses other jumps" do
-    supported = "an Int32 method supports only Int32 assignments"
+    supported = "an Int32 method supports only Int32 and Bool assignments"
     unassigned = "an Int32 method reads a local that some path does not assign"
     unreachable = "this statement never runs"
     body = "a 'break' or 'next' in an Int32 method belongs in the body of a loop"

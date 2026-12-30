@@ -34,7 +34,7 @@ describe "ProductCompiler Int32 operators in methods" do
   end
 
   it "refuses other operators" do
-    supported = "an Int32 method supports only Int32 assignments"
+    supported = "an Int32 method supports only Int32 and Bool assignments"
     condition = "a condition in an Int32 method joins comparisons of two Int32 values"
     {
       {"    x - y\n", "    +x\n", supported},

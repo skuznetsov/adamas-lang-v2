@@ -150,9 +150,9 @@ describe "ProductCompiler Int32 array fields" do
     source = one_array(8, "@cells[index] = value", "puts(row.at(1, 2))").sub("at(index : ::Int32)", "at(index : ::Int32, value : ::Int32)")
     straight = "  def straight(left : ::Int32, right : ::Int32) : ::Int32\n    left &- +right\n  end\n\n  def at("
     check_refusals({
-      {replaced(source, "    @cells[index] = value\n", "    value ||= 3\n    @cells[index] = value\n"), "an Int32 method supports only Int32 assignments"},
+      {replaced(source, "    @cells[index] = value\n", "    value ||= 3\n    @cells[index] = value\n"), "an Int32 method supports only Int32 and Bool assignments"},
       {replaced(source, "puts(row.at(1, 2))", "puts(row.at(1, row.at(2, 3)))"), "Int32"},
-      {replaced(source, "  def at(", straight).sub("row.at(1, 2)", "row.straight(1, 2)"), "an Int32 method supports only Int32 assignments"},
+      {replaced(source, "  def at(", straight).sub("row.at(1, 2)", "row.straight(1, 2)"), "an Int32 method supports only Int32 and Bool assignments"},
       {replaced(source, "puts(row.at(1, 2))", "result = 0\n::Thread.new { result = row.at(1, 2) }.join\nputs(result)"), "joined thread requires a private result local"},
     })
     ArrayMatrix.with_project(source.sub("index : ::Int32, value : ::Int32", "value : ::Int32, value : ::Int32").sub("@cells[index]", "@cells[value]")) do |_, project|
@@ -338,14 +338,14 @@ describe "ProductCompiler Int32 array fields" do
     made = "  def made(index : ::Int32) : ::Int32\n    own = ::Row.new\n    own.at(index)\n  end\n\n  def at("
     source = one_array(8, "@cells[index]", "puts(row.made(1))").sub("  def at(", made)
     check_refusals({
-      {replaced(source, "    own.at(index)\n", "    count = 0\n    while index > count\n      own = ::Row.new\n      count = count + 1\n    end\n    own.at(index)\n"), "an Int32 method supports only Int32 assignments"},
+      {replaced(source, "    own.at(index)\n", "    count = 0\n    while index > count\n      own = ::Row.new\n      count = count + 1\n    end\n    own.at(index)\n"), "an Int32 method supports only Int32 and Bool assignments"},
     })
   end
 
   it "refuses other uses of an array field" do
     source = one_array(8, "@cells[index]", "puts(row.at(1))")
     read = "    @cells[index]\n"
-    unsupported = "an Int32 method supports only Int32 assignments"
+    unsupported = "an Int32 method supports only Int32 and Bool assignments"
     check_refusals({
       {replaced(source, read, "    @cells[index] &- +index\n"), unsupported},
       {replaced(source, read, "    @cells[index]\n    @cells.size\n"), "an Int32 method calls only methods of the object in a reference field"},

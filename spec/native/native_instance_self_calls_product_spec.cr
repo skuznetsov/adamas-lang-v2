@@ -109,7 +109,7 @@ describe "native instance calls on self" do
   end
 
   it "refuses other calls" do
-    supported = "an Int32 method supports only Int32 assignments"
+    supported = "an Int32 method supports only Int32 and Bool assignments"
     {
       {"x > 9 ? pick(x, y) : 0", SELF_CALL_RECURSION, true},
       {"back(x)", SELF_CALL_RECURSION, true},

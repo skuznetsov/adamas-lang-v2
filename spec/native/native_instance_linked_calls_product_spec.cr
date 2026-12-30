@@ -144,7 +144,7 @@ describe "native instance calls on the object in a field" do
 
   it "refuses other calls" do
     recursion = "an Int32 method cannot call itself, directly or through another method"
-    supported = "an Int32 method supports only Int32 assignments"
+    supported = "an Int32 method supports only Int32 and Bool assignments"
     {
       {"@inner.down(x)", recursion, true},
       {"x > 9 ? back(@inner.add(x)) : 0", recursion, true},
