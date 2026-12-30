@@ -141,12 +141,12 @@ module AdamasV2
       super(report, source, options.target, options.mode, variant, root)
     end
 
-    def same_capture?(other : ExplainOutput) : Bool
-      capture == other.capture
+    def same_capture?(other : ParsedSourceSnapshot) : Bool
+      capture(@snapshot) == capture(other)
     end
 
-    protected def capture
-      sources = @snapshot.sources
+    private def capture(snapshot : ParsedSourceSnapshot)
+      sources = snapshot.sources
       units = sources.units.transform_values { |unit| {unit.canonical_absolute_path, unit.content_sha256} }
       imports = sources.local_requires.map { |edge| {edge.consumer, edge.literal, edge.target} }
       {sources.canonical_project_root, sources.root, units, imports}

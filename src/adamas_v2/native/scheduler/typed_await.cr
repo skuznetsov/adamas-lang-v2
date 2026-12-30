@@ -1,20 +1,30 @@
 module AdamasV2
   private class SchedulerProgram
+    # Keep the first failing node across nested worker and module boundaries.
+    # Diagnosing a rejected trial must never grant eligibility to a caller.
+    private def reject_typed_await(plan : AwaitElision, node : SyntaxNode, code : Symbol, reason : String) : Bool
+      if facts = @facts
+        plan.blocker ||= SchedulerAwaitBlocker.new(code, reason, facts.location(node))
+      end
+      false
+    end
+
     # The original pass has already checked every pattern, argument and
     # failure domain. Prove separately that the child cannot expose its
     # identity, start independent work or suspend outside this chain.
     private def typed_await?(call : SyntaxNode, plan : AwaitElision, depth : Int32) : Bool
-      return false unless depth > 0 && call.kind.call? && call.call_form == CallForm::ParenthesizedDirect
+      return reject_typed_await(plan, call, :ExpansionDepth, "typed expansion exceeds the depth budget") unless depth > 0
+      return reject_typed_await(plan, call, :IndirectOperand, "the nested await operand is not a direct worker call") unless call.kind.call? && call.call_form == CallForm::ParenthesizedDirect
       worker = worker_scope[call.name]?
-      return false unless worker && worker.async?
+      return reject_typed_await(plan, call, :IndirectOperand, "the nested call is not an async worker") unless worker && worker.async?
       result = worker.task.result_type
-      return false unless result.plain_record? || (result.int? && worker.task.failure)
-      return false unless worker.params.all? { |_, kind| kind.int? || kind.bool? }
+      return reject_typed_await(plan, call, :TypedResult, "this result and failure shape has no private typed lowering") unless result.plain_record? || (result.int? && worker.task.failure)
+      return reject_typed_await(plan, call, :TypedArguments, "private typed calls require integer or boolean parameters") unless worker.params.all? { |_, kind| kind.int? || kind.bool? }
       plan.launches += 1
-      return false if plan.launches >= 64
+      return reject_typed_await(plan, call, :LaunchLimit, "typed expansion would exceed 63 child launches") if plan.launches >= 64
       return false unless children(call).all? { |arg| typed_node?(arg, plan, depth - 1) }
       definition = worker.node.ref
-      return false unless plan.expanding.add?(definition)
+      return reject_typed_await(plan, call, :RecursiveChain, "a worker is already active in this expansion") unless plan.expanding.add?(definition)
       in_source_tree(worker.tree) do
         return false unless function_body(worker.node).all? { |part| typed_node?(part, plan, depth - 1) }
       end
@@ -25,7 +35,7 @@ module AdamasV2
     end
 
     private def typed_node?(node : SyntaxNode, plan : AwaitElision, depth : Int32) : Bool
-      return false if depth <= 0
+      return reject_typed_await(plan, node, :ExpansionDepth, "typed expansion exceeds the depth budget") if depth <= 0
       depth -= 1
       case node.kind
       when .var?, .number_literal?, .bool_literal?, .nop?, .path?
@@ -35,14 +45,16 @@ module AdamasV2
         if node.call_form == CallForm::Operator || @record_operations.includes?(node.ref)
           return args.all? { |arg| typed_node?(arg, plan, depth) }
         end
-        return false unless node.name == "await" && args.size == 1 &&
-                            node.call_form.in?(CallForm::ImplicitArguments, CallForm::ParenthesizedDirect)
+        unless node.name == "await" && args.size == 1 &&
+               node.call_form.in?(CallForm::ImplicitArguments, CallForm::ParenthesizedDirect)
+          return reject_typed_await(plan, node, :TypedOperation, "the call to #{node.name} is outside the private typed subset")
+        end
         return typed_await?(args.first, plan, depth)
       when .call_with_block?
         header, block = children(node)
-        return false unless self.class.scope_call?(header)
+        return reject_typed_await(plan, node, :TypedOperation, "only a lexical scope block can be expanded here") unless self.class.scope_call?(header)
         plan.scopes += 1
-        return false if plan.scopes > 64
+        return reject_typed_await(plan, node, :ScopeLimit, "typed expansion would exceed 64 scopes") if plan.scopes > 64
         return children(block).all? { |part| typed_node?(part, plan, depth) }
       when .when_header?
         # Only the guard is an expression. Pattern constructors bind names.
@@ -52,7 +64,7 @@ module AdamasV2
            .when_body?, .else_arm?, .not?, .and?, .or?
         return children(node).all? { |part| typed_node?(part, plan, depth) }
       end
-      false
+      reject_typed_await(plan, node, :TypedOperation, "#{node.kind} is outside the private typed subset")
     end
 
     # Allocate only the outcome in the caller. The child's temporary slots

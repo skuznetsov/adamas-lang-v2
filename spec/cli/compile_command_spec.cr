@@ -512,7 +512,7 @@ describe AdamasV2::CompileCommand do
   end
 
   it "refuses source drift even when both individual compilations succeed" do
-    [%w(--diff), %w(--check --diff)].each do |flags|
+    [%w(--diff), %w(--check --diff), %w(--suggest)].each do |flags|
       snapshots = [product_cli_test_snapshot("same"), product_cli_test_snapshot("same", "def answer() : Int32\n  43\nend\n")]
       command = AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) {
         explanation = AdamasV2::SchedulerExplanation.new("answer", [] of AdamasV2::SchedulerAwaitExplanation,
@@ -525,8 +525,70 @@ describe AdamasV2::CompileCommand do
       result = JSON.parse(stdout.to_s)
       result["side"].as_s.should eq("after")
       result["diagnostics"][0]["code"].as_s.should eq("SourceChanged")
-      %w(before after awaits no_alloc_delta report violations).each { |key| result[key]?.should be_nil }
+      %w(before after awaits no_alloc_delta report violations suggestions comparison).each { |key| result[key]?.should be_nil }
       snapshots.should be_empty
+    end
+  end
+
+  it "reports only retained rows and avoids extrapolating static copies to launches" do
+    calls = [] of String
+    command = split_await_command(true, calls)
+    buffer = IO::Memory.new
+    command.run(%w(explain --suggest extra --json --toolchain-manifest manifest), buffer, IO::Memory.new).should eq(0)
+    calls.should eq(["extra"])
+    result = JSON.parse(buffer.to_s)
+    result["suggestions"].as_a.map(&.["row"].as_i).should eq([0, 2])
+    result["report"]["awaits"][0]["instances"].as_i.should eq(2)
+    result["suggestions"][0]["avoidable_copy_bytes_per_launch"].as_i.should eq(8)
+    result["memory"]["run_bytes_saved"].raw.should be_nil
+    result["comparison"].raw.should be_nil
+  end
+
+  it "never reports a measured native comparison for an unavailable or unproved variant" do
+    %w(primary secondary drift unchecked mismatch).each do |failure|
+      calls = [] of Bool
+      command = AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) {
+        replay = options.scheduler_replay
+        calls << replay
+        snapshot = product_cli_test_snapshot("same")
+        if failure == "drift" && !replay
+          snapshot = product_cli_test_snapshot("same", "def edited() : Int32\n  43\nend\n")
+          native = nil
+        elsif failure == (replay ? "primary" : "secondary")
+          native = AdamasV2::NativeCompileResult.new("/unexpected-product", nil)
+        else
+          explanation = AdamasV2::SchedulerExplanation.new("answer", [] of AdamasV2::SchedulerAwaitExplanation,
+            AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1,
+            replay || failure != "unchecked", replay || failure == "mismatch", [] of String)
+          native = AdamasV2::NativeCompileResult.new(nil, nil, explanation: explanation)
+        end
+        AdamasV2::ProductCompileResult.new(snapshot, native)
+      })
+      buffer = IO::Memory.new
+      args = %w(explain --suggest main.adm --scheduler-replay --json --toolchain-manifest manifest)
+      rc = command.run(args, buffer, IO::Memory.new)
+      result = JSON.parse(buffer.to_s)
+      if failure == "primary"
+        rc.should eq(1)
+        calls.should eq([true])
+        result["status"].as_s.should eq("refused")
+        result["diagnostics"][0]["code"].as_s.should eq("BackendFailure")
+        %w(report suggestions comparison memory).each { |key| result[key]?.should be_nil }
+      elsif failure == "drift"
+        rc.should eq(1)
+        calls.should eq([true, false])
+        result["diagnostics"][0]["code"].as_s.should eq("SourceChanged")
+        result["side"].as_s.should eq("after")
+        %w(report suggestions comparison memory).each { |key| result[key]?.should be_nil }
+      else
+        rc.should eq(0)
+        calls.should eq([true, false])
+        result["report"]["variant"].as_s.should eq("replay")
+        comparison = result["comparison"]
+        comparison["status"].as_s.should eq("unavailable")
+        comparison["code"].as_s.should eq({"secondary" => "BackendFailure", "unchecked" => "NoAllocNotProved", "mismatch" => "VariantMismatch"}[failure])
+        %w(native run_bytes_saved frame_words_saved).each { |key| comparison[key]?.should be_nil }
+      end
     end
   end
 
@@ -535,6 +597,8 @@ describe AdamasV2::CompileCommand do
     command = product_cli_command(probe)
     args = %w(explain --json --toolchain-manifest manifest main.adm)
     bad = [
+      %w(--suggest --diff --scheduler-replay), %w(--suggest --check --require-no-alloc), %w(--suggest --baseline ref),
+      %w(--suggest second), %w(--suggest --suggest), %w(--suggest --max-run-bytes 1),
       %w(--baseline), ["--baseline", ""], %w(--baseline --json), %w(--baseline ref --baseline other), %w(--baseline ref second),
       %w(--diff --baseline ref second), %w(--check --baseline ref second), %w(--baseline ref --max-run-bytes 1),
       %w(--baseline ref --output-dir out),
@@ -548,6 +612,7 @@ describe AdamasV2::CompileCommand do
     bad.each do |flags|
       command.run(args + flags, IO::Memory.new, IO::Memory.new).should eq(2), flags.join(" ")
     end
+    command.run(product_cli_valid_arguments + %w(--suggest), IO::Memory.new, IO::Memory.new).should eq(2)
     command.run(product_cli_valid_arguments + %w(--baseline ref), IO::Memory.new, IO::Memory.new).should eq(2)
     command.run(product_cli_valid_arguments + %w(--check --require-no-alloc), IO::Memory.new, IO::Memory.new).should eq(2)
     probe.calls.should eq(0)

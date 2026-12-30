@@ -156,6 +156,26 @@ describe "native scheduler explanation" do
     end
   end
 
+  it "locates a typed-chain suspension in the imported worker, including for its caller" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("explain-nested-blocker") do |dir|
+      files = SchedulerExplainSpec.fixture("module_record_await")
+      files["leaf.adm"] = files["leaf.adm"].sub("  if x < 0", "  yield_now()\n  if x < 0")
+      result = SchedulerExplainSpec.compile_project(dir, files)
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      calls = result.explanation.not_nil!.awaits.select(&.callee)
+      calls.size.should eq(2)
+      calls.each do |site|
+        site.decision.should eq("retained")
+        blocker = site.blockers.not_nil!.first
+        blocker.code.should eq(:TypedOperation)
+        blocker.reason.should contain("yield_now")
+        location = blocker.location.not_nil!
+        File.basename(location.path).should eq("leaf.adm")
+        location.line.should eq(4)
+      end
+    end
+  end
+
   it "falls back from a 64-word private frame at 61 result words" do
     {60, 61}.each do |width|
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("scheduler-explain-frame") do |dir|
@@ -174,6 +194,7 @@ describe "native scheduler explanation" do
         else
           await.decision.should eq("retained")
           report.frame_words.should eq(63)
+          await.blockers.not_nil!.first.code.should eq(:FrameLimit)
           await.reason.should contain("65")
           await.reason.should contain("64")
         end

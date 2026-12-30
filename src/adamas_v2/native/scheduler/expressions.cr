@@ -409,7 +409,7 @@ module AdamasV2
       end
       check_signature_visibility(call, worker)
       # An omitted entry must have no materialized call sites.
-      raise ElisionFallback.new("the candidate still needs a materialized worker entry") if worker.entry < 0
+      raise ElisionFallback.new(:MaterializedWorker, "the candidate still needs a materialized worker entry") if worker.entry < 0
       transfer = [] of Int32
       formal = 0
       args = children(call).map_with_index do |arg, index|

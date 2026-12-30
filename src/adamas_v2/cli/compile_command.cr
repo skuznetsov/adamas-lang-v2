@@ -5,6 +5,7 @@ require "./explain"
 require "./explain_diff"
 require "./explain_check"
 require "./explain_baseline"
+require "./explain_suggest"
 
 module AdamasV2
   struct CompileCommandOptions
@@ -68,7 +69,7 @@ module AdamasV2
     }
 
     EXPLAIN_FLAGS = {
-      "--json" => :json, "--diff" => :diff, "--check" => :check, "--require-no-alloc" => :require_no_alloc,
+      "--json" => :json, "--suggest" => :suggest, "--diff" => :diff, "--check" => :check, "--require-no-alloc" => :require_no_alloc,
     }
 
     HELP = <<-TEXT
@@ -78,6 +79,7 @@ module AdamasV2
 
     EXPLAIN_HELP = <<-TEXT
     Usage: adamas explain FILE [--project-root DIR] [--toolchain-manifest FILE] [--target TRIPLE] [--mode debug|release] [--scheduler-replay|--scheduler-profile] [--json]
+           adamas explain --suggest FILE [same options]
            adamas explain --diff BEFORE.adm AFTER.adm [same options]
            adamas explain --diff FILE (--scheduler-replay|--scheduler-profile) [same options]
            adamas explain --check FILE RULE... [same options]
@@ -86,6 +88,7 @@ module AdamasV2
            adamas explain --baseline REF.json FILE [same options]
            adamas explain --diff --baseline REF.json FILE [same options]
            adamas explain --check --baseline REF.json FILE [RULE...] [same options]
+    --suggest explains retained awaits. With --scheduler-replay it also measures the native layout.
     --baseline creates a new file. With --diff or --check it reads the saved reference instead.
     Use the same project-relative entry, target, mode and scheduler variant. REF.json is relative to the working directory.
     Rules: --max-run-bytes N, --max-task-bytes N, --max-pool-bytes N, --max-frame-words N,
@@ -132,8 +135,8 @@ module AdamasV2
         return 2
       end
 
-      options, comparison, policy, baseline = request
-      side = comparison ? "before" : nil
+      options, comparison, policy, baseline, suggest = request
+      side = comparison && !suggest ? "before" : nil
       begin
         if options.explain
           if baseline && baseline.read
@@ -149,13 +152,29 @@ module AdamasV2
             diff = saved.compare(candidate)
           elsif comparison
             side = "after"
-            candidate = explain(comparison)
-            return refuse(stdout, stderr, human, candidate, side) if candidate.is_a?(Array)
-            if (options.source == comparison.source || first.source == candidate.source) && !first.same_capture?(candidate)
+            trial = @compile.call(comparison)
+            candidate = explain(comparison, trial)
+            # A refused native trial may itself be the result of a source
+            # edit. Check its captured revisions before publishing advice.
+            if candidate.is_a?(Array) && !suggest
+              return refuse(stdout, stderr, human, candidate, side)
+            end
+            same_source = options.source == comparison.source || (candidate.is_a?(ExplainOutput) && first.source == candidate.source)
+            if same_source && !first.same_capture?(trial.snapshot)
               diagnostic = CompileCommandDiagnostic.new("compilation", "SourceChanged", "source closure changed between builds", nil)
               return refuse(stdout, stderr, human, [diagnostic], side)
             end
+            if candidate.is_a?(Array)
+              ExplainSuggest.new(first, unavailable: candidate.first?.try(&.code) || "BackendFailure").write(stdout, human)
+              return 0
+            elsif suggest
+              ExplainSuggest.new(first, candidate).write(stdout, human)
+              return 0
+            end
             diff = ExplainDiff.new(ExplainSites.capture(first), candidate)
+          elsif suggest
+            ExplainSuggest.new(first).write(stdout, human)
+            return 0
           elsif baseline
             ExplainBaseline.save(baseline.path, first, stdout, human)
             return 0
@@ -185,8 +204,7 @@ module AdamasV2
       end
     end
 
-    private def explain(options : CompileCommandOptions) : ExplainOutput | Array(CompileCommandDiagnostic)
-      result = @compile.call(options)
+    private def explain(options : CompileCommandOptions, result : ProductCompileResult = @compile.call(options)) : ExplainOutput | Array(CompileCommandDiagnostic)
       return diagnostics_for(result) unless result.compiled?
       if report = result.native_result.try(&.explanation)
         return ExplainOutput.new(options, report, result.snapshot)
@@ -194,7 +212,7 @@ module AdamasV2
       [CompileCommandDiagnostic.new("native", "BackendFailure", "missing scheduler explanation", nil)]
     end
 
-    private def parse_options(arguments : Array(String)) : Tuple(CompileCommandOptions, CompileCommandOptions?, ExplainPolicy?, BaselineRequest?)?
+    private def parse_options(arguments : Array(String)) : Tuple(CompileCommandOptions, CompileCommandOptions?, ExplainPolicy?, BaselineRequest?, Bool)?
       values = {} of Symbol => String
       seen = Set(Symbol).new
       limits = {} of Symbol => Int32
@@ -297,6 +315,8 @@ module AdamasV2
       if path = values[:baseline]?
         baseline = BaselineRequest.new(path, check || seen.includes?(:diff))
       end
+      suggest = seen.includes?(:suggest)
+      return nil if suggest && (check || seen.includes?(:diff) || baseline || second)
       return nil if baseline && second
       diff = (seen.includes?(:diff) && !baseline) || (check && !second.nil?)
       return nil if check && !diff && !baseline && !rules
@@ -312,8 +332,9 @@ module AdamasV2
       end
       first = build.call(values[:source], diff && !second)
       after = build.call(second || values[:source], false) if diff
+      after = build.call(values[:source], true) if suggest && scheduler_replay
       policy = ExplainPolicy.new(limits, require_proof) if check
-      {first, after, policy, baseline}
+      {first, after, policy, baseline, suggest}
     end
 
     private def refuse(stdout : IO, stderr : IO, human : Bool, diagnostics : Array(CompileCommandDiagnostic), side : String? = nil) : Int32

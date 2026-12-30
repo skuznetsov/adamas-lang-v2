@@ -13,6 +13,7 @@ module AdamasV2
       getter scoped = Set(NodeRef).new
       getter omitted = Set(NodeRef).new
       property case_limit = Int32::MAX
+      property blocker : SchedulerAwaitBlocker?
 
       def parallel? : Bool
         !sites.empty?
@@ -20,6 +21,12 @@ module AdamasV2
     end
 
     private class ElisionFallback < Exception
+      getter blocker : SchedulerAwaitBlocker
+
+      def initialize(code : Symbol, reason : String)
+        super(reason)
+        @blocker = SchedulerAwaitBlocker.new(code, reason)
+      end
     end
 
     @private_await = false
@@ -71,11 +78,11 @@ module AdamasV2
         @frame = frame_for(@params, export)
         statements(body, true, export || @tree.resolve(@tree.root))
         if @cases.size > original.size
-          facts.try(&.rejected("serial expansion would enlarge the dispatcher"))
+          facts.try(&.rejected(SchedulerAwaitBlocker.new(:DispatcherGrowth, "serial expansion would enlarge the dispatcher")))
           @cases = original
         end
       rescue fallback : ElisionFallback
-        facts.try(&.rejected(fallback.message || "serial expansion was discarded"))
+        facts.try(&.rejected(fallback.blocker))
         @cases = original
       ensure
         if @cases.same?(original)
@@ -147,7 +154,7 @@ module AdamasV2
     private def serial_body?(node : SyntaxNode, plan : AwaitElision, depth : Int32, site : NodeRef) : Bool
       body = function_body(node)
       unless body.size == 1
-        @facts.try { |facts| facts.rejections[site] = "serial substitution requires one expression, found #{body.size} statements in #{node.name}" }
+        @facts.try { |facts| facts.rejections[site] = SchedulerAwaitBlocker.new(:WorkerBody, "serial substitution requires one expression, found #{body.size} statements in #{node.name}", facts.location(node)) }
         return false
       end
       result = body.first
@@ -160,7 +167,7 @@ module AdamasV2
         return false if plan.scopes > 64
         inner = children(block).flat_map { |part| sequence(part) }
         unless inner.size == 1
-          @facts.try { |facts| facts.rejections[site] = "serial substitution requires one expression inside the scope of #{node.name}" }
+          @facts.try { |facts| facts.rejections[site] = SchedulerAwaitBlocker.new(:WorkerBody, "serial substitution requires one expression inside the scope of #{node.name}", facts.location(node)) }
           return false
         end
         result = inner.first
@@ -215,11 +222,17 @@ module AdamasV2
       begin
         candidate.lower(modules, @module_values, synchronous_entry)
         if candidate.cases.size > plan.case_limit
-          raise ElisionFallback.new("private expansion exceeds the 64 additional case limit")
+          raise ElisionFallback.new(:CaseLimit, "private expansion exceeds the 64 additional case limit")
         end
       rescue fallback : ElisionFallback
-        @facts.try(&.rejected(fallback.message || "private expansion was discarded", plan.sites))
+        @facts.try(&.rejected(fallback.blocker, plan.sites))
         return
+      end
+      # A successful private rebuild can leave other calls materialized.
+      # Keep their trial evidence by operand, never by row number.
+      if (previous = @facts) && (current = candidate.facts)
+        current.details.merge!(previous.details)
+        previous.rejections.each { |ref, blocker| current.detail(ref, blocker) }
       end
       @facts = candidate.facts
       @cases = candidate.cases
@@ -248,9 +261,19 @@ module AdamasV2
         trial = AwaitElision.new
         task = calls[node.ref].task
         if task.failure || task.result_type.plain_record?
-          next unless typed_await?(node, trial, remaining)
+          unless typed_await?(node, trial, remaining)
+            if (facts = @facts) && (blocker = trial.blocker)
+              facts.detail(node.ref, blocker)
+            end
+            next
+          end
           plan.typed.concat(trial.typed)
           plan.sites.concat(trial.sites)
+        elsif parallel && !worker
+          @facts.try do |facts|
+            facts.detail(node.ref, SchedulerAwaitBlocker.new(:ParallelEntry,
+              "with independent launch sites, private scalar substitution is limited to worker bodies"))
+          end
         elsif parallel && worker && serial_await?(node, trial, remaining, scalar: true)
           plan.sites << node.ref
           plan.bodies.merge!(trial.bodies)
@@ -264,7 +287,7 @@ module AdamasV2
     # inside another such expression. Other sites use a fresh child frame.
     private def inline_await(call : SyntaxNode, plan : AwaitElision) : Value
       # Stop duplicating shared bodies as soon as the candidate is too large.
-      raise ElisionFallback.new("private expansion exceeds the 64 additional case limit") if @cases.size >= plan.case_limit
+      raise ElisionFallback.new(:CaseLimit, "private expansion exceeds the 64 additional case limit") if @cases.size >= plan.case_limit
       worker = worker_scope[call.name]
       definition = worker.node.ref
       # One declaration may also occur inside a substituted expression.

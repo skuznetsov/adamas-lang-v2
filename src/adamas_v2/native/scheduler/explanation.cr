@@ -1,9 +1,14 @@
 module AdamasV2
   record SchedulerLocation, path : String, line : Int32, column : Int32, start_byte : Int64, end_byte : Int64
 
+  # Live diagnostics only. Historical v1 reports preserve the original
+  # primary reason but cannot establish which additional gates were tested.
+  record SchedulerAwaitBlocker, code : Symbol, reason : String, location : SchedulerLocation? = nil
+
   record SchedulerAwaitExplanation, location : SchedulerLocation, callee : String?, declaration : SchedulerLocation?,
     decision : String, reason : String, success_type : String, success_words : Int32,
-    error_type : String?, error_words : Int32, instances : Int32, handle : String? do
+    error_type : String?, error_words : Int32, instances : Int32, handle : String?,
+    blockers : Array(SchedulerAwaitBlocker)? = nil do
     delegate path, line, column, to: location
   end
 
@@ -24,13 +29,18 @@ module AdamasV2
       getter frame_peak : SchedulerLocation?
       getter sites = {} of Tuple(NodeRef, String) => SchedulerAwaitExplanation
       @lines = {} of SourceUnitKey => Array(Int64)
-      getter rejections = {} of NodeRef => String
+      getter rejections = {} of NodeRef => SchedulerAwaitBlocker
+      getter details = {} of NodeRef => Array(SchedulerAwaitBlocker)
+
+      def detail(ref : NodeRef, blocker : SchedulerAwaitBlocker) : Nil
+        (details[ref] ||= [] of SchedulerAwaitBlocker) << blocker
+      end
 
       # A failed trial explains only sites in this surviving dispatcher.
       # A later private trial can supersede a serial failure for a subset.
-      def rejected(reason : String, attempted : Set(NodeRef)? = nil) : Nil
+      def rejected(blocker : SchedulerAwaitBlocker, attempted : Set(NodeRef)? = nil) : Nil
         sites.each_key do |(ref, _)|
-          rejections[ref] = reason unless attempted && !attempted.includes?(ref)
+          rejections[ref] = blocker unless attempted && !attempted.includes?(ref)
         end
       end
 
@@ -93,7 +103,19 @@ module AdamasV2
         raise NativeBackendAbort.new(NativeDiagnosticCode::NoAllocUnproven, "scheduler proof did not reach both IR and object verification", span)
       end
       sites = facts.sites.map do |(ref, _), site|
-        site.reason.empty? ? site.copy_with(reason: retained_reason(facts.rejections[ref]?)) : site
+        next site unless site.decision == "retained"
+        if site.reason.empty?
+          blockers = retained_blockers(facts.rejections[ref]?)
+          # Additional trial diagnostics must not change the v1 reason
+          # used for comparison with already committed baselines.
+          reason = blockers.first?.try(&.reason) || UNPROVED
+          facts.details[ref]?.try { |extra| blockers.concat(extra).uniq! }
+          blockers << SchedulerAwaitBlocker.new(:UnprovedChain, UNPROVED) if blockers.empty?
+          site.copy_with(reason: reason, blockers: blockers)
+        else
+          code = site.handle ? :ExistingHandle : :IndirectOperand
+          site.copy_with(blockers: [SchedulerAwaitBlocker.new(code, site.reason)])
+        end
       end
       sites.sort_by! { |site| {site.path, site.location.start_byte, site.decision} }
       SchedulerExplanation.new(name, sites, layout, facts.frame_words, facts.frame_peak, facts.origins.origin_count, no_alloc?, replay?,
@@ -135,17 +157,21 @@ module AdamasV2
       kind.name.gsub(/@\d+/, "")
     end
 
-    # Only the original pass knows every global blocker, including ones
-    # encountered after this site. Do not assign a failed trial to a handle.
-    private def retained_reason(rejection : String?) : String
-      return "replay preserves the full task graph" if replay?
-      return "elision requires a whole-invocation no alloc contract" unless no_alloc?
-      return "synchronous helpers keep the original dispatcher" unless @sync_helpers.empty?
-      return "a declaration shadows await in this project" if @shadowed_await
-      return "descriptor I/O requires scheduler arbitration" if @has_io
-      return "a timer requires scheduler arbitration" if @has_timer
-      return "an event listener requires scheduler arbitration" if @has_mux
-      rejection || "the compiler could not prove a serial invocation or a private chain without independent work or suspension"
+    UNPROVED = "the compiler could not prove a serial invocation or a private chain without independent work or suspension"
+
+    # Several independent gates can apply to a single direct call. Preserve
+    # their established order and never attach trial failures to handles.
+    private def retained_blockers(rejection : SchedulerAwaitBlocker?)
+      result = [] of SchedulerAwaitBlocker
+      result << SchedulerAwaitBlocker.new(:Replay, "replay preserves the full task graph") if replay?
+      result << SchedulerAwaitBlocker.new(:NoAllocRequired, "elision requires a whole-invocation no alloc contract") unless no_alloc?
+      result << SchedulerAwaitBlocker.new(:SynchronousHelpers, "synchronous helpers keep the original dispatcher") unless @sync_helpers.empty?
+      result << SchedulerAwaitBlocker.new(:ShadowedAwait, "a declaration shadows await in this project") if @shadowed_await
+      result << SchedulerAwaitBlocker.new(:DescriptorIO, "descriptor I/O requires scheduler arbitration") if @has_io
+      result << SchedulerAwaitBlocker.new(:Timer, "a timer requires scheduler arbitration") if @has_timer
+      result << SchedulerAwaitBlocker.new(:EventListener, "an event listener requires scheduler arbitration") if @has_mux
+      result << rejection if rejection
+      result
     end
   end
 end

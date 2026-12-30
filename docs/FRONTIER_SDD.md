@@ -19,6 +19,7 @@ covers directly [imported async workers](#exported-async-workers) with
 fixed memory and the allocation proof. [Check CI limits](#checking-scheduled-builds-in-ci)
 to enforce budgets and preserve existing guarantees. [Save a baseline](#saving-scheduler-baselines)
 to check a new build without retaining a previous source tree.
+[Inspect retained awaits](#suggestions-for-retained-awaits) for advice and memory estimates.
 Task-local input uses [typed task results and bounded reads](#typed-worker-values).
 The scheduler supports lexical task scopes, typed worker failures, first-success races,
 scripted replay, ordered settlement, nested continuations, results in
@@ -1287,6 +1288,144 @@ Recheck when the explanation schema, matcher, layout or proof gates
 change. Version any incompatible encoding or site semantics. Revert
 Step 78 as one CLI change to return to two live sources. Generated
 programs and runtime scheduling are unchanged.
+
+## Suggestions for retained awaits
+
+**Step 79 · 2026-12-30.** At `a55247b7`, the CLI refused `--suggest`
+with exit 2. A retained await has a reason, but counting launches alone
+cannot predict the size of the resulting scheduler. For example, the
+[record fixture](../spec/native/fixtures/hosted_scheduler/module_record_await/main.adm)
+elides two calls in native mode and still needs 48 more bytes than replay.
+
+```sh
+project=spec/native/fixtures/hosted_scheduler/module_record_await
+./adamas explain --suggest main.adm --project-root "$project" --mode release
+./adamas explain --suggest main.adm --project-root "$project" --mode release --scheduler-replay --json
+```
+
+**Advice and evidence.** Pass one live source and the usual build
+options. The [CLI](../src/adamas_v2/cli/explain_suggest.cr) compiles
+privately. It never runs the program or edits its source. Exit 0 gives
+advice, including an empty list when everything eligible was elided.
+Exit 2 rejects combinations with `--diff`, `--check`, `--baseline`,
+policy flags or a second source before compilation.
+
+Normal target and variant admission still applies. For example, an
+unchecked entry can receive `NoAllocRequired` in a native Darwin build.
+[Linux](../src/adamas_v2/native/native_slice.cr) requires a closed
+`no alloc` scheduler and [replay and profile](../src/adamas_v2/native/scheduler/program.cr)
+require a named `no alloc` export. Use the compiler diagnostic when the
+requested variant itself cannot be built.
+
+JSON v1 has `status: "suggested"` and embeds the unchanged
+[explanation](#explaining-scheduled-programs) under `report`.
+Each `suggestions[].row` indexes one retained entry in `report.awaits`
+from zero. A source position can have several lowering decisions.
+Keep the row index, declaration, static copy count and separate error
+observation flag. Elided calls and direct I/O remain visible only in the
+report. In particular, `await socket.read_into(buffer)` does not spawn a
+child.
+
+The [lowering](../src/adamas_v2/native/scheduler/explanation.cr)
+records the actual gate, independently of the historical v1 reason.
+The primary `code`, `reason`, `recommendation` and optional
+`blocker_location` identify what to inspect. `additional_blockers`
+holds other observed gates. A nested operation may point into an
+imported worker. Trial evidence follows the operand and its source
+arena across successful sibling rebuilds. A gate can prevent a later
+trial from running, so this list cannot promise that removing one
+blocker will enable an optimization.
+
+| Gate | What to check |
+| --- | --- |
+| `ExistingHandle`, `IndirectOperand` | Check launch order, overlap and cancellation before considering a direct call. |
+| `ParallelEntry` | Check independent launches. Private scalar substitution in a parallel project requires an enclosing worker. |
+| `Replay`, `NoAllocRequired` | Preserve trace tests and prove the whole invocation before expecting native elision. |
+| `SynchronousHelpers`, `ShadowedAwait` | Check project-wide helpers and the binding of contextual `await`. |
+| `DescriptorIO`, `Timer`, `EventListener` | Keep readiness, timeouts and event ordering observable. |
+| `WorkerBody`, `TypedOperation`, `TypedArguments`, `TypedResult` | Inspect the rejected expression or signature. Preserve effects and the complete error domain. |
+| `FrameLimit`, `CaseLimit`, `DispatcherGrowth`, `MaterializedWorker` | Inspect live words, duplicated code and independent calls before expanding a worker. |
+| `ExpansionDepth`, `LaunchLimit`, `ScopeLimit`, `RecursiveChain` | Keep explicit boundaries where the compiler cannot bound expansion. |
+| `UnprovedChain` | No more specific witness survived. Check for independent work or suspension. |
+
+**Memory interpretation.** The [task array](../src/adamas_v2/native/scheduler/types.h)
+stays fixed when its capacity and layout are unchanged.
+`memory.fixed_task_array_savings_bytes` is zero under that assumption.
+A successful [ad_spawn](../src/adamas_v2/native/scheduler/runtime.c)
+copies `AD_LOCALS` 32-bit words. `memory.frame_copy_bytes_per_launch`
+is currently 64 × 4 = 256. Only direct worker rows carry a conditional
+`avoidable_copy_bytes_per_launch`. Handles and indirect operands report
+`null`. Static instances cannot predict dynamic launch counts. Avoiding
+that copy measures neither peak residency nor the net memory traffic of
+the replacement. An optimized child can still reserve a cancellation ID.
+`memory.run_bytes_saved` is always `null` for uncompiled source edits.
+Use [a live comparison](#comparing-scheduled-builds) to check a rewrite.
+
+**Comparing replay with native.** Native and profile requests compile once and
+return `comparison: null`. With `--scheduler-replay`, also compile the
+native variant for the same entry, target and mode. Require matching
+captured units, content digests and import edges, and both whole-program
+`no alloc` proofs through the final object. `comparison.status` is then
+`measured`, with the native v1 report under `comparison.native`.
+Each suggestion's `native_rows` lists matching native row indices,
+decisions and any remaining blockers by exact source span. A missing
+match provides no evidence of elision.
+
+`comparison.run_bytes_saved` and `frame_words_saved` subtract native
+from replay. Negative savings mean growth. These are differences of
+static layouts and maximum assigned frame words for the entire build,
+including replay bookkeeping. They cannot be attributed to one site.
+A smaller frame can coexist with a larger `ad_run`.
+
+A primary refusal or drift between source captures returns exit 1
+without suggestions. Drift reports `SourceChanged` on side `after`.
+If only the optional native compilation is refused or either proof is
+absent, the primary report survives with `comparison.status` set to
+`unavailable` and a code. No secondary report or deltas are published,
+and `native_rows` stays null. Eligibility, FIFO, cancellation and
+typed observation rules are unchanged.
+
+**Regression controls.** Run the [CLI examples](../spec/cli/explain_suggest_spec.cr),
+[capture and refusal probes](../spec/cli/compile_command_spec.cr) and
+[lowering controls](../spec/native/adamas_scheduler_explain_spec.cr)
+with the pinned compiler and toolchain manifest.
+
+```sh
+crystal spec spec/cli/compile_command_spec.cr spec/cli/explain{,_baseline,_check,_diff,_suggest}_spec.cr \
+  spec/native/adamas_scheduler_{explain,memory_layout}_spec.cr
+crystal spec spec/native/adamas_scheduler_{await_elision,module_await_runtime,typed_observation,profile}_spec.cr
+```
+
+A `yield_now()` added to the imported leaf must identify that leaf for
+both typed callers. A sibling that can still be optimized must preserve
+both the typed and serial reasons for the blocked worker. A timer shared
+by replay and native should print once. The frame test accepts an
+expanded 64-word frame and reports `FrameLimit` for 65 words. Changing
+an import between builds must reject the comparison even when the
+new source fails to parse. A disposable object with an injected
+`malloc` import must refuse the primary proof or withhold all secondary
+measurements, depending on which compilation produced it.
+
+**Measured against Step 78.** All 18 debug and release comparisons on
+Darwin ARM64 and cross-compiled Linux AArch64 and x86-64 agreed with
+the earlier live `--diff` reports and the following signed savings.
+
+| Program | Native decisions of interest | `ad_run` bytes saved | Largest frame words saved |
+| --- | --- | ---: | ---: |
+| `module_await` | Five serial sites | 16 | 2 |
+| `module_record_await` | Two private sites, four handle waits | −48 | 1 |
+| `module_async` | One handle wait, no elision | −24 | 0 |
+
+The last row shows that the variant alone can change layout. On Darwin
+ARM64, all 61 debug reports matched the previous saved v1 reports after
+path normalization. Regenerating 22 baseline files, including every
+example with await rows, produced identical bytes. For the three programs
+above, all 36 pairs of headers and objects matched Step 78 byte for byte
+across the three targets, two build modes and native and replay variants.
+
+Recheck these conclusions when task layout, spawn copying, proof gates,
+eligibility or source identity changes. Revert Step 79 as one change to
+remove live suggestions and retain the v1 explanation and baseline tools.
 
 ## Experimental Adamas task frontier
 

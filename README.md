@@ -130,6 +130,26 @@ changes before replacing the tracked copy. Keep the same target, build
 mode, scheduler variant, project-relative source path and entry name.
 See [baseline format and diagnostics](docs/FRONTIER_SDD.md#saving-scheduler-baselines).
 
+### Find out why an await still launches a task
+
+`--suggest` shows where the compiler stopped, what to inspect and
+which changes could affect concurrency or error handling. A saved
+handle, for example, may already be running alongside other work.
+Moving its launch to the await could serialize the two operations.
+
+```sh
+project=spec/native/fixtures/hosted_scheduler/module_record_await
+./adamas explain --suggest main.adm --project-root "$project" --mode release
+./adamas explain --suggest main.adm --project-root "$project" --mode release --scheduler-replay --json
+```
+
+The second command also compiles the native variant privately. In this
+example two calls become private, yet `ad_run` grows from 61,264 to
+61,312 bytes. The JSON field `comparison.run_bytes_saved` is `-48`. Each
+successful direct launch removed avoids copying a 256-byte frame. The fixed task
+array still occupies the same space at unchanged capacity and layout.
+See [suggestion codes and measurement limits](docs/FRONTIER_SDD.md#suggestions-for-retained-awaits).
+
 ### Experimental hybrid ownership
 
 On the pinned arm64 macOS target, set `native_instance_runtime.profile_id`

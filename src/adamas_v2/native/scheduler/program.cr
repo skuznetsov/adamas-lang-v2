@@ -346,7 +346,7 @@ module AdamasV2
     private def allocate(node : SyntaxNode, kind : Kind = Kind::Int) : Int32
       slot = @frame.slots
       if kind.width > 64 - slot
-        raise ElisionFallback.new("candidate frame needs #{slot + kind.width} words at this allocation, limit 64") if @elision
+        raise ElisionFallback.new(:FrameLimit, "candidate frame needs #{slot + kind.width} words at this allocation, limit 64") if @elision
         reject(node, "a scheduled task exceeds 64 scalar frame slots")
       end
       @frame.slots += kind.width
