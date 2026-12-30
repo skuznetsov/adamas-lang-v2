@@ -1,19 +1,23 @@
 module AdamasV2
-  private class ExplainOutput
+  # The saved side of a comparison has no compiler session or source bytes.
+  private class ExplainReport
     getter report : SchedulerExplanation
-    getter snapshot : ParsedSourceSnapshot
     getter source : String
-    delegate target, mode, to: @options
-    @root : Path
+    getter target : String
+    getter mode : String
+    getter variant : String
+    getter baseline_sha256 : String?
 
-    def initialize(@options : CompileCommandOptions, @report : SchedulerExplanation, @snapshot : ParsedSourceSnapshot)
-      @root = Path[@snapshot.sources.canonical_project_root || File.expand_path(@options.project_root)]
-      sources = @snapshot.sources
-      @source = sources.units[sources.root].canonical_absolute_path
+    def initialize(@report, @source, @target, @mode, @variant, @root : Path? = nil, @baseline_sha256 = nil)
     end
 
     def source_label : String
-      Path[@source].relative_to(@root).to_s
+      relative(@source)
+    end
+
+    def relative(path : String) : String
+      root = @root
+      root ? Path[path].relative_to(root).to_s : path
     end
 
     # Entry files may have different names. Private workers in different
@@ -21,17 +25,6 @@ module AdamasV2
     def unit_name(path : String) : String
       return "" if path == @source
       Path[path].relative_to(Path[@source].parent).to_s
-    end
-
-    def same_capture?(other : ExplainOutput) : Bool
-      capture == other.capture
-    end
-
-    protected def capture
-      sources = @snapshot.sources
-      units = sources.units.transform_values { |unit| {unit.canonical_absolute_path, unit.content_sha256} }
-      imports = sources.local_requires.map { |edge| {edge.consumer, edge.literal, edge.target} }
-      {sources.canonical_project_root, sources.root, units, imports}
     end
 
     def write(io : IO, human : Bool) : Nil
@@ -43,13 +36,8 @@ module AdamasV2
       end
     end
 
-    def variant : String
-      return "replay" if @report.replay
-      @options.scheduler_profile ? "profile" : "native"
-    end
-
     def location(site : SchedulerLocation) : String
-      path = Path[site.path].relative_to(@root).to_s
+      path = relative(site.path)
       "#{path}:#{site.line}:#{site.column}"
     end
 
@@ -58,7 +46,7 @@ module AdamasV2
     end
 
     private def write_text(io : IO) : Nil
-      io.puts "#{@report.entry || "main"}  #{@options.target}  #{@options.mode}  #{variant}"
+      io.puts "#{@report.entry || "main"}  #{@target}  #{@mode}  #{variant}"
       io.puts "\nAwait decisions"
       io.puts "  No prefix await sites" if @report.awaits.empty?
       @report.awaits.each do |site|
@@ -101,12 +89,12 @@ module AdamasV2
     end
 
     private def object_format : String
-      @options.target.includes?("linux") ? "ELF" : "Mach-O"
+      @target.includes?("linux") ? "ELF" : "Mach-O"
     end
 
-    private def coordinates(site : SchedulerLocation?)
+    private def coordinates(site : SchedulerLocation?, portable : Bool)
       return unless site
-      {path: site.path, line: site.line, column: site.column, start_byte: site.start_byte, end_byte: site.end_byte}
+      {path: portable ? relative(site.path) : site.path, line: site.line, column: site.column, start_byte: site.start_byte, end_byte: site.end_byte}
     end
 
     def proof
@@ -118,14 +106,14 @@ module AdamasV2
       }
     end
 
-    def payload
+    def payload(portable = false)
       memory = @report.memory
       {
-        schema_version: 1, status: "explained", entry: @report.entry, target: @options.target,
-        mode: @options.mode, variant: variant, source_units: @report.units,
+        schema_version: 1, status: "explained", entry: @report.entry, target: @target,
+        mode: @mode, variant: variant, source_units: @report.units,
         awaits: @report.awaits.map do |site|
           {
-            location: coordinates(site.location), callee: site.callee, handle: site.handle, declaration: coordinates(site.declaration),
+            location: coordinates(site.location, portable), callee: site.callee, handle: site.handle, declaration: coordinates(site.declaration, portable),
             decision: site.decision, reason: site.reason, instances: site.instances,
             success_type: site.success_type, success_words: site.success_words,
             error_type: site.error_type, error_words: site.error_words,
@@ -135,10 +123,33 @@ module AdamasV2
         memory: {
           run_bytes: memory.run_bytes, task_bytes: memory.task_bytes, task_capacity: memory.task_capacity,
           pool_bytes: memory.pool_bytes, frame_capacity_words: memory.frame_capacity_words,
-          frame_words: @report.frame_words, frame_peak: coordinates(@report.frame_peak), word_bytes: 4,
+          frame_words: @report.frame_words, frame_peak: coordinates(@report.frame_peak, portable), word_bytes: 4,
         },
         no_alloc: proof,
       }
+    end
+  end
+
+  private class ExplainOutput < ExplainReport
+    getter snapshot : ParsedSourceSnapshot
+
+    def initialize(options : CompileCommandOptions, report : SchedulerExplanation, @snapshot : ParsedSourceSnapshot)
+      sources = @snapshot.sources
+      root = Path[sources.canonical_project_root || File.expand_path(options.project_root)]
+      source = sources.units[sources.root].canonical_absolute_path
+      variant = report.replay ? "replay" : (options.scheduler_profile ? "profile" : "native")
+      super(report, source, options.target, options.mode, variant, root)
+    end
+
+    def same_capture?(other : ExplainOutput) : Bool
+      capture == other.capture
+    end
+
+    protected def capture
+      sources = @snapshot.sources
+      units = sources.units.transform_values { |unit| {unit.canonical_absolute_path, unit.content_sha256} }
+      imports = sources.local_requires.map { |edge| {edge.consumer, edge.literal, edge.target} }
+      {sources.canonical_project_root, sources.root, units, imports}
     end
   end
 end

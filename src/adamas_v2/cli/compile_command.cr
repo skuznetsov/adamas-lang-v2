@@ -4,6 +4,7 @@ require "./pinned_crystal_profile_paths"
 require "./explain"
 require "./explain_diff"
 require "./explain_check"
+require "./explain_baseline"
 
 module AdamasV2
   struct CompileCommandOptions
@@ -52,6 +53,8 @@ module AdamasV2
 
   # Argument parsing and response formatting around the product compiler.
   class CompileCommand
+    private record BaselineRequest, path : String, read : Bool
+
     OPTIONS = {
       "--project-root"             => :project_root,
       "--source"                   => :source,
@@ -80,11 +83,16 @@ module AdamasV2
            adamas explain --check FILE RULE... [same options]
            adamas explain --check BEFORE.adm AFTER.adm [RULE...] [same options]
            adamas explain --check --diff FILE (--scheduler-replay|--scheduler-profile) [RULE...] [same options]
+           adamas explain --baseline REF.json FILE [same options]
+           adamas explain --diff --baseline REF.json FILE [same options]
+           adamas explain --check --baseline REF.json FILE [RULE...] [same options]
+    --baseline creates a new file. With --diff or --check it reads the saved reference instead.
+    Use the same project-relative entry, target, mode and scheduler variant. REF.json is relative to the working directory.
     Rules: --max-run-bytes N, --max-task-bytes N, --max-pool-bytes N, --max-frame-words N,
            --min-elided-awaits N (positive, fully elided source sites), --require-no-alloc.
     Limits are inclusive. Memory caps use nonnegative decimal integers (4 bytes per frame word).
     Checked comparisons also protect baseline elisions and a proved no alloc contract.
-    Exit codes: 0 success, 1 compilation refused, 2 invalid arguments, 3 CI rule failed.
+    Exit codes: 0 success, 1 build or baseline refused, 2 invalid arguments, 3 CI rule failed.
     Compare two sources with shared flags, or compare native scheduling with the selected variant.
     Deltas are after minus before. Without --check, differences do not affect the exit code.
     Explain a scheduled .adm program without running it or publishing build artifacts.
@@ -124,27 +132,40 @@ module AdamasV2
         return 2
       end
 
-      options, comparison, policy = request
+      options, comparison, policy, baseline = request
       side = comparison ? "before" : nil
       begin
         if options.explain
-          before = explain(options)
-          return refuse(stdout, stderr, human, before, side) if before.is_a?(Array)
-          if comparison
+          if baseline && baseline.read
+            side = "before"
+            saved = ExplainBaseline.load(baseline.path, options)
             side = "after"
-            after = explain(comparison)
-            return refuse(stdout, stderr, human, after, side) if after.is_a?(Array)
-            if (options.source == comparison.source || before.source == after.source) && !before.same_capture?(after)
+          end
+          first = explain(options)
+          return refuse(stdout, stderr, human, first, side) if first.is_a?(Array)
+          if saved
+            side = "before"
+            candidate = first
+            diff = saved.compare(candidate)
+          elsif comparison
+            side = "after"
+            candidate = explain(comparison)
+            return refuse(stdout, stderr, human, candidate, side) if candidate.is_a?(Array)
+            if (options.source == comparison.source || first.source == candidate.source) && !first.same_capture?(candidate)
               diagnostic = CompileCommandDiagnostic.new("compilation", "SourceChanged", "source closure changed between builds", nil)
               return refuse(stdout, stderr, human, [diagnostic], side)
             end
-            diff = ExplainDiff.new(before, after)
-            return ExplainCheck.new(policy, after, diff).run(stdout, human) if policy
-            diff.write(stdout, human)
+            diff = ExplainDiff.new(ExplainSites.capture(first), candidate)
+          elsif baseline
+            ExplainBaseline.save(baseline.path, first, stdout, human)
+            return 0
           else
-            return ExplainCheck.new(policy, before).run(stdout, human) if policy
-            before.write(stdout, human)
+            return ExplainCheck.new(policy, first).run(stdout, human) if policy
+            first.write(stdout, human)
+            return 0
           end
+          return ExplainCheck.new(policy, candidate, diff).run(stdout, human) if policy
+          diff.write(stdout, human)
           return 0
         end
 
@@ -155,6 +176,9 @@ module AdamasV2
         native = result.native_result.not_nil!
         emit_response(stdout, "compiled", native.executable_path, [] of CompileCommandDiagnostic, native.export_paths)
         0
+      rescue error : ExplainBaselineError
+        diagnostic = CompileCommandDiagnostic.new("baseline", error.code, error.message || "invalid baseline", nil)
+        refuse(stdout, stderr, human, [diagnostic], side)
       rescue error : ProjectRootUnavailable
         diagnostic = CompileCommandDiagnostic.new("invocation", "ProjectRootUnavailable", error.message || "project root is unavailable", nil)
         refuse(stdout, stderr, human, [diagnostic], side)
@@ -170,7 +194,7 @@ module AdamasV2
       [CompileCommandDiagnostic.new("native", "BackendFailure", "missing scheduler explanation", nil)]
     end
 
-    private def parse_options(arguments : Array(String)) : Tuple(CompileCommandOptions, CompileCommandOptions?, ExplainPolicy?)?
+    private def parse_options(arguments : Array(String)) : Tuple(CompileCommandOptions, CompileCommandOptions?, ExplainPolicy?, BaselineRequest?)?
       values = {} of Symbol => String
       seen = Set(Symbol).new
       limits = {} of Symbol => Int32
@@ -223,7 +247,7 @@ module AdamasV2
           next
         end
 
-        key = OPTIONS[option]?
+        key = explain && option == "--baseline" ? :baseline : OPTIONS[option]?
         return nil unless key
         return nil if seen.includes?(key)
 
@@ -270,8 +294,12 @@ module AdamasV2
       require_proof = seen.includes?(:require_no_alloc)
       rules = require_proof || !limits.empty?
       return nil if rules && !check
-      diff = seen.includes?(:diff) || (check && !second.nil?)
-      return nil if check && !diff && !rules
+      if path = values[:baseline]?
+        baseline = BaselineRequest.new(path, check || seen.includes?(:diff))
+      end
+      return nil if baseline && second
+      diff = (seen.includes?(:diff) && !baseline) || (check && !second.nil?)
+      return nil if check && !diff && !baseline && !rules
       return nil if second && (!diff || seen.includes?(:named_source))
       return nil if diff && !second && !(scheduler_profile || scheduler_replay)
 
@@ -285,7 +313,7 @@ module AdamasV2
       first = build.call(values[:source], diff && !second)
       after = build.call(second || values[:source], false) if diff
       policy = ExplainPolicy.new(limits, require_proof) if check
-      {first, after, policy}
+      {first, after, policy, baseline}
     end
 
     private def refuse(stdout : IO, stderr : IO, human : Bool, diagnostics : Array(CompileCommandDiagnostic), side : String? = nil) : Int32

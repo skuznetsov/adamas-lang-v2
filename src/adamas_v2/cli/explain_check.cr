@@ -42,7 +42,7 @@ module AdamasV2
       passed = @violations.empty?
       if human
         io.puts "#{passed ? "PASS" : "FAIL"}  #{@candidate.source_label}  #{@candidate.target}  #{@candidate.mode}  #{@candidate.variant}"
-        io.puts "  Baseline  #{diff.before.source_label}  #{diff.before.variant}" if diff
+        io.puts "  Baseline  #{diff.before.baseline_sha256 ? "(saved)  " : ""}#{diff.before.source_label}  #{diff.before.variant}" if diff
         io.puts "  no alloc  #{@candidate.proof[:status]}  |  #{elided} fully elided await sites"
         io.puts "  Static scheduler layout  #{memory.run_bytes} run bytes, #{memory.task_bytes} bytes per task, #{memory.pool_bytes} pool bytes, #{report.frame_words} peak frame words"
         @violations.each { |v| io.puts "  #{v.code}  #{v.message}" }

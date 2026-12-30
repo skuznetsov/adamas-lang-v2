@@ -1,3 +1,5 @@
+require "digest/sha256"
+
 module AdamasV2
   # A site can have several decisions in one lowering. Keep all its rows,
   # indexed into the original explanation, separate from its source identity.
@@ -6,24 +8,46 @@ module AdamasV2
     record Site, rows : Array(Int32), body : String, offset : Int64
     getter groups = {} of Key => Array(Site)
 
-    def initialize(@output : ExplainOutput)
-      snapshot = @output.snapshot
+    # Exactly one identity per distinct location, in first report-row order.
+    # Rows and group membership are derived, never loaded as external indices.
+    alias Identity = NamedTuple(owner: String?, expression_sha256: String, body_sha256: String, offset: Int64)
+    getter output : ExplainReport
+    getter identities : Array(Identity)
+
+    def self.capture(output : ExplainOutput) : self
+      snapshot = output.snapshot
       parses = snapshot.parses
-      locations = @output.report.awaits.each_index.group_by { |i| @output.report.awaits[i].location }
+      locations = output.report.awaits.map(&.location).uniq
+      by_location = {} of SchedulerLocation => Identity
       snapshot.sources.units.each_value do |unit|
         path = unit.canonical_absolute_path
         bytes = String.new(unit.revision.bytes)
         owners = parses[unit.key].tree.not_nil!.nodes.select { |n| n.kind.function_def? || n.kind.method_def? }
         bodies = {} of NodeRef => String
-        locations.each do |location, rows|
+        locations.each do |location|
           next unless location.path == path
           owner = owners.find { |n| n.span.start_byte <= location.start_byte && location.end_byte <= n.span.end_byte }
           origin = owner.try(&.span.start_byte) || 0_i64
-          body = owner ? (bodies[owner.ref] ||= bytes.byte_slice(origin, owner.span.end_byte - origin)) : bytes
+          body = if owner
+                   bodies[owner.ref] ||= Digest::SHA256.hexdigest(bytes.byte_slice(origin, owner.span.end_byte - origin))
+                 else
+                   unit.content_sha256
+                 end
           expression = bytes.byte_slice(location.start_byte, location.end_byte - location.start_byte)
-          key = {@output.unit_name(path), owner.try(&.name), expression}
-          (groups[key] ||= [] of Site) << Site.new(rows, body, location.start_byte - origin)
+          by_location[location] = {owner: owner.try(&.name), expression_sha256: Digest::SHA256.hexdigest(expression),
+                                   body_sha256: body, offset: location.start_byte - origin}
         end
+      end
+      new(output, locations.map { |location| by_location[location] })
+    end
+
+    def initialize(@output, @identities)
+      locations = @output.report.awaits.each_index.group_by { |i| @output.report.awaits[i].location }
+      raise ArgumentError.new("incomplete await identities") unless locations.size == @identities.size
+      locations.each_with_index do |(location, rows), index|
+        id = @identities[index]
+        key = {@output.unit_name(location.path), id[:owner], id[:expression_sha256]}
+        (groups[key] ||= [] of Site) << Site.new(rows, id[:body_sha256], id[:offset])
       end
     end
 
@@ -39,11 +63,12 @@ module AdamasV2
 
   private class ExplainDiff
     private record Change, status : String, before : Array(Int32), after : Array(Int32), group_changed : Bool? = nil
-    getter before : ExplainOutput
+    getter before : ExplainReport
     getter sites = [] of Change
 
-    def initialize(@before : ExplainOutput, @after : ExplainOutput)
-      left, right = ExplainSites.new(@before), ExplainSites.new(@after)
+    def initialize(left : ExplainSites, @after : ExplainOutput)
+      @before = left.output
+      right = ExplainSites.capture(@after)
       (left.groups.keys | right.groups.keys).each do |key|
         a = left.groups[key]? || [] of ExplainSites::Site
         b = right.groups[key]? || [] of ExplainSites::Site
@@ -105,9 +130,13 @@ module AdamasV2
       complete = summary[:ambiguous] == 0
       difference = @sites.any? { |s| s.group_changed || !s.status.in?("unchanged", "ambiguous") } ||
                    memory.values.any? { |v| v != 0 } || proof[:changed]
+      before = @before.payload.merge({source: @before.source})
+      if checksum = @before.baseline_sha256
+        before = before.merge({baseline_sha256: checksum})
+      end
       {
         schema_version: 1, status: "compared", changed: difference || (complete ? false : nil), complete: complete,
-        before: @before.payload.merge({source: @before.source}),
+        before: before,
         after: @after.payload.merge({source: @after.source}),
         awaits: summary.merge({sites: @sites.map { |s| {status: s.status, before: s.before, after: s.after, group_changed: s.group_changed} }}),
         memory_delta: memory, no_alloc_delta: proof,
@@ -123,7 +152,7 @@ module AdamasV2
       end
     end
 
-    private def describe(io : IO, output : ExplainOutput, rows : Array(Int32), side : String) : Nil
+    private def describe(io : IO, output : ExplainReport, rows : Array(Int32), side : String) : Nil
       rows.each do |i|
         site = output.report.awaits[i]
         io << "    " << side << "  " << output.location(site.location) << "  await " << (site.callee || site.handle || "handle")
@@ -146,7 +175,7 @@ module AdamasV2
 
     private def write_text(io : IO) : Nil
       a, b = @before.report, @after.report
-      io.puts "Before  #{@before.source_label}  #{a.entry || "main"}  #{@before.variant}"
+      io.puts "Before  #{@before.baseline_sha256 ? "(saved)  " : ""}#{@before.source_label}  #{a.entry || "main"}  #{@before.variant}"
       io.puts "After   #{@after.source_label}  #{b.entry || "main"}  #{@after.variant}"
       io.puts "#{@before.target}  #{@before.mode}  (after minus before)"
       c = counts

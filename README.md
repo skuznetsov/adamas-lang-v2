@@ -104,11 +104,31 @@ Add absolute limits to constrain the candidate.
 ./adamas explain --check before/main.adm after/main.adm --max-run-bytes 65536 --json
 ```
 
-Exit 0 passes, 3 reports every violated rule, 1 means compilation was
-refused and 2 means invalid arguments. Use `--require-no-alloc` to insist
+Exit 0 passes, 3 reports every violated rule, 1 indicates a build or
+baseline refusal and 2 means invalid arguments. Use `--require-no-alloc` to insist
 on proof even when the baseline never requested it. See the
 [CI rules and JSON fields](docs/FRONTIER_SDD.md#checking-scheduled-builds-in-ci)
 for copy counts, ambiguous edits and the scope of memory measurements.
+
+### Keep a scheduler baseline in Git
+
+Save a known-good build once, then commit `scheduler.json` with the
+project. In CI, run only the last command. It compiles the current
+sources once and checks them against the saved decisions and proof.
+
+```sh
+project=spec/native/fixtures/hosted_scheduler/module_record_await
+./adamas explain --baseline scheduler.json main.adm --project-root "$project" --mode release
+./adamas explain --check --baseline scheduler.json main.adm --project-root "$project" \
+  --mode release --max-run-bytes 65536 --require-no-alloc --json
+```
+
+Use `--diff` in place of `--check` and omit the rules to inspect changes.
+Both commands leave the baseline untouched. Saving refuses to overwrite
+an existing file. To update it, generate a separate file and review the
+changes before replacing the tracked copy. Keep the same target, build
+mode, scheduler variant, project-relative source path and entry name.
+See [baseline format and diagnostics](docs/FRONTIER_SDD.md#saving-scheduler-baselines).
 
 ### Experimental hybrid ownership
 

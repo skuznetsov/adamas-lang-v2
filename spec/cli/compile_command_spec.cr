@@ -32,15 +32,17 @@ private def product_cli_test_snapshot(label : String, source : String = "def ans
   )
 end
 
-private def split_await_command
+private def split_await_command(checked = false, calls = [] of String)
   code = "def answer() : Int32\n  await reply()\n  await reply()\nend\n"
   AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) {
+    calls << options.source
     snapshot = product_cli_test_snapshot(options.source, options.source == "edited" ? code.sub("  await", "   await") : code)
     path = snapshot.sources.units[snapshot.sources.root].canonical_absolute_path
     shift = options.source == "edited" ? 1_i64 : 0_i64
     first = AdamasV2::SchedulerLocation.new(path, 2, 3 + shift.to_i, 23_i64 + shift, 36_i64 + shift)
     second = AdamasV2::SchedulerLocation.new(path, 3, 3, 39_i64 + shift, 52_i64 + shift)
-    row = AdamasV2::SchedulerAwaitExplanation.new(first, "reply", nil, "retained", "test",
+    declaration = AdamasV2::SchedulerLocation.new(path, 1, 1, 0_i64, 3_i64) if checked
+    row = AdamasV2::SchedulerAwaitExplanation.new(first, "reply", declaration, "retained", "test",
       "Int32", 1, nil, 0, 1, nil)
     rows = [row, row.copy_with(decision: "serial"), row.copy_with(location: second)]
     case options.source
@@ -58,7 +60,7 @@ private def split_await_command
       rows = [row.copy_with(instances: 2), row.copy_with(location: second, instances: 2)]
     end
     explanation = AdamasV2::SchedulerExplanation.new("answer", rows,
-      AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1, false, false, [] of String)
+      AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1, checked, false, [] of String)
     AdamasV2::ProductCompileResult.new(snapshot, AdamasV2::NativeCompileResult.new(nil, nil, explanation: explanation))
   })
 end
@@ -533,6 +535,9 @@ describe AdamasV2::CompileCommand do
     command = product_cli_command(probe)
     args = %w(explain --json --toolchain-manifest manifest main.adm)
     bad = [
+      %w(--baseline), ["--baseline", ""], %w(--baseline --json), %w(--baseline ref --baseline other), %w(--baseline ref second),
+      %w(--diff --baseline ref second), %w(--check --baseline ref second), %w(--baseline ref --max-run-bytes 1),
+      %w(--baseline ref --output-dir out),
       %w(--check), %w(--require-no-alloc), %w(--max-run-bytes 1), %w(--diff after --min-elided-awaits 1),
       %w(--check --check after), %w(--check --require-no-alloc --require-no-alloc),
       %w(--check after --max-run-bytes 1 --max-run-bytes 2), %w(--check --min-elided-awaits 0),
@@ -543,8 +548,60 @@ describe AdamasV2::CompileCommand do
     bad.each do |flags|
       command.run(args + flags, IO::Memory.new, IO::Memory.new).should eq(2), flags.join(" ")
     end
+    command.run(product_cli_valid_arguments + %w(--baseline ref), IO::Memory.new, IO::Memory.new).should eq(2)
     command.run(product_cli_valid_arguments + %w(--check --require-no-alloc), IO::Memory.new, IO::Memory.new).should eq(2)
     probe.calls.should eq(0)
+  end
+
+  it "protects saved split decisions and compiles just the candidate across relocated roots" do
+    path = File.tempname("adamas-baseline", ".json")
+    calls = [] of String
+    command = split_await_command(true, calls)
+    run = ->(label : String, flags : Array(String), expected : Int32) do
+      stream = IO::Memory.new
+      args = %w(explain --json --toolchain-manifest manifest --baseline) + [path, label, "--project-root", "/virtual/product-cli/#{label}"]
+      command.run(args + flags, stream, IO::Memory.new).should eq(expected), stream.to_s
+      JSON.parse(stream.to_s)
+    end
+    begin
+      digest = run.call("original", [] of String, 0)["sha256"]
+      saved = File.read(path)
+      JSON.parse(saved)["identities"].as_a.size.should eq(2)
+      diff = run.call("original", %w(--diff), 0)
+      diff["before"]["baseline_sha256"].should eq(digest)
+      diff["awaits"]["sites"][0]["before"].as_a.map(&.as_i).should eq([0, 1])
+      diff["changed"].as_bool.should be_false
+      moved = run.call("moved", %w(--check), 3)
+      moved["violations"][0]["code"].as_s.should eq("AwaitElisionRegressed")
+      edited = run.call("edited", %w(--check --diff), 3)
+      edited["violations"][0]["code"].as_s.should eq("AwaitSiteAmbiguous")
+      edited["report"]["awaits"]["sites"][0]["group_changed"].as_bool.should be_false
+      calls.should eq(%w(original original moved edited))
+
+      calls.clear
+      [%w(--scheduler-profile), %w(--scheduler-replay), %w(--target x86_64-unknown-linux-gnu)].each do |flags|
+        run.call("original", %w(--diff) + flags, 1)["diagnostics"][0]["code"].as_s.should eq("BaselineMismatch")
+      end
+      File.read(path).should eq(saved)
+      # Even a recomputed checksum does not make invalid copy counts legal.
+      fields = JSON.parse(saved).as_h
+      fields.delete("sha256")
+      fields["report"]["awaits"][0].as_h["instances"] = JSON::Any.new(0_i64)
+      fields["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(fields.to_json))
+      [fields.to_pretty_json + "\n", saved.sub(%("kind":), %("schema_version": 1, "kind":)),
+       saved.sub(%("run_bytes": 64), %("run_bytes": 65)), saved.sub(%("object": true), %("object": false)),
+       saved.sub(%("main.cr"), %("../main.cr")), saved.sub(%("schema_version": 1), %("schema_version": 2))].each do |bad|
+        bad.should_not eq(saved)
+        File.write(path, bad)
+        refused = run.call("original", %w(--check), 1)
+        refused["diagnostics"][0]["code"].as_s.should eq("InvalidBaseline")
+        refused["side"].as_s.should eq("before")
+        refused["report"]?.should be_nil
+      end
+      calls.should be_empty
+    ensure
+      File.delete?(path)
+    end
   end
 
   it "protects the original spans even when totals or ambiguous multisets match" do

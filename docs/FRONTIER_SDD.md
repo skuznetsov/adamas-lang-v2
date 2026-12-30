@@ -17,7 +17,8 @@ covers directly [imported async workers](#exported-async-workers) with
 [Explain](#explaining-scheduled-programs) shows which calls were elided.
 [Compare builds](#comparing-scheduled-builds) to see changes in decisions,
 fixed memory and the allocation proof. [Check CI limits](#checking-scheduled-builds-in-ci)
-to enforce budgets and preserve existing guarantees.
+to enforce budgets and preserve existing guarantees. [Save a baseline](#saving-scheduler-baselines)
+to check a new build without retaining a previous source tree.
 Task-local input uses [typed task results and bounded reads](#typed-worker-values).
 The scheduler supports lexical task scopes, typed worker failures, first-success races,
 scripted replay, ordered settlement, nested continuations, results in
@@ -1023,7 +1024,7 @@ The [matcher](../src/adamas_v2/cli/explain_diff.cr) identifies the entry
 by role and imports by path relative to the entry directory. Moving an
 entry relative to a shared dependency can therefore produce an addition
 and a removal for that dependency. Match on the enclosing callable name
-and the exact bytes of the await expression in the captured revision.
+and the SHA-256 digest of the captured await expression bytes.
 Rewriting the expression or renaming the caller can produce a removal
 and an addition. Compare the resolved declaration module, callee or
 handle, decision, reason, copy count, result and error shapes.
@@ -1056,8 +1057,9 @@ distinguish the two states. A failed proof refuses the comparison.
 
 The [CLI](../src/adamas_v2/cli/compile_command.cr) checks the captured
 root, unit paths, digests and import resolutions when comparing the
-same entry. Drift yields `SourceChanged`. Use live sources because saved
-v1 reports lack captured revisions. Exit 0 means both explanations
+same live entry. Drift yields `SourceChanged`. To compare with an older
+build, use a [saved baseline](#saving-scheduler-baselines). Ordinary
+explanation JSON lacks site identities. Exit 0 means both explanations
 succeeded. Exit 1 identifies the first failing `side` as `before` or
 `after` and preserves the diagnostic without any partial report.
 Invalid arguments exit 2 before compilation.
@@ -1138,7 +1140,8 @@ I/O site costs no existing elision by itself.
 
 **CI output.** The [checker](../src/adamas_v2/cli/explain_check.cr)
 consumes the same typed explanations and captured sources as the normal
-CLI. It never executes the program or reads a saved report. Exit 0
+CLI. It never executes the program. A [saved baseline](#saving-scheduler-baselines)
+can supply historical observations for the comparison. Exit 0
 prints `PASS`, exit 3 prints `FAIL` with all violations. With `--json`,
 schema version 1 has status `passed` or `failed`, policy settings,
 `elided_awaits`, `violations` and the ordinary `explained` or `compared`
@@ -1176,6 +1179,114 @@ captures returned `SourceChanged`. Both refused a policy verdict.
 Recheck after changing capture, identity, compiler decisions, layout
 or proof gates. Revert Step 77 as one CLI change. It changes neither
 scheduler code generation nor runtime execution.
+
+## Saving scheduler baselines
+
+**Step 78 · 2026-12-30.** At `d09b3a0a`, checking a previous build
+required its entire source tree. Ordinary explanation JSON omits the
+expression and enclosing-body identity needed to match protected sites.
+Keep a separate, versioned reference in the repository.
+
+```sh
+project=spec/native/fixtures/hosted_scheduler/module_record_await
+./adamas explain --baseline scheduler.json main.adm --project-root "$project" --mode release
+./adamas explain --diff --baseline scheduler.json main.adm --project-root "$project" --mode release
+./adamas explain --check --baseline scheduler.json main.adm --project-root "$project" \
+  --mode release --max-run-bytes 65536 --require-no-alloc --json
+```
+
+**Workflow.** Resolve the baseline path from the working directory
+and the entry source from `--project-root`. Use exactly one current
+source. The target triple, mode, native/profile/replay selection,
+project-relative entry path and entry name must match. The checkout
+itself can move. A saved replay or profile comparison compiles that
+variant directly. The usual single-file profile restriction applies.
+
+Save a trusted build once. Commit the generated file and review changes
+to it with the same care as CI rules. The [writer](../src/adamas_v2/cli/explain_baseline.cr)
+validates its own output, closes a private temporary file beside the
+destination and creates a hard link at the requested path. The directory
+must exist and support hard links. A local new file retains the temporary
+file's private permissions. Git checkouts use ordinary tracked file
+permissions. Existing paths, including symlinks, block publication.
+For an intentional refresh, save under a new name, review the comparison
+against the old file and replace it through version control. Rolling
+back the tracked file restores the previous reference.
+
+**Format and trust.** The `adamas.scheduler.baseline` v1 JSON contains
+a relative `source`, a portable explanation in `report` and one identity
+per distinct await location, in first-row order. Store the enclosing
+callable's name, the relative byte offset and SHA-256 digests of the
+expression and enclosing body. Use the unit digest when there is no
+enclosing callable. Derive row groups from locations on both sides.
+This keeps split decisions and detects edits to repeated calls without
+saving code, absolute checkout paths, timestamps or compiler sessions.
+Names, types, line numbers and relative paths remain visible.
+
+The final `sha256` covers compact JSON of the preceding fields in writer
+order. Keep the generated formatting. The reader accepts LF or CRLF
+and requires a regular file of at most 16 MiB. It checks the kind,
+version, layout, decisions, identities and canonical round trip,
+rejecting duplicate keys, inconsistent proof fields and checksum drift.
+The checksum detects accidental changes. Anyone who can replace the
+baseline can regenerate it. Git review establishes which build to trust.
+Compiler versions and toolchain paths can change between measurements.
+
+**CI behavior.** Both `--diff` and `--check` only read the saved file.
+They compile the current sources once. A historical report supplies
+only the left side of the [comparison](#comparing-scheduled-builds).
+The candidate must pass its own compilation and any requested source,
+LLVM IR and final object checks. Without extra rules, `--check` protects
+existing elisions and a proved contract under the [live CI rules](#checking-scheduled-builds-in-ci).
+Memory deltas remain informational until an explicit limit applies.
+Use `--require-no-alloc` to require proof even for an unchecked baseline.
+
+* Saving with `--json` returns `baseline_saved`, `path` and `sha256`.
+  Comparisons show project-relative paths and `baseline_sha256` in
+  `before`. The live `after` retains its canonical paths. Checks wrap
+  that comparison in `report`. Exit 0 means success and 3 means a failed rule.
+* Exit 1 refuses a missing or unreadable file (`BaselineUnavailable`),
+  malformed data (`InvalidBaseline`) or incompatible build
+  (`BaselineMismatch`) on side `before`. A candidate compiler refusal
+  identifies `after`. Neither yields a partial comparison or verdict.
+  Saving can also return `OutputExists` or `BaselineWriteFailed`.
+* Exit 2 rejects invalid combinations before compiling, including two
+  sources with `--baseline` or policy flags without `--check`.
+
+**Regression controls.** Run the [baseline tests](../spec/cli/explain_baseline_spec.cr)
+and [callback probes](../spec/cli/compile_command_spec.cr) with the
+pinned compiler and manifest.
+
+```sh
+crystal spec spec/cli/compile_command_spec.cr spec/cli/explain{,_baseline,_check,_diff}_spec.cr \
+  spec/native/adamas_scheduler_{explain,memory_layout}_spec.cr
+```
+
+The relocation test saves a reference, deletes the temporary original
+and checks the surviving candidate. Moving `yield_now()`
+between calls preserves the total elision count while losing one
+protected site. Editing repeated awaits fails even with identical
+decision counts. The memory test uses one unchanged build at its exact
+size and one byte below it. Removing `no alloc` can shrink the layout,
+so the old size alone cannot establish a limit violation.
+
+Across Darwin ARM64 and cross-compiled Linux AArch64 and x86-64, debug
+and release, 18 comparisons agreed with live Step 77 decisions, copy
+counts, memory and proof deltas and violation codes. Adding a suspension
+lost five serial sites or two private sites depending on the fixture.
+Shifting the I/O example preserved its guarantees. In disposable Linux
+AArch64 objects, an injected `malloc` import produced `NoAllocUnproven`
+on both save and check, leaving the reference untouched. Two concurrent
+writers produced one complete file and one refusal. On each target,
+release headers and objects for the record fixture matched Step 77
+byte for byte in native and replay modes. In Darwin ARM64 debug builds,
+all 61 scheduler examples saved and checked against themselves. Of
+these, 46 proved `no alloc` and 15 did not request it.
+
+Recheck when the explanation schema, matcher, layout or proof gates
+change. Version any incompatible encoding or site semantics. Revert
+Step 78 as one CLI change to return to two live sources. Generated
+programs and runtime scheduling are unchanged.
 
 ## Experimental Adamas task frontier
 
