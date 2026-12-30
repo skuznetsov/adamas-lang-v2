@@ -79,6 +79,8 @@ selects and register promotion on both repeated and rotating reports.
 step accounting from the running high and low counts.
 [Branch-preserving register promotion](#region-branch-registers) tests
 keeping the incident count and active flag in registers.
+[Two identical executables](#region-aa) calibrate the comparison before
+further changes to the monitor. See the [product review](ADAMAS_PRODUCT_REVIEW.md).
 [Run initialization](ADAMAS_SCHEDULER_SDD.md#initializing-run-storage)
 leaves unused storage untouched when a write precedes every read.
 The [read-width study](#read-width-study) separates socket reads,
@@ -6920,6 +6922,57 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     Adamas positions under the same crossover. Measure the
     order effect and the spread of paired differences before
     interpreting another sub-percent change.
+
+<a id="region-aa"></a>
+
+66. **Calibrate the monitor with two identical executables.**
+    Pause SIMD. The [language review](ADAMAS_PRODUCT_REVIEW.md)
+    proposes checking whether applications can use the existing
+    guarantees together before tuning this loop further.
+
+    On the same M2 Max, macOS 26.7.3, keep the Step 65 inputs,
+    C, Go and Rust/Tokio hosts, screen and crossover. Use two
+    separate copies of Current with identical bytes, checked before
+    and after timing. The source tree under `src/` at `89e965dd`
+    matches `169f0aa3`. All 120 rounds passed the sampled build
+    screen. Retain 288,000 measured and 38,400 warmup reports.
+    Each report reads four preloaded 256-byte streams. Exclude
+    socket creation, preloading, host startup and printing.
+    C uses a dedicated loop. The scheduler contracts differ.
+
+    Pooled call medians in µs. The last column estimates the median
+    paired percentage saved by A2 over A1 using round medians,
+    with a 95% interval from 4,000 whole-round bootstrap draws.
+
+    | Input | A1 | A2 | C | Go | Tokio | Saved % [95% CI] |
+    | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | Repeat 2 | 8.917 | 8.958 | 5.000 | 9.584 | 8.458 | -0.62 [-3.49, +1.26] |
+    | Rotate 2 | 12.125 | 11.958 | 4.917 | 10.709 | 9.791 | +0.95 [-1.45, +1.88] |
+    | Repeat 9 | 9.083 | 8.875 | 4.916 | 9.459 | 8.666 | +0.61 [-1.00, +2.80] |
+    | Rotate 9 | 13.834 | 13.709 | 5.708 | 11.959 | 10.959 | +0.88 [-0.71, +2.12] |
+    | Periodic | 9.041 | 9.042 | 4.917 | 9.292 | 8.584 | -1.33 [-2.41, +0.79] |
+    | Staggered | 9.041 | 8.917 | 4.959 | 9.375 | 8.500 | +0.98 [-1.27, +2.38] |
+    | Low | 8.708 | 8.750 | 4.541 | 9.250 | 8.417 | +0.11 [-1.11, +1.42] |
+    | High | 8.792 | 8.834 | 4.458 | 9.167 | 8.542 | -0.12 [-1.59, +2.08] |
+
+    All eight pooled intervals contain zero. At Repeat 2, A1 first
+    vs A2 first gave −2.63% vs +1.09%. Rotate 2 gave +0.95% vs
+    +0.89%. Rotate 9 gave +1.54% vs +0.79%, with pooled p99 of
+    27.042 vs 18.875 µs. The Step 65 order reversal did not repeat
+    consistently. Neither a correction factor nor a universal noise
+    bound follows from this window. The earlier +0.64% is unresolved.
+
+    The linked ARM64 excerpts of `ad_span` match. All four
+    implementations branch on validity and class. Static instructions
+    alone cannot explain the elapsed gap. No runtime change or new
+    cancellation proof was needed for the identical binaries.
+
+    The external `region-aa.zip` holds raw data, pins, assembly,
+    order diagnostics, both reductions and the separate framing
+    probes. Run `sh replay.sh` after extraction for offline checks.
+    The legacy label `registers` means A2 throughout this capture.
+    SHA-256 `ca62ecdc7e1ca52ef2d5a2eb3330e2312a65920532a43f778e1b4842049a0dbd`.
+    Refresh on source, target, toolchain, workload or protocol change.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before
