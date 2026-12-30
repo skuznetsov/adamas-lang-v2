@@ -29,6 +29,11 @@ for entry points, stage dependencies, and executable falsifiers.
 
 ## Language profile and compatibility
 
+The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md#construct-decisions)
+selects the target forms, including choices among the alternatives below.
+See the [migration plan](ADAMAS_LANGUAGE_DESIGN_SDD.md#bootstrap-by-successive-replacement)
+for the separate compiler-source requirements.
+
 The Adamas source extension is `.adm`. Code should read like structured
 English. Keep explicit block structure with forms such as `def`, `if`,
 and `end`, and remove repetition where the compiler can recover the same fact

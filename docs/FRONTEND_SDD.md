@@ -3,7 +3,7 @@
 **Status:** The full Crystal parser and project-snapshot, cache, and LSP architecture remain PROPOSED. The source-revision/span/node-owner foundation, bounded parser-syntax slices, and one-unit nominal-index slice are admitted only at their evidence-packet scopes; those bounded admissions do not imply full frontend or LSP readiness.
 **Boundary:** Source ingestion through parse results, project-input capture, and LSP query publication. Snapshot/arena retention here concerns the compiler process only; it does not prescribe stack, slab, ARC, atomic ARC, or GC decisions for compiled user values. Semantic resolution consumes parser output; code generation and allocator/runtime design are outside this document.
 **Parent frontier:** [Compiler + LSP Frontier SDD](FRONTIER_SDD.md).
-**Compatibility base:** The full Crystal 1.21.1 language and standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef), plus additive, opt-in language extensions. Keep this pin fixed during ordinary SDD edits; changing it requires an explicit re-pin and relevant compatibility differentials. Extension inventory remains open.
+**Crystal profile.** Compare admitted language and library behavior against Crystal 1.21.1 at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) defines the independent Adamas profile. Keep this pin fixed during ordinary SDD edits; changing it requires an explicit re-pin and relevant compatibility differentials. Extension inventory remains open.
 
 ## Problem and bounded evidence
 

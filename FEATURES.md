@@ -131,7 +131,7 @@ Native claims apply only to the measured source forms and the manifested `aarch6
 
 ## Open boundaries
 
-- General Crystal grammar, standard-library coverage, macro expansion, and S0-to-S1-to-S2-to-S3 bootstrap remain open.
+- Neither the legacy Crystal bootstrap nor the proposed [Adamas self-hosting path](docs/ADAMAS_LANGUAGE_DESIGN_SDD.md#stage-identity-and-evidence) has produced an admitted stage. General Crystal grammar, macro expansion and standard-library coverage remain outside this inventory.
 - General name/type resolution, generic inference, overload selection, inheritance, closures, and whole-program semantic analysis remain open.
 - Native array/hash execution beyond Int32 array fields, arbitrary multi-assignment, object allocation/GC roots, exception unwinding, stable/public ABI, and staged deployment remain open.
 - Hybrid memory policies, general escape/taint analysis, LSP, incremental compilation, cross-target runtime support, and a production-grade package loader remain open; current source facts do not establish those behaviors.

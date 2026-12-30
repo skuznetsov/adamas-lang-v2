@@ -1,6 +1,11 @@
 # adamas_v2
 
-Adamas v2 is an experimental compiler project targeting Crystal 1.21.1. Its current implementation includes bounded frontend syntax, a one-unit nominal index, a bounded project-scoped nominal inventory and path query, and an executable native scalar subset. General semantic resolution, complete Crystal and standard-library compatibility, and the `S0 → S1 → S2 → S3` bootstrap remain open. See [FEATURES.md](FEATURES.md) for admitted capability and evidence scopes, and [BOOTSTRAP_SDD.md](docs/BOOTSTRAP_SDD.md) for the ordered implementation frontier.
+Adamas v2 is an experimental systems language with Crystal-inspired syntax.
+The compiler is written in Crystal today. The [language design](docs/ADAMAS_LANGUAGE_DESIGN_SDD.md)
+sets out the independent `.adm` language, a bounded Crystal 1.21.1 input
+profile and the path to a compiler written in Adamas. See [FEATURES.md](FEATURES.md)
+for the current frontend, semantic and native execution limits. No self-hosted
+compiler stage has been established.
 
 ## Installation
 
@@ -114,7 +119,10 @@ exit statuses, and scratch cleanup on success, failure, or interruption.
 Set `ADAMAS_TEST_ROOT` to choose the launcher tests' scratch parent. The default
 is `.cache/test-launcher-tests`.
 
-The current development goal remains full Crystal 1.21.1 compatibility and bootstrap. Follow the ordered source-closure and semantic frontiers in [BOOTSTRAP_SDD.md](docs/BOOTSTRAP_SDD.md); the bounded Case visibility work and its verification are recorded in the [Case visibility evidence packet](.landmark/evidence/case-when-visibility-method.json).
+Follow the [successive compiler replacements](docs/ADAMAS_LANGUAGE_DESIGN_SDD.md#bootstrap-by-successive-replacement)
+and the separate [Crystal bootstrap gates](docs/BOOTSTRAP_SDD.md).
+The [Case visibility evidence packet](.landmark/evidence/case-when-visibility-method.json)
+records the bounded grammar work.
 
 ## Contributing
 

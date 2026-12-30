@@ -1,8 +1,16 @@
 # Self-Hosting Bootstrap SDD
 
 **Status:** PROPOSED. No Adamas compiler stage (`S1`, `S2`, or `S3`) or bootstrap chain is admitted. The source foundation, bounded lexer/parser (including verified plain-string/top-level-require syntax, syntax-only nominal declarations, a one-unit nominal inventory/query slice, and a verified parser ownership extraction), manifested `S0` oracle, and bounded native scalar/control-flow slices have separate evidence scopes; none constitutes a full compiler stage ([source-unit evidence](../.landmark/evidence/source-unit.json), [nominal syntax evidence](../.landmark/evidence/nominal-declarations.json), [nominal index evidence](../.landmark/evidence/nominal-index.json), [parser-modularity evidence](../.landmark/evidence/parser-modularity.json)).
-**Goal:** Preserve full Crystal 1.21.1 language and standard-library compatibility, then compile Adamas v2 with the official Crystal compiler and successively with Adamas v2 itself: `S0 → S1 → S2 → S3`.
-**Compatibility pin:** Official Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Extensions remain additive and opt-in; the compatibility baseline runs with them disabled.
+
+**Scope.** This document retains the original `S0 → S1 → S2 → S3` protocol
+for a frozen Crystal-readable compiler and its pinned library. The product
+goal is [successive replacement with Adamas compiler source](ADAMAS_LANGUAGE_DESIGN_SDD.md#bootstrap-by-successive-replacement).
+That path has a separate bridge, input manifest and `A1 → A2 → A3` chain.
+It requires no completed S ladder. Neither path has an admitted stage beyond
+the pinned upstream oracle. All stage names and gates below refer to the
+Crystal track.
+
+**Compatibility pin:** Official Crystal 1.21.1 and its standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). The Crystal differential runs with Adamas extensions disabled.
 **Parent frontier:** [Compiler + LSP Frontier SDD](FRONTIER_SDD.md).
 
 ## Current boundary
@@ -97,7 +105,7 @@ Some upstream compiler specs directly import Crystal parser, AST, or program int
 
 ## Compatibility versus bootstrap evidence
 
-The product goal is full Crystal 1.21.1 language and stdlib compatibility, with additive opt-in extensions. The compiler source closure is only the set of inputs needed to build this compiler; it is not the entire compatibility surface. A source tree that self-compiles proves neither broad program correctness nor all stdlib behavior. A selected corpus is a falsifier set and coverage report, never proof of all programs.
+The Crystal profile commits to the enumerated inputs and behaviors admitted for each release. The compiler source closure is only the set of inputs needed to build this compiler; it is not the entire compatibility surface. A source tree that self-compiles proves neither broad program correctness nor all stdlib behavior. A selected corpus is a falsifier set and coverage report, never proof of all programs.
 
 Run every applicable upstream compiler and stdlib suite for the selected target, plus separately enumerated Adamas unit and e2e cases. Differentially compare `S0`, `S1`, `S2`, and `S3` on the same controlled inputs. Keep parsing, type/macro behavior, diagnostics, runtime behavior, and ABI checks separate so a passing compile is not mistaken for passing execution. Compatibility corpus gaps and target-specific skips remain visible. Platform coverage beyond the initial target is a separate matrix.
 
@@ -162,7 +170,7 @@ For each bootstrap stage build or full-stage verification gate, record wall-time
 
 Stop the chain on any source/stdlib/target/options mismatch, unavailable pinned oracle, stage delegation to a Crystal executable, unexpected diagnostic or observable-output change, missing full-source build, foreign-owner/layout falsifier, or budget cap. Do not continue to the next generation or weaken the corpus to make a stage green. Preserve the last passing stage separately; it is not a later-stage pass.
 
-Before executable bootstrap, refresh (a) the exact `S0` binary and build provenance for the pinned source, (b) the native target/runtime/LLVM/linker/SDK profile, (c) compiler and stdlib manifest-generation rules including macro effects, (d) enumerated upstream and Adamas test suites plus target-specific skips, (e) diagnostic normalization that preserves class and range, and (f) resource caps from target measurements. The current oracle and native profile packets are starting evidence for (a) and (b), not substitutes for a frozen bootstrap manifest. The compatibility goal and extension-off baseline are fixed; the remaining items are execution inputs, not questions about product scope.
+Before executable bootstrap, refresh (a) the exact `S0` binary and build provenance for the pinned source, (b) the native target/runtime/LLVM/linker/SDK profile, (c) compiler and stdlib manifest-generation rules including macro effects, (d) enumerated upstream and Adamas test suites plus target-specific skips, (e) diagnostic normalization that preserves class and range, and (f) resource caps from target measurements. The current oracle and native profile packets are starting evidence for (a) and (b), not substitutes for a frozen bootstrap manifest. Keep the pin and extension-off baseline fixed for this chain.
 
 ## Falsifiers and claim ceiling
 
@@ -173,4 +181,4 @@ Before executable bootstrap, refresh (a) the exact `S0` binary and build provena
 - If the optional `S3 → S4` probe is claimed, require `S3` to build the complete closure; a source subset does not establish that capability.
 - If binary hashes differ, first check whether artifact reproducibility was actually claimed and whether the manifest captured every input. Do not convert a hash mismatch alone into a semantic failure or a success claim.
 
-Even a passing S0→S3 chain establishes evidence only for the pinned source/stdlib, exact manifest, target, and executed corpus. It does not prove every Crystal program, every platform, or full stdlib compatibility by itself. Keep the full compatibility goal intact and report remaining coverage gaps; do not relabel triple-bootstrap agreement as universal language proof or byte-level fixed point.
+Even a passing S0→S3 chain establishes evidence only for the pinned source/stdlib, exact manifest, target, and executed corpus. It does not prove every Crystal program, every platform, or full stdlib compatibility by itself. Report remaining coverage gaps. Triple-bootstrap agreement cannot establish universal language compatibility or a byte-level fixed point.

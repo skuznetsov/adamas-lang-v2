@@ -2,7 +2,7 @@
 
 ## Active goal
 
-Build an Adamas compiler that reaches a correct `S0 → S1 → S2 → S3` self-bootstrap while preserving the full pinned Crystal 1.21.1 language and standard library, with additive gated extensions. The current pin is upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). This is the umbrella goal; no stage bootstrap or full-language capability is currently admitted. The active operation authority is local-only; no push, remote history change, or publication is authorized.
+Build an independent Adamas language and a compiler written in Adamas. The [language design](docs/ADAMAS_LANGUAGE_DESIGN_SDD.md) sets the target, the bounded Crystal input profile and the proposed `B → A1 → A2 → A3` transition. Preserve the [legacy S-stage gates](docs/BOOTSTRAP_SDD.md) for their original inputs. The current pin is upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). No bootstrap stage or full-language capability is currently admitted. References below to a full-compatibility goal or an active S ladder record the original Crystal track. The active operation authority is local-only; no push, remote history change, or publication is authorized.
 
 ## Closed ownership and joined borrows, 2026-12-23
 
@@ -2711,7 +2711,11 @@ Operator-named nominal methods and exact `self` restrictions on ordinary named m
 
 ## Refresh conditions
 
-Refresh source and differential evidence if the pinned Crystal source, compiler artifact, stdlib closure, target, or toolchain changes. Recheck the relevant evidence packets against source hashes before widening an admitted slice. Preserve the full-compatibility objective when narrowing an early implementation slice; do not promote a partial slice to a language-wide claim.
+Refresh source and differential evidence if the pinned Crystal source, compiler artifact, stdlib closure, target, or toolchain changes. Recheck the relevant evidence packets against source hashes before widening an admitted slice. Refresh Adamas migration evidence when an input profile, interface, manifest or runtime changes. Keep claims within the tested slice.
+
+### Earlier Crystal implementation notes
+
+The source evidence below retains its original scope. The [active goal](#active-goal) supersedes the older product objectives.
 
 The parser ownership extraction is VERIFIED only at its packet scope. Whole-unit `SourceSpan` syntax is VERIFIED only at its recorded 125-node normalized projection and bounded consumer guards; it grants no semantic or compiler authority. The `SyntaxTree` validator extraction is VERIFIED only for behavior preservation at its recorded input hashes and adversary scope ([evidence](.landmark/evidence/syntax-tree-validator.json)). The ClassVariable prerequisite and compound-assignment syntax increment are each VERIFIED only at their respective packet scopes ([prerequisite](.landmark/evidence/class-variable-syntax.json), [compound assignment](.landmark/evidence/class-variable-op-assignment.json)); the latter does not admit update semantics or native lowering. Bounded decimal `_u64` syntax remains scoped to its packet ([evidence](.landmark/evidence/decimal-uint64-syntax.json)). Continue toward complete compiler/stdlib semantic and runtime closure under the unchanged full Crystal 1.21.1 goal and the `S0 → S1 → S2 → S3` gates. Keep the legacy nominal index scoped to one captured unit. The separate project index consumes a validated supplied snapshot and preserves inline require order without loading files; its miss is only `AbsentWithinCapturedProjectInventory`, while `TypeContext` remains Unknown.
 

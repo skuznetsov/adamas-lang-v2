@@ -2,7 +2,7 @@
 
 **Status:** PROPOSED. No layout, ABI, or backend capability is admitted or design-sealed.
 **Purpose:** Define the boundary from semantic identities and target inputs to immutable, context-specific representation and call facts. This is a candidate contract, not an implementation plan.
-**Compatibility:** Follow [FRONTIER_SDD.md](FRONTIER_SDD.md): full Crystal 1.21.1 and its standard library at upstream commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, with additive, explicitly gated extensions. Cross-compiler Crystal binary interoperability is a separate open contract. Keep the release pin fixed during ordinary SDD edits; a new pin requires an explicit decision and refreshed compatibility differentials.
+**Crystal profile.** Follow [FRONTIER_SDD.md](FRONTIER_SDD.md) for admitted behavior against Crystal 1.21.1 and its standard library at upstream commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`. The [Adamas profile](ADAMAS_LANGUAGE_DESIGN_SDD.md) requires explicit interfaces. Cross-compiler Crystal binary interoperability is a separate open contract. Keep the release pin fixed during ordinary SDD edits; a new pin requires an explicit decision and refreshed compatibility differentials.
 
 ## Problem and bounded evidence
 
@@ -134,7 +134,7 @@ Collect target/artifact identity, query/cache outcomes, invalidation counts, lay
 
 ## Open choices and entry gate
 
-Still open: concrete target triples and target data layouts; backend/LLVM artifact versions; representation-profile granularity; per-target union and internal calling-convention choices; which Crystal allocation, finalizer, weak-reference, pointer, and foreign-retention behaviors are observable obligations; and the exact FFI surface supported by the first implementation. These are bounded inputs/contracts to resolve with pinned upstream differentials, not permission to narrow the full Crystal compatibility goal. Exact cross-compiler Crystal binary compatibility is separate from supported C/FFI compatibility.
+Still open: concrete target triples and target data layouts; backend/LLVM artifact versions; representation-profile granularity; per-target union and internal calling-convention choices; which Crystal allocation, finalizer, weak-reference, pointer, and foreign-retention behaviors are observable obligations; and the exact FFI surface supported by the first implementation. Resolve these contracts with pinned upstream differentials for the admitted Crystal surface and separate ABI tests for Adamas. Exact cross-compiler Crystal binary compatibility is separate from supported C/FFI compatibility.
 
 Before layout/backend implementation, enumerate the pinned Crystal 1.21.1 cases and selected target artifacts, define the fact keys/dependency invalidation for one target and the imported-generic edit, and write unit plus end-to-end falsifiers for offsets, stride, union conversion, call transport, and FFI boundary. Once a behavior exists, compare cold recomputation with cached/reused facts on identical replayable inputs; do not claim completeness from a schema or doc validator. The strongest risk in this proposal is that a later ownership/memory decision changes hidden headers or carriers after downstream facts were published. The `RepresentationProfileKey` and switch-policy falsifier are intended to expose that seam; if they cannot represent the change without mixing facts, the contract is insufficient and must be revised before the memory work proceeds.
 

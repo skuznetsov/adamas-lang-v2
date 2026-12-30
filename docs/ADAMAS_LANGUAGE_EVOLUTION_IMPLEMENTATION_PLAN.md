@@ -14,7 +14,7 @@ in experimental source revisions.
 Each slice advances a narrow boundary of the
 [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
 [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md).
-The Crystal compatibility and bootstrap ladder remains the active baseline.
+The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target language from the Crystal migration profile.
 
 ## Order and acceptance
 
@@ -29,9 +29,9 @@ The Crystal compatibility and bootstrap ladder remains the active baseline.
 P1 and G1 can proceed independently. P2 is the first small user-facing
 syntax and execution slice. G3 builds on G1's typed facts and G2's
 source-owned binders. G4 extends G3 with contextual evidence. G5 follows
-the explicit signature path. Full stdlib closure and bootstrapping retain
-their dedicated gates. Use S0-readable Crystal throughout the compiler
-sources.
+the explicit signature path. Keep the bridge readable by S0. Qualify shared
+units in both profiles before moving them to the separate Adamas compiler
+manifest. The legacy S ladder retains its own library and bootstrap gates.
 
 After G3 and the first formatter rewrite, qualify the hosted `frame.adm`
 decoder. The decoder establishes the C status path

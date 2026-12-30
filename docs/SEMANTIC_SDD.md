@@ -3,7 +3,7 @@
 **Status:** The overall semantic design remains PROPOSED. The bounded source-declaration inventory, typed callable-signature query, and source-call-site batch reconciliation below are implemented; no general resolver, type engine, macro engine, or semantic cache is admitted.
 **Boundary:** Project-snapshot inputs through names, types, calls, inference, macro-visible semantic queries, and immutable semantic results. Parsing/source ownership is specified in [Frontend and Project Snapshot SDD](FRONTEND_SDD.md). Layout, ABI, lifetime, backend, and runtime behavior remain separate downstream contracts.
 **Parent frontier:** [Compiler + LSP Frontier SDD](FRONTIER_SDD.md).
-**Compatibility base:** Full Crystal 1.21.1 language and standard library at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef), plus additive, opt-in language extensions. The pin stays fixed during ordinary SDD edits; changing it requires an explicit re-pin and relevant compatibility differentials.
+**Crystal profile.** Compare admitted language and library behavior against Crystal 1.21.1 at upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) defines the independent Adamas profile. The pin stays fixed during ordinary SDD edits; changing it requires an explicit re-pin and relevant compatibility differentials.
 
 ## Problem and bounded evidence
 
