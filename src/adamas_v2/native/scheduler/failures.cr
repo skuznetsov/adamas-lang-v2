@@ -2,7 +2,7 @@ module AdamasV2
   private class SchedulerProgram
     @failure_domains : DeclaredFailureDomains?
 
-    # An exact read can propagate its intrinsic error alongside declared
+    # A transfer can propagate its intrinsic error alongside declared
     # errors, using the same task and observation rules as other failures.
     private def worker_task(marker : SyntaxNode) : Kind
       type = children(marker).first
@@ -20,8 +20,8 @@ module AdamasV2
         children(type).each { |child| collect_worker_errors(child, errors) }
         return
       end
-      if path?(type, Kind::ExactReadError.name) && @types[type_key(type, Kind::ExactReadError.name)]? == Kind::ExactReadError
-        kind = Kind::ExactReadError
+      if builtin = Kind::IO_ERRORS.find { |error| path?(type, error.name) && @types[type_key(type, error.name)]? == error }
+        kind = builtin
       elsif @type_scopes.empty?
         index = @failure_domains ||= DeclaredFailureDomains.new(@tree)
         domain = index.resolve(type.ref)

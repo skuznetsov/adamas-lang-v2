@@ -138,7 +138,9 @@ module AdamasV2
       declaration = worker.try { |w| facts.location(w.node) }
       callee = decision == "io" ? operand.name : worker.try(&.node.name)
       reason = case decision
-               when "io"      then "descriptor read can suspend without launching a child"
+               when "io"
+                 operation = operand.name == "write_all" ? "write" : "read"
+                 "descriptor #{operation} can suspend without launching a child"
                when "serial"  then "the complete invocation is serial"
                when "private" then "the child takes its parent's FIFO position and retains its cancellation ID"
                else

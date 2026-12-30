@@ -18,8 +18,8 @@ module AdamasV2
       capacity
     end
 
-    def self.read_into_call?(node : SyntaxNode) : Bool
-      node.kind.call? && node.name.in?("read_into", "read_exactly_into") &&
+    def self.buffer_transfer_call?(node : SyntaxNode) : Bool
+      node.kind.call? && node.name.in?("read_into", "read_exactly_into", "write_all") &&
         node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
     end
 
@@ -27,6 +27,26 @@ module AdamasV2
       return false unless node.kind.var? && @frame.locals[node.name]?.try(&.kind) == Kind::ReadBuffer
       reject(node, "a task-local read buffer cannot be captured") unless @frame.read_buffer == node.name
       true
+    end
+
+    private def write_all(site : SyntaxNode, node : SyntaxNode, allow_outcome : Bool) : Value
+      reject(node, "write_all requires match or try") unless allow_outcome
+      args = children(node)
+      reject(node, "await write_all requires one borrowed byte slice") unless args.size == 2 && slice_operand?(args[1])
+      error = Kind::WriteError
+      reject(node, "write_all requires the built-in WriteError") unless @types[type_key(node, error.name)]? == error
+      receiver = args.first
+      object = expression(receiver)
+      reject(receiver, "await write_all requires a descriptor") unless object.kind.descriptor?
+      # A slice bound can itself move the descriptor or suspend. Recheck
+      # ownership after lowering it. Only the offset and length survive.
+      view = byte_slice(args[1])
+      descriptor_access(receiver, object.descriptor_slot.not_nil!, true)
+      @has_write = @has_write_all = true
+      explain_await(site, node, Kind::Task, "io", error) if @facts
+      output(node, outcome_type(error)) do |dst|
+        "ad_write_all(r, t, #{object.code}, #{view.code}, #{view.words[1]}, #{dst});"
+      end
     end
 
     private def read_into(site : SyntaxNode, node : SyntaxNode, allow_outcome : Bool) : Value

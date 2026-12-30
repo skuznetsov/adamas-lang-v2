@@ -120,7 +120,8 @@ module AdamasV2
           if node.name == "await" && !callable_named?("await")
             reject(node, "await requires exactly one task") unless args.size == 1
             operand = args.first
-            if self.class.read_into_call?(operand)
+            if self.class.buffer_transfer_call?(operand)
+              return write_all(node, operand, allow_outcome) if operand.name == "write_all"
               return read_into(node, operand, allow_outcome)
             end
             if (plan = @elision) && (!plan.parallel? || plan.bindings || plan.sites.includes?(operand.ref))

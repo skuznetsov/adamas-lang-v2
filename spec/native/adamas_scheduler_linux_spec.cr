@@ -901,6 +901,25 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  %w(ad_write_all ad_write_progress ad_write_result ad_replay_write_all).each do |helper|
+    it "rejects malloc in #{helper} on the borrowed output path before publication" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-write-effect") do |dir|
+        path, ir = LinuxSchedulerSpec.observe_ir(dir, helper)
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/write_all.adm"))
+        replay = helper == "ad_replay_write_all"
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: path, replay: replay)
+        LinuxSchedulerSpec.step(ir).should contain("@ad_write_all(")
+        progress = File.read(ir)[/^define internal [^\n]*@ad_write_progress\(.*?^\}/m]
+        progress.should contain(replay ? "@ad_replay_write_all(" : "@ad_sys_write(")
+        progress.should_not match(/@llvm\.(memcpy|memmove)/)
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("unverified call malloc in #{helper}")
+        Dir.children(dir).sort.should eq(%w(main.adm tools))
+      end
+    end
+  end
+
   %w(ad_buffer_init ad_buffer_release ad_buffer_get ad_read_into ad_read_progress ad_replay_read_into).each do |helper|
     it "rejects malloc inside #{helper} on the bounded read_into path before publication" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-read-into-effect") do |dir|

@@ -134,6 +134,32 @@ static ssize_t ad_replay_read_into(ad_run *r, int slot, unsigned char *data, int
 }
 #endif
 
+#if AD_HAS_WRITE_ALL
+/* Match one ready prefix per write. A later fault belongs to the next
+ * attempt. A bad expectation belongs to the plan, never to WriteError. */
+static ssize_t ad_replay_write_all(ad_run *r, int slot, const unsigned char *data, int limit)
+{
+    struct AD_PLAN *p = r->plan;
+    int n = 0, i;
+    for (i = 0; i < p->count && n < limit; ++i) {
+        const struct AD_EVENT *e = &p->events[i];
+        if ((uint64_t)e->at_ms > p->elapsed_ms) break;
+        if (e->slot != slot || !ad_replay_write_event(e->op) || (p->consumed & (UINT64_C(1) << i))) continue;
+        if (e->op == AD_REPLAY_WRITE_ERROR) {
+            if (n) break;
+            return ad_replay_transfer(r, slot, NULL, data);
+        }
+        if (data[n] != e->byte) {
+            ad_fail(r, AD_INVALID, i);
+            return -EIO;
+        }
+        p->consumed |= UINT64_C(1) << i;
+        ++n;
+    }
+    return n ? n : -EAGAIN;
+}
+#endif
+
 static int ad_replay_poll(ad_run *r, struct pollfd *watches, int count, int ms)
 {
     struct AD_PLAN *p = r->plan;

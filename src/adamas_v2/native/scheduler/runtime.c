@@ -275,7 +275,7 @@ static void ad_buffer_release(ad_run *r, ad_task *t)
     if (!t->read_capacity) return;
     start = AD_POOL_WORDS - r->read_words;
     words = (t->read_capacity + 3) / 4;
-    /* Move younger buffers up, including those of parked readers. */
+    /* Move younger buffers up, including those of parked readers and writers. */
     if (start < t->read_base) {
         ad_copy(&r->pool[start + words], &r->pool[start], t->read_base - start);
         for (i = 0; i < r->count; ++i) {
@@ -1345,18 +1345,67 @@ static void ad_read(ad_run *r, ad_task *t, int id, int width, int dst)
 #endif
 
 #if AD_HAS_WRITE
+#if AD_HAS_WRITE_ALL
+/* Outcome(Int32, WriteError). A failure carries the Failed tag (zero),
+ * errno and the number of bytes committed by this invocation only. */
+static void ad_write_result(ad_run *r, ad_task *t, int error)
+{
+    int32_t *out = &t->v[t->dst];
+    out[0] = error != 0;
+    out[1] = error ? 0 : t->have;
+    out[2] = error;
+    out[3] = error ? t->have : 0;
+    t->io_id = -1;
+    ad_wake(r, t);
+}
+#endif
+
 /* At most one write per attempt. SIGPIPE policy belongs to the host. */
 static void ad_write_progress(ad_run *r, ad_task *t)
 {
+#if AD_HAS_WRITE_ALL
+    unsigned char packed[3], *bytes = packed;
+#else
     unsigned char bytes[3];
+#endif
     ssize_t n;
     int i, id = t->io_id, remaining = t->width - t->have;
     if (!ad_io_owned(r, t, id))
         return;
-    for (i = 0; i < remaining; ++i)
-        bytes[i] = (unsigned char)(t->prefix >> (8 * (remaining - i - 1)));
+#if AD_HAS_WRITE_ALL
+    if (!t->width) {
+        /* Only this attempt sees an address. A sibling may have moved
+         * the live reservation while this writer was parked. */
+        int length = t->read_limit;
+        if (t->read_capacity < 1 || t->read_capacity > 4096 ||
+            t->read_base < AD_POOL_WORDS - r->read_words ||
+            t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4 ||
+            t->read_count < 0 || t->read_count > t->read_capacity ||
+            t->prefix > (uint32_t)t->read_count ||
+            length < 0 || length > t->read_count - (int)t->prefix ||
+            t->have < 0 || t->have > length) {
+            ad_fail(r, AD_INVALID, id);
+            return;
+        }
+        remaining = length - t->have;
+        if (!remaining) {
+            ad_write_result(r, t, 0);
+            return;
+        }
+        bytes = (unsigned char *)&r->pool + 4 * t->read_base + t->prefix + t->have;
+    } else
+#endif
+    {
+        for (i = 0; i < remaining; ++i)
+            bytes[i] = (unsigned char)(t->prefix >> (8 * (remaining - i - 1)));
+    }
 #if AD_REPLAY
+#if AD_HAS_WRITE_ALL
+    n = t->width ? ad_replay_transfer(r, id, NULL, bytes) : ad_replay_write_all(r, id, bytes, remaining);
+    if (r->error) return;
+#else
     n = ad_replay_transfer(r, id, NULL, bytes);
+#endif
 #else
     n = ad_sys_write(r->fds[id], bytes, (size_t)remaining);
 #endif
@@ -1368,21 +1417,58 @@ static void ad_write_progress(ad_run *r, ad_task *t)
             return;
         if (e == EBADF)
             ad_lost_fd(r, id);
+#if AD_HAS_WRITE_ALL
+        else if (!t->width)
+            ad_write_result(r, t, e);
+#endif
         else
             ad_fail(r, AD_IO, e);
         return;
     }
+#if AD_HAS_WRITE_ALL
+    if (!n && !t->width) {
+        ad_write_result(r, t, EIO);
+        return;
+    }
+#endif
     if (n == 0 || n > remaining) {
         ad_fail(r, AD_IO, EIO);
         return;
     }
     t->have += (int)n;
+#if AD_HAS_WRITE_ALL
+    if (!t->width) {
+        if (n == remaining) ad_write_result(r, t, 0);
+        return;
+    }
+#endif
     if (t->have == t->width) {
         t->v[t->dst] = t->width;
         t->io_id = -1;
         ad_wake(r, t);
     }
 }
+
+#if AD_HAS_WRITE_ALL
+/* Width zero selects the borrowed view. While writing, the packed
+ * accumulator and read limit are free to hold its offset and length. */
+static void ad_write_all(ad_run *r, ad_task *t, int id, int offset, int length, int dst)
+{
+    if (!ad_io_owned(r, t, id)) return;
+    if (!(ad_slot_access(id) & 2) || !ad_local(dst) || dst > AD_LOCALS - 4) {
+        ad_fail(r, AD_INVALID, id);
+        return;
+    }
+    t->io_id = id;
+    t->dst = dst;
+    t->prefix = (uint32_t)offset;
+    t->read_limit = length;
+    t->width = t->have = 0;
+    t->state = AD_WRITE;
+    ad_write_progress(r, t);
+    if (t->state == AD_WRITE && !r->error) ad_watch_io(r, t);
+}
+#endif
 
 static void ad_write(ad_run *r, ad_task *t, int id, int32_t value, int width, int dst)
 {

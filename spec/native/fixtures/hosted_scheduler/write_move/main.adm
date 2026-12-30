@@ -1,0 +1,39 @@
+import "./worker"
+
+async def hold(feed : BorrowedInt32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 4).uninitialized
+  await feed.read_into(buffer)
+end
+
+fun write_move(older_feed : BorrowedInt32, sink : BorrowedInt32, mode : Int32) : Int32 no alloc
+  scope do
+    # Both tasks park. Dropping the older word moves the writer's
+    # reservation by four bytes before its next write attempt.
+    older = hold(older_feed)
+    length = 4
+    if mode == 4
+      length = 0
+    end
+    writer = write_payload(sink, length)
+    sleep_ms(1)
+    older.cancel
+    if mode == 1
+      writer.cancel
+      rows = Task.all_settled(writer)
+      match rows[0]
+      when ok(sent) then sent
+      when cancelled then 4000
+      when WriteError::Failed(code, sent) then code * 100 + sent
+      end
+    elsif mode == 3
+      # Leaving without observing the settled failure must fail the scope.
+      sleep_ms(2)
+      77
+    else
+      match await writer
+      when ok(sent) then sent
+      when WriteError::Failed(code, sent) then code * 100 + sent
+      end
+    end
+  end
+end

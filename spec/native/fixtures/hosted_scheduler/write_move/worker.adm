@@ -1,0 +1,9 @@
+export async def write_payload(sink : BorrowedInt32, size : Int32) : Int32 fails WriteError no alloc
+  buffer = StaticArray(UInt8, 9).uninitialized
+  n = await sink.read_into(buffer)
+  if n != 9
+    return -1
+  end
+  view = buffer.slice(4, size)
+  try await sink.write_all(view)
+end

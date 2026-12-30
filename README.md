@@ -48,6 +48,12 @@ payload. A short frame or a connection reset becomes one typed error in
 [exact input](docs/ADAMAS_SCHEDULER_SDD.md#reading-exactly-n-bytes) and
 [scripted I/O faults](docs/ADAMAS_SCHEDULER_SDD.md#repeatable-schedules).
 
+The [stream writer](spec/native/fixtures/hosted_scheduler/write_all.adm)
+sends a borrowed byte range with `match await sink.write_all(view)`.
+A short write resumes from the remaining suffix. On failure,
+`WriteError::Failed(code, sent)` tells the caller how much of this
+view was accepted. See [output and cancellation](docs/ADAMAS_SCHEDULER_SDD.md#writing-a-complete-view).
+
 The [big-endian decoder](spec/native/fixtures/hosted_scheduler/shared_decoder/decoder.adm)
 accepts the same read-only `Bytes` view from a
 [C caller](spec/native/fixtures/hosted_scheduler/shared_decoder/from_c.adm)

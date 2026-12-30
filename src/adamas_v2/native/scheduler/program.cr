@@ -94,6 +94,7 @@ module AdamasV2
     @has_read = false
     @has_read_buffer = false
     @has_exact_read = false
+    @has_write_all = false
     @has_write = false
     @root_tree : SyntaxTree
     @frame = Frame.new
@@ -151,7 +152,7 @@ module AdamasV2
         when "await"
           next false unless node.child_count == 1 && !declared.includes?("await") && !tree.root_c_exports.empty? &&
                             node.call_form.in?(CallForm::ImplicitArguments, CallForm::ParenthesizedDirect)
-          read_into_call?(tree.resolve(node.children.first))
+          buffer_transfer_call?(tree.resolve(node.children.first))
         when "await_bytes", "await_write"
           node.child_count == (node.name == "await_bytes" ? 2 : 3) && node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&
             !tree.root_c_exports.empty? && !declared.includes?(node.name)

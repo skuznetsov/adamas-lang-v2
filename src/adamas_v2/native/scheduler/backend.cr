@@ -56,7 +56,7 @@ module AdamasV2
 
     def export_header(name : String) : ScalarCExportHeader
       ScalarCExportHeader.new(name, scheduled_slots: scheduled_slots, replay: replay?,
-        profile_map: profile_map, borrowed_input: @borrowed_input)
+        profile_map: profile_map, borrowed_input: @borrowed_input, write_all: @has_write_all)
     end
 
     def source(harness : Bool) : String
@@ -78,6 +78,7 @@ module AdamasV2
         io << "#define AD_HAS_READ_BUFFER 1\n" if @has_read_buffer
         io << "#define AD_BORROWED_INPUT 1\n" if @borrowed_input
         io << "#define AD_HAS_EXACT_READ 1\n" if @has_exact_read
+        io << "#define AD_HAS_WRITE_ALL 1\n" if @has_write_all
         io << "#define AD_HAS_WRITE " << (@has_write ? 1 : 0) << "\n"
         io << "#define AD_REPLAY " << (replay? ? 1 : 0) << "\n"
         if replay?

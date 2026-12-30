@@ -114,7 +114,7 @@ module AdamasV2
       if binding = @type_scopes[@tree][name]?
         return binding.key
       end
-      return name if name == Kind::ExactReadError.name
+      return name if Kind::IO_ERRORS.any? { |error| name == error.name }
       if @type_names.includes?(name)
         reject(node, "type '#{name}' is not visible here. A direct import and export are required")
       end

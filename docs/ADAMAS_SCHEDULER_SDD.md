@@ -404,7 +404,8 @@ retains a tagged failure even when its payload equals a possible success.
   and bounded scalar or nested enum payloads. The
   [declared domain checker](../src/adamas_v2/native/declared_failure_domain.cr)
   checks user declarations. Scheduled workers may also admit the built-in
-  [`ExactReadError`](#reading-exactly-n-bytes), alone or in an enum set.
+  [`ExactReadError`](#reading-exactly-n-bytes) and
+  [`WriteError`](#writing-a-complete-view), alone or in an enum set.
   The compiler checks each written arm before layout normalization. Handles cannot escape in an
   error. For Int32 success, `Task(E)` retains the error type even inside a
   channel or captured aggregate. A plain `Task` cannot erase that type.
@@ -1159,6 +1160,54 @@ The exported C prototype labels each slot with its required access.
 The caller owns SIGPIPE policy. To receive IO with EPIPE on a broken
 pipe the host must prevent the default signal termination. The scheduler
 never changes process signal dispositions. See the [duplex example](../spec/native/fixtures/hosted_scheduler/writing.adm).
+
+### Writing a complete view
+
+Use `write_all` to send an initialized read-only `Bytes` view from
+the current task. A view can cover the entire input, a subrange or an
+empty prefix. A task can read and write through the same duplex slot.
+
+```crystal
+async def echo(io : BorrowedInt32) : Int32 fails (WriteError | ExactReadError) no alloc
+  buffer = StaticArray(UInt8, 2).uninitialized
+  n = try await io.read_exactly_into(buffer, 2)
+  try await io.write_all(buffer.slice(0, n))
+end
+```
+
+- Use `try await` to propagate the error or `match await` to handle it.
+  `ok(count)` always gives the full size of this view, including zero.
+  An empty view checks ownership and bounds, then queues success without
+  a write, readiness wait or replay event.
+- `WriteError::Failed(code, sent)` records the target errno and the bytes
+  accepted by the local write calls in **this invocation**. It says nothing
+  about delivery to the remote application. A zero return with data left
+  maps to `EIO` to prevent a no-progress loop. The read buffer retains its
+  original initialized prefix. If the protocol permits retry, pass
+  `view.slice(sent)` to send only the remaining bytes. A named view
+  continues to exclude refill. A visible user-defined `WriteError`
+  shadows the intrinsic and cannot authorize this operation.
+- A short write, `EINTR`, `EAGAIN` or `EWOULDBLOCK` leaves the task
+  parked. Each attempt resolves the checked offset from the current
+  buffer base and writes at most once. Pool compaction can relocate the
+  reservation between attempts. The task saves only an offset, length
+  and progress in existing transfer fields. It keeps no pointer or
+  second payload buffer. Each terminal outcome initializes four words
+  before one FIFO wake. Propagating a worker failure retains the usual
+  [observation rules](#typed-worker-failures).
+- Cancellation closes the owned slot. A peer can still see some or all
+  of the bytes. A cancelled settlement carries no count. Lost descriptors
+  (`EBADF`), ownership or bounds violations, reactor and cleanup failures
+  retain their run-wide status. A bad replay expectation yields INVALID
+  with the event index even after earlier bytes matched.
+- Keep `O_NONBLOCK` set for the whole call, including through any aliases
+  of the open file description. The host owns `SIGPIPE` policy. With the
+  default signal action a closed pipe can terminate the process before
+  the task sees `EPIPE`. The export never changes that policy.
+
+See the [native and replay client](../spec/native/fixtures/hosted_scheduler/write_all.c),
+[parked writer](../spec/native/fixtures/hosted_scheduler/write_move/main.adm)
+and [retry, mixed-batch and duplex tests](../spec/native/adamas_scheduler_write_contract_spec.cr).
 
 ### Reading a block
 
@@ -2364,7 +2413,11 @@ int status = timeline_replay(0, &plan, &result);
   (the buffer capacity by default).
   A future byte waits for the virtual clock. EOF following data stays
   pending until the next read, even at the same timestamp.
-  WRITE checks one byte against the expected output. EOF takes zero and
+  Each WRITE checks one expected byte. `write_all` consumes the ready
+  matching prefix for this slot up to the remaining length per attempt.
+  Separate events in time to force a short write. A same-time WRITE_ERROR
+  following data stays pending for the next attempt. Legacy `await_write`
+  still checks one byte per attempt. EOF takes zero and
   persists for later reads. No further input may follow EOF on that slot.
   A malformed script fails before dispatch. A wrong output byte fails
   at that transfer. Both report INVALID and the event index in detail.
@@ -2384,7 +2437,7 @@ int status = timeline_replay(0, &plan, &result);
   a subsequent zero-byte read. Supply a later `READ` instead if the
   stream recovers. With no further event a new read stays parked and
   can lead to DEADLOCK. A numeric errno in a script or match pattern
-  is target-specific. The `got` count is portable.
+  is target-specific. The `got` and `sent` counts are portable.
 - The clock starts at zero. An empty runnable queue advances it to the
   earliest timer or matching pending I/O. Unwatched events cannot block
   another slot or direction. At equal times the normal poll path can

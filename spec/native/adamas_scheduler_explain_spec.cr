@@ -121,6 +121,43 @@ describe "native scheduler explanation" do
     end
   end
 
+  it "reports a borrowed output as typed I/O with no extra storage at equal frame size" do
+    writer = <<-ADM
+      fun relay(feed : BorrowedInt32, sink : BorrowedInt32) : Int32 no alloc
+        buffer = StaticArray(UInt8, 16).uninitialized
+        n = await feed.read_into(buffer)
+        match await sink.write_all(buffer.slice(1, n - 1))
+        when ok(sent) then sent
+        when WriteError::Failed(code, sent) then code * 100 + sent
+        end
+      end
+      ADM
+    reader = writer.sub("write_all(buffer.slice(1, n - 1))", "read_exactly_into(buffer, buffer.slice(1, n - 1).size)")
+      .sub("WriteError::Failed", "ExactReadError::Failed").sub("100 + sent", "100 + sent\n  else -1")
+    {false, true}.each do |replay|
+      output, input = [writer, reader].map do |source|
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("explain-write") do |dir|
+          result = SchedulerExplainSpec.compile_project(dir, {"main.adm" => source}, replay: replay)
+          result.success?.should be_true, result.diagnostic.try(&.message)
+          SchedulerExplainSpec.no_products(result, File.join(dir, "out"))
+          result.explanation.not_nil!
+        end
+      end
+      output.no_alloc?.should be_true
+      output.frame_words.should eq(input.frame_words)
+      output.memory.task_bytes.should eq(input.memory.task_bytes)
+      output.memory.run_bytes.should eq(input.memory.run_bytes)
+      site = output.awaits.last
+      site.callee.should eq("write_all")
+      site.decision.should eq("io")
+      site.reason.should contain("descriptor write")
+      site.error_type.should eq("WriteError")
+      site.success_words.should eq(1)
+      site.error_words.should eq(3)
+      site.separate_observation?.should be_false
+    end
+  end
+
   it "reports same-named serial leaves by source site and static copy count" do
     {false, true}.each do |replay|
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("scheduler-explain-serial") do |dir|

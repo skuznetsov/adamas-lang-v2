@@ -4,8 +4,9 @@
 and replay faults are implemented for the scheduler. A broken stream can
 now fail one worker while the collector keeps the other three results.
 The [shared decoder](FRONTIER_SDD.md#one-checked-byte-decoder) now takes
-input from a C caller or a scheduled stream. Complete writes and owned
-wrappers remain proposals.
+input from a C caller or a scheduled stream.
+[Complete writes](ADAMAS_SCHEDULER_SDD.md#writing-a-complete-view)
+drain a task's initialized view. Owned wrappers remain proposals.
 Apply the
 [language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
 [hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
@@ -177,9 +178,20 @@ A write from an existing view needs no owned twin. Distinguish a partial
    `take_u16_be` until the checker ties a returned remainder to the input.
    A writable destination needs its own initialization and lifetime rules.
 
-3. **Complete writes.** Send a view larger than the packed three-byte
-   limit. Test a short write, suspension, cancellation and failure after
-   a prefix, including the count sent. Prevent refill during the write.
+3. **Complete writes, implemented in Step 83.** `try await sink.write_all(bytes)`
+   returns the full size or propagates `WriteError::Failed(code, sent)`.
+   Use `match await` for local recovery. A failed transfer leaves the view
+   intact. A protocol that allows retry can send `bytes.slice(sent)`.
+   The host maintains nonblocking mode and owns `SIGPIPE` handling.
+   Cancellation closes the descriptor and can leave a visible prefix.
+
+   Two design questions remain. A local enum such as
+   [this WriteError](../spec/native/fixtures/hosted_scheduler/typed_pipe.adm)
+   shadows the intrinsic. Test a qualified spelling against both declarations
+   before introducing a standard namespace. A portable closed-peer
+   classification should preserve the exact target errno and distinguish
+   broken pipe from reset. The current API exposes that code directly.
+
 4. **Owned wrappers.** Require checked allocation, move and destruction.
    Run each pair on identical input partitions and failures. Check output,
    progress and cleanup, including allocation failure on the owning path.

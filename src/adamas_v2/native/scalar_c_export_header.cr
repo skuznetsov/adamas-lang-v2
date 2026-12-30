@@ -20,6 +20,7 @@ module AdamasV2
     @statuses : Array(Tuple(String, Int32))
     getter? scheduled : Bool = false
     @scheduled_write = false
+    @write_all = false
     @borrowed_input = false
     @replay = false
     @profile_map : NamedTuple(lines: Array(Int32), sha256: String)?
@@ -34,7 +35,7 @@ module AdamasV2
 
     SCHEDULER_STATUSES = %w(OK DEADLOCK CLOSED CANCELLED LIMIT INVALID IO SHORT OVERFLOW CLOCK CLOSE LOST)
 
-    def initialize(@name : String, *, scheduled_slots : Array(Int32), @replay : Bool = false, @borrowed_input : Bool = false, @profile_map : NamedTuple(lines: Array(Int32), sha256: String)? = nil)
+    def initialize(@name : String, *, scheduled_slots : Array(Int32), @replay : Bool = false, @write_all : Bool = false, @borrowed_input : Bool = false, @profile_map : NamedTuple(lines: Array(Int32), sha256: String)? = nil)
       @scheduled = true
       @kind = ScalarExportKind::Scalar
       @descriptor = false
@@ -209,6 +210,10 @@ module AdamasV2
           end
           if @scheduled_write
             io << "/* The host owns SIGPIPE policy. A cancelled or failed write can have sent a prefix. */\n"
+            if @write_all
+              io << "/* Default SIGPIPE can terminate the process before write_all reports WriteError.\n"
+              io << " * Keep O_NONBLOCK set on every alias for the whole call. */\n"
+            end
           end
           if profile = @profile_map
             sites = "#{@name.underscore.upcase}_SITES"

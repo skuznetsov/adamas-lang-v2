@@ -1,0 +1,9 @@
+# Send exactly the selected range of one initialized input block.
+fun forward_bytes(feed : BorrowedInt32, sink : BorrowedInt32, offset : Int32, size : Int32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 4096).uninitialized
+  n = await feed.read_into(buffer)
+  match await sink.write_all(buffer.slice(0, n).slice(offset, size))
+  when ok(count) then count
+  when WriteError::Failed(code, sent) then code * 10000 + sent
+  end
+end

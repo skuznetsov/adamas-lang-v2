@@ -14,11 +14,57 @@ bootstrap a way to split implementation files without global name lookup.
 | Priority | Direction | Evidence for the next decision |
 | --- | --- | --- |
 | P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
-| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. Next test complete writes. Design allocating and `no alloc` forms together. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. Next test checked owned wrappers against borrowed operations. |
 | P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
 | P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
+
+## Complete writes from a borrowed view
+
+**Step 83 · 2026-12-30.** At `1e5d14ac` the scheduler accepted
+packed writes of one to three bytes. It could not send an initialized
+view or match the built-in `WriteError::Failed(code, sent)`.
+[Complete writes](ADAMAS_SCHEDULER_SDD.md#writing-a-complete-view)
+now accept `match await sink.write_all(bytes)` and `try await`.
+Success returns the full view length. Failure reports the target errno
+and the prefix accepted during this call. The host keeps descriptors
+nonblocking and chooses the `SIGPIPE` policy.
+
+- The [compiler](../src/adamas_v2/native/scheduler/read_buffer.cr)
+  rechecks ownership after lowering the slice bounds. The
+  [runtime](../src/adamas_v2/native/scheduler/runtime.c) reuses transfer
+  fields for offset, length and progress. Every retry resolves the current
+  buffer address. A terminal outcome wakes the task once through the FIFO.
+  Empty output issues no write and consumes no replay event.
+- The [C client](../spec/native/fixtures/hosted_scheduler/write_all.c)
+  checks a 4096-byte transfer, all 16 partitions of a five-byte subview,
+  faults and mismatches at each prefix. The [two-module test](../spec/native/fixtures/hosted_scheduler/write_move.c)
+  moves a parked writer's buffer after a byte, then resumes, cancels or
+  delivers a fault. Overlapping storage makes a stale pointer observable.
+  The [contract tests](../spec/native/adamas_scheduler_write_contract_spec.cr)
+  cover suffix retry, distinct error domains, the host signal policy and
+  both slot orders with a fatal short read in the same readiness batch.
+  The [native pressure test](../spec/native/adamas_scheduler_write_all_spec.cr)
+  fills a pipe, closes its reader from another task and checks the reactor
+  wake and typed `EPIPE` after the first attempt would block. A separate
+  libc test forces a short write, `EINTR` and zero progress. It checks
+  the exact suffix on each retry and terminates with `Failed(EIO, 2)`.
+- [Matched frames](../spec/native/adamas_scheduler_explain_spec.cr) with
+  14 words on Darwin ARM64 measured 240 bytes per task and 16 bytes in
+  the pool for both exact input and complete output. `ad_run` measured
+  408 bytes native and 376 in replay. Recheck on layout or lowering changes.
+- [Single-file](../spec/native/fixtures/hosted_scheduler/write_all.adm)
+  and [imported](../spec/native/fixtures/hosted_scheduler/write_move/main.adm)
+  programs passed source, IR and object checks in debug and release,
+  native and replay, on Darwin ARM64 and Linux ARM64 and x86-64.
+  Execution and heap observation covered Darwin ARM64. The Linux checks
+  included [four IR mutations](../spec/native/adamas_scheduler_linux_spec.cr)
+  and a separate late `malloc` import in the ARM64 object. Each mutation
+  prevented publication. Repeat these checks when the proof boundary changes.
+
+The [next library step](ADAMAS_STDLIB_SDD.md) tests checked allocation,
+move and destruction against the borrowed API on the same inputs.
 
 ## One checked byte decoder
 
