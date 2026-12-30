@@ -1224,7 +1224,7 @@ refill it. Both the [two-view decoder](../spec/native/fixtures/hosted_scheduler/
 and the [lifetime checks](../spec/native/adamas_scheduler_slice_contract_spec.cr)
 illustrate these rules.
 
-The [compiler](../src/adamas_v2/native/scheduler/byte_slices.cr) lowers
+The [compiler](../src/adamas_v2/native/scheduler/synchronous_helpers.cr) lowers
 a direct call to a synchronous `def` in the current file or an
 [explicitly imported module](FRONTIER_SDD.md#borrowed-slices-across-modules). It
 passes two frame words per view, an offset relative to the buffer and a
@@ -1232,17 +1232,22 @@ length. No input bytes are copied at a call. The helper can loop, call
 other slice helpers and return a self-contained value. It runs on the
 caller's task, with ordinary FIFO turns and cancellation points. It
 cannot schedule other work, accept handles or descriptors, declare a
-new read buffer, recurse, or declare `fails`. Its caller can turn a
-decoded value into a typed worker failure. All live slots must fit the
+new read buffer or recurse. In a
+[value module](FRONTIER_SDD.md#exported-value-types-and-errors) it can
+declare `fails`. Its caller must match or propagate the tagged result.
+Returning a failure leaves only the helper frame. If a worker propagates
+it, the usual task observation and cleanup rules apply. All live slots must fit the
 64-word task frame. The compiler bounds expansion at 256 helper bodies
 per program, including checks of unused definitions. Programs declaring
 a slice helper keep the regular scheduler for immediate awaits.
 
 To move `sum` out of the example, put `export def sum` and its body in
 `sums.adm`. Add `import "./sums"` before `fun read_sum` in the root.
-The caller still writes `sum(view)`. Each function in a dependency must
-take at least one `Slice(UInt8)` parameter. Keep workers, typed failures
-and user-defined types in the root. All files compile together with
+The caller still writes `sum(view)`. In a slice-only graph each dependency
+function takes a `Slice(UInt8)`. A value module can export a concrete struct,
+enum, alias or fallible helper and pass ordinary values without a slice.
+Keep workers and the C entry in the root. Import the module defining each
+public signature type directly. All files compile together with
 the whole-run `no alloc` checks enabled. Replay requires an explicit
 `no alloc` entry. The single-file `--scheduler-profile` source map
 cannot represent imported instructions and is refused for this graph.

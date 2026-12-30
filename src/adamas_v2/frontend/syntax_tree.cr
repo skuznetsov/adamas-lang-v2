@@ -112,8 +112,8 @@ module AdamasV2
       @root_c_exports.dup
     end
 
-    # True only for an exact tree-owned FunctionDef that the validator
-    # authenticated as a direct root `export def` declaration.
+    # True only for an exact tree-owned node authenticated as a supported
+    # direct root module export.
     def module_export?(node : SyntaxNode) : Bool
       node.ref.validate_for!(@arena_id, @nodes.size.to_i64)
       @module_exports.includes?(node.ref) && resolve(node.ref).same?(node)

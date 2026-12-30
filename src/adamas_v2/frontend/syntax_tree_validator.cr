@@ -180,10 +180,10 @@ module AdamasV2
       validate_method_signature_body_separators!
       MacroExpressionOwnershipValidator.new(@layout, @nodes).validate_ownership!(parent_index)
 
-      TypeAliasOwnershipValidator.new(@revision, @root, @nodes).validate_ownership!(parent_index)
+      TypeAliasOwnershipValidator.new(@revision, @root, @nodes, @language_profile).validate_ownership!(parent_index)
 
       named_call_source_index = @layout.named_call_arguments_source_index
-      nominal_body_source_owner_fact = NominalBodySourceOwnerFact.new(@revision, @nodes, named_call_source_index)
+      nominal_body_source_owner_fact = NominalBodySourceOwnerFact.new(@revision, @nodes, named_call_source_index, @language_profile)
       if @nodes.any? { |node| node.kind.include? || node.kind.extend? }
         NominalMixinOwnershipValidator.new(
           @revision,
@@ -271,27 +271,34 @@ module AdamasV2
         async_workers = {} of String => SourceSpan
         module_imports = Set(NodeRef).new
         @nodes.each_with_index do |node, index|
+          direct_root = node.ref == @root || (root.kind.expressions? && parent_index[index] == @root.index.to_i32)
+          if module_export_keyword_start(node)
+            callable = node.kind.function_def? || node.kind.method_def?
+            if !direct_root || (callable && !@root_callable_owner_validator.not_nil!.valid_root_callable_owner?(index, parent_index))
+              raise ArgumentError.new("module export requires a direct, source-owned supported root declaration")
+            end
+            module_exports << node.ref
+          end
           if node.kind.require? && (value = node.value) && @layout.import_span?(node.span, value)
-            direct_root = if node.ref == @root
-                            !root.kind.expressions?
-                          else
-                            root.kind.expressions? && parent_index[index] == @root.index.to_i32
-                          end
             raise ArgumentError.new("import requires a direct root statement") unless direct_root
             module_imports << node.ref
           end
-          next unless node.kind.function_def? || node.kind.method_def?
-          if @layout.detached_async_prefix?(node.span.start_byte)
-            raise ArgumentError.new("async def must own its prefix")
+          if node.kind.in?(SyntaxNodeKind::FunctionDef, SyntaxNodeKind::MethodDef)
+            if @layout.detached_async_prefix?(node.span.start_byte)
+              raise ArgumentError.new("async def must own its prefix")
+            end
+            if @layout.detached_export_prefix?(node.span.start_byte)
+              raise ArgumentError.new("export def must own its prefix")
+            end
+            next unless @layout.async_def_keyword_start(node.span.start_byte, node.span.end_byte)
+            unless @root_callable_owner_validator.not_nil!.valid_root_callable_owner?(index, parent_index)
+              raise ArgumentError.new("async def requires a direct, source-owned root worker")
+            end
+            async_workers[node.name.not_nil!] = node.span
+          elsif node.kind.in?(SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::TypeAlias) &&
+                @layout.detached_export_prefix?(node.span.start_byte)
+            raise ArgumentError.new("export declaration must own its prefix")
           end
-          if @layout.detached_export_prefix?(node.span.start_byte)
-            raise ArgumentError.new("export def must own its prefix")
-          end
-          next unless @layout.async_def_keyword_start(node.span.start_byte, node.span.end_byte)
-          unless @root_callable_owner_validator.not_nil!.valid_root_callable_owner?(index, parent_index)
-            raise ArgumentError.new("async def requires a direct, source-owned root worker")
-          end
-          async_workers[node.name.not_nil!] = node.span
         end
         candidates = [] of SyntaxNode
         root_members.each do |node|
@@ -299,15 +306,6 @@ module AdamasV2
           next unless @root_callable_owner_validator.not_nil!.valid_root_c_export?(node.ref.index.to_i32, parent_index)
 
           candidates << node
-        end
-        root_members.each do |node|
-          next unless node.kind.function_def?
-          ending_start = node.span.end_byte - "end".bytesize.to_i64
-          next unless @layout.export_def_keyword_start(node.span.start_byte, ending_start)
-          unless @root_callable_owner_validator.not_nil!.valid_root_callable_owner?(node.ref.index.to_i32, parent_index)
-            raise ArgumentError.new("export def requires a direct, source-owned root function")
-          end
-          module_exports << node.ref
         end
         if (!candidates.empty? || !async_workers.empty? || !module_exports.empty? || !module_imports.empty?) &&
            !root_statement_sequence_source_owned?(root_members)
@@ -404,6 +402,22 @@ module AdamasV2
       @layout.skip_control_separators(cursor, @revision.byte_size) == @revision.byte_size
     rescue ArgumentError
       false
+    end
+
+    private def module_export_keyword_start(node : SyntaxNode) : Int64?
+      case node.kind
+      when .function_def?, .method_def?
+        ending_start = node.span.end_byte - "end".bytesize.to_i64
+        @layout.export_def_keyword_start(node.span.start_byte, ending_start)
+      when .class_def?
+        node.is_struct ? @layout.export_declaration_keyword_start(node.span.start_byte, node.span.end_byte, "struct") : nil
+      when .enum_def?
+        @layout.export_declaration_keyword_start(node.span.start_byte, node.span.end_byte, "enum")
+      when .type_alias?
+        @layout.export_declaration_keyword_start(node.span.start_byte, node.span.end_byte, "alias")
+      else
+        nil
+      end
     end
 
     private def validate_call_argument_splat_ownership!(parent_index : Array(Int32)) : Nil

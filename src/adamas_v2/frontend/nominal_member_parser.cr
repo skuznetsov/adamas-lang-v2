@@ -406,8 +406,13 @@ module AdamasV2
       end
     end
 
-    def parse_type_alias(keyword : ParseToken, context : StatementContext = StatementContext::TopLevel) : NodeRef
-      @type_aliases.parse(keyword, context)
+    def parse_type_alias(
+      keyword : ParseToken,
+      context : StatementContext = StatementContext::TopLevel,
+      *,
+      prefix_start : Int64? = nil,
+    ) : NodeRef
+      @type_aliases.parse(keyword, context, prefix_start: prefix_start)
     end
 
     private def parse_nominal_mixin(keyword : ParseToken) : NodeRef

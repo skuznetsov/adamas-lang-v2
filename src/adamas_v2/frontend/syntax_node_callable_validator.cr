@@ -245,7 +245,8 @@ module AdamasV2
       end_span : SourceSpan,
       has_receiver : Bool,
     ) : Bool
-      opener = @layout.async_def_keyword_start(node.span.start_byte, name_span.start_byte) || node.span.start_byte
+      opener = @layout.export_def_keyword_start(node.span.start_byte, name_span.start_byte) ||
+               @layout.async_def_keyword_start(node.span.start_byte, name_span.start_byte) || node.span.start_byte
       return false unless @layout.span_matches_at?(opener, "def") && @layout.span_matches?(end_span, "end") &&
                           node.span.end_byte == end_span.end_byte && @layout.span_matches_at?(node.span.end_byte - 3, "end")
 

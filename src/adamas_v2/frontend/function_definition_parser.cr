@@ -74,15 +74,17 @@ module AdamasV2
 
       bare_adamas_def = !root_c_export && @session.language_profile.experimental_adamas? &&
                         header.opening.nil? && !header.result_colon.nil?
-      typed_profile = !MethodDefinitionNameGrammar.setter_spelling?(name.kind, name.value) &&
-                      header.forall_type_parameters.nil? && header.result_arrow.nil? && header.failure_restriction.nil? &&
-                      (header.opening || bare_adamas_def) && !header.result_type.nil? &&
-                      header.parameters.all? do |parameter|
-                        parameter.restriction && type_node?(parameter.restriction.not_nil!) &&
-                          parameter.default_value.nil? && parameter.special_node.nil? &&
-                          parameter.external_name_token.nil? && !parameter.instance_variable && parameter.splat_token.nil? &&
-                          parameter.type_binder.nil?
-                      end && type_node?(header.result_type.not_nil!)
+      typed_signature = !MethodDefinitionNameGrammar.setter_spelling?(name.kind, name.value) &&
+                        header.forall_type_parameters.nil? && header.result_arrow.nil? &&
+                        (header.opening || bare_adamas_def) && !header.result_type.nil? &&
+                        header.parameters.all? do |parameter|
+                          parameter.restriction && type_node?(parameter.restriction.not_nil!) &&
+                            parameter.default_value.nil? && parameter.special_node.nil? &&
+                            parameter.external_name_token.nil? && !parameter.instance_variable && parameter.splat_token.nil? &&
+                            parameter.type_binder.nil?
+                        end && type_node?(header.result_type.not_nil!)
+      typed_profile = typed_signature && header.failure_restriction.nil?
+      typed_failure_export_profile = typed_signature && header.opening && header.failure_restriction
 
       if root_c_export
         unless typed_profile
@@ -92,7 +94,7 @@ module AdamasV2
       end
 
       if export_prefix
-        unless typed_profile
+        unless typed_profile || typed_failure_export_profile
           @session.unsupported(name.span, "export def requires a supported typed root function signature")
         end
         # Like async def, the declaration node owns its complete contextual

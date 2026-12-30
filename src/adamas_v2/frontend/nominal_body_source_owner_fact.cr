@@ -17,8 +17,9 @@ module AdamasV2
       @revision : SourceRevision,
       @nodes : Array(SyntaxNode),
       @source_index : NamedCallArgumentsSourceIndex,
+      @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
     )
-      @layout = SyntaxSourceLayout.new(@revision)
+      @layout = SyntaxSourceLayout.new(@revision, @nodes, language_profile: @language_profile)
       @keyword_ranges = nil
       @keyword_inventory_complete = nil
       @nominal_owner_cache = nil
@@ -63,7 +64,11 @@ module AdamasV2
                        else
                          "class"
                        end
-      opener_start = owner.span.start_byte
+      opener_start = if owner.is_struct
+                       @layout.export_declaration_keyword_start(owner.span.start_byte, owner.span.end_byte, "struct") || owner.span.start_byte
+                     else
+                       owner.span.start_byte
+                     end
       header_start = opener_start
       if owner.kind.class_def? && owner.is_abstract
         return false unless keyword_span?("abstract", opener_start, opener_start + "abstract".bytesize)

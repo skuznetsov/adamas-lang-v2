@@ -292,11 +292,22 @@ module AdamasV2
         return @function_definition_parser.parse(candidate, context, async_prefix: token)
       end
 
-      if @session.language_profile.experimental_adamas? &&
-         (candidate = @session.contextual_keyword_after?(token, "export", "def"))
-        @session.consume_item
-        @session.skip_horizontal_space
-        return @function_definition_parser.parse(candidate, context, export_prefix: token)
+      if @session.language_profile.experimental_adamas? && token.kind.identifier? && token.value == "export"
+        exported_keyword = nil.as(ParseToken?)
+        {"def", "alias", "struct", "enum"}.each do |keyword|
+          if candidate = @session.contextual_keyword_after?(token, "export", keyword)
+            exported_keyword = candidate
+            break
+          end
+        end
+        if candidate = exported_keyword
+          @session.consume_item
+          @session.skip_horizontal_space
+          if candidate.value == "def"
+            return @function_definition_parser.parse(candidate, context, export_prefix: token)
+          end
+          return @nominal_parser.parse_export_statement(token, candidate, context, statement_continuation)
+        end
       end
 
       if @session.language_profile.experimental_adamas? &&
@@ -460,6 +471,7 @@ module AdamasV2
         reject(item.span, ParseIssueCode::UnexpectedToken, "expected a plain string after #{spelling}")
       end
       consume_item
+      @session.register_module_import if spelling == "import"
       @session.append(
         SyntaxNodeKind::Require,
         source_span(keyword.span.start_byte, string.span.end_byte),

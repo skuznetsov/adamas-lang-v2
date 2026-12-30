@@ -220,7 +220,7 @@ describe "borrowed slices across explicit Adamas imports" do
   it "does not leak an interned root type or alias into a dependency" do
     with_slice_project(slice_module_root("n", "alias Index = Int32"),
       {"decoder.adm" => slice_module_decoder.sub("i : Int32", "i : Index")}) do |dir, session|
-      refuse_slice_module(dir, slice_capture(dir, session), "decoder.adm", "root type is not visible")
+      refuse_slice_module(dir, slice_capture(dir, session), "decoder.adm", "not visible")
     end
   end
 

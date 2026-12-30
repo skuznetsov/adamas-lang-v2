@@ -8,6 +8,11 @@ module AdamasV2
       type = children(marker).first
       return task_type(marker, Kind::Int) if path?(type, "Int32")
       return task_type(marker, Kind::Bool) if path?(type, "Bool")
+      unless @type_scopes.empty?
+        errors = [] of Kind
+        collect_module_errors(type, errors)
+        return task_type(marker, union_type(type, errors))
+      end
       index = @failure_domains ||= DeclaredFailureDomains.new(@tree)
       domain = index.resolve(type.ref)
       reject(marker, "a scheduled failure must be Int32, Bool or a declared enum error set") unless domain
@@ -43,6 +48,9 @@ module AdamasV2
     # A completed task has no suspended send or receive. Keep the immutable
     # error there for every joiner, without another per-task payload buffer.
     private def fail_worker(error : Value) : Nil
+      if target = @frame.helper_return
+        return complete_helper(target, error, true)
+      end
       unwind = @frame.scopes.empty? ? "" : "ad_scope_abort(r, t, #{@frame.scopes.size}); "
       if target = @frame.await_target
         target.exits << @cases.size

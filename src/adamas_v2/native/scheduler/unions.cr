@@ -5,7 +5,7 @@ module AdamasV2
         return known
       end
       reject(node, "recursive or excessively deep scheduled alias '#{name}'") if @building.size >= 32 || !@building.add?(name)
-      kind = resolve_type(@aliases[name])
+      kind = in_type_tree(name) { resolve_type(@aliases[name]) }
       @building.delete(name)
       @types[name] = kind
     end

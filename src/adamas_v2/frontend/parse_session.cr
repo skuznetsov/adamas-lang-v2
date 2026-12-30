@@ -8,7 +8,12 @@ module AdamasV2
 
     @declared_enums = Set(String).new
     @forward_enums : Set(String)?
+    @module_import_seen = false
     @in_match_pattern = false
+
+    def register_module_import : Nil
+      @module_import_seen = true
+    end
 
     def register_enum(name : String) : Nil
       @declared_enums << name
@@ -18,6 +23,10 @@ module AdamasV2
       return false unless @language_profile.experimental_adamas? && path.kind.path? && !path.path_is_absolute && path.children.size >= 2
       owner = path.children[0...-1].map { |ref| node_for(ref).name }.join("::")
       return true if @declared_enums.includes?(owner)
+      # Imported owners are unknown until the source graph is sealed.
+      # After an explicit import, resolve two-part expression calls as
+      # variant candidates. Type positions still use the type parser.
+      return true if @module_import_seen && path.children.size == 2
       return false unless path.child_count == 2
       forward = @forward_enums ||= @source_layout.named_call_arguments_source_index.simple_enum_names
       forward.includes?(owner)

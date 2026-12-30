@@ -11,7 +11,7 @@ bootstrap a way to split implementation files without global name lookup.
 
 The [experimental Adamas task frontier](#experimental-adamas-task-frontier)
 tracks structured concurrency independently of the compiler bootstrap.
-The active slice extends [borrowed byte slices](#borrowed-byte-slices)
+The active slice adds [exported value types and errors](#exported-value-types-and-errors)
 to [decoders in other modules](#borrowed-slices-across-modules).
 Task-local input uses [typed task results and bounded reads](#typed-worker-values).
 The scheduler supports lexical task scopes, typed worker failures, first-success races,
@@ -372,8 +372,9 @@ same-named private function, corrupting an unwind pair and introducing an
 external call in the generated object all fail at their respective checks.
 
 The [next step](#borrowed-slices-across-modules) tests a scanner in a second
-file. Cross-file typed failures, generic instantiation, imported workers,
-mixed `.cr` imports, separate compilation and cached interface reuse remain open.
+file. [Step 71](#exported-value-types-and-errors) adds cross-file typed
+failures. Exported generic definitions, imported workers, mixed `.cr`
+imports, separate compilation and cached interface reuse remain open.
 The two-file predicate establishes no self-hosted compiler stage.
 
 ## Borrowed slices across modules
@@ -398,7 +399,7 @@ end
 **Resolution and lifetime.** Every dependency function is a synchronous
 `def` with at least one `Slice(UInt8)` parameter. Direct imports see only
 `export def` declarations. A private function may share a name with a
-function in a different scope. The [lowering](../src/adamas_v2/native/scheduler/byte_slices.cr)
+function in a different scope. The [lowering](../src/adamas_v2/native/scheduler/synchronous_helpers.cr)
 evaluates arguments in the caller and checks each body in its defining
 tree. Scope construction checks the exact declaration against a direct
 edge in the [sealed graph](../src/adamas_v2/native/project_source_origin.cr).
@@ -471,14 +472,125 @@ module, scalar and allocation checks.
   Darwin ARM64, Linux AArch64 and Linux x86-64 with the pinned tools.
   Linux evidence covers object generation and verification only.
 
-Worker definitions, named types, typed failures and the C entry stay in
-the root. Replay still requires an explicit `no alloc` entry. Multi-file
+In this slice, named types and typed failures stay with the workers and
+the C entry in the root. [Step 71](#exported-value-types-and-errors)
+moves value definitions and fallible helpers into dependencies.
+Replay still requires an explicit `no alloc` entry. Multi-file
 `--scheduler-profile` is refused until the map can identify each PC's
-file and revision. Separate compilation, retained views, scalar-only
-dependency functions in a scheduled program and general lexer migration
-remain open. Recheck the corpus, visibility, lifetime, IR and object
-controls after changes to capture, lowering, runtime or toolchain. Return
-to the single-file decoder if that evidence fails.
+file and revision. Separate compilation, retained views and general
+lexer migration remain open. Recheck the corpus, visibility, lifetime,
+IR and object controls after changes to capture, lowering, runtime or
+toolchain. Return to the single-file decoder if that evidence fails.
+
+## Exported value types and errors
+
+**Step 71 · 2026-12-30.** At `f86e2833`, moving the result and error
+declarations out of the worker's file stopped at the first type export.
+The three-file decoder now shares one typed interface. Its
+[types](../spec/native/fixtures/hosted_scheduler/module_reports/types.adm)
+define `export alias Count = Int32`, `export struct Report` and
+`export enum PacketError`. The
+[decoder](../spec/native/fixtures/hosted_scheduler/module_reports/decoder.adm)
+imports `./types` and exposes this signature.
+
+```adamas
+export def decode_pair(left : Slice(UInt8), right : Slice(UInt8)) : Report fails PacketError no alloc
+```
+
+The [reader](../spec/native/fixtures/hosted_scheduler/module_reports/main.adm)
+imports both `./decoder` and `./types`. Its worker uses
+`fields = try decode_pair(packet.slice(0, 2), packet.slice(2))`.
+The parent handles `ok(report)`, `PacketError::Truncated(n)` and
+`PacketError::BadByte(code)` with `match await job`.
+
+**Which declaration crosses the boundary?** Only an explicit
+[file-level export](../src/adamas_v2/frontend/syntax_tree_validator.cr)
+owned by the captured source is visible through a direct import.
+Put imports before expressions that construct foreign variants. After
+an import the Adamas parser treats a two-part expression call such as
+`PacketError::BadByte(x)` as a variant candidate. Type positions keep
+their type grammar. The [module resolver](../src/adamas_v2/native/scheduler/module_types.cr)
+checks the exact owner and declaration in the sealed graph. It resolves
+fields, aliases, signatures, constructors and patterns in their defining
+file. A diamond shares a single declaration. Disjoint files can each
+have a private `Point`. Equal names and layouts never merge those types,
+including inside a tuple, union or task result.
+
+A public signature or layout cannot name a private type. A caller must
+see the exact declarations named in a function's signature, even for
+`point().x` with no local type annotation. An explicit exported alias can
+give another file's exported type a public name. It preserves identity
+and grants no access to the original spelling. Ambiguous bindings,
+implicit re-exports and reconstructed nested exports are refused.
+
+**Representation and control flow.** The
+[value layout checks](../src/adamas_v2/native/scheduler/payloads.cr)
+accept concrete structs with typed initializers and checked readers,
+implicitly tagged enums with optional payloads and transparent aliases.
+Exported values must have finite, self-contained layouts. A borrowed
+slice remains an input only. Reference classes, exported generic
+definitions and embedded task or channel handles are outside this boundary.
+A declared error set uses distinct enum declarations. Its payload fields
+can name `Int32`, `Bool`, `UInt32`, `UInt64` or another such enum, up to 32
+enum levels. Aliases cannot replace a declaration or a payload type in
+that grammar. Single `Int32` and `Bool` failures retain their existing paths.
+
+In a value module a [synchronous helper](../src/adamas_v2/native/scheduler/synchronous_helpers.cr)
+can take ordinary values without a slice parameter. A fallible call
+requires `try` or an exhaustive `match`. Success and failure both exit
+the helper into a bounded, tagged result in the caller's task. Propagation
+can widen a failure set while preserving the variant and payload. The
+helper has no independent FIFO entry or error observer. The caller keeps
+its usual step boundaries, cancellation, unobserved child failure rule,
+64-word frame and 256-expansion limit still apply.
+
+**Whole-invocation proof and controls.** The compiler checks the captured
+definitions, including unused bodies, before publishing code. Every
+value-module invocation selects the whole-run `no alloc` checks, even
+without a written promise. The pre-optimization IR and emitted object
+use the existing runtime allowlist. To repeat the checks with the
+Step 69 host setup, run the following suites, partitioning as needed.
+
+```sh
+crystal spec spec/frontend/adamas_module_syntax_spec.cr \
+  spec/native/adamas_scheduler_module*spec.cr spec/native/adamas_scheduler_linux_spec.cr
+```
+
+- [Syntax](../spec/frontend/adamas_module_syntax_spec.cr) and
+  [type tests](../spec/native/adamas_scheduler_module_types_spec.cr)
+  cover prefix forgery, private names, inferred access, duplicate imports
+  of conflicting types, changed field and initializer effects, missing
+  error arms, transitive propagation and nested payload depth. A changed
+  capture fails at the offending file while the original still returns 42.
+- [Darwin ARM64 clients](../spec/native/adamas_scheduler_module_type_clients_spec.cr)
+  run debug and release, native and scripted. Empty input, complete pairs,
+  truncation, a bad byte and ignored failures check value, status, detail,
+  cleanup, descriptor closure and unchanged heap counters.
+- [Linux object tests](../spec/native/adamas_scheduler_linux_spec.cr)
+  cover x86-64 and AArch64, debug and release, native and replay. The
+  native control removes all written `no alloc` clauses. Injecting
+  `malloc` in `ad_step` before optimization refused both AArch64 release
+  builds with `NoAllocUnproven`. In a separate CLI control a test wrapper
+  changed the emitted ELF import `__stack_chk_guard` to `malloc` after
+  `llc`. Both clean controls passed. Both altered objects were refused
+  before publication.
+- Repeat the Step 70 CLI comparison on `module_reports`. For the one-file
+  form concatenate `types.adm`, `decoder.adm` and `main.adm` in that order,
+  dropping import lines and retaining exports. All 12 pairs matched
+  byte-for-byte for the object and C header and had identical disassembly
+  with the pinned tools. Reversing the two direct imports also preserved
+  the Darwin release object and header in both modes. Linux evidence
+  covers object generation and verification only.
+
+**Limits and rollback.** Use a top-level expression or the existing
+scheduled C entry with scalar status/output ABI. A plain synchronous
+`fun` is refused on this route. The ordinary scalar module path remains
+separate. Workers and the C entry stay in the root. Replay needs an
+explicit `no alloc` entry. Multi-file profile maps, separate compilation,
+external record ABI and mixed-language imports remain open. Changes to
+source capture, name binding, lowering, runtime or tools require repeating
+the controls. If they disagree, keep the Step 70 types and failure handling
+in the root and refuse the affected imports.
 
 ## Experimental Adamas task frontier
 
@@ -7276,7 +7388,8 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     declare typed failures. The 64-word frame and 65,536-byte run bound
     remain unchanged. At most 256 static helper expansions are admitted.
     [Step 70](#borrowed-slices-across-modules) extends these checks to
-    several files compiled in one capture. A separately
+    several files compiled in one capture. [Step 71](#exported-value-types-and-errors)
+    admits typed failures in synchronous value-module helpers. A separately
     compiled decoder would need lifetime and effect evidence at the
     unit boundary.
 

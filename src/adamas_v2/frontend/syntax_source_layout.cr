@@ -230,25 +230,36 @@ module AdamasV2
     # tokens. The returned offset points at def so the shared callable layout
     # checks can continue relative to that keyword.
     def export_def_keyword_start(start : Int64, limit : Int64) : Int64?
-      return unless experimental_adamas? && span_matches_at?(start, "export")
-      after = start + "export".bytesize
-      keyword = skip_horizontal_only(after, limit)
-      return unless keyword && keyword > after && keyword + 3 <= limit
-      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
-      keyword if facts.root_code_token_at?(start, after, "export") &&
-                 facts.root_code_token_at?(keyword, keyword + 3, "def")
+      export_declaration_keyword_start(start, limit, "def")
     end
 
-    # A reconstructed callable cannot omit an authored export prefix by
-    # moving its span start forward to def.
+    # Exported declarations own the contextual prefix and their exact keyword
+    # as one source span. The accepted declaration set is deliberately small.
+    def export_declaration_keyword_start(start : Int64, limit : Int64, keyword_text : String) : Int64?
+      return unless keyword_text.in?("def", "struct", "enum", "alias")
+      return unless experimental_adamas? && span_matches_at?(start, "export")
+      after = start + "export".bytesize
+      keyword_start = skip_horizontal_only(after, limit)
+      return unless keyword_start && keyword_start > after && keyword_start + keyword_text.bytesize <= limit
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      keyword_start if facts.root_code_token_at?(start, after, "export") &&
+                       facts.root_code_token_at?(keyword_start, keyword_start + keyword_text.bytesize, keyword_text)
+    end
+
+    # A reconstructed declaration must own the authenticated export
+    # prefix even if its span was moved forward to the opening keyword.
     def detached_export_prefix?(opener : Int64) : Bool
-      return false unless experimental_adamas? && span_matches_at?(opener, "def")
+      return false unless experimental_adamas?
       previous = opener
       while previous > 0 && @revision.byte_at(previous - 1).in?(0x20_u8, 0x09_u8)
         previous -= 1
       end
-      previous < opener && previous >= "export".bytesize &&
-        export_def_keyword_start(previous - "export".bytesize, opener + 3) == opener
+      return false unless previous < opener && previous >= "export".bytesize
+
+      {"def", "struct", "enum", "alias"}.any? do |keyword|
+        span_matches_at?(opener, keyword) &&
+          export_declaration_keyword_start(previous - "export".bytesize, opener + keyword.bytesize, keyword) == opener
+      end
     end
 
     # A reconstructed tree cannot drop a real prefix by moving its start
@@ -676,14 +687,15 @@ module AdamasV2
     def valid_type_alias_layout?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
       return false unless children.size == 2
       name, value = children
+      alias_start = export_declaration_keyword_start(node.span.start_byte, name.span.start_byte, "alias") || node.span.start_byte
       return false unless node.span.start_byte < name.span.start_byte &&
                           name.span.end_byte < value.span.start_byte &&
                           node.span.end_byte == value.span.end_byte &&
-                          keyword_matches_at?(node.span.start_byte, "alias")
+                          keyword_matches_at?(alias_start, "alias")
       return false unless name.kind.path? && !name.path_is_absolute && name.children.size == 1
       return false unless value.kind.common_type_root? || value.kind.proc_type?
 
-      keyword_end = node.span.start_byte + "alias".bytesize
+      keyword_end = alias_start + "alias".bytesize
       name_start = skip_horizontal_only(keyword_end, name.span.start_byte)
       return false unless name_start == name.span.start_byte && name.span.start_byte > keyword_end
 

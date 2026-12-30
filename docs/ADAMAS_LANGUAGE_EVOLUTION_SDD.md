@@ -141,6 +141,14 @@ Each helper body is available to the compiler, including private callees.
 The caller owns the input for the entire call. A helper returns a
 self-contained value and cannot retain a view or start a task.
 
+[Step 71](FRONTIER_SDD.md#exported-value-types-and-errors) adds
+`export struct`, `export enum`, `export alias` and synchronous `export def`
+with `fails`. Direct callers must see the declarations named in the
+signature. Aliases preserve identity. A module can use private types
+internally but cannot expose them through a public signature or layout.
+Place imports before imported variant constructors. Value-module helpers
+can also take ordinary values without a borrowed input.
+
 Start future mixed imports from `.adm` to `.cr` with an explicit, concrete,
 typed export. Resolve the call from the interface visible in the importing
 module. The selected declaration's body and default expressions use its own

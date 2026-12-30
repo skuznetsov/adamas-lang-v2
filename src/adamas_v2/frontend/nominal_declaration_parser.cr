@@ -31,11 +31,31 @@ module AdamasV2
       parse_nominal_declaration(open, nil, statements, context)
     end
 
-    def parse_type_alias(keyword : ParseToken, context : StatementContext) : NodeRef
+    def parse_type_alias(keyword : ParseToken, context : StatementContext, prefix_start : Int64? = nil) : NodeRef
       unless context.top_level?
         @session.unsupported(keyword.span, "root type aliases are supported only as direct source declarations")
       end
-      @members.parse_type_alias(keyword)
+      @members.parse_type_alias(keyword, context, prefix_start: prefix_start)
+    end
+
+    def parse_export_statement(
+      prefix : ParseToken,
+      keyword : ParseToken,
+      context : StatementContext,
+      statements : StatementContinuation,
+    ) : NodeRef
+      unless context.top_level?
+        @session.unsupported(prefix.span, "export declarations are admitted only as direct root statements")
+      end
+
+      if keyword.value == "alias"
+        return parse_type_alias(keyword, context, prefix.span.start_byte)
+      end
+      unless keyword.value.in?("struct", "enum")
+        @session.unsupported(keyword.span, "export declaration form is outside the parser slice")
+      end
+
+      parse_nominal_declaration(keyword, nil, statements, context, prefix.span.start_byte)
     end
 
     def parse_abstract_declaration(abstract_keyword : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef
@@ -223,6 +243,7 @@ module AdamasV2
       abstract_keyword : ParseToken?,
       statements : StatementContinuation,
       context : StatementContext,
+      prefix_start : Int64? = nil,
     ) : NodeRef
       declaration_kind = open.value
       unless open.kind.keyword? && declaration_kind.in?("module", "class", "struct", "enum")
@@ -230,7 +251,7 @@ module AdamasV2
       end
       @session.with_nesting((abstract_keyword || open).span, "nominal declaration") do
         @session.consume_item
-        start_byte = (abstract_keyword || open).span.start_byte
+        start_byte = prefix_start || (abstract_keyword || open).span.start_byte
         name_path = parse_path("#{declaration_kind} name")
         children = [name_path]
         if declaration_kind == "enum" && @session.language_profile.experimental_adamas?

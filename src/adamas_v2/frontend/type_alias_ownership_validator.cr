@@ -3,8 +3,13 @@ module AdamasV2
   # or direct module/class/lib member slot. Visibility changes the member
   # wrapper, not the TypeAlias declaration's own grammar or semantic identity.
   private class TypeAliasOwnershipValidator
-    def initialize(@revision : SourceRevision, @root : NodeRef, @nodes : Array(SyntaxNode))
-      @layout = SyntaxSourceLayout.new(@revision)
+    def initialize(
+      @revision : SourceRevision,
+      @root : NodeRef,
+      @nodes : Array(SyntaxNode),
+      @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
+    )
+      @layout = SyntaxSourceLayout.new(@revision, @nodes, language_profile: @language_profile)
     end
 
     def validate_ownership!(parent_index : Array(Int32)) : Nil
@@ -77,7 +82,8 @@ module AdamasV2
                            @layout.keyword_matches_at?(owner.span.start_byte, "module")
                        elsif owner.kind.class_def?
                          if owner.is_struct
-                           !owner.is_abstract && @layout.keyword_matches_at?(owner.span.start_byte, "struct")
+                           struct_start = @layout.export_declaration_keyword_start(owner.span.start_byte, owner.span.end_byte, "struct") || owner.span.start_byte
+                           !owner.is_abstract && @layout.keyword_matches_at?(struct_start, "struct")
                          elsif owner.is_abstract
                            source_authenticated_abstract_class_prefix?(owner, ending.start_byte)
                          else

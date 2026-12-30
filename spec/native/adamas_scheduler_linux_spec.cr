@@ -529,6 +529,35 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  {false, true}.each do |replay|
+    it "checks the imported report and payload error before optimization and in each ELF object (replay=#{replay})" do
+      files = {} of String => String
+      %w(main.adm types.adm decoder.adm).each do |file|
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/module_reports", file))
+        # Unannotated callers and callees still pass through the whole-run proof.
+        files[file] = replay ? source : source.gsub(" no alloc", "")
+      end
+      {"x86_64", "aarch64"}.each do |arch|
+        {"debug", "release"}.each do |mode|
+          AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-module-reports") do |dir|
+            result = LinuxSchedulerSpec.compile_project(dir, files, arch, mode, replay: replay)
+            result.success?.should be_true, result.diagnostic.try(&.message)
+            LinuxSchedulerSpec.check_elf(result.export_paths.not_nil![:object_path], arch, 1)
+          end
+        end
+      end
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-module-effect") do |dir|
+        profile, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_step")
+        result = LinuxSchedulerSpec.compile_project(dir, files, "aarch64", "release", profile: profile, replay: replay)
+        LinuxSchedulerSpec.step(ir).should contain("@ad_slice_get(")
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("unverified call malloc in ad_step")
+        Dir.children(dir).sort.should eq(%w(decoder.adm main.adm tools types.adm))
+      end
+    end
+  end
+
   it "publishes imported Slice helpers for Linux targets, modes, and native/replay lowering" do
     files = LinuxSchedulerSpec.slice_view_project
     {false, true}.each do |replay|

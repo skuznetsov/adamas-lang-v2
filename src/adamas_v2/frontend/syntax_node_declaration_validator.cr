@@ -175,9 +175,10 @@ module AdamasV2
         end
       when .enum_def?
         end_span = node.end_span
+        enum_start = @layout.export_declaration_keyword_start(node.span.start_byte, node.span.end_byte, "enum") || node.span.start_byte
         unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && end_span &&
                (children.size == 2 || children.size == 3) && children.first.kind.path? && children.last.kind.enum_body? &&
-               (children.size == 2 || children[1].kind.path?) && @layout.span_matches_at?(node.span.start_byte, "enum") && valid_nominal_owner_span?(node, children, end_span, "enum", input.nominal_body_members, node.span.start_byte, false)
+               (children.size == 2 || children[1].kind.path?) && @layout.span_matches_at?(enum_start, "enum") && valid_nominal_owner_span?(node, children, end_span, "enum", input.nominal_body_members, enum_start, false)
           raise ArgumentError.new("EnumDef requires a name Path, optional base Path, a body, and its owned end")
         end
       when .visibility_modifier?
@@ -448,7 +449,12 @@ module AdamasV2
     private def valid_class_owner_span?(node : SyntaxNode, children : Array(SyntaxNode), end_span : SourceSpan, body_children : Array(SyntaxNode)) : Bool
       return false if node.is_struct && node.is_abstract
 
-      keyword_start = node.span.start_byte
+      keyword = node.is_struct ? "struct" : "class"
+      keyword_start = if node.is_struct
+                        @layout.export_declaration_keyword_start(node.span.start_byte, node.span.end_byte, keyword) || node.span.start_byte
+                      else
+                        node.span.start_byte
+                      end
       if node.is_abstract
         return false unless @layout.keyword_matches_at?(keyword_start, "abstract")
         keyword_start += "abstract".bytesize
@@ -456,7 +462,6 @@ module AdamasV2
         return false unless next_keyword && @layout.keyword_matches_at?(next_keyword, "class")
         keyword_start = next_keyword
       end
-      keyword = node.is_struct ? "struct" : "class"
       return false unless @layout.span_matches_at?(keyword_start, keyword)
       valid_nominal_owner_span?(node, children, end_span, keyword, body_children, keyword_start, node.is_abstract)
     end

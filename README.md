@@ -29,6 +29,12 @@ can pass `buffer.slice(0, count)` to a synchronous
 in another file. The call transfers an offset and a length. The input
 stays in the reader's task. See the [borrow rules](docs/FRONTIER_SDD.md#borrowed-slices-across-modules).
 
+The [three-file decoder](spec/native/fixtures/hosted_scheduler/module_reports/main.adm)
+imports a [helper](spec/native/fixtures/hosted_scheduler/module_reports/decoder.adm)
+and its [value types](spec/native/fixtures/hosted_scheduler/module_reports/types.adm).
+The worker uses `try decode_pair(...)` to return a `Report` or propagate a
+`PacketError`. See the [export and no-alloc checks](docs/FRONTIER_SDD.md#exported-value-types-and-errors).
+
 ### Experimental hybrid ownership
 
 On the pinned arm64 macOS target, set `native_instance_runtime.profile_id`

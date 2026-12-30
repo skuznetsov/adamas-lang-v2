@@ -19,7 +19,7 @@ owns the detailed experimental grammar and historical alternatives.
 | Input | Contract | Failure policy |
 | --- | --- | --- |
 | `.cr` | Compare each admitted facility against [Crystal 1.21.1](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef) with extensions off. List exact library modules, target and phase covered. | Preserve admitted behavior. Report the first unsupported construct or dependency with its source range. Never retry as Adamas. |
-| `.adm` | Adamas owns name lookup, effects, safety and scheduling. The root requires `--experimental-adamas`. Local imports admit [scalar functions](FRONTIER_SDD.md#multi-file-adamas-modules) and [synchronous slice helpers](FRONTIER_SDD.md#borrowed-slices-across-modules) in scheduled programs. | Refuse missing evidence before publishing an artifact. Never retry under Crystal or enable a legacy runtime implicitly. |
+| `.adm` | Adamas owns name lookup, effects, safety and scheduling. The root requires `--experimental-adamas`. Local imports admit [scalar functions](FRONTIER_SDD.md#multi-file-adamas-modules), [borrowed inputs](FRONTIER_SDD.md#borrowed-slices-across-modules) and [explicit value and error exports](FRONTIER_SDD.md#exported-value-types-and-errors). | Refuse missing evidence before publishing an artifact. Never retry under Crystal or enable a legacy runtime implicitly. |
 | Shared compiler source during migration | Same source bytes exercised by the pinned compiler and both Adamas profiles, with a recorded result and dependency set. | A parser pass alone cannot admit a unit. Shrink or adapt the unit when a consumer disagrees. This test set adds no language mode. |
 
 Keep one frontend and one semantic representation where the rules coincide.
@@ -145,6 +145,11 @@ The helper cannot keep the view after returning. Check the same result,
 FIFO turns, observed or unobserved errors, cleanup and allocation proof
 when moving a helper. Reject a version that stores a view, allocates in
 a nested helper or reuses stale effect metadata.
+The [three-file version](../spec/native/fixtures/hosted_scheduler/module_reports/main.adm)
+uses a public struct, a transparent alias and a payload error enum. The
+caller imports both the function and its signature types. Inference cannot
+bypass this requirement. A fallible synchronous call uses `try` or
+`match`. The worker can propagate its failure to `match await` in the parent.
 Current scheduled helpers have narrower limits than general functions.
 See [typed workers](FRONTIER_SDD.md#typed-worker-values) and
 [task semantics](FRONTIER_SDD.md#experimental-adamas-task-frontier).
@@ -289,7 +294,9 @@ Crystal control and the two-unit `require` refusal. Explicit Adamas imports
 now have a positive native build and fresh-capture tests for changed bodies
 and removed exports. [Step 70](FRONTIER_SDD.md#borrowed-slices-across-modules)
 checks the lifetime of a borrowed prefix across files and compares a
-bounded Adamas comment scanner with the current lexer. This leaves
-shared-source compilation, source encoding diagnostics, the full lexer
+bounded Adamas comment scanner with the current lexer.
+[Step 71](FRONTIER_SDD.md#exported-value-types-and-errors) moves the
+declaration identity and typed error checks across module boundaries.
+This leaves shared-source compilation, source encoding diagnostics, the full lexer
 and cached interface reuse open. Keep the last passing host and old
 interface available for rollback.

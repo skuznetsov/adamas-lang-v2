@@ -12,6 +12,10 @@ module AdamasV2
       parse_binding(keyword, context, SyntaxNodeKind::TypeAlias, false, "type alias RHS")
     end
 
+    def parse_exported_alias(keyword : ParseToken, prefix_start : Int64, context : StatementContext = StatementContext::TopLevel) : NodeRef
+      parse_binding(keyword, context, SyntaxNodeKind::TypeAlias, false, "type alias RHS", prefix_start)
+    end
+
     def parse_lib_type_def(keyword : ParseToken, context : StatementContext = StatementContext::TopLevel) : NodeRef
       parse_binding(keyword, context, SyntaxNodeKind::LibTypeDef, true, "lib type RHS")
     end
@@ -22,6 +26,7 @@ module AdamasV2
       kind : SyntaxNodeKind,
       allow_complete_header_trivia : Bool,
       description : String,
+      prefix_start : Int64? = nil,
     ) : NodeRef
       @session.consume_item
       skip_header_gap(allow_complete_header_trivia)
@@ -47,7 +52,7 @@ module AdamasV2
 
       @session.append(
         kind,
-        @session.source_span(keyword.span.start_byte, value_node.span.end_byte),
+        @session.source_span(prefix_start || keyword.span.start_byte, value_node.span.end_byte),
         children: [name, value]
       )
     end
@@ -75,8 +80,12 @@ module AdamasV2
       @bindings = TypeBindingParser.new(session, expressions)
     end
 
-    def parse(keyword : ParseToken, context : StatementContext = StatementContext::TopLevel) : NodeRef
-      @bindings.parse(keyword, context)
+    def parse(keyword : ParseToken, context : StatementContext = StatementContext::TopLevel, *, prefix_start : Int64? = nil) : NodeRef
+      if start = prefix_start
+        @bindings.parse_exported_alias(keyword, start, context)
+      else
+        @bindings.parse(keyword, context)
+      end
     end
   end
 

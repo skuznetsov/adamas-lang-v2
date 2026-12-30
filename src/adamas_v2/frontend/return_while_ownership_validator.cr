@@ -72,9 +72,11 @@ module AdamasV2
       ending_start = callable.span.end_byte - "end".bytesize.to_i64
       export_def = @layout.export_def_keyword_start(callable.span.start_byte, ending_start)
       async_def = @layout.async_def_keyword_start(callable.span.start_byte, ending_start)
-      return false if export_def && (async_def || callable.kind.method_def?)
-      return false if async_def && (member_index != callable_index ||
-                      (callable.kind.method_def? && !AdamasFailureSyntax.failure_child(signature, @nodes)))
+      return false if export_def && async_def
+      if export_def || async_def
+        return false if member_index != callable_index
+        return false if callable.kind.method_def? && !AdamasFailureSyntax.failure_child(signature, @nodes)
+      end
       opener = export_def || async_def || callable.span.start_byte
       legacy_def_opener = callable.kind.function_def? && @layout.keyword_matches_at?(opener, "def")
       fun_opener = callable.kind.function_def? && !legacy_def_opener && @language_profile.experimental_adamas? &&

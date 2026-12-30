@@ -43,6 +43,172 @@ describe "experimental Adamas module syntax" do
     tree.module_export?(forged).should be_false
   end
 
+  it "authenticates direct root export structs, payload enums, aliases, and fallible defs" do
+    source = <<-ADM
+      export struct Buffer
+        getter value : Int32
+
+        def initialize(@value : Int32)
+        end
+      end
+      export enum Packet
+        Data(code : Int32)
+        Done
+      end
+      export alias Code = Int32
+      export def decode(code : Int32) : Int32 fails Error no alloc
+        code
+      end
+      ADM
+    result = adamas_module_parse(source)
+    result.status.complete?.should be_true, result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    exports = tree.nodes.select { |node| tree.module_export?(node) }
+    exports.size.should eq(4)
+    exports.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::ClassDef,
+      AdamasV2::SyntaxNodeKind::EnumDef,
+      AdamasV2::SyntaxNodeKind::TypeAlias,
+      AdamasV2::SyntaxNodeKind::MethodDef,
+    ])
+    exports.each do |node|
+      String.new(tree.revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i]).should start_with("export ")
+    end
+    exports.first.is_struct.should be_true
+    packet = exports[1]
+    packet.children.map { |ref| tree.resolve(ref).kind }.should contain(AdamasV2::SyntaxNodeKind::EnumBody)
+    packet_body = tree.resolve(packet.children.last)
+    tree.resolve(packet_body.children.first).name.should eq("Data")
+
+    decoder = exports.last
+    signature = tree.resolve(decoder.children.first)
+    signature.children.map { |ref| tree.resolve(ref).kind }.should contain(AdamasV2::SyntaxNodeKind::FailureRestriction)
+    signature.children.map { |ref| tree.resolve(ref).kind }.should contain(AdamasV2::SyntaxNodeKind::NoAllocRestriction)
+
+    forged = AdamasV2::SyntaxNode.new(
+      exports.first.ref,
+      exports.first.kind,
+      exports.first.span,
+      name: exports.first.name,
+      value: exports.first.value,
+      is_struct: exports.first.is_struct,
+      children: exports.first.children,
+      end_span: exports.first.end_span,
+    )
+    tree.module_export?(forged).should be_false
+  end
+
+  it "keeps experimental exports direct, exact, and limited to the declared kinds" do
+    {
+      "export class Hidden\nend",
+      "export module Hidden\nend",
+      "export fun start() : Int32\n  0\nend",
+      "export async def start() : Int32\n  0\nend",
+      "private export alias Hidden = Int32",
+      "protected export struct Hidden\nend",
+      "def outer() : Int32\n  export alias Inner = Int32\n  1\nend",
+      "module Box\n  export enum Hidden\n  end\nend",
+    }.each do |source|
+      adamas_module_parse(source).tree.should be_nil, source
+    end
+
+    commented = adamas_module_parse("# export struct Hidden\n\"export alias Fake = Int32\"\n")
+    commented.status.complete?.should be_true, commented.issue.try(&.message)
+    commented.tree.not_nil!.has_module_exports?.should be_false
+
+    crystal = adamas_module_parse("export struct Buffer\nend", AdamasV2::SourceLanguageProfile::Crystal)
+    crystal.tree.should be_nil
+  end
+
+  it "parses imported enum variants without resolving another file" do
+    source = <<-ADM
+      import "./types"
+      def decode(right : Slice(UInt8)) : PacketError
+        PacketError::BadByte(right[1])
+      end
+      ADM
+    result = adamas_module_parse(source)
+    result.status.complete?.should be_true, result.issue.try(&.message)
+    variant = result.tree.not_nil!.nodes.find(&.kind.variant_application?).not_nil!
+    variant.children.size.should eq(2)
+    result.tree.not_nil!.resolve(variant.children.first).kind.path?.should be_true
+
+    late = adamas_module_parse("def decode(x : Int32) : PacketError\n  PacketError::BadByte(x)\nend\nimport \"./types\"")
+    late.tree.try(&.nodes.any?(&.kind.variant_application?)).should_not be_true
+    imported_generic = adamas_module_parse("import \"./types\"\nalias Box = Outer::Inner(Int32)\n")
+    imported_generic.tree.not_nil!.nodes.any?(&.kind.generic_type?).should be_true
+
+    crystal_generic = adamas_module_parse(
+      "alias Box = Outer::Inner(Int32)\n",
+      AdamasV2::SourceLanguageProfile::Crystal
+    )
+    crystal_generic.status.complete?.should be_true, crystal_generic.issue.try(&.message)
+    crystal_generic.tree.not_nil!.nodes.any?(&.kind.generic_type?).should be_true
+  end
+
+  it "parses the hosted module report declarations and imported consumers" do
+    fixture_root = File.expand_path("../native/fixtures/hosted_scheduler/module_reports", __DIR__)
+    {"types.adm", "decoder.adm", "main.adm"}.each do |name|
+      source = File.read(File.join(fixture_root, name))
+      result = adamas_module_parse(source)
+      result.status.complete?.should be_true, "#{name}: #{result.issue.try(&.message)}"
+    end
+  end
+
+  it "refuses reconstructed exports even when a nested declaration owns the full prefix" do
+    {"enum Hidden\n  end", "struct Hidden\n  end", "alias Hidden = Int32"}.each do |declaration|
+      prefix = "module Box\n  "
+      source = prefix + "export " + declaration + "\nend"
+      plain = adamas_module_parse(source.sub("export ", "       ")).tree.not_nil!
+      revision = AdamasV2::SourceRevision.capture(plain.revision.unit, source.to_slice)
+      arena = AdamasV2::ArenaId.create(revision, "nested-export")
+      ref = ->(old : AdamasV2::NodeRef) { AdamasV2::NodeRef.new(arena, old.index) }
+      copy = ->(span : AdamasV2::SourceSpan) { AdamasV2::SourceSpan.new(revision, span.start_byte, span.end_byte) }
+      nodes = plain.nodes.map do |node|
+        span = copy.call(node.span)
+        if span.start_byte == prefix.bytesize + "export ".bytesize
+          span = AdamasV2::SourceSpan.new(revision, prefix.bytesize.to_i64, span.end_byte)
+        end
+        AdamasV2::SyntaxNode.new(ref.call(node.ref), node.kind, span, node.name, node.value,
+          node.children.map { |child| ref.call(child) }, name_span: node.name_span.try { |s| copy.call(s) },
+          is_struct: node.is_struct, end_span: node.end_span.try { |s| copy.call(s) })
+      end
+      expect_raises(ArgumentError, "module export requires a direct") do
+        AdamasV2::SyntaxTree.new(revision, arena, ref.call(plain.root), nodes, language_profile: plain.language_profile)
+      end
+    end
+  end
+
+  it "rejects exported declarations that detach the export prefix" do
+    {
+      "export struct Buffer\nend"                                                 => AdamasV2::SyntaxNodeKind::ClassDef,
+      "export enum Packet\n  Done\nend"                                           => AdamasV2::SyntaxNodeKind::EnumDef,
+      "export alias Code = Int32"                                                 => AdamasV2::SyntaxNodeKind::TypeAlias,
+      "export def decode(code : Int32) : Int32 fails Error no alloc\n  code\nend" => AdamasV2::SyntaxNodeKind::MethodDef,
+    }.each do |source, kind|
+      tree = adamas_module_parse(source).tree.not_nil!
+      original = tree.nodes.find { |node| tree.module_export?(node) && node.kind == kind }.not_nil!
+      detached_start = original.span.start_byte + "export ".bytesize
+      nodes = tree.nodes
+      nodes[original.ref.index.to_i32] = AdamasV2::SyntaxNode.new(
+        original.ref,
+        original.kind,
+        AdamasV2::SourceSpan.new(tree.revision, detached_start, original.span.end_byte),
+        name: original.name,
+        value: original.value,
+        name_span: original.name_span,
+        children: original.children,
+        is_struct: original.is_struct,
+        end_span: original.end_span,
+      )
+      expect_raises(ArgumentError) do
+        AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes,
+          language_profile: tree.language_profile)
+      end
+    end
+  end
+
   it "keeps directives contextual and preserves require behavior" do
     assignment = adamas_module_parse("import = 3\nexport = 4\n")
     assignment.status.complete?.should be_true, assignment.issue.try(&.message)

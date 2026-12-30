@@ -1,0 +1,18 @@
+import "./types"
+
+def pair_value(part : Slice(UInt8)) : Count no alloc
+  if part.size != 2
+    return 0
+  end
+  part[0] * 256 + part[1]
+end
+
+export def decode_pair(left : Slice(UInt8), right : Slice(UInt8)) : Report fails PacketError no alloc
+  if left.size != 2 || right.size != 2
+    fail => PacketError::Truncated(left.size + right.size)
+  end
+  if right[1] == 255
+    fail => PacketError::BadByte(right[1])
+  end
+  Report.new(pair_value(left) + pair_value(right), true)
+end

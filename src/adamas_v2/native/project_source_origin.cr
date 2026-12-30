@@ -161,13 +161,18 @@ module AdamasV2
       @ordered_origins.size
     end
 
-    # Scalar functions and scheduled slice helpers share this visibility boundary.
+    # Functions, types and typed failures share one source visibility boundary.
     def adamas_modules? : Bool
       @parsed_snapshot.adamas_modules?
     end
 
-    # Check the source edge independently of the inventory's name index.
     def admits_call?(caller : ProjectSourceOrigin, definition : ProjectSourceRef, expected : ProjectSourceOrigin) : Bool
+      admits_declaration?(caller, definition, expected)
+    end
+
+    # Both type and function lookups must check the exact source edge
+    # independently of the spelling used to find the candidate.
+    def admits_declaration?(caller : ProjectSourceOrigin, definition : ProjectSourceRef, expected : ProjectSourceOrigin) : Bool
       return false unless owns?(caller)
       target = resolve(definition)
       return false unless target.origin.same?(expected)

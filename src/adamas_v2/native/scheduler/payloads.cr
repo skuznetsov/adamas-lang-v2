@@ -83,32 +83,29 @@ module AdamasV2
     }
     @aliases = {} of String => SyntaxNode
     @declarations = {} of String => Declaration
-    @passive = Set(NodeRef).new
+    @passive = {} of NodeRef => SyntaxTree
     @building = Set(String).new
     @tags = {} of Kind => Int32
     @strings = {} of String => Int32
 
     def declaration?(tree : SyntaxTree, ref : NodeRef) : Bool
-      tree.same?(@tree) && @passive.includes?(ref)
+      @passive[ref]?.try(&.same?(tree)) == true
     end
 
-    private def register_declarations(nodes : Array(SyntaxNode)) : Array(SyntaxNode)
-      body = [] of SyntaxNode
+    private def collect_declarations(nodes : Array(SyntaxNode)) : Nil
       nodes.each do |node|
-        unless node.kind.class_def? || node.kind.enum_def? || node.kind.type_alias?
-          body << node
-          next
-        end
+        next unless self.class.type_declaration?(node)
         parts = children(node)
         name = simple_name(parts.shift)
-        if @types.has_key?(name) || @declarations.has_key?(name) || @aliases.has_key?(name) ||
+        key = type_key(node, name)
+        if @types.has_key?(name) || @declarations.has_key?(key) || @aliases.has_key?(key) ||
            name.in?("Union", "Channel", "BorrowedInt32", "Tuple", "StaticArray", "Unit", "Array", "Slice", "Pointer")
           reject(node, "duplicate or reserved scheduled type '#{name}'")
         end
         if node.kind.type_alias?
           reject(node, "expected a simple scheduled type alias") unless parts.size == 1
-          @aliases[name] = parts.first
-          @passive << node.ref
+          @aliases[key] = parts.first
+          @passive[node.ref] = @tree
           next
         end
         params = [] of String
@@ -128,7 +125,7 @@ module AdamasV2
                 reject(field, "expected distinct typed variant fields")
               end
             end
-            @passive << member.ref
+            @passive[member.ref] = @tree
           end
           reject(node, "empty scheduled enum") if names.empty?
         else
@@ -137,23 +134,28 @@ module AdamasV2
             reject(node, "scheduled messages require a concrete value struct")
           end
           if parts.size == 2 && parts.first.kind.type_parameter_list?
+            if @tree.module_export?(node)
+              reject(node, "exported structs require a concrete value layout")
+            end
             children(parts.shift).each do |param|
-              key = param.name
-              reject(param, "expected a distinct type parameter") unless param.kind.type_parameter? && param.child_count == 0 && key && !params.includes?(key)
-              params << key
+              parameter = param.name
+              reject(param, "expected a distinct type parameter") unless param.kind.type_parameter? && param.child_count == 0 && parameter && !params.includes?(parameter)
+              params << parameter
             end
           end
           reject(node, "expected a plain scheduled struct") unless parts.size == 1 && parts.first.kind.nominal_body?
           children(parts.first).each { |member| record_member(member, fields, readers) }
           reject(node, "scheduled structs require a typed field initializer") if fields.empty?
         end
-        @declarations[name] = Declaration.new(node, params, fields, readers)
+        @declarations[key] = Declaration.new(node, params, fields, readers)
       end
-      @aliases.each { |name, type| resolve_alias(type, name) }
-      @declarations.each do |name, decl|
-        nominal(decl.node, name, [] of Kind) if decl.parameters.empty?
+    end
+
+    private def resolve_declarations : Nil
+      @aliases.each { |key, type| check_export_layout(key, resolve_alias(type, key)) }
+      @declarations.each do |key, decl|
+        check_export_layout(key, nominal(decl.node, key, [] of Kind)) if decl.parameters.empty?
       end
-      body
     end
 
     private def record_member(member : SyntaxNode, fields : Hash(String, SyntaxNode),
@@ -164,7 +166,7 @@ module AdamasV2
         field, type = children(parts.first)
         reject(member, "a getter must name a stored field") unless field.kind.var? && (name = field.name) && !readers.has_key?(name)
         readers[name] = {name, type}
-        @passive << member.ref << parts.first.ref
+        @passive[member.ref] = @passive[parts.first.ref] = @tree
         return
       end
       unless member.kind.method_def? && parts.size == 2 && parts.first.kind.method_signature? &&
@@ -204,7 +206,11 @@ module AdamasV2
       reject(node, "too many distinct scheduled types") if @types.size >= 4096
       if node.kind.path?
         name = simple_name(node)
-        if kind = vars[name]? || @types[name]?
+        if parameter = vars[name]?
+          return parameter
+        end
+        name = type_key(node, name)
+        if kind = @types[name]?
           return kind
         end
         return resolve_alias(node, name) if @aliases.has_key?(name)
@@ -240,7 +246,7 @@ module AdamasV2
         key = application(node, name, args)
         @types[key] ||= Kind.new(key, element: args.first)
       else
-        nominal(node, name, args)
+        nominal(node, type_key(node, name), args)
       end
     end
 
@@ -291,8 +297,15 @@ module AdamasV2
         return known
       end
       reject(node, "recursive or excessively deep scheduled layout '#{name}'") if @building.size >= 32 || !@building.add?(key)
+      kind = in_type_tree(name) { build_nominal(decl, key, args) }
+      @building.delete(key)
+      @types[key] = kind
+    end
+
+    private def build_nominal(decl : Declaration, key : String, args : Array(Kind)) : Kind
+      node = decl.node
       vars = decl.parameters.zip(args).to_h
-      if decl.node.kind.enum_def?
+      if node.kind.enum_def?
         variants = {} of String => Array(Kind)
         width = 1
         children(children(decl.node).last).each do |member|
@@ -312,14 +325,13 @@ module AdamasV2
           kind.readers[reader] = index
         end
       end
-      @building.delete(key)
-      @types[key] = kind
+      kind
     end
 
     private def variant_path(node : SyntaxNode) : Tuple(Kind, String)
       reject(node, "expected Enum::Variant") unless node.kind.path? && !node.path_is_absolute && node.child_count == 2
       owner, key = children(node).map(&.name.not_nil!)
-      kind = @types[owner]?
+      kind = @types[type_key(node, owner)]?
       reject(node, "unknown scheduled variant #{owner}::#{key}") unless kind && kind.variants.has_key?(key)
       {kind, key}
     end
