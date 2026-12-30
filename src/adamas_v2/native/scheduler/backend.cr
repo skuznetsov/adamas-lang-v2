@@ -54,6 +54,11 @@ module AdamasV2
       end
     end
 
+    def export_header(name : String) : ScalarCExportHeader
+      ScalarCExportHeader.new(name, scheduled_slots: scheduled_slots, replay: replay?,
+        profile_map: profile_map, borrowed_input: @borrowed_input)
+    end
+
     def source(harness : Bool) : String
       String.build do |io|
         io << "#define AD_NO_ALLOC " << (no_alloc? ? 1 : 0) << "\n"
@@ -71,6 +76,7 @@ module AdamasV2
         io << "#define AD_HAS_TIMER " << (@has_timer ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ " << (@has_read ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ_BUFFER 1\n" if @has_read_buffer
+        io << "#define AD_BORROWED_INPUT 1\n" if @borrowed_input
         io << "#define AD_HAS_EXACT_READ 1\n" if @has_exact_read
         io << "#define AD_HAS_WRITE " << (@has_write ? 1 : 0) << "\n"
         io << "#define AD_REPLAY " << (replay? ? 1 : 0) << "\n"
@@ -399,26 +405,38 @@ module AdamasV2
       signature = [] of String
       @params.each_with_index do |(_, kind), i|
         next if replay? && kind.descriptor?
+        if kind == Kind::ByteSlice
+          signature << "const uint8_t *input" << "uint64_t length"
+          next
+        end
         signature << "int32_t #{kind.descriptor? ? "*" : ""}a#{i}"
       end
       signature << "struct #{name}_plan *plan" if replay?
       signature << "struct #{name}_result *out"
       io << "int32_t #{name}(#{signature.join(", ")}) {\n"
-      io << "  if (!out || (uintptr_t)out % _Alignof(struct #{name}_result)) return AD_INVALID;\n"
+      admission_error = @borrowed_input ? "#{name.underscore.upcase}_INVALID_ARGUMENT" : "AD_INVALID"
+      io << "  if (!out || (uintptr_t)out % _Alignof(struct #{name}_result)) return #{admission_error};\n"
       if replay?
         io << "  if (!plan || (uintptr_t)plan % _Alignof(struct #{name}_plan) ||\n"
         io << "      ad_overlap((uintptr_t)plan, sizeof(*plan), (uintptr_t)out, sizeof(*out))) return AD_INVALID;\n"
+      end
+      if @borrowed_input
+        io << "  if (!ad_borrow_valid(input, length, (uintptr_t)out, sizeof(*out))) return #{admission_error};\n"
       end
       io << "  ad_run r; ad_init(&r);\n"
       io << "  r.plan = plan;\n" if replay?
       slots = [] of String
       @params.each_with_index do |(_, kind), i|
-        if kind.descriptor?
+        if kind == Kind::ByteSlice
+          io << "  r.input = input; r.tasks[0].read_count = (int)length;\n"
+          io << "  r.tasks[0].v[0] = 0; r.tasks[0].v[1] = (int32_t)length;\n"
+        elsif kind.descriptor?
           io << "  if (!a#{i} || ad_overlap((uintptr_t)a#{i}, sizeof(*a#{i}), (uintptr_t)out, sizeof(*out))) return AD_INVALID;\n" unless replay?
           io << "  r.tasks[0].v[#{i}] = #{slots.size};\n"
           slots << "a#{i}"
         else
-          io << "  r.tasks[0].v[#{i}] = a#{i};\n"
+          slot = @borrowed_input ? i + 1 : i
+          io << "  r.tasks[0].v[#{slot}] = a#{i};\n"
         end
       end
       pointers = replay? || slots.empty? ? "NULL" : "(int32_t *[]){#{slots.join(", ")}}"
@@ -440,7 +458,7 @@ module AdamasV2
         return compile_linux_scheduler(program, stage, destination, mode, harness)
       end
       if name = program.name
-        header = ScalarCExportHeader.new(name, scheduled_slots: program.scheduled_slots, replay: program.replay?, profile_map: program.profile_map)
+        header = program.export_header(name)
         File.write(File.join(stage, "scalar_export.h"), header.declaration)
         ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, stage, program.span)
       end

@@ -1,0 +1,5 @@
+import "./decoder"
+
+fun host_word(input : BorrowedBytes, offset : Int32, field : Int32) : Int32 no alloc
+  decode_at(input.slice, offset, field)
+end

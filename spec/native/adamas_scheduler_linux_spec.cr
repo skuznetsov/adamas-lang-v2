@@ -834,6 +834,43 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
+  { {"from_c", false}, {"from_stream", false}, {"from_stream", true} }.each do |entry, replay|
+    it "checks direct byte loads and rejects malloc in the shared decoder for #{entry} (replay=#{replay})" do
+      fixtures = File.join(__DIR__, "fixtures/hosted_scheduler/shared_decoder")
+      files = {
+        "main.adm"    => File.read(File.join(fixtures, "#{entry}.adm")),
+        "decoder.adm" => File.read(File.join(fixtures, "decoder.adm")),
+      }
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-shared-decoder") do |dir|
+        profile, ir = LinuxSchedulerSpec.observe_ir(dir)
+        result = LinuxSchedulerSpec.compile_project(dir, files, "aarch64", "release", profile: profile, replay: replay)
+        result.success?.should be_true, result.diagnostic.try(&.message)
+        step = LinuxSchedulerSpec.step(ir)
+        step.includes?("@ad_slice_make(").should be_true
+        step.scan(/call void @ad_slice_get\(/).size.should eq(2)
+        step.matches?(/@llvm\.mem(?:cpy|move)/).should be_false
+        if entry == "from_c"
+          module_ir = File.read(ir)
+          module_ir.includes?("@ad_borrow_valid(").should be_true
+          module_ir.includes?("@ad_buffer_init(").should be_false
+          module_ir.matches?(/@llvm\.mem(?:cpy|move)/).should be_false
+          getter = module_ir[/^define internal [^\n]*@ad_slice_get\(.*?^\}/m]
+          getter.should match(/getelementptr inbounds (?:nuw )?i8,/)
+          getter.should contain("load i8,")
+        end
+      end
+
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-decoder-effect") do |dir|
+        profile, _ = LinuxSchedulerSpec.observe_ir(dir, "ad_slice_get")
+        result = LinuxSchedulerSpec.compile_project(dir, files, "aarch64", "release", profile: profile, replay: replay)
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("unverified call malloc in ad_slice_get")
+        File.exists?(File.join(dir, "out")).should be_false
+      end
+    end
+  end
+
   %w(ad_slice_make ad_slice_get).each do |helper|
     it "rejects malloc in #{helper} before optimization or publication" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-slice-effect") do |dir|

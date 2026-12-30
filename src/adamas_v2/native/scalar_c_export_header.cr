@@ -20,6 +20,7 @@ module AdamasV2
     @statuses : Array(Tuple(String, Int32))
     getter? scheduled : Bool = false
     @scheduled_write = false
+    @borrowed_input = false
     @replay = false
     @profile_map : NamedTuple(lines: Array(Int32), sha256: String)?
     PROFILE_COUNTERS = %w(dispatches root_dispatches enqueues spawned completed cancelled
@@ -33,7 +34,7 @@ module AdamasV2
 
     SCHEDULER_STATUSES = %w(OK DEADLOCK CLOSED CANCELLED LIMIT INVALID IO SHORT OVERFLOW CLOCK CLOSE LOST)
 
-    def initialize(@name : String, *, scheduled_slots : Array(Int32), @replay : Bool = false, @profile_map : NamedTuple(lines: Array(Int32), sha256: String)? = nil)
+    def initialize(@name : String, *, scheduled_slots : Array(Int32), @replay : Bool = false, @borrowed_input : Bool = false, @profile_map : NamedTuple(lines: Array(Int32), sha256: String)? = nil)
       @scheduled = true
       @kind = ScalarExportKind::Scalar
       @descriptor = false
@@ -41,6 +42,7 @@ module AdamasV2
       @result_type = "int32_t"
       prefix = @name.underscore.upcase
       @statuses = SCHEDULER_STATUSES.map_with_index { |status, index| {"#{prefix}_#{status}", index} }
+      @statuses << {"#{prefix}_INVALID_ARGUMENT", -1} if @borrowed_input
       if @replay
         {"READ" => 1, "EOF" => 2, "WRITE" => 3, "READ_ERROR" => 4, "WRITE_ERROR" => 5,
          "MAX_EVENTS" => 64, "MAX_STEPS" => 1024}.each do |label, value|
@@ -63,6 +65,7 @@ module AdamasV2
         else        raise ArgumentError.new("invalid scheduler slot access")
         end
       end
+      parameters[0] = "const uint8_t *, uint64_t" if @borrowed_input
       parameters << "struct #{@name}_result *out"
       @parameters = parameters.join(", ")
     end
@@ -194,9 +197,16 @@ module AdamasV2
 
           C
         elsif @scheduled
-          io << "/* A run joins all tasks. Inspect value only on OK. detail reports the first\n"
-          io << " * failure and cleanup the first close errno. Exclusive nonblocking descriptor\n"
-          io << " * slots must be disjoint from out and each other. Transfer writes -1. */\n"
+          if @borrowed_input
+            io << "/* Lend initialized, immutable bytes for this call only. NULL requires length 0.\n"
+            io << " * Length must fit Int32. Supply a separate writable result. INVALID_ARGUMENT\n"
+            io << " * leaves out untouched. All other statuses write out. INVALID reports a bad\n"
+            io << " * index or range in detail. Inspect value only on OK. */\n"
+          else
+            io << "/* A run joins all tasks. Inspect value only on OK. detail reports the first\n"
+            io << " * failure and cleanup the first close errno. Exclusive nonblocking descriptor\n"
+            io << " * slots must be disjoint from out and each other. Transfer writes -1. */\n"
+          end
           if @scheduled_write
             io << "/* The host owns SIGPIPE policy. A cancelled or failed write can have sent a prefix. */\n"
           end

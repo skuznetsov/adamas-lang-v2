@@ -72,6 +72,7 @@ module AdamasV2
     protected getter local_edges = {} of Int32 => LocalEdge
     getter? no_alloc : Bool = false
     getter? replay : Bool = false
+    @borrowed_input = false
     # An offset belongs to one exact declaration (nil for the root).
     # Anonymous blocks inherit it. Private names may repeat across files.
     private alias Descriptor = Tuple(NodeRef?, Int32)
@@ -101,7 +102,7 @@ module AdamasV2
       tree = origins.root_origin.tree
       return unless tree.language_profile.experimental_adamas?
       scheduled = scheduled?(tree)
-      values = value_modules?(origins)
+      values = value_modules?(origins) || (origins.adamas_modules? && borrowed_module_entry?(tree))
       return unless scheduled || values
       modules = origins if origins.origin_count > 1 || values
       if modules && profile
@@ -112,6 +113,19 @@ module AdamasV2
       program.facts = LoweringFacts.new(origins) if explain
       program.lower(modules, values, !scheduled)
       program
+    end
+
+    # A decoder need not declare a record or a failure type to borrow.
+    # Leave the scalar UInt32 and frame output ABIs on their own path.
+    protected def self.borrowed_module_entry?(tree : SyntaxTree) : Bool
+      entry = tree.root_c_exports.first?
+      return false unless entry && entry.child_count > 0
+      signature = tree.resolve(entry.children.first)
+      items = signature.children.map { |ref| tree.resolve(ref) }
+      items.pop if items.last?.try(&.kind.no_alloc_restriction?)
+      return false unless items.size >= 2 && path?(tree, items.last, "Int32")
+      first = items.first
+      first.kind.parameter? && first.child_count == 1 && path?(tree, tree.resolve(first.children.first), "BorrowedBytes")
     end
 
     private def self.scheduled?(tree : SyntaxTree) : Bool
@@ -185,7 +199,16 @@ module AdamasV2
       reject(exports[1], "a scheduled program supports one root fun") if exports.size > 1
       export = exports.first?
       if synchronous_entry && export
-        reject(export, "a synchronous value module requires a top-level expression or a scheduled C entry")
+        # This ABI lends one initialized byte range to a synchronous
+        # invocation. No task or descriptor can outlive or refill the view.
+        unless self.class.borrowed_module_entry?(@tree) && builtin_byte_type?("BorrowedBytes")
+          reject(export, "a synchronous value module requires a top-level expression, a scheduled C entry or BorrowedBytes returning Int32 no alloc. The direct UInt32 byte ABI is single-file only")
+        end
+        unless children(children(export).first).last.kind.no_alloc_restriction?
+          reject(export, "a borrowed byte entry requires explicit no alloc")
+        end
+        reject(export, "a borrowed byte entry cannot use scheduler replay") if replay?
+        @borrowed_input = @has_read_buffer = true
       end
       body = [] of SyntaxNode
       reserve # Stable entry zero, even with named workers.
@@ -220,6 +243,11 @@ module AdamasV2
       end
       register_module_callables(modules) if modules
       @frame = frame_for(@params, export)
+      if @borrowed_input
+        reject(root, "a borrowed byte entry cannot import async workers") unless @worker_definitions.empty?
+        @frame.borrowed = true
+        body.each { |statement| check_helper_body(statement) }
+      end
       jump(0, @cases.size)
       statements(body, true, export || root)
       @worker_definitions.each do |worker|
@@ -295,7 +323,14 @@ module AdamasV2
           reject(param, "expected a unique, typed scheduled function parameter")
         end
         type = children(param).first
-        kind = if path?(type, "BorrowedInt32")
+        kind = if exported && @borrowed_input
+                 if names.size == 1
+                   Kind::ByteSlice
+                 else
+                   reject(type, "only Int32 parameters may follow BorrowedBytes") unless path?(type, "Int32")
+                   Kind::Int
+                 end
+               elsif path?(type, "BorrowedInt32")
                  @has_io = true
                  Kind::Descriptor
                elsif !exported && byte_slice_type?(type)
@@ -315,7 +350,8 @@ module AdamasV2
       @frame = Frame.new
       @frame.typed_result = true if declaration
       params.each do |name, kind|
-        @frame.locals[name] = Local.new(allocate(declaration || @tree.resolve(@tree.root), kind), kind)
+        slot = allocate(declaration || @tree.resolve(@tree.root), kind)
+        @frame.locals[name] = Local.new(slot, kind, kind == Kind::ByteSlice ? @frame : nil)
       end
       @frame
     end

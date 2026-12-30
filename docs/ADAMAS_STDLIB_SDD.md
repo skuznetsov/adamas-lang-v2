@@ -3,8 +3,9 @@
 **P0 review · 2026-12-30.** [Typed exact input](ADAMAS_SCHEDULER_SDD.md#reading-exactly-n-bytes)
 and replay faults are implemented for the scheduler. A broken stream can
 now fail one worker while the collector keeps the other three results.
-The next experiment runs one checked decoder on a borrowed C buffer and
-a scheduled stream. Complete writes and owned wrappers remain proposals.
+The [shared decoder](FRONTIER_SDD.md#one-checked-byte-decoder) now takes
+input from a C caller or a scheduled stream. Complete writes and owned
+wrappers remain proposals.
 Apply the
 [language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
 [hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
@@ -152,20 +153,29 @@ A write from an existing view needs no owned twin. Distinguish a partial
    The [frontier](FRONTIER_SDD.md#typed-exact-input) records
    the scope of the allocation and compatibility checks.
 
-2. **One checked decoder.** Use a read-only `Bytes` view and prototype
-   `MutBytes` or a dedicated write-only destination. Validate a nullable
-   `BorrowedBytes` at C admission. Keep pointer validity, representable
-   length, initialized range, `ByteOffset` versus `ByteCount` and owner
-   lifetime explicit. No escaping into another task. A view held during
-   a suspended write needs stable storage or a checked owner-relative
-   offset, even when the pool moves.
+2. **One checked decoder, implemented as a relative import in Step 82.**
+   The [same function](../spec/native/fixtures/hosted_scheduler/shared_decoder/decoder.adm)
+   takes `Bytes`, a nominal `ByteOffset` and a caller-supplied `DecodeError`.
+   It returns the full unsigned word as an `Int32`. Negative offsets
+   yield `InvalidOffset` independently of the selected field. The choice
+   between `Header` and `Body` belongs to this fixture. Before stabilizing
+   the library API, test a decoder-owned short-input error carrying the
+   missing count and let applications attach their own field names.
+   The [adapters](ADAMAS_SCHEDULER_SDD.md#decoding-a-c-borrow-or-a-stream)
+   supply an initialized C range or the actual prefix after an exact read.
+   `Bytes` names the existing read-only view in synchronous parameters.
+   Passing a `ByteCount` with an identical field layout fails type checking.
+   The two-word view carries only an offset and a length. At this entry
+   `(NULL, 0)` represents empty input, just like a non-null zero-length
+   range. The [legacy scalar example](../spec/native/fixtures/hosted_borrowed_bytes/export.adm)
+   explicitly tests `null?` before decoding and retains that distinction.
+   A `Bytes` helper sees only an initialized extent.
 
-   Start with a scalar `u16_be` result and a caller-supplied typed error.
-   Run the same implementation on both adapters. Use a relative import
-   for the prototype. Before shipping it, add a versioned standard module
-   root with the capture, identity and effect checks of [local imports](FRONTIER_SDD.md#multi-file-adamas-modules).
+   A versioned standard module root still needs the capture, identity and
+   effect checks of [local imports](FRONTIER_SDD.md#multi-file-adamas-modules).
    Reject shadowing, path escape, drift and unbounded expansion. Defer
    `take_u16_be` until the checker ties a returned remainder to the input.
+   A writable destination needs its own initialization and lifetime rules.
 
 3. **Complete writes.** Send a view larger than the packed three-byte
    limit. Test a short write, suspension, cancellation and failure after

@@ -48,6 +48,13 @@ payload. A short frame or a connection reset becomes one typed error in
 [exact input](docs/ADAMAS_SCHEDULER_SDD.md#reading-exactly-n-bytes) and
 [scripted I/O faults](docs/ADAMAS_SCHEDULER_SDD.md#repeatable-schedules).
 
+The [big-endian decoder](spec/native/fixtures/hosted_scheduler/shared_decoder/decoder.adm)
+accepts the same read-only `Bytes` view from a
+[C caller](spec/native/fixtures/hosted_scheduler/shared_decoder/from_c.adm)
+or an [async read](spec/native/fixtures/hosted_scheduler/shared_decoder/from_stream.adm).
+It returns a word, flags a negative offset or reports the caller's
+chosen error for a short field. See [borrowed input and lifetime](docs/ADAMAS_SCHEDULER_SDD.md#decoding-a-c-borrow-or-a-stream).
+
 In the [three-file arithmetic example](spec/native/fixtures/hosted_scheduler/module_await/main.adm),
 both imports have a private `leaf`. The compiler follows each declaration
 to its own file and removes all five immediate launches. In the

@@ -1,4 +1,4 @@
-/* Compiler-private C11 runtime. All references are indices within one run. */
+/* Compiler-private C11 runtime. Views carry indices within one run. */
 #if defined(__linux__) && AD_NO_ALLOC
 /* Linux 64-bit UAPI layout. No system headers are needed except stdint.h. */
 #include <stdint.h>
@@ -107,6 +107,9 @@ typedef struct {
 } ad_channel;
 typedef struct {
     ad_task tasks[AD_MAX_TASKS];
+#if AD_BORROWED_INPUT
+    const uint8_t *input;
+#endif
 #if AD_PROFILE
     struct AD_METRICS *metrics;
 #endif

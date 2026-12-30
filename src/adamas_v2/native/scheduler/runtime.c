@@ -297,7 +297,11 @@ static inline __attribute__((always_inline)) void ad_buffer_load(ad_run *r, ad_t
         ad_fail(r, AD_INVALID, index);
         return;
     }
+#if AD_BORROWED_INPUT
+    *dst = r->input[index];
+#else
     *dst = ((unsigned char *)&r->pool)[4 * t->read_base + index];
+#endif
 }
 
 /* A view has no address or task ID. The compiler ties its two words
@@ -1671,10 +1675,22 @@ static void ad_poll(ad_run *r, uint64_t next, int immediate)
 { (void)r; (void)next; (void)immediate; }
 #endif
 
-#if AD_HAS_IO || AD_REPLAY
+#if AD_HAS_IO || AD_REPLAY || AD_BORROWED_INPUT
 static int ad_overlap(uintptr_t a, size_t a_size, uintptr_t b, size_t b_size)
 {
     return a <= b ? b - a < a_size : a - b < b_size;
+}
+#endif
+
+#if AD_BORROWED_INPUT
+/* The host supplies initialized, stable storage. Check both address
+ * intervals before narrowing the length or touching either range. */
+static int ad_borrow_valid(const uint8_t *input, uint64_t length, uintptr_t out, size_t size)
+{
+    if (length > INT_MAX || out > ~(uintptr_t)0 - size) return 0;
+    if (!length) return 1;
+    return input && (uintptr_t)input <= ~(uintptr_t)0 - length &&
+           !ad_overlap((uintptr_t)input, (size_t)length, out, size);
 }
 #endif
 

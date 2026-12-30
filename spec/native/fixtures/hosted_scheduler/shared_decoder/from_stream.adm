@@ -1,0 +1,13 @@
+import "./decoder"
+
+fun stream_word(feed : BorrowedInt32, offset : Int32, field : Int32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 3).uninitialized
+  count = 0
+  match await feed.read_exactly_into(buffer, 3)
+  when ok(n) then count = n
+  when ExactReadError::End then count = 0
+  when ExactReadError::Truncated(got) then count = got
+  when ExactReadError::Failed(code, got) then return -3
+  end
+  decode_at(buffer.slice(0, count), offset, field)
+end

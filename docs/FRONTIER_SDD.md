@@ -14,11 +14,71 @@ bootstrap a way to split implementation files without global name lookup.
 | Priority | Direction | Evidence for the next decision |
 | --- | --- | --- |
 | P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
-| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. Next run a shared decoder on C and scheduled input, then test complete writes. Design allocating and `no alloc` forms together. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. Next test complete writes. Design allocating and `no alloc` forms together. |
 | P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
 | P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
+
+## One checked byte decoder
+
+**Step 82 · 2026-12-30.** At `6b7aed02` a synchronous value module
+refused a C entry and the scheduled decoder required `Slice(UInt8)`.
+A [single relative import](../spec/native/fixtures/hosted_scheduler/shared_decoder/decoder.adm)
+now implements `u16_be` for [C input](../spec/native/fixtures/hosted_scheduler/shared_decoder/from_c.adm)
+and a [stream prefix](../spec/native/fixtures/hosted_scheduler/shared_decoder/from_stream.adm).
+The example distinguishes a negative offset from a short field.
+Offset and count records stay distinct.
+See [admission and lifetime](ADAMAS_SCHEDULER_SDD.md#decoding-a-c-borrow-or-a-stream).
+
+- The compiler accepts `Bytes` as a synchronous parameter and keeps the
+  owner-relative two-word representation. The C entry stores one read-only
+  base pointer for the call. Scheduled reads resolve the task's current
+  buffer after pool movement. The FIFO, cancellation, typed observation
+  and descriptor cleanup paths are unchanged.
+- [Contract tests](../spec/native/adamas_scheduler_decoder_contract_spec.cr)
+  challenge view escape, mutable access, a second buffer, misleading
+  type names, a hidden allocation and offsets outside a smaller parent.
+- The [Darwin client](../spec/native/fixtures/hosted_scheduler/shared_decoder/parity.c)
+  compares both adapters and replay with an independent integer oracle
+  over four prefix lengths, seven offsets and two field errors. It checks
+  all four partitions of a three-byte read, transport failure, a guard
+  page and heap counters. The C path reads all 65,536 words at two
+  offsets and the last full word of an `Int32::MAX`-byte input with
+  every preceding page inaccessible. Reusing a result record exposed
+  ambiguous `INVALID` statuses. The new C entry returns `INVALID_ARGUMENT`
+  before execution, so a caller can identify stale fields from status alone.
+- Darwin ARM64 release `explain` reported `ad_run` sizes of 432 bytes
+  for C, 472 for the stream and 448 for replay. Each used 24 frame
+  words and a four-byte pool. The C pool is the runtime minimum. The
+  input is external and does not scale that reservation. These are
+  target-specific layout measurements. Total stack usage is outside this report.
+- The [Linux IR checks](../spec/native/adamas_scheduler_linux_spec.cr)
+  require checked loads, exclude bulk copies and inject `malloc` into
+  `ad_slice_get` before optimization. All three paths refused publication.
+  Replacing a final ELF import with `malloc` after code generation also
+  failed for both native entries in both modes. The 18 builds cover
+  debug and release on Darwin ARM64 and Linux AArch64 and x86-64.
+  Linux evidence covers object generation only.
+- The previous scalar borrowed export and three scheduler controls
+  (`module_reports`, `module_async` and `exact_regions.adm`) retained
+  identical headers and objects across 14 Darwin comparisons against
+  `6b7aed02`. Refresh on changes to the view, ABI, scheduler or toolchain.
+
+**Follow-up for synchronous decoding.** On Darwin ARM64 the release
+`host_word` object still contains `ad_execute` and `ad_step`. LLVM 22.1.8
+`llvm-objdump -d --no-show-raw-insn` showed 1,433 instructions across
+the object. The older scalar example has 16 including `ldrh` and `rev16`.
+The contracts and ABIs differ. These static counts say nothing about
+relative latency. Test direct lowering for proven non-suspending helpers
+against the same admission, error, view and allocation checks. Look for
+no `ad_run` in the host entry and one proven range check per word. Keep
+the scheduler's observation points when called from a task.
+
+The [standard library plan](ADAMAS_STDLIB_SDD.md#first-implementation-experiment)
+keeps a versioned import root, returned remainders, writable destinations
+and owned buffers separate. Next test a complete write from a live view,
+including suspension, cancellation and a failure after a prefix.
 
 ## Typed exact input
 

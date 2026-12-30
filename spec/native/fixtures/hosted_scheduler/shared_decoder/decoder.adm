@@ -1,0 +1,36 @@
+export struct ByteOffset
+  getter value : Int32
+
+  def initialize(@value : Int32)
+  end
+end
+
+export enum DecodeError
+  Header
+  Body
+  InvalidOffset
+end
+
+export def u16_be(bytes : Bytes, position : ByteOffset, error : DecodeError) : Int32 fails DecodeError no alloc
+  offset = position.value
+  if offset < 0
+    fail => DecodeError::InvalidOffset
+  end
+  if bytes.size < 2 || offset > bytes.size - 2
+    fail => error
+  end
+  bytes[offset] * 256 + bytes[offset + 1]
+end
+
+export def decode_at(bytes : Bytes, offset : Int32, field : Int32) : Int32 no alloc
+  error = DecodeError::Header
+  if field != 0
+    error = DecodeError::Body
+  end
+  match u16_be(bytes, ByteOffset.new(offset), error)
+  when ok(word) then word
+  when DecodeError::Header then -1
+  when DecodeError::Body then -2
+  when DecodeError::InvalidOffset then -4
+  end
+end

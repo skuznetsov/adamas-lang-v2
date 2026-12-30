@@ -1277,7 +1277,8 @@ it and cannot authorize an exact read.
 
 ### Borrowed byte slices
 
-A decoder can take a read-only `Slice(UInt8)` of the current block. This
+A synchronous decoder can take a read-only `Bytes` parameter. The
+spelling `Slice(UInt8)` denotes the same view in this position. This
 example sums exactly the bytes returned by a single read, including the
 empty prefix at EOF.
 
@@ -1346,7 +1347,7 @@ a slice helper keep the regular scheduler for immediate awaits.
 To move `sum` out of the example, put `export def sum` and its body in
 `sums.adm`. Add `import "./sums"` before `fun read_sum` in the root.
 The caller still writes `sum(view)`. In a slice-only graph each dependency
-function takes a `Slice(UInt8)`. A value module can export a concrete struct,
+function takes a `Bytes` or `Slice(UInt8)`. A value module can export a concrete struct,
 enum, alias or fallible helper and pass ordinary values without a slice.
 An exported async worker can own a buffer in another module and call
 these helpers synchronously. Its parameters cannot borrow a slice.
@@ -1362,6 +1363,60 @@ current buffer location. A view cannot be written through, returned,
 captured by a task or continuation, stored in an aggregate, sent over a
 channel or passed across the C boundary. A slice parameter does not
 make a general by-value `Slice` layout available.
+
+### Decoding a C borrow or a stream
+
+The [decoder module](../spec/native/fixtures/hosted_scheduler/shared_decoder/decoder.adm)
+declares an offset record, two field errors and an invalid-offset error.
+The same function runs
+in the [synchronous C entry](../spec/native/fixtures/hosted_scheduler/shared_decoder/from_c.adm)
+and the [stream entry](../spec/native/fixtures/hosted_scheduler/shared_decoder/from_stream.adm).
+
+```crystal
+export def u16_be(bytes : Bytes, position : ByteOffset, error : DecodeError) : Int32 fails DecodeError no alloc
+  offset = position.value
+  if offset < 0
+    fail => DecodeError::InvalidOffset
+  end
+  if bytes.size < 2 || offset > bytes.size - 2
+    fail => error
+  end
+  bytes[offset] * 256 + bytes[offset + 1]
+end
+```
+
+The guards make `offset + 1` representable even for the largest
+admitted input. Both byte loads widen to `Int32`. For a short field the
+example caller selects `DecodeError::Header` or `DecodeError::Body`.
+A negative offset always yields `InvalidOffset`. More input cannot fix it.
+The caller must match or propagate failures. Only the fixture translates
+these cases to −1, −2 and −4 for integer output. The stream uses the
+actual prefix on EOF, including a zero-length view at `End`. A transport
+failure takes a separate path (−3).
+
+A synchronous module root can declare one leading `BorrowedBytes`,
+followed by zero or more `Int32` parameters, with an explicit `: Int32 no alloc`
+result. Its C header expands that first argument to `const uint8_t *`
+and `uint64_t`. It returns a scheduler status and takes a final result
+pointer. The older single-file scalar `UInt32` export keeps its direct
+return ABI. Moving it to this module API requires an explicit signature
+and C caller change. An import cannot silently switch the result ABI.
+
+- The host lends readable, initialized bytes that remain stable for the
+  call. The compiler cannot establish whether an arbitrary C address is
+  mapped. A null pointer with zero length represents an empty view.
+- Admission rejects a null nonempty input, a length above `Int32::MAX`,
+  a wrapping address range, a missing or misaligned result pointer and
+  overlap with the result. Only `INVALID_ARGUMENT` (−1) leaves the
+  result untouched. Ignore all of its fields on that status. Every other
+  return writes a fresh result. For example, a bad subrange during
+  execution returns `INVALID` (5) with the offending value in `detail`.
+  Read `value` only on `OK`.
+- `input.slice` borrows the range. Each checked load resolves the
+  offset against the call's base pointer. Only the two view words pass
+  between functions. The call never retains the pointer, starts tasks,
+  admits descriptors or suspends. Replay belongs to the stream entry.
+  Host and stream share the same restrictions on view escape.
 
 ### Forward one word with a read timeout
 
@@ -1481,6 +1536,7 @@ macros in `<unistd.h>`. Use a different export name in such cases.
 | CLOSED | Send on a closed channel or unhandled drained receive |
 | CANCELLED | A surviving join or first-success race observed cancellation |
 | LIMIT | Channel capacity, FIFO storage or run identity limit exceeded |
+| INVALID_ARGUMENT | Only the [synchronous byte entry](#decoding-a-c-borrow-or-a-stream) refused admission. The result is untouched. |
 | INVALID | Invalid arguments, ownership, choice, width, duration, cross-scope handle send or an unobserved worker error |
 | IO / CLOCK / CLOSE | System failure with errno in detail |
 | SHORT | Partial word at EOF |

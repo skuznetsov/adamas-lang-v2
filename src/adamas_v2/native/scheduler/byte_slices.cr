@@ -1,8 +1,15 @@
 module AdamasV2
   private class SchedulerProgram
+    # A declared value type with the same spelling keeps its identity.
+    private def builtin_byte_type?(name : String) : Bool
+      !@type_scopes[@tree]?.try(&.has_key?(name)) &&
+        !@aliases.has_key?(name) && !@declarations.has_key?(name)
+    end
+
     # A slice is an owner-relative pair, never a general message type.
     # The parser already distinguishes generic parameter types from calls.
     private def byte_slice_type?(node : SyntaxNode) : Bool
+      return true if path?(node, "Bytes") && builtin_byte_type?("Bytes")
       return false unless (node.kind.generic_type? || node.kind.generic_application?) && node.child_count == 2
       base, element = children(node)
       path?(base, "Slice") && path?(element, "UInt8")
