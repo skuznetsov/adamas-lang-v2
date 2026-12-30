@@ -71,6 +71,20 @@ target's fixed scheduler storage, the largest frame assigned by the
 compiler and the checks behind `no alloc`. It compiles privately and
 never runs your program. See the [report fields and cross-target example](docs/FRONTIER_SDD.md#explaining-scheduled-programs).
 
+To [compare builds](docs/FRONTIER_SDD.md#comparing-scheduled-builds),
+select a scheduler variant for one program or supply two versions
+under the project root.
+
+```sh
+./adamas explain --diff main.adm --project-root "$project" --mode release --scheduler-replay
+./adamas explain --diff before/main.adm after/main.adm --json
+```
+
+In the first example, replay retains two calls that native scheduling
+elides. The four handle waits stay unchanged. Read memory deltas as
+after minus before. A failed build returns its diagnostic and side
+without a partial comparison.
+
 ### Experimental hybrid ownership
 
 On the pinned arm64 macOS target, set `native_instance_runtime.profile_id`

@@ -14,6 +14,9 @@ tracks structured concurrency independently of the compiler bootstrap.
 [Immediate await elision across modules](#await-elision-across-modules)
 covers directly [imported async workers](#exported-async-workers) with
 `Int32` or [struct results](#awaiting-struct-results-across-modules).
+[Explain](#explaining-scheduled-programs) shows which calls were elided.
+[Compare builds](#comparing-scheduled-builds) to see changes in decisions,
+fixed memory and the allocation proof.
 Task-local input uses [typed task results and bounded reads](#typed-worker-values).
 The scheduler supports lexical task scopes, typed worker failures, first-success races,
 scripted replay, ordered settlement, nested continuations, results in
@@ -982,6 +985,101 @@ Linux applications.
 **Rollback.** Recheck after changes to source capture, lowering, the
 scheduler ABI, toolchain flags or proof gates. Revert Step 75 as one
 change. No scheduler ABI or user-source migration is required.
+
+## Comparing scheduled builds
+
+**Step 76 · 2026-12-30.** At `0aacafe4`, `explain --diff` exited 2.
+Comparing two copies of the [single report](#explaining-scheduled-programs)
+by line number can mistake a moved await for a missed optimization.
+The command compares two successful private compilations without
+running either program. Use the Step 75 setup and rebuild the CLI.
+
+```sh
+project=spec/native/fixtures/hosted_scheduler/module_record_await
+./adamas explain --diff "$project/main.adm" --scheduler-replay --mode release
+./adamas explain --diff before/main.adm after/main.adm --json
+./adamas explain --diff spec/native/fixtures/hosted_scheduler/profile.adm --scheduler-profile
+crystal spec spec/cli/explain_diff_spec.cr spec/cli/explain_spec.cr \
+  spec/cli/compile_command_spec.cr spec/native/adamas_scheduler_explain_spec.cr \
+  spec/native/adamas_scheduler_memory_layout_spec.cr
+```
+
+Two files under one project root share the target, mode, manifest and
+scheduler flags. With one file, explicitly select replay or profile to
+compare it against native scheduling. Profile retains its single-file
+restriction. Use two positional paths for versions. The single-file
+form also accepts `--source FILE`.
+
+**Reading the comparison.** Text shows the changed sites and both
+reasons. A JSON v1 comparison has status `compared`. Each of `before`
+and `after` contains a full v1 explanation and its canonical entry path
+in `source`. Each element of `awaits.sites` has a status and two arrays
+of zero-based row indices into `before.awaits` and `after.awaits`. An
+empty side means an addition or removal. This preserves multiple
+decisions and counts of static copies at one span.
+
+The [matcher](../src/adamas_v2/cli/explain_diff.cr) identifies the entry
+by role and imports by path relative to the entry directory. Moving an
+entry relative to a shared dependency can therefore produce an addition
+and a removal for that dependency. Match on the enclosing callable name
+and the exact bytes of the await expression in the captured revision.
+Rewriting the expression or renaming the caller can produce a removal
+and an addition. Compare the resolved declaration module, callee or
+handle, decision, reason, copy count, result and error shapes.
+Coordinates alone never count as a change.
+
+Repeated expressions require unchanged enclosing source and matching
+relative offsets. If several matches are possible, report one
+`ambiguous` group with all affected rows and set `complete` to false.
+Within that group, `group_changed` compares the facts with multiplicity,
+ignoring order. Two identical waits becoming three is a confirmed change
+even if individual occurrences cannot be paired. This field is null for
+unambiguous sites.
+
+The top-level `changed` is true for any confirmed difference in await
+facts, memory sizes or proof coverage. With no difference it is false for
+a complete comparison and null when matching is incomplete. Entry names,
+variant labels and frame peak locations remain visible as context.
+
+**Storage and proof.** Every value in `memory_delta` is after minus
+before. Task slots and the pool are already inside `ad_run`. A frame
+word is four bytes. These sizes describe the selected static layouts.
+A smaller layout alone says nothing about throughput or live memory.
+
+`no_alloc_delta` compares the contract, source unit count and verified
+IR helper sets. Compare helpers only when both builds proved the
+contract. Otherwise `helpers_comparable` is false and both helper deltas
+are empty. Removing the promise on Darwin can change `proved` to
+`not_requested`. The source, IR and object flags in each report
+distinguish the two states. A failed proof refuses the comparison.
+
+The [CLI](../src/adamas_v2/cli/compile_command.cr) checks the captured
+root, unit paths, digests and import resolutions when comparing the
+same entry. Drift yields `SourceChanged`. Use live sources because saved
+v1 reports lack captured revisions. Exit 0 means both explanations
+succeeded. Exit 1 identifies the first failing `side` as `before` or
+`after` and preserves the diagnostic without any partial report.
+Invalid arguments exit 2 before compilation.
+
+**Regression controls.** The [comparison tests](../spec/cli/explain_diff_spec.cr)
+and [drift and split-row probes](../spec/cli/compile_command_spec.cr)
+cover the CLI boundary. In debug and release, all 36 sides of 18
+native-to-replay comparisons matched Step 75 JSON reports on Darwin
+ARM64, Linux AArch64 and Linux x86-64. Linux checks used cross-compiled
+objects. Each fixture gave the same deltas across targets.
+
+| Fixture | Changed await sites | Δ ad_run bytes | Δ peak words |
+| --- | ---: | ---: | ---: |
+| [Serial](../spec/native/fixtures/hosted_scheduler/module_await/main.adm) | 5 | +16 | +2 |
+| [Typed records](../spec/native/fixtures/hosted_scheduler/module_record_await/main.adm) | 2 | −48 | +1 |
+| [I/O](../spec/native/fixtures/hosted_scheduler/module_async/main.adm) | 0 | −24 | 0 |
+
+The record case preserves four handle waits and both error observation
+turns. In a scratch AArch64 test, changing an imported file between
+captures refused the comparison. Replacing a guard import with `malloc`
+in either final ELF object produced `NoAllocUnproven` for that side.
+Recheck after changes to capture, site identity, layout or proof gates.
+Revert Step 76 as one CLI change. The scheduler ABI is unchanged.
 
 ## Experimental Adamas task frontier
 

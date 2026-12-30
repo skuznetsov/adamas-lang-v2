@@ -1,23 +1,47 @@
 module AdamasV2
   private class ExplainOutput
-    def initialize(@options : CompileCommandOptions, @report : SchedulerExplanation, @root : Path)
+    getter report : SchedulerExplanation
+    getter snapshot : ParsedSourceSnapshot
+    getter source : String
+    delegate target, mode, to: @options
+    @root : Path
+
+    def initialize(@options : CompileCommandOptions, @report : SchedulerExplanation, @snapshot : ParsedSourceSnapshot)
+      @root = Path[@snapshot.sources.canonical_project_root || File.expand_path(@options.project_root)]
+      sources = @snapshot.sources
+      @source = sources.units[sources.root].canonical_absolute_path
+    end
+
+    def source_label : String
+      Path[@source].relative_to(@root).to_s
+    end
+
+    def same_capture?(other : ExplainOutput) : Bool
+      capture == other.capture
+    end
+
+    protected def capture
+      sources = @snapshot.sources
+      units = sources.units.transform_values { |unit| {unit.canonical_absolute_path, unit.content_sha256} }
+      imports = sources.local_requires.map { |edge| {edge.consumer, edge.literal, edge.target} }
+      {sources.canonical_project_root, sources.root, units, imports}
     end
 
     def write(io : IO, human : Bool) : Nil
       if human
         write_text(io)
       else
-        write_json(io)
+        payload.to_json(io)
         io << '\n'
       end
     end
 
-    private def variant : String
+    def variant : String
       return "replay" if @report.replay
       @options.scheduler_profile ? "profile" : "native"
     end
 
-    private def location(site : SchedulerLocation) : String
+    def location(site : SchedulerLocation) : String
       path = Path[site.path].relative_to(@root).to_s
       "#{path}:#{site.line}:#{site.column}"
     end
@@ -78,9 +102,17 @@ module AdamasV2
       {path: site.path, line: site.line, column: site.column, start_byte: site.start_byte, end_byte: site.end_byte}
     end
 
-    private def write_json(io : IO) : Nil
-      memory = @report.memory
+    def proof
       checked = @report.no_alloc?
+      {
+        status: checked ? "proved" : "not_requested",
+        scope: "scheduled_invocation", ir_kernel_helpers: @report.ir_kernel_helpers,
+        source: checked, ir: checked, object: checked, object_format: object_format,
+      }
+    end
+
+    def payload
+      memory = @report.memory
       {
         schema_version: 1, status: "explained", entry: @report.entry, target: @options.target,
         mode: @options.mode, variant: variant, source_units: @report.units,
@@ -98,11 +130,8 @@ module AdamasV2
           pool_bytes: memory.pool_bytes, frame_capacity_words: memory.frame_capacity_words,
           frame_words: @report.frame_words, frame_peak: coordinates(@report.frame_peak), word_bytes: 4,
         },
-        no_alloc: {
-          status: checked ? "proved" : "not_requested",
-          scope: "scheduled_invocation", ir_kernel_helpers: @report.ir_kernel_helpers, source: checked, ir: checked, object: checked, object_format: object_format,
-        },
-      }.to_json(io)
+        no_alloc: proof,
+      }
     end
   end
 end

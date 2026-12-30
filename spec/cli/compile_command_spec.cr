@@ -3,13 +3,13 @@ require "json"
 require "../../src/adamas_v2"
 require "../../src/adamas_v2/cli/compile_command"
 
-private def product_cli_test_snapshot(label : String) : AdamasV2::ParsedSourceSnapshot
+private def product_cli_test_snapshot(label : String, source : String = "def answer() : Int32\n  42\nend\n") : AdamasV2::ParsedSourceSnapshot
   key = AdamasV2::SourceUnitKey.new(
     "product-cli-spec-#{label}",
     "mem://product-cli/#{label}/main.cr",
     "product-cli-root-#{label}"
   )
-  revision = AdamasV2::SourceRevision.capture(key, "def answer() : Int32\n  42\nend\n".to_slice)
+  revision = AdamasV2::SourceRevision.capture(key, source.to_slice)
   parse = AdamasV2::Parser.new(revision, AdamasV2::ParseBudget.new(128, 20_000, 256)).parse
   parse.status.should eq(AdamasV2::ParseStatus::Complete), parse.issue.try(&.message)
   captured = AdamasV2::CapturedUnit.new("/virtual/product-cli/#{label}/main.cr", revision, 0_u64)
@@ -476,5 +476,60 @@ describe AdamasV2::CompileCommand do
     product_cli_command(dependency_probe).run(product_cli_valid_arguments, dependency_stdout, dependency_stderr).should eq(1)
     dependency_diagnostic = JSON.parse(dependency_stdout.to_s)["diagnostics"].as_a.first
     dependency_diagnostic["location"]["path"].as_s.should eq(dependency.canonical_absolute_path)
+  end
+
+  it "refuses source drift even when both individual compilations succeed" do
+    snapshots = [product_cli_test_snapshot("same"), product_cli_test_snapshot("same", "def answer() : Int32\n  43\nend\n")]
+    command = AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) {
+      explanation = AdamasV2::SchedulerExplanation.new("answer", [] of AdamasV2::SchedulerAwaitExplanation,
+        AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1, true, options.scheduler_replay, [] of String)
+      native = AdamasV2::NativeCompileResult.new(nil, nil, explanation: explanation)
+      AdamasV2::ProductCompileResult.new(snapshots.shift, native)
+    })
+    stdout = IO::Memory.new
+    command.run(%w(explain --diff main.adm --scheduler-replay --json --toolchain-manifest manifest), stdout, IO::Memory.new).should eq(1)
+    result = JSON.parse(stdout.to_s)
+    result["side"].as_s.should eq("after")
+    result["diagnostics"][0]["code"].as_s.should eq("SourceChanged")
+    %w(before after awaits no_alloc_delta).each { |key| result[key]?.should be_nil }
+    snapshots.should be_empty
+  end
+
+  it "keeps split decisions and copy counts at one span without pairing edited duplicates" do
+    code = "def answer() : Int32\n  await reply()\n  await reply()\nend\n"
+    calls = 0
+    command = AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) {
+      calls += 1
+      snapshot = product_cli_test_snapshot(options.source, options.source == "edited" ? code.sub("  await", "   await") : code)
+      path = snapshot.sources.units[snapshot.sources.root].canonical_absolute_path
+      shift = options.source == "edited" ? 1_i64 : 0_i64
+      first = AdamasV2::SchedulerLocation.new(path, 2, 3 + shift.to_i, 23_i64 + shift, 36_i64 + shift)
+      second = AdamasV2::SchedulerLocation.new(path, 3, 3, 39_i64 + shift, 52_i64 + shift)
+      row = AdamasV2::SchedulerAwaitExplanation.new(first, "reply", nil, "retained", "test",
+        "Int32", 1, nil, 0, 1, nil)
+      rows = [row, row.copy_with(decision: "serial"), row.copy_with(location: second)]
+      if options.source == "merged"
+        rows = [row.copy_with(instances: 2), row.copy_with(location: second, instances: 2)]
+      end
+      explanation = AdamasV2::SchedulerExplanation.new("answer", rows,
+        AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1, false, false, [] of String)
+      AdamasV2::ProductCompileResult.new(snapshot, AdamasV2::NativeCompileResult.new(nil, nil, explanation: explanation))
+    })
+    args = %w(explain --diff --json --toolchain-manifest manifest)
+    command.run(args + %w(original merged third), IO::Memory.new, IO::Memory.new).should eq(2)
+    calls.should eq(0)
+    stream = IO::Memory.new
+    command.run(args + %w(original merged), stream, IO::Memory.new).should eq(0)
+    diff = JSON.parse(stream.to_s)
+    diff["awaits"]["changed"].as_i.should eq(2)
+    diff["awaits"]["sites"][0]["before"].as_a.map(&.as_i).should eq([0, 1])
+    diff["awaits"]["sites"][0]["after"].as_a.map(&.as_i).should eq([0])
+    stream = IO::Memory.new
+    command.run(args + %w(original edited), stream, IO::Memory.new).should eq(0)
+    ambiguous = JSON.parse(stream.to_s)
+    ambiguous["complete"].as_bool.should be_false
+    ambiguous["changed"].raw.should be_nil
+    ambiguous["awaits"]["ambiguous"].as_i.should eq(1)
+    ambiguous["awaits"]["sites"][0]["after"].as_a.map(&.as_i).should eq([0, 1, 2])
   end
 end

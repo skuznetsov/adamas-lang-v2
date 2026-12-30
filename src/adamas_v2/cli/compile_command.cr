@@ -2,6 +2,7 @@ require "json"
 require "set"
 require "./pinned_crystal_profile_paths"
 require "./explain"
+require "./explain_diff"
 
 module AdamasV2
   struct CompileCommandOptions
@@ -69,9 +70,13 @@ module AdamasV2
 
     EXPLAIN_HELP = <<-TEXT
     Usage: adamas explain FILE [--project-root DIR] [--toolchain-manifest FILE] [--target TRIPLE] [--mode debug|release] [--scheduler-replay|--scheduler-profile] [--json]
+           adamas explain --diff BEFORE.adm AFTER.adm [same options]
+           adamas explain --diff FILE (--scheduler-replay|--scheduler-profile) [same options]
+    Compare two sources with shared flags, or compare native scheduling with the selected variant.
+    Deltas are after minus before. A successful comparison exits 0 even when the reports differ.
     Explain a scheduled .adm program without running it or publishing build artifacts.
     Defaults to the current directory, ADAMAS_TOOLCHAIN_MANIFEST, the pinned Darwin target and debug mode.
-    The source can also be supplied with --source FILE.
+    For a single file you can also use --source FILE. For two files use positional arguments.
     TEXT
 
     @compile : Proc(CompileCommandOptions, ProductCompileResult)
@@ -91,8 +96,8 @@ module AdamasV2
       end
 
       human = arguments.first? == "explain" && !arguments.includes?("--json")
-      options = parse_options(arguments)
-      unless options
+      request = parse_options(arguments)
+      unless request
         if human
           stderr.puts EXPLAIN_HELP
           return 2
@@ -106,17 +111,28 @@ module AdamasV2
         return 2
       end
 
+      options, comparison = request
+      side = comparison ? "before" : nil
       begin
-        result = @compile.call(options)
-        if options.explain && result.compiled?
-          if report = result.native_result.try(&.explanation)
-            root = result.snapshot.sources.canonical_project_root || File.expand_path(options.project_root)
-            ExplainOutput.new(options, report, Path[root]).write(stdout, human)
-            return 0
+        if options.explain
+          before = explain(options)
+          return refuse(stdout, stderr, human, before, side) if before.is_a?(Array)
+          if comparison
+            side = "after"
+            after = explain(comparison)
+            return refuse(stdout, stderr, human, after, side) if after.is_a?(Array)
+            if (options.source == comparison.source || before.source == after.source) && !before.same_capture?(after)
+              diagnostic = CompileCommandDiagnostic.new("compilation", "SourceChanged", "source closure changed between builds", nil)
+              return refuse(stdout, stderr, human, [diagnostic], side)
+            end
+            ExplainDiff.new(before, after).write(stdout, human)
+          else
+            before.write(stdout, human)
           end
-          diagnostic = CompileCommandDiagnostic.new("native", "BackendFailure", "missing scheduler explanation", nil)
-          return refuse(stdout, stderr, human, [diagnostic])
+          return 0
         end
+
+        result = @compile.call(options)
         unless result.compiled?
           return refuse(stdout, stderr, human, diagnostics_for(result))
         end
@@ -125,11 +141,20 @@ module AdamasV2
         0
       rescue error : ProjectRootUnavailable
         diagnostic = CompileCommandDiagnostic.new("invocation", "ProjectRootUnavailable", error.message || "project root is unavailable", nil)
-        refuse(stdout, stderr, human, [diagnostic])
+        refuse(stdout, stderr, human, [diagnostic], side)
       end
     end
 
-    private def parse_options(arguments : Array(String)) : CompileCommandOptions?
+    private def explain(options : CompileCommandOptions) : ExplainOutput | Array(CompileCommandDiagnostic)
+      result = @compile.call(options)
+      return diagnostics_for(result) unless result.compiled?
+      if report = result.native_result.try(&.explanation)
+        return ExplainOutput.new(options, report, result.snapshot)
+      end
+      [CompileCommandDiagnostic.new("native", "BackendFailure", "missing scheduler explanation", nil)]
+    end
+
+    private def parse_options(arguments : Array(String)) : Tuple(CompileCommandOptions, CompileCommandOptions?)?
       values = {} of Symbol => String
       seen = Set(Symbol).new
       experimental_adamas = false
@@ -140,14 +165,15 @@ module AdamasV2
 
       while index < arguments.size
         option = arguments[index]
-        if explain && option == "--json"
-          return nil unless seen.add?(:json)
+        if explain && option.in?("--json", "--diff")
+          return nil unless seen.add?(option == "--diff" ? :diff : :json)
           index += 1
           next
         end
         if explain && !option.starts_with?("-")
-          return nil if option.empty? || option.includes?('\0') || !seen.add?(:source)
-          values[:source] = option
+          key = seen.includes?(:source) ? :second_source : :source
+          return nil if option.empty? || option.includes?('\0') || !seen.add?(key)
+          values[key] = option
           index += 1
           next
         end
@@ -180,6 +206,7 @@ module AdamasV2
         value = arguments[value_index]
         return nil if value.empty? || value.includes?('\0') || value.starts_with?("--")
         values[key] = value
+        seen << :named_source if key == :source
         seen << key
         index += 2
       end
@@ -211,31 +238,34 @@ module AdamasV2
                          )
                        end
 
-      CompileCommandOptions.new(
-        values[:project_root],
-        values[:source],
-        values[:output_directory],
-        values[:toolchain_manifest],
-        values[:target],
-        mode,
-        pinned_profile,
-        experimental_adamas,
-        scheduler_replay,
-        scheduler_profile,
-        explain,
-      )
+      second = values[:second_source]?
+      diff = seen.includes?(:diff)
+      return nil if second && (!diff || seen.includes?(:named_source))
+      return nil if diff && !second && !(scheduler_profile || scheduler_replay)
+
+      build = ->(source : String, native : Bool) do
+        CompileCommandOptions.new(
+          values[:project_root], source, values[:output_directory],
+          values[:toolchain_manifest], values[:target], mode, pinned_profile,
+          experimental_adamas, scheduler_replay && !native, scheduler_profile && !native, explain
+        )
+      end
+      first = build.call(values[:source], diff && !second)
+      after = build.call(second || values[:source], false) if diff
+      {first, after}
     end
 
-    private def refuse(stdout : IO, stderr : IO, human : Bool, diagnostics : Array(CompileCommandDiagnostic)) : Int32
+    private def refuse(stdout : IO, stderr : IO, human : Bool, diagnostics : Array(CompileCommandDiagnostic), side : String? = nil) : Int32
       if human
         diagnostics.each do |diagnostic|
+          stderr << side << "  " if side
           if location = diagnostic.location
             stderr << location[:path] << " (byte " << location[:start_byte] << ") "
           end
           stderr.puts "#{diagnostic.code}  #{diagnostic.message}"
         end
       else
-        emit_response(stdout, "refused", nil, diagnostics)
+        emit_response(stdout, "refused", nil, diagnostics, side: side)
       end
       1
     end
@@ -296,11 +326,13 @@ module AdamasV2
       executable_path : String?,
       diagnostics : Array(CompileCommandDiagnostic),
       export_paths : NamedTuple(object_path: String, header_path: String)? = nil,
+      side : String? = nil,
     ) : Nil
       stdout << JSON.build do |json|
         json.object do
           json.field "schema_version", 1
           json.field "status", status
+          json.field "side", side if side
           json.field "executable_path", executable_path
           if export_paths
             json.field "object_path", export_paths[:object_path]
