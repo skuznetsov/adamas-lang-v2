@@ -1,0 +1,89 @@
+enum FeedError
+  EarlyEof
+  InvalidByte(value : Int32)
+end
+
+struct Report
+  getter incidents : Int32
+  getter active : Bool
+
+  def initialize(@incidents : Int32, @active : Bool)
+  end
+end
+
+# A two-byte big-endian length precedes each region's samples.
+async def scan(feed : BorrowedInt32) : Report fails FeedError no alloc
+  buffer = StaticArray(UInt8, 256).uninitialized
+  remaining = feed.await_bytes(2)
+  if remaining < 0
+    fail => FeedError::EarlyEof
+  end
+  incidents = 0
+  active = false
+  bad = 0
+  good = 0
+  invalid = 0
+  while remaining > 0
+    limit = remaining
+    if limit > 256
+      limit = 256
+    end
+    n = await feed.read_into(buffer, limit)
+    if n == 0
+      fail => FeedError::EarlyEof
+    end
+    i = 0
+    while i < n
+      value = buffer[i]
+      if value > 251 && invalid == 0
+        invalid = value
+      end
+      if value >= 200
+        bad += 1
+        good = 0
+        if !active && bad == 3
+          active = true
+          incidents += 1
+        end
+      else
+        good += 1
+        bad = 0
+        if active && good == 2
+          active = false
+        end
+      end
+      i += 1
+    end
+    remaining -= n
+  end
+  # Finish consuming this frame before reporting its first malformed byte.
+  if invalid != 0
+    fail => FeedError::InvalidByte(invalid)
+  end
+  Report.new(incidents, active)
+end
+
+fun framed_regions(north : BorrowedInt32, east : BorrowedInt32,
+                   south : BorrowedInt32, west : BorrowedInt32) : Int32 no alloc
+  scope do
+    rows = Task.all_settled(scan(north), scan(east), scan(south), scan(west))
+    # Pack the four small test reports only at the scalar C boundary.
+    result = 0
+    i = 0
+    while i < rows.size
+      result = result * 128
+      match rows[i]
+      when ok(report) then
+        result += report.incidents * 2
+        if report.active
+          result += 1
+        end
+      when FeedError::EarlyEof then result += 124
+      when FeedError::InvalidByte(value) then result += value - 132
+      when cancelled then result += 125
+      end
+      i += 1
+    end
+    result
+  end
+end

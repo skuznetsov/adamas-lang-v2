@@ -31,10 +31,11 @@ class, general Array, Slice, pointer, borrowed descriptor, recursive inline
 value or unknown representation has no safe copy rule here. A descriptor
 can still move at spawn in both scheduler profiles. A task or channel
 index can only originate in this run. The C boundary accepts Int32 and
-exclusive descriptor slots. Successful workers return Int32. A
-[fallible worker](ADAMAS_SCHEDULER_SDD.md#typed-worker-failures) also
-retains a typed error for each joiner. Only its one-word handle crosses
-a channel, with the error type included in the static channel identity.
+exclusive descriptor slots. [Named workers](ADAMAS_SCHEDULER_SDD.md#typed-worker-results)
+can return self-contained values and retain typed errors for each joiner.
+The explicit channel element types `Task` and `Task(E)` still require an
+Int32 success. Only the one-word handle crosses such a channel, with
+the error type included in the static channel identity.
 
 A struct supplies a single empty initializer with typed instance field
 parameters. Closed generic instantiations substitute their own arguments.

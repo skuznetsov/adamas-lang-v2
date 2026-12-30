@@ -28,6 +28,18 @@ module AdamasV2
       @types[key] ||= Kind.new(key, failure: error)
     end
 
+    # Keep the legacy Task and Task(E) identities for Int32. The inferred
+    # handle of a value-returning worker includes both nominal types.
+    private def with_result(node : SyntaxNode, task : Kind, success : Kind) : Kind
+      return task if success.int?
+      reject(node, "a scheduled result cannot contain task or channel handles") if success.handles?
+      if success.width < 1 || success.width > (task.failure ? 63 : 64)
+        reject(node, "a scheduled result exceeds its frame including any outcome tag")
+      end
+      key = "<task:#{success},#{task.failure}>"
+      @types[key] ||= Kind.new(key, success: success, failure: task.failure)
+    end
+
     # A completed task has no suspended send or receive. Keep the immutable
     # error there for every joiner, without another per-task payload buffer.
     private def fail_worker(error : Value) : Nil
@@ -40,10 +52,10 @@ module AdamasV2
       end
     end
 
-    private def outcome_type(error : Kind) : Kind
-      key = "<join:#{error.name}>"
-      @types[key] ||= Kind.new(key, 1 + error.width, outcome: error,
-        variants: {"ok" => [Kind::Int], "error" => [error]})
+    private def outcome_type(error : Kind, success : Kind = Kind::Int) : Kind
+      key = "<join:#{success},#{error}>"
+      @types[key] ||= Kind.new(key, 1 + Math.max(success.width, error.width), outcome: error,
+        variants: {"ok" => [success], "error" => [error]})
     end
 
     # The runtime validates dynamic identity and parentage before it can
@@ -60,18 +72,19 @@ module AdamasV2
       reject(node, "a fallible race requires match or try") if error && !allow_outcome
       @has_race = true
       ids = tasks.map(&.code).join(", ")
-      output(node, error ? outcome_type(error) : Kind::Int) do |dst|
-        "ad_first_success(r, t, (const int[]){#{ids}}, #{tasks.size}, #{dst}, #{error.try(&.width) || 0});"
+      success = kind.result_type
+      output(node, error ? outcome_type(error, success) : success) do |dst|
+        "ad_first_success(r, t, (const int[]){#{ids}}, #{tasks.size}, #{dst}, #{success.width}, #{error.try(&.width) || 0});"
       end
     end
 
     # ad_join owns all waiting and cancellation rules. Only its successful
     # continuation may read the completed task, still in its owning group.
-    private def join_outcome(node : SyntaxNode, id : String, error : Kind) : Value
-      kind = outcome_type(error)
+    private def join_outcome(node : SyntaxNode, id : String, error : Kind, success : Kind) : Value
+      kind = outcome_type(error, success)
       dst = allocate(node, kind)
-      emit("ad_join(r, t, #{id}, #{dst + 1}, -1, 0);")
-      emit("ad_observe_join(r, t, #{id}, #{dst}, #{error.width});")
+      emit("ad_join(r, t, #{id}, #{dst + 1}, #{success.width}, -1);")
+      emit("ad_observe_join(r, t, #{id}, #{dst}, #{success.width}, #{error.width});")
       frame_value(dst, kind)
     end
 
@@ -95,11 +108,12 @@ module AdamasV2
       reject(node, "scheduled try requires a fallible join") unless source && !result.kind.settled?
       target = @frame.failure
       reject(node, "try requires an enclosing fallible worker") unless target
-      error = Value.new(result.words[1..], source)
+      error = Value.new(result.words[1, source.width], source)
       branch = reserve
       fail_worker(widen_error(node, error, target))
       @cases[branch] = "t->pc = #{result.code} ? #{branch + 1} : #{@cases.size};"
-      Value.new(result.words[1], Kind::Int)
+      success = result.kind.variants["ok"].first
+      Value.new(result.words[1, success.width], success)
     end
 
     # The first discriminator separates success from error, even when both
@@ -108,7 +122,7 @@ module AdamasV2
                                 bindings : Array(PatternBinding), names : Set(String)) : Pattern
       capture_error = kind.settled? && error && node.name == "error"
       if (node.kind.var? || node.kind.call?) && (node.name == "ok" || capture_error)
-        field = capture_error ? error.not_nil! : Kind::Int
+        field = capture_error ? error.not_nil! : kind.variants["ok"].first
         if node.call_form == CallForm::ParenthesizedDirect && node.child_count == 1
           arg = children(node).first
           bare = arg.kind.var? || (arg.kind.call? && arg.call_form == CallForm::Implicit)

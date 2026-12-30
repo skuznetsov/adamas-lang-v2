@@ -1,0 +1,14 @@
+fun bounded_tail(feed : BorrowedInt32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 4).uninitialized
+  previous = await feed.read_into(buffer)
+  if previous != 4 || buffer[1] != 22
+    return -1
+  end
+  # The length byte is consumed once, even if the payload arrives later.
+  count = await feed.read_into(buffer, feed.await_bytes(1))
+  if count != 1 || buffer[0] != 170
+    return -2
+  end
+  # The prior second byte must now be inaccessible.
+  buffer[count]
+end

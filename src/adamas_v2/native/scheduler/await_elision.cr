@@ -105,7 +105,7 @@ module AdamasV2
                           @tree.adamas_async_worker?(call.name)
       name = call.name.not_nil!
       worker = @workers[name]
-      return false if worker.task.failure || !worker.params.all? { |_, kind| kind.int? }
+      return false if !worker.task.result_type.int? || worker.task.failure || !worker.params.all? { |_, kind| kind.int? }
       plan.launches += 1
       return false if plan.launches >= 64
       return false unless children(call).all? { |arg| serial_node?(arg, plan, depth, fresh: true, scalar: scalar) }

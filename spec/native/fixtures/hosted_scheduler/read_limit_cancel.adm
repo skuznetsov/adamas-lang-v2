@@ -1,0 +1,14 @@
+fun read_limit_cancel(feed : BorrowedInt32) : Int32 no alloc
+  scope do
+    started = Channel(Int32).new
+    child = spawn do
+      buffer = StaticArray(UInt8, 4).uninitialized
+      started.send(1)
+      await feed.read_into(buffer, 2)
+    end
+    started.receive
+    yield_now()
+    child.cancel
+    99
+  end
+end

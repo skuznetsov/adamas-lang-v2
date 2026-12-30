@@ -1,0 +1,55 @@
+def gated_value(gate : Channel(Int32)) : Tuple(Int32, Bool) no alloc
+  word = gate.receive
+  return {word, true}
+end
+
+fun value_observers() : Int32 no alloc
+  scope do
+    gate = Channel(Int32).new
+    job = spawn gated_value(gate)
+    observer = spawn do
+      pair = job.join
+      if pair[1]
+        pair[0]
+      else
+        -1000
+      end
+    end
+    next_job = job.then { |pair| {pair[0] + 1, pair[1]} }
+    immediate = job.join_for(0, {9, false})
+    expired = job.join_for(2, {10, false})
+    if immediate[0] != 9 || immediate[1] || expired[0] != 10 || expired[1]
+      return -1
+    end
+    gate.send(20)
+    total = 0
+    listen do
+      on completed(job) do |row|
+        match row
+        when ok(value) then total += value[0]
+        when cancelled then return -2
+        end
+        break
+      end
+    end
+    cursor = Task.as_completed(next_job)
+    listen do
+      on completed(cursor) do |index, row|
+        match row
+        when ok(value) then
+          if index != 0 || !value[1]
+            return -3
+          end
+          total += value[0]
+        when cancelled then return -4
+        end
+        break
+      end
+    end
+    final = job.join_for(0, {-1, false})
+    if !final[1] || final[0] != 20
+      return -5
+    end
+    total + observer.join
+  end
+end

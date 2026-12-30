@@ -1,0 +1,241 @@
+enum ResultError
+  Bad(code : Int32)
+end
+
+struct Reading
+  getter count : Int32
+  getter valid : Bool
+  getter serial : UInt64
+
+  def initialize(@count : Int32, @valid : Bool, @serial : UInt64)
+  end
+end
+
+def tuple_value(value : Int32, delay_ms : Int32) : Tuple(Int32, Bool) no alloc
+  sleep_ms(delay_ms)
+  {value, value >= 0}
+end
+
+def bool_value(value : Bool, delay_ms : Int32) : Bool no alloc
+  sleep_ms(delay_ms)
+  value
+end
+
+async def record_value(value : Int32, delay_ms : Int32) : Reading no alloc
+  sleep_ms(delay_ms)
+  Reading.new(value, value >= 0, 4294967297_u64)
+end
+
+def maybe_record(value : Int32, delay_ms : Int32) : Reading fails ResultError no alloc
+  sleep_ms(delay_ms)
+  if value < 0
+    fail => ResultError::Bad(value)
+  end
+  Reading.new(value, true, 4294967297_u64)
+end
+
+def blocked_record(gate : Channel(Int32)) : Reading fails ResultError no alloc
+  value = gate.receive
+  Reading.new(value, true, 4294967297_u64)
+end
+
+def relay_record(value : Int32) : Reading fails ResultError no alloc
+  scope do
+    child = spawn maybe_record(value, 1)
+    result = try await child
+    result
+  end
+end
+
+def typed_values() : Int32 no alloc
+  scope do
+    pair_task = spawn tuple_value(41, 3)
+    flag_task = spawn bool_value(true, 1)
+    record_task = record_value(8, 2)
+
+    pair = await pair_task
+    flag = await flag_task
+    repeated = pair_task.join
+    record = await record_task
+    if pair[0] != 41 || !pair[1] || repeated[0] != pair[0] || !flag
+      return -1
+    end
+    if record.count != 8 || !record.valid || record.serial != 4294967297_u64
+      return -2
+    end
+    pair[0] + 1 + 1 + record.count + 1 + 1
+  end
+end
+
+def collect_values() : Int32 no alloc
+  scope do
+    gate = Channel(Int32).new
+    good = spawn maybe_record(31, 2)
+    bad = spawn maybe_record(-73, 1)
+    blocked = spawn blocked_record(gate)
+    yield_now()
+    blocked.cancel
+
+    rows = Task.all_settled({good, bad, blocked})
+    total = 0
+    match rows[0]
+    when ok(value) then total += value.count
+    when ResultError::Bad(code) then total += code
+    when cancelled then total -= 1000
+    end
+    match rows[1]
+    when ok(value) then total += value.count
+    when ResultError::Bad(code) then total += 0 - code
+    when cancelled then total -= 2000
+    end
+    match rows[2]
+    when ok(value) then total += value.count
+    when ResultError::Bad(code) then total += code
+    when cancelled then total += 300
+    end
+    total
+  end
+end
+
+def gated_record(gate : Channel(Int32)) : Reading no alloc
+  value = gate.receive
+  Reading.new(value, true, 4294967297_u64)
+end
+
+def completion_order() : Int32 no alloc
+  scope do
+    # Keep the first input pending until the second has been delivered.
+    gate = Channel(Int32).new
+    slow = spawn gated_record(gate)
+    fast = record_value(20, 2)
+    pending = Task.as_completed({slow, fast})
+    first = pending.next
+    gate.send(10)
+    second = pending.next
+    if first.index != 1 || second.index != 0 || pending.remaining != 0
+      return -1
+    end
+    total = 0
+    match first.result
+    when ok(value) then total += value.count * 100
+    when cancelled then return -2
+    end
+    match second.result
+    when ok(value) then total += value.count
+    when cancelled then return -3
+    end
+    total
+  end
+end
+
+def first_success_value() : Int32 no alloc
+  scope do
+    miss = spawn maybe_record(-5, 1)
+    winner = spawn maybe_record(42, 5)
+    match Task.first_success(miss, winner)
+    when ok(value) then value.count
+    when ResultError::Bad(code) then code
+    end
+  end
+end
+
+def propagated_value(value : Int32) : Int32 no alloc
+  scope do
+    job = spawn relay_record(value)
+    match await job
+    when ok(record) then
+      if record.valid && record.serial == 4294967297_u64
+        record.count + 2
+      else
+        -1
+      end
+    when ResultError::Bad(code) then 0 - code
+    end
+  end
+end
+
+def reused_slots() : Int32 no alloc
+  total = 0
+  round = 0
+  while round < 32
+    scope do
+      job = spawn tuple_value(round, 0)
+      value = await job
+      repeated = job.join
+      if value[0] != round || !value[1] || repeated[0] != round
+        return -1
+      end
+      total += value[0] + 1
+    end
+    round += 1
+  end
+  total
+end
+
+def unobserved_value() : Int32 no alloc
+  scope do
+    failed = spawn maybe_record(-91, 0)
+    yield_now()
+  end
+  0
+end
+
+def chained_record(value : Int32) : Int32 no alloc
+  scope do
+    source = spawn maybe_record(value, 1)
+    next_job = source.then { |row| Reading.new(row.count + 1, row.valid, row.serial) }
+    match await next_job
+    when ok(record) then
+      if record.valid && record.serial == 4294967297_u64
+        record.count
+      else
+        -1
+      end
+    when ResultError::Bad(code) then code
+    end
+  end
+end
+
+def all_failed() : Int32 no alloc
+  scope do
+    first = spawn maybe_record(-73, 5)
+    second = spawn maybe_record(-4, 1)
+    match Task.first_success(first, second)
+    when ok(value) then value.count
+    when ResultError::Bad(code) then code
+    end
+  end
+end
+
+fun results(mode : Int32, value : Int32) : Int32 no alloc
+  if mode == 0
+    worker = spawn typed_values()
+    worker.join
+  elsif mode == 1
+    worker = spawn collect_values()
+    worker.join
+  elsif mode == 2
+    worker = spawn completion_order()
+    worker.join
+  elsif mode == 3
+    worker = spawn first_success_value()
+    worker.join
+  elsif mode == 4
+    worker = spawn propagated_value(value)
+    worker.join
+  elsif mode == 5
+    worker = spawn reused_slots()
+    worker.join
+  elsif mode == 6
+    worker = spawn unobserved_value()
+    worker.join
+  elsif mode == 7
+    worker = spawn chained_record(value)
+    worker.join
+  elsif mode == 8
+    worker = spawn all_failed()
+    worker.join
+  else
+    -99
+  end
+end

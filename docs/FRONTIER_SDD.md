@@ -2,7 +2,8 @@
 
 The [experimental Adamas task frontier](#experimental-adamas-task-frontier)
 tracks structured concurrency independently of the compiler bootstrap.
-It covers lexical task scopes, typed worker failures, first-success races,
+The latest addition is [typed task results and bounded reads](#typed-worker-values).
+The scheduler supports lexical task scopes, typed worker failures, first-success races,
 scripted replay, ordered settlement, nested continuations, results in
 completion order, [scoped async workers](ADAMAS_SCHEDULER_SDD.md#async-workers),
 `await` and [typed event handlers](#typed-event-handling). The current
@@ -6973,6 +6974,58 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     The legacy label `registers` means A2 throughout this capture.
     SHA-256 `ca62ecdc7e1ca52ef2d5a2eb3330e2312a65920532a43f778e1b4842049a0dbd`.
     Refresh on source, target, toolchain, workload or protocol change.
+
+<a id="typed-worker-values"></a>
+
+67. **Typed task results and bounded block reads.** The
+    [product review](ADAMAS_PRODUCT_REVIEW.md) found two obstacles to a
+    framed reader. A worker could only return Int32. Three high samples
+    or a malformed byte after a one-sample report changed the first
+    answer because a block read could consume the next record.
+
+    [Named workers](ADAMAS_SCHEDULER_SDD.md#typed-worker-results) now
+    return self-contained scheduler values. An inferred handle preserves
+    both types through joins, continuations, races, ordered settlement,
+    completion cursors and listeners. A finished task reuses idle message
+    storage for a multiword value or failure. Tagged rows clear unused
+    words. Timed joins snapshot a typed fallback in the destination.
+    The existing FIFO and cancellation paths still control resumption.
+    Waking a joiner alone never observes a failure. The
+    [dirty-frame checks](../spec/native/fixtures/hosted_scheduler/scope_state.c)
+    exercise this distinction, both cancellation tags and adjacent words.
+
+    [Block reads](ADAMAS_SCHEDULER_SDD.md#reading-a-block) accept
+    `await feed.read_into(buffer, limit)`. The Int32 limit is evaluated
+    once and retained across retries. Values outside `1..capacity`
+    report INVALID before the block read consumes input. Omitting the
+    limit requests the full capacity. Only the latest prefix is readable.
+    The [reader](../spec/native/fixtures/hosted_scheduler/framed_regions.adm)
+    consumes a two-byte length and returns a typed report or error for
+    each of four streams. The [client](../spec/native/fixtures/hosted_scheduler/framed_regions.c)
+    issues two calls on the same streams. The first reports four clean
+    regions. The second finds a threshold crossing over a 256-byte
+    boundary, an invalid byte, a recovered incident and a premature EOF.
+    Replay also splits the header and checks the exact consumption mask.
+
+    On Darwin arm64, `crystal spec spec/native/adamas_scheduler*spec.cr`
+    with the test toolchain manifest covered 653 examples across 39 files
+    in four partitions. Debug and release native and replay clients
+    checked the protected exports with a heap observer. The
+    [Linux suite](../spec/native/adamas_scheduler_linux_spec.cr)
+    cross-compiled the same reader and checked ELF objects for x86-64
+    and AArch64 in both modes. It also rejected injected allocations
+    in the new result helpers. LLVM 22 initially put a stack guard outside
+    the AArch64 verifier's local window. Disabling tail calls in
+    `ad_copy_success` on that protected target restored the proof without
+    relaxing the verifier. Linux execution remains untested here.
+    Recheck when lowering, runtime, proof, target or toolchain changes.
+
+    The C result and anonymous worker remain Int32. Handles with other
+    success types have no explicit parameter or channel spelling yet.
+    The 64-word frame, by-value layout checks and 65,536-byte run bound
+    remain in force. No task, channel, descriptor or local read buffer may
+    escape inside a result. Check explicit handle types and multi-unit
+    decoding separately before widening this contract.
 
 A task starts at `spawn` or a direct async call. Waiting immediately
 after each launch serializes the workflow. Starting all requests before

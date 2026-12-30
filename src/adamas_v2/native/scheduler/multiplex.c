@@ -1,12 +1,13 @@
 #if AD_HAS_MUX
 /* Rebuild the descriptions at each wait. Handlers can reuse message[]
  * for sends and other blocking operations between waits. */
-static void ad_mux_arm(ad_task *t, int i, int kind, int slot, int meta, int width)
+static void ad_mux_arm(ad_task *t, int i, int kind, int slot, int meta, int width, int success)
 {
     AD_M_KIND(t, i) = kind;
     AD_M_SLOT(t, i) = slot;
     AD_M_META(t, i) = meta;
     AD_M_WIDTH(t, i) = width;
+    AD_M_SUCCESS(t, i) = success;
 }
 
 #if AD_HAS_TIMER
@@ -62,6 +63,7 @@ static void ad_mux_wait(ad_run *r, ad_task *t, int arms, int turn, int dst)
             break;
 #if AD_HAS_COMPLETIONS
         case AD_M_TASK:
+            if (!ad_local_valid(r, dst, 1 + ad_result_words(AD_M_SUCCESS(t, i), width))) return;
             if (!ad_settlement_child(r, t, id, width)) return;
             break;
         case AD_M_CURSOR:
@@ -183,11 +185,11 @@ static int ad_mux_scan(ad_run *r, ad_task *t, uint64_t *next, int commit)
             break;
 #if AD_HAS_COMPLETIONS
         case AD_M_TASK:
-            ad_settlement_row(&r->tasks[t->v[slot]], &t->v[t->dst], AD_M_WIDTH(t, i));
+            ad_settlement_row(&r->tasks[t->v[slot]], &t->v[t->dst], AD_M_SUCCESS(t, i), AD_M_WIDTH(t, i));
             t->v[slot] = -1;
             break;
         case AD_M_CURSOR:
-            if (!ad_next_completed(r, t, slot, AD_M_META(t, i), t->dst, AD_M_WIDTH(t, i))) return 0;
+            if (!ad_next_completed(r, t, slot, AD_M_META(t, i), t->dst, AD_M_SUCCESS(t, i), AD_M_WIDTH(t, i))) return 0;
             break;
 #endif
 #if AD_HAS_TIMER

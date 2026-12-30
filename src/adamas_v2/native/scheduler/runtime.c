@@ -250,6 +250,7 @@ static void ad_buffer_init(ad_run *r, ad_task *t, int capacity)
         return;
     }
     t->read_count = 0;
+    t->read_limit = 0;
     /* Re-entering the same declaration invalidates the prior prefix. */
     if (t->read_capacity == capacity) return;
     words = (capacity + 3) / 4;
@@ -281,7 +282,7 @@ static void ad_buffer_release(ad_run *r, ad_task *t)
         }
     }
     r->read_words -= words;
-    t->read_capacity = t->read_count = 0;
+    t->read_capacity = t->read_count = t->read_limit = 0;
 }
 
 /* A private turn passes a compiler-allocated word or its loop local.
@@ -678,6 +679,29 @@ static void ad_scope_abort(ad_run *r, ad_task *t, int count)
 static void ad_race_decide(ad_run *r, ad_task *t);
 #endif
 
+/* Each consumer knows the exact width of the statically typed success.
+ * A completed task has no pending transfer. Its idle message words hold
+ * either an immutable wide value or the error until the scope releases it.
+ * Joining a failure must not observe it before the continuation runs. */
+#if defined(__linux__) && defined(__aarch64__) && AD_NO_ALLOC
+/* An LLVM 22 tail call to ad_copy can separate the stack guard branch
+ * from its comparison beyond the ELF verifier's local proof window. */
+__attribute__((disable_tail_calls))
+#endif
+static void ad_copy_success(const ad_task *child, int32_t *dst, int success)
+{
+#if AD_HAS_FAILURE
+    if (child->failure_width) return;
+#endif
+    if (success == 1) *dst = child->result;
+    else ad_copy(dst, child->message, success);
+}
+
+static int ad_result_words(int success, int failure)
+{
+    return success > failure ? success : failure;
+}
+
 static void ad_finish(ad_run *r, ad_task *t, int32_t result)
 {
     int i, id = (int)(t - r->tasks);
@@ -702,7 +726,7 @@ static void ad_finish(ad_run *r, ad_task *t, int32_t result)
             ad_wake(r, waiter);
 #endif
         if (waiter->state == AD_JOIN && waiter->join_id == id) {
-            waiter->v[waiter->dst] = result;
+            ad_copy_success(t, &waiter->v[waiter->dst], waiter->width);
             ad_wake(r, waiter);
         }
     }
@@ -715,6 +739,12 @@ static void ad_finish(ad_run *r, ad_task *t, int32_t result)
 #endif
 }
 
+static void ad_finish_value(ad_run *r, ad_task *t, const int32_t *payload, int success)
+{
+    ad_copy(t->message, payload, success);
+    ad_finish(r, t, 0);
+}
+
 #if AD_HAS_FAILURE
 static void ad_finish_error(ad_run *r, ad_task *t, const int32_t *payload, int width)
 {
@@ -723,11 +753,12 @@ static void ad_finish_error(ad_run *r, ad_task *t, const int32_t *payload, int w
     ad_finish(r, t, 0);
 }
 
-/* The ordinary join already delivered the success word at dst + 1.
+/* The ordinary join already delivered the success value at dst + 1.
  * A failed task retains the original payload even after the first join. */
-static void ad_observe_join(ad_run *r, ad_task *t, int id, int dst, int width)
+static void ad_observe_join(ad_run *r, ad_task *t, int id, int dst, int success, int width)
 {
-    if (id < 0 || id >= r->count || dst < 0 || width < 1 || width >= AD_LOCALS - dst) {
+    if (id < 0 || id >= r->count || !ad_local(dst) || width < 1 || success < 1 ||
+        ad_result_words(success, width) >= AD_LOCALS - dst) {
         ad_fail(r, AD_INVALID, id);
         return;
     }
@@ -741,12 +772,15 @@ static void ad_observe_join(ad_run *r, ad_task *t, int id, int dst, int width)
         ad_copy(&t->v[dst + 1], target->message, width);
         target->observed = 1;
     }
+    int used = target->failure_width ? width : success;
+    int padding = ad_result_words(success, width) - used;
+    if (padding) ad_zero(&t->v[dst + 1 + used], (size_t)padding * sizeof(int32_t));
 }
 #endif
 
 #if AD_HAS_RACE
-/* An AD_RACE task borrows its idle channel arm list and I/O width.
- * Width zero means a plain Int32 result, otherwise it is the error width. */
+/* AD_RACE borrows the idle channel arm list and payload width for
+ * success, and the idle I/O width for the optional error domain. */
 static void ad_race_decide(ad_run *r, ad_task *t)
 {
     int i, pending = 0, winner = -1;
@@ -779,25 +813,31 @@ static void ad_race_decide(ad_run *r, ad_task *t)
     t->state = AD_RUNNING;
     if (winner >= 0) {
         losers &= ~ad_bit(winner);
-        if (t->width) t->v[t->dst] = 0;
-        t->v[t->dst + (t->width != 0)] = r->tasks[winner].result;
+        if (t->width) {
+            t->v[t->dst] = 0;
+            if (t->width > t->message_width)
+                ad_zero(&t->v[t->dst + 1 + t->message_width],
+                        (size_t)(t->width - t->message_width) * sizeof(int32_t));
+        }
+        ad_copy_success(&r->tasks[winner], &t->v[t->dst + (t->width != 0)], t->message_width);
     }
 #if AD_HAS_FAILURE
     else {
         /* All failed. Argument order, not timing, selects the error. */
-        ad_observe_join(r, t, t->ids[0], t->dst, t->width);
+        ad_observe_join(r, t, t->ids[0], t->dst, t->message_width, t->width);
     }
 #endif
     ad_cancel_tree(r, losers);
     if (!r->error) ad_wake(r, t);
 }
 
-static void ad_first_success(ad_run *r, ad_task *t, const int *ids, int arms, int dst, int width)
+static void ad_first_success(ad_run *r, ad_task *t, const int *ids, int arms, int dst, int success, int width)
 {
     int i, owner = (int)(t - r->tasks);
     uint64_t seen = 0;
     if (!t->active || !ids || arms < 2 || arms > AD_ARMS ||
-        !ad_local(dst) || width < 0 || width >= AD_LOCALS - dst) {
+        !ad_local(dst) || success < 1 || width < 0 ||
+        ad_result_words(success, width) > AD_LOCALS - dst - (width != 0)) {
         ad_fail(r, AD_INVALID, 0);
         return;
     }
@@ -819,6 +859,7 @@ static void ad_first_success(ad_run *r, ad_task *t, const int *ids, int arms, in
     t->arms = arms;
     t->dst = dst;
     t->width = width;
+    t->message_width = success;
     t->state = AD_RACE;
     ad_race_decide(r, t);
 }
@@ -827,11 +868,11 @@ static void ad_first_success(ad_run *r, ad_task *t, const int *ids, int arms, in
 #if AD_HAS_CONTINUATION
 /* A continuation is an ordinary sibling with one extra entry step. Never
  * run user code on the predecessor's stack or retain a pointer to its frame. */
-static void ad_then(ad_run *r, ad_task *t, int id, int dst, int width, int next)
+static void ad_then(ad_run *r, ad_task *t, int id, int dst, int success, int width, int next)
 {
     int self = (int)(t - r->tasks);
     if (id <= 0 || id >= r->count || id == self || !t->group ||
-        !ad_local(dst) || width < 0 || width >= AD_LOCALS) {
+        !ad_local(dst) || success < 1 || success > AD_LOCALS - dst || width < 0 || width >= AD_LOCALS) {
         ad_fail(r, AD_INVALID, id);
         return;
     }
@@ -860,7 +901,7 @@ static void ad_then(ad_run *r, ad_task *t, int id, int dst, int width, int next)
         return;
     }
 #endif
-    t->v[dst] = source->result;
+    ad_copy_success(source, &t->v[dst], success);
     t->pc = next;
 }
 #endif
@@ -887,9 +928,9 @@ static ad_task *ad_settlement_child(ad_run *r, ad_task *t, int id, int width)
 
 /* Only delivery observes a failure. Scanning pending positions and
  * validating a new cursor must leave the scope's error check intact. */
-static void ad_settlement_row(ad_task *child, int32_t *row, int width)
+static void ad_settlement_row(ad_task *child, int32_t *row, int success, int width)
 {
-    ad_zero(row, (size_t)(width ? width + 1 : 2) * sizeof(*row));
+    ad_zero(row, (size_t)(1 + ad_result_words(success, width)) * sizeof(*row));
     if (child->state == AD_STOPPED) {
         row[0] = width ? 2 : 1;
 #if AD_HAS_FAILURE
@@ -899,21 +940,21 @@ static void ad_settlement_row(ad_task *child, int32_t *row, int width)
         child->observed = 1;
 #endif
     } else {
-        row[1] = child->result;
+        ad_copy_success(child, row + 1, success);
     }
 }
 #endif
 
 #if AD_HAS_SETTLEMENT
 /* All children remain runnable while the collector waits on one live member. */
-static int ad_all_settled(ad_run *r, ad_task *t, const int *ids, int count, int dst, int width)
+static int ad_all_settled(ad_run *r, ad_task *t, const int *ids, int count, int dst, int success, int width)
 {
     int i, pending = -1;
-    if (!ids || count <= 0 || !ad_local(dst) || width < 0 || width >= AD_LOCALS) {
+    if (!ids || count <= 0 || !ad_local(dst) || success < 1 || success >= AD_LOCALS || width < 0 || width >= AD_LOCALS) {
         ad_fail(r, AD_INVALID, 0);
         return 0;
     }
-    int stride = width ? width + 1 : 2;
+    int stride = 1 + ad_result_words(success, width);
     if (count > (AD_LOCALS - dst) / stride) {
         ad_fail(r, AD_INVALID, count);
         return 0;
@@ -930,7 +971,7 @@ static int ad_all_settled(ad_run *r, ad_task *t, const int *ids, int count, int 
         return 0;
     }
     for (i = 0; i < count; ++i)
-        ad_settlement_row(&r->tasks[ids[i]], &t->v[dst + i * stride], width);
+        ad_settlement_row(&r->tasks[ids[i]], &t->v[dst + i * stride], success, width);
     return 1;
 }
 #endif
@@ -949,10 +990,10 @@ static void ad_as_completed(ad_run *r, ad_task *t, const int *ids, int count, in
     }
 }
 
-static int ad_next_completed(ad_run *r, ad_task *t, int base, int count, int dst, int width)
+static int ad_next_completed(ad_run *r, ad_task *t, int base, int count, int dst, int success, int width)
 {
     if (!ad_local(base) || count <= 0 || count >= AD_LOCALS - base || !ad_local(dst) ||
-        width < 0 || width >= AD_LOCALS || (width ? width + 1 : 2) >= AD_LOCALS - dst ||
+        success < 1 || width < 0 || ad_result_words(success, width) > AD_LOCALS - dst - 2 ||
         t->v[base] <= 0 || t->v[base] > count) {
         ad_fail(r, AD_INVALID, count);
         return 0;
@@ -978,18 +1019,18 @@ static int ad_next_completed(ad_run *r, ad_task *t, int base, int count, int dst
         return 0;
     }
     t->v[dst] = index;
-    ad_settlement_row(first, &t->v[dst + 1], width);
+    ad_settlement_row(first, &t->v[dst + 1], success, width);
     ids[index] = 0;
     --t->v[base];
     return 1;
 }
 #endif
 
-static void ad_join(ad_run *r, ad_task *t, int id, int dst, int32_t ms, int32_t fallback)
+static void ad_join(ad_run *r, ad_task *t, int id, int dst, int success, int32_t ms)
 {
     ad_task *target;
     if (id < 0 || id >= r->count || id == (int)(t - r->tasks) ||
-        !ad_local(dst) || ms < -1) {
+        !ad_local(dst) || success < 1 || success > AD_LOCALS - dst || ms < -1) {
         ad_fail(r, AD_INVALID, 0);
         return;
     }
@@ -997,15 +1038,14 @@ static void ad_join(ad_run *r, ad_task *t, int id, int dst, int32_t ms, int32_t 
     if (target->state == AD_FREE) {
         ad_fail(r, AD_INVALID, id);
     } else if (target->state == AD_DONE) {
-        t->v[dst] = target->result;
+        ad_copy_success(target, &t->v[dst], success);
     } else if (target->state == AD_STOPPED) {
         ad_fail(r, AD_CANCELLED, id);
-    } else if (ms == 0) {
-        t->v[dst] = fallback;
-    } else {
+    } else if (ms != 0) {
+        /* Timed joins already own a typed fallback snapshot at dst. */
         if (!ad_deadline(r, t, ms))
             return;
-        t->fallback = fallback;
+        t->width = success;
         t->dst = dst;
         t->join_id = id;
         t->state = AD_JOIN;
@@ -1088,9 +1128,10 @@ static void ad_read_progress(ad_run *r, ad_task *t)
     unsigned char *data = bytes;
     int limit = t->width - t->have;
     if (!t->width) {
-        limit = t->read_capacity;
-        if (limit < 1 || limit > 4096 || t->read_base < AD_POOL_WORDS - r->read_words ||
-            t->read_base > AD_POOL_WORDS - (limit + 3) / 4) {
+        limit = t->read_limit;
+        if (t->read_capacity < 1 || t->read_capacity > 4096 || limit < 1 || limit > t->read_capacity ||
+            t->read_base < AD_POOL_WORDS - r->read_words ||
+            t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4) {
             ad_fail(r, AD_INVALID, id);
             return;
         }
@@ -1158,15 +1199,20 @@ static void ad_read_progress(ad_run *r, ad_task *t)
 }
 
 #if AD_HAS_READ_BUFFER
-static void ad_read_into(ad_run *r, ad_task *t, int id, int dst)
+static void ad_read_into(ad_run *r, ad_task *t, int id, int dst, int limit)
 {
     if (!ad_io_owned(r, t, id)) return;
     if (!(ad_slot_access(id) & 1) || !ad_local(dst)) {
         ad_fail(r, AD_INVALID, id);
         return;
     }
+    if (t->read_capacity < 1 || t->read_capacity > 4096 || limit < 1 || limit > t->read_capacity) {
+        ad_fail(r, AD_INVALID, limit);
+        return;
+    }
     t->io_id = id;
     t->dst = dst;
+    t->read_limit = limit;
     t->width = t->have = t->read_count = 0;
     t->state = AD_READ;
     ad_read_progress(r, t);
@@ -1281,8 +1327,6 @@ static uint64_t ad_expire(ad_run *r)
                 if (t->receive_mode != AD_RECV_LISTEN)
                     ad_copy(&t->v[t->dst], t->message, t->message_width);
                 t->selected = -1;
-            } else if (t->state == AD_JOIN) {
-                t->v[t->dst] = t->fallback;
             } else if (t->state == AD_SEND) {
                 t->v[t->dst] = 0;
             }

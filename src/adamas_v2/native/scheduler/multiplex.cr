@@ -40,7 +40,7 @@ module AdamasV2
           reject(arg, "completed requires a task or completion cursor") unless value.kind.task?
           kind = "AD_M_TASK"
           layout = "0, #{value.kind.failure.try(&.width) || 0}"
-          fields = [settlement_type(value.kind.failure)]
+          fields = [settlement_type(value.kind)]
         end
         slot = allocate(arg)
         emit("t->v[#{slot}] = #{value.code};")
@@ -73,7 +73,8 @@ module AdamasV2
         if source.kind.in?("AD_M_READ", "AD_M_WRITE")
           descriptor_access(source.body, source.slot, source.kind == "AD_M_WRITE")
         end
-        setup << "ad_mux_arm(t, #{i}, #{source.kind}, #{source.slot}, #{source.layout}); "
+        success = source.kind.in?("AD_M_TASK", "AD_M_CURSOR") ? source.fields.last.variants["ok"].first.width : 0
+        setup << "ad_mux_arm(t, #{i}, #{source.kind}, #{source.slot}, #{source.layout}, #{success}); "
       end
       dst = @frame.slots
       sources.max_of { |s| s.fields.sum(&.width) }.times { allocate(call) }

@@ -12,15 +12,16 @@ module AdamasV2
     getter? indexed : ::Bool
     getter? handles : ::Bool
     getter failure : SchedulerValueType?
+    getter success : SchedulerValueType?
     getter outcome : SchedulerValueType?
     getter? settled : ::Bool
     getter completion_row : SchedulerValueType?
 
     def initialize(@name : String, @width = 1, *, @element = nil, @fields = [] of SchedulerValueType,
                    @variants = {} of String => Array(SchedulerValueType), @indexed = false,
-                   @alternatives = [] of SchedulerValueType, @failure = nil, @outcome = nil, @settled = false,
+                   @alternatives = [] of SchedulerValueType, @failure = nil, @success = nil, @outcome = nil, @settled = false,
                    @completion_row = nil)
-      @handles = @name == "Task" || !@failure.nil? || !@element.nil? || !@completion_row.nil? ||
+      @handles = task? || !@element.nil? || !@completion_row.nil? ||
                  @fields.any?(&.handles?) ||
                  @variants.any? { |_, fields| fields.any?(&.handles?) } || @alternatives.any?(&.handles?)
     end
@@ -45,7 +46,11 @@ module AdamasV2
     end
 
     def task? : ::Bool
-      self == Task || !@failure.nil?
+      @name == "Task" || !@failure.nil? || !@success.nil?
+    end
+
+    def result_type : SchedulerValueType
+      @success || Int
     end
 
     def unit? : ::Bool

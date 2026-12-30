@@ -31,13 +31,16 @@ module AdamasV2
 
     private def read_into(node : SyntaxNode) : Value
       args = children(node)
-      reject(node, "await read_into requires one task-local byte buffer") unless args.size == 2 && read_buffer?(args.last)
+      reject(node, "await read_into requires a task-local byte buffer and optional Int32 limit") unless args.size.in?(2..3) && read_buffer?(args[1])
       receiver = args.first
       object = expression(receiver)
       reject(receiver, "await read_into requires a descriptor") unless object.kind.descriptor?
+      limit = args.size == 3 ? integer(args[2]) : "t->read_capacity"
+      # The bound can suspend or transfer the receiver descriptor. Record the
+      # read only after both operands have been lowered.
       descriptor_access(receiver, object.descriptor_slot.not_nil!, false)
       @has_read = true
-      value = output(node) { |dst| "ad_read_into(r, t, #{object.code}, #{dst});" }
+      value = output(node) { |dst| "ad_read_into(r, t, #{object.code}, #{dst}, #{limit});" }
       @read_resumes << @cases.size
       value
     end

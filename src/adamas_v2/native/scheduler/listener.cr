@@ -34,7 +34,7 @@ module AdamasV2
     end
 
     private def listen(call : SyntaxNode, block : SyntaxNode, tail : Bool) : Nil
-      reject(call, "scheduled functions must produce Int32") if tail && @frame.typed_result?
+      reject(call, "scheduled functions must produce #{@frame.result_type}") if tail && @frame.typed_result?
       listener_block(block)
       return multiplex(call, block, tail) if call.child_count == 0
       unless call.child_count == 1 && block.block_parameters.empty?

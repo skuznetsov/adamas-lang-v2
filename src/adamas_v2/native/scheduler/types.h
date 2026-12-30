@@ -83,12 +83,11 @@ typedef struct {
 #endif
     int io_id, width, have;
 #if AD_HAS_READ_BUFFER
-    int read_base, read_capacity, read_count;
+    int read_base, read_capacity, read_count, read_limit;
 #endif
     uint32_t prefix;
     uint64_t deadline, ticket;
     int ids[AD_ARMS], arms, selected, rotation, receive_mode, message_width;
-    int32_t fallback;
 } ad_task;
 typedef struct {
     int capacity, head, size, closed, tag, width, offset;
@@ -156,11 +155,12 @@ static void ad_copy(int32_t *dst, const int32_t *src, int width)
  * words for the immutable descriptions of up to eight sources. */
 enum { AD_M_CHANNEL, AD_M_TASK, AD_M_CURSOR, AD_M_READ, AD_M_WRITE,
        AD_M_AFTER, AD_M_EVERY, AD_M_IDLE };
-#define AD_M_KIND(t, i)  ((t)->message[4 * (i)])
-#define AD_M_SLOT(t, i)  ((t)->message[4 * (i) + 1])
-#define AD_M_META(t, i)  ((t)->message[4 * (i) + 2])
-#define AD_M_WIDTH(t, i) ((t)->message[4 * (i) + 3])
-_Static_assert(4 * AD_ARMS <= AD_LOCALS, "listener scratch capacity");
+#define AD_M_KIND(t, i)  ((t)->message[5 * (i)])
+#define AD_M_SLOT(t, i)  ((t)->message[5 * (i) + 1])
+#define AD_M_META(t, i)  ((t)->message[5 * (i) + 2])
+#define AD_M_WIDTH(t, i) ((t)->message[5 * (i) + 3])
+#define AD_M_SUCCESS(t, i) ((t)->message[5 * (i) + 4])
+_Static_assert(5 * AD_ARMS <= AD_LOCALS, "listener scratch capacity");
 static int ad_mux_parked(ad_task *t) {
     return t->state == AD_RECV && t->receive_mode == AD_RECV_MUX;
 }
@@ -189,7 +189,7 @@ static void ad_wake(ad_run *r, ad_task *t);
 static int ad_deadline(ad_run *r, ad_task *t, int32_t ms);
 static void ad_spawn(ad_run *r, ad_task *t, int pc, int dst, uint64_t move_mask);
 static void ad_finish(ad_run *r, ad_task *t, int32_t result);
-static void ad_join(ad_run *r, ad_task *t, int id, int dst, int32_t ms, int32_t fallback);
+static void ad_join(ad_run *r, ad_task *t, int id, int dst, int success, int32_t ms);
 static void ad_cancel(ad_run *r, ad_task *t, int id);
 static void ad_sleep(ad_run *r, ad_task *t, int32_t ms);
 #if AD_HAS_READ

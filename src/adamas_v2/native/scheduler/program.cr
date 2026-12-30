@@ -26,6 +26,7 @@ module AdamasV2
       property moved = Set(Int32).new
       property depth = 0
       property? typed_result = false
+      property result_type = Kind::Int
       property read_buffer : String?
       property failure : Kind?
       property await_target : AwaitTarget?
@@ -193,6 +194,7 @@ module AdamasV2
         @scope_name = name
         @frame = frame_for(worker.params, worker.node)
         @frame.failure = worker.task.failure
+        @frame.result_type = worker.task.result_type
         jump(worker.entry, @cases.size)
         statements(function_body(worker.node), true, worker.node)
       end
@@ -249,8 +251,9 @@ module AdamasV2
         reject(node, "expected a scheduled worker with a fails clause") unless marker && marker.kind.failure_restriction?
         task = worker_task(marker)
       end
-      reject(node, "scheduled functions must return Int32") unless !items.empty? && path?(items.last, "Int32")
-      items.pop
+      result = items.pop?
+      reject(node, "scheduled functions must return Int32") unless result && (!exported || path?(result, "Int32"))
+      task = with_result(result, task, resolve_type(result)) unless exported
       names = Set(String).new
       params = items.map do |param|
         expected = fallible ? param.kind.method_parameter? : param.kind.parameter?
@@ -367,7 +370,7 @@ module AdamasV2
 
     # A normal tail drains inner scopes before publishing the result. The
     # owner's frame remains intact across waits, including temporary words.
-    private def finish(value : String) : Nil
+    private def finish(value : String | Value) : Nil
       @frame.scopes.size.times { emit("ad_scope_leave(r, t);") }
       complete_worker(value)
     end
@@ -390,7 +393,7 @@ module AdamasV2
 
     private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Nil
       if tail && nodes.empty?
-        reject(owner, "scheduled functions must produce Int32") if @frame.typed_result?
+        reject(owner, "scheduled functions must produce #{@frame.result_type}") if @frame.typed_result?
         finish("0")
       end
       nodes.each_with_index do |node, i|
@@ -491,7 +494,7 @@ module AdamasV2
         return
       when .while?, .until?
         @has_loop = true
-        reject(node, "scheduled functions must produce Int32") if tail && @frame.typed_result?
+        reject(node, "scheduled functions must produce #{@frame.result_type}") if tail && @frame.typed_result?
         start = @cases.size
         @frame.depth += 1
         test = condition(parts[0])
@@ -526,8 +529,8 @@ module AdamasV2
         @frame.slots = base
         return
       when .return?
-        reject(node, "a scheduled return requires one Int32") unless parts.size == 1
-        result = integer(parts[0])
+        reject(node, "a scheduled return requires one #{@frame.result_type}") unless parts.size == 1
+        result = typed_value(parts[0], @frame.result_type)
         unwind = @frame.scopes.empty? ? "" : "ad_scope_abort(r, t, #{@frame.scopes.size}); "
         complete_worker(result, unwind)
         @frame.slots = base
@@ -584,9 +587,13 @@ module AdamasV2
         @frame.slots = base
       end
       if tail
-        reject(node, "scheduled functions must produce Int32") if @frame.typed_result? && !value.kind.int?
-        reject(node, "scheduled task results must be Int32") unless value.kind.int? || value.kind.unit?
-        finish(value.code)
+        if @frame.typed_result?
+          reject(node, "scheduled functions must produce Int32") if @frame.result_type.int? && !value.kind.int?
+          finish(coerce(node, value, @frame.result_type))
+        else
+          reject(node, "scheduled task results must be Int32") unless value.kind.int? || value.kind.unit?
+          finish(value.code)
+        end
       end
     end
   end

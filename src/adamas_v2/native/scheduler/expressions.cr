@@ -195,9 +195,10 @@ module AdamasV2
       reject(node, "await requires a task handle") unless task.kind.task?
       if failure = task.kind.failure
         reject(node, "a fallible #{node.name} requires match or try") unless allow_outcome
-        return join_outcome(node, task.code, failure)
+        return join_outcome(node, task.code, failure, task.kind.result_type)
       end
-      output(node) { |dst| "ad_join(r, t, #{task.code}, #{dst}, -1, 0);" }
+      success = task.kind.result_type
+      output(node, success) { |dst| "ad_join(r, t, #{task.code}, #{dst}, #{success.width}, -1);" }
     end
 
     private def receiver_call(node : SyntaxNode, receiver : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool) : Value
@@ -278,8 +279,12 @@ module AdamasV2
         end
         if node.name == "join_for" && args.size == 2
           ms = timeout(args.first)
-          fallback = integer(args.last)
-          return output(node) { |dst| "#{guard_timeout(ms)}ad_join(r, t, #{id}, #{dst}, #{ms}, #{fallback});" }
+          success = object.kind.result_type
+          fallback = typed_value(args.last, success)
+          # A successful join overwrites the snapshot. Timeout leaves it intact.
+          return output(node, success) do |dst|
+            "#{guard_timeout(ms)}#{assign_value(dst, fallback)}ad_join(r, t, #{id}, #{dst}, #{success.width}, #{ms});"
+          end
         end
         return effect("ad_cancel(r, t, #{id});") if node.name == "cancel" && args.empty?
       when .descriptor?
@@ -347,10 +352,11 @@ module AdamasV2
         @has_continuation = true
         @frame.typed_result = true
         @frame.failure = source.kind.failure
-        slot = allocate(block)
-        @frame.locals[block.block_parameters.first.name] = Local.new(slot, Kind::Int)
+        success = @frame.result_type = source.kind.result_type
+        slot = allocate(block, success)
+        @frame.locals[block.block_parameters.first.name] = Local.new(slot, success)
         width = source.kind.failure.try(&.width) || 0
-        @cases << "ad_then(r, t, #{source.code}, #{slot}, #{width}, #{@cases.size + 1});"
+        @cases << "ad_then(r, t, #{source.code}, #{slot}, #{success.width}, #{width}, #{@cases.size + 1});"
       end
       statements(children(block).flat_map { |part| sequence(part) }, true, block)
       transfer = @frame.used

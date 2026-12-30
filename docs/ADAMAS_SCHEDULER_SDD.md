@@ -307,7 +307,7 @@ channel to belong to the sender's current scope, checked before transfer
 It prevents an older channel retaining an index across reclamation.
 An ordinary scalar message can still cross a scope boundary.
 
-A scope in tail position can produce an Int32 after draining its members.
+A scope in tail position can produce the declared result after draining its members.
 The block is not a general value expression. A typed tail that exits via
 `scope.cancel` lacks a result and is rejected. Inside an anonymous child
 a captured task can be cancelled, but the enclosing owner's lexical
@@ -324,6 +324,39 @@ ready entries and retains the order of runnable siblings. It also compacts
 surviving FIFOs in buffer order. No task retains a pool pointer across a
 step. A spawned task in a fresh or reused slot gets all parent locals and a
 [reset of all remaining fields](#initializing-run-storage) before it can run.
+
+## Typed worker results
+
+A named worker returns a self-contained value. For example, a decoder
+can return a count and a flag without encoding both in a single integer.
+
+```crystal
+def gated_value(gate : Channel(Int32)) : Tuple(Int32, Bool) no alloc
+  word = gate.receive
+  return {word, true}
+end
+```
+
+In the [observer example](../spec/native/fixtures/hosted_scheduler/value_observers.adm)
+a waiting sibling, a continuation, a listener and a late join all receive
+their own copies. The [four-stream reader](../spec/native/fixtures/hosted_scheduler/framed_regions.adm)
+returns a `Report` struct or a `FeedError`. Its caller can match each row
+of `Task.all_settled` and read `report.incidents` and `report.active`.
+
+- Named `def` and `async def` workers use the existing
+  [by-value layouts](ADAMAS_SCHEDULER_CHANNELS_SDD.md). The result must
+  fit the task frame. A result cannot contain handles, a descriptor or
+  a task-local read buffer, even inside an aggregate.
+- The compiler infers both success and failure types at launch. The
+  spelling `Task` still means an Int32 success, and `Task(E)` adds a
+  failure domain to that Int32. Handles with other success types can
+  be bound locally and captured. They have no explicit parameter or
+  channel type spelling yet. Anonymous tasks and the C export keep
+  their Int32 result.
+- Joins, races, settlement, completion cursors and listeners use the
+  declared type. A batch requires identical success and failure types,
+  even when the layouts have equal size. A continuation preserves both.
+  Immediate-await elision remains restricted to Int32 results.
 
 ## Typed worker failures
 
@@ -365,19 +398,19 @@ For inputs 41, -1 and -73 this export returns OK with values 42, 17 and
 -73. The last two values are the caller's recovery policy. The worker
 retains a tagged failure even when its payload equals a possible success.
 
-- The worker's success type is Int32. Its `fails` clause accepts Int32,
+- A worker's `fails` clause accepts Int32,
   Bool or a set of distinct declared error enums with implicit ordinals
   and bounded scalar or nested enum payloads. The
   [declared domain checker](../src/adamas_v2/native/declared_failure_domain.cr)
   checks the set before layout normalization. Handles cannot escape in an
-  error. A typed task handle has type `Task(E)`, including inside a channel
-  or a captured aggregate. A plain `Task` cannot erase that type.
+  error. For Int32 success, `Task(E)` retains the error type even inside a
+  channel or captured aggregate. A plain `Task` cannot erase that type.
 - Match a fallible join directly. Cover success with `ok` or `ok(value)`
   and all errors with patterns or a final `else`. A guarded arm alone
   cannot establish coverage. Bindings are read-only. A bare fallible spawn,
   a bare fallible join and a timed fallible join are rejected.
 - Inside a fallible named worker or a [fallible continuation](#nested-continuations),
-  `try job.join` yields the success word or propagates the error.
+  `try job.join` yields the success value or propagates the error.
   The receiving task must admit every possible
   source error. Widening an enum set preserves the owner and variant,
   remaps the set tag and clears padding. Propagation cancels the scopes
@@ -392,22 +425,23 @@ retains a tagged failure even when its payload equals a possible success.
   overflow, I/O and cleanup failures retain their run-wide statuses.
 
 The [lowering](../src/adamas_v2/native/scheduler/failures.cr) keeps a
-private outcome tag followed by either the success word or the complete
-error in the joiner's frame. A finished worker reuses its suspended
-message buffer for the immutable error. The two per-task fields for
-width and observation are enabled by a fallible worker or a `Task(E)`
-type. With scopes and timers enabled on Darwin arm64, this raises
-`sizeof(ad_run)` from 60,744 to 61,256 bytes. Every build checks the
-65,536-byte limit on that structure. The 64-word frame limit includes
-live locals, the outcome and temporaries.
+private tag followed by space for the larger of the success and error
+payloads. It clears unused words before exposing a tagged value. A
+finished worker retains a one-word success in its scalar slot and reuses
+its idle message storage for a wider success or a typed error. Waking a
+joiner preserves the separate step that observes a failure. Cancellation
+before that step can still leave a failure unobserved.
+
+Every build checks the 65,536-byte limit on `ad_run`. The 64-word frame
+limit includes live locals, the outcome tag, payload and temporaries.
 The exported result layout and status numbers are unchanged.
 
 ## Async workers
 
-An `async def` declares an `Int32` success value and optionally a
-`fails` domain. A direct call evaluates its arguments and immediately
-schedules one child in the current `scope`. The caller receives a `Task`
-or `Task(E)`. Use [await](#awaiting-a-task) where the value is needed.
+An `async def` declares a success type and optionally a `fails` domain.
+A direct call evaluates its arguments and immediately schedules one
+child in the current `scope`. The caller receives a typed task handle.
+Use [await](#awaiting-a-task) where the value is needed.
 A direct call has the same observable behavior and [no alloc checks](ADAMAS_SCHEDULER_CHANNELS_SDD.md#scope-of-no-alloc)
 as an explicit `spawn` of an ordinary worker. The compiler can
 [remove intermediate tasks](#eliding-immediate-awaits) in a serial
@@ -690,7 +724,8 @@ end
   when both receiving a handle and waiting for it suspend the caller.
   For example, `match await handles.receive` consumes one message.
   The operand can also launch a child or register a continuation.
-- A plain task produces an Int32. On `Task(E)`, `match await` must cover
+- Awaiting an infallible task yields its declared result. For a fallible
+  task, `match await` must cover
   success and all errors. A fallible worker or continuation can use
   `try await` when its declared domain admits every error. A cancelled
   task, overflow and cleanup failures keep their run-wide statuses.
@@ -730,7 +765,7 @@ end
   The compiler checks arity and types. The runtime checks identity, parent
   and group before cancelling anything. Aliases of a single task,
   grandchildren and tasks from another scope report INVALID.
-- Plain `Task` arguments produce Int32. For `Task(E)` use an exhaustive
+- A race returns the winner’s declared value. For fallible tasks use an exhaustive
   `match` or a compatible `try`, just as for a fallible join. Each
   completed contender's declared error counts as observed. If they all
   fail, the first argument supplies its original typed error, regardless
@@ -777,7 +812,7 @@ end
 Within `scope`, pass a nonempty tuple, a fixed array of task handles or
 positional arguments such as `Task.all_settled(first, second, third)`.
 Supply direct children of the current scope with the same task type,
-including the exact error domain. Repeated handles repeat the row.
+including the exact success type and error domain. Repeated handles repeat the row.
 A cancellation before or during collection is a `cancelled` row. Other
 tasks keep running. A scheduler error such as a failed close still ends
 the invocation. Collecting observes every typed failure in the batch.
@@ -905,14 +940,14 @@ The slow region continues independently until 20 ms. Collecting its row
 first does not delay either callback.
 
 - Register on a direct child of the current lexical scope. The callback
-  takes one named Int32 parameter and returns Int32. It runs as a new
+  takes one parameter of the success type and returns that type. It runs as a new
   sibling on the same FIFO queue, even if the source already completed.
   Each registration consumes one task slot. Open an inner `scope` for a
-  nested group and finish it before returning the scalar result.
+  nested group and finish it before returning the result.
 - Registration copies local values and moves captured descriptors once,
   just like `spawn do`. The callback can suspend. There is no recursive
   dispatch on the completing task's stack and no detached callback.
-- A `Task(E)` yields another `Task(E)`. A typed failure skips the block and
+- The failure domain is preserved. A typed failure skips the block and
   forwards the original payload. The final error still needs an observer.
   A callback may use `try child.join` with a compatible domain. An explicit
   `fail =>` belongs in a named worker with a declared `fails` clause.
@@ -928,13 +963,14 @@ first does not delay either callback.
   objects. `spawn produce(ch, n)` starts a declared `def` with typed
   arguments. Workers accept copyable message types and moved
   BorrowedInt32 descriptors.
-  Successful paths of named workers and exports produce Int32 through a
-  final expression or explicit return. An empty arm of a final `match` cannot
+  Named workers and exports produce the declared result through a final
+  expression or explicit return. An empty arm of a final `match` cannot
   supply that result. An empty `spawn do` block or one ending with an effect
   such as `send` completes with zero. A local first bound inside a branch or loop stays
   in that scope. Initialize it before the branch to retain updates.
 - `task.join` can be repeated. For plain tasks, `task.join_for(ms, fallback)`
-  gives up the wait without cancelling the task. `task.cancel` is idempotent. Outside
+  takes a fallback of the success type. Timeout returns its snapshot without
+  cancelling the task. `task.cancel` is idempotent. Outside
   structured scopes it retains single-target semantics for unscoped children.
   Joining a cancelled task from a surviving task fails the run.
   A successful root return waits for every live
@@ -1104,10 +1140,20 @@ checks read access and moves the descriptor into its worker under the
 usual ownership rules. Each attempt issues at most one read. EAGAIN,
 EWOULDBLOCK or EINTR leaves the task parked. A positive count completes
 the wait immediately, even for a single byte. Zero means EOF. Read errors,
-lost descriptors and cancellation use the ordinary scheduler paths. The
-operation can consume up to the whole capacity. On a framed stream keep
-any excess bytes for the next record. Use `await_bytes` for an exact
-1–3 byte word.
+lost descriptors and cancellation use the ordinary scheduler paths.
+
+`await feed.read_into(buffer)` requests the full capacity. For a framed
+stream use `await feed.read_into(buffer, limit)` to leave the next frame
+on the stream. The [example](../spec/native/fixtures/hosted_scheduler/framed_regions.adm)
+reads a two-byte length with `await_bytes(2)`, caps the remaining length
+at 256 for each block and subtracts the actual count. A short read can
+still require another iteration. An empty frame needs no block read.
+
+The optional Int32 limit is evaluated once. Descriptor ownership must
+still hold after evaluating it. A limit outside `1..capacity` reports
+INVALID with that limit in `detail` before the block read consumes any
+input. A parked read keeps its limit across retries. Only the returned
+prefix becomes readable, in both native and replay execution.
 
 A task can declare one such buffer in a fresh local. The literal capacity
 is 1–4096 bytes. The binding occupies no scalar frame words. The read
@@ -2065,7 +2111,8 @@ int status = timeline_replay(0, &plan, &result);
 - The caller owns disjoint aligned plan and result storage for the call.
   Supply 0–64 events in nondecreasing nonnegative milliseconds. Descriptor
   slots start at zero in declaration order. Each READ supplies one byte.
-  A block read consumes the ready READ prefix for that slot up to capacity.
+  A block read consumes the ready READ prefix for that slot up to its limit
+  (the buffer capacity by default).
   A future byte waits for the virtual clock. EOF following data stays
   pending until the next read, even at the same timestamp.
   WRITE checks one byte against the expected output. EOF takes zero and

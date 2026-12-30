@@ -4,6 +4,10 @@ Product review on 2026-12-29, based on the task branch at `89e965dd`.
 The priorities below are proposals. The [A/A study](FRONTIER_SDD.md#region-aa)
 records the measurements. No compiler or runtime behavior changed.
 
+[Step 67](FRONTIER_SDD.md#typed-worker-values) subsequently added typed
+worker results and bounded reads. The measurements and counterexamples
+below describe the earlier revision.
+
 ## What would make a developer choose it?
 
 A practical first product is a concurrent component that a team can ship

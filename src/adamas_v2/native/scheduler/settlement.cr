@@ -2,13 +2,15 @@ module AdamasV2
   private class SchedulerProgram
     # A settlement is a value snapshot. It carries neither a task handle
     # nor a reference to a frame that might be recycled after scope exit.
-    private def settlement_type(error : Kind?) : Kind
-      key = "<settled:#{error}>"
+    private def settlement_type(task : Kind) : Kind
+      error = task.failure
+      success = task.result_type
+      key = "<settled:#{task}>"
       @types[key] ||= begin
-        variants = {"ok" => [Kind::Int]}
+        variants = {"ok" => [success]}
         variants["error"] = [error] if error
         variants["cancelled"] = [] of Kind
-        Kind.new(key, 1 + (error.try(&.width) || 1), variants: variants, outcome: error, settled: true)
+        Kind.new(key, 1 + Math.max(success.width, error.try(&.width) || 0), variants: variants, outcome: error, settled: true)
       end
     end
 
@@ -29,14 +31,14 @@ module AdamasV2
     private def all_settled(node : SyntaxNode, args : Array(SyntaxNode)) : Value
       tasks = settlement_tasks(node, args)
       task = tasks.first.kind
-      row = settlement_type(task.failure)
+      row = settlement_type(task)
       array = fixed_array(node, row, tasks.size)
       dst = allocate(node, array)
       @has_settlement = true
       ids = tasks.map(&.code).join(", ")
       # An incomplete batch parks on its first live member. Retrying this
       # step reuses the already evaluated handles without spawning again.
-      @cases << "if (ad_all_settled(r, t, (const int[]){#{ids}}, #{tasks.size}, #{dst}, #{task.failure.try(&.width) || 0})) t->pc = #{@cases.size + 1};"
+      @cases << "if (ad_all_settled(r, t, (const int[]){#{ids}}, #{tasks.size}, #{dst}, #{task.result_type.width}, #{task.failure.try(&.width) || 0})) t->pc = #{@cases.size + 1};"
       frame_value(dst, array)
     end
 
@@ -45,7 +47,7 @@ module AdamasV2
     private def as_completed(node : SyntaxNode, args : Array(SyntaxNode)) : Value
       tasks = settlement_tasks(node, args)
       error = tasks.first.kind.failure
-      row = settlement_type(error)
+      row = settlement_type(tasks.first.kind)
       key = "<as_completed:#{row},#{tasks.size}>"
       kind = @types[key] ||= Kind.new(key, tasks.size + 1, completion_row: row)
       dst = allocate(node, kind)
@@ -72,7 +74,7 @@ module AdamasV2
       end
       dst = allocate(node, event)
       # Retry the same read after a wake. Only delivery advances the cursor.
-      @cases << "if (ad_next_completed(r, t, #{base}, #{object.kind.width - 1}, #{dst}, #{row.outcome.try(&.width) || 0})) t->pc = #{@cases.size + 1};"
+      @cases << "if (ad_next_completed(r, t, #{base}, #{object.kind.width - 1}, #{dst}, #{row.variants["ok"].first.width}, #{row.outcome.try(&.width) || 0})) t->pc = #{@cases.size + 1};"
       frame_value(dst, event)
     end
 

@@ -1,0 +1,41 @@
+fun bounded_series(feed : BorrowedInt32, limit : Int32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 4).uninitialized
+  sum = 0
+  bytes = 0
+  rounds = 0
+  while true
+    count = await feed.read_into(buffer, limit)
+    if count == 0
+      break
+    end
+    if count > limit
+      return -1
+    end
+    if rounds == 0
+      if count != 2 || buffer[0] != 1 || buffer[1] != 2
+        return -10
+      end
+    elsif rounds == 1
+      if count != 2 || buffer[0] != 255 || buffer[1] != 4
+        return -20
+      end
+    elsif rounds == 2
+      if count != 1 || buffer[0] != 5
+        return -30
+      end
+    else
+      return -40
+    end
+    i = 0
+    while i < count
+      sum += buffer[i]
+      i += 1
+    end
+    bytes += count
+    rounds += 1
+  end
+  if bytes != 5 || rounds != 3
+    return -50
+  end
+  sum * 1000 + bytes * 10 + rounds
+end

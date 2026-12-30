@@ -1065,7 +1065,7 @@ describe "Linux scheduler no alloc publication" do
   %w(ad_init ad_zero ad_channel_new ad_first_success ad_race_decide ad_issue_ticket ad_all_settled ad_then
     ad_as_completed ad_next_completed ad_notify_completed ad_settlement_child ad_settlement_row
     ad_spawn ad_scope_enter ad_scope_leave ad_scope_release ad_scope_abort
-    ad_join ad_observe_join ad_finish_error ad_step ad_recv ad_receive_closed ad_expire
+    ad_join ad_observe_join ad_finish_error ad_finish_value ad_copy_success ad_result_words ad_step ad_recv ad_receive_closed ad_expire
     ad_mux_arm ad_mux_wait ad_mux_scan ad_mux_schedule ad_watch_io ad_poll ad_execute ad_reject_prefix
     ad_may_span ad_mixed_span ad_span ad_quanta ad_save_lane ad_restore_lane ad_io_turns ad_local_allowed ad_local_next ad_profile_dispatch ad_profile_sample
     ad_replay_poll ad_replay_transfer ad_replay_dispatch).each do |helper|
@@ -1080,6 +1080,8 @@ describe "Linux scheduler no alloc publication" do
                     "regions"
                   when "ad_join", "ad_observe_join", "ad_finish_error"
                     "awaiting"
+                  when "ad_finish_value", "ad_copy_success", "ad_result_words"
+                    "framed_regions"
                   when "ad_step", "ad_recv", "ad_receive_closed", "ad_expire"
                     "listening"
                   when "ad_channel_new", "ad_mux_arm", "ad_mux_wait", "ad_mux_scan", "ad_mux_schedule", "ad_watch_io", "ad_poll"
@@ -1116,6 +1118,17 @@ describe "Linux scheduler no alloc publication" do
           paths = result.export_paths.not_nil!
           File.read(paths[:header_path]).should contain("struct heap_probe_result")
           LinuxSchedulerSpec.check_elf(paths[:object_path], arch, 1)
+        end
+      end
+
+      it "proves typed results and bounded reads together for #{arch} in #{mode}" do
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/framed_regions.adm"))
+        {false, true}.each do |replay|
+          AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-framed-regions") do |dir|
+            result = LinuxSchedulerSpec.compile(dir, source, arch, mode, replay: replay)
+            result.success?.should be_true, result.diagnostic.try(&.message)
+            LinuxSchedulerSpec.check_elf(result.export_paths.not_nil![:object_path], arch, 1)
+          end
         end
       end
 

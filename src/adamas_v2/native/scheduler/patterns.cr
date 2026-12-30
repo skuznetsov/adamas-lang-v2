@@ -226,7 +226,7 @@ module AdamasV2
         jump(pc, @cases.size)
       end
       if value.kind.outcome
-        success = Pattern.new(value.kind, 0, [pattern_wildcard(Kind::Int)])
+        success = Pattern.new(value.kind, 0, [pattern_wildcard(value.kind.variants["ok"].first)])
         reject(node, "a fallible match requires exhaustive ok coverage") if useful_pattern?(rows, [success], node, budget)
       end
       unless fallback

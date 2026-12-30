@@ -8,7 +8,7 @@ module AdamasV2
                           @tree.adamas_async_worker?(call.name)
       name = call.name.not_nil!
       worker = @workers[name]
-      return false unless worker.task.failure && worker.params.all? { |_, kind| kind.int? || kind.bool? }
+      return false unless worker.task.result_type.int? && worker.task.failure && worker.params.all? { |_, kind| kind.int? || kind.bool? }
       plan.launches += 1
       return false if plan.launches >= 64
       return false unless children(call).all? { |arg| typed_node?(arg, plan, depth - 1) }
@@ -81,8 +81,13 @@ module AdamasV2
       # Keep the observation on its own turn. Cancellation after completion
       # must still report this child's unobserved failure at scope release.
       target.exits.each { |pc| @cases[pc] = "t->pc = #{@cases.size}; #{@cases[pc]}" }
-      emit("ad_observe_join(r, t, t->v[#{dst}], #{dst}, #{error.width});")
+      emit("ad_observe_join(r, t, t->v[#{dst}], #{dst}, 1, #{error.width});")
       frame_value(dst, kind)
+    end
+
+    private def complete_worker(value : Value, unwind = "") : Nil
+      return complete_worker(value.code, unwind) if value.kind.width == 1
+      @cases << "#{pack(value)}#{unwind}ad_finish_value(r, t, buffer, #{value.kind.width});"
     end
 
     private def complete_worker(value : String, unwind = "") : Nil

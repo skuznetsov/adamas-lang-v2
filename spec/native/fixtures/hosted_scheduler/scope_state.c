@@ -85,7 +85,7 @@ static void ad_step(ad_run *r, ad_task *t)
     ad_fail_await(r, t, recycled, (int32_t[]){3, 42}, 2);
     assert(r->ticket == ticket + 1 && !r->pending[0]);
     assert(old->failure_width == 2 && !old->observed);
-    ad_observe_join(r, t, t->v[3], 3, 2);
+    ad_observe_join(r, t, t->v[3], 3, 1, 2);
     assert(old->observed && t->v[3] == 1 && t->v[4] == 3 && t->v[5] == 42);
     ad_scope_leave(r, t);
     assert(!r->error && old->state == AD_FREE && r->norder == 2);
@@ -152,9 +152,43 @@ static void first_use(ad_run *r)
     assert(r->error == AD_INVALID && r->detail == 1);
 }
 
+/* A suspended send may leave arbitrary words beyond a result. Inspect
+ * both asymmetric layouts and the adjacent word in a dirty frame. */
+static void result_snapshots(ad_run *r)
+{
+    ad_task *owner = &r->tasks[0], *child = &r->tasks[1];
+    r->count = 2;
+    child->state = AD_DONE;
+    child->failure_width = 0;
+    child->message[0] = 11;
+    child->message[1] = 42;
+    child->message[2] = 123;
+    int32_t *row = &owner->v[AD_LOCALS - 5];
+    row[4] = 456;
+    ad_settlement_row(child, row, 2, 3);
+    assert(!row[0] && row[1] == 11 && row[2] == 42 && !row[3] && row[4] == 456);
+    row[2] = row[3] = 123;
+    child->failure_width = 1;
+    child->observed = 0;
+    ad_join(r, owner, 1, AD_LOCALS - 4, 3, -1);
+    assert(!r->error && !child->observed);
+    ad_observe_join(r, owner, 1, AD_LOCALS - 5, 3, 1);
+    assert(child->observed && row[0] == 1 && row[1] == 11 && !row[2] && !row[3] && row[4] == 456);
+    child->state = AD_STOPPED;
+    child->failure_width = 0;
+    ad_settlement_row(child, row, 3, 0);
+    assert(row[0] == 1 && !row[1] && !row[2] && !row[3] && row[4] == 456);
+    ad_settlement_row(child, row, 3, 1);
+    assert(row[0] == 2 && !row[1] && !row[2] && !row[3] && row[4] == 456);
+    ad_join(r, owner, 1, AD_LOCALS - 1, 2, -1);
+    assert(r->error == AD_INVALID && row[4] == 456);
+}
+
 int main(void)
 {
     ad_run r;
+    dirty_run(&r, 0x3c);
+    result_snapshots(&r);
     dirty_run(&r, 0xa5);
     first_use(&r);
     dirty_run(&r, 0xff);
