@@ -12,21 +12,24 @@ describe "typed observation after cancellation" do
           when Fault::Bad(code) then code
           end
           ADM
-        source = <<-ADM
+        fault = <<-ADM
           enum Fault
             Bad(code : Int32)
           end
-
+          ADM
+        inner = <<-ADM
           async def inner(value : Int32) : Int32 fails Fault no alloc
             fail => Fault::Bad(value)
           end
-
+          ADM
+        outer = <<-ADM
           async def outer(value : Int32) : Int32 fails Fault no alloc
             scope do
               #{body}
             end
           end
-
+          ADM
+        entry = <<-ADM
           fun window(value : Int32) : Int32 no alloc
             scope do
               parent = outer(value)
@@ -58,8 +61,23 @@ describe "typed observation after cancellation" do
               return reference.detail != actual.detail || reference.value != actual.value || reference.cleanup;
           }
           C
+        source = [fault, inner, outer, entry].join("\n")
         AdamasV2::SpecSupport::HostedCleanup.check("debug", "c", source, client,
           scheduler_selectors: [] of Int32, replay: true, compare_native: true)
+
+        # The same three cuts must hold when parent and child each have
+        # their own source arena. Only the parent can name the child.
+        types = %(import "./fault"\n)
+        modules = {
+          "fault.adm" => "export #{fault}",
+          "inner.adm" => types + "export #{inner}",
+          "outer.adm" => types + %(import "./inner"\nexport #{outer}),
+        }
+        root = types + %(import "./outer"\n#{entry})
+        {"debug", "release"}.each do |mode|
+          AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", root, client,
+            modules: modules, scheduler_selectors: [] of Int32, replay: true, compare_native: true)
+        end
       end
     end
   end

@@ -232,12 +232,8 @@ module AdamasV2
       @worker_ref = nil
       check_unused_sync_helpers
       propagate_access
-      if !modules && @sync_helpers.empty? && !@elision && !replay? && no_alloc? && @tree.first_async_worker_span
-        original = @cases
-        elide_serial_awaits(body, export)
-        if @cases.same?(original) && @has_scope && !@has_io && !@has_timer && !@has_mux
-          elide_worker_awaits
-        end
+      if !@elision && !replay? && no_alloc? && @sync_helpers.empty? && @worker_definitions.any?(&.async?)
+        elide_awaits(body, export, modules, synchronous_entry)
       end
       if replay?
         reject(root, "scheduler replay requires a named no alloc export") unless export && no_alloc?

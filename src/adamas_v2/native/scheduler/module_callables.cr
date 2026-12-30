@@ -20,7 +20,7 @@ module AdamasV2
       if params.any? { |_, kind| kind == Kind::ByteSlice }
         reject(node, "only an ordinary synchronous helper can borrow a Slice(UInt8) parameter")
       end
-      entry = @elision.try(&.omitted.includes?(name)) ? -1 : reserve
+      entry = @elision.try(&.omitted.includes?(node.ref)) ? -1 : reserve
       worker = Worker.new(@tree, node, params, entry, task)
       worker_scope[name] = worker
       @worker_definitions << worker

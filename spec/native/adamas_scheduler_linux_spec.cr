@@ -1,4 +1,7 @@
 require "../support/hosted_cleanup"
+require "../support/module_awaits"
+
+private alias AwaitProjects = AdamasV2::SpecSupport::ModuleAwaits
 
 private module LinuxSchedulerSpec
   STANDALONE = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/linux/standalone.adm"))
@@ -98,10 +101,14 @@ private module LinuxSchedulerSpec
     File.read(ir)[/^define internal [^\n]*@ad_step\(.*?^\}/m]
   end
 
-  def self.dispatch(source : String, *, replay = false) : Tuple(String, String, String)
+  def self.dispatch(source : String | Hash(String, String), *, replay = false) : Tuple(String, String, String)
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-elision") do |dir|
       profile, ir = observe_ir(dir)
-      result = compile(dir, source, "aarch64", "release", profile: profile, replay: replay)
+      result = if source.is_a?(String)
+                 compile(dir, source, "aarch64", "release", profile: profile, replay: replay)
+               else
+                 compile_project(dir, source, "aarch64", "release", profile: profile, replay: replay)
+               end
       result.success?.should be_true, result.diagnostic.try(&.message)
       paths = result.export_paths.not_nil!
       check_elf(paths[:object_path], "aarch64", 1)
@@ -188,6 +195,110 @@ describe "Linux scheduler no alloc publication" do
         product.should_not eq(baseline)
       end
     end
+  end
+
+  it "elides imported serial awaits with same-named private workers and retains the replay graph" do
+    files = AwaitProjects.serial
+    step = LinuxSchedulerSpec.dispatch(files).first
+    replay = LinuxSchedulerSpec.dispatch(files, replay: true).first
+    replay.scan("@ad_spawn(").size.should eq(5)
+    replay.scan("@ad_join(").size.should eq(5)
+    step.should_not match(/@ad_(spawn|join|hold_await)\(/)
+    step.scan("@llvm.smul.with.overflow.i32(").size.should eq(1)
+    step.scan("@llvm.sadd.with.overflow.i32(").size.should eq(4)
+  end
+
+  {"parallel_await" => "ad_hold_await", "typed_elision" => "ad_hold_typed_await"}.each do |fixture, hold|
+    it "emits the same private turns and object for single-file and imported #{fixture}" do
+      flat = File.read(File.join(AwaitProjects::FIXTURES, "#{fixture}.adm"))
+      reference = LinuxSchedulerSpec.dispatch(flat)
+      step, object, header = LinuxSchedulerSpec.dispatch(AwaitProjects.split(fixture))
+      step.scan("@#{hold}(").size.should eq(2)
+      step.should eq(reference[0])
+      object.should eq(reference[1])
+      header.should eq(reference[2])
+    end
+  end
+
+  it "keeps the other module's private leaf when its caller saves a handle" do
+    files = AwaitProjects.serial
+    files["main.adm"] = <<-ADM
+      import "./left"
+      import "./right"
+      fun pair(n : Int32) : Int32 no alloc
+        scope do
+          a = left(n)
+          b = right(n, 0)
+          (await a) + await b
+        end
+      end
+      ADM
+    files["right.adm"] = files["right.adm"].sub("await leaf(n)", "saved = leaf(n)\n    await saved")
+    step = LinuxSchedulerSpec.dispatch(files).first
+    step.scan("@ad_spawn(").size.should eq(3)
+    step.scan("@ad_join(").size.should eq(3)
+    step.scan("@ad_hold_await(").size.should eq(1)
+    step.scan("@ad_finish_await(").size.should eq(1)
+    step.should contain("@llvm.smul.with.overflow.i32(")
+    timed = files.merge({"main.adm" => files["main.adm"].sub("a = left", "sleep_ms(1)\n    a = left")})
+    ordinary = LinuxSchedulerSpec.dispatch(timed).first
+    ordinary.scan("@ad_spawn(").size.should eq(4)
+    ordinary.should_not contain("@ad_hold_await(")
+  end
+
+  it "keeps each observation and a shared imported entry across a diamond" do
+    files = {
+      "types.adm" => "export enum Fault\n  Bad(code : Int32)\nend\n",
+      "leaf.adm"  => <<-ADM,
+        import "./types"
+        export async def leaf(n : Int32) : Int32 fails Fault
+          if n < 0
+            fail => Fault::Bad(n)
+          end
+          n + 1
+        end
+        ADM
+      "middle.adm" => <<-ADM,
+        import "./types"
+        import "./leaf"
+        export async def middle(n : Int32) : Int32 fails Fault
+          scope do
+            value = try await leaf(n)
+            value * 2
+          end
+        end
+        ADM
+      "main.adm" => <<-ADM,
+        import "./types"
+        import "./leaf"
+        import "./middle"
+        fun probe(n : Int32) : Int32
+          scope do
+            saved = leaf(1)
+            match await middle(n)
+            when ok(value) then value
+            when Fault::Bad(code) then code
+            end
+            match await saved
+            when ok(value) then value
+            when Fault::Bad(code) then code
+            end
+          end
+        end
+        ADM
+    }
+    step = LinuxSchedulerSpec.dispatch(files).first
+    step.scan("@ad_spawn(").size.should eq(1)
+    step.scan("@ad_join(").size.should eq(1)
+    step.scan("@ad_hold_typed_await(").size.should eq(2)
+    step.scan("@ad_observe_join(").size.should eq(3)
+    step.scan("@ad_fail_await(").size.should eq(2)
+    # These 57 locals fill the original 64-word frame. One more fails before elision.
+    locals = (0...57).map { |i| "v#{i} = 1" }.join("\n")
+    files["main.adm"] = files["main.adm"].sub("saved =", "#{locals}\n    saved =")
+    full = LinuxSchedulerSpec.dispatch(files).first
+    full.scan("@ad_spawn(").size.should eq(3)
+    full.should_not contain("@ad_hold_typed_await(")
   end
 
   it "removes typed launches under try await and match await but keeps each observation turn" do
@@ -530,9 +641,10 @@ describe "Linux scheduler no alloc publication" do
   end
 
   {"module_reports" => %w(main.adm types.adm decoder.adm),
-   "module_async"   => %w(main.adm types.adm decoder.adm worker.adm)}.each do |fixture, names|
+   "module_async"   => %w(main.adm types.adm decoder.adm worker.adm),
+   "module_await"   => %w(main.adm left.adm right.adm)}.each do |fixture, names|
     {false, true}.each do |replay|
-      it "checks the #{fixture} report and payload error before optimization and in each ELF object (replay=#{replay})" do
+      it "checks #{fixture} before optimization and in each ELF object (replay=#{replay})" do
         files = {} of String => String
         names.each do |file|
           source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler", fixture, file))
@@ -551,7 +663,13 @@ describe "Linux scheduler no alloc publication" do
         AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-module-effect") do |dir|
           profile, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_step")
           result = LinuxSchedulerSpec.compile_project(dir, files, "aarch64", "release", profile: profile, replay: replay)
-          LinuxSchedulerSpec.step(ir).should contain("@ad_slice_get(")
+          step = LinuxSchedulerSpec.step(ir)
+          if fixture == "module_await"
+            step.scan("@ad_spawn(").size.should eq(replay ? 5 : 0)
+            step.should contain("@llvm.smul.with.overflow.i32(")
+          else
+            step.should contain("@ad_slice_get(")
+          end
           diagnostic = result.diagnostic.not_nil!
           diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
           diagnostic.message.should contain("unverified call malloc in ad_step")

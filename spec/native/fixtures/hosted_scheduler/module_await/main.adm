@@ -1,0 +1,10 @@
+import "./left"
+import "./right"
+
+fun combined(n : Int32, extra : Int32) : Int32 no alloc
+  scope do
+    first = await left(n)
+    second = await right((await left(first)), extra + 1)
+    first + second
+  end
+end

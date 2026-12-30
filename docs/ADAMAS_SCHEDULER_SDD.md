@@ -477,8 +477,10 @@ when the worker declares an error domain.
 - [Exported workers](FRONTIER_SDD.md#exported-async-workers) are visible
   to direct importers. Import the types named in their signatures too.
   Each body resolves private names and imports in its own file. A shared
-  worker has one entry across a diamond. Imported workers use normal task
-  frames and the existing FIFO, cancellation and observation rules.
+  worker has one entry across a diamond when a caller needs a task.
+  [Immediate awaits across modules](FRONTIER_SDD.md#await-elision-across-modules)
+  can remove private launches under the same FIFO, cancellation and
+  observation rules as local calls.
 - Use parentheses at the call site. A direct launch requires a lexical
   `scope do ... end` in that task. An event handler can use its enclosing
   scope. A named worker, spawned block or continuation needs its own
@@ -543,6 +545,14 @@ The [compiler](../src/adamas_v2/native/scheduler/await_elision.cr) first
 lowers the complete program normally. Only a checked native `no alloc`
 invocation qualifies. The serial proof covers the whole unit.
 
+In a captured project the caller's file resolves the launch and supplies
+the arguments. Follow the resolved declaration into its own file for
+both proof and code generation. Use its arena and node as its identity,
+including for recursion checks. Count all definitions across the project,
+including private workers. Repeated imports of one definition count once.
+A declaration shadowing `await` in any file or a synchronous helper
+anywhere in the project prevents elision.
+
 - Every task launch must be a directly awaited async call. All workers
   must be accounted for, including any that could enable completion
   tracking. Workers have only `Int32` parameters, no typed failure and
@@ -602,11 +612,13 @@ continuations after ordinary lowering has checked the whole unit. A
 private scalar call has no escaping handle or typed failure. Its arguments
 and single `Int32` expression pass the scalar check above, including
 nested direct awaits, checked arithmetic and an optional lexical scope.
-A stored call of the same function retains the normal entry. The
-scalar transformation here leaves calls in the root alone. It keeps the
-original dispatcher if a combined frame would exceed 64 words or the
-candidate would add more than 64 cases. An expansion must fit the same
-depth and launch bounds as a serial chain.
+A stored call of the same function in any file retains the normal entry.
+The compiler scans each syntax tree with a separate depth table, then
+rebuilds the candidate from the original capture and its import graph.
+In a parallel program, scalar calls in the root retain their tasks.
+The compiler keeps the original dispatcher if a combined frame would
+exceed 64 words or the candidate would add more than 64 cases. An
+expansion must fit the same depth and launch bounds as a serial chain.
 
 **FIFO order.** A named launch appends the child and then its parent to
 the ready queue. Older entries run first. The child's mandatory entry

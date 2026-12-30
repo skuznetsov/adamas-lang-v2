@@ -4,18 +4,20 @@ module AdamasV2
     # failure domain. Prove separately that the child cannot expose its
     # identity, start independent work or suspend outside this chain.
     private def typed_await?(call : SyntaxNode, plan : AwaitElision, depth : Int32) : Bool
-      return false unless depth > 0 && call.kind.call? && call.call_form == CallForm::ParenthesizedDirect &&
-                          @tree.adamas_async_worker?(call.name)
-      name = call.name.not_nil!
-      worker = worker_scope[name]
+      return false unless depth > 0 && call.kind.call? && call.call_form == CallForm::ParenthesizedDirect
+      worker = worker_scope[call.name]?
+      return false unless worker && worker.async?
       return false unless worker.task.result_type.int? && worker.task.failure && worker.params.all? { |_, kind| kind.int? || kind.bool? }
       plan.launches += 1
       return false if plan.launches >= 64
       return false unless children(call).all? { |arg| typed_node?(arg, plan, depth - 1) }
-      return false unless plan.expanding.add?(name)
-      return false unless function_body(worker.node).all? { |part| typed_node?(part, plan, depth - 1) }
-      plan.expanding.delete(name)
-      plan.typed << name
+      definition = worker.node.ref
+      return false unless plan.expanding.add?(definition)
+      in_source_tree(worker.tree) do
+        return false unless function_body(worker.node).all? { |part| typed_node?(part, plan, depth - 1) }
+      end
+      plan.expanding.delete(definition)
+      plan.typed << definition
       plan.sites << call.ref
       true
     end
@@ -74,7 +76,7 @@ module AdamasV2
       end
       emit("ad_hold_typed_await(r, t, #{dst}); #{setup.join(" ")}")
       emit("") # Child entry jump, as for an ordinary worker.
-      statements(function_body(worker.node), true, worker.node)
+      in_source_tree(worker.tree) { statements(function_body(worker.node), true, worker.node) }
       @frame = parent
       @pattern_bindings = patterns
 

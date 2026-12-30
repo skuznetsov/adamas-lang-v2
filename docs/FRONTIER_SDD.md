@@ -11,8 +11,8 @@ bootstrap a way to split implementation files without global name lookup.
 
 The [experimental Adamas task frontier](#experimental-adamas-task-frontier)
 tracks structured concurrency independently of the compiler bootstrap.
-The active slice adds [exported async workers](#exported-async-workers)
-to [typed module interfaces](#exported-value-types-and-errors).
+[Immediate await elision across modules](#await-elision-across-modules)
+now covers directly [imported async workers](#exported-async-workers).
 Task-local input uses [typed task results and bounded reads](#typed-worker-values).
 The scheduler supports lexical task scopes, typed worker failures, first-success races,
 scripted replay, ordered settlement, nested continuations, results in
@@ -692,11 +692,109 @@ crystal spec spec/native/adamas_scheduler_linux_spec.cr
 
 **Limits and rollback.** Compile the bounded graph in one capture.
 Replay needs a named `no alloc` entry. This module route refuses
-`--scheduler-profile`. Cross-file await elision and separately compiled
-workers remain open. Repeat the controls when capture, source ownership,
-binding, lowering, runtime or tools change. If the controls disagree,
-keep workers in the root as in
-[Step 71](#exported-value-types-and-errors) and refuse worker imports.
+`--scheduler-profile`. [Step 73](#await-elision-across-modules) covers
+immediate awaits. Separately compiled workers remain open. Repeat the
+controls when capture, source ownership, binding, lowering, runtime or
+tools change. If the controls disagree, keep workers in the root as
+in [Step 71](#exported-value-types-and-errors) and refuse worker imports.
+
+## Await elision across modules
+
+**Step 73 · 2026-12-30.** At `a770385bdc` the compiler excluded every
+multi-file project from immediate await elision. Splitting the [serial
+example](../spec/native/fixtures/hosted_scheduler/module_await/main.adm)
+across three files left five calls each to `ad_spawn` and `ad_join` in
+the native dispatcher before LLVM optimization.
+
+```crystal
+import "./left"
+import "./right"
+
+fun combined(n : Int32, extra : Int32) : Int32 no alloc
+  scope do
+    first = await left(n)
+    second = await right((await left(first)), extra + 1)
+    first + second
+  end
+end
+```
+
+**Decision.** The [compiler](../src/adamas_v2/native/scheduler/await_elision.cr)
+checks the complete captured project first, including unused declarations.
+Resolve the launch and evaluate arguments in the caller. The callee's
+file supplies its private names, imports and error constructors. The
+declaration's arena and node identify its body, recursion stack and
+entry. Two private workers named `leaf` can share a local node index.
+Two imports of the same declaration share a single entry. Keep that
+entry whenever any caller needs a real task.
+
+The [serial proof](ADAMAS_SCHEDULER_SDD.md#eliding-immediate-awaits)
+must cover all worker definitions. [Parallel chains](ADAMAS_SCHEDULER_SDD.md#private-awaits-in-parallel-workers)
+reserve IDs and keep the child's FIFO position. [Typed chains](ADAMAS_SCHEDULER_SDD.md#private-typed-awaits)
+retain the turn between completion and observation. Build the candidate
+against the original captured trees and imports. Keep the checked
+dispatcher if expansion exceeds a limit. Replay retains every turn.
+
+**Reproduction.** Use the Step 69 pinned environment and run
+
+```sh
+crystal spec spec/native/adamas_scheduler_module_await_runtime_spec.cr \
+  spec/native/adamas_scheduler_typed_observation_spec.cr \
+  spec/native/adamas_scheduler_module_async_spec.cr
+crystal spec spec/native/adamas_scheduler_linux_spec.cr
+```
+
+- The [serial client](../spec/native/fixtures/hosted_scheduler/module_await/combined.c)
+  distinguishes the two private leaves and checks overflow in the unused
+  argument. The [Linux IR checks](../spec/native/adamas_scheduler_linux_spec.cr)
+  find zero native launches and joins, four checked additions and one
+  checked multiplication. Replay retains all five launch and join sites.
+  In the parallel variant, saving one private leaf's handle keeps its
+  entry while the other leaf is inlined.
+- [Split the existing applications](../spec/support/module_awaits.cr)
+  at declaration boundaries. In Linux AArch64 release, the imported
+  channel application went from four launch sites to two. The fallible
+  application went from three to one and kept both error observations.
+  Both generated the same `ad_step` IR as their single-file versions.
+  Using the Step 70 CLI procedure, the two layouts produced byte-identical
+  headers and native objects in all 12 pairs across Darwin ARM64, Linux
+  AArch64 and Linux x86-64, debug and release. Linux evidence covers
+  object generation and verification.
+- [Darwin clients](../spec/native/adamas_scheduler_module_await_runtime_spec.cr)
+  compare native execution with replay and check heap counters in both
+  modes. The [cancellation test](../spec/native/adamas_scheduler_typed_observation_spec.cr)
+  stops the parent after two, three or four yields. For both `try await`
+  and `match await`, only the middle case reports `INVALID` with child ID
+  2. The child has failed and its parent has yet to observe the failure.
+  As a negative control, set `record->observed = 1` just after writing
+  `failure_width` in `ad_fail_await` in an isolated runtime copy. Both
+  release clients then returned `OK` and −1 after three yields. The
+  Step 72 and Step 73 binaries both reported `INVALID` and ID 2.
+- In an imported diamond a saved handle and two immediate typed calls
+  use one launch and three observations. With 57 additional locals the
+  original frame fits exactly and all three launches remain. The 58th
+  local fails before optimization. A timer, a private `await` declaration
+  and a recursive leaf retained ordinary scheduling in separate controls.
+- **Whole-run no alloc.** Adding `opaque()` in a dormant worker or
+  an unused argument failed with `NoAllocUnproven` in the original file.
+  The Linux tests remove every explicit promise for native builds and
+  inject `malloc` in `ad_step` before optimization. That also triggered
+  `NoAllocUnproven`. Repeating the Step 72 object check on this serial
+  example, replacing `__stack_chk_guard` with `malloc` after `llc` blocked
+  publication in both Linux AArch64 modes. Both clean objects passed.
+- With Step 72 as control, the [descriptor decoder](../spec/native/fixtures/hosted_scheduler/module_async/main.adm)
+  retained identical native and replay headers and objects in both modes
+  on all three targets. The serial example's replay products also matched.
+  Its Darwin ARM64 release object shrank from 11,424 to 9,144 bytes.
+  These measurements cover generated code size only.
+
+**Limits and rollback.** The existing `Int32` result, depth, frame and
+dispatcher bounds apply. Projects with synchronous helpers, a shadowed
+`await`, descriptor I/O, timers or multiplexed listeners retain ordinary
+scheduling. Separate compilation and multi-file profile maps remain open.
+Repeat these checks after changes to capture, binding, lowering, runtime
+or toolchain. To disable cross-file elision, restore the module exclusion
+in `SchedulerProgram#lower` and keep Step 72 worker imports.
 
 ## Experimental Adamas task frontier
 

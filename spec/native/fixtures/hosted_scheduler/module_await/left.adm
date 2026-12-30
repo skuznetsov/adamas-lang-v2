@@ -1,0 +1,9 @@
+async def leaf(n : Int32) : Int32 no alloc
+  n + 2
+end
+
+export async def left(n : Int32) : Int32 no alloc
+  scope do
+    await leaf(n)
+  end
+end

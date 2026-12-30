@@ -41,6 +41,11 @@ behind `export async def`. Inside `scope`, calling `packets(feed)` transfers
 the descriptor and starts one task. Use `match await` to handle its result.
 See [worker imports and ownership](docs/FRONTIER_SDD.md#exported-async-workers).
 
+In the [three-file arithmetic example](spec/native/fixtures/hosted_scheduler/module_await/main.adm),
+both imports have a private `leaf`. The compiler follows each declaration
+to its own file and removes all five immediate launches. See
+[when imported awaits can be elided](docs/FRONTIER_SDD.md#await-elision-across-modules).
+
 ### Experimental hybrid ownership
 
 On the pinned arm64 macOS target, set `native_instance_runtime.profile_id`

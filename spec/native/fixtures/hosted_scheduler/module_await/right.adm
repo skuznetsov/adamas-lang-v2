@@ -1,0 +1,9 @@
+async def leaf(n : Int32) : Int32 no alloc
+  n * 3
+end
+
+export async def right(n : Int32, ignored : Int32) : Int32 no alloc
+  scope do
+    await leaf(n)
+  end
+end
