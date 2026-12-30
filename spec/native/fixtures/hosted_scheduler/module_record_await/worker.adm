@@ -1,0 +1,14 @@
+import "./types"
+import "./leaf"
+
+export async def worker(x : Int32) : Summary fails (InnerFault | OuterFault) no alloc
+  if x == 1
+    fail => OuterFault::Wide(x, x + 1, x + 2, x + 3)
+  end
+  scope do
+    reading = try await leaf(x)
+    summary = Summary.new(reading.count + reading.checksum, reading.accepted,
+      reading.checksum + reading.count * 2)
+    summary
+  end
+end

@@ -44,6 +44,12 @@ module AdamasV2
       self == Bool
     end
 
+    # A by-value record has named fields and no nested task or channel
+    # handles. Among declared worker results only structs have this shape.
+    def plain_record? : ::Bool
+      !@indexed && !@fields.empty? && !@handles
+    end
+
     def descriptor? : ::Bool
       self == Descriptor
     end

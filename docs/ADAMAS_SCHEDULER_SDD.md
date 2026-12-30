@@ -555,10 +555,11 @@ anywhere in the project prevents elision.
 
 - Every task launch must be a directly awaited async call. All workers
   must be accounted for, including any that could enable completion
-  tracking. Workers have only `Int32` parameters, no typed failure and
-  one scalar expression, optionally inside one scope. Their call graph
-  must be acyclic. The root can also use local assignments, branches,
-  loops and early returns.
+  tracking. Workers take `Int32` or `Bool` parameters, have no typed
+  failure and return an `Int32` or a [by-value struct](#struct-results)
+  from a single expression, optionally inside one scope. Their call graph
+  must be acyclic. The root takes only `Int32` parameters and can also
+  use local assignments, branches, loops and early returns.
 - Stored handles, other runnable tasks, channels, clocks, descriptor
   transfers, I/O and cancellation keep the original dispatcher. With
   none of these present there is no observer of a removed scheduling
@@ -615,7 +616,8 @@ nested direct awaits, checked arithmetic and an optional lexical scope.
 A stored call of the same function in any file retains the normal entry.
 The compiler scans each syntax tree with a separate depth table, then
 rebuilds the candidate from the original capture and its import graph.
-In a parallel program, scalar calls in the root retain their tasks.
+In a parallel program, infallible `Int32` calls in the root retain
+their tasks. Private struct calls can use a fresh child frame there.
 The compiler keeps the original dispatcher if a combined frame would
 exceed 64 words or the candidate would add more than 64 cases. An
 expansion must fit the same depth and launch bounds as a serial chain.
@@ -682,8 +684,8 @@ and a cleared observation bit, even after slot reuse. It never joins
 a wait list, increments group liveness or runs on the queue. The owner
 carries its outstanding work and completion ticket as above. Until
 observation the outcome tag word stores this ID. Success writes the
-result in the next word. Failure writes the original payload and width
-in the reserved record.
+entire result starting in the next word. Failure writes the original
+payload and width in the reserved record.
 
 The next turn executes the ordinary `ad_observe_join`. Only this
 turn marks an error observed. Cancellation before failure leaves no
@@ -695,6 +697,26 @@ creation-order scan still selects the first unobserved failure in a
 group. The original task table, 64-word frame limit and
 [whole-run allocation proof](ADAMAS_SCHEDULER_CHANNELS_SDD.md#reproduction)
 apply to the optimized dispatcher.
+
+### Struct results
+
+A [worker returning a struct](../spec/native/fixtures/hosted_scheduler/module_record_await/worker.adm)
+uses the original nominal type, including its declaring module. Only
+non-indexed records free of task and channel handles qualify. The
+ordinary [expression lowering](../src/adamas_v2/native/scheduler/expressions.cr)
+records each resolved constructor and stored getter by source node.
+Check their operands recursively. A receiver with the same spelling
+can still be a channel, task or descriptor operation.
+
+A single expression can use the serial substitution rules above.
+Otherwise a direct private call can use the child frame even without
+siblings or a failure domain. A fallible result occupies one tag plus
+the maximum of the success and error widths. An infallible result
+occupies exactly its own width. Child temporaries start above that
+range. On completion, snapshot all fields before reusing any scratch.
+An infallible completion resumes the caller directly. A fallible one
+keeps the separate observation turn and supplies the original widths
+for padding. See the [frame and cancellation controls](FRONTIER_SDD.md#awaiting-struct-results-across-modules).
 
 ## Awaiting a task
 

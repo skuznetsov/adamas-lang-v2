@@ -1,0 +1,11 @@
+import "./types"
+
+export async def leaf(x : Int32) : Reading fails InnerFault no alloc
+  if x < 0
+    fail => InnerFault::Bad(x)
+  end
+  if x == 0
+    fail => InnerFault::Zero(x)
+  end
+  Reading.new(x + 1, x >= 0, x + 3)
+end

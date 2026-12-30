@@ -1,0 +1,26 @@
+export enum InnerFault
+  Bad(code : Int32)
+  Zero(code : Int32)
+end
+
+export enum OuterFault
+  Wide(first : Int32, second : Int32, third : Int32, fourth : Int32)
+end
+
+export struct Reading
+  getter count : Int32
+  getter accepted : Bool
+  getter checksum : Int32
+
+  def initialize(@count : Int32, @accepted : Bool, @checksum : Int32)
+  end
+end
+
+export struct Summary
+  getter total : Int32
+  getter valid : Bool
+  getter fingerprint : Int32
+
+  def initialize(@total : Int32, @valid : Bool, @fingerprint : Int32)
+  end
+end

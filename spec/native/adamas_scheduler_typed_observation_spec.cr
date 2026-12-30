@@ -1,4 +1,5 @@
 require "../support/hosted_cleanup"
+require "../support/module_awaits"
 
 describe "typed observation after cancellation" do
   {"try", "match"}.each do |form|
@@ -74,9 +75,19 @@ describe "typed observation after cancellation" do
           "outer.adm" => types + %(import "./inner"\nexport #{outer}),
         }
         root = types + %(import "./outer"\n#{entry})
-        {"debug", "release"}.each do |mode|
-          AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", root, client,
-            modules: modules, scheduler_selectors: [] of Int32, replay: true, compare_native: true)
+        # The three-word success payload is wider than Fault. Changing
+        # the destination must not change the failure or observation turn.
+        records = modules.dup
+        records["fault.adm"] += "\n" + AdamasV2::SpecSupport::ModuleAwaits::READING
+        records["inner.adm"] = records["inner.adm"].sub(") : Int32 fails", ") : Reading fails")
+        records["outer.adm"] = records["outer.adm"]
+          .sub("try await inner(value)", "row = try await inner(value)\n    row.last")
+          .sub("ok(n) then n", "ok(n) then n.last")
+        {modules, records}.each do |units|
+          {"debug", "release"}.each do |mode|
+            AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", root, client,
+              modules: units, scheduler_selectors: [] of Int32, replay: true, compare_native: true)
+          end
         end
       end
     end

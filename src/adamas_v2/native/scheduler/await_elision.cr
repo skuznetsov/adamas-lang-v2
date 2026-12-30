@@ -24,6 +24,10 @@ module AdamasV2
 
     @private_await = false
 
+    # The ordinary lowering records only checked constructors and stored
+    # field projections. A channel call may have the same spelling.
+    @record_operations = Set(NodeRef).new
+
     private def elide_awaits(body, export, modules : ProjectSourceOrigins?, synchronous_entry : Bool) : Nil
       trees = modules ? modules.origins.map(&.tree) : [@tree]
       # A private declaration can shadow contextual await in just one file.
@@ -81,13 +85,13 @@ module AdamasV2
       return false if depth <= 0
       depth -= 1
       case node.kind
-      when .var?, .number_literal?
+      when .var?, .number_literal?, .bool_literal?, .path?
         return true
       when .expressions_paren?
         return node.child_count == 1 && serial_node?(children(node).first, plan, depth, fresh, scalar)
       when .call?
         args = children(node)
-        if node.call_form == CallForm::Operator
+        if node.call_form == CallForm::Operator || @record_operations.includes?(node.ref)
           return args.all? { |arg| serial_node?(arg, plan, depth, fresh, scalar) }
         end
         return false unless fresh && node.name == "await" && args.size == 1 &&
@@ -104,7 +108,7 @@ module AdamasV2
         return children(block).all? { |part| serial_node?(part, plan, depth, fresh: true) }
       when .while?, .until?
         return children(node).all? { |part| serial_node?(part, plan, depth, fresh: false) }
-      when .expressions?, .assign?, .op_assign?, .if?, .unless?, .return?, .nop?, .bool_literal?
+      when .expressions?, .assign?, .op_assign?, .if?, .unless?, .return?, .nop?
         return children(node).all? { |part| serial_node?(part, plan, depth, fresh) }
       end
       false
@@ -114,7 +118,9 @@ module AdamasV2
       return false unless call.kind.call? && call.call_form == CallForm::ParenthesizedDirect
       worker = worker_scope[call.name]?
       return false unless worker && worker.async?
-      return false if !worker.task.result_type.int? || worker.task.failure || !worker.params.all? { |_, kind| kind.int? }
+      result = worker.task.result_type
+      return false unless (result.int? || result.plain_record?) && !worker.task.failure
+      return false unless worker.params.all? { |_, kind| kind.int? || kind.bool? }
       plan.launches += 1
       return false if plan.launches >= 64
       return false unless children(call).all? { |arg| serial_node?(arg, plan, depth, fresh: true, scalar: scalar) }
@@ -170,7 +176,7 @@ module AdamasV2
         end
       end
       parallel = independent || calls.any? { |ref, _| !awaited.includes?(ref) }
-      return unless parallel || @has_failure
+      return unless parallel || @has_failure || calls.any? { |_, worker| worker.task.result_type.plain_record? }
 
       plan = AwaitElision.new
       inside = Set(NodeRef).new
@@ -217,7 +223,8 @@ module AdamasV2
         end
         next unless remaining > 0 && calls.has_key?(node.ref) && awaited.includes?(node.ref)
         trial = AwaitElision.new
-        if calls[node.ref].task.failure
+        task = calls[node.ref].task
+        if task.failure || task.result_type.plain_record?
           next unless typed_await?(node, trial, remaining)
           plan.typed.concat(trial.typed)
           plan.sites.concat(trial.sites)
@@ -230,14 +237,16 @@ module AdamasV2
     end
 
     # Operands are evaluated once, left to right, in the caller. A worker
-    # can only read its parameters and produce a checked scalar expression.
-    # No assignment or suspension can invalidate those words.
+    # with a single expression can substitute its operands directly, even
+    # inside another such expression. Other sites use a fresh child frame.
     private def inline_await(call : SyntaxNode, plan : AwaitElision) : Value
       # Stop duplicating shared bodies as soon as the candidate is too large.
       raise ElisionFallback.new if @cases.size >= plan.case_limit
       worker = worker_scope[call.name]
       definition = worker.node.ref
-      return inline_typed_await(call, worker) if worker.task.failure
+      # One declaration may also occur inside a substituted expression.
+      # Its parameters there belong to the binding map, not a child frame.
+      return inline_typed_await(call, worker) if !plan.bindings && plan.typed.includes?(definition)
       values = children(call).map { |arg| expression(arg) }
       if plan.parallel?
         emit("ad_hold_await(r, t);")

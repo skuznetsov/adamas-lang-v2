@@ -1,0 +1,36 @@
+import "./types"
+import "./worker"
+
+def sibling(marker : Channel(Int32), x : Int32) : Int32 no alloc
+  value = marker.receive
+  x + value
+end
+
+fun module_record_await(x : Int32) : Int32 no alloc
+  scope do
+    marker = Channel(Int32).new(1)
+    side = spawn sibling(marker, x)
+    match await worker(x)
+    when ok(summary)
+      bonus = 0
+      if summary.valid
+        bonus = 10
+      end
+      marker.send(1000)
+      side_value = await side
+      summary.total * 100 + bonus + summary.fingerprint + side_value
+    when InnerFault::Bad(code)
+      marker.send(1000)
+      side_value = await side
+      code * 100 + side_value
+    when InnerFault::Zero(code)
+      marker.send(1000)
+      side_value = await side
+      2000 + code + side_value
+    when OuterFault::Wide(first, second, third, fourth)
+      marker.send(1000)
+      side_value = await side
+      first * 1000 + second * 100 + third * 10 + fourth + side_value
+    end
+  end
+end

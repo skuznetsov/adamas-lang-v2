@@ -7,7 +7,9 @@ module AdamasV2
       return false unless depth > 0 && call.kind.call? && call.call_form == CallForm::ParenthesizedDirect
       worker = worker_scope[call.name]?
       return false unless worker && worker.async?
-      return false unless worker.task.result_type.int? && worker.task.failure && worker.params.all? { |_, kind| kind.int? || kind.bool? }
+      result = worker.task.result_type
+      return false unless result.plain_record? || (result.int? && worker.task.failure)
+      return false unless worker.params.all? { |_, kind| kind.int? || kind.bool? }
       plan.launches += 1
       return false if plan.launches >= 64
       return false unless children(call).all? { |arg| typed_node?(arg, plan, depth - 1) }
@@ -30,7 +32,7 @@ module AdamasV2
         return true
       when .call?
         args = children(node)
-        if node.call_form == CallForm::Operator
+        if node.call_form == CallForm::Operator || @record_operations.includes?(node.ref)
           return args.all? { |arg| typed_node?(arg, plan, depth) }
         end
         return false unless node.name == "await" && args.size == 1 &&
@@ -58,8 +60,9 @@ module AdamasV2
     # lexical unwinding, parameter writes and pattern names local to the child.
     private def inline_typed_await(call : SyntaxNode, worker : Worker) : Value
       values = children(call).map_with_index { |arg, i| typed_value(arg, worker.params[i][1]) }
-      error = worker.task.failure.not_nil!
-      kind = outcome_type(error)
+      success = worker.task.result_type
+      error = worker.task.failure
+      kind = error ? outcome_type(error, success) : success
       dst = allocate(call, kind)
       target = AwaitTarget.new(dst, [] of Int32)
       parent = @frame
@@ -67,6 +70,7 @@ module AdamasV2
       @pattern_bindings = [] of Set(String)
       @frame = Frame.new(slots: parent.slots)
       @frame.typed_result = true
+      @frame.result_type = success
       @frame.failure = error
       @frame.await_target = target
       setup = worker.params.map_with_index do |(name, type), i|
@@ -74,7 +78,8 @@ module AdamasV2
         @frame.locals[name] = Local.new(slot, type)
         assign_value(slot, values[i])
       end
-      emit("ad_hold_typed_await(r, t, #{dst}); #{setup.join(" ")}")
+      hold = error ? "ad_hold_typed_await(r, t, #{dst});" : "ad_hold_await(r, t);"
+      emit("#{hold} #{setup.join(" ")}")
       emit("") # Child entry jump, as for an ordinary worker.
       in_source_tree(worker.tree) { statements(function_body(worker.node), true, worker.node) }
       @frame = parent
@@ -83,24 +88,26 @@ module AdamasV2
       # Keep the observation on its own turn. Cancellation after completion
       # must still report this child's unobserved failure at scope release.
       target.exits.each { |pc| @cases[pc] = "t->pc = #{@cases.size}; #{@cases[pc]}" }
-      emit("ad_observe_join(r, t, t->v[#{dst}], #{dst}, 1, #{error.width});")
+      emit("ad_observe_join(r, t, t->v[#{dst}], #{dst}, #{success.width}, #{error.width});") if error
       frame_value(dst, kind)
     end
 
-    private def complete_worker(value : Value, unwind = "") : Nil
+    private def complete_worker(value : Value | String, unwind = "") : Nil
+      value = Value.new(value, Kind::Int) if value.is_a?(String)
       if target = @frame.helper_return
         return complete_helper(target, value, false)
       end
-      return complete_worker(value.code, unwind) if value.kind.width == 1
-      @cases << "#{pack(value)}#{unwind}ad_finish_value(r, t, buffer, #{value.kind.width});"
-    end
-
-    private def complete_worker(value : String, unwind = "") : Nil
       if target = @frame.await_target
+        # The first word of a fallible outcome still holds the private ID.
+        # Snapshot the whole value in this completion turn before scratch
+        # is reused. Infallible calls resume directly at the continuation.
+        dst = target.slot + (@frame.failure ? 1 : 0)
         target.exits << @cases.size
-        @cases << "#{unwind}t->v[#{target.slot + 1}] = #{value}; ad_finish_await(r, t);"
+        @cases << "#{unwind}#{assign_value(dst, value)} ad_finish_await(r, t);"
+      elsif value.kind.width == 1
+        @cases << "#{unwind}ad_finish(r, t, #{value.code});"
       else
-        @cases << "#{unwind}ad_finish(r, t, #{value});"
+        @cases << "#{pack(value)}#{unwind}ad_finish_value(r, t, buffer, #{value.kind.width});"
       end
     end
   end

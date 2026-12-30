@@ -55,6 +55,43 @@ private module LinuxSchedulerSpec
     }
   end
 
+  # One tag, a width-word result, two parameters and one checked sum.
+  # The ordinary caller needs only the task ID, tag and result.
+  def self.record_project(width : Int32, prelude = "") : Hash(String, String)
+    fields = Array.new(width) { |i| "@v#{i} : Int32" }.join(", ")
+    args = (Array.new(width - 1, "n") << "n + delta").join(", ")
+    {
+      "types.adm" => <<-ADM,
+        export enum Fault
+          Bad
+        end
+        export struct Sample
+          def initialize(#{fields})
+          end
+        end
+        ADM
+      "worker.adm" => <<-ADM,
+        import "./types"
+        export async def sample(n : Int32, delta : Int32) : Sample fails Fault no alloc
+          #{prelude}
+          Sample.new(#{args})
+        end
+        ADM
+      "main.adm" => <<-ADM,
+        import "./types"
+        import "./worker"
+        fun total() : Int32 no alloc
+          scope do
+            match await sample(39, 3)
+            when ok then 42
+            when Fault::Bad then 0
+            end
+          end
+        end
+        ADM
+    }
+  end
+
   def self.compile_project(directory : String, files : Hash(String, String), arch : String, mode = "debug",
                            *, profile = manifest(arch), replay = false) : AdamasV2::NativeCompileResult
     files.each { |name, source| File.write(File.join(directory, name), source) }
@@ -197,15 +234,65 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
-  it "elides imported serial awaits with same-named private workers and retains the replay graph" do
-    files = AwaitProjects.serial
-    step = LinuxSchedulerSpec.dispatch(files).first
-    replay = LinuxSchedulerSpec.dispatch(files, replay: true).first
-    replay.scan("@ad_spawn(").size.should eq(5)
-    replay.scan("@ad_join(").size.should eq(5)
-    step.should_not match(/@ad_(spawn|join|hold_await)\(/)
-    step.scan("@llvm.smul.with.overflow.i32(").size.should eq(1)
-    step.scan("@llvm.sadd.with.overflow.i32(").size.should eq(4)
+  it "elides serial scalar and record awaits with same-named private declarations across modules" do
+    {AwaitProjects.serial, AwaitProjects.serial_records}.each do |files|
+      step = LinuxSchedulerSpec.dispatch(files).first
+      replay = LinuxSchedulerSpec.dispatch(files, replay: true).first
+      replay.scan("@ad_spawn(").size.should eq(5)
+      replay.scan("@ad_join(").size.should eq(5)
+      step.should_not match(/@ad_(spawn|join|hold_await)\(/)
+      step.scan("@llvm.smul.with.overflow.i32(").size.should eq(1)
+      step.scan("@llvm.sadd.with.overflow.i32(").size.should eq(4)
+    end
+  end
+
+  it "keeps private turns for infallible records and retains any shared worker entry" do
+    { {AwaitProjects.parallel_records, 4, 2, 0},
+     {AwaitProjects.flag_result, 1, 0, 0},
+     {AwaitProjects.shared_record, 5, 2, 1} }.each do |files, original, retained, record_entries|
+      step = LinuxSchedulerSpec.dispatch(files).first
+      replay = LinuxSchedulerSpec.dispatch(files, replay: true).first
+      replay.scan("@ad_spawn(").size.should eq(original)
+      step.scan("@ad_spawn(").size.should eq(retained)
+      step.scan("@ad_hold_await(").size.should eq(original - retained)
+      step.should_not match(/@ad_(hold_typed_await|observe_join)\(/)
+      step.scan("@ad_finish_value(").size.should eq(record_entries)
+    end
+  end
+
+  it "falls back only when the expanded record frame exceeds 64 words" do
+    {1, 60, 61, 62}.each do |width|
+      step = LinuxSchedulerSpec.dispatch(LinuxSchedulerSpec.record_project(width)).first
+      step.scan("@ad_observe_join(").size.should eq(1)
+      step.scan("@ad_hold_typed_await(").size.should eq(width <= 60 ? 1 : 0)
+      step.scan("@ad_spawn(").size.should eq(width <= 60 ? 0 : 1)
+      step.scan("@ad_join(").size.should eq(width <= 60 ? 0 : 1)
+    end
+  end
+
+  it "retains tasks that yield or use a channel before returning an imported record" do
+    {"yield_now()", "gate = Channel(Int32).new(1)\n  gate.send(n)\n  n = gate.receive"}.each do |prelude|
+      step = LinuxSchedulerSpec.dispatch(LinuxSchedulerSpec.record_project(1, prelude)).first
+      step.scan("@ad_spawn(").size.should eq(1)
+      step.should_not contain("@ad_hold_typed_await(")
+    end
+  end
+
+  it "checks effects in imported constructors and dormant record workers before elision" do
+    {true, false}.each do |reachable|
+      files = AwaitProjects.serial_records
+      if reachable
+        files["left.adm"] = files["left.adm"].sub("Box.new(n + 2)", "Box.new(opaque())")
+      else
+        files["left.adm"] += "\nasync def unused() : Reading\n  Reading.new(opaque(), false, 0)\nend\n"
+      end
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-record-effect") do |dir|
+        result = LinuxSchedulerSpec.compile_project(dir, files, "aarch64", "release")
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        Dir.children(dir).sort.should eq(files.keys.sort)
+      end
+    end
   end
 
   {"parallel_await" => "ad_hold_await", "typed_elision" => "ad_hold_typed_await"}.each do |fixture, hold|
@@ -640,9 +727,10 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
-  {"module_reports" => %w(main.adm types.adm decoder.adm),
-   "module_async"   => %w(main.adm types.adm decoder.adm worker.adm),
-   "module_await"   => %w(main.adm left.adm right.adm)}.each do |fixture, names|
+  {"module_reports"      => %w(main.adm types.adm decoder.adm),
+   "module_async"        => %w(main.adm types.adm decoder.adm worker.adm),
+   "module_await"        => %w(main.adm left.adm right.adm),
+   "module_record_await" => %w(main.adm types.adm leaf.adm worker.adm)}.each do |fixture, names|
     {false, true}.each do |replay|
       it "checks #{fixture} before optimization and in each ELF object (replay=#{replay})" do
         files = {} of String => String
@@ -667,6 +755,11 @@ describe "Linux scheduler no alloc publication" do
           if fixture == "module_await"
             step.scan("@ad_spawn(").size.should eq(replay ? 5 : 0)
             step.should contain("@llvm.smul.with.overflow.i32(")
+          elsif fixture == "module_record_await"
+            step.scan("@ad_spawn(").size.should eq(replay ? 3 : 1)
+            step.scan("@ad_hold_typed_await(").size.should eq(replay ? 0 : 2)
+            widths = step.scan(/@ad_observe_join\([^\n]*i32 noundef (\d+), i32 noundef (\d+)\)/)
+            widths.map { |match| {match[1], match[2]} }.sort.should eq([{"3", "2"}, {"3", "6"}])
           else
             step.should contain("@ad_slice_get(")
           end

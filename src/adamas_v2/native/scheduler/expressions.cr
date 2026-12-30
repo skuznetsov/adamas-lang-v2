@@ -228,7 +228,9 @@ module AdamasV2
           return Value.new(fill.words * kind.fields.size, kind)
         end
         reject(node, "expected a scheduled field constructor") if kind.indexed? || kind.fields.empty?
-        return Value.new(arguments(node, kind.fields, args), kind)
+        value = Value.new(arguments(node, kind.fields, args), kind)
+        @record_operations << node.ref if kind.plain_record?
+        return value
       end
       if path?(receiver, "Task")
         return first_success(node, args, allow_outcome) if node.name == "first_success"
@@ -263,6 +265,7 @@ module AdamasV2
       end
       id = object.code
       if args.empty? && (index = object.kind.readers[node.name]?)
+        @record_operations << node.ref if object.kind.plain_record?
         return project_field(node, object, index)
       end
       case object.kind

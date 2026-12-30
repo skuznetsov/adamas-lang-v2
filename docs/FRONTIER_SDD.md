@@ -12,7 +12,8 @@ bootstrap a way to split implementation files without global name lookup.
 The [experimental Adamas task frontier](#experimental-adamas-task-frontier)
 tracks structured concurrency independently of the compiler bootstrap.
 [Immediate await elision across modules](#await-elision-across-modules)
-now covers directly [imported async workers](#exported-async-workers).
+covers directly [imported async workers](#exported-async-workers) with
+`Int32` or [struct results](#awaiting-struct-results-across-modules).
 Task-local input uses [typed task results and bounded reads](#typed-worker-values).
 The scheduler supports lexical task scopes, typed worker failures, first-success races,
 scripted replay, ordered settlement, nested continuations, results in
@@ -788,13 +789,87 @@ crystal spec spec/native/adamas_scheduler_linux_spec.cr
   Its Darwin ARM64 release object shrank from 11,424 to 9,144 bytes.
   These measurements cover generated code size only.
 
-**Limits and rollback.** The existing `Int32` result, depth, frame and
-dispatcher bounds apply. Projects with synchronous helpers, a shadowed
+**Limits and rollback.** Step 73 required `Int32` results. Step 74 below
+extends this rule and retains the depth, frame and dispatcher bounds.
+Projects with synchronous helpers, a shadowed
 `await`, descriptor I/O, timers or multiplexed listeners retain ordinary
 scheduling. Separate compilation and multi-file profile maps remain open.
 Repeat these checks after changes to capture, binding, lowering, runtime
 or toolchain. To disable cross-file elision, restore the module exclusion
 in `SchedulerProgram#lower` and keep Step 72 worker imports.
+
+## Awaiting struct results across modules
+
+**Step 74 · 2026-12-30.** At `863937a875` both immediate await proofs
+required an `Int32` result. A direct call returning a concrete struct
+still launched a task even when the entire chain was private. The
+[four-file example](../spec/native/fixtures/hosted_scheduler/module_record_await/main.adm)
+starts a sibling, then awaits a [worker](../spec/native/fixtures/hosted_scheduler/module_record_await/worker.adm)
+that converts a `Reading` into a `Summary` with `try await leaf(x)`.
+The root recovers with `match await`. The sibling keeps its own task.
+
+**Admission.** Lower the entire captured project first. Record the
+identity of each checked construction and field read in its source tree.
+A stored field called `receive` qualifies. A channel receive suspends
+and retains its task. The [serial proof](../src/adamas_v2/native/scheduler/await_elision.cr)
+can substitute a single expression with scalar parameters. For a
+[private call](../src/adamas_v2/native/scheduler/typed_await.cr) keep the
+child's ID, FIFO position, scope transitions and completion turn. One
+declaration can have a saved handle, a direct private call and a call
+inside a substituted expression. Preserve each use and its own bindings.
+
+**Layout and observation.** Reserve all result words before the child's
+scratch. Snapshot them together on completion. For a fallible worker,
+reserve one tag plus the larger payload and leave the private ID in the
+tag until observation. Pass both widths to `ad_observe_join`, which
+clears the unused words. Infallible calls resume directly. The existing
+runtime, C entry point and scheduler limits are unchanged.
+
+**Reproduction.** Run the Step 73 commands above in the pinned environment.
+The [Linux checks](../spec/native/adamas_scheduler_linux_spec.cr) inspect
+`ad_step` before optimization. Counts are static call sites.
+
+| [Project](../spec/support/module_awaits.cr) | Replay launches | Native launches | Additional check |
+| --- | ---: | ---: | --- |
+| Two private `Box` layouts and two private leaves | 5 | 0 | Four checked additions, one checked multiplication |
+| Channel controller and nested record results | 4 | 2 | Two private completions, same FIFO events and cancellation |
+| One-word `Flag` with early return | 1 | 0 | No failure observation |
+| One worker used in three ways | 5 | 2 | The saved call retains a regular entry |
+| [Typed chain](../spec/native/fixtures/hosted_scheduler/module_record_await/types.adm) | 3 | 1 | Two observations with success/error widths 3/2 and 3/6 |
+
+- The [Darwin ARM64 clients](../spec/native/adamas_scheduler_module_await_runtime_spec.cr)
+  compare native with replay in debug and release. The [typed client](../spec/native/fixtures/hosted_scheduler/module_record_await/combined.c)
+  checks all fields, three failure variants, overflow before and after
+  the inner completion, sibling order and unchanged allocation and free
+  counters. In a scratch build, forcing the observed success width to
+  one changed the release result for 7 from 2843 to 2807 with status
+  still `OK`. Both Step 73 and Step 74 returned 2843.
+- [Cancel after two, three or four yields](../spec/native/adamas_scheduler_typed_observation_spec.cr)
+  with a three-word success and a two-word error. For both `try await`
+  and `match await`, only the middle cut reports `INVALID` and child ID 2.
+- In the frame test a 60-word struct, a tag, two parameters and one
+  checked sum fit exactly. At 61 and 62 words the compiler restores the
+  ordinary launch and join. At 63 the original caller itself exceeds
+  64 words. At 64 even the tagged signature is too large.
+- **Whole-run no alloc.** An unknown call inside a constructor or in an
+  unused worker failed in the declaring file. The unannotated native
+  project and annotated replay project passed the IR and object checks.
+  Injecting `malloc` into `ad_step` before optimization stopped publication.
+  Repeating the Step 72 final-object substitution on the typed project
+  also produced `NoAllocUnproven` in both Linux AArch64 modes.
+- With the Step 70 CLI procedure, flatten the typed example in dependency
+  order, removing only imports and export markers. Its native header and
+  object matched the split version in debug and release on Darwin ARM64,
+  Linux AArch64 and Linux x86-64. Replay matched Step 73 byte for byte.
+  The Darwin release object grew from 23,328 to 23,928 bytes. Linux
+  evidence covers compilation and object checks. No timing claim follows.
+
+**Limits and rollback.** Only checked by-value structs without task or
+channel handles qualify. Parameters remain `Int32` or `Bool`. Unproved
+operations retain ordinary scheduling. Replay keeps the full graph.
+Recheck on changes to binding, layout, lowering, runtime or toolchain.
+Restore Step 73 result eligibility and scalar expression rules to
+disable this extension without changing module interfaces.
 
 ## Experimental Adamas task frontier
 
