@@ -1,0 +1,32 @@
+async def text(flag : Int32) : String no alloc
+  if flag == 0
+    "x"
+  else
+    "é€😀"
+  end
+end
+
+fun pair_late(flag : Int32) : Int32 no alloc
+  scope do
+    dst = StaticArray(UInt8, 8).uninitialized
+    match "previous".encode_into(dst)
+    when ok(n)
+      if n != 8 || dst[1] != 114
+        return -1
+      end
+    else return -2
+    end
+    value = await text(flag)
+    match value.encode_into(dst)
+    when ok(count) then count + dst.size + dst[0]
+    when BufferError::TooSmall(required)
+      if dst.size != 0 || dst.slice.size != 0
+        return -3
+      end
+      if flag == 2
+        return dst[1]
+      end
+      0 - required
+    end
+  end
+end

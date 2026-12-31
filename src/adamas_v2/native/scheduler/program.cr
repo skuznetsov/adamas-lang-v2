@@ -153,6 +153,16 @@ module AdamasV2
           next true if call.name == "listen" && !declared.includes?("listen") && call.child_count == 0 &&
                        call.call_form.in?(CallForm::Implicit, CallForm::ParenthesizedDirect)
         end
+        # A C export named copy or encode does not shadow a method on
+        # its receiver. Avoid rerouting ordinary getters with those names.
+        if ((node.kind.case? && node.value == "match") || node.kind.try_propagation?) &&
+           node.child_count > 0 && !tree.root_c_exports.empty?
+          operand = tree.resolve(node.children.first)
+          while operand.kind.expressions_paren? && operand.child_count == 1
+            operand = tree.resolve(operand.children.first)
+          end
+          next true if buffer_pair_call?(operand)
+        end
         next false unless node.kind.call?
         case node.name
         when "spawn", "yield_now", "sleep_ms"
@@ -162,6 +172,9 @@ module AdamasV2
           next false unless node.child_count == 1 && !declared.includes?("await") && !tree.root_c_exports.empty? &&
                             node.call_form.in?(CallForm::ImplicitArguments, CallForm::ParenthesizedDirect)
           buffer_transfer_call?(tree.resolve(node.children.first))
+        when "encode_into", "copy_into"
+          # Also diagnose an unobserved replacement in a plain export.
+          node.child_count > 1 && !tree.root_c_exports.empty? && !declared.includes?(node.name) && buffer_pair_call?(node)
         when "await_bytes", "await_write"
           node.child_count == (node.name == "await_bytes" ? 2 : 3) && node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&
             !tree.root_c_exports.empty? && !declared.includes?(node.name)

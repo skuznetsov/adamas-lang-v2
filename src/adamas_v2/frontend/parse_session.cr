@@ -22,7 +22,7 @@ module AdamasV2
     def declared_enum?(path : SyntaxNode) : Bool
       return false unless @language_profile.experimental_adamas? && path.kind.path? && !path.path_is_absolute && path.children.size >= 2
       owner = path.children[0...-1].map { |ref| node_for(ref).name }.join("::")
-      return true if @declared_enums.includes?(owner) || owner.in?("ExactReadError", "WriteError", "ReadError", "AllocationError")
+      return true if @declared_enums.includes?(owner) || owner.in?("ExactReadError", "WriteError", "ReadError", "AllocationError", "BufferError")
       # Imported owners are unknown until the source graph is sealed.
       # After an explicit import, resolve two-part expression calls as
       # variant candidates. Type positions still use the type parser.

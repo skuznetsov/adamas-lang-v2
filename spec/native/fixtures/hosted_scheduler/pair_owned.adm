@@ -1,0 +1,71 @@
+fun pair_owned(kind : Int32, choice : Int32) : Int32
+  if kind == 0
+    text = ""
+    if choice == 0
+      text = "A\n\t"
+    elsif choice == 1
+      text = "é"
+    elsif choice == 2
+      text = ""
+    else
+      text = "λé"
+    end
+
+    match text.encode
+    when ok(bytes)
+      if choice == 0
+        if bytes.size == 3 && bytes.capacity == 3 && bytes[0] == 65 && bytes[1] == 10 && bytes[2] == 9
+          10
+        else
+          -10
+        end
+      elsif choice == 1
+        if bytes.size == 2 && bytes.capacity == 2 && bytes[0] == 195 && bytes[1] == 169
+          11
+        else
+          -11
+        end
+      elsif choice == 2
+        if bytes.size == 0 && bytes.capacity == 1
+          12
+        else
+          -12
+        end
+      else
+        if bytes.size == 4 && bytes.capacity == 4 && bytes[0] == 206 && bytes[1] == 187 &&
+           bytes[2] == 195 && bytes[3] == 169
+          13
+        else
+          -13
+        end
+      end
+    when AllocationError::OutOfMemory(requested) then -1000 - requested
+    else -999
+    end
+  elsif kind == 1
+    source = {0_u8, 255_u8, 3_u8}
+    match source.copy
+    when ok(bytes)
+      if bytes.size == 3 && bytes.capacity == 3 && bytes[0] == 0 && bytes[1] == 255 && bytes[2] == 3
+        20
+      else
+        -20
+      end
+    when AllocationError::OutOfMemory(requested) then -1000 - requested
+    else -999
+    end
+  else
+    source = StaticArray(UInt8, 4).new(255_u8)
+    match source.copy
+    when ok(bytes)
+      if bytes.size == 4 && bytes.capacity == 4 && bytes[0] == 255 && bytes[1] == 255 &&
+         bytes[2] == 255 && bytes[3] == 255
+        21
+      else
+        -21
+      end
+    when AllocationError::OutOfMemory(requested) then -1000 - requested
+    else -999
+    end
+  end
+end

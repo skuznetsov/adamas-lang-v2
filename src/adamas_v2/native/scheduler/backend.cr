@@ -8,6 +8,7 @@ require "./unions"
 require "./expressions"
 require "./read_buffer"
 require "./owned_buffer"
+require "./buffer_pairs"
 require "./byte_slices"
 require "./synchronous_helpers"
 require "./module_callables"
@@ -77,6 +78,7 @@ module AdamasV2
         io << "#define AD_HAS_TIMER " << (@has_timer ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ " << (@has_read ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ_BUFFER 1\n" if @has_read_buffer
+        io << "#define AD_HAS_BUFFER_PAIRS 1\n" if @has_buffer_pairs
         io << "#define AD_HAS_OWNED_BUFFER 1\n" if @has_owned_buffer
         io << "#define AD_BORROWED_INPUT 1\n" if @borrowed_input
         io << "#define AD_HAS_EXACT_READ 1\n" if @has_exact_read
@@ -102,6 +104,7 @@ module AdamasV2
         io << "#define AD_IO_SPAN 1\n" if quantum && (@has_read || @has_write)
         @storage.emit(io, admission_fds, @has_mux) if no_alloc?
         io << RUNTIME << "\n"
+        emit_encoder(io) if @has_encoder
         if @has_io || replay?
           io << "static int ad_slot_access(int index) {\n"
           index = 0

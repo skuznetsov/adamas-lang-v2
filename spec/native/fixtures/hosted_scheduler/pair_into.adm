@@ -1,0 +1,67 @@
+fun pair_into(mode : Int32) : Int32 no alloc
+  target = StaticArray(UInt8, 4).uninitialized
+  if mode < 4
+    text = ""
+    if mode == 0
+      text = "A\n\t"
+    elsif mode == 1
+      text = "é"
+    elsif mode == 2
+      text = ""
+    else
+      text = "λé"
+    end
+
+    match text.encode_into(target)
+    when ok(n)
+      if mode == 0
+        if n == 3 && target[0] == 65 && target[1] == 10 && target[2] == 9
+          10
+        else
+          -10
+        end
+      elsif mode == 1
+        if n == 2 && target[0] == 195 && target[1] == 169
+          11
+        else
+          -11
+        end
+      elsif mode == 2
+        if n == 0
+          12
+        else
+          -12
+        end
+      else
+        if n == 4 && target[0] == 206 && target[1] == 187 && target[2] == 195 && target[3] == 169
+          13
+        else
+          -13
+        end
+      end
+    when BufferError::TooSmall(required) then -200 - required
+    end
+  elsif mode == 4
+    source = StaticArray(UInt8, 4).new(255_u8)
+    match source.copy_into(target)
+    when ok(n)
+      if n == 4 && target[0] == 255 && target[1] == 255 && target[2] == 255 && target[3] == 255
+        20
+      else
+        -20
+      end
+    when BufferError::TooSmall(required) then -200 - required
+    end
+  else
+    source = {0_u8, 255_u8, 3_u8}
+    match source.copy_into(target)
+    when ok(n)
+      if n == 3 && target[0] == 0 && target[1] == 255 && target[2] == 3
+        21
+      else
+        -21
+      end
+    when BufferError::TooSmall(required) then -200 - required
+    end
+  end
+end

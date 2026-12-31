@@ -79,6 +79,37 @@ end
 
 describe "hosted scheduler requested heap peak" do
   {"debug", "release"}.each do |mode|
+    it "charges a moved UTF-8 owner once alongside a binary copy in #{mode}" do
+      run = SchedulerHeapPeakSpec.run(mode, "heap_peak_pairs.adm", include_failure: true)
+      result = run[:normal]
+      result[:value].should eq(9 + 195 + 128 + 255 + 3)
+      result[:peak_bytes].should eq(12_i64)
+      run[:explained_peak].should eq(result[:peak_bytes])
+      failed = run[:failure].not_nil!
+      failed[:value].should eq(-3)
+      failed[:peak_bytes].should eq(9_i64)
+      {result, failed}.each do |observation|
+        observation[:requests].should eq(2_u64)
+        observation[:allocations].should eq(observation[:releases])
+        observation[:live_bytes].should eq(0_u64)
+      end
+    end
+
+    it "releases the encoded owner on cancellation before try-copy in #{mode}" do
+      run = SchedulerHeapPeakSpec.run(mode, "heap_peak_pair_cancel.adm", include_failure: true)
+      result = run[:normal]
+      result[:value].should eq(9 + 255)
+      run[:explained_peak].should eq(9_i64)
+      failed = run[:failure].not_nil!
+      failed[:value].should eq(-2)
+      {result, failed}.each do |observation|
+        observation[:peak_bytes].should eq(9_i64)
+        observation[:requests].should eq(2_u64)
+        observation[:allocations].should eq(observation[:releases])
+        observation[:live_bytes].should eq(0_u64)
+      end
+    end
+
     it "matches the gated child and parent live-byte peak in #{mode}" do
       run = SchedulerHeapPeakSpec.run(mode)
       result = run[:normal]

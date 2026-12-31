@@ -1,0 +1,50 @@
+fun pair_small(mode : Int32) : Int32
+  match ByteBuffer.new(2)
+  when ok(target)
+    if mode == 0
+      prefix = "é"
+      match prefix.encode_into(target)
+      when ok(n)
+        if n != 2 || target.size != 2 || target[0] != 195 || target[1] != 169
+          return -30
+        end
+      when BufferError::TooSmall(required) then return -300 - required
+      end
+
+      larger = "λé"
+      match larger.encode_into(target)
+      when ok(n) then -40 - n
+      when BufferError::TooSmall(required)
+        view = target.slice
+        if required == 4 && target.size == 0 && view.size == 0
+          30
+        else
+          -300 - required
+        end
+      end
+    else
+      prefix = {127_u8}
+      match prefix.copy_into(target)
+      when ok(n)
+        if n != 1 || target.size != 1 || target[0] != 127
+          return -31
+        end
+      when BufferError::TooSmall(required) then return -300 - required
+      end
+
+      source = {0_u8, 255_u8, 3_u8}
+      match source.copy_into(target)
+      when ok(n) then -41 - n
+      when BufferError::TooSmall(required)
+        view = target.slice
+        if required == 3 && target.size == 0 && view.size == 0
+          31
+        else
+          -300 - required
+        end
+      end
+    end
+  when AllocationError::OutOfMemory(requested) then -1000 - requested
+  else -999
+  end
+end

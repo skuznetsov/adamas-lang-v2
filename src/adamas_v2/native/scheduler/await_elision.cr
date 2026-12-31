@@ -239,6 +239,7 @@ module AdamasV2
       @facts = candidate.facts
       @storage = candidate.storage
       @cases = candidate.cases
+      @strings = candidate.strings
       @local_edges = candidate.local_edges
       @profile_offsets = candidate.profile_offsets
       @private_await = true

@@ -48,11 +48,15 @@ module AdamasV2
       end
       # Strings are closed literal values. Distinct decoded contents get
       # distinct integer identities. No program pointer enters a channel.
+      id = @strings[decoded_string(node)] ||= @strings.size + 1
+      Value.new(id.to_s, @types["String"])
+    end
+
+    private def decoded_string(node : SyntaxNode) : String
       span = SourceSpan.new(@tree.revision, node.span.start_byte + 1, node.span.end_byte - 1)
       value = LexStringInterpolationKernel.decode_string_text(@tree.revision, span).value
       reject(node, "expected a plain string literal") unless value
-      id = @strings[value] ||= @strings.size + 1
-      Value.new(id.to_s, @types["String"])
+      value
     end
   end
 end

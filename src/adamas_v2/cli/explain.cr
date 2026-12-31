@@ -87,6 +87,7 @@ module AdamasV2
       io << '\n'
       io.puts
       write_dynamic_memory_text(io)
+      write_buffer_operations(io)
       io.puts "\nWhole-invocation no alloc"
       if @report.no_alloc?
         io.puts "  proved for #{@report.units} source #{@report.units == 1 ? "unit" : "units"}"
@@ -120,6 +121,19 @@ module AdamasV2
       else
         io.puts "  Heap payload peak bound  unavailable in legacy report"
         io.puts "  Total peak bound  unavailable in legacy report"
+      end
+    end
+
+    def write_buffer_operations(io : IO, label = "") : Nil
+      return if @report.buffer_operations.empty?
+      io.puts "\n#{label}Buffer operations (output byte bounds)"
+      @report.buffer_operations.each do |site|
+        io << "  #{location(site.location)}  #{site.operation}  <= #{site.bytes_bound} bytes  "
+        if site.allocates?
+          io.puts "owned ByteBuffer, AllocationError"
+        else
+          io.puts "caller storage, no allocation, BufferError::TooSmall"
+        end
       end
     end
 
@@ -170,7 +184,7 @@ module AdamasV2
                          # Keep legacy v1 baselines byte-for-byte canonical.
                          layout
                        end
-      {
+      result = {
         schema_version: 1, status: "explained", entry: @report.entry, target: @target,
         mode: @mode, variant: variant, source_units: @report.units,
         awaits: @report.awaits.map do |site|
@@ -185,6 +199,14 @@ module AdamasV2
         memory: memory_payload,
         no_alloc: proof,
       }
+      return result if @report.buffer_operations.empty?
+      result.merge({
+        buffer_operations: @report.buffer_operations.map do |site|
+          {location: coordinates(site.location, portable), operation: site.operation,
+           bytes_bound: site.bytes_bound, allocates: site.allocates?,
+           error_type: site.allocates? ? "AllocationError" : "BufferError"}
+        end,
+      })
     end
   end
 

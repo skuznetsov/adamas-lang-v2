@@ -167,6 +167,127 @@ describe "adamas explain heap limits" do
       changed["memory_delta"]["total_peak_bytes"].as_i.should eq(4)
       changed["heap_delta"]["changed"].as_bool.should be_true
 
+      # A worker lowered but never launched contributes no heap request.
+      File.write(main, <<-ADM)
+        async def unused() : Int32
+          match "dead".encode
+          when ok(b) then b.size
+          else -1
+          end
+        end
+        fun packet() : Int32
+          42
+        end
+        ADM
+      invoke.call(scratch, %w(--baseline unused.json main.adm --json), 0)
+      unused, _ = invoke.call(scratch, %w(--check --baseline unused.json main.adm --max-heap-bytes 0 --json), 0)
+      uncalled = JSON.parse(unused)["report"]["after"]
+      uncalled["memory"]["heap"]["sites"].as_a.should be_empty
+      uncalled["buffer_operations"]?.should be_nil
+
+      # The root gets its String from a later worker. Never freeze the
+      # literal domain before the worker and both of its arms are lowered.
+      indirect = <<-ADM
+        async def text(flag : Int32) : String
+          if flag == 0
+            "x"
+          else
+            "é€😀"
+          end
+        end
+        fun packet(flag : Int32) : Int32
+          scope do
+            value = await text(flag)
+            match value.encode
+            when ok(b) then b.size
+            else -1
+            end
+          end
+        end
+        ADM
+      File.write(main, indirect)
+      invoke.call(scratch, %w(--baseline pair.json main.adm --json), 0)
+      checked, _ = invoke.call(scratch, %w(--check --baseline pair.json main.adm --max-heap-bytes 9 --json), 0)
+      encoded = JSON.parse(checked)["report"]["after"]
+      encoded["memory"]["heap_peak_bytes"].as_i.should eq(9)
+      encoded["memory"]["heap"]["sites"][0]["operation"].as_s.should eq("encode")
+      site = encoded["buffer_operations"][0]
+      site["location"]["line"].as_i.should eq(11)
+      site["allocates"].as_bool.should be_true
+      site["bytes_bound"].as_i.should eq(9)
+      site["error_type"].as_s.should eq("AllocationError")
+      invoke.call(scratch, %w(--check main.adm --max-heap-bytes 8 --json), 3)
+      swapped = indirect.sub("\"x\"", "\"OTHER\"").sub("\"é€😀\"", "\"x\"").sub("\"OTHER\"", "\"é€😀\"")
+      File.write(main, swapped)
+      suggested, _ = invoke.call(scratch, %w(--suggest main.adm --json), 0)
+      JSON.parse(suggested)["report"]["memory"]["heap_peak_bytes"].as_i.should eq(9)
+
+      # A fresh checksum must not conceal a disagreement between the
+      # operation's byte bound and the charged allocation at the same site.
+      inconsistent = JSON.parse(File.read(File.join(scratch, "pair.json"))).as_h
+      inconsistent.delete("sha256")
+      inconsistent["report"]["buffer_operations"][0].as_h["bytes_bound"] = JSON::Any.new(8_i64)
+      inconsistent["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(inconsistent.to_json))
+      File.write(File.join(scratch, "invalid.json"), inconsistent.to_pretty_json + "\n")
+      invalid, _ = invoke.call(scratch, %w(--check --baseline invalid.json main.adm --json), 1)
+      JSON.parse(invalid)["diagnostics"][0]["code"].as_s.should eq("InvalidBaseline")
+
+      # Removing the matching request must also fail when the edited
+      # memory totals are internally consistent and the checksum is fresh.
+      omitted = JSON.parse(File.read(File.join(scratch, "pair.json"))).as_h
+      omitted.delete("sha256")
+      saved_memory = omitted["report"]["memory"].as_h
+      saved_memory["heap"]["sites"].as_a.clear
+      saved_memory["heap_peak_bytes"] = JSON::Any.new(0_i64)
+      saved_memory["total_peak_bytes"] = saved_memory["run_bytes"]
+      omitted["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(omitted.to_json))
+      File.write(File.join(scratch, "omitted.json"), omitted.to_pretty_json + "\n")
+      invalid, _ = invoke.call(scratch, %w(--check --baseline omitted.json main.adm --json), 1)
+      JSON.parse(invalid)["diagnostics"][0]["code"].as_s.should eq("InvalidBaseline")
+
+      File.write(main, known.sub("ByteBuffer.new(37)", "\"\".encode"))
+      empty, _ = invoke.call(scratch, %w(--check main.adm --max-heap-bytes 0 --json), 3)
+      empty_report = JSON.parse(empty)["report"]
+      empty_report["buffer_operations"][0]["bytes_bound"].as_i.should eq(0)
+      empty_report["memory"]["heap_peak_bytes"].as_i.should eq(1)
+      File.write(main, known.sub("own(", "packet(").sub("ByteBuffer.new(37)", "{0_u8, 255_u8}.copy"))
+      copied, _ = invoke.call(scratch, %w(--diff --baseline pair.json main.adm --json), 0)
+      after = JSON.parse(copied)["after"]
+      after["buffer_operations"][0]["operation"].as_s.should eq("copy")
+      after["memory"]["heap_peak_bytes"].as_i.should eq(2)
+
+      File.write(main, <<-ADM)
+        fun packet() : Int32 no alloc
+          dst = StaticArray(UInt8, 4).uninitialized
+          match "hé".encode_into(dst)
+          when ok(n) then n + dst[1]
+          when BufferError::TooSmall(required) then 0 - required
+          end
+          match {0_u8, 255_u8}.copy_into(dst)
+          when ok(n) then n + dst[1]
+          when BufferError::TooSmall(required) then 0 - required
+          end
+        end
+        ADM
+      invoke.call(scratch, %w(--baseline bounded.json main.adm --json), 0)
+      bounded, _ = invoke.call(scratch, %w(--check --baseline bounded.json main.adm --require-no-alloc --max-heap-bytes 0 --json), 0)
+      fixed = JSON.parse(bounded)["report"]["after"]
+      fixed["memory"]["heap"]["sites"].as_a.should be_empty
+      %w(source ir object).each { |key| fixed["no_alloc"][key].as_bool.should be_true }
+      fixed["buffer_operations"].as_a.map do |op|
+        {op["operation"].as_s, op["bytes_bound"].as_i, op["allocates"].as_bool, op["error_type"].as_s}
+      end.should eq([{"encode_into", 3, false, "BufferError"}, {"copy_into", 2, false, "BufferError"}])
+      human, _ = invoke.call(scratch, %w(main.adm), 0)
+      human.should contain("encode_into  <= 3 bytes  caller storage, no allocation")
+      human.should contain("copy_into  <= 2 bytes  caller storage, no allocation")
+
+      File.write(main, File.read(main).sub("hé", "ha"))
+      delta, _ = invoke.call(scratch, %w(--diff --baseline bounded.json main.adm --json), 0)
+      comparison = JSON.parse(delta)
+      comparison["changed"].as_bool.should be_true
+      comparison["heap_delta"]["changed"].as_bool.should be_false
+      comparison["memory_delta"]["run_bytes"].as_i.should eq(0)
+
       ["not-a-number", "9223372036854775808"].each do |value|
         usage_json, err = invoke.call(scratch, [
           "--check", "main.adm", "--max-heap-bytes", value, "--json",

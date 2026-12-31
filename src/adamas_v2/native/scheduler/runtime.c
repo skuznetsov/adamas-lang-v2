@@ -447,6 +447,49 @@ static void ad_owned_move(ad_run *r, ad_task *parent, int child_id)
 }
 #endif
 
+#if AD_HAS_BUFFER_PAIRS
+/* Check the whole replacement before writing a byte. The generated stores
+ * and prefix publication share one turn. No pointer survives a yield. */
+static volatile uint8_t *ad_buffer_begin(ad_run *r, ad_task *t, int size, int owned, int dst)
+{
+    int32_t *out;
+    if (!ad_local(dst) || dst > AD_LOCALS - 3 || size < 0) {
+        ad_fail(r, AD_INVALID, dst);
+        return NULL;
+    }
+    out = &t->v[dst];
+#if AD_HAS_OWNED_BUFFER
+    if (owned) {
+        ad_owned_new(r, t, size ? size : 1, dst);
+        if (r->error || out[0]) return NULL;
+        return t->owned_buffer;
+    }
+#endif
+    if (owned || t->read_capacity < 1) {
+        ad_fail(r, AD_INVALID, size);
+        return NULL;
+    }
+    t->read_count = t->read_limit = 0;
+    if (size > t->read_capacity) {
+        out[0] = 1;
+        out[1] = 0; /* BufferError::TooSmall */
+        out[2] = size;
+        return NULL;
+    }
+    out[0] = out[2] = 0;
+    out[1] = size;
+#if AD_HAS_OWNED_BUFFER
+    if (t->owned_buffer) return t->owned_buffer;
+#endif
+    if (t->read_capacity > 4096 || t->read_base < AD_POOL_WORDS - r->read_words ||
+        t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4) {
+        ad_fail(r, AD_INVALID, t->read_base);
+        return NULL;
+    }
+    return (uint8_t *)&r->pool + 4 * t->read_base;
+}
+#endif
+
 /* Release task storage even in a unit without descriptors. Remove ownership
  * before close. A failed close must never be retried since the descriptor
  * number may already have been reused by the operating system. */

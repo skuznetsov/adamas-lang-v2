@@ -14,11 +14,57 @@ bootstrap a way to split implementation files without global name lookup.
 | Priority | Direction | Evidence for the next decision |
 | --- | --- | --- |
 | P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
-| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. |
 | P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
 | P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
+
+## Encoding strings and copying byte values
+
+**Step 87 · 2026-12-30.** At `80466d2a`, a plain `encode_into` export
+could not enter scheduled lowering. The parser also treated
+`BufferError::TooSmall(required)` as a generic type. The
+[paired APIs](ADAMAS_STDLIB_SDD.md#encoding-text-and-copying-bytes)
+now share a capacity check. The [lowering](../src/adamas_v2/native/scheduler/buffer_pairs.cr)
+emits numeric byte stores and publishes the new length in the same turn.
+The receiver can suspend. Evaluate it before checking the destination.
+A short buffer reports the required byte count, with zero readable bytes
+and no partial write. [Native clients](../spec/native/adamas_scheduler_buffer_pairs_spec.cr)
+exercise both storage modes, including forced allocation failure.
+[Contract cases](../spec/native/adamas_scheduler_buffer_pair_contract_spec.cr)
+challenge moves during receiver evaluation, loans, capture, stale bytes,
+nominal error types and propagation through a worker. The
+[late string case](../spec/native/fixtures/hosted_scheduler/pair_late.adm)
+first fills eight bytes, then awaits one or nine bytes. The short value
+replaces the prefix. The longer value yields `TooSmall(9)`, clears
+both visible lengths and makes the old second byte inaccessible.
+
+The [heap witness](../spec/native/adamas_scheduler_heap_peak_spec.cr)
+counts requested payload bytes on macOS ARM64 in debug and release.
+A [moved nine-byte owner](../spec/native/fixtures/hosted_scheduler/heap_peak_pairs.adm)
+live alongside a three-byte copy reaches 12 bytes. Failing the copy
+returns the typed request size and peaks at nine. In the
+[cancellation case](../spec/native/fixtures/hosted_scheduler/heap_peak_pair_cancel.adm)
+the cancelled worker releases nine bytes before a two-byte request.
+The peak stays at nine. Each run ends with zero live payload.
+
+The [CLI cases](../spec/cli/explain_heap_spec.cr) exercise `buffer_operations`
+in text, JSON, budgets, comparisons, suggestions and saved baselines.
+Resolve indirect strings after lowering all workers. Use the maximum
+decoded length even if the longer value appears in a later worker.
+A fresh checksum cannot reconcile a missing or mismatched allocation
+with an owned operation. Uncalled workers incur no heap charge.
+Replacing an owner with caller storage changes the failure type, so
+`--suggest` does not present that change as semantics-preserving.
+
+The [Linux release cases](../spec/native/adamas_scheduler_linux_spec.cr)
+cross-compile a 4096-byte UTF-8 replacement and a binary copy for AArch64
+and x86-64. Both pass the existing IR and ELF checks. A conditional
+result pack had produced an unrecognized AArch64 `cmlt` instruction.
+An explicit short-buffer return keeps the verifier unchanged. Recheck
+the emitted objects when changing the stores or the toolchain. The
+generated code grows with the decoded literal bytes.
 
 ## Reducing the live buffer peak
 

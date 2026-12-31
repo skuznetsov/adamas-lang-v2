@@ -20,7 +20,7 @@ module AdamasV2
         children(type).each { |child| collect_worker_errors(child, errors) }
         return
       end
-      if builtin = Kind::IO_ERRORS.find { |error| path?(type, error.name) && @types[type_key(type, error.name)]? == error }
+      if builtin = Kind::BUILTIN_ERRORS.find { |error| path?(type, error.name) && @types[type_key(type, error.name)]? == error }
         kind = builtin
       elsif @type_scopes.empty?
         index = @failure_domains ||= DeclaredFailureDomains.new(@tree)

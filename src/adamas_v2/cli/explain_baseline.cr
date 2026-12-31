@@ -192,7 +192,7 @@ module AdamasV2
           capacity = site["capacity_bytes"].as_i64? unless site["capacity_bytes"].raw.nil?
           invalid!("invalid heap capacity") if capacity && !(0 <= capacity <= Int32::MAX)
           operation = site["operation"].as_s
-          unless operation.in?("ByteBuffer.new", "read", "read_exactly")
+          unless operation.in?("ByteBuffer.new", "read", "read_exactly", "encode", "copy")
             invalid!("invalid heap operation")
           end
           SchedulerHeapSite.new(location(site["location"]), operation, capacity)
@@ -211,7 +211,37 @@ module AdamasV2
         end
         heap = SchedulerHeapExplanation.new(heap_peak, reason, transfers, heap_sites)
       end
-      SchedulerExplanation.new(r["entry"].as_s?, rows, layout, words, peak, units, proved, variant == "replay", helpers, heap)
+      buffers = [] of SchedulerBufferOperation
+      if operations = r["buffer_operations"]?
+        invalid!("buffer operations require heap accounting") unless heap
+        operations.as_a.each do |item|
+          name = item["operation"].as_s
+          size = item["bytes_bound"].as_i
+          loc = location(item["location"])
+          unless name.in?("encode", "encode_into", "copy", "copy_into") && size >= 0 &&
+                 (!name.starts_with?("copy") || size.in?(1..64)) && loc.start_byte < loc.end_byte
+            invalid!("invalid buffer operation")
+          end
+          site = SchedulerBufferOperation.new(loc, name, size)
+          invalid!("allocating operation under no alloc") if proved && site.allocates?
+          buffers << site
+        end
+      end
+      by_location = buffers.to_h { |site| {site.location, site} }
+      invalid!("duplicate buffer location") unless buffers.size == by_location.size
+      charged = 0
+      heap.try &.sites.each do |request|
+        next unless request.operation.in?("encode", "copy")
+        site = by_location[request.location]?
+        unless site && site.operation == request.operation && request.capacity_bytes == Math.max(1, site.bytes_bound)
+          invalid!("inconsistent buffer allocation")
+        end
+        charged += 1
+      end
+      # Both collections have unique locations (see validate_sites). An
+      # omitted request must fail even when the stored peak is still valid.
+      invalid!("missing buffer allocation") unless charged == buffers.count(&.allocates?)
+      SchedulerExplanation.new(r["entry"].as_s?, rows, layout, words, peak, units, proved, variant == "replay", helpers, heap, buffers)
     end
 
     private def self.validate_sites(report, identities) : Nil

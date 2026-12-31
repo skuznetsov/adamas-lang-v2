@@ -153,6 +153,37 @@ A limit of 55 fails. An unknown peak fails either requested rule with
 exclude allocator overhead and other process memory. A zero-byte
 estimate alone cannot establish `no alloc`.
 
+### Encode a string or copy bytes
+
+Use `text.encode_into(dst)` for UTF-8 or `data.copy_into(dst)` for an
+initialized byte array or tuple. Both replace the readable prefix of
+a task-local destination. Match the byte count or propagate
+`BufferError::TooSmall(required)` with `try`. A failed replacement
+writes no bytes and leaves the readable prefix empty.
+
+```crystal
+fun packet() : Int32 no alloc
+  dst = StaticArray(UInt8, 4).uninitialized
+  match "hé".encode_into(dst)
+  when ok(n) then n
+  when BufferError::TooSmall(required) then 0 - required
+  end
+end
+```
+
+To obtain a new owner, match `text.encode` or `data.copy` instead.
+They return a move-only `ByteBuffer` or an `AllocationError`.
+[Compare the two forms](docs/ADAMAS_STDLIB_SDD.md#encoding-text-and-copying-bytes)
+with the executable examples below. The first checks the whole
+invocation. The second budgets a 9-byte UTF-8 owner and a concurrent
+3-byte binary copy on macOS ARM64.
+
+```sh
+project=spec/native/fixtures/hosted_scheduler
+./adamas explain --check pair_into.adm --project-root "$project" --require-no-alloc --max-heap-bytes 0
+./adamas explain --check heap_peak_pairs.adm --project-root "$project" --max-heap-bytes 12 --json
+```
+
 ### Keep a scheduler baseline in Git
 
 Save a known-good build once, then commit `scheduler.json` with the

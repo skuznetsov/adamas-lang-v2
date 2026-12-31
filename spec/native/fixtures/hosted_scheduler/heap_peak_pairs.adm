@@ -1,0 +1,32 @@
+async def park(bytes : ByteBuffer, entered : Channel(Int32), release : Channel(Int32)) : Int32
+  entered.send(bytes.size)
+  release.receive
+  bytes[0] + bytes[8]
+end
+
+fun heap_peak() : Int32
+  scope do
+    entered = Channel(Int32).new
+    release = Channel(Int32).new
+    match "é€😀".encode
+    when ok(bytes)
+      child = park(bytes.move, entered, release)
+      observed = entered.receive
+      match {0_u8, 255_u8, 3_u8}.copy
+      when ok(parent)
+        release.send(1)
+        first_and_last = await child
+        observed + first_and_last + parent[0] + parent[1] + parent[2]
+      when AllocationError::OutOfMemory(requested)
+        release.send(1)
+        await child
+        0 - requested
+      else
+        release.send(1)
+        await child
+        -4
+      end
+    else -2
+    end
+  end
+end

@@ -12,6 +12,48 @@ Apply the
 [language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
 [hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
 
+## Encoding text and copying bytes
+
+**Step 87 · 2026-12-30.** Both synchronous pairs use the same checked
+write in a scheduled invocation. The caller controls storage through
+the method name. A full destination never grows automatically.
+
+| Input | Bounded destination | Independent owner |
+| --- | --- | --- |
+| Scheduled `String` | `text.encode_into(dst)` | `text.encode` |
+| Initialized `StaticArray(UInt8, N)` or all-`UInt8` tuple | `data.copy_into(dst)` | `data.copy` |
+
+The first pair emits the scheduled string's decoded UTF-8 bytes without
+a terminator. The second preserves arbitrary byte values including NUL
+and 255. The existing 64-word value and frame limits apply to the
+source. A channel can supply a value without borrowing the destination.
+
+Use `StaticArray(UInt8, N).uninitialized` for 1 through 4096 bytes of
+task-local storage or pass an existing live `ByteBuffer` on hosted
+macOS ARM64. Both expose `size`, `capacity`, checked indexing and
+`slice`. The fixed form is eligible for a whole-invocation `no alloc`
+proof. Reusing an owner adds no allocation to its creation cost.
+
+A task's existing `Bytes` view holds only an offset and
+length into its sole backing store. Reject such a source and reject
+writes during a loan. Two independent addressable stores in one task
+would require a different representation.
+
+- Match the bounded result or use `try` in a fallible worker. Success
+  returns the initialized byte count. `BufferError::TooSmall(required)`
+  writes nothing and invalidates the previous prefix. The old tail must
+  be inaccessible even after an empty or shorter write.
+- The allocating form returns a move-only `ByteBuffer` or an
+  `AllocationError`. Empty output uses one byte of capacity and exposes
+  zero readable bytes. This preserves the positive-capacity invariant
+  for moves and release. Reject both allocating forms under `no alloc`.
+- `adamas explain` lists each operation's source, output byte bound,
+  allocation effect and error type. A literal has an exact byte count.
+  For an indirect string the bound is the longest decoded literal in
+  the final dispatcher. This can include unrelated text. The live heap
+  bound charges only requests reached from the entry. See the
+  [measurement and proof cases](FRONTIER_SDD.md#encoding-strings-and-copying-byte-values).
+
 ## Design review
 
 - **Astra** proposed separating transfer from decoding and making the
@@ -113,7 +155,8 @@ A small scalar result needs no allocating twin.
 | `await src.read_into(dst)` | `await src.read(limit)` | One available prefix, byte count and clean EOF. The existing bounded call returns zero on clean EOF. |
 | `try await src.read_exactly_into(buffer, n)` | `await src.read_exactly(n)` | Accumulate up to exactly `n` without consuming the next record. Preserve EOF, partial progress and I/O errors. |
 | `format_into(dst, value)` | `format(value)` | Same bytes and format rules. Insufficient destination space must report the required size or the committed prefix explicitly. |
-| `text.encode_into(dst)` | `text.encode` | Same encoding and invalid-input policy. A borrowed view of existing encoded bytes needs its own name and lifetime. |
+| `text.encode_into(dst)` | `text.encode` | Same UTF-8 bytes and literal decoding. |
+| `data.copy_into(dst)` | `data.copy` | Copy initialized byte values in order, without text validation. |
 | `map_into(dst, input)` | `map(input)` | Same evaluation order, typed failures and number of callback calls. Include the callback in the effect check. |
 
 The scheduled calls use a task-owned buffer. `read_into(buffer, limit)`
@@ -122,7 +165,7 @@ requires a count and an explicit `match` or `try`. Both expose the written
 prefix through the owner. A future write-only subrange could carry its
 own bound. A returned view requires a proven lifetime tied to its owner.
 The first two rows support allocating reads via `match await` or `try await`.
-Formatting, encoding, mapping and general-purpose destination views remain proposals.
+Formatting, mapping and general-purpose destination views remain proposals.
 
 An owned wrapper must specify allocation failure, release and handling of
 partial data. Never silently grow borrowed storage or switch to the heap

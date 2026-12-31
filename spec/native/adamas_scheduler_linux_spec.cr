@@ -167,6 +167,61 @@ private module LinuxSchedulerSpec
 end
 
 describe "Linux scheduler no alloc publication" do
+  {"aarch64", "x86_64"}.each do |arch|
+    it "proves bounded UTF-8 and binary replacement on #{arch} in release" do
+      source = <<-ADM
+        fun convert() : Int32 no alloc
+          dst = StaticArray(UInt8, 4096).uninitialized
+          match "#{"é" * 2048}".encode_into(dst)
+          when ok(n) then n + dst[4095]
+          when BufferError::TooSmall(required) then 0 - required
+          end
+          match {0_u8, 255_u8}.copy_into(dst)
+          when ok(n) then n + dst[1]
+          when BufferError::TooSmall(required) then 0 - required
+          end
+        end
+        ADM
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-buffer-pairs") do |dir|
+        result = LinuxSchedulerSpec.compile(dir, source, arch, "release", explain: true)
+        result.success?.should be_true, result.diagnostic.try(&.message)
+        result.export_paths.should be_nil
+        report = result.explanation.not_nil!
+        report.no_alloc?.should be_true
+        report.buffer_operations.map(&.bytes_bound).should eq([4096, 2])
+        published = LinuxSchedulerSpec.compile(dir, source, arch, "release")
+        published.success?.should be_true, published.diagnostic.try(&.message)
+        LinuxSchedulerSpec.check_elf(published.export_paths.not_nil![:object_path], arch, 1)
+      end
+    end
+  end
+
+  it "proves direct and late UTF-8 results in AArch64 release objects" do
+    # The short direct form previously produced an unprovable cmlt/bsl.
+    direct = <<-ADM
+      fun packet() : Int32 no alloc
+        dst = StaticArray(UInt8, 4).uninitialized
+        match "hé".encode_into(dst)
+        when ok(n) then n + dst[1]
+        when BufferError::TooSmall(required) then 0 - required
+        end
+      end
+      ADM
+    late = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/pair_late.adm"))
+    { {direct, [3]}, {late, [8, 9]} }.each do |source, bounds|
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-encode") do |dir|
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", explain: true)
+        result.success?.should be_true, result.diagnostic.try(&.message)
+        report = result.explanation.not_nil!
+        report.no_alloc?.should be_true
+        report.buffer_operations.map(&.bytes_bound).should eq(bounds)
+        published = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release")
+        published.success?.should be_true, published.diagnostic.try(&.message)
+        LinuxSchedulerSpec.check_elf(published.export_paths.not_nil![:object_path], "aarch64", 1)
+      end
+    end
+  end
+
   it "proves the stack checks of a large AArch64 first-success dispatcher" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-first-success") do |dir|
       source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/first_success.adm"))

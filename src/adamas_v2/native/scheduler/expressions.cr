@@ -235,7 +235,7 @@ module AdamasV2
       if node.name == "new" && path?(receiver, "ByteBuffer") && builtin_byte_type?("ByteBuffer")
         return owned_new(node, args, allow_outcome)
       end
-      if args.empty? && node.name.in?("size", "capacity") && owned_buffer?(receiver)
+      if args.empty? && node.name.in?("size", "capacity") && read_buffer?(receiver)
         field = node.name == "size" ? "read_count" : "read_capacity"
         return output(node) { |dst| "t->v[#{dst}] = t->#{field};" }
       end
@@ -295,6 +295,9 @@ module AdamasV2
       if args.empty? && (index = object.kind.readers[node.name]?)
         @record_operations << node.ref if object.kind.plain_record?
         return project_field(node, object, index)
+      end
+      if self.class.buffer_pair_call?(node)
+        return buffer_pair(node, receiver, object, args, allow_outcome)
       end
       case object.kind
       when .channel?

@@ -57,7 +57,10 @@ module AdamasV2
     ReadError = SchedulerValueType.new("ReadError", 2, variants: {
       "Failed" => [Int],
     })
-    IO_ERRORS = {ExactReadError, WriteError, ReadError, AllocationError}
+    BufferError = SchedulerValueType.new("BufferError", 2, variants: {
+      "TooSmall" => [Int],
+    })
+    BUILTIN_ERRORS = {ExactReadError, WriteError, ReadError, AllocationError, BufferError}
 
     def int? : ::Bool
       self == Int
@@ -115,7 +118,7 @@ module AdamasV2
     @passive = {} of NodeRef => SyntaxTree
     @building = Set(String).new
     @tags = {} of Kind => Int32
-    @strings = {} of String => Int32
+    protected getter strings = {} of String => Int32
 
     def declaration?(tree : SyntaxTree, ref : NodeRef) : Bool
       @passive[ref]?.try(&.same?(tree)) == true
@@ -182,7 +185,7 @@ module AdamasV2
 
     private def resolve_declarations : Nil
       # A previously declared type of the same name stays nominally distinct.
-      Kind::IO_ERRORS.each do |error|
+      Kind::BUILTIN_ERRORS.each do |error|
         name = error.name
         @types[name] = error unless @declarations.has_key?(name) || @aliases.has_key?(name)
       end

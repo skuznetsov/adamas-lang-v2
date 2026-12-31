@@ -49,6 +49,7 @@ module AdamasV2
         io.puts "  Static scheduler layout  #{memory.run_bytes} run bytes, #{memory.task_bytes} bytes per task, #{memory.pool_bytes} pool bytes, #{report.frame_words} peak frame words"
         io.puts
         @candidate.write_dynamic_memory_text(io)
+        @candidate.write_buffer_operations(io)
         @violations.each { |v| io.puts "  #{v.code}  #{v.message}" }
       else
         {

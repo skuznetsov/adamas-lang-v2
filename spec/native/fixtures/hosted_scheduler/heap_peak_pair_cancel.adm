@@ -1,0 +1,32 @@
+async def hold(entered : Channel(Int32), gate : Channel(Int32)) : Int32 fails AllocationError
+  bytes = try "é€😀".encode
+  entered.send(bytes.size)
+  gate.receive
+  bytes[0]
+end
+
+async def binary() : Int32 fails AllocationError
+  bytes = try {0_u8, 255_u8}.copy
+  bytes[1]
+end
+
+fun heap_peak() : Int32
+  scope do
+    entered = Channel(Int32).new
+    gate = Channel(Int32).new
+    job = hold(entered, gate)
+    size = entered.receive
+    job.cancel
+    rows = Task.all_settled(job)
+    match rows[0]
+    when ok then -5
+    when cancelled
+      match await binary()
+      when ok(last) then size + last
+      when AllocationError::OutOfMemory(requested) then 0 - requested
+      else -4
+      end
+    else -3
+    end
+  end
+end

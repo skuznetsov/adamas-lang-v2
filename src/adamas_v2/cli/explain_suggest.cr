@@ -143,6 +143,7 @@ module AdamasV2
           end
         end
       end
+      @current.write_buffer_operations(io)
       @heap.write(io)
       io.puts "\nad_run  #{report.memory.run_bytes} bytes. Savings for uncompiled edits are unknown."
       io.puts "  Fixed task array  0 bytes saved at unchanged capacity and layout."

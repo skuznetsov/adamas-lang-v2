@@ -1177,6 +1177,8 @@ end
 | Expression | Successful `ByteBuffer` | Additional I/O failures |
 | --- | --- | --- |
 | `ByteBuffer.new(n)` | Capacity `n`, initial size zero | None |
+| `text.encode` | All UTF-8 bytes, capacity at least one even for empty text | None |
+| `data.copy` | All bytes of an initialized byte array or tuple | None |
 | `await feed.read(n)` | First available prefix up to `n` bytes, empty at clean EOF | `ReadError::Failed(code)` |
 | `await feed.read_exactly(n)` | Exactly `n` initialized bytes | `ExactReadError::End`, `Truncated(got)` or `Failed(code, got)` |
 
@@ -1187,6 +1189,12 @@ before publishing the error. To inspect a partial prefix, supply a buffer
 to [`read_exactly_into`](#reading-exactly-n-bytes) instead. Both `_into`
 calls also accept a live `ByteBuffer`. Their existing error rules apply.
 The host still supplies nonblocking descriptors and owns `SIGPIPE` policy.
+
+[String encoding and byte copying](ADAMAS_STDLIB_SDD.md#encoding-text-and-copying-bytes)
+also produce owners or replace the prefix of caller storage. Each
+conversion and its prefix update occupy one scheduler turn. The
+receiver can suspend before that turn. Recheck the destination after
+evaluating it. No pointer travels in a task word or survives a yield.
 
 - Bind a fresh local with `try` or handle `match` with a separate,
   unguarded `when ok(bytes)`. Read `bytes.size` and `bytes.capacity`.

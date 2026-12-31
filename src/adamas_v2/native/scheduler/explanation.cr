@@ -18,10 +18,16 @@ module AdamasV2
     end
   end
 
+  record SchedulerBufferOperation, location : SchedulerLocation, operation : String, bytes_bound : Int32 do
+    def allocates? : Bool
+      operation.in?("encode", "copy")
+    end
+  end
+
   record SchedulerExplanation, entry : String?, awaits : Array(SchedulerAwaitExplanation),
     memory : SchedulerMemoryLayout, frame_words : Int32, frame_peak : SchedulerLocation?,
     units : Int32, no_alloc : Bool, replay : Bool, ir_kernel_helpers : Array(String),
-    heap : SchedulerHeapExplanation? do
+    heap : SchedulerHeapExplanation?, buffer_operations : Array(SchedulerBufferOperation) = [] of SchedulerBufferOperation do
     def no_alloc? : Bool
       no_alloc
     end
@@ -32,6 +38,7 @@ module AdamasV2
     # used by the optimizer, but show the whole await in the source file.
     private class LoweringFacts
       getter origins : ProjectSourceOrigins
+      getter buffer_sites = {} of SchedulerLocation => Tuple(String, Int32?)
       getter frame_words = 0
       getter frame_peak : SchedulerLocation?
       getter sites = {} of Tuple(NodeRef, String) => SchedulerAwaitExplanation
@@ -125,14 +132,27 @@ module AdamasV2
         end
       end
       sites.sort_by! { |site| {site.path, site.location.start_byte, site.decision} }
+      # An indirect String can come from a worker lowered after the caller.
+      # Resolve its closed literal domain only once the dispatcher is final.
+      max_text_bytes = @strings.each_key.max_of?(&.bytesize) || 0
       heap = if @has_owned_buffer
                waits = @has_io || @has_timer || @has_mux || @has_failure || @has_race || @has_settlement || @has_completions || @has_continuation
-               @heap_analysis.not_nil!.explanation(layout.task_capacity, @cases, waits)
+               @heap_analysis.not_nil!.explanation(layout.task_capacity, @cases, waits, max_text_bytes)
              else
                SchedulerHeapExplanation.empty
              end
+      # A declared but uncalled worker has lowered code and no request.
+      # Keep owned operations aligned with the heap traversal, including
+      # its explicit incomplete result when the expansion limit is hit.
+      requests = heap.sites.map(&.location).to_set
+      operations = [] of SchedulerBufferOperation
+      facts.buffer_sites.each do |location, (operation, size)|
+        site = SchedulerBufferOperation.new(location, operation, size || max_text_bytes)
+        operations << site if !site.allocates? || requests.includes?(location)
+      end
+      operations.sort_by! { |op| {op.location.path, op.location.start_byte} }
       SchedulerExplanation.new(name, sites, layout, facts.frame_words, facts.frame_peak, facts.origins.origin_count, no_alloc?, replay?,
-        @verified_ir.try(&.to_a.sort!) || [] of String, heap)
+        @verified_ir.try(&.to_a.sort!) || [] of String, heap, operations)
     end
 
     private def explain_await(node : SyntaxNode, operand : SyntaxNode, task : Kind, decision : String, error : Kind? = task.failure, success : Kind = task.result_type) : Nil

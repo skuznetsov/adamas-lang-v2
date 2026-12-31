@@ -147,6 +147,10 @@ module AdamasV2
       heap.sites.map { |site| {output.unit_name(site.location.path), site.operation, site.capacity_bytes} }.tally
     end
 
+    private def buffer_facts(output : ExplainReport)
+      output.report.buffer_operations.map { |site| {output.unit_name(site.location.path), site.operation, site.bytes_bound} }.tally
+    end
+
     private def proof_delta
       a, b = @before.report, @after.report
       # An unchecked build has no verified helper inventory.
@@ -168,7 +172,7 @@ module AdamasV2
         memory[:frame_capacity_words], memory[:frame_words],
       }.any? { |value| value != 0 }
       difference = @sites.any? { |s| s.group_changed || !s.status.in?("unchanged", "ambiguous") } ||
-                   static_memory_changed || heap[:changed] == true || proof[:changed]
+                   static_memory_changed || heap[:changed] == true || proof[:changed] || buffer_facts(@before) != buffer_facts(@after)
       before = @before.payload.merge({source: @before.source})
       if checksum = @before.baseline_sha256
         before = before.merge({baseline_sha256: checksum})
@@ -256,6 +260,8 @@ Dynamic heap (requested ByteBuffer payload, allocator metadata excluded)"
         io.puts "  Heap payload and total deltas  unavailable (#{heap_state[:status]})"
       end
 
+      @before.write_buffer_operations(io, "Before  ")
+      @after.write_buffer_operations(io, "After  ")
       io.puts "\nWhole-invocation no alloc"
       left, right = @before.proof, @after.proof
       io.puts "  #{left[:status]} -> #{right[:status]}  (#{a.units} -> #{b.units} source units)"
