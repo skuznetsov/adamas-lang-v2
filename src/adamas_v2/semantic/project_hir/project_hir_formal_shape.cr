@@ -47,6 +47,13 @@ module AdamasV2
       @formal_names[position]
     end
 
+    # The inferred name is for diagnostics only. No lexical name lookup or
+    # synthetic type syntax participates in the identity of this formal.
+    def self.private_forwarder(declaration : ProjectHirNodeHandle) : self
+      variable = ProjectHirForallTypeVariableKey.new(declaration.source_ref, 0)
+      new([variable], ["T"], [ProjectHirFormalRestriction.new(0, 0)], 0, 0, nil)
+    end
+
     def self.from_crystal_forall(
       event : ProjectDeclarationEvent,
       sources : ProjectHirSourceSnapshot,

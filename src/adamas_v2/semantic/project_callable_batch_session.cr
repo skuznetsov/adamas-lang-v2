@@ -150,7 +150,11 @@ module AdamasV2
     # this fact to choose the guarded route; other states remain subject to the
     # ordinary lookup refusal and admission checks.
     def has_generic_callable_candidate?(site : ProjectDeclarationCallSite) : Bool
-      any_callable_candidate?(site, &.generic_callable?)
+      any_callable_candidate?(site) { |event| generic_candidate?(event) }
+    end
+
+    private def generic_candidate?(event : ProjectDeclarationEvent) : Bool
+      event.generic_callable? || @index.private_signature(event).is_a?(ProjectHirPrivateGenericSignature)
     end
 
     def has_forall_candidate?(site : ProjectDeclarationCallSite) : Bool
@@ -291,7 +295,7 @@ module AdamasV2
       return nil unless query.is_a?(ProjectCallableCandidateCatalogProvisional)
 
       candidates = query.candidate_templates
-      generic_candidates = candidates.select { |candidate| candidate.event.generic_callable? }
+      generic_candidates = candidates.select { |candidate| generic_candidate?(candidate.event) }
       return nil if generic_candidates.empty?
 
       # This slice admits one same-name declaration only. An unsupported
@@ -301,6 +305,9 @@ module AdamasV2
 
       candidate = generic_candidates.first
       event = candidate.event
+      if event.visibility.private? && event.source_ref.unit_key != site.call.source_ref.unit_key
+        return ProjectCallableLookupUnknown.new(ProjectCallableUnknownReason::UnsupportedCandidate)
+      end
       actual_keys = argument_types.map do |type|
         primitive = case type
                     when ProjectCallableScalarType::Int32

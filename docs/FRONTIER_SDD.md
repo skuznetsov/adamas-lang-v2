@@ -20,6 +20,20 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Private generic signatures
+
+**Step 100 · 2026-12-31.** [G5](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g5-private-declaration-inference)
+derives `T -> T` for a direct private parameter return in one Adamas
+source. At `1be365b0` the matcher returned unknown for a direct integer
+call. The [declaration test](../spec/semantic/adamas_private_generic_signature_spec.cr)
+now compares the normalized signature before and after caller edits.
+The [native graph](../spec/native/adamas_generic_scalar_spec.cr)
+executes `Int32` and `Bool` instances through one rigid generic caller.
+A constant, an operation or recursion requires annotations even without
+a caller. Inference remains closed to imported declarations, aggregate
+execution and effect-bearing entry points. Re-run [G5](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g5-verification)
+after changing source capture, visibility, specialization or scalar publication.
+
 ## Named generic constraints
 
 **Step 99 · 2026-12-31.** [G4d](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4d-named-constraints)
@@ -9207,9 +9221,11 @@ lists ordered gates and scoped rollback for the design slices. The `.adm`
 result annotation guard, G3 invariant HIR matching,
 [G4a scalar composition](#rigid-scalar-generic-calls),
 [G4b contextual literals](#contextual-generic-literals),
-[G4c contextual callbacks](#contextual-generic-callbacks) and
-[G4d named constraints](#named-generic-constraints) are implemented
-within their stated profiles. The next gate is G5 private inference.
+[G4c contextual callbacks](#contextual-generic-callbacks),
+[G4d named constraints](#named-generic-constraints) and
+[G5 private inference](#private-generic-signatures) are implemented
+within their stated profiles. Generic data and module specialization
+still require layout and ownership evidence.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 

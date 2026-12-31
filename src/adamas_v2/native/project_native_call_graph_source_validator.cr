@@ -1,5 +1,6 @@
 require "../frontend/callable_type_formals"
 require "../semantic/project_hir/adamas_scalar_generic_body"
+require "../semantic/project_hir/project_hir_private_generic_signature"
 
 module AdamasV2
   # Source syntax and ownership checks kept separate from scalar closure
@@ -32,13 +33,14 @@ module AdamasV2
     # declaration target even when it occurs in multiple concrete bodies.
     class GenericCalls
       @checker : AdamasScalarGenericBody?
+      @index : ProjectCallableIndex?
 
       def initialize(@bridge : ProjectHirNativeSourceBridge)
         @targets = {} of NodeRef => ProjectNominalNodeRef
       end
 
       def check!(entry : ProjectNativeCallGraphCallable) : Nil
-        checker = @checker ||= AdamasScalarGenericBody.new(ProjectCallableIndex.from_snapshot(@bridge.hir_snapshot))
+        checker = @checker ||= AdamasScalarGenericBody.new(callable_index)
         proof = checker.check(entry.declaration)
         raise ArgumentError.new(proof.message) if proof.is_a?(AdamasScalarGenericBody::Issue)
         expected = proof.calls.map do |application|
@@ -55,6 +57,42 @@ module AdamasV2
           raise ArgumentError.new("graph generic target differs from its symbolic declaration") unless target == declaration.source_ref
         end
       end
+
+      # Reconstruct the declaration proof from the sealed snapshot. The
+      # untrusted payload is the concrete signature and lowered scalar tree.
+      def check_private_forwarder!(entry : ProjectNativeCallGraphCallable) : Nil
+        index = callable_index
+        source_ref = entry.declaration.source_ref
+        event = index.declaration_event(source_ref)
+        proof = event && index.private_signature(event).as?(ProjectHirPrivateGenericSignature)
+        unless event && proof && index.unique_callable?(event) && entry.origin.same?(@bridge.source_origins.root_origin) &&
+               entry.definition_ref.source_ref == proof.declaration.source_ref && entry.body_ref.source_ref == proof.body.source_ref
+          raise ArgumentError.new("private generic graph declaration requires a unique same-unit HIR signature")
+        end
+        types = entry.parameter_types
+        unless types.size == 1 && (types.first.int32? || types.first.bool?) && entry.result_type == types.first
+          raise ArgumentError.new("private generic graph result must equal its one Int32 or Bool formal")
+        end
+
+        # Both spellings lower to Sequence(LocalRead(0)). A constant with
+        # the correct type and a span inside the method is not equivalent.
+        name = index.sources.resolve(proof.parameter).name
+        span = index.sources.resolve(proof.expression).span
+        scalar = entry.body
+        root = scalar.resolve(scalar.root)
+        read = root.children.first?.try { |ref| scalar.resolve(ref) }
+        unless scalar.nodes.size == 2 && scalar.local_count == 1 && scalar.local_names == [name] &&
+               scalar.local_types == types && root.kind.sequence? && root.children.size == 1 &&
+               read && read.kind.local_read? && read.local_slot == 0 && read.name == name && read.children.empty? &&
+               read.span.start_byte == span.start_byte && read.span.end_byte == span.end_byte &&
+               scalar.value_type(read.ref) == types.first && scalar.result_type == types.first
+          raise ArgumentError.new("private generic graph scalar body must be the exact parameter read")
+        end
+      end
+
+      private def callable_index : ProjectCallableIndex
+        @index ||= ProjectCallableIndex.from_snapshot(@bridge.hir_snapshot)
+      end
     end
 
     def self.validate_entry_shape!(
@@ -68,7 +106,10 @@ module AdamasV2
       tree = entry.origin.tree
       case entry.reference
       when FunctionRef
-        raise ArgumentError.new("graph FunctionRef must identify a direct-root callable") unless direct_root_statement?(tree, definition.ref, parents)
+        private_root_method = definition.kind.method_def? && private_root_method_wrapper?(tree, definition, parents)
+        unless direct_root_statement?(tree, definition.ref, parents) || private_root_method
+          raise ArgumentError.new("graph FunctionRef must identify a direct-root callable")
+        end
         children = definition.children
         if definition.kind.function_def?
           raise ArgumentError.new("graph FunctionDef body handle differs from its exact body child") unless children.size == 2 && children.last == body.ref && body.kind.function_body?
@@ -85,6 +126,8 @@ module AdamasV2
             raise ArgumentError.new("graph callable formal type differs from checked signature") unless entry.parameter_types[index].int32?
           end
           validate_optional_result!(tree, result, entry.result_type, "graph root callable")
+        elsif definition.kind.method_def? && private_root_method
+          generic_calls.check_private_forwarder!(entry)
         elsif definition.kind.method_def?
           raise ArgumentError.new("graph root MethodDef must have no receiver") unless children.size == 2 &&
                                                                                        definition.visibility.nil? && !definition.is_abstract && !definition.path_is_absolute
@@ -195,7 +238,9 @@ module AdamasV2
 
       case entry.reference
       when FunctionRef
-        unless (definition.kind.function_def? || root_method_definition?(definition, entry.origin)) && call.call_form == CallForm::ParenthesizedDirect
+        parents = parent_indexes[entry.origin.unit_key]? || raise ArgumentError.new("FunctionRef target source has no parent index")
+        unless (definition.kind.function_def? || root_method_definition?(definition, entry.origin, parents)) &&
+               call.call_form == CallForm::ParenthesizedDirect
           raise ArgumentError.new("FunctionRef call is not a direct parenthesized source call")
         end
       when NominalStaticMethodRef
@@ -227,14 +272,26 @@ module AdamasV2
       end
     end
 
-    private def self.root_method_definition?(definition : SyntaxNode, origin : ProjectSourceOrigin) : Bool
+    private def self.root_method_definition?(
+      definition : SyntaxNode,
+      origin : ProjectSourceOrigin,
+      parents : Hash(NodeRef, NodeRef),
+    ) : Bool
       return false unless definition.kind.method_def? && definition.children.size == 2 && definition.visibility.nil? &&
                           !definition.is_abstract && !definition.path_is_absolute
-      root = origin.tree.resolve(origin.tree.root)
-      top_refs = root.kind.expressions? ? root.children : (root.kind.nop? ? [] of NodeRef : [root.ref])
-      top_refs.includes?(definition.ref)
+      direct_root_statement?(origin.tree, definition.ref, parents) || private_root_method_wrapper?(origin.tree, definition, parents)
     rescue ArgumentError | IndexError
       false
+    end
+
+    private def self.private_root_method_wrapper?(
+      tree : SyntaxTree,
+      definition : SyntaxNode,
+      parents : Hash(NodeRef, NodeRef),
+    ) : Bool
+      wrapper = parents[definition.ref]?
+      return false unless wrapper && direct_root_statement?(tree, wrapper, parents)
+      ProjectHirPrivateGenericSignature.candidate_definition(tree, tree.resolve(wrapper)).try(&.ref) == definition.ref
     end
 
     private def self.validate_direct_class_self_method!(

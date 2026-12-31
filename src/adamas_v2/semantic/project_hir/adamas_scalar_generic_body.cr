@@ -93,13 +93,18 @@ module AdamasV2
       nil
     end
 
+    private def scalar_shape(event : ProjectDeclarationEvent) : ProjectHirFormalShape?
+      proof = @index.private_signature(event).as?(ProjectHirPrivateGenericSignature)
+      proof.try(&.shape) || ProjectHirFormalShape.from_callable_type_formals(event, @sources)
+    end
+
     private def check_declaration(declaration : ProjectHirNodeHandle) : Checked | Issue
       template = @templates[declaration.source_ref]?
       return Issue.new(declaration, "unknown generic declaration", true) unless template
       event = template.event
       body = template.body
       signature = template.signature
-      shape = ProjectHirFormalShape.from_callable_type_formals(event, @sources)
+      shape = scalar_shape(event)
       unless body && signature && shape && (result_position = shape.result_position)
         return Issue.new(signature || declaration, "'#{event.name}' requires a scalar generic signature with bare type parameters and a result formal", true)
       end
@@ -166,7 +171,7 @@ module AdamasV2
       if callee.source_ref == owner.source_ref
         return Issue.new(handle, "recursive generic call '#{callee.name}' is outside the scalar profile", true)
       end
-      shape = ProjectHirFormalShape.from_callable_type_formals(callee, @sources)
+      shape = scalar_shape(callee)
       unless callee.source_ref.unit_key == owner.source_ref.unit_key && shape && (result_position = shape.result_position)
         return Issue.new(handle, "expected a scalar generic candidate for '#{callee.name}'", true)
       end

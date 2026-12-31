@@ -1123,3 +1123,169 @@ describe "G4d named constraints at the native boundary" do
     end
   end
 end
+
+describe "G5 private scalar inference" do
+  it "executes independently demanded Int32 and Bool instances including a final return" do
+    ["value", "return value"].each do |body|
+      source = <<-ADAMAS
+        private def identity(value)
+          #{body}
+        end
+        if identity(true)
+          identity(73_i32)
+        else
+          identity(0_i32)
+        end
+        ADAMAS
+      with_adamas_composition(source) do |product, output, compiler|
+        product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+        harness = compiler.compile(product.snapshot, output + "-harness", ADAMAS_GENERIC_SCALAR_TARGET, "debug", true)
+        harness.success?.should be_true, harness.diagnostic.try(&.message)
+        stdout = IO::Memory.new
+        Process.run(harness.executable_path.not_nil!, [] of String, output: stdout).success?.should be_true
+        stdout.to_s.should eq("VALUE 73\n")
+      end
+    end
+  end
+
+  it "checks the body without a caller and points at the declaration before publication" do
+    with_adamas_composition("private def identity(x)\n  x\nend\n7_i32\n") do |product, _, _|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+    end
+    ["x + x", "identity(x)", "true", "x.missing()"].each do |body|
+      ["7_i32", "identity(7_i32)"].each do |use|
+        source = "private def identity(x)\n  #{body}\nend\n#{use}\n"
+        with_adamas_composition(source) do |product, output, _|
+          adamas_generic_scalar_expect_no_publication(product, output)
+          diagnostic = product.native_result.not_nil!.diagnostic.not_nil!
+          diagnostic.message.should contain("explicit type annotations")
+          diagnostic.range.as(AdamasV2::SourceSpan).start_byte.should eq(source.byte_index(body, source.byte_index('\n').not_nil!))
+        end
+      end
+    end
+  end
+end
+
+describe "G5 private graph boundaries" do
+  it "reuses one symbolic edge for Bool and Int32 without confusing the demands" do
+    source = <<-ADAMAS
+      private def identity(x)
+        x
+      end
+      def relay(v : type U) -> U; identity(v); end
+      if relay(false)
+        relay(0_i32)
+      else
+        relay(83_i32)
+      end
+      ADAMAS
+    with_adamas_composition(source) do |product, output, compiler|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+      harness = compiler.compile(product.snapshot, output + "-harness", ADAMAS_GENERIC_SCALAR_TARGET, "debug", true)
+      harness.success?.should be_true, harness.diagnostic.try(&.message)
+      stdout = IO::Memory.new
+      Process.run(harness.executable_path.not_nil!, [] of String, output: stdout).success?.should be_true
+      stdout.to_s.should eq("VALUE 83\n")
+    end
+  end
+
+  it "keeps the literal diagnostics and refuses unsupported representations" do
+    {"[]" => "cannot infer", "1_u8" => "inferred UInt8", "[true]" => "inferred Array(Bool)",
+     "3_000_000_000" => "outside Int32"}.each do |argument, message|
+      with_adamas_composition("private def identity(x)\n  x\nend\nidentity(#{argument})\n") do |product, output, _|
+        adamas_generic_scalar_expect_no_publication(product, output)
+        diagnostic = product.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.message.should contain(message)
+      end
+    end
+  end
+
+  it "refuses ambiguous families, mutual recursion, bad arity and builtin shadowing" do
+    head = "private def identity(x)\n  x\nend\n"
+    [head + head + "identity(1_i32)\n",
+     head + "def identity(x : Int32) : Int32\n  x\nend\nidentity(1_i32)\n",
+     head + "identity(1_i32, 2_i32)\n", head + "class Bool\nend\nidentity(7_i32)\n",
+     "private def identity(x)\n  other(x)\nend\nprivate def other(v)\n  identity(v)\nend\n7_i32\n"].each do |source|
+      with_adamas_composition(source) do |product, output, _|
+        adamas_generic_scalar_expect_no_publication(product, output)
+      end
+    end
+  end
+end
+
+describe "G5 private visibility and effect boundaries" do
+  it "does not expose an imported private declaration to the matcher, batch or native compiler" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-private-import") do |project|
+      root = File.join(project, "main.adm")
+      output = File.join(project, "out")
+      File.write(root, "import \"./dep\"\nidentity(7_i32)\n")
+      File.write(File.join(project, "dep.adm"), "private def identity(x)\n  x\nend\n")
+      product = AdamasV2::ProductCompiler.new(
+        session: adamas_generic_scalar_session(project, true),
+        native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+      ).compile(root_path: root, output_directory: output, target: ADAMAS_GENERIC_SCALAR_TARGET, mode: "debug")
+      product.snapshot.readiness.ready_for_semantic_phase?.should be_true, product.snapshot.diagnostics.first?.try(&.message)
+      product.snapshot.sources.units.size.should eq(2)
+      adamas_generic_scalar_expect_no_publication(product, output)
+      sources = AdamasV2::ProjectHirSourceSnapshot.capture(product.snapshot, adamas_generic_scalar_index_budget).as(AdamasV2::ProjectHirSourceSnapshot)
+      index = AdamasV2::ProjectCallableIndex.from_snapshot(sources)
+      template = AdamasV2::ProjectCallableCandidateCatalog.from_index(index).templates.find! { |t| t.event.name == "identity" }
+      site = index.inventory.call_sites.find! { |s| s.name == "identity" }
+      template.event.source_ref.unit_key.should_not eq(site.call.source_ref.unit_key)
+      index.private_signature(template.event).should be_nil
+      match = AdamasV2::ProjectHirTypeUnifier.match_local_formals(index, site, template, [] of AdamasV2::ProjectHirArgumentTypeFact, sources)
+      match.should be_a(AdamasV2::ProjectHirFormalApplicabilityUnknown)
+      batch = AdamasV2::ProjectCallableBatchSession.new(index)
+      batch.select(site, [AdamasV2::ProjectCallableScalarType::Int32]).should_not be_a(AdamasV2::ProjectCallableLookupFound)
+    end
+  end
+
+  it "cannot silently grant a no alloc or no raise proof to a caller" do
+    ["no alloc", "no raise"].each do |effect|
+      source = "private def identity(x)\n  x\nend\ndef consume() : Int32 #{effect}\n  identity(7_i32)\nend\nconsume()\n"
+      with_adamas_composition(source) do |product, output, _|
+        adamas_generic_scalar_expect_no_publication(product, output)
+        product.native_result.not_nil!.diagnostic.not_nil!.message.should contain("effect contracts")
+      end
+    end
+  end
+end
+
+describe "G5 private call identity" do
+  it "preserves macro admission on the private call" do
+    with_adamas_composition("private def record(x)\n  x\nend\nrecord(7_i32)\n") do |product, output, _|
+      adamas_generic_scalar_expect_no_publication(product, output)
+      product.native_result.not_nil!.diagnostic.not_nil!.message.should contain(AdamasV2::ProjectNativeMacroCallAdmission::REFUSAL_MACRO_SELECTED)
+    end
+  end
+
+  it "separates two forwarders with the same parameter name and reuses both specializations" do
+    source = <<-ADAMAS
+      private def first(value)
+        value
+      end
+      private def second(value)
+        return value
+      end
+      if first(second(true))
+        second(first(7_i32))
+      else
+        first(second(0_i32))
+      end
+      ADAMAS
+    with_adamas_composition(source) do |product, _, _|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+      sealed = AdamasV2::ProjectSourceOrigins.seal(product.snapshot, adamas_generic_scalar_index_budget)
+      origins = sealed.as(AdamasV2::ProjectSourceOriginsSealed).origins
+      admission = AdamasV2::ProjectNativeMacroCallAdmission.capture_project(origins, adamas_generic_scalar_index_budget, ADAMAS_GENERIC_SCALAR_TARGET)
+      graph = AdamasV2::ProjectNativeCallGraphBuilder.build(origins, adamas_generic_scalar_index_budget, macro_call_admission: admission)
+      program = graph.as(AdamasV2::ProjectNativeCallGraphReady).program
+      families = program.callables.group_by(&.declaration.source_ref)
+      families.size.should eq(2)
+      families.each_value do |entries|
+        entries.map(&.result_type.to_s).sort.should eq(["Bool", "Int32"])
+        entries.each { |entry| entry.parameter_types.should eq([entry.result_type]) }
+      end
+    end
+  end
+end

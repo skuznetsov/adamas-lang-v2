@@ -1,7 +1,9 @@
+require "./project_hir/project_hir_private_generic_signature"
+
 module AdamasV2
-  # A query-local exact overload index built from the immutable source facts
-  # already captured by ProjectHirSourceSnapshot. It does not rewalk syntax or
-  # infer the types of call expressions.
+  # Exact overload candidates use the immutable declaration inventory.
+  # The index separately inspects private declarations in the same snapshot
+  # before lookup. Neither step infers the types of call expressions.
   private class ProjectCallableCandidate
     getter event : ProjectDeclarationEvent
     getter argument_types : Array(ProjectCallableScalarType)
@@ -20,6 +22,7 @@ module AdamasV2
     getter sources : ProjectHirSourceSnapshot
     getter inventory : ProjectDeclarationInventory
 
+    @private_signatures : Hash(ProjectNominalNodeRef, ProjectHirPrivateGenericSignature::Result)
     @methods_by_name : Hash(String, Array(ProjectDeclarationEvent))
     @events_by_name : Hash(String, Array(ProjectDeclarationEvent))
     @events_by_source_ref : Hash(ProjectNominalNodeRef, ProjectDeclarationEvent)
@@ -50,6 +53,7 @@ module AdamasV2
           end
         end
       end
+      @private_signatures = ProjectHirPrivateGenericSignature.capture(@sources, @events_by_source_ref)
       @inventory.call_sites.each do |site|
         ref = site.invocation.source_ref
         if sites = @call_sites_by_invocation_ref[ref]?
@@ -70,6 +74,17 @@ module AdamasV2
     def self.from_snapshot(sources : ProjectHirSourceSnapshot) : ProjectCallableIndex
       raise ArgumentError.new("callable index requires an exact successful HIR snapshot") unless sources.class == ProjectHirSourceSnapshot
       new(sources, ProjectDeclarationInventory.from_snapshot(sources))
+    end
+
+    def private_signature(event : ProjectDeclarationEvent) : ProjectHirPrivateGenericSignature::Result?
+      @private_signatures[event.source_ref]? if declaration_event(event.source_ref).try(&.same?(event))
+    end
+
+    # Same conservative family as the provisional candidate catalog.
+    def unique_callable?(event : ProjectDeclarationEvent) : Bool
+      return false unless declaration_event(event.source_ref).try(&.same?(event))
+      return false unless event.declaration_kind.method? || event.declaration_kind.function?
+      @events_by_name[event.name].count { |e| e.declaration_kind.method? || e.declaration_kind.function? } == 1
     end
 
     # A source reference includes its capture identity and source unit.

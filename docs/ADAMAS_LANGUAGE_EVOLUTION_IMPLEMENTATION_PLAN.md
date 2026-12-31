@@ -25,7 +25,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. | G5 adds bounded declaration inference after the explicit contract is exercised. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. | Check ownership and layout before admitting generic data or imported specializations. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -992,16 +992,39 @@ requirements and open dispatch at their
 
 ### G5. Generalize the narrow private declaration
 
-Add source-backed declaration inference for the private one-parameter
-forwarding body. Use new `spec/semantic/adamas_private_generic_signature_spec.cr`.
-RED is an absent reusable `T -> T` signature through the inference path.
-Adding or editing a caller may change the demanded instance set while the
-normalized declaration signature remains byte-for-byte equal. Add a body
-using an unstated operation and one constraining the forwarded value.
-Require an annotation at the declaration. First keep recursive specialization
-refused. Any later recursion slice must separate repeated-instance
-cycles, cyclic type terms, and ever-growing specializations, exercising
-each against the work budget.
+[G5](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g5-private-declaration-inference)
+derives one formal from a direct private parameter return. At `1be365b0`
+the matcher could not apply this declaration to an integer argument.
+The index now retains the declaration proof or a request for annotations
+before inspecting any demand. Keep recursion closed. Any later recursion
+slice must separate repeated-instance cycles, cyclic type terms and
+ever-growing specializations against the work budget.
+
+#### G5 verification
+
+Run these checks with the pinned compiler and native manifest alongside
+the G1–G4 suites.
+
+```sh
+crystal spec spec/semantic/adamas_private_generic_signature_spec.cr \
+  spec/native/adamas_private_generic_validation_spec.cr \
+  spec/native/adamas_generic_scalar_spec.cr \
+  spec/semantic/project_callable_batch_session_spec.cr \
+  spec/native/project_native_call_graph_program_spec.cr
+```
+
+Compare the normalized signature across 18 arrangements of consumers,
+including an invalid call and the empty set. Reverse the test by changing
+the body to a constant or an unstated operation. Check that the request
+for annotations still points at the declaration after the last caller is
+removed. Run both scalar instances through a single explicit generic
+caller. Substitute a foreign body, a read of the wrong slot at the exact
+source span and a well-typed constant from the caller. Try an imported
+private function and check that no failed build publishes an artifact.
+
+Rollback removes the private proof, its matcher and graph consumers,
+admission guards and publication checks together. Keep the existing
+explicit binder, named constraints and Crystal profiles unchanged.
 
 ## Iteration and additional language candidates
 

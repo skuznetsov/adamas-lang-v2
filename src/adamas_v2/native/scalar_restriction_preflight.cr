@@ -1,4 +1,5 @@
 require "./project_source_origin"
+require "../semantic/project_hir/project_hir_private_generic_signature"
 
 module AdamasV2
   # A root def with fails also uses MethodSignature. The frontend only
@@ -11,6 +12,7 @@ module AdamasV2
     getter cleanup : SourceSpan?
     getter async_worker : SourceSpan?
     getter named_constraint : SourceSpan?
+    getter private_inference : SourceSpan?
     getter? has_classes : Bool = false
     getter collision : SourceSpan?
     getter? required : Bool = false
@@ -22,6 +24,7 @@ module AdamasV2
         tree = origin.tree
         next unless tree.language_profile.experimental_adamas?
         @async_worker ||= tree.first_async_worker_span
+        @private_inference ||= ProjectHirPrivateGenericSignature.root_candidates(tree).first?.try(&.span)
         tree.nodes.each do |node|
           @user_contract ||= node.span if ScalarContractSyntax.directive?(tree, node)
           @cleanup ||= node.span if ScalarScopeSyntax.obligation?(tree, node)
@@ -63,7 +66,7 @@ module AdamasV2
     # A selected scheduler checks every worker's failure channel and
     # whole-run no alloc obligation. Keep other contracts on their own paths.
     def scheduler_eligible? : Bool
-      !@named_constraint && !@no_raise_root && !@no_raise_method && !@method_contract &&
+      !@private_inference && !@named_constraint && !@no_raise_root && !@no_raise_method && !@method_contract &&
         !@cleanup && !@user_contract && (!@required || @root_contract || @failure)
     end
 

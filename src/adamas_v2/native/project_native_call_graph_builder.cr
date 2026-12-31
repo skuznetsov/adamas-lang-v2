@@ -119,7 +119,8 @@ module AdamasV2
       query = @candidate_catalog.query(site)
       return nil unless query.is_a?(ProjectCallableCandidateCatalogProvisional) && query.candidate_templates.size == 1
       candidate = query.candidate_templates.first
-      return nil unless candidate.event.generic_callable? && !candidate.event.callable_forall_list
+      return nil unless (candidate.event.generic_callable? && !candidate.event.callable_forall_list) ||
+                        @index.private_signature(candidate.event).is_a?(ProjectHirPrivateGenericSignature)
       callback = site.call_children.any? { |child| @index.sources.resolve(child).kind.proc_literal? }
       match = ProjectHirTypeUnifier.match_local_formals(
         @index, site, candidate, [] of ProjectHirArgumentTypeFact, @index.sources
@@ -294,6 +295,19 @@ module AdamasV2
       # last consumer is removed from the selected scalar graph.
       if main_origin.tree.language_profile.experimental_adamas?
         bodies = {} of ProjectNominalNodeRef => AdamasScalarGenericBody::Checked
+        ProjectHirPrivateGenericSignature.root_candidates(main_origin.tree).each do |definition|
+          @budget.consume!(definition.span)
+          declaration = @bridge.to_hir(main_origin.ref(definition.ref))
+          event = @index.declaration_event(declaration.source_ref)
+          case proof = event && @index.private_signature(event)
+          when ProjectHirPrivateGenericSignature
+            bodies[declaration.source_ref] = check_generic_body!(declaration)
+          when ProjectHirPrivateSignatureIssue
+            abort!(NativeDiagnosticCode::InvalidType, proof.message, @index.sources.resolve(proof.source).span)
+          else
+            abort!(NativeDiagnosticCode::UnsupportedSyntax, "private declaration requires explicit type annotations", definition.span)
+          end
+        end
         @index.inventory.events.each do |event|
           next unless event.generic_callable? && !event.callable_forall_list && event.callable_owner_category.root? &&
                       event.visibility.public? && event.receiver_category.none? &&
@@ -475,6 +489,17 @@ module AdamasV2
       actual_types : Array(ScalarValueType),
     ) : Tuple(Array(ScalarParameter), Array(ScalarValueType), ScalarValueType?)
       tree = shape.origin.tree
+      if proof = private_forwarder(found.declaration)
+        unless site.call.source_ref.unit_key == shape.origin.unit_key && shape.parameter_refs == [proof.parameter.source_ref.node_ref] &&
+               shape.body_ref == proof.body.source_ref.node_ref && !shape.result_ref && !found.result_type &&
+               actual_types.size == 1 && found.argument_types == [callable_type(actual_types.first, site.call_span)]
+          abort!(NativeDiagnosticCode::InvalidType, "private forwarder differs from the checked source instance", site.call_span)
+        end
+        parameter = @index.sources.resolve(proof.parameter)
+        type = actual_types.first
+        formal = ScalarParameter.new(parameter.name.not_nil!, type, parameter.name_span.not_nil!, parameter.ref)
+        return {[formal], [type], type}
+      end
       if !shape.type_formal_names.empty?
         check_generic_body!(found.declaration) if tree.language_profile.experimental_adamas? && !shape.forall_ref
         bindings = generic_binding_types(shape, found, site, actual_types)
@@ -636,6 +661,11 @@ module AdamasV2
       end
     end
 
+    private def private_forwarder(declaration : ProjectHirNodeHandle) : ProjectHirPrivateGenericSignature?
+      event = @index.declaration_event(declaration.source_ref)
+      @index.private_signature(event).as?(ProjectHirPrivateGenericSignature) if event
+    end
+
     private def lower_callable!(
       shape : ProjectNativeCallGraphSourceShape,
       reference : FunctionRef | NominalStaticMethodRef,
@@ -649,7 +679,9 @@ module AdamasV2
       body_node = origin.tree.resolve(shape.body_ref)
       roots = body_expression_roots(origin, body_node)
       enclosing_bindings = nil
-      if origin.tree.language_profile.experimental_adamas? && !shape.forall_ref && !shape.type_formal_names.empty?
+      if proof = private_forwarder(declaration)
+        roots = [proof.expression.source_ref.node_ref]
+      elsif origin.tree.language_profile.experimental_adamas? && !shape.forall_ref && !shape.type_formal_names.empty?
         # The scalar profile binds every formal at its first parameter.
         enclosing_bindings = [] of ProjectCallableScalarType
         shape.parameter_refs.each_with_index do |ref, i|
@@ -723,6 +755,7 @@ module AdamasV2
       refs.reject do |ref|
         node = origin.tree.resolve(ref)
         node.kind.function_def? || node.kind.method_def? || node.kind.class_def? || node.kind.module_def? || node.kind.require? ||
+          ProjectHirPrivateGenericSignature.candidate_definition(origin.tree, node) ||
           @contract_inventory.try(&.failure_declaration?(origin, node))
       end
     end

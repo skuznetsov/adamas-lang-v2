@@ -9,10 +9,11 @@ G4a checks rigid scalar composition in the selected Adamas root graph.
 G4b checks contextual integer and array literals for one HIR candidate.
 G4c checks contextual unary callbacks, scalar captures and synchronous use
 in local HIR. G4d checks named constraints, direct conformance and
-declaration-bound calls in that same HIR profile. G5 and generic
-aggregates remain proposals.
+declaration-bound calls in that same HIR profile. G5 derives the signature
+of a private parameter forwarder and executes its scalar instances.
+Generic aggregates remain a proposal.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g4-add-bounded-context-and-nominal-constraints).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g5-verification).
 
 ## Goal and starting point
 
@@ -381,11 +382,73 @@ Run the [G4d checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g4d-verifi
 after changes to syntax ownership, nominal coverage, method checking,
 candidate matching or native route selection.
 
-### Order after G4d
+## G5. Private declaration inference
+
+```text
+private def identity(value)
+  value
+end
+
+if identity(true)
+  identity(73_i32)
+else
+  identity(0_i32)
+end
+```
+
+Here the declaration has signature `T -> T`. The program demands two
+instances. Both integer calls use the same one. The graph returns 73.
+
+The declaration test runs before call matching, including for an unused
+function. In one experimental source unit, inspect only an immediately
+`private` root method with one ordinary untyped positional parameter.
+A single read of that parameter, optionally inside a final `return`,
+introduces one rigid formal. Its key is the declaration reference and
+ordinal zero. Retain the source handles for the parameter, body and read.
+No lexical type named `T` is required. Explicitly typed parameters keep
+their existing meaning.
+
+Changing the set or order of callers must preserve the normalized formal
+positions, restrictions and result. Each use gets fresh solver state.
+A missing capability, a constant, a reassignment or a recursive call in
+the body requires a signature at the declaration even with no consumers.
+A failed argument or expected result can reject that use only. Keep
+private visibility local to the exact source unit.
+
+The [declaration pass](../src/adamas_v2/semantic/project_hir/project_hir_private_generic_signature.cr)
+stores its result in the callable index for one source snapshot. It reads
+the signature and body under the direct root visibility modifier. It
+accepts the parameter read `value` and rejects `value()`, even if a
+function of that name would return an appropriate value. It leaves the
+original syntax and inventory unchanged. The formal has no lexical
+spelling, so a class called `T` can be a concrete argument.
+
+The [local matcher](../src/adamas_v2/semantic/project_hir/project_hir_type_unifier.cr)
+uses the G1–G4 type rules for the inferred formal. A checked nominal
+argument keeps its identity. `identity([true])` determines `Array(Bool)`
+and `identity([])` still needs an element type. These judgments do not
+authorize copying, ownership transfer, escaping borrows or allocation
+effects.
+
+The native path supports an isolated experimental `.adm` scalar graph with
+`Int32` and `Bool` demands. An explicitly generic caller may pass its
+rigid argument through the private callee. Selection still requires one
+candidate, unshadowed primitives, macro admission and reconciliation.
+Publication rederives the proof from the sealed source and requires a
+read of the original parameter with the same concrete result type.
+Other representations, imports, C exports, scheduled programs and
+effect-bearing callers cannot use this native path. No inference is
+added to Crystal, public APIs, owner methods or calls in the body of
+the private function.
+
+Re-run [G5 verification](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g5-verification)
+when changing declaration ownership, literal typing, scalar lowering or
+publication. A changed source snapshot requires a fresh proof.
+
+### Order after G5
 
 | Step | New evidence required before admission |
 | --- | --- |
-| G5 · private inference | Derive a direct forwarder from its body alone. Adding a caller cannot change an interface. |
 | Generic data and modules | Separate type and constant arguments such as `StaticArray(T, N)`. Check layout, ABI, borrow escape, move, drop, success and error channels per instance. Change an imported field layout with unchanged consumer bytes. |
 
 ### Decisions for the next gates
@@ -422,8 +485,8 @@ candidate matching or native route selection.
 
 The three forms are designed to produce declaration-owned type formals in
 one signature representation. Retain the authored binder or inference
-provenance and its span for errors. The scalar boundary below defines the
-currently admitted explicit form.
+provenance and its span for errors. [G5](#g5-private-declaration-inference)
+defines the inferred case. The scalar boundary below covers explicit binders.
 
 1. **Infer a bounded private signature.** The initial inference candidate is
    a private function whose body returns its parameter directly. Its
@@ -762,6 +825,7 @@ Claims about execution additionally require the normal product compilation path.
 | Probe | Required observation |
 |---|---|
 | [Explicit scalar identity](../spec/native/adamas_generic_scalar_spec.cr) at `Int32`, `Bool`, and `Int32` again | Fresh substitutions at all calls. Two distinct completed monomorphic bodies. The repeated `Int32` call reuses its instance in the same sealed graph. |
+| [G5 private forwarder](../spec/semantic/adamas_private_generic_signature_spec.cr) with consumers before and after the declaration, all six orders of three distinct arguments, no uses and an invalid use | The normalized signature is byte-identical. A changed body that returns a constant requires explicit annotations even with zero callers. |
 | [G1 scalar facts](../spec/semantic/adamas_local_generic_inference_spec.cr) from two interleaved calls, in either completion order, plus a duplicate and two foreign-capture cases | Missing slots are explicit. Each call completes independently. The conflicting argument span is stable. Invalid evidence yields `Unknown` and cannot complete a call. |
 | `same(1_i32, true)` and its reversed restriction traversal | One repeated-variable conflict. No substituted instance or artifact. An expected bare result does not change eligibility. |
 | `wrong(left: type T, right: type U) -> T` returns `right` at an `Int32, Int32` call; `wrong(value: type T) -> T` returns `1_i32` at an `Int32` call | The body check uses the declaration's formals. Both bodies receive a source-local diagnostic and produce no executable. |

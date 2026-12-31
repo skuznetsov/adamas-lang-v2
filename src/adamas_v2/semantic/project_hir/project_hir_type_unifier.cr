@@ -47,7 +47,12 @@ module AdamasV2
         return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm)
       end
 
-      unless valid_root_candidate?(event, site, sources) &&
+      inferred = index.private_signature(event).as?(ProjectHirPrivateGenericSignature)
+      if inferred && (site.call.source_ref.unit_key != candidate_ref.unit_key ||
+         !template.body || sources.resolve(template.body.not_nil!).ref != inferred.body.source_ref.node_ref)
+        return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::CandidateVisibilityUnknown)
+      end
+      unless valid_root_candidate?(event, site, sources, !inferred.nil?) &&
              template.declaration.source_ref == event.declaration.source_ref &&
              same_optional_handle?(template.signature, event.signature)
         return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::CandidateVisibilityUnknown)
@@ -56,11 +61,14 @@ module AdamasV2
       arguments = ProjectHirCallArguments.checked_positionals(site, sources)
       return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm) unless arguments
 
-      scalar_shape = ProjectHirFormalShape.from_callable_type_formals(event, sources)
+      scalar_shape = inferred.try(&.shape) || ProjectHirFormalShape.from_callable_type_formals(event, sources)
       # Bare scalar facts use the same authority as before. Require the
       # closed type environment for applications, nominal keys, or context.
-      if type_input.is_a?(Array(ProjectHirArgumentTypeFact)) && event.generic_callable? && !event.callable_forall_list &&
-         sources.tree_for(event.source_ref.unit_key).language_profile.experimental_adamas?
+      if type_input.is_a?(Array(ProjectHirArgumentTypeFact)) && inferred
+        local_types = ProjectHirLocalTypes.for_candidate(index, event)
+        return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedFormalType) unless local_types.ready_source?
+      elsif type_input.is_a?(Array(ProjectHirArgumentTypeFact)) && event.generic_callable? && !event.callable_forall_list &&
+            sources.tree_for(event.source_ref.unit_key).language_profile.experimental_adamas?
         types = ProjectHirLocalTypes.for_candidate(index, event)
         # G1 can still consume pretyped scalar facts in an incomplete
         # nominal environment. Never take that path to infer an empty
@@ -79,7 +87,7 @@ module AdamasV2
           pretyped_scalars = true
         end
       end
-      shape = local_types ? ProjectHirFormalShape.from_adamas_local(event, sources, local_types) : scalar_shape
+      shape = local_types && !inferred ? ProjectHirFormalShape.from_adamas_local(event, sources, local_types) : scalar_shape
       return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedFormalType) unless shape
 
       if expected_result_type && (!shape.result_position || !local_types.try(&.valid?(expected_result_type)))
@@ -112,6 +120,18 @@ module AdamasV2
       missing = [] of ProjectHirNodeHandle
       arguments.each_with_index do |argument, i|
         key = actual_type_keys[i]
+        # A pretyped scalar demand cannot override the authored literal of
+        # an inferred forwarder, even through the batch selection API.
+        if inferred && !local_types && ProjectHirContextualLiteral.literal?(node = sources.resolve(argument))
+          primitive = if node.kind.bool_literal?
+                        ProjectHirPrimitiveType::Bool
+                      elsif node.kind.number_literal? && node.integer_literal.try(&.int32_value)
+                        ProjectHirPrimitiveType::Int32
+                      end
+          unless primitive && key == ProjectHirPrimitiveTypeKey.new(primitive)
+            return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm, [argument.source_ref])
+          end
+        end
         if restrictions[i].callback_result || sources.resolve(argument).kind.proc_literal?
           # Never accept a caller-supplied type in place of checking the
           # exact body, captures and invocation of a contextual callback.
@@ -156,13 +176,14 @@ module AdamasV2
       event : ProjectDeclarationEvent,
       site : ProjectDeclarationCallSite,
       sources : ProjectHirSourceSnapshot,
+      private_forwarder : Bool,
     ) : Bool
       root = sources.nominal_index.root_namespace_ref
       return false unless root_function_or_method?(event) &&
                           event.callable_owner_category.root? && event.lexical_owner.nil? &&
                           event.lexical_owner_namespace.owned_by?(sources.nominal_index.identity) &&
                           event.lexical_owner_namespace.id == root.id && event.receiver_category.none? &&
-                          event.receiver.nil? && event.visibility.public? && event.generic_parameter_list.nil? &&
+                          event.receiver.nil? && (event.visibility.public? || private_forwarder) && event.generic_parameter_list.nil? &&
                           site.name && event.name == site.name.not_nil!
 
       declaration = sources.resolve(event.declaration)

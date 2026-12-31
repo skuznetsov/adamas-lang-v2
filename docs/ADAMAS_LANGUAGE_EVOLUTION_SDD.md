@@ -17,6 +17,8 @@ checks literal arguments and invariant result context in the local matcher.
 checks unary callback chains and their local lifetime and effect obligations.
 [G4d](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4d-named-constraints)
 checks named constraints against direct implementing owners in local HIR.
+[G5](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g5-private-declaration-inference)
+infers the signature of a private parameter forwarder from its body.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.
@@ -614,6 +616,13 @@ body can select a declared member and a root predicate on the bound.
 Its concrete owner supplies an exact implementation for the member.
 A more specific ordinary overload cannot change the declaration's
 selection. Native constrained calls remain unsupported.
+
+G5 accepts a single untyped parameter of an explicitly private root
+method in an isolated Adamas file. A direct read or a single final
+`return` of that parameter determines `T -> T` before any call. The
+scalar graph can demand both `Int32` and `Bool` instances. Any operation
+on the value needs explicit annotations. Ordinary module-local functions
+and exported APIs retain their existing signature rules.
 
 Closed-union refinement comes before open `Object` lookup and storage.
 The typed-IR, ownership and representation contracts for containers use

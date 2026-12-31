@@ -127,6 +127,13 @@ module AdamasV2
         diagnostic = ProjectNativeGenericDiagnostic.named_constraint(origins, project_source_budget, clause)
         return NativeCompileResult.new(nil, diagnostic)
       end
+      if private_span = restrictions.private_inference
+        if origins.origin_count != 1 || origins.adamas_modules? || !origins.root_origin.tree.root_c_exports.empty? ||
+           restrictions.required? || restrictions.user_contract || restrictions.cleanup || restrictions.method_contract || restrictions.no_raise_method
+          return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax,
+            "inferred private signatures require a single scalar graph without exports or effect contracts", private_span))
+        end
+      end
       # A fully lowered scheduler uses only the pinned frontend's declaration
       # inventory. It never resolves Crystal calls for a cross target. This
       # admission cannot flow into the ordinary target-dependent lanes.
@@ -220,7 +227,7 @@ module AdamasV2
         staging.not_nil!
       end
       # Every promise must reach a lowering that checks it, even if unused.
-      instance = if restrictions.required?
+      instance = if restrictions.required? || restrictions.private_inference
                    ProjectNativeInstanceSliceNotSelected.new
                  else
                    ProjectNativeInstanceSliceCompiler.new(@toolchain_manifest, @pinned_environment, @instance_optimization).compile(
@@ -256,6 +263,10 @@ module AdamasV2
         macro_call_admission: macro_call_admission,
       )
       when ProjectNativeCallGraphNotSelected
+        if private_span = restrictions.private_inference
+          return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax,
+            "inferred private signature was not checked by the scalar graph", private_span))
+        end
         # Preserve the independent legacy entry point for programs outside the
         # common source-authenticated graph profile.
       when ProjectNativeCallGraphRefused

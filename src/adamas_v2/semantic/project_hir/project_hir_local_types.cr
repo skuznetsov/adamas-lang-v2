@@ -89,8 +89,9 @@ module AdamasV2
       return if @covered
       return unless index.class == ProjectCallableIndex && index.sources.same?(@sources) &&
                     index.declaration_event(candidate.source_ref).try(&.same?(candidate))
-      return unless candidate.generic_callable? && candidate.callable_owner_category.root? && candidate.receiver_category.none? &&
-                    candidate.visibility.public? && candidate.callable_forall_list.nil?
+      return unless candidate.callable_owner_category.root? && candidate.receiver_category.none? && candidate.callable_forall_list.nil?
+      return unless (candidate.generic_callable? && candidate.visibility.public?) ||
+                    index.private_signature(candidate).is_a?(ProjectHirPrivateGenericSignature)
       signature = candidate.signature
       tree = @sources.tree_for(candidate.source_ref.unit_key)
       clause = signature && @sources.resolve(signature).children.last?.try { |ref| tree.resolve(ref) }

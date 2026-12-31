@@ -1,6 +1,7 @@
 require "set"
 require "../semantic/project_hir/project_hir_identity"
 require "./project_source_origin"
+require "../semantic/project_hir/project_hir_private_generic_signature"
 require "../frontend/callable_type_formals"
 
 module AdamasV2
@@ -123,6 +124,8 @@ module AdamasV2
     end
 
     def selected_for_root?(root : ProjectSourceOrigin) : Bool
+      # A private declaration needs checking even if the last call was removed.
+      return true unless ProjectHirPrivateGenericSignature.root_candidates(root.tree).empty?
       root_runtime_refs(root).any? do |ref|
         subtree_calls(root.tree, ref).any? do |call|
           next false unless direct_or_receiver_call?(call)
@@ -420,9 +423,13 @@ module AdamasV2
              else
                [root.ref]
              end
-      refs.select do |ref|
+      refs.compact_map do |ref|
         node = origin.tree.resolve(ref)
-        node.kind.function_def? || node.kind.method_def? || node.kind.class_def? || node.kind.module_def?
+        if node.kind.function_def? || node.kind.method_def? || node.kind.class_def? || node.kind.module_def?
+          ref
+        else
+          ProjectHirPrivateGenericSignature.candidate_definition(origin.tree, node).try(&.ref)
+        end
       end
     end
 
