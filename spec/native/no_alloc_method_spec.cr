@@ -228,6 +228,75 @@ describe "no alloc instance methods" do
       ADM
   end
 
+  it "assigns fields in a program whose classes have only Int32 and Bool ones" do
+    source = <<-ADM
+      class Gate
+        def initialize(@open : ::Bool, @count : ::Int32)
+        end
+        def toggle(limit : ::Int32) : ::Bool no alloc
+          @open = !@open && @count < limit
+        end
+        def pass(weight : ::Int32) : ::Int32 no alloc
+          @count += weight if toggle(40)
+          @open ? @count : -@count
+        end
+        def read(delta : ::Int32) : ::Int32
+          @count + delta
+        end
+        def fresh(weight : ::Int32) : ::Int32
+          own = ::Gate.new(true, weight)
+          own.read(1)
+        end
+      end
+
+      gate = Gate.new(false, 5)
+      puts(gate.pass(7))
+      puts(gate.pass(9))
+      puts(gate.fresh(4))
+      ADM
+    check_method_contract(source, output: "12\n-12\n5\n")
+    hidden = source.sub("+= weight if", "+= fresh(weight) if")
+    check_method_contract(hidden, {"Gate#pass", "cannot call one that creates objects", "fresh(weight)"})
+    # A method that only main calls counts, also through another method.
+    called = source.sub("toggle(limit : ::Int32) : ::Bool no alloc", "toggle(limit : ::Int32) : ::Bool")
+      .sub("pass(weight : ::Int32) : ::Int32 no alloc", "pass(weight : ::Int32) : ::Int32")
+      .sub("read(delta : ::Int32) : ::Int32", "read(delta : ::Int32) : ::Int32 no alloc")
+    check_method_contract(called, output: "12\n-12\n5\n")
+    # A root function or a wider field selects the scalar compiler, which
+    # assigns no field.
+    function = "def twice(x : Int32) : Int32\n  x + x\nend\n\ngate ="
+    {source.sub("gate =", function), source.sub("@count : ::Int32", "@count : ::UInt64").sub(", 5)", ", 5_u64)")}.each do |other|
+      check_method_contract(other, {"Gate#toggle", "nonlocal assignment targets", "@open"})
+    end
+  end
+
+  it "keeps the scalar compiler for a program that reaches no field assignment" do
+    source = <<-ADM
+      class Gate
+        def initialize(@open : Bool, @count : Int32)
+        end
+        def close(limit : Int32) : Int32
+          @open = false
+          limit
+        end
+        def close_twice(limit : Int32) : Int32
+          close(close(limit))
+        end
+        def read(delta : Int32) : Int32 no alloc
+          @count + delta
+        end
+      end
+
+      gate = Gate.new(false, 5)
+      puts(gate.read(7))
+      ADM
+    check_method_contract(source, output: "12\n")
+    # The instance compiler takes only absolute type names, the scalar one
+    # assigns no field. So each program passes in one of them.
+    reached = source.gsub(": ", ": ::").sub("gate.read(7)", "gate.close_twice(7)")
+    check_method_contract(reached, output: "7\n")
+  end
+
   it "keeps a private object on the invocation's stack when main and a sibling allocate on the heap" do
     source = method_contract_source(<<-ADM)
       def fresh(value : ::Int32) : ::Cell

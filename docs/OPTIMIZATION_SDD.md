@@ -549,7 +549,10 @@ optimizer replaces only Int32 fields and links.
 
 An `.adm` file whose classes have only scalar fields and which promises
 `no alloc` for a method goes to the scalar compiler if one of the fields is not
-an Int32. That compiler does not assign fields yet, so it refuses such a method.
+an Int32. That compiler does not assign fields. So a file without root functions
+goes to the instance compiler if every field is an Int32 or a Bool and the main
+code or a promise reaches a method that assigns one. A method that is only
+declared does not count, because the scalar compiler skips its body.
 
 An assignment in the right side of `&&` counts where the whole `&&` holds, but
 only if no code before that side assigns the same local. One in the right side

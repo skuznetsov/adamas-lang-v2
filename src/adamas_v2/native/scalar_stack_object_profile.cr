@@ -82,6 +82,57 @@ module AdamasV2
       @classes.each_value.all? { |shape| shape.field_types.all?(&.int32?) }
     end
 
+    # The scalar compiler assigns no field, so it refuses a program in which
+    # main or a promise reaches an assignment. The instance compiler takes it
+    # if each field is an Int32 or a Bool. A method that nothing reaches does
+    # not count, because the scalar compiler skips its body.
+    def reaches_field_assignment? : Bool
+      return false unless @classes.each_value.all? { |shape| shape.field_types.all? { |type| type.int32? || type.bool? } }
+      root = @tree.resolve(@tree.root)
+      main = (root.kind.expressions? ? root.children : [root.ref]).reject { |ref| owns?(ref) }
+      pending = [{main, nil.as(Shape?)}]
+      @methods.each { |ref, owner| pending << {[ref], owner} if promises_no_alloc?(ref) }
+      reached = Set(NodeRef).new
+      while item = pending.pop?
+        refs, receiver = item
+        nodes = descendants(refs)
+        locals = {} of String => Shape
+        nodes.each do |node|
+          next unless shape = assignment_constructor(node)
+          local = @tree.resolve(node.children.first).name
+          locals[local] = shape if local
+        end
+        nodes.each do |node|
+          if node.kind.assign? || node.kind.op_assign?
+            return true if @tree.resolve(node.children.first).kind.instance_variable?
+          elsif node.kind.call?
+            bare = node.call_form.in?(CallForm::Implicit, CallForm::ParenthesizedDirect, CallForm::ImplicitArguments)
+            owner = bare ? receiver : node.children.first?.try { |ref| locals[@tree.resolve(ref).name]? }
+            @methods.each do |ref, shape|
+              next unless shape == owner && @tree.resolve(ref).name == node.name
+              pending << {[ref], shape} if reached.add?(ref)
+            end
+          end
+        end
+      end
+      false
+    end
+
+    private def promises_no_alloc?(method : NodeRef) : Bool
+      signature = @tree.resolve(@tree.resolve(method).children.first)
+      signature.children.any? { |ref| @tree.resolve(ref).kind.no_alloc_restriction? }
+    end
+
+    private def descendants(refs : Array(NodeRef)) : Array(SyntaxNode)
+      nodes = refs.map { |ref| @tree.resolve(ref) }
+      index = 0
+      while node = nodes[index]?
+        node.children.each { |ref| nodes << @tree.resolve(ref) }
+        index += 1
+      end
+      nodes
+    end
+
     def self.build(origins : ProjectSourceOrigins, *, mixed : Bool = false) : ScalarStackObjectProfile?
       return nil unless origins.origin_count == 1
       tree = origins.root_origin.tree

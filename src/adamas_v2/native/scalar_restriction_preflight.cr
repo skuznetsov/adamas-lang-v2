@@ -76,7 +76,7 @@ module AdamasV2
       profile = ScalarStackObjectProfile.build(origins, mixed: true) || return nil
       return profile if @user_contract || @no_raise_method || @no_raise_root
       if @method_contract
-        return profile if has_functions || !profile.int32_fields_only?
+        return profile if has_functions || !(profile.int32_fields_only? || profile.reaches_field_assignment?)
       elsif @root_contract
         # Getter-only functions keep their existing export-capable pipeline.
         return profile unless ScalarStackObjectProfile.build(origins)
